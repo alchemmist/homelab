@@ -42,7 +42,9 @@ def block(ulid, start, end, resolution=0, deletion=False, size=None) -> dict[str
 
 
 def call(raw, five=None, hour=None, now=100 * DAY, disk=None, five_up=True, hour_up=True) -> _Plan:
-    result: _Plan = CASCADE.plan(raw, five or [], hour or [], now, disk, five_up, hour_up)
+    result: _Plan = CASCADE.plan(
+        raw, five or [], hour or [], now, disk, five_reachable=five_up, hour_reachable=hour_up
+    )
     return result
 
 
