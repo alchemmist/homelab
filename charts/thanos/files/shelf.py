@@ -19,6 +19,41 @@ META_FILE = "meta.json"
 DELETION_MARK_FILE = "deletion-mark.json"
 BLOCK_ROUTE_SEGMENTS = 3
 FILE_ROUTE_SEGMENTS = 2
+JsonMap = dict[str, object]
+
+
+def json_map(document: JsonMap, field: str) -> JsonMap:
+    """Read one nested object from decoded JSON, treating null and absence as empty."""
+    nested = document.get(field) or {}
+    if not isinstance(nested, dict):
+        message = f"{field} must be a JSON object"
+        raise TypeError(message)
+    return {str(key): value for key, value in nested.items()}
+
+
+def json_int(document: JsonMap, field: str) -> int:
+    """Read one mandatory number from decoded JSON as an integer."""
+    value = document[field]
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        message = f"{field} must be a number"
+        raise TypeError(message)
+    return int(value)
+
+
+def optional_int(value: object, field: str) -> int:
+    """Read one optional number from decoded JSON, treating null and absence as zero."""
+    if value is None or value == "":
+        return 0
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        message = f"{field} must be a number"
+        raise TypeError(message)
+    return int(value)
+
+
+def block_resolution(meta: JsonMap) -> int:
+    """Read the downsampling resolution of a block in milliseconds, or zero for raw blocks."""
+    downsample = json_map(json_map(meta, "thanos"), "downsample")
+    return optional_int(downsample.get("resolution"), "resolution")
 
 
 def safe_relative(path: str) -> list[str]:
@@ -47,13 +82,13 @@ def read_block(directory: str, ulid: str) -> dict[str, int | str | bool]:
     """Summarize the block interval and resolution together with on-disk deletion status."""
     root = block_path(directory, ulid)
     with (root / META_FILE).open(encoding="utf-8") as handle:
-        meta = json.load(handle)
-    downsample = (meta.get("thanos") or {}).get("downsample") or {}
+        raw = json.load(handle)
+    meta: JsonMap = {str(key): value for key, value in raw.items()}
     return {
-        "ulid": meta.get("ulid") or ulid,
-        "minTime": int(meta["minTime"]),
-        "maxTime": int(meta["maxTime"]),
-        "resolution": int(downsample.get("resolution") or 0),
+        "ulid": str(meta.get("ulid") or ulid),
+        "minTime": json_int(meta, "minTime"),
+        "maxTime": json_int(meta, "maxTime"),
+        "resolution": block_resolution(meta),
         "deletionMark": (root / DELETION_MARK_FILE).is_file(),
     }
 
