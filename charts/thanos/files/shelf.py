@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import override
@@ -20,6 +20,7 @@ DELETION_MARK_FILE = "deletion-mark.json"
 BLOCK_ROUTE_SEGMENTS = 3
 FILE_ROUTE_SEGMENTS = 2
 JsonMap = dict[str, object]
+ServeGet = Callable[[BaseHTTPRequestHandler, str, str], None]
 
 
 def json_map(document: JsonMap, field: str) -> JsonMap:
@@ -225,7 +226,8 @@ def _read_chunks(handler: BaseHTTPRequestHandler) -> Iterator[bytes]:
         yield chunk
 
 
-def _serve_get(handler: BaseHTTPRequestHandler, directory: str, token: str) -> None:
+def serve_get(handler: BaseHTTPRequestHandler, directory: str, token: str) -> None:
+    """Serve health, inventory and file reads for one GET request."""
     if handler.path == "/healthz":
         _send_json(handler, 200, {"ok": True})
         return
@@ -283,7 +285,11 @@ def _serve_put(handler: BaseHTTPRequestHandler, directory: str, token: str) -> N
     _send_json(handler, 200, {"ok": True})
 
 
-def handler(directory: str, token: str) -> type[BaseHTTPRequestHandler]:
+def handler(
+    directory: str,
+    token: str,
+    serve_root: ServeGet = serve_get,
+) -> type[BaseHTTPRequestHandler]:
     """Bind inventory reads, staged uploads and marker requests to one shelf and token."""
 
     class ShelfHandler(BaseHTTPRequestHandler):
@@ -293,8 +299,8 @@ def handler(directory: str, token: str) -> type[BaseHTTPRequestHandler]:
             return
 
         def do_GET(self) -> None:
-            """Serve health and inventory reads."""
-            return _serve_get(self, directory, token)
+            """Serve the metrics or health route, then the shelf inventory."""
+            return serve_root(self, directory, token)
 
         def do_POST(self) -> None:
             """Serve staging, commit and deletion-marker requests."""
