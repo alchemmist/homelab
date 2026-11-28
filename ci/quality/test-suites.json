@@ -106,6 +106,7 @@
       "tests/test_spi_writer_secret.py",
       "tests/test_target_placement_ownership.py",
       "tests/test_thanos_cascade.py",
+      "tests/test_thanos_five_metrics.py",
       "tests/test_thanos_retired_tree.py",
       "tests/test_thanos_shelf.py",
       "tests/test_thanos_tiers.py",
