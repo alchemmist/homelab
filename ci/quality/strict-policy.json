@@ -404,6 +404,9 @@
       ],
       "scripts/n8n/provision_yandex_alerts.py": [
         "E501"
+      ],
+      "deploy/storage/thanos-warm-drill/network.py": [
+        "S108"
       ]
     },
     "ignoreReasons": {
