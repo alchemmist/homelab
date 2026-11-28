@@ -93,7 +93,7 @@ class CatsImageTest(unittest.TestCase):
             ("--set", "65536"),
             ("--set", "true"),
         ):
-            with self.subTest(value=value):
+            with self.subTest(flag=flag, value=value):
                 result = subprocess.run(
                     [
                         "helm",
