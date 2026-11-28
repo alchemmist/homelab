@@ -421,6 +421,9 @@
       ],
       "deploy/storage/thanos-warm-seed/delta.py": [
         "S314"
+      ],
+      "deploy/storage/thanos-warm-seed/watch_first.py": [
+        "E501"
       ]
     },
     "ignoreReasons": {

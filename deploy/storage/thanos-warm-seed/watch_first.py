@@ -34,9 +34,14 @@ raise TimeoutError('no new journaled block verified during observation')
 
 
 def main() -> None:
+    """Launch the one-shot verifier Job against the production TSDB PVC."""
     baseline = json.loads(Path(sys.argv[1]).read_bytes())["uploaded"]
-    assert baseline
-    assert all(re.fullmatch("[0-9A-HJKMNP-TV-Z]{26}", u) for u in baseline)
+    if not baseline:
+        msg = "Baseline journal must not be empty"
+        raise RuntimeError(msg)
+    if not all(re.fullmatch("[0-9A-HJKMNP-TV-Z]{26}", u) for u in baseline):
+        msg = "Baseline contains a non-ULID journal entry"
+        raise RuntimeError(msg)
     pod = json.loads(
         kube("get", "pod", "prometheus-kube-prometheus-stack-prometheus-0", "-o", "json")
     )
@@ -45,7 +50,9 @@ def main() -> None:
         for v in pod["spec"]["volumes"]
         if "persistentVolumeClaim" in v
     )
-    assert claim.startswith("prometheus-kube-prometheus-stack-prometheus-db-")
+    if not claim.startswith("prometheus-kube-prometheus-stack-prometheus-db-"):
+        msg = "Pod does not mount the reviewed production TSDB claim"
+        raise RuntimeError(msg)
     # Bind only the production TSDB PVC, read-only; no host root, no API token.
     path = Path(__file__).resolve().parents[3] / "charts/thanos/files/hour_copy.py"
     src = path.read_text().split('if __name__ == "__main__":')[0] + VERIFY
