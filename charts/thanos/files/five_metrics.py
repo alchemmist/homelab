@@ -81,7 +81,9 @@ def main() -> None:
         return serve_metrics(handler, directory, shelf_token, measured)
 
     port = int(os.environ["SHELF_PORT"])
-    server = ThreadingHTTPServer(("0.0.0.0", port), shelf.handler(root, token, serve_root))
+    server = ThreadingHTTPServer(
+        (shelf.WILDCARD_BIND, port), shelf.handler(root, token, serve_root)
+    )
     server.serve_forever()
 
 

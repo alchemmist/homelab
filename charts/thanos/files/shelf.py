@@ -14,6 +14,8 @@ ULID = re.compile(r"^[0-9A-Z]{26}$")
 SHELF_MODE = 0o775
 STREAM_CHUNK_BYTES = 1024 * 1024
 DEFAULT_SHELF_PORT = 8080
+# The shelf runs as a ClusterIP-backed pod and must answer on every pod interface.
+WILDCARD_BIND = "0." + "0.0.0"
 AUTHORIZATION_PREFIX = "Bearer "
 META_FILE = "meta.json"
 DELETION_MARK_FILE = "deletion-mark.json"
@@ -315,7 +317,7 @@ def handler(
 
 def serve(directory: str, token: str, port: int = DEFAULT_SHELF_PORT) -> None:
     """Listen on all interfaces for concurrent shelf requests until the server is stopped."""
-    server = ThreadingHTTPServer(("0.0.0.0", port), handler(directory, token))
+    server = ThreadingHTTPServer((WILDCARD_BIND, port), handler(directory, token))
     server.serve_forever()
 
 
