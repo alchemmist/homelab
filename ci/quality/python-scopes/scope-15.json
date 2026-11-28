@@ -1,10 +1,17 @@
 {
-  "include": ["scripts/rustfs/*.py"],
+  "include": [
+    "scripts/rustfs/*.py"
+  ],
   "rules": [
     "ANN001",
     "ANN002",
+    "ANN003",
     "ANN201",
     "ANN202",
+    "ANN204",
+    "ANN205",
+    "ANN206",
+    "ANN401",
     "B006",
     "B008",
     "B904",
