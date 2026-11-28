@@ -75,6 +75,28 @@ class CatsImageTest(unittest.TestCase):
             }
             assert "livenessProbe" not in c
 
+    def test_invalid_application_port_fails_rendering(self) -> None:
+        for flag, value in (
+            ("--set-string", "http"),
+            ("--set-string", "5173"),
+            ("--set", "0"),
+            ("--set", "65536"),
+            ("--set", "true"),
+        ):
+            with self.subTest(value=value):
+                result = subprocess.run(
+                    [
+                        "helm",
+                        "template",
+                        "cats",
+                        str(ROOT / "charts/cats"),
+                        flag,
+                        "service.targetPort=" + value,
+                    ],
+                    capture_output=True,
+                )
+                assert result.returncode and b"targetPort" in result.stderr
+
     def test_empty_digest_preserves_explicit_tag_support(self) -> None:
         """Keep an explicit fallback tag when the digest is set empty."""
         manifest = self.render(
