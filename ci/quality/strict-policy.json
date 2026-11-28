@@ -430,6 +430,11 @@
         "E501",
         "BLE001",
         "S104"
+      ],
+      "scripts/n8n/lms_certify/build_lms_certify.py": [
+        "E501",
+        "RUF001",
+        "S608"
       ]
     },
     "ignoreReasons": {
