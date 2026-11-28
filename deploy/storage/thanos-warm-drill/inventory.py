@@ -21,6 +21,7 @@ for (r,marked), rows in sorted(groups.items()):
 
 
 def main() -> None:
+    """Print the per-tier block census from the running compactor pod."""
     for tier, app, node, path in [
         ("workshop", "thanos-disk", "socrat-0", "/host/var/lib/socrat-thanos"),
         ("5m", "thanos-shelf-5m", None, ""),
@@ -36,13 +37,17 @@ def main() -> None:
             and not x["metadata"].get("deletionTimestamp")
             and (not node or x["spec"]["nodeName"] == node)
         ]
-        assert len(candidates) == 1
+        if len(candidates) != 1:
+            msg = "Expected exactly one running census pod for tier " + tier
+            raise RuntimeError(msg)
         out = subprocess.check_output(
             [*cmd, "exec", candidates[0]["metadata"]["name"], "--", "python3", "-c", CENSUS, path],
             text=True,
         )
         rows = [json.loads(x) for x in out.splitlines()]
-        assert rows
+        if not rows:
+            msg = "Census produced no block rows for tier " + tier
+            raise RuntimeError(msg)
         print(tier, json.dumps(rows), flush=True)
 
 
