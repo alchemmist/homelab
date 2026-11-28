@@ -3,27 +3,44 @@
 import copy
 import json
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json"
 DS = {"type": "prometheus", "uid": "prometheus"}
 IDS = {930, 931, 932, 933, 934, 935, 936}
+RUSTFS_PID = 931
+PG_REPLICAS_PID = 934
+N8N_BACKUP_PID = 935
+GRID_COLUMNS = 24
+GRID_ROWS = 20
 
 
-def fresh_job(job) -> str:
-    """Perform the fresh job operation."""
+def fresh_job(job: str) -> str:
+    """Build the reviewed freshness guard expression for a job up-vector."""
     return (
         f'(max(up{{job="{job}"}}) == 1) and on() (time() - max(timestamp(up{{job="{job}"}})) < 90)'
     )
 
 
-def fresh_metric(metric) -> str:
-    """Perform the fresh metric operation."""
+def fresh_metric(metric: str) -> str:
+    """Build the reviewed freshness guard expression for a raw metric."""
     return f"(time() - max(timestamp({metric})) < 90)"
 
 
-def stat(pid, name, grid, expr, unit, description, trend=False, bands=None, decimals=0):
-    """Perform the stat operation."""
+def stat(
+    pid: int,
+    name: str,
+    grid: dict[str, int],
+    expr: str,
+    unit: str,
+    description: str,
+    *,
+    trend: bool = False,
+    bands: list[dict[str, object]] | None = None,
+    decimals: int = 0,
+) -> dict[str, object]:
+    """Build one stat panel with its reviewed value mappings and thresholds."""
     mappings = {
         "-2": {"text": "No telemetry", "color": "#808080"},
         "-1": {"text": "Never succeeded", "color": "#808080"},
@@ -76,10 +93,10 @@ def stat(pid, name, grid, expr, unit, description, trend=False, bands=None, deci
     }
 
 
-def traffic(pid, name, namespace, pod, color):
+def traffic(pid: int, name: str, namespace: str, pod: str, color: str) -> dict[str, object]:
     # cAdvisor exports pod network once on the sandbox (no container label here).
     # Byte rates include protocol/probe traffic: NEVER call these object/OCI counts.
-    """Perform the traffic operation."""
+    """Build one cAdvisor RX/TX bytes pod panel with reviewed telemetry wording."""
     labels = f'namespace="{namespace}",pod=~"{pod}",interface="eth0",job="kubelet"'
     metric = '{__name__=~"container_network_(receive|transmit)_bytes_total",' + labels + "}"
     metric = f'label_join({metric}, "d", "", "__name__")'
@@ -124,13 +141,13 @@ def traffic(pid, name, namespace, pod, color):
         "title": "",
         "datasource": DS,
         "description": f"{name} "
-        + ("storage pod" if pid == 931 else "registry pod only")
+        + ("storage pod" if pid == RUSTFS_PID else "registry pod only")
         + (
             " RX/TX bytes/s5m, last1h; includes internal traffic/overhead, NOT object or OCI "
             "counts/availability. Fresh cAdvisor/current Pod coverage90s. Latest missing=-2/No "
             "telemetry, never zero. Independent sparkline scales: compare numbers, not heights."
         ),
-        "gridPos": {"x": 12 if pid == 931 else 18, "y": 14, "w": 6, "h": 4},
+        "gridPos": {"x": 12 if pid == RUSTFS_PID else 18, "y": 14, "w": 6, "h": 4},
         "timeFrom": "1h",
         "hideTimeOverride": True,
         "fieldConfig": {
@@ -164,8 +181,8 @@ def traffic(pid, name, namespace, pod, color):
     }
 
 
-def ai_quality():
-    """Perform the ai quality operation."""
+def ai_quality() -> dict[str, object]:
+    """Build the local vLLM queue and first-token p95 stat panel."""
     wait = 'vllm:num_requests_waiting{job="vllm"}'
     count = 'vllm:time_to_first_token_seconds_count{job="vllm"}'
     bucket = 'vllm:time_to_first_token_seconds_bucket{job="vllm"}'
@@ -244,8 +261,8 @@ def ai_quality():
     }
 
 
-def cascade_summary():
-    """Perform the cascade summary operation."""
+def cascade_summary() -> dict[str, object]:
+    """Build the Thanos cascade checklist stat panel."""
     selector = 'namespace="cattle-monitoring-system",cronjob="thanos-cascade"'
     success = f"kube_cronjob_status_last_successful_time{{{selector}}}"
     age = (
@@ -254,7 +271,7 @@ def cascade_summary():
     )
     pod_re = "thanos-compactor(-5m|-1h)?-[0-9a-f]+-.+"
 
-    def live(metric) -> str:
+    def live(metric: str) -> str:
         return (
             f"({metric} and (time()-timestamp({metric})<90) "
             f'and on(instance) (up{{job="cattle-monitoring-system/thanos"}}==1))'
@@ -378,8 +395,8 @@ def cascade_summary():
     }
 
 
-def panels():
-    """Perform the panels operation."""
+def panels() -> list[dict[str, object]]:
+    """Assemble the quality panels without touching owner layout cells."""
     result = [
         traffic(931, "RustFS", "rustfs", "rustfs-.*", "#B877D9"),
         traffic(932, "Harbor", "harbor", "harbor-registry-.*", "#2EBFA5"),
@@ -406,7 +423,7 @@ def panels():
             stat(
                 pid,
                 label,
-                {"x": 12 if pid == 934 else 14, "y": 18, "w": 2, "h": 2},
+                {"x": 12 if pid == PG_REPLICAS_PID else 14, "y": 18, "w": 2, "h": 2},
                 f"({expr}) or vector(-2)",
                 "s",
                 f"Last successful {namespace}/{job} age; "
@@ -439,57 +456,65 @@ def panels():
         )
     )
     for p in result:
-        if p["id"] in (934, 935):
-            p["options"]["text"] = {"titleSize": 11, "valueSize": 20}
-            p["fieldConfig"]["defaults"]["noValue"] = "No data"
-            states = p["fieldConfig"]["defaults"]["mappings"][0]["options"]
+        if p["id"] in (PG_REPLICAS_PID, N8N_BACKUP_PID):
+            options = cast("dict[str, object]", p["options"])
+            options["text"] = {"titleSize": 11, "valueSize": 20}
+            field_config = cast("dict[str, object]", p["fieldConfig"])
+            defaults = cast("dict[str, object]", field_config["defaults"])
+            defaults["noValue"] = "No data"
+            mappings = cast("list[dict[str, object]]", defaults["mappings"])
+            states = cast("dict[str, dict[str, object]]", mappings[0]["options"])
             for code, label in [("-2", "No data"), ("-1", "Never"), ("-3", "Missing")]:
                 states[code]["text"] = label
     return result
 
 
-def build(source=None):
-    """Build the requested result."""
+def build(source: dict[str, object] | None = None) -> dict[str, object]:
+    """Merge the quality panels into a copy of the owner dashboard."""
     d = copy.deepcopy(source if source is not None else json.loads(SOURCE.read_text()))
-    existing = {p["id"]: p for p in d["panels"]}
+    panels_json = cast("list[dict[str, object]]", d["panels"])
+    existing = {cast("int", p["id"]): p for p in panels_json}
     # Owner deletions are authoritative; never resurrect retired/removed widgets.
     additions = [copy.deepcopy(existing[p["id"]]) for p in panels() if p["id"] in existing]
-    occupied = set()
-    for p in d["panels"]:
+    occupied: set[tuple[int, int]] = set()
+    for p in panels_json:
         if p["id"] not in IDS:
-            g = p["gridPos"]
+            g = cast("dict[str, int]", p["gridPos"])
             occupied.update(
                 (x, y)
                 for x in range(g["x"], g["x"] + g["w"])
                 for y in range(g["y"], g["y"] + g["h"])
             )
     for p in additions:
-        if p["id"] in existing:
-            p["gridPos"] = copy.deepcopy(existing[p["id"]]["gridPos"])
-        g = p["gridPos"]
+        pid = cast("int", p["id"])
+        if pid in existing:
+            p["gridPos"] = copy.deepcopy(existing[pid]["gridPos"])
+        g = cast("dict[str, int]", p["gridPos"])
         for x in range(g["x"], g["x"] + g["w"]):
             for y in range(g["y"], g["y"] + g["h"]):
-                if (x, y) in occupied or not (0 <= x < 24 and 0 <= y < 20):
+                if (x, y) in occupied or not (0 <= x < GRID_COLUMNS and 0 <= y < GRID_ROWS):
                     msg = "Quality panel overlaps owner layout; stop rather than move panels"
                     raise ValueError(msg)
                 occupied.add((x, y))
-    replacements = {p["id"]: p for p in additions}
-    d["panels"] = [replacements.get(p["id"], p) for p in d["panels"]]
+    replacements = {cast("int", p["id"]): p for p in additions}
+    d["panels"] = [replacements.get(cast("int", p["id"]), p) for p in panels_json]
     return d
 
 
-def write(d) -> None:
+def write(d: dict[str, object]) -> None:
     # Compact generated widgets only; keep original owner panels byte-formatted.
     # This reduces actual ConfigMap/annotation bytes without relaxing the size guard.
-    """Write the write output."""
+    """Write compacted generated widgets over the owner dashboard file."""
     text = json.dumps(d, ensure_ascii=False, indent=2)
-    for p in d["panels"]:
+    for p in cast("list[dict[str, object]]", d["panels"]):
         if p["id"] not in IDS:
             continue
         block = "\n".join(
             "    " + line for line in json.dumps(p, ensure_ascii=False, indent=2).splitlines()
         )
-        assert text.count(block) == 1
+        if text.count(block) != 1:
+            msg = "Generated widget block must appear exactly once in the dashboard text"
+            raise ValueError(msg)
         text = text.replace(
             block, "    " + json.dumps(p, ensure_ascii=False, separators=(",", ":")), 1
         )

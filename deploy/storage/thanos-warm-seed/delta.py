@@ -8,6 +8,7 @@ from start import INVENTORY, Resource, kube
 
 
 def remote_objects() -> dict[str, int]:
+    """Page through the warm store listing and index object sizes by key."""
     obj = {}
     token: str | None = None
     while True:
@@ -22,7 +23,10 @@ def remote_objects() -> dict[str, int]:
             "--",
             "sh",
             "-ec",
-            'curl -fsS --cacert /tls/ca.crt --resolve thanos-warm-api:9000:127.0.0.1 --aws-sigv4 aws:amz:us-east-1:s3 -u "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" "$1"',
+            "curl -fsS --cacert /tls/ca.crt "
+            "--resolve thanos-warm-api:9000:127.0.0.1 "
+            "--aws-sigv4 aws:amz:us-east-1:s3 "
+            '-u "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" "$1"',
             "list",
             "https://thanos-warm-api:9000/thanos-workshop?" + urlencode(params),
         )
@@ -32,17 +36,24 @@ def remote_objects() -> dict[str, int]:
             if not key or size is None:
                 msg = "ListObjectsV2 Contents missing Key or Size"
                 raise ValueError(msg)
-            assert key not in obj
+            if key in obj:
+                msg = "ListObjectsV2 repeated the same key across pages: " + key
+                raise RuntimeError(msg)
             obj[key] = int(size)
         if root.findtext("{*}IsTruncated") == "false":
             return obj
         nxt = root.findtext("{*}NextContinuationToken")
-        assert nxt
-        assert nxt != token
+        if not nxt:
+            msg = "Truncated listing without a continuation token"
+            raise RuntimeError(msg)
+        if nxt == token:
+            msg = "ListObjectsV2 continuation token did not advance"
+            raise RuntimeError(msg)
         token = nxt
 
 
 def source_pod() -> str:
+    """Return the single reviewed running thanos-disk pod serving the source."""
     pods: list[Resource] = json.loads(
         kube(
             "get",
@@ -54,7 +65,9 @@ def source_pod() -> str:
             "json",
         )
     )["items"]
-    assert len(pods) == 1
+    if len(pods) != 1:
+        msg = "Expected exactly one running thanos-disk pod on socrat-0"
+        raise RuntimeError(msg)
     return pods[0]["metadata"]["name"]
 
 
@@ -66,7 +79,10 @@ if __name__ == "__main__":
     markers = json.loads(
         kube(
             *args,
-            "import json;from pathlib import Path as P;p=P('/host/var/lib/socrat-thanos');print(json.dumps([str(f.relative_to(p)) for f in p.rglob('*mark.json')]))",
+            "import json;from pathlib import Path as P;"
+            "p=P('/host/var/lib/socrat-thanos');"
+            "print(json.dumps([str(f.relative_to(p))"
+            " for f in p.rglob('*mark.json')]))",
         )
     )
 
@@ -74,6 +90,7 @@ if __name__ == "__main__":
     live_dst = {k: n for k, n in dst.items() if k.split("/")[0] not in inactive}
 
     def summary(keys: set[str]) -> dict[str, int | list[str]]:
+        """Count objects and block names for a compared key set."""
         return {"objects": len(keys), "blocks": sorted({k.split("/")[0] for k in keys})}
 
     print(

@@ -27,28 +27,68 @@ if TYPE_CHECKING:
 RESOURCE_NAMES = ("cpu", "memory", "ephemeral-storage")
 
 
+def _verify_unprofiled_fallback(actual: dict[str, object]) -> None:
+    """Verify the injected defaults for a container absent from the profile."""
+    for mode, keys in (
+        ("requests", RESOURCE_NAMES),
+        ("limits", ("memory", "ephemeral-storage")),
+    ):
+        per_mode = cast("dict[str, object]", actual.get(mode, {}))
+        if not all(positive(per_mode.get(key)) for key in keys):
+            raise ValueError(("unprofiled fallback must inject positive defaults", mode, actual))
+    limits = cast("dict[str, object]", actual.get("limits", {}))
+    if "cpu" in limits:
+        raise ValueError(("unprofiled fallback must drop the cpu limit", actual))
+
+
+def _verify_returned_pod(returned: Pod, container_type: str, profile: Profile) -> None:
+    """Compare the dry-run-returned pod against the authoritative profile."""
+    for container in returned["spec"][container_type]:
+        actual = container["resources"]
+        if container["name"] not in profile["containers"]:
+            _verify_unprofiled_fallback(actual)
+            continue
+        expected = profile["containers"][container["name"]]
+        for mode in RESOURCE_MODES:
+            for key, value in expected[mode].items():
+                if quantity(actual[mode][key]) != quantity(value):
+                    raise ValueError(
+                        (
+                            "profiled container resource mismatch",
+                            container["name"],
+                            mode,
+                            key,
+                            actual,
+                            expected,
+                        )
+                    )
+        if expected.get("removeCpuLimit") and "cpu" in actual.get("limits", {}):
+            raise ValueError(("removeCpuLimit profile kept a cpu limit", container["name"], actual))
+        if actual["limits"]["nvidia.com/gpu"] != "1":
+            raise ValueError(("gpu limit must survive admission", container["name"], actual))
+
+
 def check(namespace: str, kubectl: str, kubeconfig: str, profile: Profile, owner_name: str) -> None:
     """Document the check operation."""
     command = [kubectl, "--kubeconfig", kubeconfig, "--request-timeout=30s"]
     selector = {"resource-policy.socrat.io/probe": "preserved"}
     selector.update(dict.fromkeys(profile.get("nodeSelector", {}), "previous"))
-    containers: list[Container] = []
-    for name in profile["containers"]:
-        containers.append(
-            {
-                "name": name,
-                "image": "registry.k8s.io/pause:3.10",
-                "resources": {
-                    "requests": {"cpu": "1m", "memory": "1Mi", "ephemeral-storage": "1Mi"},
-                    "limits": {
-                        "cpu": "8",
-                        "memory": "8Gi",
-                        "ephemeral-storage": "8Gi",
-                        "nvidia.com/gpu": "1",
-                    },
+    containers: list[Container] = [
+        {
+            "name": name,
+            "image": "registry.k8s.io/pause:3.10",
+            "resources": {
+                "requests": {"cpu": "1m", "memory": "1Mi", "ephemeral-storage": "1Mi"},
+                "limits": {
+                    "cpu": "8",
+                    "memory": "8Gi",
+                    "ephemeral-storage": "8Gi",
+                    "nvidia.com/gpu": "1",
                 },
-            }
-        )
+            },
+        }
+        for name in profile["containers"]
+    ]
     containers.append({"name": "unprofiled", "image": "registry.k8s.io/pause:3.10"})
     for container_type in CONTAINER_KINDS:
         spec: PodSpec = {
@@ -90,32 +130,11 @@ def check(namespace: str, kubectl: str, kubeconfig: str, profile: Profile, owner
         )
         returned = cast("Pod", json.loads(result.stdout))
         expected_selector = dict(spec.get("nodeSelector", {}), **profile.get("nodeSelector", {}))
-        assert returned["spec"].get("nodeSelector", {}) == expected_selector, returned["spec"].get(
-            "nodeSelector"
-        )
-        for container in returned["spec"][container_type]:
-            actual = container["resources"]
-            if container["name"] not in profile["containers"]:
-                for mode, keys in (
-                    ("requests", RESOURCE_NAMES),
-                    ("limits", ("memory", "ephemeral-storage")),
-                ):
-                    assert all(positive(actual.get(mode, {}).get(key)) for key in keys), actual
-                assert "cpu" not in actual.get("limits", {}), actual
-                continue
-            expected = profile["containers"][container["name"]]
-            for mode in RESOURCE_MODES:
-                for key, value in expected[mode].items():
-                    assert quantity(actual[mode][key]) == quantity(value), (
-                        container["name"],
-                        mode,
-                        key,
-                        actual,
-                        expected,
-                    )
-            if expected.get("removeCpuLimit"):
-                assert "cpu" not in actual.get("limits", {}), actual
-            assert actual["limits"]["nvidia.com/gpu"] == "1", actual
+        if returned["spec"].get("nodeSelector", {}) != expected_selector:
+            raise ValueError(
+                ("nodeSelector mismatch", returned["spec"].get("nodeSelector"), expected_selector)
+            )
+        _verify_returned_pod(returned, container_type, profile)
         print(container_type + ": authoritative profiles and unprofiled fallback passed")
     print("No workload pods created.")
 

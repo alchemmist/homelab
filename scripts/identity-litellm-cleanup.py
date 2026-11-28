@@ -1,10 +1,18 @@
-"""Internal smoke helper. Caller supplies the just-created fixture's exact UUID."""
+"""Internal smoke helper. Caller supplies the just-created fixture's exact UUID.
+
+Executed remotely over SSH stdin as `python3 - <target>`; the exact fixture id
+arrives as the first command-line argument, never as injected source code.
+"""
 
 import os
 import subprocess
+import sys
 import uuid
 
-assert target.startswith("authentik:")
+target = sys.argv[1]
+if not target.startswith("authentik:"):
+    msg = "Fixture target must be an authentik:<uuid> identity"
+    raise ValueError(msg)
 uuid.UUID(target.split(":", 1)[1])
 os.environ["K3S_CONFIG_FILE"] = "/dev/null"
 code = """import asyncio

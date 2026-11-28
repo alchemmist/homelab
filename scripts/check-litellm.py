@@ -7,9 +7,10 @@ import subprocess
 import urllib.error
 import urllib.request
 from http import HTTPStatus
+from typing import cast
 
 
-def kubectl(*args):
+def kubectl(*args: str) -> str:
     """Perform the kubectl operation."""
     return subprocess.check_output(["kubectl", "-n", "llm", *args], text=True)
 
@@ -23,7 +24,7 @@ base = "http://" + ip + ":4000"
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def request(path, key=None, data=None):
+def request(path: str, key: str | None = None, data: dict[str, object] | None = None) -> object:
     """Perform the HTTP request and return its response."""
     headers = {"Content-Type": "application/json"}
     if key:
@@ -42,40 +43,56 @@ try:
     msg = "Unauthenticated API request succeeded"
     raise AssertionError(msg)
 except urllib.error.HTTPError as exc:
-    assert exc.code == HTTPStatus.UNAUTHORIZED, exc.code
+    if exc.code != HTTPStatus.UNAUTHORIZED:
+        msg = "Unauthenticated API request was rejected with a different status"
+        raise RuntimeError(msg) from exc
 print("unauthenticated API: 401")
-result = request(
-    "/key/generate",
-    master,
-    {
-        "models": [MODEL],
-        "key_alias": "deployment-verification",
-        "duration": "10m",
-        "rpm_limit": 5,
-    },
+result = cast(
+    "dict[str, object]",
+    request(
+        "/key/generate",
+        master,
+        {
+            "models": [MODEL],
+            "key_alias": "deployment-verification",
+            "duration": "10m",
+            "rpm_limit": 5,
+        },
+    ),
 )
-key = result["key"]
+key = cast("str", result["key"])
 try:
     models = request("/v1/models", key)
-    assert any(m["id"] == MODEL for m in models["data"])
-    result = request(
-        "/v1/chat/completions",
-        key,
-        {
-            "model": MODEL,
-            "messages": [
-                {
-                    "role": "user",
-                    "content": "What is 2 + 2? Reply with the answer only.",
-                }
-            ],
-            "max_tokens": 64,
-            "temperature": 0,
-            "chat_template_kwargs": {"enable_thinking": False},
-        },
+    listing = cast("list[object]", cast("dict[str, object]", models)["data"])
+    if not any(cast("dict[str, object]", m)["id"] == MODEL for m in listing):
+        msg = "Issued virtual key cannot list the model"
+        raise RuntimeError(msg)
+    result = cast(
+        "dict[str, object]",
+        request(
+            "/v1/chat/completions",
+            key,
+            {
+                "model": MODEL,
+                "messages": [
+                    {
+                        "role": "user",
+                        "content": "What is 2 + 2? Reply with the answer only.",
+                    }
+                ],
+                "max_tokens": 64,
+                "temperature": 0,
+                "chat_template_kwargs": {"enable_thinking": False},
+            },
+        ),
     )
-    content = result["choices"][0]["message"]["content"]
-    assert content.strip() == "4", "Unexpected arithmetic response"
+    choices = cast("list[object]", result["choices"])
+    first = choices[0] if choices else {}
+    message = cast("dict[str, object]", cast("dict[str, object]", first)["message"])
+    content = cast("str", message["content"])
+    if content.strip() != "4":
+        msg = "Unexpected arithmetic response"
+        raise RuntimeError(msg)
     print("virtual key inference:", content)
 finally:
     request("/key/delete", master, {"keys": [key]})

@@ -12,14 +12,21 @@ import argparse
 import json
 from pathlib import Path
 
+SHA256_HEX_LEN = 64
+SHA256_HEX = "0123456789abcdef"
+
 import yaml
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("--expected-sha256", required=True)
 p.add_argument("--node", required=True, choices=["socrat-0", "socrat-1", "socrat-2"])
 a = p.parse_args()
-assert len(a.expected_sha256) == 64
-assert all(c in "0123456789abcdef" for c in a.expected_sha256)
+if len(a.expected_sha256) != SHA256_HEX_LEN:
+    msg = "Expected SHA256 must be exactly 64 hex characters"
+    raise ValueError(msg)
+if any(c not in SHA256_HEX for c in a.expected_sha256):
+    msg = "Expected SHA256 must contain only lowercase hex characters"
+    raise ValueError(msg)
 root = Path(__file__).resolve().parents[1]
 image = yaml.safe_load((root / "charts/x-ui/values.yaml").read_text())["instances"]["primary"][
     "image"

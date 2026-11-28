@@ -27,6 +27,21 @@
         "INP001",
         "T201"
       ],
+      "ci/quality/common.py": [
+        "S603"
+      ],
+      "ci/vpn/**": [
+        "S603",
+        "S607"
+      ],
+      "ci/vpn/vpn-home-nl-udp-probe.py": [
+        "S101",
+        "PLR2004"
+      ],
+      "ci/vpn/vpn-subscription-migrate.py": [
+        "S104",
+        "S310"
+      ],
       "scripts/**": [
         "INP001",
         "T201",
@@ -48,6 +63,9 @@
         "E402",
         "PLR0913",
         "PLR0915"
+      ],
+      "ansible/roles/identity_integrations/files/netbird_oidc.py": [
+        "TRY004"
       ],
       "charts/**": [
         "INP001",
@@ -73,6 +91,363 @@
       ],
       "services/**": [
         "INP001"
+      ],
+      "ci/quality/install_tools.py": [
+        "S603"
+      ],
+      "ci/quality/npm_smoke.py": [
+        "S603",
+        "S607"
+      ],
+      "ci/quality/tests.py": [
+        "S603"
+      ],
+      "ci/quality/ruff_scope.py": [
+        "S603"
+      ],
+      "ci/quality/install_collections.py": [
+        "S603"
+      ],
+      "charts/openhands/files/cold_backup.py": [
+        "S108",
+        "TRY004"
+      ],
+      "scripts/test-otel-log-runtime.py": [
+        "S108"
+      ],
+      "scripts/spi-pg/finalize.py": [
+        "S608"
+      ],
+      "deploy/storage/thanos-retire/offload.py": [
+        "S104"
+      ],
+      "scripts/spi-pg/transfer.py": [
+        "S608"
+      ],
+      "deploy/storage/thanos-warm-seed/start.py": [
+        "E501"
+      ],
+      "scripts/identity-litellm-smoke.py": [
+        "A002"
+      ],
+      "scripts/identity-branding-smoke.py": [
+        "A002"
+      ],
+      "charts/spi-triage/files/core.py": [
+        "N818",
+        "PLC0415"
+      ],
+      "services/spi/legacy/backend/core.py": [
+        "N818",
+        "PLC0415"
+      ],
+      "services/spi/backend/core.py": [
+        "N818",
+        "PLC0415",
+        "FBT001",
+        "S311"
+      ],
+      "charts/spi-triage/files/durable_wait.py": [
+        "PLC0415"
+      ],
+      "services/spi/legacy/backend/durable_wait.py": [
+        "PLC0415"
+      ],
+      "services/spi/backend/durable_wait.py": [
+        "PLC0415",
+        "SLF001",
+        "C901",
+        "FBT001"
+      ],
+      "charts/spi-triage/files/s3_evidence.py": [
+        "N818",
+        "PLR0913"
+      ],
+      "services/spi/legacy/backend/s3_evidence.py": [
+        "N818",
+        "PLR0913"
+      ],
+      "services/spi/backend/s3_evidence.py": [
+        "N818",
+        "PLR0913"
+      ],
+      "charts/spi-triage/files/dispatcher.py": [
+        "FBT001",
+        "FBT002",
+        "BLE001",
+        "T201"
+      ],
+      "services/spi/legacy/backend/dispatcher.py": [
+        "FBT001",
+        "FBT002",
+        "BLE001",
+        "T201"
+      ],
+      "services/spi/backend/dispatcher.py": [
+        "FBT001",
+        "FBT002",
+        "BLE001",
+        "T201"
+      ],
+      "services/spi/legacy/backend/service.py": [
+        "PLC0415",
+        "T201",
+        "PLR0913"
+      ],
+      "scripts/identity-nature-smoke.py": [
+        "PLR2004"
+      ],
+      "ansible/scripts/vpn-native-image-promote.py": [
+        "C901",
+        "PLR0912"
+      ],
+      "tools/watchdog/runtime/relay.py": [
+        "TRY300",
+        "TRY301",
+        "PLR2004",
+        "S603",
+        "S607",
+        "S104",
+        "C901",
+        "PLR0912",
+        "PLR0915",
+        "T201"
+      ],
+      "ansible/scripts/vpn-home-transit-egress.py": [
+        "C901",
+        "PLR0912"
+      ],
+      "scripts/identity-argocd-refresh-smoke.py": [
+        "A002"
+      ],
+      "scripts/identity-app-access-smoke.py": [
+        "A002"
+      ],
+      "scripts/check-webui-tool-guard.py": [
+        "C901",
+        "PLR0912",
+        "S108"
+      ],
+      "deploy/storage/thanos-retire/retire.py": [
+        "E501"
+      ],
+      "scripts/identity-xui-gateway-smoke.py": [
+        "TRY301"
+      ],
+      "scripts/netbird-critical-transfer.py": [
+        "S608",
+        "BLE001"
+      ],
+      "services/spi/backend/service.py": [
+        "PLC0415",
+        "T201",
+        "PLR0913",
+        "TRY301"
+      ],
+      "services/spi/integrations/evidence/gateway.py": [
+        "TRY300",
+        "TRY301",
+        "PLR2004",
+        "PLR0913",
+        "PLR0911",
+        "PLR0912",
+        "PLR0915",
+        "C901",
+        "N815",
+        "N803",
+        "FBT001",
+        "FBT002",
+        "S104",
+        "S310"
+      ],
+      "charts/spi-triage/files/integrations.py": [
+        "S310",
+        "PLC0415",
+        "C901",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915"
+      ],
+      "services/spi/legacy/backend/integrations.py": [
+        "S310",
+        "PLC0415",
+        "C901",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915"
+      ],
+      "services/spi/backend/integrations.py": [
+        "S310",
+        "PLC0415",
+        "C901",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915",
+        "FBT001",
+        "FBT002",
+        "PLR2004",
+        "TRY301",
+        "EM101"
+      ],
+      "charts/spi-triage/files/telemetry.py": [
+        "PLC0415",
+        "C901",
+        "PLR0911",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915"
+      ],
+      "services/spi/legacy/backend/telemetry.py": [
+        "PLC0415",
+        "C901",
+        "PLR0911",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915"
+      ],
+      "services/spi/backend/telemetry.py": [
+        "PLC0415",
+        "C901",
+        "PLR0911",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915"
+      ],
+      "services/spi/backend/evidence_bundle.py": [
+        "PLC0415",
+        "C901",
+        "PLR0915"
+      ],
+      "charts/spi-triage/files/local_token_counter.py": [
+        "C901",
+        "PLR0912",
+        "BLE001"
+      ],
+      "services/spi/legacy/backend/local_token_counter.py": [
+        "C901",
+        "PLR0912",
+        "BLE001",
+        "PLC0415"
+      ],
+      "services/spi/backend/local_token_counter.py": [
+        "C901",
+        "PLR0912",
+        "BLE001",
+        "PLC0415"
+      ],
+      "charts/spi-triage/files/storage_runtime.py": [
+        "BLE001"
+      ],
+      "services/spi/legacy/backend/storage_runtime.py": [
+        "BLE001"
+      ],
+      "services/spi/backend/storage_runtime.py": [
+        "BLE001"
+      ],
+      "charts/spi-triage/files/github_broker.py": [
+        "BLE001"
+      ],
+      "services/spi/legacy/backend/github_broker.py": [
+        "T201",
+        "S310",
+        "BLE001"
+      ],
+      "services/spi/backend/github_broker.py": [
+        "T201",
+        "S310",
+        "BLE001"
+      ],
+      "charts/spi-triage/files/queue_admin.py": [
+        "S608"
+      ],
+      "services/spi/legacy/backend/queue_admin.py": [
+        "S608"
+      ],
+      "services/spi/backend/queue_admin.py": [
+        "S608",
+        "C901"
+      ],
+      "services/spi/legacy/backend/provenance.py": [
+        "PLC0415"
+      ],
+      "services/spi/backend/provenance.py": [
+        "PLC0415"
+      ],
+      "charts/spi-triage/files/telegram_links.py": [
+        "BLE001"
+      ],
+      "services/spi/legacy/backend/telegram_links.py": [
+        "BLE001"
+      ],
+      "services/spi/backend/telegram_links.py": [
+        "BLE001"
+      ],
+      "charts/spi-triage/files/telegram_delivery.py": [
+        "BLE001",
+        "S110"
+      ],
+      "services/spi/legacy/backend/telegram_delivery.py": [
+        "BLE001",
+        "S110",
+        "PLC0415",
+        "S310",
+        "T201",
+        "PLR0913"
+      ],
+      "services/spi/backend/telegram_delivery.py": [
+        "BLE001",
+        "S110",
+        "PLC0415",
+        "S310",
+        "T201",
+        "PLR0913"
+      ],
+      "scripts/n8n/provision_yandex_alerts.py": [
+        "E501"
+      ],
+      "deploy/storage/thanos-warm-drill/network.py": [
+        "S108"
+      ],
+      "scripts/openhands/automation_transfer.py": [
+        "S608"
+      ],
+      "charts/openhands/files/upgrade_backup.py": [
+        "S108",
+        "TRY004"
+      ],
+      "deploy/openhands/integration/workers/dispatch.py": [
+        "E501",
+        "RUF001"
+      ],
+      "deploy/storage/thanos-warm-seed/delta.py": [
+        "S314"
+      ],
+      "deploy/storage/thanos-warm-seed/watch_first.py": [
+        "E501"
+      ],
+      "scripts/spi-pg/handoff.py": [
+        "SLF001",
+        "E501",
+        "BLE001",
+        "S104"
+      ],
+      "scripts/n8n/lms_certify/build_lms_certify.py": [
+        "E501",
+        "RUF001",
+        "S608"
+      ],
+      "deploy/storage/thanos-warm-drill/inventory.py": [
+        "E501"
+      ],
+      "deploy/storage/thanos-warm-seed/markers.py": [
+        "E501"
+      ],
+      "deploy/storage/thanos-warm-seed/hour_probe.py": [
+        "E501",
+        "S108"
+      ],
+      "deploy/storage/thanos-warm-seed/compare.py": [
+        "E501"
       ]
     },
     "ignoreReasons": {
@@ -103,6 +478,10 @@
       "disallow_any_unimported",
       "disallow_any_decorated",
       "strict_equality_for_none"
+    ],
+    "mypyPath": [
+      "charts/spi-triage/files",
+      "tests/spi_triage"
     ],
     "errorCodes": [
       "explicit-override",
@@ -317,10 +696,10 @@
     "charts/rancher",
     "deploy/wiki-runtime/chart"
   ],
-  "reviewedExceptionDigest": "fdbf4b83755f7ce568da4b53a20b5d23dfb4fa882728e8c1a5def79055935481",
+  "reviewedExceptionDigest": "a279894387c7ed72675c82ca76b3e045843b3658912b885b3e3f004f0a66d21a",
   "frozenCompatibility": {
     "manifest": "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json",
-    "sha256": "347da7660db675cbed3b48f2597a509546123ad3444e70ed08570895e1abd7fe",
+    "sha256": "064f06b684d6529053a56c454316d6afcd7180e8fc264076ebf94c2eedf28e68",
     "canonicalRepository": "https://github.com/alchemmist/spi-triage",
     "directory": "charts/spi-triage/files",
     "count": 17
