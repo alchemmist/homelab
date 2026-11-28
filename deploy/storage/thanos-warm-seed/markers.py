@@ -23,6 +23,7 @@ print(json.dumps(out))
 
 
 def batch(jobs: list[SeedJob]) -> list[tuple[str, int]]:
+    """Collect existing source marks covered by a verified replacement."""
     objects = remote_objects()
     verified = set()
     for job in jobs:
@@ -45,7 +46,9 @@ def batch(jobs: list[SeedJob]) -> list[tuple[str, int]]:
             and v + "/meta.json" in objects
             and v + "/deletion-mark.json" not in objects
         ]
-        assert choices, (u, "no verified replacement")
+        if not choices:
+            msg = "No verified replacement for mark " + str(u) + ": no verified replacement"
+            raise RuntimeError(msg)
         print("existing source mark", u, "covered by verified", choices[0])
         out.append((u + "/deletion-mark.json", size))
     return out

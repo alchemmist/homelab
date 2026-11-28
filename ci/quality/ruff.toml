@@ -118,6 +118,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The embedded verifier payload keeps its authored line layout; it is pinned
 # bytewise to the reviewed one-shot block-verification script.
 "deploy/storage/thanos-warm-seed/watch_first.py" = ["E501"]
+# Warm-seed drill payloads are single reviewed python -c programs that must
+# stay byte-identical for their exec'd pod contracts; /tmp/hour is a disposable
+# in-pod FILESYSTEM objstore mount path, not a host temp directory.
+"deploy/storage/thanos-warm-seed/markers.py" = ["E501"]
+"deploy/storage/thanos-warm-seed/hour_probe.py" = ["E501", "S108"]
+"deploy/storage/thanos-warm-seed/compare.py" = ["E501"]
 # The temporary handoff bridge calls the shared unbound enqueue against the
 # Conn adapter (the sqlite-bound public Store API cannot exist here), keeps
 # its authored single-line activation SQL, fails closed with a reviewed 500

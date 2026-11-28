@@ -438,6 +438,16 @@
       ],
       "deploy/storage/thanos-warm-drill/inventory.py": [
         "E501"
+      ],
+      "deploy/storage/thanos-warm-seed/markers.py": [
+        "E501"
+      ],
+      "deploy/storage/thanos-warm-seed/hour_probe.py": [
+        "E501",
+        "S108"
+      ],
+      "deploy/storage/thanos-warm-seed/compare.py": [
+        "E501"
       ]
     },
     "ignoreReasons": {

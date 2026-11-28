@@ -46,8 +46,11 @@ print('matched time windows',len(rows),flush=True)
 
 
 def main() -> None:
+    """Compare live-raw and warm-S3 Stores over the same verified time windows."""
     rows = json.loads(kube("exec", source_pod(), "--", "python3", "-c", TIMES))
-    assert rows
+    if not rows:
+        msg = "Source pod reported no comparable unmarked time windows"
+        raise RuntimeError(msg)
     st = container(
         "warm-store",
         THANOS,
