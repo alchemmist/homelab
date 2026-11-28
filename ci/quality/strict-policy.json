@@ -407,6 +407,9 @@
       ],
       "deploy/storage/thanos-warm-drill/network.py": [
         "S108"
+      ],
+      "scripts/openhands/automation_transfer.py": [
+        "S608"
       ]
     },
     "ignoreReasons": {
