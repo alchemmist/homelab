@@ -352,8 +352,8 @@ finally:
     finally:
         cleanup = Path(__file__).with_name("identity-litellm-cleanup.py").read_text()
         subprocess.run(
-            [*SSH, "python3", "-"],
-            input=("target=" + repr(fixture_id) + "\n" + cleanup).encode(),
+            [*SSH, "python3", "-", fixture_id],
+            input=cleanup.encode(),
             check=True,
             timeout=90,
         )
