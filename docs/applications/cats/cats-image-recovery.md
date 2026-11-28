@@ -46,18 +46,3 @@ existing archive. Do not print registry credentials or copy containerd stores
 directly. Imports validate content digests. Update `image.digest` in
 `charts/cats/values.yaml`, apply the Helm release, and verify rollout and HTTPS.
 An image cached on existing nodes does not provision future nodes automatically.
-
-## Готовность HTTP перед включением Pod в Service
-
-Запущенный процесс сам по себе не подтверждает ответ сайта. Chart использует
-readiness GET `/` на `service.targetPort`; это не liveness-проверка и не повод
-перезапускать контейнер. Проверка готовности Kubernetes также не проверяет
-версию JS/CSS: содержимое сборки сверяется отдельно.
-
-В закрытой репетиции со штатным `IfNotPresent` Pod на socrat-0 и socrat-3
-прошли HTTP-пробу; на каждом отдельно совпали HTML, JS и CSS. У контрольного
-Pod на socrat-3 порт пробы был намеренно неверным: процесс был Running, файлы
-на 5173 совпали, но Pod оставался неготовым. Это проверка поведения новой
-пробы, а не доказательство причины первого неполного ответа на socrat-3.
-Одноразовые Pod и их изолирующая policy удалены. Проверка не требует включать
-автосинхронизацию Cats и не изменяет работающий Service.
