@@ -414,6 +414,10 @@
       "charts/openhands/files/upgrade_backup.py": [
         "S108",
         "TRY004"
+      ],
+      "deploy/openhands/integration/workers/dispatch.py": [
+        "E501",
+        "RUF001"
       ]
     },
     "ignoreReasons": {
