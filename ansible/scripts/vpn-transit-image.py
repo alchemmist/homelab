@@ -13,10 +13,12 @@ TAG = "localhost/homelab/vpn-transit:" + SHA[:16]
 
 
 def encode(v: object) -> bytes:
+    """Serialize a manifest value as deterministic sorted JSON bytes."""
     return json.dumps(v, sort_keys=True, separators=(",", ":")).encode()
 
 
 def entry(t: tarfile.TarFile, name: str, data: bytes, mode: int = 0o644) -> None:
+    """Append one fixed-mtime archive member so the layer digest stays deterministic."""
     i = tarfile.TarInfo(name)
     i.size = len(data)
     i.mode = mode
@@ -25,8 +27,11 @@ def entry(t: tarfile.TarFile, name: str, data: bytes, mode: int = 0o644) -> None
 
 
 def build(binary: str, output: str) -> dict[str, str]:
+    """Package the trusted static relay into a deterministic scratch image tarball."""
     data = pathlib.Path(binary).read_bytes()
-    assert hashlib.sha256(data).hexdigest() == SHA
+    if hashlib.sha256(data).hexdigest() != SHA:
+        message = f"relay binary {binary} does not match the reviewed digest"
+        raise ValueError(message)
     buf = io.BytesIO()
     with tarfile.open(fileobj=buf, mode="w") as t:
         entry(t, "usr/local/bin/xray", data, 0o755)

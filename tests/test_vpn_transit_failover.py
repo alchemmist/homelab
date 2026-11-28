@@ -182,7 +182,7 @@ def test_image_determinism_and_binary_integrity(
         cfg = json.loads(config_stream.read())
         assert cfg["config"]["User"] == "65532:65532"
     binary.write_bytes(b"changed")
-    with pytest.raises(AssertionError):
+    with pytest.raises(ValueError, match="does not match the reviewed digest"):
         m.build(binary, a)
 
 
