@@ -35,17 +35,35 @@ class CatsImageTest(unittest.TestCase):
     def test_workload_uses_a_tokenless_dedicated_service_account(self) -> None:
         """Avoid the default identity and disable unnecessary API credentials."""
         documents = [
-            document for document in yaml.safe_load_all(self.render()) if document is not None
+            document
+            for document in yaml.safe_load_all(self.render())
+            if document is not None
         ]
         service_account = next(
             document for document in documents if document["kind"] == "ServiceAccount"
         )
-        deployment = next(document for document in documents if document["kind"] == "Deployment")
+        deployment = next(
+            document for document in documents if document["kind"] == "Deployment"
+        )
 
         assert service_account["automountServiceAccountToken"] is False
         pod_spec = deployment["spec"]["template"]["spec"]
         assert pod_spec["serviceAccountName"] == service_account["metadata"]["name"]
         assert pod_spec["automountServiceAccountToken"] is False
+
+    def test_readiness_uses_the_actual_service_target_port(self) -> None:
+        for args in ((), ("--set", "service.targetPort=8081")):
+            docs = {d["kind"]: d for d in yaml.safe_load_all(self.render(*args)) if d}
+            (c,) = docs["Deployment"]["spec"]["template"]["spec"]["containers"]
+            port = docs["Service"]["spec"]["ports"][0]["targetPort"]
+            assert c["ports"] == [{"containerPort": port}]
+            assert c["readinessProbe"] == {
+                "httpGet": {"path": "/", "port": port},
+                "periodSeconds": 5,
+                "timeoutSeconds": 2,
+                "failureThreshold": 2,
+            }
+            assert "livenessProbe" not in c
 
     def test_empty_digest_preserves_explicit_tag_support(self) -> None:
         """Keep an explicit fallback tag when the digest is set empty."""

@@ -55,5 +55,10 @@ spec:
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           ports:
             - containerPort: {{ .Values.service.targetPort }}
+          readinessProbe:
+            httpGet: {path: /, port: {{ .Values.service.targetPort }}}
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 2
           resources:
 {{ toYaml .Values.resources | indent 12 }}
