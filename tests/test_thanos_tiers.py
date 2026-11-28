@@ -1,17 +1,40 @@
 """Retention must be gated by a complete, readable successor, never by age alone."""
 
-import importlib
+import importlib.util
 import json
 import sys
+import types
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "charts" / "thanos" / "files"))
-TIER = importlib.import_module("tier")
-sys.path.pop(0)
+FILES_DIR = Path(__file__).resolve().parents[1] / "charts/thanos/files"
+
+
+def load(name: str) -> types.ModuleType:
+    """Load one chart file by name, keeping its sibling imports resolvable."""
+    spec = importlib.util.spec_from_file_location(name, FILES_DIR / f"{name}.py")
+    if spec is None or spec.loader is None:
+        msg = f"Chart module {name} is not loadable"
+        raise RuntimeError(msg)
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+    sys.path.insert(0, str(FILES_DIR))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
+    return module
+
+
+TIER = load("tier")
 
 WARM_BLOCK = "01M7ZFFHBY4QFR15BTCFKQQ6E6"
 FIVE_BLOCK = "01M7ZFFHBY4QFR15BTCFKQQ6E7"

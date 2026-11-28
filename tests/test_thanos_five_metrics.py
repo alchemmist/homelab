@@ -4,15 +4,35 @@ import importlib.util
 import sys
 import tempfile
 import time
+import types
 import unittest
 from pathlib import Path
 
-FIVE_SOURCE = Path(__file__).resolve().parents[1] / "charts/thanos/files/five_metrics.py"
-sys.path.insert(0, str(FIVE_SOURCE.parent))
-FIVE_SPEC = importlib.util.spec_from_file_location("five_metrics", FIVE_SOURCE)
-FIVE = importlib.util.module_from_spec(FIVE_SPEC)
-FIVE_SPEC.loader.exec_module(FIVE)
-sys.path.pop(0)
+FILES_DIR = Path(__file__).resolve().parents[1] / "charts/thanos/files"
+
+
+def load(name: str) -> types.ModuleType:
+    """Load one chart file by name, keeping its sibling imports resolvable."""
+    spec = importlib.util.spec_from_file_location(name, FILES_DIR / f"{name}.py")
+    if spec is None or spec.loader is None:
+        msg = f"Chart module {name} is not loadable"
+        raise RuntimeError(msg)
+    module = importlib.util.module_from_spec(spec)
+    previous = sys.modules.get(name)
+    sys.modules[name] = module
+    sys.path.insert(0, str(FILES_DIR))
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.path.pop(0)
+        if previous is None:
+            sys.modules.pop(name, None)
+        else:
+            sys.modules[name] = previous
+    return module
+
+
+FIVE = load("five_metrics")
 
 
 HEADROOM = 'socrat_five_bucket_available_bytes{backing_node="socrat-0"}'
