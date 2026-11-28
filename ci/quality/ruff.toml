@@ -109,6 +109,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The dispatch launcher carries reviewed Russian-language agent prompts and
 # homoglyph-tolerant literals; their intent lines stay folded as authored.
 "deploy/openhands/integration/workers/dispatch.py" = ["E501", "RUF001"]
+# The warm-delta report parses ListObjectsV2 responses fetched from the
+# in-cluster TLS-signed RustFS API via k8s exec, not third-party input.
+"deploy/storage/thanos-warm-seed/delta.py" = ["S314"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.

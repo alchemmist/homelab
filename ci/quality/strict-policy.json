@@ -418,6 +418,9 @@
       "deploy/openhands/integration/workers/dispatch.py": [
         "E501",
         "RUF001"
+      ],
+      "deploy/storage/thanos-warm-seed/delta.py": [
+        "S314"
       ]
     },
     "ignoreReasons": {
