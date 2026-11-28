@@ -803,10 +803,10 @@ class BootstrapSafetyTests(unittest.TestCase):
         ):
             user.return_value.pw_uid = 1000
             self.bootstrap.readiness_directory(path)
-            validate.assert_called_once_with(path, directory=True, owner_uid=1000)
+            validate.assert_called_once_with(path=path, directory=True, owner_uid=1000)
             validate.reset_mock()
             self.bootstrap.readiness_directory(self.root)
-            validate.assert_called_once_with(self.root, directory=True, owner_uid=None)
+            validate.assert_called_once_with(path=self.root, directory=True, owner_uid=None)
 
     def test_default_is_no_native_writes(self) -> None:
         """The default run makes no native writes."""
