@@ -410,6 +410,10 @@
       ],
       "scripts/openhands/automation_transfer.py": [
         "S608"
+      ],
+      "charts/openhands/files/upgrade_backup.py": [
+        "S108",
+        "TRY004"
       ]
     },
     "ignoreReasons": {

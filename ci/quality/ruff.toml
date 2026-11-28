@@ -101,6 +101,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The copy engine interpolates only ident()-quoted table/column names whose
 # full sets are verified to match the reviewed target schema beforehand.
 "scripts/openhands/automation_transfer.py" = ["S608"]
+# The upgrade container stages its verified SQLite snapshot under /tmp with
+# umask 077 for the single reviewed run; it is never a shared scratch file.
+# The recipient-key isinstance gate raises RuntimeError so the trusted backup
+# fails closed instead of announcing a TypeError to the operator.
+"charts/openhands/files/upgrade_backup.py" = ["S108", "TRY004"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.
