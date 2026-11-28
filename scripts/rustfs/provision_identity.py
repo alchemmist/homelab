@@ -13,12 +13,12 @@ import argparse
 import importlib.util
 import json
 import os
-import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol, Self, TypedDict, cast
+from secrets import token_urlsafe
+from typing import TYPE_CHECKING, Protocol, Self, TypedDict, cast, override
 
 if TYPE_CHECKING:
     from http.client import HTTPMessage
@@ -29,7 +29,39 @@ BASE = "https://auth.socrat.alchemmist.xyz/api/v3/"
 GROUPS = ("homelab-owner", "homelab-platform-operator")
 # Explicit live-validated human identity; never grant admin to an entire SSO group.
 # UUID is also this provider's signed subject (sub_mode=user_uuid).
-EXPRESSION = 'return {"rustfs_policy": ["consoleAdmin"] if request.user.pk == 5 and str(request.user.uuid) == "9e33877a-3eaa-4541-98eb-8cdc10088ef6" and request.user.username == "alchemmist" else (["spi-console-reader"] if ak_is_group_member(request.user, name="homelab-owner") or ak_is_group_member(request.user, name="homelab-platform-operator") else [])}'
+OWNER_UUID = "9e33877a-3eaa-4541-98eb-8cdc10088ef6"
+CONSOLE_ADMIN_CONDITION = (
+    "request.user.pk == 5"
+    f' and str(request.user.uuid) == "{OWNER_UUID}"'
+    ' and request.user.username == "alchemmist"'
+)
+GROUP_MEMBER_CALL = 'ak_is_group_member(request.user, name="{name}")'
+GROUP_READ_CONDITION = " or ".join(
+    GROUP_MEMBER_CALL.format(name=name) for name in ("homelab-owner", "homelab-platform-operator")
+)
+EXPRESSION = (
+    'return {"rustfs_policy": ["consoleAdmin"] if '
+    + CONSOLE_ADMIN_CONDITION
+    + " else "
+    + '(["spi-console-reader"] if '
+    + GROUP_READ_CONDITION
+    + " else [])}"
+)
+HTTP_NOT_FOUND = 404
+PLAN_MSG = (
+    "Plan: native OIDC + two owner/platform-only proxy applications; "
+    "no memberships/users/roles modified."
+)
+DONE_MSG = (
+    "Dedicated applications reconciled; verify discovery S256/client_secret_post "
+    "and real browser authorization before routes."
+)
+STOP_MSG = (
+    "Identity provisioning stopped; private state may be partial. "
+    "No automatic rollback or existing identity edits."
+)
+
+
 COLLECTIONS = (
     "core/groups/",
     "flows/instances/",
@@ -91,18 +123,19 @@ class Page(TypedDict):
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
+    @override
     def redirect_request(
         self,
-        request: urllib.request.Request,
-        response: IO[bytes] | None,
-        code: int,
-        message: str,
-        headers: HTTPMessage,
-        newurl: str,
+        _req: urllib.request.Request,
+        fp: IO[bytes] | None,
+        _code: int,
+        _msg: str,
+        _headers: HTTPMessage,
+        _newurl: str,
     ) -> Never:
         """Close the body and refuse redirects instead of following them."""
-        if response is not None:
-            response.close()
+        if fp is not None:
+            fp.close()
         msg = "redirect refused"
         raise ValueError(msg)
 
@@ -184,7 +217,7 @@ def call_api(
     except urllib.error.HTTPError as e:
         code = e.code
         e.close()
-        if allow_missing and code == 404:
+        if allow_missing and code == HTTP_NOT_FOUND:
             return None
         msg = "identity request failed"
         raise ValueError(msg) from None
@@ -294,7 +327,7 @@ def load_or_init_client(
         raise ValueError(msg)
     client: dict[str, object] = {
         "client_id": "spi-rustfs-console",
-        "client_secret": secrets.token_urlsafe(48),
+        "client_secret": token_urlsafe(48),
     }
     if session["writable"]:
         fd = os.open(client_record_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -372,9 +405,7 @@ def main() -> None:
     )
     # Inventory-only plan has no mutation, even local client secret persistence.
     if not args.apply:
-        print(
-            "Plan: native OIDC + two owner/platform-only proxy applications; no memberships/users/roles modified."
-        )
+        print(PLAN_MSG)
         return
 
     scope = reconcile_object(
@@ -441,14 +472,11 @@ def main() -> None:
         )
         bindings = [x for x in inventory["policies/bindings/"] if x.get("target") == app["pk"]]
         reconcile_app_bindings(session, bindings, app["pk"], groups)
-    print(
-        "Dedicated applications reconciled; verify discovery S256/client_secret_post and real browser authorization before routes."
-    )
+    print(DONE_MSG)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        msg = "Identity provisioning stopped; private state may be partial. No automatic rollback or existing identity edits."
-        raise SystemExit(msg)
+    except (OSError, ValueError, urllib.error.URLError):
+        raise SystemExit(STOP_MSG) from None
