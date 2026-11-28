@@ -55,7 +55,17 @@ class CatsImageTest(unittest.TestCase):
         for args in ((), ("--set", "service.targetPort=8081")):
             docs = {d["kind"]: d for d in yaml.safe_load_all(self.render(*args)) if d}
             (c,) = docs["Deployment"]["spec"]["template"]["spec"]["containers"]
-            port = docs["Service"]["spec"]["ports"][0]["targetPort"]
+            service = docs["Service"]["spec"]
+            assert service.get("publishNotReadyAddresses", False) is False
+            selector = {
+                "app.kubernetes.io/name": "cats",
+                "app.kubernetes.io/instance": "cats",
+            }
+            assert service["selector"] == selector
+            assert (
+                docs["Deployment"]["spec"]["template"]["metadata"]["labels"] == selector
+            )
+            port = service["ports"][0]["targetPort"]
             assert c["ports"] == [{"containerPort": port}]
             assert c["readinessProbe"] == {
                 "httpGet": {"path": "/", "port": port},
