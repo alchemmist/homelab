@@ -56,7 +56,9 @@ spec:
           ports:
             - containerPort: {{ .Values.service.targetPort }}
           readinessProbe:
-            httpGet: {path: /, port: {{ .Values.service.targetPort }}}
+            httpGet:
+              path: /
+              port: {{ .Values.service.targetPort }}
             periodSeconds: 5
             timeoutSeconds: 2
             failureThreshold: 2
