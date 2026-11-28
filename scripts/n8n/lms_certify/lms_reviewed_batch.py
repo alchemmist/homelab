@@ -294,7 +294,7 @@ ORACLE_JS += r"""
 """
 
 
-def count_probe(initial, condition) -> str:
+def count_probe(initial: int, condition: str) -> str:
     return f"n={initial}\nwhile True:\n s=input(); n+=1\n if {condition}: break\nprint(n)"
 
 
@@ -310,7 +310,7 @@ SPECS["while-intro/count-lines"] = (
 )
 
 
-def table_probe(i, j, value) -> str:
+def table_probe(i: str, j: str, value: str) -> str:
     return f'n=int(input())\nfor i in {i}:\n for j in {j}:\n  print(f"{{i}} * {{j}} = {{{value}}}")'
 
 
