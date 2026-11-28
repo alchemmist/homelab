@@ -12,6 +12,7 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+from typing import cast
 
 ENTRIES = ("home", "vps")
 MIN_STREAK_THRESHOLD = 2
@@ -21,8 +22,8 @@ MAX_OBSERVATIONS_PER_ROUND = 32
 MAX_INPUT_BYTES = 65_536
 
 
-def initial(published):
-    """Execute initial."""
+def initial(published: list[str]) -> dict[str, object]:
+    """Build the initial publication state for a known nonempty entry set."""
     if not published or not set(published) <= set(ENTRIES):
         msg = "Nonempty known publication required"
         raise ValueError(msg)
@@ -35,24 +36,25 @@ def initial(published):
     }
 
 
-def require_valid_policy(now, max_age, threshold) -> None:
+def require_valid_policy(now: int, max_age: int, threshold: int) -> None:
     """Fail on malformed clocks or out-of-range freshness/streak policy."""
     if type(now) is not int or threshold < MIN_STREAK_THRESHOLD or max_age < 1:
         msg = "Invalid policy"
         raise ValueError(msg)
 
 
-def require_valid_inputs(state, required) -> None:
+def require_valid_inputs(state: dict[str, object], required: dict[str, list[str]]) -> None:
     """Fail unless the publication state and required vantage registry are sane."""
     if set(required) != set(ENTRIES):
         msg = "Complete entry policy required"
         raise ValueError(msg)
-    if not state.get("published") or not set(state["published"]) <= set(ENTRIES):
+    if not state.get("published") or not set(cast("list[str]", state["published"])) <= set(ENTRIES):
         msg = "Invalid previous publication"
         raise ValueError(msg)
     for entry in ENTRIES:
-        if not isinstance(required[entry], list) or not all(
-            isinstance(v, str) and 0 < len(v) <= MAX_VANTAGE_ID_LENGTH for v in required[entry]
+        values: object = required[entry]
+        if not isinstance(values, list) or not all(
+            isinstance(v, str) and 0 < len(v) <= MAX_VANTAGE_ID_LENGTH for v in values
         ):
             msg = "Invalid vantage registry"
             raise ValueError(msg)
@@ -64,14 +66,16 @@ def require_valid_inputs(state, required) -> None:
             raise ValueError(msg)
 
 
-def collect_rows(observations) -> dict:
+def collect_rows(
+    observations: list[dict[str, object]],
+) -> dict[tuple[str, str], dict[str, object]]:
     """Index bounded round observations by (entry, vantage), validating shape."""
-    rows = {}
+    rows: dict[tuple[str, str], dict[str, object]] = {}
     for o in observations:
         if o.get("entry") not in ENTRIES or not isinstance(o.get("vantage"), str):
             msg = "Unknown observation"
             raise ValueError(msg)
-        key = (o["entry"], o["vantage"])
+        key = (cast("str", o["entry"]), cast("str", o["vantage"]))
         if key in rows:
             msg = "Duplicate vantage for entry"
             raise ValueError(msg)
@@ -86,59 +90,78 @@ def collect_rows(observations) -> dict:
     return rows
 
 
-def fresh_evidence(candidates, now, max_age) -> bool:
+def fresh_evidence(candidates: list[dict[str, object] | None], now: int, max_age: int) -> bool:
     """Return True if all required vantages are fresh, backend and non-local."""
     return all(
-        o and not o["local_only"] and 0 <= now - o["checked_at"] <= max_age for o in candidates
-    )
-
-
-def has_reused_evidence(entry, candidates, state) -> bool:
-    """Return True if any vantage presented a timestamp at or before its watermark."""
-    return any(
-        o["checked_at"] <= state["watermarks"].get(entry + "|" + o["vantage"], -1)
+        o is not None and not o["local_only"] and 0 <= now - cast("int", o["checked_at"]) <= max_age
         for o in candidates
     )
 
 
-def reset_streak(nxt, entry) -> None:
+def has_reused_evidence(
+    entry: str, candidates: list[dict[str, object]], state: dict[str, object]
+) -> bool:
+    """Return True if any vantage presented a timestamp at or before its watermark."""
+    watermarks = cast("dict[str, int]", state["watermarks"])
+    return any(
+        cast("int", o["checked_at"]) <= watermarks.get(entry + "|" + cast("str", o["vantage"]), -1)
+        for o in candidates
+    )
+
+
+def reset_streak(nxt: dict[str, object], entry: str) -> None:
     """Clear an entry's up/down streak counters after a holding outcome."""
-    nxt["streaks"][entry] = {"up": 0, "down": 0}
+    cast("dict[str, dict[str, int]]", nxt["streaks"])[entry] = {"up": 0, "down": 0}
 
 
-def entry_status(entry, candidates, state, nxt, now, max_age) -> str:
+def entry_status(
+    entry: str,
+    candidates: list[dict[str, object] | None],
+    state: dict[str, object],
+    nxt: dict[str, object],
+    now: int,
+    max_age: int,
+) -> str:
     """Return the outcome for one entry, updating watermarks and streaks."""
     if not fresh_evidence(candidates, now, max_age):
         reset_streak(nxt, entry)
         return "missing_stale_or_local"
     # Every required vantage must contribute a NEW timestamp, not reused samples.
-    if has_reused_evidence(entry, candidates, state):
+    if has_reused_evidence(entry, cast("list[dict[str, object]]", candidates), state):
         reset_streak(nxt, entry)
         return "reused_evidence"
+    watermarks = cast("dict[str, int]", nxt["watermarks"])
     for o in candidates:
-        nxt["watermarks"][entry + "|" + o["vantage"]] = o["checked_at"]
-    passed = [o["backend_ok"] for o in candidates]
+        if o is None:
+            msg = "Fresh evidence cannot expose a missing required vantage"
+            raise ValueError(msg)
+        watermarks[entry + "|" + cast("str", o["vantage"])] = cast("int", o["checked_at"])
+    passed = [cast("bool", o["backend_ok"]) for o in cast("list[dict[str, object]]", candidates)]
+    streaks = cast("dict[str, dict[str, int]]", nxt["streaks"])
     if any(passed) and not all(passed):
         reset_streak(nxt, entry)
         return "partitioned"
     kind = "up" if all(passed) else "down"
-    nxt["streaks"][entry][kind] += 1
-    nxt["streaks"][entry]["down" if kind == "up" else "up"] = 0
+    streaks[entry][kind] += 1
+    streaks[entry]["down" if kind == "up" else "up"] = 0
     return kind
 
 
-def propose_publication(state, nxt, threshold):
+def propose_publication(
+    state: dict[str, object], nxt: dict[str, object], threshold: int
+) -> set[str]:
     """Add/drop entries once their up/down streaks cross the threshold."""
-    proposed = set(state["published"])
+    proposed = set(cast("list[str]", state["published"]))
+    streaks = cast("dict[str, dict[str, int]]", nxt["streaks"])
     for entry in ENTRIES:
-        if nxt["streaks"][entry]["up"] >= threshold:
+        if streaks[entry]["up"] >= threshold:
             proposed.add(entry)
-        if nxt["streaks"][entry]["down"] >= threshold:
+        if streaks[entry]["down"] >= threshold:
             proposed.discard(entry)
     return proposed
 
 
-def decision_of(hold: bool, nxt, state) -> str:
+def decision_of(*, hold: bool, nxt: dict[str, object], state: dict[str, object]) -> str:
     """Translate the hold flag and proposed publication into a decision."""
     if hold:
         return "hold_review"
@@ -147,22 +170,29 @@ def decision_of(hold: bool, nxt, state) -> str:
     return "hold_hysteresis_or_stable"
 
 
-def plan(state, batch, required, now, max_age=90, threshold=3):
+def plan(
+    state: dict[str, object],
+    batch: dict[str, object],
+    required: dict[str, list[str]],
+    now: int,
+    max_age: int = 90,
+    threshold: int = 3,
+) -> dict[str, object]:
     # The exact same accepted result must be distributed to ALL authorities;
     # neither local loopback nor independent per-authority rendering is consensus.
-    """Execute plan."""
+    """Plan one bounded offline decision round from reviewed observations."""
     require_valid_policy(now, max_age, threshold)
     require_valid_inputs(state, required)
     if (
         type(batch.get("round")) is not int
-        or len(batch.get("observations", [])) > MAX_OBSERVATIONS_PER_ROUND
+        or len(cast("list[object]", batch.get("observations", []))) > MAX_OBSERVATIONS_PER_ROUND
     ):
         msg = "Invalid bounded round"
         raise ValueError(msg)
     fingerprint = hashlib.sha256(
         json.dumps(batch, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    if batch["round"] < state["last_round"]:
+    if cast("int", batch["round"]) < cast("int", state["last_round"]):
         msg = "Out-of-order round"
         raise ValueError(msg)
     if batch["round"] == state["last_round"]:
@@ -179,14 +209,14 @@ def plan(state, batch, required, now, max_age=90, threshold=3):
     nxt = copy.deepcopy(state)
     nxt["last_round"] = batch["round"]
     nxt["last_fingerprint"] = fingerprint
-    rows = collect_rows(batch["observations"])
-    status = {}
+    rows = collect_rows(cast("list[dict[str, object]]", batch["observations"]))
+    status: dict[str, object] = {}
     hold = False
     for entry in ENTRIES:
         candidates = [rows.get((entry, v)) for v in required[entry]]
         status[entry] = entry_status(entry, candidates, state, nxt, now, max_age)
         hold = hold or status[entry] not in ("up", "down")
-    proposed = set(state["published"])
+    proposed = set(cast("list[str]", state["published"]))
     if not hold:
         proposed = propose_publication(state, nxt, threshold)
         if not proposed:
@@ -197,7 +227,7 @@ def plan(state, batch, required, now, max_age=90, threshold=3):
     return {
         "state": nxt,
         "writes": False,
-        "decision": decision_of(hold, nxt, state),
+        "decision": decision_of(hold=hold, nxt=nxt, state=state),
         "observations": status,
         "ready_to_publish": False,
         "gate": "OFFLINE ONLY; publisher/leadership/leases and partition policy not approved",
@@ -209,7 +239,9 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("input", type=Path)
     args = p.parse_args()
-    assert args.input.stat().st_size <= MAX_INPUT_BYTES
+    if args.input.stat().st_size > MAX_INPUT_BYTES:
+        msg = "Input batch exceeds the offline bound"
+        raise ValueError(msg)
     data = json.loads(args.input.read_text())
     print(
         json.dumps(
