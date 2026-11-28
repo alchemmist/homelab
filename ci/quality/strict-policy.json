@@ -448,6 +448,9 @@
       ],
       "deploy/storage/thanos-warm-seed/compare.py": [
         "E501"
+      ],
+      "deploy/storage/thanos-warm-seed/bootstrap_reader.py": [
+        "S108"
       ]
     },
     "ignoreReasons": {

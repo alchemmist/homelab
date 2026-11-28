@@ -124,6 +124,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "deploy/storage/thanos-warm-seed/markers.py" = ["E501"]
 "deploy/storage/thanos-warm-seed/hour_probe.py" = ["E501", "S108"]
 "deploy/storage/thanos-warm-seed/compare.py" = ["E501"]
+# The bootstrap Job's /tmp/mc download and mount paths are in-container paths on
+# a tmpfs-backed emptyDir (sizeLimit 96Mi) with readOnlyRootFilesystem; the S108
+# host-temp heuristic does not apply to that reviewed pod layout.
+"deploy/storage/thanos-warm-seed/bootstrap_reader.py" = ["S108"]
 # The temporary handoff bridge calls the shared unbound enqueue against the
 # Conn adapter (the sqlite-bound public Store API cannot exist here), keeps
 # its authored single-line activation SQL, fails closed with a reviewed 500

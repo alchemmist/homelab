@@ -3,6 +3,7 @@
 
 import json
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -14,14 +15,26 @@ root = (
 )
 
 
-def sql(s) -> str:
+def sql(s: str) -> str:
     """Quote a string as a single SQL literal."""
     escaped: str = s.replace("'", "''")
     return "'" + escaped + "'"
 
 
 print("BEGIN;")
-for key, (contract, stdin, stdout, faults) in SPECS.items():
+for key, spec in SPECS.items():
+    entry = cast("tuple[object, ...]", spec)
+    (
+        contract,
+        stdin,
+        stdout,
+        faults,
+    ) = (
+        cast("str", entry[0]),
+        cast("str", entry[1]),
+        cast("str", entry[2]),
+        cast("list[tuple[str, str]]", entry[3]),
+    )
     lesson, task = key.split("/")
     path = root / lesson / "tasks" / task
     suite = yaml.safe_load((path / "tests.yaml").read_text())
@@ -31,13 +44,13 @@ for key, (contract, stdin, stdout, faults) in SPECS.items():
         if c.get("public")
     ]
     data = {
-        "statement": (path / "statement.md").read_text(),
+        "statement": str((path / "statement.md").read_text()),
         "contract": contract,
         "calls": 0,
         "cases": [],
         "examples": examples or [{"input": stdin, "output": stdout}],
         "example_origin": "canonical" if examples else "operator_fixture",
-        "faults": [["empty", "pass"], *faults],
+        "faults": [["empty", "pass"], *[list(fault) for fault in faults]],
     }
     if contract == "noinput_reviewed":
         data.update(
@@ -47,9 +60,12 @@ for key, (contract, stdin, stdout, faults) in SPECS.items():
         )
     if contract == "beautiful_digits":
         data["targetedCases"] = [
-            {"input": "513\n", "output": "Вы ввели красивое число\n"},
-            {"input": "777\n", "output": "Вы ввели красивое число\n"},
-            {"input": "124\n", "output": "Жаль, вы ввели обычное число\n"},
+            {"input": x, "output": y}
+            for x, y in (
+                ("513\n", "Вы ввели красивое число\n"),
+                ("777\n", "Вы ввели красивое число\n"),
+                ("124\n", "Жаль, вы ввели обычное число\n"),
+            )
         ]
     if contract == "adjacent_sums":
         data["targetedCases"] = [{"input": "258\n", "output": "137\n"}]
@@ -66,7 +82,9 @@ for key, (contract, stdin, stdout, faults) in SPECS.items():
             for x in ("раз\n2\nтри\n", "3\n2\n1\n", "1 \n2\n3\n")
         ]
     if contract.startswith("until_"):
-        assert examples, "Loop contract requires canonical examples"
+        if not examples:
+            message = f"Loop contract {contract} requires canonical examples"
+            raise ValueError(message)
         cases = {
             "until_zero": ("-2\n1\n0\n9\n", "-2\n1\n"),
             "until_nonmultiple": ("0\n-20\n4\n10\n", "0\n-20\n"),

@@ -3,14 +3,23 @@
 import json
 import secrets
 import sys
+from typing import Final, cast
 
 from start import BASE, RES, SEC, create, kube
+
+SHIPPER_ROLE_ARGV = 3
+ROLE_CHOICES: Final = ("shipper", "compactor", "tier-marker")
 
 NAME = "thanos-warm-store-reader"
 ROOT = "thanos-warm-root"
 RUST = "rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2"
 RELEASE = "RELEASE.2025-08-13T08-35-41Z"
 SHA = "01f866e9c5f9b87c2b09116fa5d7c06695b106242d829a8bb32990c00312e891"
+FETCH_COMMAND = (
+    "curl -fsSL --retry 2 --max-time 90 -o /tmp/mc "
+    f"https://github.com/minio/mc/releases/download/{RELEASE}/mc.linux-amd64.{RELEASE}; "
+    'echo "' + SHA + '  /tmp/mc" | sha256sum -c -; chmod 0500 /tmp/mc'
+)
 POLICY = {
     "Version": "2012-10-17",
     "Statement": [
@@ -28,16 +37,50 @@ POLICY = {
 }
 
 
+def _role_policy(role: str) -> dict[str, object]:
+    """Widen the read-only policy with the role-specific S3 permissions."""
+    policy: dict[str, object] = json.loads(json.dumps(POLICY))
+    statements = cast("list[dict[str, object]]", policy["Statement"])
+    statements[0]["Action"] = [
+        *cast("list[str]", statements[0]["Action"]),
+        "s3:ListBucketMultipartUploads",
+    ]
+    statements[1]["Action"] = [
+        *cast("list[str]", statements[1]["Action"]),
+        "s3:PutObject",
+        "s3:AbortMultipartUpload",
+        "s3:ListMultipartUploadParts",
+    ]
+    if role == "compactor":
+        statements[1]["Action"] = [*cast("list[str]", statements[1]["Action"]), "s3:DeleteObject"]
+    if role == "tier-marker":
+        policy = json.loads(json.dumps(POLICY))
+        cast("list[dict[str, object]]", policy["Statement"]).append(
+            {
+                "Effect": "Allow",
+                "Action": ["s3:PutObject"],
+                "Resource": [
+                    "arn:aws:s3:::thanos-workshop/*/" + f + "-mark.json"
+                    for f in ("deletion", "no-downsample", "no-compact")
+                ],
+            }
+        )
+    return policy
+
+
 def main() -> None:
+    """Provision one new bucket-scoped Store identity for one of three roles."""
     fixture = sys.argv[1:] == ["--run", "--synthetic-hour"]
     role = (
         sys.argv[2]
-        if len(sys.argv) == 3
+        if len(sys.argv) == SHIPPER_ROLE_ARGV
         and sys.argv[1] == "--run"
-        and sys.argv[2] in ("shipper", "compactor", "tier-marker")
+        and sys.argv[2] in ROLE_CHOICES
         else None
     )
-    assert role or fixture or sys.argv[1:] == ["--run"]
+    if not (role or fixture or sys.argv[1:] == ["--run"]):
+        message = f"unsupported argv: {sys.argv[1:]!r}"
+        raise ValueError(message)
     name = "thanos-hour-fixture-reader" if fixture else NAME
     if role:
         name = "thanos-warm-" + role
@@ -76,11 +119,7 @@ def main() -> None:
         "name": "fetch",
         **base,
         "volumeMounts": [tmp],
-        "command": [
-            "sh",
-            "-ec",
-            f'curl -fsSL --retry 2 --max-time 90 -o /tmp/mc https://github.com/minio/mc/releases/download/{RELEASE}/mc.linux-amd64.{RELEASE}; echo "{SHA}  /tmp/mc" | sha256sum -c -; chmod 0500 /tmp/mc',
-        ],
+        "command": ["sh", "-ec", FETCH_COMMAND],
     }
     script = """set -eu
 umask 077
@@ -105,27 +144,7 @@ echo 'workshop read-only policy attached'
     mounts = [tmp, trust]
     command = script
     if role:
-        policy = json.loads(json.dumps(POLICY))
-        policy["Statement"][0]["Action"].append("s3:ListBucketMultipartUploads")
-        policy["Statement"][1]["Action"] += [
-            "s3:PutObject",
-            "s3:AbortMultipartUpload",
-            "s3:ListMultipartUploadParts",
-        ]
-        if role == "compactor":
-            policy["Statement"][1]["Action"].append("s3:DeleteObject")
-        if role == "tier-marker":
-            policy = json.loads(json.dumps(POLICY))
-            policy["Statement"].append(
-                {
-                    "Effect": "Allow",
-                    "Action": ["s3:PutObject"],
-                    "Resource": [
-                        "arn:aws:s3:::thanos-workshop/*/" + f + "-mark.json"
-                        for f in ("deletion", "no-downsample", "no-compact")
-                    ],
-                }
-            )
+        policy = _role_policy(role)
         policy_value["value"] = json.dumps(policy)
         command = script.replace("thanos-workshop-read", "thanos-workshop-" + role).replace(
             "workshop read-only policy attached",
@@ -154,15 +173,15 @@ echo 'workshop read-only policy attached'
                 },
             }
         ]
-        for res in ("300000", "3600000"):
-            mounts.append(
-                {
-                    "name": "fixture",
-                    "mountPath": "/fixture/" + res,
-                    "subPath": sub + "/" + res,
-                    "readOnly": True,
-                }
-            )
+        mounts.extend(
+            {
+                "name": "fixture",
+                "mountPath": "/fixture/" + res,
+                "subPath": sub + "/" + res,
+                "readOnly": True,
+            }
+            for res in ("300000", "3600000")
+        )
         command = script.replace("thanos-workshop-read", "thanos-hour-fixture-read").replace(
             "printf '%s'",
             """/tmp/mc mb warm/thanos-hour-fixture >/dev/null
