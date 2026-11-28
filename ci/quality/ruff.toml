@@ -120,6 +120,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # its authored single-line activation SQL, fails closed with a reviewed 500
 # on any unexpected failure and serves the in-cluster cutover listener.
 "scripts/spi-pg/handoff.py" = ["SLF001", "E501", "BLE001", "S104"]
+# The workflow builder carries reviewed Russian-language certificates, prompts
+# and JS bodies in folded single lines, and issues only literal reviewed SQL
+# texts with values bound through queryReplacement templates.
+"scripts/n8n/lms_certify/build_lms_certify.py" = ["E501", "RUF001", "S608"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.

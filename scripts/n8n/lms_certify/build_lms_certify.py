@@ -2,7 +2,9 @@
 """Build the importable pilot workflow. Does not activate or deploy anything."""
 
 import json
+from itertools import pairwise
 from pathlib import Path
+from typing import cast
 from uuid import NAMESPACE_URL, uuid5
 
 from scripts.n8n.lms_certify.lms_reviewed_batch import ORACLE_JS, SPECS
@@ -16,7 +18,16 @@ nodes: list[dict[str, object]] = []
 edges: dict[str, dict[str, list[list[dict[str, object]]]]] = {}
 
 
-def node(name: str, kind, version, params, x, y, credential=None) -> str:
+def node(
+    name: str,
+    kind: str,
+    version: float,
+    params: dict[str, object],
+    x: int,
+    y: int,
+    credential: tuple[str, str] | None = None,
+) -> str:
+    """Register one workflow node with a deterministic id and position."""
     out = {
         "id": str(uuid5(NAMESPACE_URL, "lms-certification/" + name)),
         "name": name,
@@ -32,23 +43,27 @@ def node(name: str, kind, version, params, x, y, credential=None) -> str:
     return name
 
 
-def link(a, b, port=0) -> None:
+def link(a: str, b: str, port: int = 0) -> None:
+    """Connect node a to node b on the reviewed main port."""
     branches: list[list[dict[str, object]]] = edges.setdefault(a, {"main": []})["main"]
     while len(branches) <= port:
         branches.append([])
     branches[port].append({"node": b, "type": "main", "index": 0})
 
 
-def chain(*names) -> None:
-    for a, b in zip(names, names[1:], strict=False):
+def chain(*names: str) -> None:
+    """Link the named nodes into one sequential main branch."""
+    for a, b in pairwise(names):
         link(a, b)
 
 
-def code(name, js, x, y) -> str:
+def code(name: str, js: str, x: int, y: int) -> str:
+    """Register a code node with its reviewed JavaScript body."""
     return node(name, "code", 2, {"jsCode": js}, x, y)
 
 
-def check(name, expr, x, y) -> str:
+def check(name: str, expr: str, x: int, y: int) -> str:
+    """Register a boolean gate node over the reviewed expression."""
     return node(
         name,
         "if",
@@ -76,8 +91,18 @@ def check(name, expr, x, y) -> str:
     )
 
 
-def http(name, url, x, y, *, body=None, role=None, query=None) -> str:
-    params = {
+def http(
+    name: str,
+    url: str,
+    x: int,
+    y: int,
+    *,
+    body: str | None = None,
+    role: str | None = None,
+    query: str | None = None,
+) -> str:
+    """Register an HTTP request node with reviewed auth and timeouts."""
+    params: dict[str, object] = {
         "url": url,
         "options": {
             "timeout": 180000 if role == "LITELLM" else 90000 if body else 8000,
@@ -90,28 +115,33 @@ def http(name, url, x, y, *, body=None, role=None, query=None) -> str:
             },
         },
     }
-    credential = None
+    credential: tuple[str, str] | None = None
     if body:
         params.update(
-            method="POST",
-            sendBody=True,
-            specifyBody="json",
-            jsonBody="={{ JSON.stringify(" + body + ") }}",
-            authentication="genericCredentialType",
-            genericAuthType="httpHeaderAuth",
+            {
+                "method": "POST",
+                "sendBody": True,
+                "specifyBody": "json",
+                "jsonBody": "={{ JSON.stringify(" + body + ") }}",
+                "authentication": "genericCredentialType",
+                "genericAuthType": "httpHeaderAuth",
+            }
         )
-        credential = ("httpHeaderAuth", role)
+        credential = ("httpHeaderAuth", cast("str", role))
     if query:
         params.update(
-            sendQuery=True,
-            queryParameters={"parameters": [{"name": "query", "value": query}]},
+            {
+                "sendQuery": True,
+                "queryParameters": {"parameters": [{"name": "query", "value": query}]},
+            }
         )
     result = node(name, "httpRequest", 4.2, params, x, y, credential)
     nodes[-1]["onError"] = "continueRegularOutput"
     return result
 
 
-def pg(name, sql, args, x, y) -> str:
+def pg(name: str, sql: str, args: str, x: int, y: int) -> str:
+    """Register a parameterized postgres node with its reviewed SQL text."""
     return node(
         name,
         "postgres",
@@ -127,7 +157,8 @@ def pg(name, sql, args, x, y) -> str:
     )
 
 
-def idle(prefix, x, y) -> tuple[str, str]:
+def idle(prefix: str, x: int, y: int) -> tuple[str, str]:
+    """Register the two admission probes and return their node names."""
     # Timestamp the original samples, not the Prometheus query evaluation.
     selector = '{__name__=~"vllm:num_requests_(running|waiting)",model_name="' + MODEL + '"}'
     values = http(prefix + " queue depth", PROM, x, y, query=selector)
@@ -224,7 +255,9 @@ reviewed = sorted(
     {"differential_v1", "echo", "sum", "length", "parity", "sign", "leap"}
     | {spec[0] for spec in SPECS.values()}
 )
-assert all(name.isidentifier() and name.isascii() for name in reviewed)
+if not all(name.isidentifier() and name.isascii() for name in reviewed):
+    msg = "Reviewed allowlist must contain only plain ASCII identifiers"
+    raise ValueError(msg)
 contract_list = ",".join(repr(name) for name in reviewed)
 # Only rebind reviewed, plain-prose contracts; do not normalize whitespace inside
 # source listings, formatted templates or arbitrary statements. SQL folds only
@@ -361,11 +394,13 @@ terminal = pg(
 )
 
 
-def ref(name) -> str:
+def ref(name: str) -> str:
+    """Serialize a node reference for embedding into reviewed JavaScript."""
     return "$(" + json.dumps(name) + ").item.json"
 
 
-def reducer(name, route, js, x, y) -> str:
+def reducer(name: str, route: str, js: str, x: int, y: int) -> str:
+    """Register the shared route reducer over the reviewed service contract."""
     n = code(
         name,
         f"""const {{phase,data}} = {ref(route)};
@@ -399,7 +434,7 @@ phase_specs = [
     ("triage", "Run disputed case on witness"),
     ("plausible", "Check probe on a correct case"),
 ]
-previous = None
+previous: str | None = None
 for i, (phase, title) in enumerate(phase_specs):
     y = i * 300 + 120
     route = check("Phase: " + phase, "$json.phase === " + json.dumps(phase), 1490 + i * 240, y)
@@ -673,11 +708,13 @@ return {{json: {{phase:next,data}}}};"""
                 else "Route private test verdict"
             )
         chain(route, req, reducer(label, route, logic, x + 220, y))
-link(previous, terminal, 1)
+link(cast("str", previous), terminal, 1)
 
-assert len({n["name"] for n in nodes}) == len(nodes) == len({n["id"] for n in nodes}), (
-    "Duplicate node names or IDs"
-)
+if len({str(n["name"]) for n in nodes}) != len(nodes) or len({str(n["id"]) for n in nodes}) != len(
+    nodes
+):
+    msg = "Duplicate node names or IDs"
+    raise ValueError(msg)
 workflow = {
     "name": "LMS certification — reviewed queue",
     "nodes": nodes,
