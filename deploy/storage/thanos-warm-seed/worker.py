@@ -13,6 +13,8 @@ HOST = "thanos-warm-api:9000"
 CHUNK = 2**20
 RATE = 24 * 2**20
 CTX = ssl.create_default_context(cafile="/trust/ca.crt")
+HTTP_OK = 200
+HTTP_NOT_FOUND = 404
 
 
 class Capability(TypedDict):
@@ -25,11 +27,21 @@ class Capability(TypedDict):
 
 
 def digest_local(path: Path) -> str:
+    """Hash the local seed file without reading it through HTTP."""
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
+def _verify_put_result(key: str, status: int, sent: int, expected: int) -> None:
+    """Accept the PUT only when acknowledged as complete at full length."""
+    if status != HTTP_OK:
+        raise RuntimeError((key, "PUT", status))
+    if sent != expected:
+        raise RuntimeError((key, "PUT", "bytes short of content length", sent))
+
+
 def transfer(key: str, spec: Capability) -> str:
+    """Upload or fetch one immutable object and verify its readback digest."""
     path = ROOT / key
     if path.resolve() != path or not path.is_file() or path.stat().st_size != spec["bytes"]:
         raise RuntimeError("source changed: " + key)
@@ -41,7 +53,7 @@ def transfer(key: str, spec: Capability) -> str:
         res = conn.getresponse()
         status = res.status
         res.read()
-        if status == 404:
+        if status == HTTP_NOT_FOUND:
             conn.putrequest("PUT", spec["PUT"])
             conn.putheader("Content-Length", str(n))
             conn.putheader("If-None-Match", "*")
@@ -57,27 +69,32 @@ def transfer(key: str, spec: Capability) -> str:
             res = conn.getresponse()
             status = res.status
             res.read()
-            assert status == 200 and sent == n, (key, "PUT", status)
+            _verify_put_result(key, status, sent, n)
             source_hash = h.hexdigest()
-        elif status == 200:
+        elif status == HTTP_OK:
             source_hash = digest_local(path)
         else:
             raise RuntimeError((key, "HEAD", status))
         conn.request("GET", spec["GET"])
         res = conn.getresponse()
-        assert res.status == 200, (key, "GET", res.status)
+        if res.status != HTTP_OK:
+            raise RuntimeError((key, "GET", res.status))
         h = hashlib.sha256()
         read = 0
         while b := res.read(CHUNK):
             h.update(b)
             read += len(b)
-        assert read == n and h.hexdigest() == source_hash, (key, "readback mismatch")
+        if read != n:
+            raise RuntimeError((key, "readback mismatch", read))
+        if h.hexdigest() != source_hash:
+            raise RuntimeError((key, "readback mismatch"))
         return source_hash
     finally:
         conn.close()
 
 
 def main() -> None:
+    """Walk the capability list, seeding and verifying every reviewed object."""
     batch: dict[str, Capability] = json.loads(Path("/caps/keys.json").read_text())
     for spec in batch.values():
         if not Capability.__required_keys__.issubset(spec):
