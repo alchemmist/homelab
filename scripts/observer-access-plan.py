@@ -176,20 +176,25 @@ def require_native_definitions_match(
     ):
         desired_obj = cast("dict[str, object]", desired)
         for key, value in desired_obj.items():
-            metadata_obj = cast("dict[str, object]", actual["metadata"])
-            labels_dict = cast("dict[str, object]", metadata_obj.get("labels", {}))
             if key == "metadata":
+                metadata_obj = cast("dict[str, object]", actual["metadata"])
+                inner = cast("dict[str, object]", value)
                 require(
                     all(
                         (
                             all(
-                                labels_dict.get(label_key) == label_value
-                                for label_key, label_value in labels_dict.items()
+                                cast("dict[str, object]", metadata_obj.get("labels", {})).get(
+                                    label_key
+                                )
+                                == label_value
+                                for label_key, label_value in cast(
+                                    "dict[str, object]", inner_value
+                                ).items()
                             )
-                            if key == "labels"
-                            else metadata_obj.get(meta_key) == meta_value
+                            if inner_key == "labels"
+                            else metadata_obj.get(inner_key) == inner_value
                         )
-                        for meta_key, meta_value in desired_obj.items()
+                        for inner_key, inner_value in inner.items()
                     ),
                     "Native object ownership drift",
                 )
