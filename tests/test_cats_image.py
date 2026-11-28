@@ -52,8 +52,13 @@ class CatsImageTest(unittest.TestCase):
         assert pod_spec["automountServiceAccountToken"] is False
 
     def test_readiness_uses_the_actual_service_target_port(self) -> None:
-        for args in ((), ("--set", "service.targetPort=8081")):
-            docs = {d["kind"]: d for d in yaml.safe_load_all(self.render(*args)) if d}
+        for args, expected in (
+            ((), 5173),
+            (("--set", "service.targetPort=8081"), 8081),
+        ):
+            documents = [d for d in yaml.safe_load_all(self.render(*args)) if d]
+            docs = {d["kind"]: d for d in documents}
+            assert len(docs) == len(documents)
             (c,) = docs["Deployment"]["spec"]["template"]["spec"]["containers"]
             service = docs["Service"]["spec"]
             assert service.get("publishNotReadyAddresses", False) is False
@@ -66,6 +71,10 @@ class CatsImageTest(unittest.TestCase):
                 docs["Deployment"]["spec"]["template"]["metadata"]["labels"] == selector
             )
             port = service["ports"][0]["targetPort"]
+            assert port == expected
+            assert service["ports"] == [
+                {"name": "http", "port": 80, "targetPort": expected}
+            ]
             assert c["ports"] == [{"containerPort": port}]
             assert c["readinessProbe"] == {
                 "httpGet": {"path": "/", "port": port},
