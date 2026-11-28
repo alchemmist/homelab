@@ -10,10 +10,15 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 READ = {"get", "list", "watch"}
 OWNER = "observer-v1"
+GUEST_ROLE_ID = 3
+GROUP_TYPE_OIDC = 3
+NATIVE_ADMISSION_APP_COUNT = 4
+SESSION_TTL_MINUTES = 60
 
 
 def require(value: object, message: str) -> None:
@@ -22,16 +27,17 @@ def require(value: object, message: str) -> None:
         raise ValueError(message)
 
 
-def exact(rows, key, value):
+def exact(rows: list[object], key: str, value: str) -> dict[str, object]:
     """Return the sole row matching the requested field; reject missing or ambiguous matches."""
-    result = [row for row in rows if row.get(key) == value]
+    result = [row for row in cast("list[dict[str, object]]", rows) if row.get(key) == value]
     require(len(result) == 1, "Missing/ambiguous reviewed object: " + value)
+    require(isinstance(result[0], dict), "Reviewed object is not a mapping")
     return result[0]
 
 
-def kpatch(obj, path, changes):
+def kpatch(obj: dict[str, object], path: str, changes: dict[str, object]) -> dict[str, object]:
     """Build a JSON Patch guarded by the observed UID and resource version."""
-    meta = obj["metadata"]
+    meta = cast("dict[str, object]", obj["metadata"])
     patch = [
         {"op": "test", "path": "/metadata/uid", "value": meta["uid"]},
         {
@@ -45,28 +51,37 @@ def kpatch(obj, path, changes):
     return {"system": "kubernetes", "method": "PATCH", "path": path, "body": patch}
 
 
-def build(state, policy):
+def build(state: object, policy: object) -> list[dict[str, object]]:
     """Plan native configuration changes, rejecting malformed state or unreviewed policy."""
     require(
         isinstance(state, dict) and isinstance(policy, dict),
         "Observer state and policy must be objects",
     )
     try:
-        return _build(state, policy)
+        return _build(cast("dict[str, object]", state), cast("dict[str, object]", policy))
     except (KeyError, TypeError, AttributeError, IndexError):
         msg = "Malformed observer state/policy: missing field or incorrect nested structure"
         raise ValueError(msg) from None
 
 
-def native_admission_ops(ops, state, policy, group) -> None:
+def native_admission_ops(
+    ops: list[dict[str, object]],
+    state: dict[str, object],
+    policy: dict[str, object],
+    group: dict[str, object],
+) -> None:
     """Queue admission bindings for reviewed native apps; leave all other grants alone."""
-    for slug in policy["nativeAdmission"]:
-        app = exact(state["apps"], "slug", slug)
+    for slug in cast("list[object]", policy["nativeAdmission"]):
+        app = exact(cast("list[object]", state["apps"]), "slug", str(slug))
         require(
             app.get("provider") is not None and app["policy_engine_mode"] == "any",
             "Unexpected native app",
         )
-        bindings = [b for b in state["bindings"] if b.get("target") == app["pk"]]
+        bindings = [
+            cast("dict[str, object]", b)
+            for b in cast("list[object]", state["bindings"])
+            if cast("dict[str, object]", b).get("target") == app["pk"]
+        ]
         require(
             all(
                 {"enabled", "negate", "policy", "user", "failure_result", "group"} <= set(b)
@@ -102,20 +117,31 @@ def native_admission_ops(ops, state, policy, group) -> None:
             )
 
 
-def harbor_project_ops(ops, harbor, state, policy, native_groups) -> None:
+def harbor_project_ops(
+    ops: list[dict[str, object]],
+    harbor: dict[str, object],
+    state: dict[str, object],
+    policy: dict[str, object],
+    native_groups: list[dict[str, object]],
+) -> None:
     """Queue removals for existing Harbor memberships of the observer group."""
-    for project in harbor["projects"]:
-        require(project in state["harbor"]["projects"], "Missing reviewed Harbor project")
-        members = state["harbor"]["projects"][project]
+    for project in cast("list[object]", harbor["projects"]):
+        require(
+            project in cast("list[object]", cast("dict[str, object]", state["harbor"])["projects"]),
+            "Missing project",
+        )
+        members = cast("dict[str, object]", cast("dict[str, object]", state["harbor"])["projects"])[
+            str(project)
+        ]
         existing = [
-            m
-            for m in members
-            if m.get("entity_type") == "g" and m.get("entity_name") == policy["group"]
+            member
+            for member in cast("list[dict[str, object]]", members)
+            if member.get("entity_type") == "g" and member.get("entity_name") == policy["group"]
         ]
         require(len(existing) <= 1, "Duplicate Harbor group membership")
         if existing:
             require(
-                existing[0]["role_id"] == 3,
+                existing[0]["role_id"] == GUEST_ROLE_ID,
                 "Existing group is not Guest; no silent downgrade/adoption",
             )
             require(
@@ -123,35 +149,47 @@ def harbor_project_ops(ops, harbor, state, policy, native_groups) -> None:
                 "Harbor membership does not reference the reviewed OIDC group",
             )
             require(
-                type(existing[0].get("id")) is int and existing[0]["id"] > 0,
+                type(existing[0].get("id")) is int and cast("int", existing[0]["id"]) > 0,
                 "Missing owned Harbor member identity",
             )
             ops.append(
                 {
                     "system": "harbor",
                     "method": "DELETE",
-                    "path": "/api/v2.0/projects/" + project + "/members/" + str(existing[0]["id"]),
+                    "path": (
+                        "/api/v2.0/projects/" + str(project) + "/members/" + str(existing[0]["id"])
+                    ),
                     "body": None,
                 }
             )
 
 
-def require_native_definitions_match(login, role, binding, definitions) -> None:
+def require_native_definitions_match(
+    login: dict[str, object],
+    role: dict[str, object],
+    binding: dict[str, object],
+    definitions: object,
+) -> None:
     """Require the deployed rancher RBAC objects to match the reviewed definitions."""
-    for actual, desired in zip([login, role, binding], definitions, strict=False):
-        for key, value in desired.items():
+    for actual, desired in zip(
+        [login, role, binding], cast("list[object]", definitions), strict=False
+    ):
+        desired_obj = cast("dict[str, object]", desired)
+        for key, value in desired_obj.items():
+            metadata_obj = cast("dict[str, object]", actual["metadata"])
+            labels_dict = cast("dict[str, object]", metadata_obj.get("labels", {}))
             if key == "metadata":
                 require(
                     all(
                         (
                             all(
-                                actual["metadata"].get("labels", {}).get(a) == b
-                                for a, b in v.items()
+                                labels_dict.get(label_key) == label_value
+                                for label_key, label_value in labels_dict.items()
                             )
-                            if k == "labels"
-                            else actual["metadata"].get(k) == v
+                            if key == "labels"
+                            else metadata_obj.get(meta_key) == meta_value
                         )
-                        for k, v in value.items()
+                        for meta_key, meta_value in desired_obj.items()
                     ),
                     "Native object ownership drift",
                 )
@@ -162,7 +200,7 @@ def require_native_definitions_match(login, role, binding, definitions) -> None:
                 )
 
 
-def _build(state, policy):
+def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str, object]]:
     require(
         all([policy["version"] == 1, policy["group"] == "homelab-observer"]),
         "Unreviewed profile",
@@ -170,18 +208,20 @@ def _build(state, policy):
     require(
         all(
             [
-                set(policy["nativeAdmission"]) == {"grafana", "wiki", "rancher", "argocd"},
-                len(policy["nativeAdmission"]) == 4,
-                policy["harbor"]["enabled"] is False,
+                set(cast("list[object]", policy["nativeAdmission"]))
+                == {"grafana", "wiki", "rancher", "argocd"},
+                len(cast("list[object]", policy["nativeAdmission"])) == NATIVE_ADMISSION_APP_COUNT,
+                cast("dict[str, object]", policy["harbor"])["enabled"] is False,
             ]
         ),
         "Unreviewed app scope",
     )
     require(
-        policy["harbor"]["projects"] == ["homelab", "library", "spi-triage"],
+        cast("dict[str, object]", policy["harbor"])["projects"]
+        == ["homelab", "library", "spi-triage"],
         "Unreviewed project scope",
     )
-    rancher = policy["rancher"]
+    rancher = cast("dict[str, object]", policy["rancher"])
     require(
         all(
             [
@@ -196,14 +236,14 @@ def _build(state, policy):
     require(
         all(
             [
-                rancher["humanSessionMinutes"] == 60,
+                rancher["humanSessionMinutes"] == SESSION_TTL_MINUTES,
                 rancher["denyExtCredentialMinting"] is True,
                 rancher["legacySelfCredentialsReadOnly"] is True,
             ]
         ),
         "Unreviewed session/token policy",
     )
-    group = exact(state["groups"], "name", policy["group"])
+    group = exact(cast("list[object]", state["groups"]), "name", str(policy["group"]))
     require(
         all(
             [
@@ -215,45 +255,57 @@ def _build(state, policy):
         "Observer must not carry IdP administration or inherited grants",
     )
     supported_targets = {
-        app["pk"] for app in state["apps"] if app["slug"] in policy["nativeAdmission"]
+        cast("dict[str, object]", app)["pk"]
+        for app in cast("list[object]", state["apps"])
+        if cast("dict[str, object]", app)["slug"] in cast("list[object]", policy["nativeAdmission"])
     }
-    harbor_app = exact(state["apps"], "slug", "harbor")
+    harbor_app = exact(cast("list[object]", state["apps"]), "slug", "harbor")
     gated_targets = {harbor_app["pk"]}
     unexpected = [
-        b
-        for b in state["bindings"]
-        if b.get("group") == group["pk"]
-        and b.get("enabled")
-        and b.get("target") not in supported_targets | gated_targets
+        binding_row
+        for binding_row in (
+            cast("dict[str, object]", b) for b in cast("list[object]", state["bindings"])
+        )
+        if binding_row.get("group") == group["pk"]
+        and binding_row.get("enabled")
+        and binding_row.get("target") not in supported_targets | gated_targets
     ]
     require(
         not unexpected,
         "Observer still admits unsupported apps; migrate legacy admission before rollout",
     )
     # Source RBAC must be activated/reviewed before enabling group admission.
-    login = state["rancherLoginRole"]
+    login = cast("dict[str, object]", state["rancherLoginRole"])
     require(
         all(
             [
-                login["metadata"]["name"] == rancher["globalRole"],
-                login["metadata"].get("labels", {}).get("homelab.alchemmist.xyz/identity-profile")
+                cast("dict[str, object]", login["metadata"])["name"] == rancher["globalRole"],
+                cast(
+                    "dict[str, object]",
+                    cast("dict[str, object]", login["metadata"]).get("labels", {}),
+                ).get("homelab.alchemmist.xyz/identity-profile")
                 == OWNER,
             ]
         ),
         "Native login role has not been deployed under reviewed ownership",
     )
     require(login.get("newUserDefault") is True, "Safe new-user default role is not active")
-    for rule in login.get("rules", []):
+    for raw_rule in cast("list[object]", login.get("rules", [])):
+        rule = cast("dict[str, object]", raw_rule)
         require(
-            not set(rule.get("resources", [])) & {"tokens", "kubeconfigs", "clusters", "*"},
+            not set(cast("list[object]", rule.get("resources", [])))
+            & {"tokens", "kubeconfigs", "clusters", "*"},
             "Login role can mint credentials or create infrastructure",
         )
-    role = state["rancherClusterRole"]
+    role = cast("dict[str, object]", state["rancherClusterRole"])
     require(
         all(
             [
-                role["metadata"]["name"] == rancher["clusterRole"],
-                role["metadata"].get("labels", {}).get("homelab.alchemmist.xyz/identity-profile")
+                cast("dict[str, object]", role["metadata"])["name"] == rancher["clusterRole"],
+                cast(
+                    "dict[str, object]",
+                    cast("dict[str, object]", role["metadata"]).get("labels", {}),
+                ).get("homelab.alchemmist.xyz/identity-profile")
                 == OWNER,
             ]
         ),
@@ -270,19 +322,20 @@ def _build(state, policy):
         ),
         "Unexpected role inheritance",
     )
-    for rule in role["rules"]:
+    for raw_rule in cast("list[object]", role["rules"]):
+        rule = cast("dict[str, object]", raw_rule)
         require(
             all(
                 [
-                    set(rule.get("verbs", [])) <= READ,
-                    "*" not in rule.get("resources", []),
-                    "*" not in rule.get("apiGroups", []),
+                    set(cast("list[object]", rule.get("verbs", []))) <= READ,
+                    "*" not in cast("list[object]", rule.get("resources", [])),
+                    "*" not in cast("list[object]", rule.get("apiGroups", [])),
                 ]
             ),
             "Cluster role is not a bounded reader",
         )
         require(
-            not set(rule.get("resources", []))
+            not set(cast("list[object]", rule.get("resources", [])))
             & {
                 "secrets",
                 "configmaps",
@@ -302,20 +355,20 @@ def _build(state, policy):
             },
             "Sensitive reader grant",
         )
-    binding = state["rancherGroupBinding"]
+    binding = cast("dict[str, object]", state["rancherGroupBinding"])
     require(
         all(
             [
                 binding.get("groupPrincipalName") == rancher["groupPrincipal"],
                 binding.get("roleTemplateName") == rancher["clusterRole"],
                 binding.get("clusterName") == "local",
-                binding["metadata"].get("namespace") == "local",
+                cast("dict[str, object]", binding["metadata"]).get("namespace") == "local",
                 not any(binding.get(x) for x in ["userName", "userPrincipalName", "groupName"]),
             ]
         ),
         "Group binding must not be per-user or point at another cluster",
     )
-    definitions = json.loads(
+    definitions: object = json.loads(
         (ROOT / "deploy/platform/rancher/public-entry/files/observer-rbac.json").read_text()
     )
     require_native_definitions_match(login, role, binding, definitions)
@@ -332,25 +385,30 @@ def _build(state, policy):
         "Hidden login inheritance",
     )
     require(not role.get("externalRules"), "Unexpected external role rules")
-    ops = []
+    ops: list[dict[str, object]] = []
     # Default User grants cluster creation; User Base grants long-lived token
     # minting. Neither is a safe fallback for a new strict UI observer.
-    for default in state["globalRoles"]:
-        if default.get("newUserDefault") and default["metadata"]["name"] != rancher["globalRole"]:
+    for raw_default in cast("list[object]", state["globalRoles"]):
+        default = cast("dict[str, object]", raw_default)
+        if (
+            default.get("newUserDefault")
+            and cast("dict[str, object]", default["metadata"])["name"] != rancher["globalRole"]
+        ):
             require(
-                default["metadata"]["name"] in {"user", "user-base"},
+                cast("dict[str, object]", default["metadata"])["name"] in {"user", "user-base"},
                 "Unknown default grant; review",
             )
             ops.append(
                 kpatch(
                     default,
-                    "/apis/management.cattle.io/v3/globalroles/" + default["metadata"]["name"],
+                    "/apis/management.cattle.io/v3/globalroles/"
+                    + str(cast("dict[str, object]", default["metadata"])["name"]),
                     {"newUserDefault": False},
                 )
             )
-    setting = state["rancherSessionSetting"]
+    setting = cast("dict[str, object]", state["rancherSessionSetting"])
     require(
-        setting["metadata"]["name"] == "auth-user-session-ttl-minutes",
+        cast("dict[str, object]", setting["metadata"])["name"] == "auth-user-session-ttl-minutes",
         "Unexpected setting",
     )
     if (setting.get("value") or setting.get("default")) != "60":
@@ -364,19 +422,19 @@ def _build(state, policy):
     # Harbor's default can allow every logged-in user to create projects.
     # Restrict creation before enabling observer admission. Existing project
     # push/pull robot memberships and owner OIDC admin group are untouched.
-    harbor = policy["harbor"]
+    harbor = cast("dict[str, object]", policy["harbor"])
     require(
-        harbor["groupType"] == 3
-        and harbor["roleId"] == 3
+        harbor["groupType"] == GROUP_TYPE_OIDC
+        and harbor["roleId"] == GUEST_ROLE_ID
         and harbor["projectCreationRestriction"] == "adminonly",
         "Not a reviewed Harbor Guest policy",
     )
     require(
-        state["harbor"]["oidcGroupsClaim"] == "groups"
-        and state["harbor"]["oidcAdminGroup"] == "homelab-owner",
+        cast("dict[str, object]", state["harbor"])["oidcGroupsClaim"] == "groups"
+        and cast("dict[str, object]", state["harbor"])["oidcAdminGroup"] == "homelab-owner",
         "Harbor OIDC mapping drift",
     )
-    if state["harbor"]["projectCreationRestriction"] != "adminonly":
+    if cast("dict[str, object]", state["harbor"])["projectCreationRestriction"] != "adminonly":
         ops.append(
             {
                 "system": "harbor",
@@ -385,26 +443,28 @@ def _build(state, policy):
                 "body": {"project_creation_restriction": "adminonly"},
             }
         )
-    native_groups = state["harbor"]["groups"]
+    native_groups = cast(
+        "list[dict[str, object]]", cast("dict[str, object]", state["harbor"])["groups"]
+    )
     require(
         len(native_groups) <= 1
         and all(
-            g.get("group_name") == policy["group"] and g.get("group_type") == 3
+            g.get("group_name") == policy["group"] and g.get("group_type") == GROUP_TYPE_OIDC
             for g in native_groups
         ),
         "Ambiguous/non-OIDC Harbor group",
     )
     harbor_project_ops(ops, harbor, state, policy, native_groups)
-    auth = state["rancherAuth"]
+    auth = cast("dict[str, object]", state["rancherAuth"])
     require(
         auth.get("enabled") is True
         and auth.get("accessMode") == "restricted"
         and auth.get("groupsClaim") == "groups",
         "Rancher authentication is not the reviewed restricted provider",
     )
-    allowed = auth["allowedPrincipalIds"]
+    allowed = cast("list[object]", auth["allowedPrincipalIds"])
     require(
-        isinstance(allowed, list) and len(set(allowed)) == len(allowed),
+        len(set(allowed)) == len(allowed),
         "Ambiguous admission",
     )
     if rancher["groupPrincipal"] not in allowed:
@@ -412,14 +472,21 @@ def _build(state, policy):
             kpatch(
                 auth,
                 "/apis/management.cattle.io/v3/authconfigs/genericoidc",
-                {"allowedPrincipalIds": [*allowed, rancher["groupPrincipal"]]},
+                {
+                    "allowedPrincipalIds": [
+                        *allowed,
+                        rancher["groupPrincipal"],
+                    ]
+                },
             )
         )
     # Close only this group's Harbor admission; Guest CLI cache is not revocable.
     for gated in [
-        b
-        for b in state["bindings"]
-        if b.get("target") == harbor_app["pk"] and b.get("group") == group["pk"]
+        binding_row
+        for binding_row in (
+            cast("dict[str, object]", b) for b in cast("list[object]", state["bindings"])
+        )
+        if binding_row.get("target") == harbor_app["pk"] and binding_row.get("group") == group["pk"]
     ]:
         require(
             gated.get("enabled") is True
@@ -437,7 +504,7 @@ def _build(state, policy):
             {
                 "system": "authentik",
                 "method": "DELETE",
-                "path": "policies/bindings/" + gated["pk"] + "/",
+                "path": "policies/bindings/" + str(gated["pk"]) + "/",
                 "body": None,
             }
         )
@@ -460,8 +527,8 @@ def main() -> None:
         and args.snapshot.stat().st_mode & 0o077 == 0,
         "Snapshot must be a private regular file",
     )
-    state = json.loads(args.snapshot.read_text())
-    policy = json.loads(args.policy.read_text())
+    state: object = json.loads(args.snapshot.read_text())
+    policy: object = json.loads(args.policy.read_text())
     operations = build(state, policy)
     digest = hashlib.sha256(
         json.dumps(
