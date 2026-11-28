@@ -98,6 +98,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The drill bucket container is replicate-on-purpose stateless; its RustFS
 # observability logs go to the container-local /tmp scratch directory.
 "deploy/storage/thanos-warm-drill/network.py" = ["S108"]
+# The census payload is a single reviewed python -c program folded into one
+# line and must stay byte-identical for the exec'd pod contract.
+"deploy/storage/thanos-warm-drill/inventory.py" = ["E501"]
 # The copy engine interpolates only ident()-quoted table/column names whose
 # full sets are verified to match the reviewed target schema beforehand.
 "scripts/openhands/automation_transfer.py" = ["S608"]
