@@ -15,13 +15,17 @@ p.parent.mkdir(parents=True, exist_ok=True)
 tmp = p.with_name(p.name + ".installing")
 with urllib.request.urlopen(url, timeout=60) as r:
     data = r.read(30000000)
-assert (
+if (
     hashlib.sha256(data).hexdigest()
-    == "c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282"
-)
+    != "c7e46fcec401dd990405049d2e2f475e2b397779df2519b544b8aab515195282"
+):
+    msg = "Downloaded wheel does not match the pinned SHA256"
+    raise RuntimeError(msg)
 with zipfile.ZipFile(io.BytesIO(data)) as z:
     names = [n for n in z.namelist() if n.startswith("imageio_ffmpeg/binaries/ffmpeg-linux")]
-    assert len(names) == 1
+    if len(names) != 1:
+        msg = "Wheel must contain exactly one pinned ffmpeg binary"
+        raise RuntimeError(msg)
     with z.open(names[0]) as src, tmp.open("wb") as dst:
         shutil.copyfileobj(src, dst)
 tmp.chmod(0o555)
