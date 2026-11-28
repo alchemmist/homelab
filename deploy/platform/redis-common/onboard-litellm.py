@@ -6,6 +6,8 @@ import json
 import secrets
 import subprocess
 import sys
+from collections.abc import Callable
+from typing import cast
 
 HOST = "redis-common-haproxy.redis.svc.cluster.local"
 COMMANDS = [
@@ -58,7 +60,8 @@ COMMANDS = [
 ]
 
 
-def kube(ns, *args, data=None):
+def kube(ns: str, *args: str, data: str | None = None) -> str:
+    """Run one kubectl verb against the Socrat context and strip its output."""
     return subprocess.check_output(
         ["kubectl", "--context", "Socrat", "--request-timeout=20s", "-n", ns, *args],
         input=data,
@@ -66,7 +69,8 @@ def kube(ns, *args, data=None):
     ).strip()
 
 
-def secret(ns, name, make):
+def secret(ns: str, name: str, make: Callable[[], dict[str, str]]) -> dict[str, str]:
+    """Read the secret, creating it once from make() when it does not exist."""
     args = ["get", "secret", name, "-o", "json"]
     current = kube(ns, *args, "--ignore-not-found")
     if not current:
@@ -85,10 +89,13 @@ def secret(ns, name, make):
             ),
         )
         current = kube(ns, *args)
-    return {k: base64.b64decode(v).decode() for k, v in json.loads(current)["data"].items()}
+    envelope = cast("dict[str, object]", json.loads(current))
+    data = cast("dict[str, str]", envelope["data"])
+    return {k: base64.b64decode(v).decode() for k, v in data.items()}
 
 
 def main() -> None:
+    """Create missing litellm client credentials and install the reviewed ACL rules."""
     if sys.argv[1:] != ["--create-missing"]:
         sys.exit("usage: onboard-litellm.py --create-missing")
     ca = base64.b64decode(
@@ -101,12 +108,17 @@ def main() -> None:
             "jsonpath={.data.ca\\.crt}",
         )
     ).decode()
-    assert ca.startswith("-----BEGIN CERTIFICATE-----")
+    if not ca.startswith("-----BEGIN CERTIFICATE-----"):
+        msg = "Redis public CA secret does not carry a PEM certificate"
+        raise RuntimeError(msg)
 
-    def url(pw) -> str:
-        return f"rediss://litellm:{pw}@{HOST}:6379/0?ssl_ca_certs=/etc/redis-common/ca.crt&ssl_check_hostname=true&ssl_cert_reqs=required"
+    def url(pw: str) -> str:
+        return (
+            f"rediss://litellm:{pw}@{HOST}:6379/0?ssl_ca_certs=/etc/redis-common/ca.crt"
+            "&ssl_check_hostname=true&ssl_cert_reqs=required"
+        )
 
-    def make():
+    def make() -> dict[str, str]:
         pw = secrets.token_hex(32)
         return {"password": pw, "url": url(pw), "ca.crt": ca}
 
@@ -127,12 +139,18 @@ def main() -> None:
     install_rules(users)
 
 
-def install_rules(users) -> None:
+def install_rules(users: dict[str, tuple[str, list[str]]]) -> None:
+    """Reconcile the persistent ACL secret lines and the three live runtimes."""
     rules = {
         u: ["on", "#" + hashlib.sha256(p.encode()).hexdigest(), *r] for u, (p, r) in users.items()
     }
-    obj = json.loads(kube("redis", "get", "secret", "redis-common-users", "-o", "json"))
-    lines = base64.b64decode(obj["data"]["client.conf"]).decode().splitlines()
+    obj = cast(
+        "dict[str, object]",
+        json.loads(kube("redis", "get", "secret", "redis-common-users", "-o", "json")),
+    )
+    data = cast("dict[str, str]", obj["data"])
+    metadata = cast("dict[str, str]", obj["metadata"])
+    lines = base64.b64decode(data["client.conf"]).decode().splitlines()
     for u, rule in rules.items():
         line = "user " + u + " " + " ".join(rule)
         existing = [s for s in lines if s.split()[:2] == ["user", u]]
@@ -143,12 +161,12 @@ def install_rules(users) -> None:
             sys.exit("Conflicting persistent ACL: " + u)
         lines = [s for s in lines if s not in existing] + [line]
     new = base64.b64encode(("\n".join(lines) + "\n").encode()).decode()
-    if obj["data"]["client.conf"] != new:
+    if data["client.conf"] != new:
         patch = [
             {
                 "op": "test",
                 "path": "/metadata/resourceVersion",
-                "value": obj["metadata"]["resourceVersion"],
+                "value": metadata["resourceVersion"],
             },
             {"op": "replace", "path": "/data/client.conf", "value": new},
         ]
@@ -163,25 +181,27 @@ def install_rules(users) -> None:
         )
     # Redis ACL changes are process-local; set each verified server (no restart or ACL SAVE).
     for ordinal in range(3):
+        server = f"redis-common-server-{ordinal}"
 
-        def cli(*args):
+        def cli(*args: str, bound_server: str = server) -> str:
             return kube(
                 "redis",
                 "exec",
-                f"redis-common-server-{ordinal}",
+                bound_server,
                 "-c",
                 "redis",
                 "--",
                 "sh",
                 "-ec",
-                'export REDISCLI_AUTH="$AUTH"; exec redis-cli --tls --cacert /tls-certs/ca.crt --json "$@"',
+                'export REDISCLI_AUTH="$AUTH"; exec redis-cli --tls '
+                '--cacert /tls-certs/ca.crt --json "$@"',
                 "sh",
                 *args,
             )
 
         for u, rule in rules.items():
             raw = cli("acl", "getuser", u)
-            info = json.loads(raw)
+            info = cast("dict[str, object]", json.loads(raw))
             if info and info["passwords"] not in ([], [rule[1][1:]]):
                 sys.exit("Conflicting live ACL: " + u)
             if json.loads(cli("acl", "setuser", u, "reset", *rule)) != "OK":
