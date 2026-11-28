@@ -25,9 +25,12 @@ print('Only 1h replicated; files matched SHA-256:',len(got),flush=True)
 
 
 def main() -> None:
+    """Replicate only 1h-resolved blocks and verify SHA-256 parity on socrat-3."""
     logs = kube("logs", "job/thanos-hour-fixture-reader-bootstrap", "-c", "provision")
     hashes = {k: h for h, k in re.findall(r"^([0-9a-f]{64})  \./([^\n]+)$", logs, re.MULTILINE)}
-    assert any(k.endswith("/meta.json") for k in hashes)
+    if not any(k.endswith("/meta.json") for k in hashes):
+        msg = "Bootstrap logs must expose at least one meta.json SHA-256"
+        raise RuntimeError(msg)
     cmd = [
         "tools",
         "bucket",
