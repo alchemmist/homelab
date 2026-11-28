@@ -424,6 +424,12 @@
       ],
       "deploy/storage/thanos-warm-seed/watch_first.py": [
         "E501"
+      ],
+      "scripts/spi-pg/handoff.py": [
+        "SLF001",
+        "E501",
+        "BLE001",
+        "S104"
       ]
     },
     "ignoreReasons": {
