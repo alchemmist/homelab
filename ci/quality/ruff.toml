@@ -95,6 +95,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The REMOTE payload is a byte-pinned ssh-executed Python program whose
 # embedded lines cannot be refolded without changing what runs remotely.
 "scripts/n8n/provision_yandex_alerts.py" = ["E501"]
+# The drill bucket container is replicate-on-purpose stateless; its RustFS
+# observability logs go to the container-local /tmp scratch directory.
+"deploy/storage/thanos-warm-drill/network.py" = ["S108"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.

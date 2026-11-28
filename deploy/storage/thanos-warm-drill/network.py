@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import itertools
 import json
 import secrets
 import subprocess
 import sys
 import time
 from copy import deepcopy
-from typing import TYPE_CHECKING, TypeVar
+from typing import TYPE_CHECKING
 
 from job import PROM, PYTHON, THANOS, Container, container
 
@@ -19,16 +20,19 @@ NS = "cattle-monitoring-system"
 RUN = "warm-net-" + secrets.token_hex(4)
 SEL = {"warm-drill": RUN}
 made: list[tuple[str, str]] = []
+MIN_NEW_SAMPLES = 25
 RUST = "rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2"
 
 
 def k(*args: str, data: str | None = None, check: bool = True) -> subprocess.CompletedProcess[str]:
+    """Run one namespaced kubectl command with the reviewed request timeout."""
     proc = subprocess.run(
         ["kubectl", "--request-timeout=15s", "-n", NS, *args],
         input=data,
         text=True,
         capture_output=True,
         timeout=25,
+        check=False,
     )
     if check and proc.returncode:
         raise RuntimeError(str(args[:3]) + ": " + proc.stderr[-400:])
@@ -36,6 +40,7 @@ def k(*args: str, data: str | None = None, check: bool = True) -> subprocess.Com
 
 
 def add(kind: str, spec: Mapping[str, object], tail: str = "", api: str = "v1") -> str:
+    """Create one namespaced object tagged for this drill run and track it."""
     name = RUN + tail
     obj = {
         "apiVersion": api,
@@ -48,10 +53,8 @@ def add(kind: str, spec: Mapping[str, object], tail: str = "", api: str = "v1") 
     return name
 
 
-T = TypeVar("T")
-
-
-def wait(fn: Callable[[], T], seconds: float) -> T:
+def wait[T](fn: Callable[[], T], seconds: float) -> T:
+    """Poll fn until it returns truthy, else raise a named timeout."""
     until = time.monotonic() + seconds
     while time.monotonic() < until:
         result = fn()
@@ -62,10 +65,12 @@ def wait(fn: Callable[[], T], seconds: float) -> T:
 
 
 def ex(p: str, c: str, *args: str) -> subprocess.CompletedProcess[str]:
+    """Exec inside a drill container without failing the enclosing call."""
     return k("exec", p, "-c", c, "--", *args, check=False)
 
 
-def mount(name: str, path: str, ro: bool = False) -> dict[str, str | bool]:
+def mount(name: str, path: str, *, ro: bool = False) -> dict[str, str | bool]:
+    """Return one reviewed volumeMount entry."""
     return {"name": name, "mountPath": path, "readOnly": ro}
 
 
@@ -75,6 +80,7 @@ def pod(
     vols: list[dict[str, object]],
     init: list[Container] | None = None,
 ) -> dict[str, object]:
+    """Return the reviewed drill pod spec pinned to one node."""
     return {
         "spec": {
             "nodeSelector": {"kubernetes.io/hostname": node},
@@ -96,6 +102,7 @@ def pod(
 
 
 def drill() -> None:
+    """Drive the isolated 0 -> 1 shipper-outage drill end to end."""
     access, secret = secrets.token_hex(10), secrets.token_hex(32)
     obj = json.dumps(
         {
@@ -140,7 +147,9 @@ def drill() -> None:
         PYTHON,
         ["python3", "-Bc"],
         [
-            f"from pathlib import Path; p=Path('/candidate/{RUN}'); (p/'.rustfs/events').mkdir(parents=True,exist_ok=True); (p/'.rustfs/audit').mkdir(parents=True,exist_ok=True)"
+            f"from pathlib import Path; p=Path('/candidate/{RUN}'); "
+            "(p/'.rustfs/events').mkdir(parents=True,exist_ok=True); "
+            "(p/'.rustfs/audit').mkdir(parents=True,exist_ok=True)"
         ],
         data,
     )
@@ -157,15 +166,13 @@ def drill() -> None:
         }
         for key, v in [("ACCESS_KEY", "access"), ("SECRET_KEY", "secret")]
     ]
-    rust["env"] += [
-        {"name": k, "value": v}
-        for k, v in [
-            ("RUSTFS_VOLUMES", "/data"),
-            ("RUSTFS_CONSOLE_ENABLE", "false"),
-            ("RUSTFS_OBS_LOG_DIRECTORY", "/tmp"),
-            ("RUSTFS_OBS_LOGGER_LEVEL", "warn"),
-        ]
-    ]
+    for env_name, env_value in [
+        ("RUSTFS_VOLUMES", "/data"),
+        ("RUSTFS_CONSOLE_ENABLE", "false"),
+        ("RUSTFS_OBS_LOG_DIRECTORY", "/tmp"),
+        ("RUSTFS_OBS_LOGGER_LEVEL", "warn"),
+    ]:
+        rust["env"].append({"name": env_name, "value": env_value})
     backend = pod(
         "socrat-1",
         [rust],
@@ -201,9 +208,13 @@ def drill() -> None:
         "bucket",
         "sh",
         "-ec",
-        'curl -fsS --aws-sigv4 aws:amz:us-east-1:s3 -u "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" -X PUT http://localhost:9000/warm-test',
+        "curl -fsS --aws-sigv4 aws:amz:us-east-1:s3 "
+        '-u "$RUSTFS_ACCESS_KEY:$RUSTFS_SECRET_KEY" '
+        "-X PUT http://localhost:9000/warm-test",
     )
-    assert r.returncode == 0, r.stderr
+    if r.returncode != 0:
+        msg = "Bucket creation failed: " + r.stderr
+        raise RuntimeError(msg)
     config = {
         "global": {"scrape_interval": "2s", "external_labels": {"fixture": RUN}},
         "scrape_configs": [
@@ -211,16 +222,20 @@ def drill() -> None:
         ],
     }
     add("ConfigMap", {"data": {"prom.yml": json.dumps(config)}})
-    fixture = """from http.server import BaseHTTPRequestHandler,HTTPServer
-class H(BaseHTTPRequestHandler):
-    n=0
-    def do_GET(self):
-        H.n+=1; b=f'warm_number {H.n}\\n'.encode();self.send_response(200);self.send_header('Content-Type','text/plain; version=0.0.4');self.end_headers();self.wfile.write(b)
-    def log_message(self,*args): pass
-HTTPServer(('127.0.0.1',8000),H).serve_forever()"""
+    fixture = (
+        "from http.server import BaseHTTPRequestHandler,HTTPServer\n"
+        "class H(BaseHTTPRequestHandler):\n"
+        "    n=0\n"
+        "    def do_GET(self):\n"
+        "        H.n+=1; b=f'warm_number {H.n}\\n'.encode();self.send_response(200);"
+        "self.send_header('Content-Type','text/plain; version=0.0.4');"
+        "self.end_headers();self.wfile.write(b)\n"
+        "    def log_message(self,*args): pass\n"
+        "HTTPServer(('127.0.0.1',8000),H).serve_forever()"
+    )
     client = RUN + "-c"
-    cfg = mount("config", "/etc/drill", True)
-    scfg = mount("s3", "/etc/s3", True)
+    cfg = mount("config", "/etc/drill", ro=True)
+    scfg = mount("s3", "/etc/s3", ro=True)
     flags = ["--objstore.config-file=/etc/s3/objstore.yml"]
     cs = [
         container("fixture", PYTHON, ["python3", "-Bc"], [fixture]),
@@ -299,7 +314,13 @@ HTTPServer(('127.0.0.1',8000),H).serve_forever()"""
 
     def samples(port: int, end: float | str | None = None) -> list[list[float | str]]:
         t = "" if end is None else "&time=" + str(end)
-        code = f"import urllib.request,json;d=json.load(urllib.request.urlopen('http://127.0.0.1:{port}/api/v1/query?query=warm_number%5B20m%5D&partial_response=false{t}',timeout=4));assert not d.get('warnings');print(json.dumps(d['data']['result'][0]['values']))"
+        code = (
+            f"import urllib.request,json;d=json.load(urllib.request.urlopen("
+            f"'http://127.0.0.1:{port}/api/v1/query?"
+            f"query=warm_number%5B20m%5D&partial_response=false"
+            f"{t}',timeout=4));assert not d.get('warnings');"
+            f"print(json.dumps(d['data']['result'][0]['values']))"
+        )
         r = ex(client, "fixture", "python3", "-c", code)
         values: list[list[float | str]] = json.loads(r.stdout) if r.returncode == 0 else []
         return values
@@ -309,23 +330,30 @@ HTTPServer(('127.0.0.1',8000),H).serve_forever()"""
     k("delete", "pod", RUN + "-s", "--wait=false")
     wait(lambda: k("get", "pod", RUN + "-s", check=False).returncode != 0, 60)
     a = samples(9090)
-    assert a
+    if not a:
+        msg = "No local samples scraped"
+        raise RuntimeError(msg)
     time.sleep(72)
     b = samples(9090)
-    assert len(b) - len(a) >= 25
+    if len(b) - len(a) < MIN_NEW_SAMPLES:
+        msg = "No new local samples during the outage"
+        raise RuntimeError(msg)
     logs = k("logs", client, "-c", "sidecar", "--since=90s").stdout
-    assert any(
+    if not any(
         "upload" in line.lower() and ("err=" in line or "level=warn" in line)
         for line in logs.splitlines()
-    ), "shipper outage not observed"
+    ):
+        msg = "shipper outage not observed"
+        raise RuntimeError(msg)
     print("backend absent; new local samples:", len(b) - len(a), flush=True)
     end = b[-1][0]
     expected = samples(9090, end)
-    assert expected
-    assert all(
-        int(float(y[1])) == int(float(x[1])) + 1
-        for x, y in zip(expected, expected[1:], strict=False)
-    )
+    if not expected:
+        msg = "No expected series recovered after the outage"
+        raise RuntimeError(msg)
+    if not all(int(float(y[1])) == int(float(x[1])) + 1 for x, y in itertools.pairwise(expected)):
+        msg = "Expected series values are not consecutive"
+        raise RuntimeError(msg)
     server()
     wait(lambda: samples(12902, end) == expected, 240)
     print(
