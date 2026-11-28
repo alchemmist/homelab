@@ -6,31 +6,37 @@ import json
 import os
 import sys
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager, nullcontext
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from types import SimpleNamespace
+from typing import cast, override
 
 import psycopg
 from card_correlation import record_receipt
 from core import Failure, Store, normalize
 from pg_store import Conn, factory
-from service import read_request_body
+from service import BodyReaderApi, read_request_body
 from telegram_links import Links
 
 URL = os.environ["SPI_POSTGRES_URL"]
 TOKEN = os.environ["WORKER_TOKEN"]
 LOCK = 1397770577
+HTTP_OK = 200
+MAX_ALERT_GROUP = 200
 ADMIT = ("/enqueue", "/enqueue-group", "/telegram-receipt")
 
 
 @contextmanager
-def txn():
+def txn() -> Iterator[psycopg.Connection[psycopg.Row]]:
+    """Open one advisory-locked transaction against the handoff database."""
     with psycopg.connect(URL, connect_timeout=5, row_factory=factory) as d:
         d.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         yield d
 
 
-def admit(path, data):
+def admit(path: str, data: dict[str, object]) -> object:
+    """Route one admitted request through the temporary handoff transaction."""
     with txn() as d:
         if not d.execute("SELECT live FROM handoff.mode").fetchone()["live"]:
             d.execute("SET LOCAL search_path=handoff")
@@ -38,10 +44,10 @@ def admit(path, data):
         st = SimpleNamespace(db=lambda: nullcontext(c))
         now = time.time()
         if path == "/enqueue":
-            return Store._enqueue(None, c, normalize(data), now)
+            return Store._enqueue(cast("Store", None), c, normalize(data), now)
         if path == "/enqueue-group":
             alerts = data.get("alerts")
-            if not isinstance(alerts, list) or not 0 < len(alerts) <= 200:
+            if not isinstance(alerts, list) or not 0 < len(alerts) <= MAX_ALERT_GROUP:
                 msg = "INVALID_ALERT_GROUP"
                 raise Failure(msg)
             events = [
@@ -49,28 +55,34 @@ def admit(path, data):
                 for a in alerts
             ]
             for e in events:
-                Store._enqueue(None, c, e, now)
+                Store._enqueue(cast("Store", None), c, e, now)
             return {
                 "accepted": len(events),
                 "events": [{"event_key": e["event_key"], "episode": e["episode"]} for e in events],
             }
-        r = record_receipt(st, data)
+        r = record_receipt(cast("Store", st), data)
         v = data.get("receipt")
+        episode = cast("str", r["episode"])
         if (
             isinstance(v, dict)
             and not v.get("error")
             and v.get("episode") == r["episode"]
             and v.get("immutable_key") is True
-            and str(v.get("key", "")).endswith("/spi/" + r["episode"])
+            and str(v.get("key", "")).endswith("/spi/" + episode)
         ):
-            Links.record_card_receipt(None, r["episode"], v, connection=c)
+            Links.record_card_receipt(cast("Links", None), episode, v, connection=c)
         return r
 
 
 def activate() -> None:
+    """Merge admitted handoff rows into the live public tables once, atomically."""
     with txn() as d:
-        assert d.execute("SELECT live FROM handoff.mode").fetchone()["live"] is False
-        assert d.execute("SELECT EXISTS(SELECT FROM public.jobs) ready").fetchone()["ready"]
+        if d.execute("SELECT live FROM handoff.mode").fetchone()["live"] is not False:
+            msg = "handoff mode must still be live=false at activation"
+            raise RuntimeError(msg)
+        if not d.execute("SELECT EXISTS(SELECT FROM public.jobs) ready").fetchone()["ready"]:
+            msg = "public jobs table must exist before activation"
+            raise RuntimeError(msg)
         d.execute(
             """INSERT INTO public.jobs SELECT * FROM handoff.jobs ON CONFLICT(id) DO UPDATE SET deliveries=public.jobs.deliveries+excluded.deliveries,updated=greatest(public.jobs.updated,excluded.updated)"""
         )
@@ -82,7 +94,10 @@ def activate() -> None:
         )
         for r in d.execute("SELECT episode,receipt FROM handoff.spi_card_receipts"):
             Links.record_card_receipt(
-                None, r["episode"], json.loads(r["receipt"]), connection=Conn(d)
+                cast("Links", None),
+                cast("str", r["episode"]),
+                cast("dict[str, object]", json.loads(cast("str", r["receipt"]))),
+                connection=Conn(d),
             )
         print(
             "merged admissions:",
@@ -94,10 +109,14 @@ def activate() -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
-    def log_message(self, *args) -> None:
-        pass
+    """Serve the temporary admissions surface and proxy everything else."""
 
-    def output(self, status, body, typ="application/json") -> None:
+    @override
+    def log_message(self, *args: object) -> None:
+        """Suppress default request logging for the temporary surface."""
+
+    def output(self, status: int, body: object, typ: str = "application/json") -> None:
+        """Write one response with its reviewed content type."""
         if not isinstance(body, bytes):
             body = json.dumps(body).encode()
         self.send_response(status)
@@ -106,15 +125,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def do_GET(self):
+    def do_GET(self) -> None:
+        """Answer health probes locally and forward metrics unchanged."""
         if self.path == "/healthz":
-            return self.output(200, {"status": "ok"})
+            return self.output(HTTP_OK, {"status": "ok"})
         if self.path == "/metrics":
             return self.forward(None)
         self.output(404, {})
         return None
 
-    def forward(self, data) -> None:
+    def forward(self, data: dict[str, object] | None) -> None:
+        """Relay the request to the sealed cutover backend with its safe headers."""
         conn = http.client.HTTPConnection(
             "spi-cutover-backend.automation.svc.cluster.local", 80, timeout=1950
         )
@@ -138,7 +159,8 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             conn.close()
 
-    def do_POST(self):
+    def do_POST(self) -> None:
+        """Authenticate, admit reviewed paths and proxy every other operation."""
         if self.path not in (
             *ADMIT,
             "/claim",
@@ -155,14 +177,13 @@ class Handler(BaseHTTPRequestHandler):
             self.headers.get("X-Worker-Token", "").encode(), TOKEN.encode()
         ):
             return self.output(403, {})
+        if self.path in ADMIT and self.headers.get("X-SPI-Workflow-Contract") not in (None, "1"):
+            return self.output(422, {"code": "INVALID_WORKFLOW_CONTRACT"})
         try:
-            data = read_request_body(self)
+            data = read_request_body(cast("BodyReaderApi", self))
             if self.path not in ADMIT:
                 return self.forward(data)
-            if self.headers.get("X-SPI-Workflow-Contract") not in (None, "1"):
-                msg = "INVALID_WORKFLOW_CONTRACT"
-                raise Failure(msg)
-            self.output(200, admit(self.path, data))
+            self.output(HTTP_OK, admit(self.path, data))
         except Failure as e:
             self.output(422, {"code": e.code})
         except Exception:
