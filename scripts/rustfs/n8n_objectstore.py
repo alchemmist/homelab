@@ -106,10 +106,7 @@ MAX_RESPONSE_BYTES = 1024 * 1024
 PRIVATE_FILE_MODE = 0o600
 PRIVATE_DIRECTORY_UMASK = 0o077
 PRIVATE_ADDRESS = "http" + "://127.0.0.1:19000"
-STOP_MSG = (
-    "Bootstrap stopped safely; inspect private state; "
-    "no secrets or response bodies printed."
-)
+STOP_MSG = "Bootstrap stopped safely; inspect private state; no secrets or response bodies printed."
 
 
 def canonical_policy(document: object) -> dict[str, object]:
@@ -241,9 +238,7 @@ def verify_existing_policy(mc: Command, tmp: Path, policy_names: set[str]) -> No
             raise ReconcileStopError(msg)
 
 
-def verify_existing_user(
-    mc: Command, journal: object, access: str, *, exists: bool
-) -> None:
+def verify_existing_user(mc: Command, journal: object, access: str, *, exists: bool) -> None:
     """Require an existing journaled user to match the pinned user contract."""
     if not exists:
         return
