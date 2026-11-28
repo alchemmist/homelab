@@ -1,6 +1,12 @@
 """Shared additive application admission contract; no human grants or role elevation."""
 
+from collections.abc import Callable
+from typing import cast
 from urllib.parse import urlencode
+
+PAGE_LIMIT = 1000
+ApiCall = Callable[[str, str], dict[str, object]]
+
 
 LEGACY_GROUPS = [
     "homelab-owner",
@@ -14,44 +20,61 @@ LEGACY_GROUPS = [
 ]
 
 
-def app_groups(services):
+def app_groups(
+    services: dict[str, dict[str, object]],
+) -> dict[str, dict[str, object]]:
     """App groups."""
-    return {
-        f"app-{slug}-{role}": {
-            **settings,
-            "assignable": settings.get("assignable") is True
-            and service.get("accessManagement", {}).get("state", "ready") == "ready",
-        }
-        for slug, service in services.items()
-        for role, settings in service.get("appRoles", {}).items()
-    }
+    result: dict[str, dict[str, object]] = {}
+    for slug, service in services.items():
+        app_roles = cast("dict[str, dict[str, object]]", service.get("appRoles", {}))
+        access = cast("dict[str, object]", service.get("accessManagement", {}))
+        ready = access.get("state", "ready") == "ready"
+        for role, settings in app_roles.items():
+            result[f"app-{slug}-{role}"] = {
+                **settings,
+                "assignable": settings.get("assignable") is True and ready,
+            }
+    return result
 
 
-def admission_groups(slug, service):
+def admission_groups(
+    slug: str,
+    service: dict[str, object],
+) -> list[str]:
     """Admission groups."""
     # Legacy membership remains valid; this is admission, NOT native RBAC.
-    return service.get("groups", ["homelab-owner"]) + [
+    groups = cast("list[str]", service.get("groups", ["homelab-owner"]))
+    app_roles = cast("dict[str, dict[str, object]]", service.get("appRoles", {}))
+    access = cast("dict[str, object]", service.get("accessManagement", {}))
+    ready = access.get("state", "ready") == "ready"
+    return groups + [
         f"app-{slug}-{role}"
-        for role, settings in service.get("appRoles", {}).items()
-        if settings.get("assignable") is True
-        and service.get("accessManagement", {}).get("state", "ready") == "ready"
+        for role, settings in app_roles.items()
+        if settings.get("assignable") is True and ready
     ]
 
 
-def rows(api, path):
+def rows(
+    api: ApiCall,
+    path: str,
+) -> list[dict[str, object]]:
     """Follow Authentik page numbers, never arbitrary next URLs with credentials."""
-    result = []
+    result: list[dict[str, object]] = []
     page = 1
     while True:
         data = api(
             "GET",
-            path + ("&" if "?" in path else "?") + urlencode({"page_size": 100, "page": page}),
+            path
+            + ("&" if "?" in path else "?")
+            + urlencode({"page_size": 100, "page": page}),
         )
-        result.extend(data["results"])
-        if not data.get("pagination", {}).get("next"):
+        results = cast("list[dict[str, object]]", data["results"])
+        result.extend(results)
+        pagination = cast("dict[str, object]", data.get("pagination", {}))
+        if not pagination.get("next"):
             return result
         page += 1
-        if page > 1000:
+        if page > PAGE_LIMIT:
             message = "Pagination limit exceeded"
             raise RuntimeError(message)
 
@@ -59,7 +82,7 @@ def rows(api, path):
 GROUP_MARKER = {"homelab_app_iam": 1}
 
 
-def validate_group(group) -> None:
+def validate_group(group: dict[str, object]) -> None:
     """Validate group."""
     # Authentik 2026.8.6 uses plural parents (M2M), not legacy parent.
     # Missing/null/reduced responses are not evidence of absence of privilege.
@@ -72,17 +95,23 @@ def validate_group(group) -> None:
         or group.get("parent") is not None
     ):
         raise RuntimeError(
-            "App group must be non-superuser without inheritance/RBAC: " + group["name"]
+            "App group must be non-superuser without inheritance/RBAC: "
+            + str(group["name"])
         )
     if group.get("attributes") != GROUP_MARKER:
-        raise RuntimeError("Refusing adoption of unmarked app group: " + group["name"])
+        raise RuntimeError(
+            "Refusing adoption of unmarked app group: " + str(group["name"])
+        )
 
 
-def validate_bindings(bindings, allowed):
+def validate_bindings(
+    bindings: list[dict[str, object]],
+    allowed: set[str],
+) -> set[str]:
     """Do not silently reset UI policy, or accept bypasses in ANY mode."""
-    seen = set()
+    seen: set[str] = set()
     for binding in bindings:
-        group = binding.get("group")
+        group = cast("str", binding.get("group"))
         if (
             group not in allowed
             or group in seen
@@ -92,18 +121,25 @@ def validate_bindings(bindings, allowed):
             or binding.get("negate", False)
             or binding.get("failure_result", False)
         ):
-            message = "Application binding drift; review UI policy before reconciliation"
+            message = (
+                "Application binding drift; review UI policy before reconciliation"
+            )
             raise RuntimeError(message)
         seen.add(group)
     return seen
 
 
-def standard_scope_ids(scopes, required=("openid", "profile", "email")):
+def standard_scope_ids(
+    scopes: list[dict[str, object]],
+    required: tuple[str, ...] = ("openid", "profile", "email"),
+) -> list[object]:
     """Select exact upstream defaults, never arbitrary same-scope app mappings."""
-    result = []
+    result: list[object] = []
     for scope in required:
         name = "authentik default OAuth Mapping: OpenID '" + scope + "'"
-        selected = [m for m in scopes if m.get("name") == name and m.get("scope_name") == scope]
+        selected = [
+            m for m in scopes if m.get("name") == name and m.get("scope_name") == scope
+        ]
         if len(selected) != 1:
             raise RuntimeError("Missing/ambiguous default OIDC scope: " + scope)
         result.append(selected[0]["pk"])
