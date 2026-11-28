@@ -11,11 +11,15 @@ import json
 import secrets
 import subprocess
 
+SESSION_HEX = "0123456789abcdef"
+PASSWORD_LEN = 64
+
 NAME = "openhands-oidc-sessions"
 LABELS = {"app": NAME, "app.kubernetes.io/managed-by": "homelab-openhands"}
 
 
 def main() -> None:
+    """Print or create the dedicated session Secret, refusing any ownership drift."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     a = p.parse_args()
@@ -34,16 +38,21 @@ def main() -> None:
     )
     if raw:
         obj = json.loads(raw)
-        assert all(obj["metadata"].get("labels", {}).get(k) == v for k, v in LABELS.items()), (
-            "Secret ownership drift; stop"
-        )
+        if not all(obj["metadata"].get("labels", {}).get(k) == v for k, v in LABELS.items()):
+            msg = "Secret ownership drift; stop"
+            raise RuntimeError(msg)
         data = obj["data"]
         password = base64.b64decode(data["password"]).decode()
         config = base64.b64decode(data["redis.conf"]).decode()
-        assert len(password) == 64 and all(c in "0123456789abcdef" for c in password), (
-            "Unexpected credential; stop"
-        )
-        assert config == redis_config(password), "Redis config drift; stop"
+        if len(password) != PASSWORD_LEN:
+            msg = "Unexpected credential; stop"
+            raise RuntimeError(msg)
+        if any(c not in SESSION_HEX for c in password):
+            msg = "Unexpected credential; stop"
+            raise RuntimeError(msg)
+        if config != redis_config(password):
+            msg = "Redis config drift; stop"
+            raise RuntimeError(msg)
         print("Dedicated session Secret already provisioned; unchanged")
         return
     if not a.apply:
@@ -60,11 +69,18 @@ def main() -> None:
     subprocess.run(["kubectl", "create", "-f", "-"], input=json.dumps(obj), text=True, check=True)
 
 
-def redis_config(password):
+def redis_config(password: str) -> str:
+    """Render the reviewed redis.conf text for the dedicated session credential."""
     return (
         "bind 0.0.0.0\nport 6379\nprotected-mode yes\nrequirepass "
         + password
-        + '\nsave ""\nappendonly no\nmaxmemory 64mb\nmaxmemory-policy noeviction\ndir /data\nloglevel warning\n'
+        + '\nsave ""'
+        + "\nappendonly no"
+        + "\nmaxmemory 64mb"
+        + "\nmaxmemory-policy noeviction"
+        + "\ndir /data"
+        + "\nloglevel warning"
+        + "\n"
     )
 
 
