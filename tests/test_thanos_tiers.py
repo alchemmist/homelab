@@ -69,14 +69,14 @@ def test_windows(tmp_path, monkeypatch, age, readable, wrong, expect_raw, expect
         lambda store: {IDS[1]: f} if store == "thanos-store" else {IDS[2]: h},
     )
     monkeypatch.setattr(T, "serves", lambda *args: readable)
-    T.tiers(b, tmp_path, set(), False)
+    T.tiers(b, tmp_path, set(), apply=False)
     assert not any("mark.json" in k for k in b.files)
-    T.tiers(b, tmp_path, set(), True)
+    T.tiers(b, tmp_path, set(), apply=True)
     assert (IDS[0] + "/deletion-mark.json" in b.files) == expect_raw
     assert (IDS[1] + "/deletion-mark.json" in b.files) == expect_five
     assert IDS[2] + "/deletion-mark.json" not in b.files
     if readable and not wrong:
-        T.tiers(b, tmp_path, {IDS[2]}, True)
+        T.tiers(b, tmp_path, {IDS[2]}, apply=True)
         assert IDS[2] + "/deletion-mark.json" in b.files
         if age < 90:
             assert IDS[1] + "/no-downsample-mark.json" in b.files
