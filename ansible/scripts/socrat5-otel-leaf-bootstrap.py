@@ -12,13 +12,15 @@ SA = "otel-host-" + NODE
 LEAF = "otel-tls-" + NODE
 
 
-def k(*args, document=None) -> str:
+def k(*args: str, document: object = None) -> str:
+    """Run one k3s kubectl call and return stdout; raise on any non-zero exit."""
     p = subprocess.run(
         ["k3s", "kubectl", *args],
         input=json.dumps(document) if document else None,
         text=True,
         capture_output=True,
         timeout=180,
+        check=False,
     )
     if p.returncode:
         msg = "Kubernetes leaf operation failed; private evidence, no blind replay"
@@ -27,6 +29,7 @@ def k(*args, document=None) -> str:
 
 
 def main() -> None:
+    """Create the additive socrat-5 leaf/RBAC set and write offline evidence."""
     os.umask(0o077)
     root = pathlib.Path("/var/lib/homelab-recovery/20261110-socrat5-otel-leaf")
     root.mkdir(mode=0o700, exist_ok=False)
@@ -36,11 +39,12 @@ def main() -> None:
         ("role", SA),
         ("rolebinding", SA),
     ]:
-        assert not k("-n", NS, "get", kind, name, "--ignore-not-found", "-o", "name").strip(), (
-            "STOP unexpected existing identity"
-        )
+        if k("-n", NS, "get", kind, name, "--ignore-not-found", "-o", "name").strip():
+            message = f"STOP unexpected existing identity {kind}/{name}"
+            raise RuntimeError(message)
 
-    def meta(name):
+    def meta(name: str) -> dict[str, object]:
+        """Build the shared reviewed metadata block for one managed object."""
         return {
             "name": name,
             "namespace": NS,
@@ -111,11 +115,13 @@ def main() -> None:
     )
     creds = root / NODE
     creds.mkdir(mode=0o700)
-    token = json.loads(k("-n", NS, "create", "token", SA, "--duration=24h", "-o", "json"))["status"]
+    token = json.loads(
+        k("-n", NS, "create", "token", SA, "--duration=24h", "-o", "json")
+    )["status"]
     (creds / "token.json").write_text(json.dumps(token))
-    ca = json.loads(k("-n", NS, "get", "configmap", "kube-root-ca.crt", "-o", "json"))["data"][
-        "ca.crt"
-    ]
+    ca = json.loads(k("-n", NS, "get", "configmap", "kube-root-ca.crt", "-o", "json"))[
+        "data"
+    ]["ca.crt"]
     (creds / "kubernetes-ca.crt").write_text(ca)
     (creds / "credentials.json").write_text(
         json.dumps(
