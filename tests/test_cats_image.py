@@ -54,6 +54,7 @@ class CatsImageTest(unittest.TestCase):
     def test_readiness_uses_the_actual_service_target_port(self) -> None:
         for args, expected in (
             ((), 5173),
+            (("-f", str(ROOT / "deploy/cats/values.yaml")), 5173),
             (("--set", "service.targetPort=8081"), 8081),
         ):
             documents = [d for d in yaml.safe_load_all(self.render(*args)) if d]
