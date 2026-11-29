@@ -14,7 +14,7 @@ def require_owner(
     after binding. Missing observations are not evidence of a free socket.
     This validates supplied evidence only; it does not inspect or alter a host.
     """
-    if not PORTS <= snapshot.keys():
+    if not snapshot.keys() >= PORTS:
         raise ValueError("Incomplete public socket snapshot")
     wanted = frozenset() if expected is None else frozenset({expected})
     if expected == "":
