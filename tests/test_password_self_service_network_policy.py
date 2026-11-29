@@ -39,8 +39,13 @@ def _ports(rules: list[dict]) -> set[tuple[str, int]]:
 def test_rendered_password_service_network_policy_is_minimal() -> None:
     documents = _render()
     policies = [doc for doc in documents if doc.get("kind") == "NetworkPolicy"]
-    assert len(policies) == 1
-    policy = policies[0]
+    assert sorted(d["metadata"]["name"] for d in policies) == [
+        "password-self-service",
+        "password-self-service-nl-peer",
+    ]
+    (policy,) = [
+        d for d in policies if d["metadata"]["name"] == "password-self-service"
+    ]
     assert policy["metadata"]["namespace"] == "identity"
     assert policy["spec"]["podSelector"]["matchLabels"] == {
         "app": "password-self-service"
@@ -104,7 +109,12 @@ def test_rehearsal_admission_changes_only_the_controller_peer() -> None:
     baseline = _render()
     enabled = _render("--set", "allowPublicEntryPeer=true")
     assert baseline != enabled
-    (policy,) = [doc for doc in enabled if doc["kind"] == "NetworkPolicy"]
+    (policy,) = [
+        doc
+        for doc in enabled
+        if doc["kind"] == "NetworkPolicy"
+        and doc["metadata"]["name"] == "password-self-service"
+    ]
     (rule,) = policy["spec"]["ingress"]
     assert rule["ports"] == [{"protocol": "TCP", "port": 8080}]
     assert len(rule["from"]) == 2
@@ -286,3 +296,37 @@ def test_password_probe_rejects_query_before_transport(monkeypatch, path):
     monkeypatch.setattr(probe, "subprocess", SimpleNamespace(run=forbidden))
     with pytest.raises(ValueError, match="invalid probe target"):
         probe.sample(path, ip="192.0.2.1")
+
+
+def test_release_only_enables_the_exact_nl_host_source_to_the_http_port():
+    app = yaml.safe_load(
+        (ROOT / "deploy/argocd/apps/password-self-service.yaml").read_text()
+    )["spec"]
+    helm = app["source"]["helm"]
+    assert helm == {
+        "releaseName": "password-self-service",
+        "parameters": [{"name": "allowNlFlannelPeer", "value": "true"}],
+    }
+    (param,) = helm["parameters"]
+    enabled = _render("--set", param["name"] + "=" + param["value"])
+    (policy,) = [
+        d
+        for d in enabled
+        if d["kind"] == "NetworkPolicy"
+        and d["metadata"]["name"] == "password-self-service-nl-peer"
+    ]
+    assert policy["metadata"]["namespace"] == "identity"
+    assert policy["spec"] == {
+        "podSelector": {"matchLabels": {"app": "password-self-service"}},
+        "policyTypes": ["Ingress"],
+        "ingress": [
+            {
+                "from": [{"ipBlock": {"cidr": "10.42.0.0/32"}}],
+                "ports": [{"protocol": "TCP", "port": 8080}],
+            }
+        ],
+    }
+    policy["spec"]["ingress"] = []
+    assert enabled == _render()
+    with pytest.raises(subprocess.CalledProcessError):
+        _render("--set-string", "allowNlFlannelPeer=false")
