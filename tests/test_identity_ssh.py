@@ -697,8 +697,9 @@ class HostBindingTests(unittest.TestCase):
                 text=True,
                 check=True,
             ).stdout
-            assert "authorizedkeysfile .ssh/authorized_keys\n" in normal
-            assert "authorizedkeysfile /srv/old/%u.keys\n" in matched
+            # Old sshd lowercased -T output keys; OpenSSH 9.9+ keeps source case.
+            assert "authorizedkeysfile .ssh/authorized_keys\n" in normal.lower()
+            assert "authorizedkeysfile /srv/old/%u.keys\n" in matched.lower()
             with pytest.raises(ValueError, match="Unsupported SSH Include"):
                 self.host.reject_contextual_config(config)
             # Quoted hash, escaped hash and trailing-comment variants are also
