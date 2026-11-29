@@ -7,6 +7,8 @@ report "unknown" rather than inventing a value, and downloads that never trust a
 stored checksum over the bytes they just read.
 """
 
+from __future__ import annotations
+
 import json
 import sys
 import unittest
@@ -26,7 +28,13 @@ from evidence_bundle import (
     redact,
 )
 from provenance import DeploymentCollector
-from telemetry import TelemetryCollector, absolute_window, grafana_explore_url
+from telemetry import (
+    MAX_REQUESTS,
+    MAX_WINDOW_SECONDS,
+    TelemetryCollector,
+    absolute_window,
+    grafana_explore_url,
+)
 from test_triage import event
 
 
@@ -190,7 +198,20 @@ class ArtifactTests(unittest.TestCase):
 
 
 class TelemetryTests(unittest.TestCase):
-    def response(self, method, url, *args, **kw):
+    """Log/trace discovery, request bounding, and link construction.
+
+    A scripted HTTP double answers by URL path, so a test can assert both what
+    the collector found and how many requests it needed to find it.
+    """
+
+    def response(
+        self,
+        unused_method: str,
+        url: str,
+        *unused_args: object,
+        **unused_kw: object,
+    ) -> dict[str, object]:
+        """Answer a Grafana-shaped request from a fixed Tempo, Loki and trace script."""
         if "/api/search?" in url:
             return {"traces": [{"traceID": "a" * 32}]}
         if "/api/traces/" in url:
@@ -227,7 +248,10 @@ class TelemetryTests(unittest.TestCase):
             }
         return {"data": {"result": []}}
 
-    def collect(self, labels=None):
+    def collect(
+        self, labels: dict[str, str] | None = None
+    ) -> tuple[Mock, dict[str, object]]:
+        """Run the collector against the scripted double with a pinned clock."""
         h = Mock()
         h.request.side_effect = self.response
         e = event()
@@ -236,18 +260,21 @@ class TelemetryTests(unittest.TestCase):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(e, {})
         return h, r
 
-    def test_log_trace_discovery_and_bounds(self):
+    def test_log_trace_discovery_and_bounds(self) -> None:
+        """Find a trace through logs, link it, and stay inside the request cap."""
         h, r = self.collect({"pod": "test-pod", "service": "test"})
         assert any("tempo-trace" in a["name"] for a in r["artifacts"])
-        assert h.request.call_count <= 10
+        assert h.request.call_count <= MAX_REQUESTS
         assert r["links"]
 
-    def test_unsafe_pod_does_not_widen(self):
+    def test_unsafe_pod_does_not_widen(self) -> None:
+        """Reject a label that could escape its matcher instead of querying with it."""
         h, r = self.collect({"pod": 'bad"} |= "secret'})
         assert not any("/query_range?" in x.args[1] for x in h.request.call_args_list)
         assert any(x["reason"] == "UNSAFE_LABEL" for x in r["missing"])
 
-    def test_links_absolute_decodable(self):
+    def test_links_absolute_decodable(self) -> None:
+        """Encode an Explore link whose pane survives a decode round trip intact."""
         url = grafana_explore_url(
             "https://grafana.socrat.alchemmist.xyz", "prometheus", 'up{job="x"}', 10, 20, "expr"
         )
@@ -256,19 +283,22 @@ class TelemetryTests(unittest.TestCase):
         assert pane["range"] == {"from": "10000", "to": "20000"}
         assert pane["queries"][0]["expr"] == 'up{job="x"}'
 
-    def test_window_capping(self):
+    def test_window_capping(self) -> None:
+        """Cap an open-ended window and say that the cap was applied."""
         w = absolute_window("2026-11-03T00:00:00Z", None, 1793711400)
-        assert w["end"] - w["start"] <= 3600
+        assert w["end"] - w["start"] <= MAX_WINDOW_SECONDS
         assert w["span_capped"]
 
-    def test_failed_source_not_empty_success(self):
+    def test_failed_source_not_empty_success(self) -> None:
+        """Report a refused source as missing rather than as an empty result."""
         h = Mock()
         h.request.side_effect = Failure("HTTP_403")
         with patch("telemetry.time.time", return_value=1793711400):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(event(), {})
         assert any(x["reason"] == "HTTP_403" for x in r["missing"])
 
-    def test_trace_exception_events_and_resource_version(self):
+    def test_trace_exception_events_and_resource_version(self) -> None:
+        """Project a trace's exception text and version while dropping secret attributes."""
         from telemetry import _project_trace
 
         raw = {
@@ -311,7 +341,8 @@ class TelemetryTests(unittest.TestCase):
         assert "Traceback: real error" in json.dumps(value)
         assert "hidden" not in json.dumps(value)
 
-    def test_no_data_explicit(self):
+    def test_no_data_explicit(self) -> None:
+        """Say no lines matched when the query succeeded but returned nothing."""
         h = Mock()
         h.request.return_value = {
             "status": "success",
