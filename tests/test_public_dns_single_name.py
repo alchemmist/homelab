@@ -10,13 +10,15 @@ from ci.quality import public_dns_single_name as audit
 def test_legacy_digest_accepts_one_owner_only() -> None:
     cat = yaml.safe_load(audit.CATALOG.read_text())
     serial = 42
-    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))["render"]
+    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))[
+        "render"
+    ]
     old = render(serial, True, True, monori_health=(True, False))
     digest = hashlib.sha256(old.encode()).hexdigest()
     res = audit.rehearse(cat, "moscow", serial, digest)
-    assert res["candidate"] == [cat["replicas"]["moscow"]["publicIP"]] and set(res["previous"]) == {
-        cat["replicas"][s]["publicIP"] for s in ("home", "nl")
-    }
+    assert res["candidate"] == [cat["replicas"]["moscow"]["publicIP"]] and set(
+        res["previous"]
+    ) == {cat["replicas"][s]["publicIP"] for s in ("home", "nl")}
     for n, d in [(serial, "0" * 64), (serial + 1, digest), (0, digest)]:
         with pytest.raises(ValueError):
             audit.rehearse(cat, "moscow", n, d)
@@ -40,7 +42,9 @@ def test_reject_unrelated_or_duplicate_records() -> None:
 
 def test_preserve_order_and_do_not_infer_unique_health_from_identical_bytes() -> None:
     cat = yaml.safe_load(audit.CATALOG.read_text())
-    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))["render"]
+    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))[
+        "render"
+    ]
     legacy = render(42, True, True, monori_health=(False, False))
     assert legacy == render(42, True, True, monori_health=(True, True))
     digest = hashlib.sha256(legacy.encode()).hexdigest()
@@ -62,7 +66,60 @@ def test_dns_rehearsal_rejects_changed_owner_before_matching_known_bytes(
     ing = next(d for d in docs if d["kind"] == "Ingress")
     ing["spec"]["rules"][1]["http"]["paths"][0]["path"] = "/posts"
     monkeypatch.setattr(audit, "owner_render", lambda *, owner: docs)
-    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))["render"]
+    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))[
+        "render"
+    ]
     digest = hashlib.sha256(render(42, True, True).encode()).hexdigest()
     with pytest.raises(ValueError, match="blog release"):
         audit.rehearse(cat, "home", 42, digest)
+
+
+@pytest.mark.parametrize("site", ["home", "nl", "moscow"])
+def test_monori_delta_binds_owner_and_preserves_neighbors(site):
+    cat = yaml.safe_load(audit.CATALOG.read_text())
+    render = runpy.run_path(str(audit.ROOT / "ansible/scripts/public_dns_zone.py"))[
+        "render"
+    ]
+    old = render(42, True, True, monori_health=(True, True))
+    digest = hashlib.sha256(old.encode()).hexdigest()
+    ip = cat["replicas"][site]["publicIP"]
+    e = audit.rehearse(cat, site, 42, digest, record="monori")
+    assert (
+        e["host"] == "monori.alchemmist.xyz"
+        and e["candidate"] == [ip]
+        and set(e["previous"])
+        == {cat["replicas"][s]["publicIP"] for s in ("home", "moscow")}
+    )
+    candidate = render(
+        42,
+        True,
+        True,
+        monori_health=(True, True),
+        web_answers={"monori": ip, "www": ip},
+    )
+    with pytest.raises(ValueError, match="unexpected zone delta"):
+        audit.delta(old, candidate, ip, 42, record="monori")
+    cat["hosts"]["monori"]["monori.alchemmist.xyz"]["tlsSourceName"] = "other"
+    with pytest.raises(ValueError, match="unreviewed ordinary name"):
+        audit.rehearse(cat, site, 42, digest, record="monori")
+
+
+def test_same_summary_but_different_candidate_bytes_is_ambiguous(monkeypatch):
+    from types import SimpleNamespace
+
+    cat = yaml.safe_load(audit.CATALOG.read_text())
+    old = "monori IN A 192.0.2.1\n@ IN MX 10 mail\n"
+    digest = hashlib.sha256(old.encode()).hexdigest()
+
+    def render(serial, home, nl, *, monori_health, web_answers=None):
+        if web_answers is None:
+            return old
+        owner = "monori IN A " + web_answers["monori"] + "\n"
+        other = "@ IN MX 10 mail\n"
+        return owner + other if monori_health[1] else other + owner
+
+    monkeypatch.setattr(
+        audit, "runpy", SimpleNamespace(run_path=lambda _: {"render": render})
+    )
+    with pytest.raises(ValueError, match="ambiguous candidate"):
+        audit.rehearse(cat, "nl", 42, digest, record="monori")
