@@ -56,6 +56,9 @@ class SolverLease:
         with self._lock:
             if self._current is not None:
                 ticket, current_uid, deadline = self._current
-                if current_uid == uid and time.monotonic_ns() < deadline:
+                if time.monotonic_ns() >= deadline:
+                    # Expiry is terminal, including after an offline interval.
+                    self._current = None
+                elif current_uid == uid:
                     return ticket
             return None
