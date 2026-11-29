@@ -341,7 +341,7 @@ def _named_runtime(
         d
         for d in items
         if d["kind"] in {"Deployment", "DaemonSet", "StatefulSet", "Job", "ReplicaSet"}
-        and view(d["metadata"]).get("namespace", ns) == ns
+        and view(d["metadata"]).get("namespace", ns if wiki else None) == ns
         and all(
             view(view(view(view(d["spec"])["template"]).get("metadata", {})).get("labels", {})).get(
                 k

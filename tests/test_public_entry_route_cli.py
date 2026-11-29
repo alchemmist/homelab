@@ -144,3 +144,26 @@ def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in():
             ],
             "ports": [{"protocol": protocol, "port": port} for protocol, port in ports],
         }
+
+
+def test_owner_deployment_must_match_the_service_namespace():
+    import importlib
+
+    import pytest
+
+    catalog = yaml.safe_load(route_cli.CATALOG.read_text())
+    for owner in route_cli.OWNERS:
+        objects = route_cli.owner_render(owner=owner)
+        (frontend,) = [
+            obj
+            for obj in objects
+            if obj["kind"] == "Deployment" and obj["metadata"]["name"] == owner
+        ]
+        adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
+        for namespace in (None, "unreviewed"):
+            if namespace is None:
+                del frontend["metadata"]["namespace"]
+            else:
+                frontend["metadata"]["namespace"] = namespace
+            with pytest.raises(ValueError):
+                adapter.compile_route(objects, catalog)
