@@ -1,5 +1,6 @@
 """Synthetic decisions must not promote Git or rehearsals into outage evidence."""
 import unittest
+
 from ci.quality.public_canary_report import GATES, build_report
 
 

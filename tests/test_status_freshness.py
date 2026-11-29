@@ -1,7 +1,7 @@
 """Synthetic offline status freshness acceptance checks."""
 import importlib.util
-from pathlib import Path
 import unittest
+from pathlib import Path
 
 spec = importlib.util.spec_from_file_location(
     'status_freshness', Path(__file__).resolve().parents[1] / 'scripts/status_freshness.py')
