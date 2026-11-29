@@ -105,22 +105,20 @@ def as_str(value: object, label: str) -> str:
     return value
 
 
-def as_strs(value: object, label: str) -> list[str]:
-    """Narrow one JSON array of strings."""
-    if not isinstance(value, list) or not all(
-        isinstance(member, str) for member in value
-    ):
-        msg = f"Expected a list of strings for {label}"
+def sample(value: object, label: str) -> tuple[float, str]:
+    """Read a Prometheus timestamp and its string-encoded value."""
+    if not isinstance(value, list) or len(value) != 2 or not isinstance(value[1], str):
+        msg = f"Expected a sample pair for {label}"
         raise TypeError(msg)
-    return cast("list[str]", value)
+    return as_float(value[0], label), value[1]
 
 
-def as_pairs(value: object, label: str) -> list[list[str]]:
+def as_pairs(value: object, label: str) -> list[tuple[float, str]]:
     """Narrow one Prometheus sample list of [timestamp, value] pairs."""
     if not isinstance(value, list) or not all(isinstance(row, list) for row in value):
         msg = f"Expected a sample list for {label}"
         raise TypeError(msg)
-    return [as_strs(row, label) for row in cast("list[object]", value)]
+    return [sample(row, label) for row in cast("list[object]", value)]
 
 
 def as_points(value: object, label: str) -> Points:
