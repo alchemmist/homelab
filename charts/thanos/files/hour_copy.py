@@ -308,8 +308,7 @@ def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block
     meta = bucket.read(prefix + "meta.json", absent=True)
     if meta is None:
         return None  # unfinished upload
-    raw = json.loads(meta)
-    m: Block = {str(k): v for k, v in raw.items()}
+    m = json_row(meta)
     if m["ulid"] != uid:
         msg = "ULID mismatch"
         raise ValueError(msg)
