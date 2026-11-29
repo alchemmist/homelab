@@ -23,6 +23,7 @@ from psycopg.rows import dict_row
 Column = object
 Params = tuple[Column, ...]
 
+
 class Row(dict[object, Column]):
     """SQLite-compatible row: iterate values, but retain named keys for dict(row)."""
 

@@ -98,9 +98,7 @@ def node_map(document: object, key: str) -> dict[str, Doc]:
     """
     raw = member(document, key)
     for name, value in raw.items():
-        if not isinstance(value, dict) or any(
-            not isinstance(inner, str) for inner in value
-        ):
+        if not isinstance(value, dict) or any(not isinstance(inner, str) for inner in value):
             raw[name] = as_doc(value)
     return cast("dict[str, Doc]", raw)
 
@@ -161,9 +159,7 @@ def atomic(path: Path, value: object) -> None:
 def validate_config(c: Doc) -> Doc:
     """Enforce the reviewed image pin and other config invariants."""
     require(
-        re.fullmatch(
-            r"netbirdio/netbird:0\.82\.0@sha256:[a-f0-9]{64}", str(c["image"])
-        ),
+        re.fullmatch(r"netbirdio/netbird:0\.82\.0@sha256:[a-f0-9]{64}", str(c["image"])),
         "pinned client required",
     )
     require(isinstance(c["nodes"], dict) and c["nodes"], "inventory nodes required")
@@ -189,9 +185,7 @@ def validate_config(c: Doc) -> Doc:
         str(ipaddress.ip_address(as_str(v, "reserved address")))
         for v in as_list(c["reserved_addresses"])
     }
-    require(
-        not set(ips) & reserved, "node address collides with a human/device WG client"
-    )
+    require(not set(ips) & reserved, "node address collides with a human/device WG client")
     require(
         set(as_list(c.get("kernel_only_nodes", []))) <= set(inventory),
         "kernel-only nodes must be admitted inventory nodes",
@@ -250,17 +244,13 @@ def manifests(
         container["command"] = ["netbird"]
         container["args"] = ["service", "run"]
         container["volumeMounts"] = [
-            mount
-            for mount in members(container, "volumeMounts")
-            if mount["name"] != "tun"
+            mount for mount in members(container, "volumeMounts") if mount["name"] != "tun"
         ]
     if enrollment:
         members(container, "env").append(
             {
                 "name": "NB_SETUP_KEY",
-                "valueFrom": {
-                    "secretKeyRef": {"name": name + "-enrollment", "key": "setup-key"}
-                },
+                "valueFrom": {"secretKeyRef": {"name": name + "-enrollment", "key": "setup-key"}},
             }
         )
     documents: Docs = [
@@ -319,9 +309,7 @@ def manifests(
 
     if kernel_only:
         spec = member(member(member(documents[1], "spec"), "template"), "spec")
-        spec["volumes"] = [
-            volume for volume in members(spec, "volumes") if volume["name"] != "tun"
-        ]
+        spec["volumes"] = [volume for volume in members(spec, "volumes") if volume["name"] != "tun"]
         members(spec, "tolerations").append(
             {
                 "key": "homelab.io/no-nfs",
@@ -368,9 +356,7 @@ def unique(items: object, key: str, value: object) -> Doc:
     return found[0]
 
 
-def policy_ok(
-    p: object, admin: object, resource: object = None, group: object = None
-) -> bool:
+def policy_ok(p: object, admin: object, resource: object = None, group: object = None) -> bool:
     """Check that a policy matches the reviewed single-rule admin grant shape."""
     policy = as_doc(p)
     rules = as_docs(policy.get("rules") or [])
@@ -522,9 +508,7 @@ class Runtime:
         )
         return p.stdout
 
-    def get(
-        self, kind: str, name: str, ns: str = NS, optional: bool = False
-    ) -> Doc | None:
+    def get(self, kind: str, name: str, ns: str = NS, optional: bool = False) -> Doc | None:
         """Fetch one object if present, or None when missing."""
         out = self.kub(["-n", ns, "get", kind, name, "-o", "json"], optional=optional)
         return as_doc(json.loads(out)) if out.strip() else None
@@ -551,12 +535,9 @@ class Runtime:
         meta = member(obj, "metadata")
         require(
             str(
-                opt_member(meta, "annotations").get(
-                    "argocd.argoproj.io/tracking-id", ""
-                )
+                opt_member(meta, "annotations").get("argocd.argoproj.io/tracking-id", "")
             ).startswith("netbird:")
-            or opt_member(meta, "labels").get("app.kubernetes.io/instance")
-            == "netbird",
+            or opt_member(meta, "labels").get("app.kubernetes.io/instance") == "netbird",
             "workload/PVC must already be owned by the root-managed netbird Argo CD Application",
         )
 
@@ -587,9 +568,7 @@ class Runtime:
         pod_meta = member(pod, "metadata")
         owners = opt_members(pod_meta, "ownerReferences")
         require(
-            len(owners) == 1
-            and owners[0]["kind"] == "ReplicaSet"
-            and owners[0].get("controller"),
+            len(owners) == 1 and owners[0]["kind"] == "ReplicaSet" and owners[0].get("controller"),
             "unexpected agent pod owner",
         )
         rs = self.get("replicaset", text(owners[0], "name"))
@@ -769,14 +748,10 @@ class Runtime:
             peer["id"] == again["id"] and status == second,
             "identity changed on key-free restart",
         )
-        workloads = [
-            as_doc(self.get(kind, "machine-" + host)) for kind in ("deployment", "pvc")
-        ]
+        workloads = [as_doc(self.get(kind, "machine-" + host)) for kind in ("deployment", "pvc")]
         require(
-            member(workloads[0], "metadata")["uid"]
-            == member(deployment, "metadata")["uid"]
-            and member(workloads[1], "metadata")["uid"]
-            == member(pvc, "metadata")["uid"],
+            member(workloads[0], "metadata")["uid"] == member(deployment, "metadata")["uid"]
+            and member(workloads[1], "metadata")["uid"] == member(pvc, "metadata")["uid"],
             "Argo CD workload or storage replaced during enrollment",
         )
         return peer, status
@@ -797,9 +772,7 @@ class Runtime:
                         "argocd.argoproj.io/tracking-id", ""
                     )
                 ).startswith("root:")
-                or opt_member(member(app, "metadata"), "labels").get(
-                    "app.kubernetes.io/instance"
-                )
+                or opt_member(member(app, "metadata"), "labels").get("app.kubernetes.io/instance")
                 == "root"
             ),
             "root-managed GitOps Application required; do not create one manually",
@@ -827,12 +800,10 @@ class Runtime:
             and routers[0]["metric"] == 80,
             "native group-router drift",
         )
-        cluster = member(
-            as_doc(self.get("namespace", "kube-system", ns="default")), "metadata"
-        )["uid"]
-        namespace = member(as_doc(self.get("namespace", NS, ns="default")), "metadata")[
+        cluster = member(as_doc(self.get("namespace", "kube-system", ns="default")), "metadata")[
             "uid"
         ]
+        namespace = member(as_doc(self.get("namespace", NS, ns="default")), "metadata")["uid"]
         binding = {
             "cluster_uid": cluster,
             "namespace_uid": namespace,
@@ -850,22 +821,14 @@ class Runtime:
         all_id = unique(groups, "name", "All")["id"]
         for policy in policies:
             for rule in opt_members(policy, "rules"):
-                if (
-                    policy.get("enabled")
-                    and rule.get("enabled")
-                    and rule.get("action") == "accept"
-                ):
-                    endpoints = opt_members(rule, "sources") + opt_members(
-                        rule, "destinations"
-                    )
+                if policy.get("enabled") and rule.get("enabled") and rule.get("action") == "accept":
+                    endpoints = opt_members(rule, "sources") + opt_members(rule, "destinations")
                     require(
                         all_id not in {endpoint["id"] for endpoint in endpoints},
                         "All-device grant violates enrollment default deny",
                     )
         require(
-            any(
-                policy_ok(p, self.admin["id"], group=self.group["id"]) for p in policies
-            ),
+            any(policy_ok(p, self.admin["id"], group=self.group["id"]) for p in policies),
             "admin own-node INPUT policy missing or broadened",
         )
         return policies
@@ -949,11 +912,7 @@ class Runtime:
         state_nodes = node_map(self.state, "nodes")
         known = {doc["peer_id"] for doc in state_nodes.values() if doc.get("peer_id")}
         seed_nodes = opt_member(seed, "nodes") if seed else {}
-        known |= {
-            as_doc(value)["id"]
-            for value in seed_nodes.values()
-            if isinstance(value, dict)
-        }
+        known |= {as_doc(value)["id"] for value in seed_nodes.values() if isinstance(value, dict)}
         require(
             member_ids(self.group) <= known,
             "unbound machine-group member: explicit initial adoption required",
@@ -989,9 +948,7 @@ class Runtime:
             "node reinstallation/address change requires explicit retirement",
         )
 
-    def _existing_peer(
-        self, inputs: _PlanInputs, d: Doc, pvc: Doc
-    ) -> tuple[Doc, Doc] | None:
+    def _existing_peer(self, inputs: _PlanInputs, d: Doc, pvc: Doc) -> tuple[Doc, Doc] | None:
         """Verify existing identity storage and locate or enroll its agent peer."""
         host = inputs.host
         self.require_argocd(d)
@@ -1026,9 +983,7 @@ class Runtime:
             "orphan existing peer: no name adoption",
         )
 
-    def _binding(
-        self, inputs: _PlanInputs, d: Doc, pvc: Doc, p: Doc, status: Doc
-    ) -> Doc:
+    def _binding(self, inputs: _PlanInputs, d: Doc, pvc: Doc, p: Doc, status: Doc) -> Doc:
         """Assemble the persistent node/peer identity binding."""
         if inputs.node is None:
             msg = "node required to build a peer binding"
@@ -1044,9 +999,7 @@ class Runtime:
             "public_key": status["key"],
         }
 
-    def _require_bound_identity(
-        self, inputs: _PlanInputs, binding: Doc, p: Doc
-    ) -> None:
+    def _require_bound_identity(self, inputs: _PlanInputs, binding: Doc, p: Doc) -> None:
         """Require recorded bindings and destination-group membership to hold."""
         require(
             inputs.entry is None or inputs.entry == binding,
@@ -1167,9 +1120,7 @@ class Runtime:
         assert address is not None and policies is not None
         resources_path, resource = self._reviewed_resource(inputs.host, address)
         matching = self._matching_policies(policies, resource)
-        return _ResourceReview(
-            resources_path=resources_path, resource=resource, matching=matching
-        )
+        return _ResourceReview(resources_path=resources_path, resource=resource, matching=matching)
 
     def _require_grant_aligned(
         self, grant: Doc | None, inputs: _PlanInputs, peer: Doc, review: _ResourceReview
@@ -1247,9 +1198,7 @@ class Runtime:
             return review._replace(resource=created)
         return review
 
-    def _apply_grant(
-        self, inputs: _PlanInputs, binding: Doc, review: _ResourceReview
-    ) -> None:
+    def _apply_grant(self, inputs: _PlanInputs, binding: Doc, review: _ResourceReview) -> None:
         """Apply phase two: ensure the admin policy grant and persist final bindings."""
         matching = review.matching
         resource = review.resource
@@ -1307,9 +1256,7 @@ class Runtime:
         self._require_local_address(inputs.host, address)
         self._verify_mesh_ping(inputs.host, p)
         review = self._resource_review(inputs)
-        grant = (
-            node_map(self.state, "grants").get(host) if "grants" in self.state else None
-        )
+        grant = node_map(self.state, "grants").get(host) if "grants" in self.state else None
         self._require_grant_aligned(grant, inputs, p, review)
         if self.apply:
             review = self._apply_admission(inputs, binding, grant, p, review)
@@ -1333,9 +1280,7 @@ def main() -> None:
     args = parser.parse_args()
     folder = args.state_dir
     require(
-        folder.is_dir()
-        and not folder.is_symlink()
-        and not folder.stat().st_mode & 0o077,
+        folder.is_dir() and not folder.is_symlink() and not folder.stat().st_mode & 0o077,
         "private state directory required",
     )
     with (folder / "lock").open("a") as lock:

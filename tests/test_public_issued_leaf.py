@@ -192,9 +192,7 @@ def _issue(owner: str) -> Issue:
         "spec": {"dnsNames": [host], "secretName": pin, "issuerRef": audit.ISSUER},
         "status": {
             "revision": 1,
-            "conditions": [
-                {"type": "Ready", "status": "True", "observedGeneration": 1}
-            ],
+            "conditions": [{"type": "Ready", "status": "True", "observedGeneration": 1}],
             "notBefore": start.isoformat(),
             "notAfter": end.isoformat(),
         },
@@ -341,9 +339,7 @@ def _fault_expired(issue: Issue) -> tuple[list[Certificate], list[CertificateReq
 def _fault_wrong_revision(
     issue: Issue,
 ) -> tuple[list[Certificate], list[CertificateRequest]]:
-    issue.request["metadata"]["annotations"]["cert-manager.io/certificate-revision"] = (
-        "2"
-    )
+    issue.request["metadata"]["annotations"]["cert-manager.io/certificate-revision"] = "2"
     return _one(issue)
 
 
@@ -437,9 +433,9 @@ def test_private_issuer_must_be_pinned_independently_of_objects(issued: Issue) -
     issued.cert["spec"]["issuerRef"] = local.copy()
     issued.request["spec"]["issuerRef"] = local.copy()
     correct = AnchorScope(ref, names, local)
-    assert validated_anchor(
-        correct, [issued.cert], [issued.request], issued.now
-    ).sha256 == (issued.fingerprint)
+    assert validated_anchor(correct, [issued.cert], [issued.request], issued.now).sha256 == (
+        issued.fingerprint
+    )
     for wrong in (
         audit.ISSUER,
         {**local, "group": "other.invalid"},

@@ -6,6 +6,7 @@ forwards it to otel-loki over mTLS using the dedicated n8n client leaf. The SSL
 context is rebuilt when the mounted certificate files change (cert-manager leaf
 rotation), so no pod reload is required.
 """
+
 import json
 import os
 import ssl
@@ -77,10 +78,7 @@ def event_labels(event):
         "job": "n8n",
         "source": "n8n-log-streaming",
         "event": str(event.get("eventName", event.get("event", "unknown")))[:64],
-        "workflow_id": str(
-            event.get("workflowId", payload.get("workflowId", ""))
-        )[:64]
-        or "none",
+        "workflow_id": str(event.get("workflowId", payload.get("workflowId", "")))[:64] or "none",
     }
 
 

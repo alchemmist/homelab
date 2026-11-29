@@ -115,13 +115,11 @@ def main() -> None:
     )
     creds = root / NODE
     creds.mkdir(mode=0o700)
-    token = json.loads(
-        k("-n", NS, "create", "token", SA, "--duration=24h", "-o", "json")
-    )["status"]
+    token = json.loads(k("-n", NS, "create", "token", SA, "--duration=24h", "-o", "json"))["status"]
     (creds / "token.json").write_text(json.dumps(token))
-    ca = json.loads(k("-n", NS, "get", "configmap", "kube-root-ca.crt", "-o", "json"))[
-        "data"
-    ]["ca.crt"]
+    ca = json.loads(k("-n", NS, "get", "configmap", "kube-root-ca.crt", "-o", "json"))["data"][
+        "ca.crt"
+    ]
     (creds / "kubernetes-ca.crt").write_text(ca)
     (creds / "credentials.json").write_text(
         json.dumps(

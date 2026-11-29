@@ -455,8 +455,7 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
     # (and the metadata header) below, so every policy body stays literal and is
     # still compared field for field against the rendered documents.
     release_guard = (
-        '{{- if and (eq .Release.Name "openhands") '
-        '(eq .Release.Namespace "openhands") }}'
+        '{{- if and (eq .Release.Name "openhands") (eq .Release.Namespace "openhands") }}'
     )
     for relative in (
         "templates/scoped-publisher.yaml",
@@ -475,9 +474,7 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
             deployed_values = _mapping(
                 yaml.safe_load((ROOT / "deploy/openhands/values.yaml").read_text())
             )
-            grant_peer = bool(
-                _mapping(deployed_values["oidc"]).get("allowPublicEntryPeer", False)
-            )
+            grant_peer = bool(_mapping(deployed_values["oidc"]).get("allowPublicEntryPeer", False))
             deny_block = (
                 "{{- if and .Values.oidc .Values.oidc.enabled "
                 ".Values.oidc.allowPublicEntryPeer }}\n"

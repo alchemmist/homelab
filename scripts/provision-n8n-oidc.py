@@ -192,9 +192,9 @@ def main() -> None:
         validate(api, owner, settings, provider, app, journal)
     else:
         iam.require(
-        "Private journal without live identity; stop",
-        ok=journal is None,
-    )
+            "Private journal without live identity; stop",
+            ok=journal is None,
+        )
     context = {
         "application": APP,
         "provider": settings,
@@ -228,10 +228,10 @@ def main() -> None:
         backup = Path(receipt["encryptedBackup"])
         iam.private(backup)
         iam.require(
-        "Fresh valid encrypted backup required",
-        ok=0 <= age <= 3600
+            "Fresh valid encrypted backup required",
+            ok=0 <= age <= 3600
             and hashlib.sha256(backup.read_bytes()).hexdigest() == receipt["sha256"],
-    )
+        )
         write_private(marker, {"plan_hash": digest})
         journal = {
             "status": "pending",
@@ -283,9 +283,9 @@ def main() -> None:
     if old.strip():
         old = json.loads(old)
         iam.require(
-        "Unexpected existing Secret owner",
-        ok=old["metadata"].get("labels", {}).get("homelab-app") == "n8n",
-    )
+            "Unexpected existing Secret owner",
+            ok=old["metadata"].get("labels", {}).get("homelab-app") == "n8n",
+        )
     payload = {
         "apiVersion": "v1",
         "kind": "Secret",

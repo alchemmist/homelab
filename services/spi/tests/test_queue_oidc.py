@@ -134,15 +134,7 @@ class ProtocolTests(unittest.TestCase):
         assert not self.client.authorized(headers(q.SESSION_COOKIE + "=" + identity))
         self.client.sessions[identity] = {"sub": "fixture", "until": time.time() + 60}
         assert not self.client.authorized(
-            headers(
-                q.SESSION_COOKIE
-                + "="
-                + identity
-                + "; "
-                + q.SESSION_COOKIE
-                + "="
-                + identity
-            )
+            headers(q.SESSION_COOKIE + "=" + identity + "; " + q.SESSION_COOKIE + "=" + identity)
         )
 
     def test_memory_and_outbound_concurrency_are_bounded(self) -> None:
@@ -154,9 +146,7 @@ class ProtocolTests(unittest.TestCase):
         assert len(self.client.pending) == q.MAX_SESSIONS
 
 
-@unittest.skipUnless(
-    q.jwt is not None, "Pinned crypto is required in the native release image"
-)
+@unittest.skipUnless(q.jwt is not None, "Pinned crypto is required in the native release image")
 class SignedTokenTests(unittest.TestCase):
     """Signed ID token acceptance and the negative protocol matrix."""
 
@@ -182,14 +172,9 @@ class SignedTokenTests(unittest.TestCase):
 
         def signed(claims: dict[str, object]) -> str:
             """Sign one claim map with the fixture key."""
-            return jwt.encode(
-                claims, private, algorithm="RS256", headers={"kid": "fixture"}
-            )
+            return jwt.encode(claims, private, algorithm="RS256", headers={"kid": "fixture"})
 
-        assert (
-            client.verify(signed(base), {"keys": [key]}, "native-nonce")["sub"]
-            == base["sub"]
-        )
+        assert client.verify(signed(base), {"keys": [key]}, "native-nonce")["sub"] == base["sub"]
         for change in (
             {"iss": "https://evil.invalid/"},
             {"aud": "other-client"},
@@ -203,9 +188,7 @@ class SignedTokenTests(unittest.TestCase):
             {"exp": now + 4000},
         ):
             with self.subTest(change=change), pytest.raises(q.Rejected):
-                client.verify(
-                    signed({**base, **change}), {"keys": [key]}, "native-nonce"
-                )
+                client.verify(signed({**base, **change}), {"keys": [key]}, "native-nonce")
         for missing in ("iss", "aud", "sub", "exp", "iat", "nonce"):
             claims = {k: v for k, v in base.items() if k != missing}
             with self.subTest(missing=missing), pytest.raises(q.Rejected):
@@ -222,9 +205,7 @@ class SignedTokenTests(unittest.TestCase):
             client.verify(forged, {"keys": [key]}, "native-nonce")
 
 
-@unittest.skipUnless(
-    q.jwt is not None, "Pinned crypto is required in the native release image"
-)
+@unittest.skipUnless(q.jwt is not None, "Pinned crypto is required in the native release image")
 class NativeHTTPFlowTests(unittest.TestCase):
     """End-to-end handler round trip over a real local socket."""
 
@@ -242,9 +223,7 @@ class NativeHTTPFlowTests(unittest.TestCase):
         key.update(kid="fixture", alg="RS256", use="sig")
         state: dict[str, str] = {}
 
-        def transport(
-            method: str, url: str, _data: bytes | None = None
-        ) -> dict[str, object]:
+        def transport(method: str, url: str, _data: bytes | None = None) -> dict[str, object]:
             """Answer the discovery, JWKS and token endpoints for the local flow."""
             if url.endswith(".well-known/openid-configuration"):
                 return metadata()
@@ -277,9 +256,7 @@ class NativeHTTPFlowTests(unittest.TestCase):
                 path: str, cookie: str | None = None, method: str = "GET"
             ) -> tuple[int, dict[str, str], list[str], bytes]:
                 """Issue one local request and return status, headers, cookies and body."""
-                conn = http.client.HTTPConnection(
-                    "127.0.0.1", server.server_port, timeout=3
-                )
+                conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
                 h = {
                     "Host": "spi.socrat.alchemmist.xyz",
                     "X-authentik-groups": "homelab-owner",
@@ -304,9 +281,7 @@ class NativeHTTPFlowTests(unittest.TestCase):
                 assert request("/")[0] == 302
                 start = request("/login")
                 assert start[0] == 302
-                params = urllib.parse.parse_qs(
-                    urllib.parse.urlsplit(start[1]["Location"]).query
-                )
+                params = urllib.parse.parse_qs(urllib.parse.urlsplit(start[1]["Location"]).query)
                 state["nonce"] = params["nonce"][0]
                 callback = request(
                     "/oauth/callback?code=offline-fixture&state=" + params["state"][0],
@@ -315,9 +290,7 @@ class NativeHTTPFlowTests(unittest.TestCase):
                 assert callback[0] == 303
                 assert callback[1]["Location"] == "/"
                 session = next(
-                    c.split(";")[0]
-                    for c in callback[2]
-                    if c.startswith(q.SESSION_COOKIE + "=")
+                    c.split(";")[0] for c in callback[2] if c.startswith(q.SESSION_COOKIE + "=")
                 )
                 content = request("/", session)
                 assert content[0] == 200

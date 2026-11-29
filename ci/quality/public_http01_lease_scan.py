@@ -54,8 +54,7 @@ def _matches(slot: Presentation, snapshot: dict[str, object]) -> bool:
     return (
         router.get("rule") == rule
         and router.get("service") == key
-        and services.get(key)
-        == {"loadBalancer": {"servers": [{"url": slot.destination}]}}
+        and services.get(key) == {"loadBalancer": {"servers": [{"url": slot.destination}]}}
     )
 
 

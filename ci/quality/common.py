@@ -398,8 +398,7 @@ def report(
     for item in blocking:
         location = item["location"]
         sys.stdout.write(
-            f"{location['path']}:{location['startLine']}: "
-            f"[{item['ruleId']}] {item['message']}\n"
+            f"{location['path']}:{location['startLine']}: [{item['ruleId']}] {item['message']}\n"
         )
     sys.stdout.write(
         f"{check}: {files} targets, {len(blocking)} blocking findings, "
