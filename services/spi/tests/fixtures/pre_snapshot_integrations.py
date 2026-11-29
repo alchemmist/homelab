@@ -16,7 +16,11 @@ import urllib.request
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import Iterator, NoReturn
+from collections.abc import Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, NoReturn
+
+if TYPE_CHECKING:
+    from core import Store
 
 from core import (
     ASSIGNMENT,
@@ -43,7 +47,7 @@ Return only JSON satisfying the supplied schema. Never invent metrics, code loca
 REQUEST_DEADLINE = threading.local()
 
 
-def metric_summary(value) -> object:
+def metric_summary(value: Mapping[str, object]) -> object:
     """Keep observed extrema/trend without sending repetitive sample arrays to LLM."""
     data = value.get("data", {}) if isinstance(value, dict) else {}
     if data.get("resultType") not in ("matrix", "vector"):
@@ -89,7 +93,7 @@ class HTTP:
     def __init__(self) -> None:
         self.opener = urllib.request.build_opener(NoRedirect())
 
-    def request(self, method, url, headers=None, body=None, timeout=30, limit=2_000_000) -> object:
+    def request(self, method: str, url: str, headers: Mapping[str, str] | None=None, body: object=None, timeout: float=30, limit: int=2_000_000) -> object:
         remaining = getattr(REQUEST_DEADLINE, "at", time.monotonic() + timeout) - time.monotonic()
         if remaining < 1:
             msg = "REQUEST_BUDGET_EXCEEDED"
@@ -162,7 +166,7 @@ class HTTP:
 
 
 class GitHub:
-    def __init__(self, http, token_file, repo="alchemmist/homelab") -> None:
+    def __init__(self, http: HTTP, token_file: str, repo: str="alchemmist/homelab") -> None:
         if repo != "alchemmist/homelab":
             msg = "REPOSITORY_NOT_ALLOWED"
             raise Failure(msg)
@@ -170,7 +174,7 @@ class GitHub:
         self.token_file = token_file
         self.root = "https://api.github.com/repos/" + repo
 
-    def request(self, method, path, body=None) -> object:
+    def request(self, method: str, path: str, body: object=None) -> object:
         if not path.startswith("/") or ".." in path or "://" in path:
             msg = "INVALID_GITHUB_PATH"
             raise Failure(msg)
@@ -189,7 +193,7 @@ class GitHub:
             body,
         )
 
-    def pages(self, path) -> Iterator[object]:
+    def pages(self, path: str) -> Iterator[object]:
         page = 1
         page_size = 20
         while True:
@@ -213,17 +217,17 @@ class GitHub:
                 msg = "GITHUB_PAGINATION_BUDGET_EXCEEDED"
                 raise Failure(msg)
 
-    def issues(self, state="open") -> object:
+    def issues(self, state: str="open") -> object:
         return [
             x
             for x in self.pages("/issues?state=" + state + "&sort=created&direction=desc")
             if "pull_request" not in x and x.get("title", "").startswith("[SPI]")
         ]
 
-    def comments(self, number) -> object:
+    def comments(self, number: int) -> object:
         return list(self.pages("/issues/" + str(int(number)) + "/comments"))
 
-    def source_reference(self, url) -> object:
+    def source_reference(self, url: str) -> object:
         parsed = urllib.parse.urlsplit(url)
         prefix = "/alchemmist/homelab/blob/main/"
         if (
@@ -286,7 +290,7 @@ class GitHub:
             )
         return result
 
-    def primary_reference(self, marker, number=0) -> object:
+    def primary_reference(self, marker: str, number: int=0) -> object:
         from evidence_bundle import trusted_comment
         from telegram_links import primary_url
 
@@ -326,7 +330,7 @@ class GitHub:
             raise Failure(msg) from None
         return matches[0]
 
-    def reconcile(self, marker, number=0) -> object:
+    def reconcile(self, marker: str, number: int=0) -> object:
         from evidence_bundle import trusted_comment
 
         if number:
@@ -353,11 +357,11 @@ class GitHub:
 class Model:
     def __init__(
         self,
-        http,
-        key,
-        base="http://litellm.llm.svc.cluster.local:4000/v1",
-        min_interval=21,
-        store=None,
+        http: HTTP,
+        key: str,
+        base: str = "http://litellm.llm.svc.cluster.local:4000/v1",
+        min_interval: float = 21,
+        store: Store | None = None,
     ) -> None:
         self.http = http
         self.key = key
@@ -368,10 +372,10 @@ class Model:
         # the same configured PVC database, not an instance-local rate limiter.
         self.store = store
 
-    def payload(self, task, data, schema) -> object:
+    def payload(self, task: str, data: dict[str, object], schema: dict[str, object]) -> object:
         # Preserve identities and visible excerpt metadata. core.clean is an
         # ingestion sanitizer with silent list/string caps, unsuitable here.
-        def redact(v) -> object:
+        def redact(v: object) -> object:
             if isinstance(v, dict):
                 return {
                     str(k): "[REDACTED]" if SECRET_KEY.search(str(k)) else redact(x)
@@ -404,7 +408,7 @@ class Model:
         }
 
     @staticmethod
-    def reservation(body) -> object:
+    def reservation(body: dict[str, object]) -> object:
         # qwen-byte-bound-v1: validated against the deployed revision's NFC +
         # ByteLevel BPE and text-only, two-message, thinking-disabled template.
         # Count actual content, NOT HTTP JSON escaping. BPE merges cannot
@@ -428,7 +432,7 @@ class Model:
         return content + schema + 256 + body["max_tokens"]
 
     @staticmethod
-    def bounded_context(value, limit=300) -> object:
+    def bounded_context(value: object, limit: int=300) -> object:
         """Explicit excerpts, never mutate full persisted source or drop IDs.
 
         Lists/dict keys (including every candidate/artifact identity) survive.
@@ -459,7 +463,7 @@ class Model:
             "limitations",
         }
 
-        def visit(v, key="") -> object:
+        def visit(v: object, key: str="") -> object:
             if key in protected:
                 return v
             if isinstance(v, dict):
@@ -481,7 +485,7 @@ class Model:
 
         return visit(value)
 
-    def call(self, task, data, schema, deadline) -> object:
+    def call(self, task: str, data: dict[str, object], schema: dict[str, object], deadline: float) -> object:
         last = "INVALID_MODEL_SCHEMA"
         body = self.payload(task, data, schema)
         tokens = self.reservation(body)
@@ -545,7 +549,7 @@ class Model:
                 raise Failure("LLM_" + last) from None
         raise Failure("LLM_" + last)
 
-    def match(self, event, issues, progress=None, on_progress=None) -> object:
+    def match(self, event: dict[str, object], issues: list[dict[str, object]], progress: dict[str, object] | None=None, on_progress: Callable[[object], None] | None=None) -> object:
         deadline = time.monotonic() + 780
         event_identity = digest(event)
         event = self.bounded_context(event)
@@ -561,7 +565,7 @@ class Model:
         task = "Choose the same underlying problem from these OPEN SPI issues, or issue_number=0. Explain ambiguity in at most 120 words. Return compact strict JSON."
         signature = digest(issues)
 
-        def excerpt(issue) -> object:
+        def excerpt(issue: dict[str, object]) -> object:
             value = dict(issue)
             for field in ("body", "title"):
                 if isinstance(value.get(field), str) and len(value[field].encode("utf-8")) > 1600:
@@ -798,7 +802,7 @@ class Model:
             "reviewed_numbers": [x["number"] for x in issues],
         }
 
-    def analyze(self, event, match, evidence) -> object:
+    def analyze(self, event: dict[str, object], match: dict[str, object], evidence: dict[str, object]) -> object:
         evidence = dict(evidence)
         bundle = evidence.pop("bundle", None)
         if bundle:
@@ -841,13 +845,13 @@ class Model:
 
 
 class Evidence:
-    def __init__(self, http, token, base, github=None) -> None:
+    def __init__(self, http: HTTP, token: str, base: str, github: GitHub=None) -> None:
         self.http = http
         self.token = token
         self.base = base.rstrip("/")
         self.github = github
 
-    def get(self, path, params=None) -> object:
+    def get(self, path: str, params: Mapping[str, object] | None=None) -> object:
         if not path.startswith("/api/") or ".." in path:
             msg = "INVALID_OBSERVABILITY_PATH"
             raise Failure(msg)
@@ -860,7 +864,7 @@ class Evidence:
             raise Failure(msg)
         return clean(value)
 
-    def collect(self, event) -> object:
+    def collect(self, event: dict[str, object]) -> object:
         result = {"queries": [], "missing": [], "rule_definitions": []}
         raw_samples = []
         labels = event["labels"]
@@ -871,7 +875,7 @@ class Evidence:
         lo = int(start - 900)
         hi = int(min(now, start + 900))
 
-        def fetch(kind, path, params=None) -> object:
+        def fetch(kind: str, path: str, params: Mapping[str, object] | None=None) -> object:
             if len(result["queries"]) >= 8:
                 return None
             try:
