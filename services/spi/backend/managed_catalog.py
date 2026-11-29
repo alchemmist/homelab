@@ -1,15 +1,26 @@
 """Fixed, bounded workstreams: topic routing is never a shared-root-cause claim."""
 
+from __future__ import annotations
+
 import copy
 import json
 import re
 from pathlib import Path
+from typing import Protocol, cast
 
 from core import Failure
 
 
+class GitHubApi(Protocol):
+    """Read surface of the sealed legacy GitHub adapter."""
+
+    def request(self, method: str, path: str, body: object = None) -> dict[str, object]:
+        """Call the GitHub REST surface with the reviewed timeouts."""
+        ...
+
+
 class ManagedCatalog:
-    def __init__(self, policy=None) -> None:
+    def __init__(self, policy: dict[str, object] | None = None) -> None:
         self.policy = (
             copy.deepcopy(policy)
             if policy is not None
@@ -25,7 +36,9 @@ class ManagedCatalog:
         ):
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
-        self.topics = p.get("topics", {})
+        self.topics: dict[str, dict[str, object]] = cast(
+            "dict[str, dict[str, object]]", p.get("topics", {})
+        )
         expected = {
             "registry",
             "observability",
@@ -58,40 +71,42 @@ class ManagedCatalog:
         ):
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
-        self.aliases = {}
-        self.by_issue = {}
+        self.aliases: dict[int, int] = {}
+        self.by_issue: dict[int, str] = {}
         for key, topic in self.topics.items():
             if not isinstance(topic, dict) or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
+            title = topic.get("title")
             if (
                 not isinstance(topic.get("members"), list)
-                or not isinstance(topic.get("title"), str)
-                or not 1 <= len(topic["title"]) <= 160
+                or not isinstance(title, str)
+                or not 1 <= len(title) <= 160
             ):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
+            members = cast("list[int]", topic.get("members"))
             number = topic.get("issue")
             if (
                 type(number) is not int
                 or number <= 0
                 or number in self.by_issue
-                or number not in topic.get("members", [])
+                or number not in members
             ):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
             self.by_issue[number] = key
-            for old in topic["members"]:
+            for old in members:
                 if type(old) is not int or old <= 0 or old in self.aliases:
                     msg = "INVALID_CATALOG_POLICY"
                     raise Failure(msg)
                 self.aliases[old] = number
 
-    def route(self, event, previous=0):
+    def route(self, event: dict[str, object], previous: int = 0) -> dict[str, object]:
         if previous in self.aliases:
             key = self.by_issue[self.aliases[previous]]
         else:
-            labels = event.get("labels", {})
+            labels = cast("dict[str, object]", event.get("labels", {}))
             # Bounded operational identities, not model prose or raw log matching.
             scope = " ".join(
                 str(labels.get(k, ""))
@@ -168,12 +183,12 @@ class ManagedCatalog:
         return {
             "version": 1,
             "topic": key,
-            "issue": self.topics[key]["issue"],
+            "issue": cast("int", self.topics[key]["issue"]),
             "reason": "Fixed workstream routing only; common root cause is not established.",
         }
 
-    def issue(self, github, route):
-        key = route.get("topic")
+    def issue(self, github: GitHubApi, route: dict[str, object]) -> dict[str, object]:
+        key = cast("str", route.get("topic"))
         if (
             route.get("version") != 1
             or key not in self.topics
@@ -187,24 +202,24 @@ class ManagedCatalog:
             row.get("number") != route["issue"]
             or row.get("state") != "open"
             or "pull_request" in row
-            or not row.get("title", "").startswith("[SPI]")
-            or marker not in (row.get("body") or "")
+            or not str(row.get("title", "")).startswith("[SPI]")
+            or marker not in (str(row.get("body") or ""))
         ):
             msg = "CATALOG_TARGET_UNAVAILABLE"
             raise Failure(msg)
         # Do not load any comment history into the analysis prompt.
         return {
             "number": row["number"],
-            "title": self.topics[key]["title"],
+            "title": cast("str", self.topics[key]["title"]),
             "body": route["reason"],
             "updated_at": row.get("updated_at", ""),
             "recent_comments": [],
         }
 
-    def banner(self, route, original_number):
+    def banner(self, route: dict[str, object], original_number: int) -> str:
         return (
             "## Managed workstream\n\nFiled under **"
-            + self.topics[route["topic"]]["title"]
+            + cast("str", self.topics[cast("str", route["topic"])]["title"])
             + "**. This groups investigation work, not proven root causes. "
             + "The report retains its independent findings and evidence. "
             + "Model/legacy suggested issue: "
