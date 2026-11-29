@@ -1,5 +1,7 @@
 """Versioned alert -> Grafana panels contract. No network, credentials or job mutations."""
 
+from __future__ import annotations
+
 import datetime as dt
 import hashlib
 import json
@@ -8,6 +10,10 @@ import re
 import struct
 import urllib.parse
 import zlib
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
 
 MAX_GRAPHS = 16
 MAX_ANNOTATION_BYTES = 32768
@@ -19,12 +25,12 @@ _ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 
 
 class GraphError(ValueError):
-    def __init__(self, code="INVALID_SPEC") -> None:
+    def __init__(self, code: str = "INVALID_SPEC") -> None:
         self.code = code
         super().__init__(code)
 
 
-def _object(pairs):
+def _object(pairs: Iterable[tuple[str, object]]) -> dict[str, object]:
     out = {}
     for key, value in pairs:
         if key in out:
@@ -33,13 +39,13 @@ def _object(pairs):
     return out
 
 
-def _int(value, low, high):
+def _int(value: object, low: int, high: int) -> int:
     if type(value) is not int or not low <= value <= high:
         raise GraphError
     return value
 
 
-def _text(value, maximum):
+def _text(value: object, maximum: int) -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= maximum:
         raise GraphError
     if any(ord(c) < 32 or ord(c) == 127 for c in value):
@@ -47,11 +53,11 @@ def _text(value, maximum):
     return value
 
 
-def canonical(value):
+def canonical(value: object) -> str:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
 
 
-def parse_annotation(raw):
+def parse_annotation(raw: object) -> list[dict[str, object]]:
     """Missing annotation is compatible. Malformed declarations fail explicitly."""
     if raw is None:
         return []
@@ -82,7 +88,7 @@ def parse_annotation(raw):
     return result
 
 
-def validate_graph(graph):
+def validate_graph(graph: object) -> dict[str, object]:
     required = {"id", "title", "dashboard_uid", "panel_id", "variables"}
     optional = {"before_seconds", "after_seconds"}
     if (
@@ -120,7 +126,7 @@ def validate_graph(graph):
     return {**graph, "variables": normalized, "before_seconds": before, "after_seconds": after}
 
 
-def timestamp_ms(value):
+def timestamp_ms(value: object) -> int:
     if not isinstance(value, str) or len(value) > 64:
         msg = "INVALID_TIMESTAMP"
         raise GraphError(msg)
@@ -138,8 +144,15 @@ def timestamp_ms(value):
 
 
 def resolve(
-    graph, labels, *, starts_at, observed_at, status="firing", ends_at=None, purpose="telegram"
-):
+    graph: object,
+    labels: object,
+    *,
+    starts_at: object,
+    observed_at: object,
+    status: object = "firing",
+    ends_at: object = None,
+    purpose: str = "telegram",
+) -> dict[str, object]:
     graph = validate_graph(graph)
     if (
         not isinstance(labels, dict)
@@ -185,7 +198,7 @@ def resolve(
     return result
 
 
-def render_path(request):
+def render_path(request: Mapping[str, object]) -> str:
     """Build only a Grafana relative path; network origin is server-owned."""
     if not isinstance(request.get("dashboard_uid"), str) or not _ID.fullmatch(
         request["dashboard_uid"]
@@ -225,7 +238,7 @@ def render_path(request):
     return "/render/d-solo/" + request["dashboard_uid"] + "/_?" + urllib.parse.urlencode(params)
 
 
-def validate_png(data):
+def validate_png(data: object) -> dict[str, object]:
     """Validate bounded PNG structure/CRC and inflated scanlines, not just magic bytes."""
     if not isinstance(data, bytes) or not 8 <= len(data) <= MAX_PNG_BYTES:
         msg = "IMAGE_LIMIT"

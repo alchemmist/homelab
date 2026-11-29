@@ -1,0 +1,4 @@
+{
+  "include": ["services/spi/backend/graph_contract.py"],
+  "rules": ["ANN001", "ANN002", "ANN201", "ANN202", "ANN204"]
+}
