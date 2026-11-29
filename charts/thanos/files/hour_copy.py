@@ -319,8 +319,9 @@ def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block
         raise ValueError(msg)
     if row_int(m, "maxTime") < (time.time() - RETENTION_SECONDS) * 1000:
         return None
-    downsample = row_map(row_map(m["thanos"])["downsample"])
-    if not isinstance(downsample["resolution"], int) or downsample["resolution"] != HOUR:
+    thanos = m.get("thanos")
+    section = None if thanos is None else row_map(thanos).get("downsample")
+    if section is None or row_map(section).get("resolution") != HOUR:
         return None
     marked = bucket.read(prefix + "deletion-mark.json", method="HEAD", absent=True)
     if marked is not None or (dest / uid / "deletion-mark.json").exists():
