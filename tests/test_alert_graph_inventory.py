@@ -38,7 +38,10 @@ class AlertGraphInventoryTests(unittest.TestCase):
             (ROOT / "docs/observability/monitoring/alert-graphs.inventory.json").read_text()
         )
         # Includes Service-path divergence and distinct absent/down API scrapes.
-        expected_source_rule_count = 223
+        expected_source_rule_count = 224
+        assert [
+            (r["owner"], r["group"]) for r in rows if r["alert"] == "SocratScheduledJobStale"
+        ] == [("prometheus", "homelab-job-failures")]
         assert {r["alert"] for r in rows if r["group"] == "socrat.worker.power"} == {
             "Socrat3OnBattery",
             "Socrat3BatteryLow",
