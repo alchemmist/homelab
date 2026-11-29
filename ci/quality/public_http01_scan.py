@@ -48,7 +48,12 @@ def _pages(namespace: str, read_page: ReadPage) -> list[dict[str, object]]:
         version = meta["resourceVersion"]
         items = page["items"]
         cursor = meta.get("continue", "")
+        remaining = meta.get("remainingItemCount", 0)
         if (
+            type(remaining) is not int
+            or remaining < 0
+            or (not cursor and remaining != 0)
+            or
             not isinstance(version, str)
             or not version
             or version == "0"
@@ -83,8 +88,6 @@ def _pages(namespace: str, read_page: ReadPage) -> list[dict[str, object]]:
             names.add(name)
             objects.append(item)
         if not cursor:
-            if meta.get("remainingItemCount", 0) != 0:
-                break
             return objects
         seen.add(cursor)
     raise IncompleteScanError
