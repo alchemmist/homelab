@@ -14,14 +14,14 @@ from psycopg.conninfo import make_conninfo
 
 root = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(root / "backend"), str(root / "tests/backend")]
-from core import Store
+from core import LLM_MINUTE_TOKEN_LIMIT, Store
 
 url = os.environ["SPI_TEST_PG"]
 schemas: set[str] = set()
 orig: Callable[[Store, object, int], None] = Store.__init__
 
 
-def init(self: Store, path: object, minute_token_limit: int, *args: object, **kw: object) -> None:
+def init(self: Store, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT) -> None:
     schema = "test_" + hashlib.sha256(str(path).encode()).hexdigest()[:24]
     if schema not in schemas:
         with psycopg.connect(url) as db:
@@ -30,7 +30,7 @@ def init(self: Store, path: object, minute_token_limit: int, *args: object, **kw
     with patch.dict(
         os.environ, SPI_POSTGRES_URL=make_conninfo(url, options="-c search_path=" + schema)
     ):
-        orig(self, path, minute_token_limit, *args, **kw)
+        orig(self, path, minute_token_limit)
 
 
 try:
