@@ -399,8 +399,11 @@ def disk_free_bytes(prometheus_url: str) -> int | None:
             payload = json.load(response)
     except (urllib.error.URLError, TimeoutError, ValueError):
         return None
-    result = payload.get("data", {}).get("result") or []
-    if payload.get("status") != "success" or len(result) != 1:
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return None
+    data = payload.get("data")
+    result = data.get("result") if isinstance(data, dict) else None
+    if not isinstance(result, list) or len(result) != 1:
         return None
     try:
         available = int(float(result[0]["value"][1]))
