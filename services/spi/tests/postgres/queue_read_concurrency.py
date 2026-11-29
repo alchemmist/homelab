@@ -11,7 +11,7 @@ from core import Store
 
 
 class PostgresQueueReads(unittest.TestCase):
-    def test_postgres_reader_does_not_wait_for_writer(self):
+    def test_postgres_reader_does_not_wait_for_writer(self) -> None:
         from unittest.mock import patch
 
         import psycopg

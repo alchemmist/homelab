@@ -4,6 +4,7 @@ import hashlib
 import os
 import sys
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,11 +17,11 @@ sys.path[:0] = [str(root / "backend"), str(root / "tests/backend")]
 from core import Store
 
 url = os.environ["SPI_TEST_PG"]
-schemas = set()
-orig = Store.__init__
+schemas: set[str] = set()
+orig: Callable[[Store, object, int], None] = Store.__init__
 
 
-def init(self, path, *args, **kw):
+def init(self: Store, path: object, minute_token_limit: int, *args: object, **kw: object) -> None:
     schema = "test_" + hashlib.sha256(str(path).encode()).hexdigest()[:24]
     if schema not in schemas:
         with psycopg.connect(url) as db:
@@ -29,7 +30,7 @@ def init(self, path, *args, **kw):
     with patch.dict(
         os.environ, SPI_POSTGRES_URL=make_conninfo(url, options="-c search_path=" + schema)
     ):
-        orig(self, path, *args, **kw)
+        orig(self, path, minute_token_limit, *args, **kw)
 
 
 try:

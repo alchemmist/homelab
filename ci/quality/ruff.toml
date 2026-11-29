@@ -360,3 +360,8 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # boolean bind_and_activate default, so these three names are not free to rename.
 "services/rustfs_gateway/gateway.py" = ["N803", "FBT001", "FBT002"]
 "services/**" = ["INP001"]
+# Vendor type stubs restate the pinned driver's own exception names, several of which
+# (psycopg.errors.QueryCanceled, DeadlockDetected, ...) carry no `Error` suffix. Ruff's
+# N818 would rename them away from the vendor spelling the backend catches by SQLSTATE,
+# so the rule is silenced for the one file that declares those classes.
+"ci/quality/stubs/psycopg/errors/__init__.pyi" = ["N818"]

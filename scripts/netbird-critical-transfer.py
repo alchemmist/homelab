@@ -95,7 +95,11 @@ def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection)
         msg = "Source and target table sets differ: " + name
         raise RuntimeError(msg)
     if name == "idp":
-        pg_count = db.execute("select count(*) from migrations").fetchone()[0]
+        pg_row = db.execute("select count(*) from migrations").fetchone()
+        if pg_row is None:
+            msg = "Dex PostgreSQL migration ledger count query returned no row"
+            raise RuntimeError(msg)
+        pg_count = pg_row[0]
         if pg_count != DEX_MIGRATIONS_PG:
             msg = "Dex pg migration ledger must keep its reviewed count"
             raise RuntimeError(msg)
@@ -162,10 +166,10 @@ def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connecti
     sel = ",".join(q(n) + ("::text" if k in ("json", "jsonb") else "") for n, k in cols)
     actual = [
         tuple(
-            json.dumps(json.loads(v), sort_keys=True)
+            json.dumps(json.loads(cast("str", v)), sort_keys=True)
             if k in ("json", "jsonb") and v is not None
             else convert(v, k)
-            for (_, k), v in zip(cols, r, strict=False)
+            for (_, k), v in zip(cols, r.values(), strict=False)
         )
         for r in db.execute("SELECT " + sel + " FROM " + q(t))
     ]

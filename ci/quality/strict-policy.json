@@ -487,6 +487,9 @@
         "N803",
         "FBT001",
         "FBT002"
+      ],
+      "ci/quality/stubs/psycopg/errors/__init__.pyi": [
+        "N818"
       ]
     },
     "ignoreReasons": {
@@ -521,7 +524,8 @@
     "mypyPath": [
       "charts/spi-triage/files",
       "tests/spi_triage",
-      "services/spi/frontend"
+      "services/spi/frontend",
+      "ci/quality/stubs"
     ],
     "errorCodes": [
       "explicit-override",

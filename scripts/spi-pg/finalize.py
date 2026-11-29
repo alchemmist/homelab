@@ -18,7 +18,7 @@ from psycopg.conninfo import conninfo_to_dict
 
 PG_TABLE_COUNT = 19
 type _RECEIPT_ROWS = dict[tuple[object, ...], tuple[object, ...]]
-type _Receipt = tuple[object, int, _RECEIPT_ROWS, object, set[tuple[object, ...]]]
+type _Receipt = tuple["sql.Composed", int, _RECEIPT_ROWS, "sql.Composed", set[tuple[object, ...]]]
 HANDOFF_ADVISORY_LOCK = "select pg_advisory_xact_lock(1397770578)"
 UPSERT_BATCH = 16
 SPI_DATABASE = "spi_triage"
@@ -26,7 +26,7 @@ SPI_PG_HOST = "pg-common-rw.postgres.svc.cluster.local"
 PG_SSL_MODE = "verify-full"
 
 
-def _quoted(parts: Iterable[str]) -> "sql.SQL":
+def _quoted(parts: Iterable[str]) -> "sql.Composed":
     """Join reviewed identifiers into one comma-separated SQL identifiers list."""
     return sql.SQL(",").join(map(sql.Identifier, parts))
 
@@ -91,7 +91,7 @@ def _verify_table_meta(
 
 def _pg_rowmap(
     db: psycopg.Connection,
-    query: "sql.SQL",
+    query: "sql.Composed",
     nkeys: int,
     cursor_name: str = "checked_rows",
 ) -> "dict[tuple[object, ...], tuple[object, ...]]":
@@ -99,7 +99,9 @@ def _pg_rowmap(
     with db.cursor(name=cursor_name) as cursor:
         cursor.itersize = 500
         cursor.execute(query)
-        return {tuple(r[:nkeys]): tuple(r[nkeys:]) for r in cursor}
+        return {
+            tuple(row[:nkeys]): tuple(row[nkeys:]) for row in (tuple(r.values()) for r in cursor)
+        }
 
 
 def _row_signature(col_types: "list[str]", row: "tuple[object, ...]") -> "tuple[object, ...]":
@@ -110,7 +112,7 @@ def _row_signature(col_types: "list[str]", row: "tuple[object, ...]") -> "tuple[
     )
 
 
-def _upsert(col_names: "list[str]", keys: "list[str]", name: str) -> "sql.SQL":
+def _upsert(col_names: "list[str]", keys: "list[str]", name: str) -> "sql.Composed":
     """Compose the reviewed upsert for one table."""
     nonkeys = [n for n in col_names if n not in keys]
     action = (
@@ -134,7 +136,7 @@ def _upsert(col_names: "list[str]", keys: "list[str]", name: str) -> "sql.SQL":
 
 def _reconcile_table(
     src: sqlite3.Connection, db: psycopg.Connection, t: str
-) -> "tuple[sql.SQL, int, _RECEIPT_ROWS, sql.SQL, set[tuple[object, ...]], int]":
+) -> "tuple[sql.Composed, int, _RECEIPT_ROWS, sql.Composed, set[tuple[object, ...]], int]":
     """Reconcile one reviewed table, returning its receipt parts and upsert count."""
     col_names, col_types, keys = _verify_table_meta(src, db, t)
     pgsig = sql.SQL(",").join(
@@ -249,7 +251,7 @@ if __name__ == "__main__":
         msg = "Connection must verify PostgreSQL TLS"
         raise RuntimeError(msg)
     with tempfile.TemporaryDirectory() as tmp, psycopg.connect(url) as db:
-        if db.execute("select live from handoff.mode").fetchone() != (False,):
+        if db.execute("select live from handoff.mode").fetchone() != {"live": False}:
             msg = "Handoff mode must not be live during finalize"
             raise RuntimeError(msg)
         if _mode == "seed":
