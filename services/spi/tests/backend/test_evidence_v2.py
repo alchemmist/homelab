@@ -354,7 +354,9 @@ class TelemetryTests(unittest.TestCase):
 
 
 class ProvenanceTests(unittest.TestCase):
-    def test_project_does_not_export_env_or_secret(self):
+    """Cover deployed-workload provenance and the gitops source binding."""
+    def test_project_does_not_export_env_or_secret(self) -> None:
+        'Drop env values and secret text while keeping the image digest.'
         obj = {
             "kind": "Pod",
             "metadata": {"name": "test", "annotations": {"secret": "hidden"}},
@@ -381,7 +383,8 @@ class ProvenanceTests(unittest.TestCase):
         assert "hidden" not in json.dumps(data)
         assert "imageID" in json.dumps(data)
 
-    def test_owner_chain_and_digest(self):
+    def test_owner_chain_and_digest(self) -> None:
+        'Walk pod to ReplicaSet to Deployment and record the owner chain.'
         reader = Mock()
         reader.side_effect = [
             {
@@ -414,7 +417,8 @@ class ProvenanceTests(unittest.TestCase):
         assert reader.call_count == 3
         assert len(r["artifacts"][0]["content"]["workloads"][0]["owner_chain"]) == 2
 
-    def test_invalid_scope_no_read(self):
+    def test_invalid_scope_no_read(self) -> None:
+        'Refuse any Kubernetes read for a namespace that is not a safe token.'
         reader = Mock()
         e = event()
         e["labels"]["namespace"] = "../secrets"
@@ -422,14 +426,16 @@ class ProvenanceTests(unittest.TestCase):
         reader.assert_not_called()
         assert r["missing"][0]["reason"] == "INVALID_WORKLOAD_SCOPE"
 
-    def test_systemd_not_exporter_pod(self):
+    def test_systemd_not_exporter_pod(self) -> None:
+        'Skip provenance collection for a systemd unit rather than a pod.'
         reader = Mock()
         e = event()
         e["labels"]["name"] = "otel.service"
         DeploymentCollector(reader=reader).collect(e)
         reader.assert_not_called()
 
-    def test_immutable_gitops_digest_mapping(self):
+    def test_immutable_gitops_digest_mapping(self) -> None:
+        'Resolve a running digest to its declared source revision in GitOps.'
         import base64
 
         digest = "sha256:" + "b" * 64
@@ -464,7 +470,8 @@ class ProvenanceTests(unittest.TestCase):
         assert not r["content"]["source_equivalence_proven"]
         assert ref in r["content"]["release_manifest_url"]
 
-    def test_different_digest_cannot_claim_main_is_deployed(self):
+    def test_different_digest_cannot_claim_main_is_deployed(self) -> None:
+        'Return no source claim when the deployed digest is absent from GitOps.'
         import base64
 
         text = (
@@ -491,7 +498,8 @@ class ProvenanceTests(unittest.TestCase):
         assert r is None
         h.request.assert_not_called()
 
-    def test_source_excerpt_is_pinned_and_traversal_rejected(self):
+    def test_source_excerpt_is_pinned_and_traversal_rejected(self) -> None:
+        'Fetch source fragments at the pinned ref and reject path traversal.'
         import base64
 
         ref = "c" * 40
@@ -525,7 +533,8 @@ class ProvenanceTests(unittest.TestCase):
         assert "?ref=" + ref in h.request.call_args.args[1]
         assert "line two" in r["artifacts"][0]["content"]["excerpt"]
 
-    def test_absent_identity_explicit(self):
+    def test_absent_identity_explicit(self) -> None:
+        'Report a missing Kubernetes read identity rather than reading blindly.'
         e = event()
         e["labels"]["pod"] = "app"
         with patch("provenance.ROOT", Path("/nonexistent")):
@@ -534,7 +543,9 @@ class ProvenanceTests(unittest.TestCase):
 
 
 class EngineArtifactTests(unittest.TestCase):
-    def test_primary_is_not_repeated_after_artifact_timeout(self):
+    """Cover artifact publication recovery across a stage timeout."""
+    def test_primary_is_not_repeated_after_artifact_timeout(self) -> None:
+        'Resume publication after a timeout without recreating the primary issue.'
         import tempfile
 
         from core import Store
@@ -587,7 +598,9 @@ class EngineArtifactTests(unittest.TestCase):
 
 
 class DownloadTests(unittest.TestCase):
-    def test_roundtrip_and_checksum(self):
+    """Cover the comment-part download format and its checksums."""
+    def test_roundtrip_and_checksum(self) -> None:
+        'Reconstruct a bundle from comment parts and reject a tampered body.'
         import importlib.util
 
         path = Path(__file__).resolve().parents[2] / "integrations/evidence/download.py"
@@ -616,7 +629,8 @@ class DownloadTests(unittest.TestCase):
         with pytest.raises(ValueError, match="CHECKSUM"):
             module.reconstruct(comments, e["event_key"])
 
-    def test_primary_and_all_parts_have_bounded_bodies(self):
+    def test_primary_and_all_parts_have_bounded_bodies(self) -> None:
+        'Keep every published comment body under the GitHub size limit.'
         bundle = prepare_bundle(event(), {}, [{"name": "test.json", "content": "`" * 100000}])
         g = Mock()
         g.comments.return_value = []
@@ -626,7 +640,9 @@ class DownloadTests(unittest.TestCase):
 
 
 class ModelEvidenceTests(unittest.TestCase):
-    def test_facts_require_valid_existing_evidence_ids(self):
+    """Cover model enforcement of valid evidence citations."""
+    def test_facts_require_valid_existing_evidence_ids(self) -> None:
+        'Reject a model report that cites an evidence id not in the index.'
         import time
 
         from core import REPORT_SCHEMA
@@ -653,13 +669,16 @@ class ModelEvidenceTests(unittest.TestCase):
 
 
 class PrimaryReconciliationTests(unittest.TestCase):
-    def test_issue_without_app_metadata_uses_immutable_bot_id(self):
+    """Cover trusted-author reconciliation of the primary marker."""
+    def test_issue_without_app_metadata_uses_immutable_bot_id(self) -> None:
+        'Trust a bot comment by immutable id when app metadata is absent.'
         from evidence_bundle import trusted_comment
 
         assert trusted_comment({"user": {"id": 351189559, "type": "Bot", "login": "renamed"}})
         assert not trusted_comment({"user": {"id": 123, "type": "Bot", "login": "socrat-bot[bot]"}})
 
-    def test_primary_marker_requires_actual_app_author(self):
+    def test_primary_marker_requires_actual_app_author(self) -> None:
+        'Reconcile the marker only when the comment came from the GitHub app.'
         from integrations import GitHub
 
         g = GitHub(Mock(), "/unused")
@@ -672,7 +691,9 @@ class PrimaryReconciliationTests(unittest.TestCase):
 
 
 class SQLiteTempStoreTests(unittest.TestCase):
-    def test_all_connections_use_memory_temp_store(self):
+    """Cover the SQLite job store using an in-memory temp store."""
+    def test_all_connections_use_memory_temp_store(self) -> None:
+        'Run the SQLite store on an in-memory temp store and recover the job.'
         import tempfile
 
         from core import Store
@@ -693,7 +714,9 @@ if __name__ == "__main__":
 
 
 class GrafanaLoginLinkTests(unittest.TestCase):
-    def test_generator_requests_native_login_and_keeps_absolute_state(self):
+    """Cover forcing native login on generated Grafana explore links."""
+    def test_generator_requests_native_login_and_keeps_absolute_state(self) -> None:
+        'Force native login and keep the absolute range in each explore link.'
         for uid, field, query in [
             ("prometheus", "expr", 'up{job="x"}'),
             ("loki", "expr", '{unit="a.service"} |= "error"'),
@@ -709,7 +732,8 @@ class GrafanaLoginLinkTests(unittest.TestCase):
             assert pane["queries"][0][field] == query
             assert pane["range"] == {"from": "10000", "to": "20000"}
 
-    def test_cached_manifest_is_not_mutated(self):
+    def test_cached_manifest_is_not_mutated(self) -> None:
+        'Add the login flag without mutating the cached bundle manifest.'
         b = ArtifactTests().bundle()
         old = grafana_explore_url(
             "https://grafana.socrat.alchemmist.xyz", "tempo", "a" * 32, 10, 20, "query"
@@ -721,7 +745,8 @@ class GrafanaLoginLinkTests(unittest.TestCase):
         assert "forceLogin=true" in index_markdown(b)
         assert b == snapshot
 
-    def test_repair_is_idempotent_and_does_not_touch_artifact_json(self):
+    def test_repair_is_idempotent_and_does_not_touch_artifact_json(self) -> None:
+        'Repair markdown links idempotently while leaving embedded JSON intact.'
         from grafana_links import repair_markdown_links
 
         url = grafana_explore_url(
@@ -733,7 +758,8 @@ class GrafanaLoginLinkTests(unittest.TestCase):
         assert json.dumps({"original_url": url}) in repaired
         assert "[Logs](" + url + "&forceLogin=true)" in repaired
 
-    def test_external_origin_unchanged_and_duplicate_flags_removed(self):
+    def test_external_origin_unchanged_and_duplicate_flags_removed(self) -> None:
+        'Leave a look-alike external host alone and drop duplicate login flags.'
         from grafana_links import require_explore_login
 
         evil = "https://grafana.socrat.alchemmist.xyz.evil.example/explore?forceLogin=false"
