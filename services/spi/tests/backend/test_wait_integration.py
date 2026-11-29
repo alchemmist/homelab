@@ -4,7 +4,7 @@ import json
 import tempfile
 import time
 import unittest
-from typing import TYPE_CHECKING, override
+from typing import override
 from unittest.mock import Mock, patch
 
 import pytest
@@ -12,10 +12,6 @@ import test_triage as f
 from core import MATCH_SCHEMA, Failure, Store
 from integrations import REQUEST_DEADLINE, Model
 from service import Engine
-
-if TYPE_CHECKING:
-    import sqlite3
-
 
 class IntegrationTests(unittest.TestCase):
     """End-to-end worker/Store protocol over fakes, clock and admission ledger."""
