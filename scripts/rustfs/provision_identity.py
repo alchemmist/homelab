@@ -10,6 +10,7 @@ not invoke that broad identity bootstrap.
 from __future__ import annotations
 
 import argparse
+import base64
 import importlib.util
 import json
 import os
@@ -17,7 +18,6 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from secrets import token_urlsafe
 from typing import TYPE_CHECKING, Protocol, Self, TypedDict, cast, override
 
 if TYPE_CHECKING:
@@ -327,7 +327,7 @@ def load_or_init_client(
         raise ValueError(msg)
     client: dict[str, object] = {
         "client_id": "spi-rustfs-console",
-        "client_secret": token_urlsafe(48),
+        "client_secret": base64.urlsafe_b64encode(os.urandom(48)).decode("ascii"),
     }
     if session["writable"]:
         fd = os.open(client_record_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
