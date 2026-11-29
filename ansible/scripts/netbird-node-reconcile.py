@@ -821,7 +821,7 @@ class Runtime:
         require(
             len(routers) == 1
             and not routers[0].get("peer")
-            and as_list(routers[0]["peer_groups"]) == [self.group["id"]]
+            and as_list(routers[0]["peer_groups"]) == [text(self.group, "id")]
             and routers[0]["enabled"]
             and routers[0]["masquerade"]
             and routers[0]["metric"] == 80,
