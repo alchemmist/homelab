@@ -24,16 +24,16 @@ Ingress is limited to labeled probes in the same dedicated fixture namespace; na
 label write/exec privileges must be reviewed. NetworkPolicy enforcement is a
 prerequisite, not proven by rendering.
 
-Egress is denied, including DNS. Backend access requires a distinct reviewed
-NetworkPolicy with validated exact destinations/ports (and DNS only if required).
-There are deliberately no arbitrary selector or egress values. Without such a
-policy backend requests fail; do not generalize this into an allow-all rule.
-No optional egress policies are included in this change.
+Egress is denied by default, including DNS. For a Monori-only rehearsal,
+`monoriFixtureEgress=true` adds one policy for this release's runtime Pods:
+`monori/app=monori` TCP/8000 and `kube-system/k8s-app=kube-dns` UDP/TCP 53.
+Both namespace and Pod labels are required in each peer. The policy does not
+admit other owners, Monori backend ports, arbitrary selectors or IP ranges.
+It is separate from the ingress/default-deny policy. To withdraw this grant,
+verify that the additional policy is actually gone; omitting a manifest under
+`prune: false` does not revoke it. This chart has no Argo Application.
 
-Offline evidence: Helm renders zero resources by default, rejects enabling without
-the disposable acknowledgement, and renders five resources with explicit fixture
-references. No live deployment, credentials or traffic tests were performed.
-Image availability, material validity, route parity, policy enforcement and actual
-TLS/native-auth acceptance remain deployment blockers. Rollback removes this
-isolated release and its separately reviewed policies; existing entrances, route
-owners, DNS and key sources remain untouched. Retire fixture material separately.
+[Private traffic rehearsal](https://github.com/alchemmist/homelab/pull/800#issuecomment-7256710687):
+four native routes were exercised with disposable certificates and explicitly
+scoped temporary egress on each entrance node. Only Monori egress is packaged
+here. No public port, production TLS key, user login or site outage was tested.

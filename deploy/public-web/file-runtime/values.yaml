@@ -6,3 +6,5 @@ fixtureSecretName: ''
 # Key routes.yaml; must not contain TLS settings or private material.
 routeConfigMapName: ''
 nodeName: ''
+# Disposable Monori frontend rehearsal only. Other routes remain unreachable.
+monoriFixtureEgress: false

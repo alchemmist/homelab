@@ -82,3 +82,57 @@ def test_fixture_service_resolves_to_only_permitted_pod_port():
         "Ingress",
         "Egress",
     }
+
+
+def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in():
+    import subprocess
+    from pathlib import Path
+
+    chart = Path(__file__).resolve().parents[1] / "deploy/public-web/file-runtime"
+    helm = ["helm", "template", "check", str(chart), "-n", "public-file-fixture-test"]
+    flags = "enabled=true,disposableFixture=true,nodeName=socrat-4,fixtureSecretName=fixture,routeConfigMapName=routes"
+    for args in (
+        ["--set", "monoriFixtureEgress=true"],
+        ["--set", flags, "--set-string", "monoriFixtureEgress=false"],
+    ):
+        assert (
+            subprocess.run(helm + args, capture_output=True, check=False).returncode
+            != 0
+        )
+
+    def policies(options):
+        return [
+            doc
+            for doc in yaml.safe_load_all(
+                subprocess.check_output(helm + ["--set", options])
+            )
+            if doc and doc["kind"] == "NetworkPolicy"
+        ]
+
+    (base,) = policies(flags)
+    rendered = policies(flags + ",monoriFixtureEgress=true")
+    assert len(rendered) == 2 and base in rendered
+    (extra,) = [policy["spec"] for policy in rendered if policy != base]
+    assert (
+        extra["policyTypes"] == ["Egress"]
+        and extra["podSelector"] == base["spec"]["podSelector"]
+    )
+    for rule, (ns, labels, ports) in zip(
+        extra["egress"],
+        [
+            ("monori", {"app": "monori"}, [("TCP", 8000)]),
+            ("kube-system", {"k8s-app": "kube-dns"}, [("UDP", 53), ("TCP", 53)]),
+        ],
+        strict=True,
+    ):
+        assert rule == {
+            "to": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": ns}
+                    },
+                    "podSelector": {"matchLabels": labels},
+                }
+            ],
+            "ports": [{"protocol": protocol, "port": port} for protocol, port in ports],
+        }
