@@ -41,3 +41,43 @@ def classify(observation: PairedObservation) -> Outcome:
     if not observation.target_states:
         return Outcome.MISSING_SOCKET
     return Outcome.OTHER_SOCKET
+
+@dataclass(frozen=True)
+class SocketObservation:
+    """Redacted ss-shaped row; endpoints include their numeric ports."""
+
+    local: str
+    peer: str
+    state: str
+
+
+def classify_rows(
+    target: tuple[str, str],
+    control: tuple[str, str],
+    rows: tuple[SocketObservation, ...],
+) -> Outcome:
+    """Pair exact local/peer tuples, including source ports, offline.
+
+    The control must be a distinct flow observed ESTAB in this supplied window.
+    Unrelated rows cannot calibrate absence. Callers retain responsibility for
+    supplying rows from one observation window; no time or reachability is inferred.
+    """
+    def valid_flow(flow):
+        return (isinstance(flow, tuple) and len(flow) == 2
+                and all(isinstance(endpoint, str) and endpoint.strip()
+                        for endpoint in flow))
+
+    if not valid_flow(target) or not valid_flow(control) or target == control:
+        raise ValueError("distinct target and control endpoint tuples required")
+    if not isinstance(rows, tuple) or any(
+        not isinstance(row, SocketObservation)
+        or not valid_flow((row.local, row.peer))
+        or not isinstance(row.state, str) or not row.state.strip()
+        for row in rows
+    ):
+        raise ValueError("rows must be a tuple of nonempty socket observations")
+    return classify(PairedObservation(
+        any((row.local, row.peer) == control and row.state.strip().upper() == "ESTAB"
+            for row in rows),
+        tuple(row.state for row in rows if (row.local, row.peer) == target),
+    ))
