@@ -374,13 +374,13 @@ def policy_ok(
     """Check that a policy matches the reviewed single-rule admin grant shape."""
     policy = as_doc(p)
     rules = as_docs(policy.get("rules") or [])
-    if not as_bool(policy.get("enabled"), "enabled") or len(rules) != 1:
+    if not as_bool(policy.get("enabled", False), "enabled") or len(rules) != 1:
         return False
     r = as_doc(rules[0])
     src = {entry["id"] for entry in opt_members(r, "sources")}
     dst = {entry["id"] for entry in opt_members(r, "destinations")}
     return bool(
-        as_bool(r["enabled"], "enabled")
+        as_bool(r.get("enabled", False), "enabled")
         and r.get("action") == "accept"
         and r.get("protocol") == "all"
         and r.get("bidirectional") is False
