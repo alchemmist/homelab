@@ -4654,7 +4654,7 @@
     "resource": "kube-prometheus-stack-homelab-job-failures",
     "group": "homelab-job-failures",
     "alert": "KubeJobFailed",
-    "expr": "(kube_job_failed{job=\"kube-state-metrics\"} > 0)\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"pr-agent-webhook-redelivery\"}\nunless on(namespace, job_name)\n(\n  kube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"spi-github-broker\"}\n  and on(namespace, job_name)\n  (kube_job_status_succeeded{job=\"kube-state-metrics\",namespace=\"pr-agent\"} == 1)\n  and on(namespace, job_name) (\n    kube_job_status_start_time{job=\"kube-state-metrics\",namespace=\"pr-agent\"}\n    < on(namespace) group_left() max by(namespace) (\n      kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"pr-agent\",cronjob=\"spi-github-broker\"}\n    )\n  )\n)\n",
+    "expr": "(kube_job_failed{job=\"kube-state-metrics\"} > 0)\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"kube-system\",owner_kind=\"CronJob\",owner_name=\"descheduler\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",owner_kind=\"CronJob\",owner_name=\"thanos-hour-inventory\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",owner_kind=\"CronJob\",owner_name=\"thanos-cascade\"}\nunless on(namespace, job_name)\nkube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"pr-agent-webhook-redelivery\"}\nunless on(namespace, job_name)\n(\n  kube_job_owner{job=\"kube-state-metrics\",namespace=\"pr-agent\",owner_kind=\"CronJob\",owner_name=\"spi-github-broker\"}\n  and on(namespace, job_name)\n  (kube_job_status_succeeded{job=\"kube-state-metrics\",namespace=\"pr-agent\"} == 1)\n  and on(namespace, job_name) (\n    kube_job_status_start_time{job=\"kube-state-metrics\",namespace=\"pr-agent\"}\n    < on(namespace) group_left() max by(namespace) (\n      kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"pr-agent\",cronjob=\"spi-github-broker\"}\n    )\n  )\n)\n",
     "uid": null,
     "graphs": {
       "version": 1,
@@ -6254,6 +6254,37 @@
           "title": "SocratPrAgentWebhookRedeliveryFailed / rule evaluations",
           "dashboard_uid": "alerts-32fe12c750259f22",
           "panel_id": 4,
+          "variables": {},
+          "before_seconds": 7200,
+          "after_seconds": 300
+        }
+      ]
+    }
+  },
+  {
+    "owner": "prometheus",
+    "resource": "kube-prometheus-stack-homelab-job-failures",
+    "group": "homelab-job-failures",
+    "alert": "SocratScheduledJobStale",
+    "expr": "(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}) > 900)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}))\nor\n(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-hour-inventory\"}) > 2100)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-hour-inventory\"}))\nor\n(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-cascade\"}) > 7800)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-cascade\"}))\n",
+    "uid": null,
+    "graphs": {
+      "version": 1,
+      "graphs": [
+        {
+          "id": "primary",
+          "title": "SocratScheduledJobStale",
+          "dashboard_uid": "alerts-32fe12c750259f22",
+          "panel_id": 5,
+          "variables": {},
+          "before_seconds": 1800,
+          "after_seconds": 300
+        },
+        {
+          "id": "condition",
+          "title": "SocratScheduledJobStale / rule evaluations",
+          "dashboard_uid": "alerts-32fe12c750259f22",
+          "panel_id": 6,
           "variables": {},
           "before_seconds": 7200,
           "after_seconds": 300
