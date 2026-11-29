@@ -206,6 +206,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
 "tools/watchdog/runtime/server.py" = ["FBT001"]
+# The native four-host metrics canary runs entirely inside one private
+# /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
+# requires root, a non-symlink path whose parent is exactly /var/tmp and whose
+# name carries the canary prefix, then requires the directory to be root-owned
+# with a 0o700 mode before any write. The path is a reviewed controller literal
+# (never attacker-influenced) chosen for reboot-durable evidence, so the S108
+# host-tmp heuristic does not apply.
+"ansible/scripts/otel-host-metrics-canary.py" = ["S108"]
 
 # The HOME egress tool is one reviewed sequential CAS/state guard chain per mode
 # (apply, boot, direct-probe upgrade); its branches are inseparable safety steps.
