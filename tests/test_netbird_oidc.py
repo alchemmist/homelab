@@ -506,6 +506,15 @@ class NetBirdOIDCTests(unittest.TestCase):
             )
         return code, stdout.getvalue(), stderr.getvalue()
 
+    def test_invalid_issuer_type_is_reported_without_traceback(self) -> None:
+        """Reject a malformed config before contacting Authentik."""
+        self.config.write_text("server: {auth: {issuer: 42}}")
+        with pytest.raises(oidc.InventoryTypeError):
+            oidc.issuer_from_netbird_config(self.config)
+        assert self.run_tool("plan", "--netbird-config", str(self.config)) == (
+            1, "", "NetBird config has no server.auth.issuer string\n",
+        )
+
     def plan(self, *, config: bool = True) -> dict[str, object]:
         """Run the tool's plan command and parse its JSON report."""
         args = ["plan"]
