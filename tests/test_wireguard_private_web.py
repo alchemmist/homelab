@@ -8,6 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
 from jinja2 import Environment, StrictUndefined
 
 ROLE = Path(__file__).resolve().parents[1] / "ansible/roles/wireguard_private_web"
@@ -33,8 +34,12 @@ class WireGuardPrivateWebTests(unittest.TestCase):
         assert "enabled: true" in TASKS
         assert "ExecStart={{ wireguard_private_web_script_path }}" in UNIT
         assert "RemainAfterExit=yes" in UNIT
-        assert "Wants=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
-        assert "After=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
+        assert (
+            "Wants=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
+        )
+        assert (
+            "After=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
+        )
         assert "ExecStop=" not in UNIT
 
     def test_owns_only_its_nft_table_and_nat_hooks(self) -> None:
@@ -57,6 +62,57 @@ class WireGuardPrivateWebTests(unittest.TestCase):
         assert 'cp "$old" "$backup"' in SCRIPT
         assert 'nft" -f "$tmp"' in SCRIPT
         assert 'nft" -f "$backup"' not in SCRIPT
+
+    def test_nl_mesh_443_transaction_reserves_only_the_moscow_relay(self) -> None:
+        """Exercise the installed-script generator, without contacting nft or a node."""
+        inventory = ROLE.parents[1] / "inventory"
+        values = (
+            yaml.safe_load(DEFAULTS)
+            | yaml.safe_load((inventory / "group_vars/Socrat/cluster.yml").read_text())
+            | yaml.safe_load((inventory / "host_vars/socrat-2.yml").read_text())
+        )
+        assert values["wireguard_private_web_enabled"] is True
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            capture = directory / "transaction"
+            binary = directory / "nft"
+            # Start with no owned table. Capture only the syntax-check call;
+            # deliberately reject it, and fail the test if an apply is attempted.
+            binary.write_text(
+                '#!/bin/sh\ncase "$1" in\nlist) exit 1;;\n-c) cat "$3" > "$CAPTURE"; exit 1;;'
+                '\n*) touch "$CAPTURE.unexpected"; exit 1;;\nesac\n'
+            )
+            binary.chmod(0o755)
+            env = Environment(undefined=StrictUndefined)
+            env.filters["bool"] = bool
+            env.filters["quote"] = lambda value: shlex.quote(str(value))
+            script = env.from_string(SCRIPT).render(
+                values
+                | {
+                    "ansible_os_family": "Debian",
+                    "inventory_hostname": "socrat-2",
+                    "wireguard_private_web_binary_by_os_family": {
+                        "Debian": str(binary)
+                    },
+                    "wireguard_private_web_backup_path": str(directory / "backup"),
+                }
+            )
+            result = subprocess.run(
+                ["/bin/sh", "-c", script],
+                env={**os.environ, "CAPTURE": str(capture)},
+                check=False,
+            )
+            assert result.returncode == 1
+            assert not (directory / "transaction.unexpected").exists()
+            table = "ip homelab_private_web"
+            dest = "ip daddr 10.250.0.2 tcp dport 443 dnat to 10.250.0.2:18443"
+            assert capture.read_text().splitlines() == [
+                f"add table {table}",
+                f"add chain {table} prerouting {{ type nat hook prerouting priority -110; policy accept; }}",
+                f"add chain {table} output {{ type nat hook output priority -110; policy accept; }}",
+                f"add rule {table} prerouting iifname wg-socrat ip saddr != {{ 10.250.0.40 }} {dest}",
+                f"add rule {table} output {dest}",
+            ]
 
     def test_failed_atomic_apply_does_not_append_backup_rules(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
