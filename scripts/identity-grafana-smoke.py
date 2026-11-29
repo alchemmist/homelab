@@ -213,10 +213,10 @@ try:
                     data = {"consent": True, "token": challenge.get("token")}
                 else:
                     raise RuntimeError("Unhandled browser challenge: " + str(component))
-                status, _inner_headers, body = browser(executor, data)
+                status, inner_headers, body = browser(executor, data)
                 challenge = cast(
                     "dict[str, object]",
-                    {"type": "redirect", "to": headers["Location"]}
+                    {"type": "redirect", "to": inner_headers["Location"]}
                     if status in [301, 302, 303, 307]
                     else json.loads(body),
                 )
