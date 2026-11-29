@@ -50,44 +50,45 @@ class RepositoryShapesTest(unittest.TestCase):
     def test_held_out_of_sync_and_adopted_chart(self):
         import pathlib
         import subprocess
+
         import yaml
 
         root = pathlib.Path(__file__).resolve().parents[1]
-        app = yaml.safe_load((root / 'deploy/argocd/apps/cats.yaml').read_text())
-        source = app['spec']['source']
-        chart = root / source['path']
+        app = yaml.safe_load((root / "deploy/argocd/apps/cats.yaml").read_text())
+        source = app["spec"]["source"]
+        chart = root / source["path"]
         rendered = subprocess.run(
-            ['helm', 'template', source['helm']['releaseName'], str(chart),
-             '--namespace', app['spec']['destination']['namespace'],
-             '-f', str(chart / source['helm']['valueFiles'][0])],
+            ["helm", "template", source["helm"]["releaseName"], str(chart),
+             "--namespace", app["spec"]["destination"]["namespace"],
+             "-f", str(chart / source["helm"]["valueFiles"][0])],
             check=True, capture_output=True, text=True,
         )
-        objects = {obj['kind']: obj for obj in yaml.safe_load_all(rendered.stdout) if obj}
-        app['status'] = {'sync': {'status': 'OutOfSync'}}
-        pod = copy.deepcopy(objects['Deployment']['spec']['template'])
-        pod['metadata'].update(namespace='cats', uid='synthetic-adopted')
-        pod['status'] = {'conditions': [{'type': 'Ready', 'status': 'True'}]}
-        endpoint = {'conditions': {'ready': True}, 'targetRef': {
-            'kind': 'Pod', 'namespace': 'cats', 'uid': 'synthetic-adopted'}}
-        sa = objects['ServiceAccount']
+        objects = {obj["kind"]: obj for obj in yaml.safe_load_all(rendered.stdout) if obj}
+        app["status"] = {"sync": {"status": "OutOfSync"}}
+        pod = copy.deepcopy(objects["Deployment"]["spec"]["template"])
+        pod["metadata"].update(namespace="cats", uid="synthetic-adopted")
+        pod["status"] = {"conditions": [{"type": "Ready", "status": "True"}]}
+        endpoint = {"conditions": {"ready": True}, "targetRef": {
+            "kind": "Pod", "namespace": "cats", "uid": "synthetic-adopted"}}
+        sa = objects["ServiceAccount"]
         held_pod = copy.deepcopy(pod)
-        held_pod['spec']['serviceAccountName'] = 'default'
-        held_pod['spec'].pop('automountServiceAccountToken')
-        held_pod['spec']['containers'][0].pop('readinessProbe')
+        held_pod["spec"]["serviceAccountName"] = "default"
+        held_pod["spec"].pop("automountServiceAccountToken")
+        held_pod["spec"]["containers"][0].pop("readinessProbe")
         held = evaluate({}, [held_pod], [endpoint], app)
-        self.assertTrue(held['held'])
-        self.assertFalse(held['applied'])
+        self.assertTrue(held["held"])
+        self.assertFalse(held["applied"])
         adopted = evaluate(sa, [pod], [endpoint], app)
-        self.assertTrue(adopted['held'])
-        self.assertTrue(adopted['applied'])
-        self.assertFalse(adopted['sync_authorized'])
+        self.assertTrue(adopted["held"])
+        self.assertTrue(adopted["applied"])
+        self.assertFalse(adopted["sync_authorized"])
         # Kubernetes defaults the HTTP action's scheme in API snapshots.
-        pod['spec']['containers'][0]['readinessProbe']['httpGet']['scheme'] = 'HTTP'
-        self.assertTrue(evaluate(sa, [pod], [endpoint], app)['applied'])
-        for override in ({'scheme': 'HTTPS'}, {'host': 'other.invalid'},
-                         {'httpHeaders': [{'name': 'Host', 'value': 'other.invalid'}]}):
+        pod["spec"]["containers"][0]["readinessProbe"]["httpGet"]["scheme"] = "HTTP"
+        self.assertTrue(evaluate(sa, [pod], [endpoint], app)["applied"])
+        for override in ({"scheme": "HTTPS"}, {"host": "other.invalid"},
+                         {"httpHeaders": [{"name": "Host", "value": "other.invalid"}]}):
             invalid = copy.deepcopy(pod)
-            invalid['spec']['containers'][0]['readinessProbe']['httpGet'].update(override)
-            self.assertFalse(evaluate(sa, [invalid], [endpoint], app)['applied'])
-        app['status']['sync']['status'] = 'Synced'
-        self.assertTrue(evaluate(sa, [pod], [endpoint], app)['held'])
+            invalid["spec"]["containers"][0]["readinessProbe"]["httpGet"].update(override)
+            self.assertFalse(evaluate(sa, [invalid], [endpoint], app)["applied"])
+        app["status"]["sync"]["status"] = "Synced"
+        self.assertTrue(evaluate(sa, [pod], [endpoint], app)["held"])

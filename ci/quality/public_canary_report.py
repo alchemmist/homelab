@@ -8,38 +8,38 @@ import argparse
 import json
 from pathlib import Path
 
-GATES = ('rehearsal', 'git', 'adoption', 'actual_outage')
+GATES = ("rehearsal", "git", "adoption", "actual_outage")
 
 
 def build_report(data):
     """Keep evidence classes independent and fail closed on incomplete input."""
-    if not isinstance(data, dict) or data.get('synthetic') is not True:
-        raise ValueError('Only explicitly synthetic inputs are accepted')
+    if not isinstance(data, dict) or data.get("synthetic") is not True:
+        raise ValueError("Only explicitly synthetic inputs are accepted")
     gates = {}
     for name in GATES:
         record = data.get(name)
         valid = (isinstance(record, dict)
-                 and record.get('status') == 'pass'
-                 and isinstance(record.get('evidence'), str)
-                 and bool(record['evidence'].strip()))
-        gates[name] = 'pass' if valid else 'blocked'
+                 and record.get("status") == "pass"
+                 and isinstance(record.get("evidence"), str)
+                 and bool(record["evidence"].strip()))
+        gates[name] = "pass" if valid else "blocked"
     return {
-        'scope': 'synthetic-offline-only',
-        'decision': 'rehearsal-only' if all(v == 'pass' for v in gates.values()) else 'no-go',
-        'no_go_reasons': [
-            'Synthetic evidence cannot establish live readiness or authorize rollout',
-            *[f'{name}: requires pass status and a nonempty evidence reference'
-              for name, status in gates.items() if status == 'blocked'],
+        "scope": "synthetic-offline-only",
+        "decision": "rehearsal-only" if all(v == "pass" for v in gates.values()) else "no-go",
+        "no_go_reasons": [
+            "Synthetic evidence cannot establish live readiness or authorize rollout",
+            *[f"{name}: requires pass status and a nonempty evidence reference"
+              for name, status in gates.items() if status == "blocked"],
         ],
-        'gates': gates,
-        'publication_authorized': False,
-        'live_readiness_established': False,
+        "gates": gates,
+        "publication_authorized": False,
+        "live_readiness_established": False,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('input', type=Path)
+    parser.add_argument("input", type=Path)
     args = parser.parse_args()
     try:
         report = build_report(json.loads(args.input.read_text()))
@@ -50,5 +50,5 @@ def main():
     return 1
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     raise SystemExit(main())

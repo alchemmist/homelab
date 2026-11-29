@@ -61,6 +61,7 @@ def test_provider_response():
 @pytest.mark.parametrize("key", ENDPOINTS)
 def test_duplicate_provider_fields(key):
     import json
+
     from ci.quality.monori_discovery import valid_discovery_response
     body = provider_response()
     for value in [ENDPOINTS[key], "https://example.invalid/"]:
@@ -76,6 +77,7 @@ def test_duplicate_provider_fields(key):
 ])
 def test_provider_cross_origin_aliases(key, origin):
     import json
+
     from ci.quality.monori_discovery import HOST, valid_discovery_response
     document = json.loads(provider_response())
     document[key] = document[key].replace(HOST, origin)

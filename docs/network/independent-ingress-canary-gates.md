@@ -1,8 +1,8 @@
 # Independent ingress: first-canary dry-run sequence
 
-Scope: repository baseline `ae98929e0615e369bbb358d5813a8ccdc52bb294` (#797). This is an operator review worksheet, not authorization to execute a rollout. No operational procedure was executed to produce it. Follow [operational boundaries](../platform/operational-boundaries.md) and PR 2/PR 3 of the [ingress plan](../plans/independent-public-ingress.md) for the authoritative port-transfer and recovery sequence.
+Scope: offline review for PR #797. This is an operator review worksheet, not authorization to execute a rollout. No operational procedure was executed to produce it. Follow [operational boundaries](../platform/operational-boundaries.md) and PR 2/PR 3 of the [ingress plan](../plans/independent-public-ingress.md) for the authoritative port-transfer and recovery sequence.
 
-Use the existing `ci.quality.public_canary_report` evidence classes; do not introduce another readiness gate. Its inputs are **synthetic only**, references are not validated, and even a `go` explicitly establishes neither publication authorization nor live readiness. Missing evidence is blocked, not inferred from historical Healthy or green HTTPS.
+Use the existing `ci.quality.public_canary_report` evidence classes; do not introduce another readiness gate. Its inputs are **synthetic only**, references are not validated, and even a fully populated fixture yields only `rehearsal-only`; the CLI deliberately exits nonzero and never establishes publication authorization or live readiness. Missing evidence is blocked, not inferred from historical Healthy or green HTTPS.
 
 ## 1. Freeze scope and assemble evidence (offline)
 

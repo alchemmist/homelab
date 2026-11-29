@@ -15,6 +15,7 @@
       "tests/test_closed_harbor_paths.py",
       "tests/test_cats_admission.py",
       "tests/test_closed_monori_dispatcher.py",
+      "tests/test_moscow_pair_render.py",
       "tests/test_dns_cache_rollback.py",
       "tests/test_monori_discovery.py",
       "tests/test_n8n_path_selection.py",

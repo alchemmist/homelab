@@ -30,21 +30,21 @@ def accepts_advancing_history(samples, *, max_age=120, max_samples=32):
     for sample in samples:
         if not isinstance(sample, dict):
             return False
-        observed = sample.get('observed_at')
-        history = sample.get('history_at')
-        status = sample.get('status')
+        observed = sample.get("observed_at")
+        history = sample.get("history_at")
+        status = sample.get("status")
         # Public Gatus endpoint statuses contain key and results, not a single
         # ordered timestamp. Select by timestamp, never by array position.
-        raw = 'endpoint' in sample
+        raw = "endpoint" in sample
         if source_shape is not None and raw != source_shape:
             return False
         source_shape = raw
         if raw:
-            payload = sample['endpoint']
+            payload = sample["endpoint"]
             if not isinstance(payload, dict):
                 return False
-            key = payload.get('key')
-            results = payload.get('results')
+            key = payload.get("key")
+            results = payload.get("results")
             if not isinstance(key, str) or not key or (endpoint is not None and key != endpoint):
                 return False
             endpoint = key
@@ -52,10 +52,10 @@ def accepts_advancing_history(samples, *, max_age=120, max_samples=32):
                 return False
             parsed = {}
             for result in results:
-                if not isinstance(result, dict) or type(result.get('success')) is not bool:
+                if not isinstance(result, dict) or type(result.get("success")) is not bool:
                     return False
                 try:
-                    timestamp = datetime.fromisoformat(result['timestamp'].replace('Z', '+00:00'))
+                    timestamp = datetime.fromisoformat(result["timestamp"].replace("Z", "+00:00"))
                     if timestamp.tzinfo is None:
                         return False
                     when = timestamp.timestamp()
@@ -63,9 +63,9 @@ def accepts_advancing_history(samples, *, max_age=120, max_samples=32):
                     return False
                 if not number(observed) or not number(when) or when > observed:
                     return False
-                if when in parsed and parsed[when] != result['success']:
+                if when in parsed and parsed[when] != result["success"]:
                     return False
-                parsed[when] = result['success']
+                parsed[when] = result["success"]
             history = max(parsed)
             status = int(parsed[history])
         if (not number(observed) or not number(history)

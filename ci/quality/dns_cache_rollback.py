@@ -9,9 +9,9 @@ the supplied inventory-managed names and observation window, not authorization t
 import argparse
 import json
 import math
+from pathlib import Path
 
 import yaml
-from pathlib import Path
 
 
 def validate(data, *, now, max_age=300):
