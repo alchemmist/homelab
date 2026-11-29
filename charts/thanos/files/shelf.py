@@ -133,7 +133,7 @@ def write_file(directory: str, ulid: str, relative: str, chunks: Iterator[bytes]
     if not root.is_dir():
         raise FileNotFoundError(ulid)
     destination = root.joinpath(*parts)
-    destination.parent.mkdir(mode=SHELF_MODE, exist_ok=True)
+    destination.parent.mkdir(mode=SHELF_MODE, parents=True, exist_ok=True)
     temporary = destination.parent / (destination.name + ".tmp")
     with temporary.open("wb") as handle:
         handle.writelines(chunks)
