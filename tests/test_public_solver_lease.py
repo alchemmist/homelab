@@ -69,3 +69,15 @@ def test_offline_expiry_is_terminal_even_when_checked_for_another_uid(
     fresh = restarted.begin()
     assert restarted.complete(fresh, "disposable-uid")
     assert restarted.witness("disposable-uid") == fresh
+
+
+def test_expired_pending_round_cannot_revive_after_admission_check(monkeypatch):
+    tick = [100]
+    monkeypatch.setattr(solver_lease.time, "monotonic_ns", lambda: tick[0])
+    slot = solver_lease.SolverLease(10)
+    ticket = slot.begin()
+    tick[0] = 110
+    assert slot.witness("same") is None
+    tick[0] = 100
+    assert not slot.complete(ticket, "same")
+    assert slot.witness("same") is None
