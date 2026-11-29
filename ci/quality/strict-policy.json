@@ -89,6 +89,12 @@
         "PLR0913",
         "PLR0915"
       ],
+      "services/spi/frontend/queue_oidc.py": [
+        "N818",
+        "S105",
+        "S310",
+        "TRY300"
+      ],
       "services/**": [
         "INP001"
       ],
