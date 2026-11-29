@@ -1,19 +1,25 @@
 """Bounded internal graph gateway client; no arbitrary URL or ambient credentials."""
 
+from __future__ import annotations
+
 import hmac
 import http.client
 import json
 import re
 import time
+from collections.abc import Callable, Mapping
+from typing import cast
 
 from graph_contract import MAX_PNG_BYTES, GraphError, canonical, render_path, validate_png
 from s3_evidence import HTTPConnection
+
+_Wire = Callable[[dict[str, object], float], tuple[int, Mapping[str, str], bytes]]
 
 GATEWAY_HOST = "socrat-alert-graphs.cattle-monitoring-system.svc.cluster.local"
 
 
 class GraphClient:
-    def __init__(self, token, *, transport=None) -> None:
+    def __init__(self, token: str, *, transport: _Wire | None = None) -> None:
         if (
             not isinstance(token, str)
             or not 16 <= len(token) <= 4096
@@ -23,7 +29,9 @@ class GraphClient:
             raise ValueError(msg)
         self._token, self._transport = token, transport
 
-    def _wire(self, request, seconds):
+    def _wire(
+        self, request: dict[str, object], seconds: float
+    ) -> tuple[int, dict[str, str], bytes]:
         conn = HTTPConnection(GATEWAY_HOST, 8080, timeout=seconds)
         conn.budget = seconds
         response = None
@@ -41,20 +49,20 @@ class GraphClient:
             )
             response = conn.getresponse()
             body = response.read(MAX_PNG_BYTES + 1)
-            return response.status, {k.lower(): v for k, v in response.getheaders()}, body
+            headers = {str(key).lower(): str(value) for key, value in response.getheaders()}
+            return response.status, headers, body
         finally:
             if response is not None:
                 response.close()
             conn.close()
 
-    def render(self, request, *, seconds=20):
+    def render(
+        self, request: dict[str, object], *, seconds: float = 20
+    ) -> tuple[bytes, dict[str, object]]:
         if type(seconds) not in (int, float) or not 0 < seconds <= 20:
             raise GraphError()
-        if (
-            not isinstance(request, dict)
-            or not isinstance(request.get("digest"), str)
-            or not re.fullmatch(r"[0-9a-f]{64}", request["digest"])
-        ):
+        declared = request.get("digest")
+        if not isinstance(declared, str) or not re.fullmatch(r"[0-9a-f]{64}", declared):
             raise GraphError()
         render_path(request)
         started = time.monotonic()
@@ -96,8 +104,8 @@ class GraphClient:
             or not re.fullmatch(r"[0-9a-f]{64}", checksum)
             or not isinstance(digest, str)
             or not re.fullmatch(r"[0-9a-f]{64}", digest)
-            or not hmac.compare_digest(checksum, meta["sha256"])
-            or not hmac.compare_digest(digest, request["digest"])
+            or not hmac.compare_digest(checksum, cast("str", meta["sha256"]))
+            or not hmac.compare_digest(digest, declared)
         ):
             msg = "IMAGE_INTEGRITY"
             raise GraphError(msg)
