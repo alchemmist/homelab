@@ -367,8 +367,9 @@ def tiers(b: WarmBucket, dest: Path, confirmed: set[str], *, apply: bool = False
         if res not in (FIVE, HOUR):
             continue
         for t in cold.values():
-            reachable = serves("thanos-store-1h", t, m)
-            if not encloses(t, m, HOUR) or not cold_ok(dest, t) or not reachable:
+            if not encloses(t, m, HOUR) or not cold_ok(dest, t):
+                continue
+            if not serves("thanos-store-1h", t, m):
                 continue
             if res == FIVE:
                 five_marks(b, uid, m, age, now, t, apply=apply)
