@@ -23,7 +23,11 @@ def evaluate(sa, pods, endpoints, application):
         ready = any(c.get("type") == "Ready" and c.get("status") == "True" for c in pod.get("status", {}).get("conditions", []))
         containers = spec.get("containers", [])
         token = any("serviceAccountToken" in source for volume in spec.get("volumes", []) for source in volume.get("projected", {}).get("sources", []))
-        probe = len(containers) == 1 and containers[0].get("readinessProbe", {}).get("httpGet") == {"path": "/", "port": 5173}
+        http = containers[0].get("readinessProbe", {}).get("httpGet", {}) if len(containers) == 1 else {}
+        # API snapshots include the default scheme omitted by Helm templates.
+        probe = (http.get("path") == "/" and http.get("port") == 5173
+                 and http.get("scheme", "HTTP") == "HTTP"
+                 and not http.get("host") and not http.get("httpHeaders"))
         if not (uid and uid not in uids and namespace and meta.get("namespace") == namespace and not meta.get("deletionTimestamp") and ready and spec.get("serviceAccountName") == "cats" and spec.get("automountServiceAccountToken") is False and not token and probe):
             reasons.append("Pod lacks tokenless Ready UID and HTTP probe evidence")
         uids.add(uid)
