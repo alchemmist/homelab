@@ -249,7 +249,7 @@ if __name__ == "__main__":
         msg = "Connection must verify PostgreSQL TLS"
         raise RuntimeError(msg)
     with tempfile.TemporaryDirectory() as tmp, psycopg.connect(url) as db:
-        if db.execute("select live from handoff.mode").fetchone() != {"live": False}:
+        if db.execute("select live from handoff.mode").fetchone() != (False,):
             msg = "Handoff mode must not be live during finalize"
             raise RuntimeError(msg)
         if _mode == "seed":
