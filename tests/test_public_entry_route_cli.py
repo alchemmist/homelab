@@ -26,4 +26,6 @@ def test_late_owner_drift_does_not_emit_partial_bundle(capsys, monkeypatch):
         lambda *, owner: [] if owner == "monori" else original(owner=owner),
     )
     assert route_cli.main(["--owner", "blog", "--owner", "monori"]) == 1
-    assert capsys.readouterr().out == ""
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "Rejected owner monori (ValueError); no routes emitted.\n"
