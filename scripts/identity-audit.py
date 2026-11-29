@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 from datetime import UTC, datetime
+from typing import cast
 
 HOSTS = {
     "socrat-0": [
@@ -40,11 +41,48 @@ sudo=subprocess.run(['sudo','-n','true'],stdout=subprocess.DEVNULL,stderr=subpro
 print(json.dumps({'users':users,'passwordlessPrivilege':sudo,
  'availableMemoryMiB':int(m['MemAvailable'].split()[0])//1024,
  'storagePath':storage,'freeStorageGiB':round(d.f_bavail*d.f_frsize/1024**3,1),
- 'uninspected':['password hashes','sudoers effective policy','active WireGuard peer state','other unreadable authorized_keys']}))
+ 'uninspected':['password hashes','sudoers effective policy',
+  'active WireGuard peer state','other unreadable authorized_keys']}))
 """
 
 
-def remote(host, command):
+def _nested(value: object, *keys: str) -> dict[str, object]:
+    """Walk a chain of string keys through nested JSON objects."""
+    current: object = value
+    for key in keys:
+        if not isinstance(current, dict):
+            msg = f"Expected a JSON object at {key!r}"
+            raise TypeError(msg)
+        current = current[key]
+    if not isinstance(current, dict):
+        msg = f"Expected a JSON object at {keys[-1]!r}"
+        raise TypeError(msg)
+    return cast("dict[str, object]", current)
+
+
+def _field(value: object, *keys: str, default: object = None) -> object:
+    """Index a chain of keys through nested JSON objects, returning default if missing."""
+    current: object = value
+    for key in keys:
+        if not isinstance(current, dict) or key not in current:
+            return default
+        current = current[key]
+    return current
+
+
+def _items(data: object, key: str = "items") -> list[dict[str, object]]:
+    """Return the named list from a Kubernetes JSON envelope."""
+    if not isinstance(data, dict):
+        msg = "Kubernetes list response is not a JSON object"
+        raise TypeError(msg)
+    raw = data.get(key)
+    if not isinstance(raw, list):
+        msg = f"Kubernetes JSON response has no {key!r} array"
+        raise TypeError(msg)
+    return cast("list[dict[str, object]]", raw)
+
+
+def remote(host: str, command: str) -> str:
     """Perform the remote operation."""
     return subprocess.check_output(
         [
@@ -61,48 +99,57 @@ def remote(host, command):
     )
 
 
-def collect():
+def collect() -> dict[str, object]:
     """Perform the collect operation."""
     import shlex
 
-    result = {"observedAt": datetime.now(UTC).isoformat(), "nodes": {}}
+    nodes: dict[str, object] = {}
     for host in HOSTS:
         try:
-            result["nodes"][host] = json.loads(remote(host, "python3 -c " + shlex.quote(PROBE)))
+            nodes[host] = json.loads(remote(host, "python3 -c " + shlex.quote(PROBE)))
         except (subprocess.SubprocessError, ValueError, OSError):
-            result["nodes"][host] = {"inspectionFailed": True}
+            nodes[host] = {"inspectionFailed": True}
     prefix = "env K3S_CONFIG_FILE=/dev/null kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "
     # Never inspect Secret objects or emit raw Pod environment variables.
-    bindings = {}
+    bindings: dict[str, object] = {}
     for kind in ["clusterrolebindings", "rolebindings"]:
-        data = json.loads(remote("socrat-0", prefix + "get " + kind + " -A -o json"))
+        binding_data = json.loads(remote("socrat-0", prefix + "get " + kind + " -A -o json"))
         bindings[kind] = [
             {
-                "name": x["metadata"]["name"],
-                "namespace": x["metadata"].get("namespace"),
+                "name": _field(x, "metadata", "name"),
+                "namespace": _field(x, "metadata", "namespace"),
                 "roleRef": x["roleRef"],
                 "subjects": x.get("subjects", []),
             }
-            for x in data["items"]
+            for x in _items(binding_data)
         ]
-    result["kubernetesBindings"] = bindings
-    data = json.loads(remote("socrat-0", prefix + "get deployments -A -o json"))
-    result["applications"] = [
+    deployment_data = json.loads(remote("socrat-0", prefix + "get deployments -A -o json"))
+    applications: list[object] = [
         {
-            "namespace": d["metadata"]["namespace"],
-            "name": d["metadata"]["name"],
-            "images": [c["image"] for c in d["spec"]["template"]["spec"]["containers"]],
+            "namespace": _field(d, "metadata", "namespace"),
+            "name": _field(d, "metadata", "name"),
+            "images": [
+                str(c["image"])
+                for c in _items(_nested(d, "spec", "template", "spec"), "containers")
+            ],
         }
-        for d in data["items"]
+        for d in _items(deployment_data)
     ]
-    nodes = json.loads(remote("socrat-0", prefix + "get nodes -o json"))
-    result["nodeConditions"] = {
-        n["metadata"]["name"]: n["status"]["conditions"] for n in nodes["items"]
+    node_data = json.loads(remote("socrat-0", prefix + "get nodes -o json"))
+    node_conditions: dict[str, object] = {
+        str(_field(n, "metadata", "name")): _field(n, "status", "conditions")
+        for n in _items(node_data)
     }
-    return result
+    return {
+        "observedAt": datetime.now(UTC).isoformat(),
+        "nodes": nodes,
+        "kubernetesBindings": bindings,
+        "applications": applications,
+        "nodeConditions": node_conditions,
+    }
 
 
-def main():
+def main() -> bool:
     """Run the command-line entry point."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--output", required=True)
@@ -112,7 +159,13 @@ def main():
     with os.fdopen(fd, "w") as f:
         json.dump(result, f, indent=2)
         f.write("\n")
-    failed = [n for n, v in result["nodes"].items() if v.get("inspectionFailed")]
+    nodes = cast("dict[str, object]", result["nodes"])
+    failed = [
+        name
+        for name, state in nodes.items()
+        if isinstance(state, dict) and state.get("inspectionFailed")
+    ]
+
     print("Identity audit saved privately; failed hosts: " + (", ".join(failed) or "none"))
     return bool(failed)
 

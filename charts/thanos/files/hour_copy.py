@@ -1,9 +1,12 @@
 """Publish verified hourly S3 blocks; tier.py separately handles retention markers."""
 
+import contextlib
+import ctypes
 import datetime
 import hashlib
 import hmac
 import http.client
+import io
 import json
 import os
 import re
@@ -12,22 +15,97 @@ import ssl
 import tempfile
 import time
 from pathlib import Path
+from typing import TypedDict, overload
 from urllib.parse import quote, urlencode
 from xml.etree import ElementTree as ET
 
 ULID = re.compile(r"[0-9A-HJKMNP-TV-Z]{26}")
 HOUR = 3600000
+METADATA_LIMIT = 16 * 1024**2
+CHUNK = 1024**2
+HEADROOM = 10 * 2**30
+RETENTION_SECONDS = 730 * 86400
+AT_FDCWD = -100
+RENAME_NOREPLACE = 1
+NOT_FOUND = 404
+OK = 200
+type Digest = tuple[int, str]
+type Block = dict[str, object]
+
+
+class ThanosMeta(TypedDict):
+    """The Thanos fields of a block metadata file that govern warm-copy eligibility."""
+
+    labels: dict[str, str]
+    downsample: dict[str, object]
+
+
+class ObjectStoreConfig(TypedDict):
+    """Path-style S3 connection settings from the objstore secret's config mapping."""
+
+    endpoint: str
+    bucket: str
+    access_key: str
+    secret_key: str
+    http_config: object
+
+
+class Meta(TypedDict):
+    """The verified subset of meta.json this publisher reads."""
+
+    ulid: str
+    minTime: int
+    maxTime: int
+    compaction: dict[str, list[str]]
+    thanos: ThanosMeta
 
 
 class Bucket:
     """Issue signed path-style S3 requests to the configured workshop bucket."""
 
-    def __init__(self, cfg) -> None:
+    def __init__(self, cfg: ObjectStoreConfig) -> None:
         """Use the object-store configuration's CA file to verify the S3 endpoint."""
         self.cfg = cfg
-        self.ctx = ssl.create_default_context(cafile=cfg["http_config"]["tls_config"]["ca_file"])
+        tls = cfg["http_config"]
+        if not isinstance(tls, dict):
+            message = "http_config must be a mapping"
+            raise TypeError(message)
+        self.ctx = ssl.create_default_context(cafile=ca_file(tls))
 
-    def read(self, key="", query=None, *, sink=None, method="GET", absent=False, payload=None):
+    @overload
+    def read(
+        self,
+        key: str = "",
+        query: dict[str, str] | None = None,
+        *,
+        sink: None = None,
+        method: str = "GET",
+        absent: bool = False,
+        payload: bytes | None = None,
+    ) -> bytes | None: ...
+
+    @overload
+    def read(
+        self,
+        key: str = "",
+        query: dict[str, str] | None = None,
+        *,
+        sink: io.BufferedIOBase,
+        method: str = "GET",
+        absent: bool = False,
+        payload: bytes | None = None,
+    ) -> Digest | None: ...
+
+    def read(
+        self,
+        key: str = "",
+        query: dict[str, str] | None = None,
+        *,
+        sink: io.BufferedIOBase | None = None,
+        method: str = "GET",
+        absent: bool = False,
+        payload: bytes | None = None,
+    ) -> bytes | Digest | None:
         """Return bounded bytes or stream to a sink for a (size, SHA-256) pair.
 
         With absent=True, a 404 returns None rather than raising.
@@ -65,27 +143,29 @@ class Bucket:
             ]
         )
         signature = hmac.digest(sig, message.encode(), "sha256").hex()
+        credential = c["access_key"]
         hdrs["Authorization"] = (
-            f"AWS4-HMAC-SHA256 Credential={c['access_key']}/{scope}, SignedHeaders={names}, Signature={signature}"
+            f"AWS4-HMAC-SHA256 Credential={credential}/{scope}, "
+            f"SignedHeaders={names}, Signature={signature}"
         )
         conn = http.client.HTTPSConnection(host, context=self.ctx, timeout=120)
         try:
             conn.request(method, path + ("?" + q if q else ""), body=payload, headers=hdrs)
             res = conn.getresponse()
-            if absent and res.status == 404:
+            if absent and res.status == NOT_FOUND:
                 return None
-            if res.status != 200:
+            if res.status != OK:
                 msg = f"{method} {key}: status {res.status}"
                 raise OSError(msg)
             if sink is None:
-                body = res.read(16 * 1024**2 + 1)
-                if len(body) > 16 * 1024**2:
+                body = res.read(METADATA_LIMIT + 1)
+                if len(body) > METADATA_LIMIT:
                     msg = "unexpected metadata size"
                     raise ValueError(msg)
                 return body
             h = hashlib.sha256()
             n = 0
-            while chunk := res.read(1024**2):
+            while chunk := res.read(CHUNK):
                 sink.write(chunk)
                 h.update(chunk)
                 n += len(chunk)
@@ -93,17 +173,24 @@ class Bucket:
         finally:
             conn.close()
 
-    def listing(self, prefix="", groups=False):
+    def listing(self, prefix: str = "", *, groups: bool = False) -> dict[str, int]:
         """List all keys with sizes, or all common prefixes with zero sizes in group mode."""
         q = {"list-type": "2", "prefix": prefix}
         result = {}
         if groups:
             q["delimiter"] = "/"
         while True:
-            root = ET.fromstring(self.read(query=q))
+            body = self.read(query=q)
+            if not isinstance(body, bytes):
+                message = "listing must return bytes"
+                raise TypeError(message)
+            root = parse_listing(body)
             for item in root.findall("{*}CommonPrefixes" if groups else "{*}Contents"):
                 k = item.findtext("{*}Prefix" if groups else "{*}Key")
-                result[k] = 0 if groups else int(item.findtext("{*}Size"))
+                if k is None:
+                    message = "listing entry without a key"
+                    raise ValueError(message)
+                result[k] = 0 if groups else int(item.findtext("{*}Size") or "")
             if root.findtext("{*}IsTruncated") == "false":
                 return result
             tok = root.findtext("{*}NextContinuationToken")
@@ -113,21 +200,97 @@ class Bucket:
             q["continuation-token"] = tok
 
 
-def covers(target, source):
+def parse_listing(body: bytes) -> ET.Element:
+    """Parse the signed endpoint's listing document with entity features disabled."""
+
+    class ListingBuilder(ET.TreeBuilder):
+        def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
+            msg = "listing document types are forbidden"
+            raise ValueError(msg)
+
+    parser = ET.XMLParser(target=ListingBuilder())
+    parser.feed(body)
+    root = parser.close()
+    if root is None:
+        message = "empty listing document"
+        raise ValueError(message)
+    return root
+
+
+def ca_file(tls: dict[str, object]) -> str:
+    """Return the CA bundle path from an object-store TLS configuration mapping."""
+    inner = tls.get("tls_config")
+    if not isinstance(inner, dict):
+        message = "tls_config must be a mapping"
+        raise TypeError(message)
+    return str(inner["ca_file"])
+
+
+def objstore_config(raw: object) -> ObjectStoreConfig:
+    """Check the objstore secret's config mapping before opening a signed bucket."""
+    row = row_map(raw)
+    return {
+        "endpoint": str(row["endpoint"]),
+        "bucket": str(row["bucket"]),
+        "access_key": str(row["access_key"]),
+        "secret_key": str(row["secret_key"]),
+        "http_config": row["http_config"],
+    }
+
+
+def json_row(body: bytes) -> Block:
+    """Decode one JSON object into a checked row mapping."""
+    with contextlib.suppress(UnicodeDecodeError):
+        body.decode()
+    decoded: object = json.loads(body)
+    return row_map(decoded)
+
+
+def row_map(value: object) -> dict[str, object]:
+    """Narrow a decoded JSON member to a row mapping."""
+    if not isinstance(value, dict):
+        message = "expected an object"
+        raise TypeError(message)
+    result: dict[str, object] = {}
+    for key, item in value.items():
+        result[str(key)] = item
+    return result
+
+
+def row_int(row: dict[str, object], field: str) -> int:
+    """Read one mandatory numeric field of a block row."""
+    value = row[field]
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        message = field + " must be a number"
+        raise TypeError(message)
+    return int(value)
+
+
+def row_list(row: dict[str, object], field: str) -> list[str]:
+    """Read one mandatory string-list field of a block row."""
+    value = row[field]
+    if not isinstance(value, list):
+        message = field + " must be a list"
+        raise TypeError(message)
+    return [str(item) for item in value]
+
+
+def covers(target: Block, source: Block) -> bool:
     """Require matching labels and downsample metadata, and full interval and source coverage."""
-    a, b = target["thanos"], source["thanos"]
-    src = set(source["compaction"]["sources"])
+    a = row_map(target["thanos"])
+    b = row_map(source["thanos"])
+    src = set(row_list(row_map(source["compaction"]), "sources"))
     return (
         bool(src)
         and a.get("labels") == b.get("labels")
         and a.get("downsample") == b.get("downsample")
-        and target["minTime"] <= source["minTime"]
-        and target["maxTime"] >= source["maxTime"]
-        and src <= set(target["compaction"]["sources"])
+        and row_int(target, "minTime") <= row_int(source, "minTime")
+        and row_int(target, "maxTime") >= row_int(source, "maxTime")
+        and src <= set(row_list(row_map(target["compaction"]), "sources"))
     )
 
 
-def hashes(root):
+def hashes(root: Path) -> dict[str, Digest]:
     """Index relative file names by size and SHA-256, refusing symlinks in the block tree."""
     out = {}
     for f in root.rglob("*"):
@@ -143,124 +306,174 @@ def hashes(root):
     return out
 
 
-def run(bucket, dest):
+def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block] | None:
+    """Return (uid, meta bytes, metadata) for one publishable hourly block, or None to skip."""
+    uid = prefix.rstrip("/")
+    if not ULID.fullmatch(uid):
+        return None
+    meta = bucket.read(prefix + "meta.json", absent=True)
+    if meta is None:
+        return None  # unfinished upload
+    m = json_row(meta)
+    if m["ulid"] != uid:
+        msg = "ULID mismatch"
+        raise ValueError(msg)
+    if row_int(m, "maxTime") < (time.time() - RETENTION_SECONDS) * 1000:
+        return None
+    thanos = m.get("thanos")
+    section = None if thanos is None else row_map(thanos).get("downsample")
+    if section is None or row_map(section).get("resolution") != HOUR:
+        return None
+    marked = bucket.read(prefix + "deletion-mark.json", method="HEAD", absent=True)
+    if marked is not None or (dest / uid / "deletion-mark.json").exists():
+        return None
+    # Don't recreate an input already compacted into a larger local block.
+    if (dest / uid).exists():
+        return uid, meta, m
+    compacted = any(
+        covers(json_row(f.read_bytes()), m)
+        for f in dest.glob("*/meta.json")
+        if ULID.fullmatch(f.parent.name) and not (f.parent / "deletion-mark.json").exists()
+    )
+    return None if compacted else (uid, meta, m)
+
+
+def inventory(bucket: Bucket, prefix: str, dest: Path) -> dict[str, int]:
+    """Require a complete unmarked chunk block on the shelf with enough headroom."""
+    keys = bucket.listing(prefix)
+    rel = {k[len(prefix) :]: n for k, n in keys.items()}
+    if "deletion-mark.json" in rel:
+        return rel
+    if (
+        not {"meta.json", "index"} <= rel.keys()
+        or not any(k.startswith("chunks/") for k in rel)
+        or any(not re.fullmatch(r"index|meta\.json|chunks/[0-9]+", k) for k in rel)
+    ):
+        message = "unexpected block inventory: " + prefix.rstrip("/")
+        raise ValueError(message)
+    if shutil.disk_usage(dest).free < sum(rel.values()) + HEADROOM:
+        message = "hour shelf headroom too low"
+        raise OSError(message)
+    return rel
+
+
+def _fsync_dir(path: Path) -> None:
+    """Flush a directory's entries so a rename or link survives a crash."""
+    fd = os.open(path, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def stage_block(bucket: Bucket, prefix: str, stage: Path, rel: dict[str, int]) -> dict[str, Digest]:
+    """Download every listed object into staging and return its (size, SHA-256) map."""
+    expected: dict[str, Digest] = {}
+    for k in sorted(rel, key=lambda k: (k == "meta.json", k)):
+        f = stage / k
+        f.parent.mkdir(exist_ok=True)
+        with f.open("xb") as w:
+            result = bucket.read(prefix + k, sink=w)
+            w.flush()
+            os.fsync(w.fileno())
+        if not isinstance(result, tuple):
+            message = "sink read returned no digest"
+            raise OSError(message)
+        expected[k] = result
+        if result[0] != rel[k]:
+            message = "object size mismatch"
+            raise OSError(message)
+    return expected
+
+
+def publish(stage: Path, target: Path, dest: Path, expected: dict[str, Digest]) -> None:
+    """Compare hashes, fsync staging, then renameat2 with RENAME_NOREPLACE."""
+    if hashes(stage) != expected:
+        message = "block changed during copy"
+        raise OSError(message)
+    # Persist staging directory entries before making the block visible.
+    for sub in (stage / "chunks", stage):
+        _fsync_dir(sub)
+    if target.exists():
+        if hashes(target) != expected:
+            message = "existing block differs; refusing replacement"
+            raise OSError(message)
+        return
+    # Linux renameat2(RENAME_NOREPLACE): atomic publication, never overwrite.
+    libc = ctypes.CDLL(None, use_errno=True)
+    args = (AT_FDCWD, os.fsencode(stage), AT_FDCWD, os.fsencode(target), RENAME_NOREPLACE)
+    if libc.renameat2(*args) != 0:
+        raise OSError(ctypes.get_errno(), "publication refused")
+    _fsync_dir(dest)
+
+
+def record_receipt(dest: Path, uid: str, meta: bytes, expected: dict[str, Digest]) -> None:
+    """Hard-link an immutable receipt, refusing one that contradicts an earlier copy."""
+    # Retain proof even when the local compactor replaces this exact block.
+    receipts = dest / ".tier-receipts"
+    receipts.mkdir(exist_ok=True)
+    receipt = receipts / uid
+    payload = {"meta_sha256": hashlib.sha256(meta).hexdigest(), "files": expected}
+    body = json.dumps(payload, sort_keys=True).encode()
+    if receipt.exists():
+        if receipt.read_bytes() != body:
+            message = "conflicting copy receipt"
+            raise OSError(message)
+        return
+    with tempfile.NamedTemporaryFile(dir=receipts) as f:
+        f.write(body)
+        f.flush()
+        os.fsync(f.fileno())
+        os.link(f.name, receipt)
+    _fsync_dir(receipts)
+
+
+def copy_hour(bucket: Bucket, prefix: str, dest: Path) -> int:
+    """Stage, verify, publish and receipt one hourly block; return its file count."""
+    picked = eligible(bucket, prefix, dest)
+    if picked is None:
+        return 0
+    uid, meta, _m = picked
+    rel = inventory(bucket, prefix, dest)
+    if "deletion-mark.json" in rel:
+        return 0
+    with tempfile.TemporaryDirectory(prefix=".warm-copy-", dir=dest) as temp:
+        stage = Path(temp) / uid
+        stage.mkdir()
+        expected = stage_block(bucket, prefix, stage, rel)
+        if (stage / "meta.json").read_bytes() != meta:
+            message = "block changed during copy"
+            raise OSError(message)
+        final = bucket.listing(prefix)
+        if prefix + "deletion-mark.json" in final:
+            return 0
+        if final != {prefix + k: n for k, n in rel.items()}:
+            message = "block changed during copy"
+            raise OSError(message)
+        publish(stage, dest / uid, dest, expected)
+        record_receipt(dest, uid, meta, expected)
+    print("confirmed hour", uid, "files", len(rel), flush=True)
+    return len(rel)
+
+
+def run(bucket: Bucket, dest: Path) -> set[str]:
     """Verify and publish eligible hourly blocks without replacement; return confirmed ULIDs."""
     if not dest.is_dir():
         msg = "destination not mounted"
         raise ValueError(msg)
     confirmed = set()
     for prefix in sorted(bucket.listing(groups=True)):
-        uid = prefix.rstrip("/")
-        if not ULID.fullmatch(uid):
-            continue
-        meta = bucket.read(prefix + "meta.json", absent=True)
-        if meta is None:
-            continue  # unfinished upload
-        m = json.loads(meta)
-        if m["ulid"] != uid:
-            msg = "ULID mismatch"
-            raise ValueError(msg)
-        if (
-            m["thanos"]["downsample"]["resolution"] != HOUR
-            or m["maxTime"] < (time.time() - 730 * 86400) * 1000
-        ):
-            continue
-        if bucket.read(prefix + "deletion-mark.json", method="HEAD", absent=True) is not None:
-            continue
-        target = dest / uid
-        if (target / "deletion-mark.json").exists():
-            continue
-        # Don't recreate an input already compacted into a larger local block.
-        if not target.exists() and any(
-            covers(json.loads(f.read_bytes()), m)
-            for f in dest.glob("*/meta.json")
-            if ULID.fullmatch(f.parent.name) and not (f.parent / "deletion-mark.json").exists()
-        ):
-            continue
-        keys = bucket.listing(prefix)
-        rel = {k[len(prefix) :]: n for k, n in keys.items()}
-        if "deletion-mark.json" in rel:
-            continue
-        if (
-            not {"meta.json", "index"} <= rel.keys()
-            or not any(k.startswith("chunks/") for k in rel)
-            or any(not re.fullmatch(r"index|meta\.json|chunks/[0-9]+", k) for k in rel)
-        ):
-            raise ValueError("unexpected block inventory: " + uid)
-        if shutil.disk_usage(dest).free < sum(rel.values()) + 10 * 2**30:
-            msg = "hour shelf headroom too low"
-            raise OSError(msg)
-        with tempfile.TemporaryDirectory(prefix=".warm-copy-", dir=dest) as temp:
-            stage = Path(temp) / uid
-            stage.mkdir()
-            expected = {}
-            for k in sorted(rel, key=lambda k: (k == "meta.json", k)):
-                f = stage / k
-                f.parent.mkdir(exist_ok=True)
-                with f.open("xb") as w:
-                    expected[k] = bucket.read(prefix + k, sink=w)
-                    w.flush()
-                    os.fsync(w.fileno())
-                if expected[k][0] != rel[k]:
-                    msg = "object size mismatch"
-                    raise OSError(msg)
-            if (
-                hashes(stage) != expected
-                or (stage / "meta.json").read_bytes() != meta
-                or bucket.listing(prefix) != keys
-            ):
-                msg = "block changed during copy"
-                raise OSError(msg)
-            # Persist staging directory entries before making the block visible.
-            for sub in (stage / "chunks", stage):
-                fd = os.open(sub, os.O_DIRECTORY)
-                try:
-                    os.fsync(fd)
-                finally:
-                    os.close(fd)
-            if target.exists():
-                if hashes(target) != expected:
-                    msg = "existing block differs; refusing replacement"
-                    raise OSError(msg)
-            else:
-                # Linux renameat2(RENAME_NOREPLACE): atomic publication, never overwrite.
-                import ctypes
-
-                libc = ctypes.CDLL(None, use_errno=True)
-                if libc.renameat2(-100, os.fsencode(stage), -100, os.fsencode(target), 1) != 0:
-                    raise OSError(ctypes.get_errno(), "publication refused")
-                fd = os.open(dest, os.O_DIRECTORY)
-                os.fsync(fd)
-                os.close(fd)
-            # Retain proof even when the local compactor replaces this exact block.
-            receipts = dest / ".tier-receipts"
-            receipts.mkdir(exist_ok=True)
-            receipt = receipts / uid
-            body = json.dumps(
-                {"meta_sha256": hashlib.sha256(meta).hexdigest(), "files": expected},
-                sort_keys=True,
-            ).encode()
-            if receipt.exists():
-                if receipt.read_bytes() != body:
-                    msg = "conflicting copy receipt"
-                    raise OSError(msg)
-            else:
-                with tempfile.NamedTemporaryFile(dir=receipts) as f:
-                    f.write(body)
-                    f.flush()
-                    os.fsync(f.fileno())
-                    os.link(f.name, receipt)
-                fd = os.open(receipts, os.O_DIRECTORY)
-                os.fsync(fd)
-                os.close(fd)
-            confirmed.add(uid)
-            print("confirmed hour", uid, "files", len(rel), flush=True)
+        if copy_hour(bucket, prefix, dest):
+            confirmed.add(prefix.rstrip("/"))
     print("hourly blocks confirmed", len(confirmed), flush=True)
     return confirmed
 
 
+def main() -> None:
+    """Publish the eligible hourly blocks into the mounted warm shelf."""
+    raw: object = json.loads(Path("/s3/objstore.yml").read_text())["config"]
+    run(Bucket(objstore_config(raw)), Path(os.environ["HOUR_DIRECTORY"]))
+
+
 if __name__ == "__main__":
-    run(
-        Bucket(json.loads(Path("/s3/objstore.yml").read_text())["config"]),
-        Path(os.environ["HOUR_DIRECTORY"]),
-    )
+    main()

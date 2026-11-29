@@ -4,6 +4,8 @@
 Run from the owner Mac with private DNS/WireGuard. Never tests as the real owner.
 """
 
+from __future__ import annotations
+
 import base64
 import hashlib
 import hmac
@@ -17,6 +19,7 @@ import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING, cast, override
 
 root = Path.home() / ".cache/homelab-authentik"
 base = "https://auth.socrat.alchemmist.xyz"
@@ -35,7 +38,27 @@ runtime = json.loads(
 )
 
 
-def admin(method, path, data=None):
+if TYPE_CHECKING:
+    from email.message import Message
+    from typing import IO
+    from urllib.request import Request
+
+
+def _field(mapping: dict[str, object], key: str, default: str = "") -> str:
+    """Read a JSON mapping field as a plain string for strict URL handling."""
+    value = mapping.get(key, default)
+    return value if isinstance(value, str) else default
+
+
+def _json_object(value: object) -> dict[str, object]:
+    """Return parsed JSON as a string-keyed mapping for strict field access."""
+    if not isinstance(value, dict):
+        msg = "Expected a JSON object from Authentik"
+        raise TypeError(msg)
+    return {str(key): item for key, item in value.items()}
+
+
+def admin(method: str, path: str, data: object = None) -> dict[str, object] | None:
     """Perform the admin operation."""
     req = urllib.request.Request(
         base + "/api/v3/" + path,
@@ -47,30 +70,41 @@ def admin(method, path, data=None):
         data=json.dumps(data).encode() if data is not None else None,
     )
     with urllib.request.urlopen(req, timeout=30) as r:
-        data = r.read()
-        return json.loads(data) if data else None
+        payload: bytes = r.read()
+        result = json.loads(payload) if payload else None
+    return cast("dict[str, object] | None", result)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
-    def redirect_request(self, *_args) -> None:
+    @override
+    def redirect_request(
+        self,
+        req: Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: Message,
+        newurl: str,
+    ) -> Request | None:
         """Refuse redirects so credentials are never forwarded."""
-        return
+        return None
 
 
 jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
 
 
-def browser(url, data=None):
+def browser(url: str, data: object = None) -> tuple[int, Message, bytes]:
     """Perform the HTTP request and return its response."""
     headers = {"Content-Type": "application/json", "Referer": base + "/"}
     for c in jar:
-        if "csrf" in c.name and c.domain in [
-            "auth.socrat.alchemmist.xyz",
-            ".socrat.alchemmist.xyz",
-        ]:
+        if (
+            "csrf" in c.name
+            and c.value
+            and c.domain in ["auth.socrat.alchemmist.xyz", ".socrat.alchemmist.xyz"]
+        ):
             headers["X-authentik-CSRF"] = c.value
     req = urllib.request.Request(
         url,
@@ -89,11 +123,22 @@ def browser(url, data=None):
 
 username = "identity-smoke-" + uuid.uuid4().hex[:10]
 password = secrets.token_urlsafe(32)
-group = next(
-    g
-    for g in admin("GET", "core/groups/?name=homelab-observer")["results"]
-    if g["name"] == "homelab-observer"
+group_response = admin("GET", "core/groups/?name=homelab-observer")
+if group_response is None:
+    msg = "Authentik returned no group listing"
+    raise RuntimeError(msg)
+rows = group_response.get("results")
+group = (
+    next(
+        (row for row in rows if isinstance(row, dict) and row.get("name") == "homelab-observer"),
+        None,
+    )
+    if isinstance(rows, list)
+    else None
 )
+if group is None:
+    msg = "homelab-observer group not found"
+    raise RuntimeError(msg)
 user = admin(
     "POST",
     "core/users/",
@@ -105,10 +150,14 @@ user = admin(
         "is_active": True,
     },
 )
+if user is None or user.get("pk") is None:
+    msg = "Authentik did not return a probe identity ID"
+    raise RuntimeError(msg)
+user_pk = user["pk"]
 try:
     admin(
         "POST",
-        "core/users/" + str(user["pk"]) + "/set_password/",
+        "core/users/" + str(user_pk) + "/set_password/",
         {"password": password},
     )
     status, headers, body = browser("https://grafana.socrat.alchemmist.xyz/login/generic_oauth")
@@ -132,33 +181,34 @@ try:
             if status in [301, 302, 303, 307]:
                 target = headers["Location"]
                 continue
-            challenge = json.loads(body)
+            challenge = cast("dict[str, object]", json.loads(body))
             for _inner in range(12):
                 component = challenge.get("component")
                 kind = challenge.get("type")
                 # Challenge data, TOTP secrets and OAuth parameters stay in memory.
                 if kind == "redirect" or component == "xak-flow-redirect":
-                    target = urllib.parse.urljoin(base, challenge.get("to", ""))
+                    target = urllib.parse.urljoin(base, _field(challenge, "to"))
                     break
+                data: object
                 if component == "ak-stage-identification":
                     data = {"uid_field": username}
                 elif component == "ak-stage-password":
                     data = {"password": password}
                 elif component == "ak-stage-authenticator-totp":
-                    key = (
+                    seed = str(
                         challenge.get("secret")
                         or challenge.get("secret_key")
                         or urllib.parse.parse_qs(
-                            urllib.parse.urlparse(challenge.get("config_url", "")).query
-                        ).get("secret", [None])[0]
+                            urllib.parse.urlparse(str(challenge.get("config_url", ""))).query
+                        ).get("secret", [""])[0]
                     )
-                    if not key:
+                    if not seed:
                         print("TOTP challenge fields:", sorted(challenge.keys()))
                         msg = "TOTP setup format needs driver update"
                         raise RuntimeError(msg)
-                    key = base64.b32decode(key.upper() + "=" * ((-len(key)) % 8))
+                    secret: bytes = base64.b32decode(seed.upper() + "=" * ((-len(seed)) % 8))
                     h = hmac.new(
-                        key, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1
+                        secret, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1
                     ).digest()
                     o = h[-1] & 15
                     data = {
@@ -170,34 +220,40 @@ try:
                     data = {"consent": True, "token": challenge.get("token")}
                 else:
                     raise RuntimeError("Unhandled browser challenge: " + str(component))
-                status, headers, body = browser(executor, data)
-                challenge = (
-                    {"type": "redirect", "to": headers["Location"]}
+                status, inner_headers, body = browser(executor, data)
+                challenge = cast(
+                    "dict[str, object]",
+                    {"type": "redirect", "to": inner_headers["Location"]}
                     if status in [301, 302, 303, 307]
-                    else json.loads(body)
+                    else json.loads(body),
                 )
             else:
                 msg = "Too many flow challenges"
                 raise RuntimeError(msg)
         else:
-            status, headers, body = browser(urllib.parse.urljoin(base, target))
+            status, else_headers, body = browser(urllib.parse.urljoin(base, target))
             if status in [301, 302, 303, 307]:
-                target = headers["Location"]
+                target = else_headers["Location"]
             elif "grafana.socrat.alchemmist.xyz" in urllib.parse.urljoin(base, target):
-                _, _, body = browser("https://grafana.socrat.alchemmist.xyz/api/user")
-                profile = json.loads(body)
+                _ignored_user, _ignored_msg, body = browser(
+                    "https://grafana.socrat.alchemmist.xyz/api/user"
+                )
+                profile = _json_object(json.loads(body))
                 if profile.get("login") != username:
                     msg = "Unexpected Grafana identity"
                     raise RuntimeError(msg)
                 if profile.get("isGrafanaAdmin"):
                     msg = "Observer unexpectedly received server-admin"
                     raise RuntimeError(msg)
-                _, _, body = browser("https://grafana.socrat.alchemmist.xyz/api/user/orgs")
+                _ignored_orgs_status, _ignored_orgs_msg, body = browser(
+                    "https://grafana.socrat.alchemmist.xyz/api/user/orgs"
+                )
                 if any(org.get("role") != "Viewer" for org in json.loads(body)):
                     msg = "Observer received unexpected organization rights"
                     raise RuntimeError(msg)
                 print(
-                    "Grafana password + TOTP + consent + OIDC roundtrip passed; observer is Viewer, not admin"
+                    "Grafana password + TOTP + consent + OIDC roundtrip passed; "
+                    "observer is Viewer, not admin"
                 )
                 break
             else:
@@ -207,7 +263,7 @@ try:
         msg = "Too many redirects"
         raise RuntimeError(msg)
 finally:
-    admin("DELETE", "core/users/" + str(user["pk"]) + "/")
+    admin("DELETE", "core/users/" + str(user_pk) + "/")
     print("Temporary Authentik acceptance identity removed")
     # The private gateway intentionally strips Basic Authorization. Cleanup uses
     # the internal service from the owner node, not a change to gateway policy.

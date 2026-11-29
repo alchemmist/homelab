@@ -11,12 +11,18 @@ import importlib.util
 import json
 import urllib.error
 import urllib.request
-import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from xml.etree.ElementTree import Element
 
 Request = Callable[[str, str, str, bytes], tuple[int, bytes]]
+
+STATUS_OK = 200
+STATUS_NOT_FOUND = 404
+STATUS_FORBIDDEN = 403
+HTTP_ERROR_BODY_BYTES = 16384
+DENIAL_CODES = ("AccessDenied", "AllAccessDisabled")
 
 
 def load(path: Path, name: str) -> ModuleType:
@@ -49,6 +55,8 @@ def main() -> None:
     if not a.apply_fixture:
         print("No requests: pass --apply-fixture only after foundation approval.")
         return
+    from defusedxml import ElementTree as defused
+
     origin = "http://127.0.0.1:19000"
 
     def request(role: str, method: str, path: str, payload: bytes = b"") -> tuple[int, bytes]:
@@ -69,7 +77,7 @@ def main() -> None:
                 return response.status, data
         except urllib.error.HTTPError as error:
             try:
-                return error.code, error.read(16384)
+                return error.code, error.read(HTTP_ERROR_BODY_BYTES)
             finally:
                 error.close()
 
@@ -102,10 +110,12 @@ def main() -> None:
         ("writer", "GET", "/rustfs/admin/v3/info"),
         ("reader", "GET", "/rustfs/admin/v3/info"),
     ]
-    verify_denial_gates(request, cases)
-    print(
-        "S3 fixture byte checks and eight explicit denial gates passed. Human SSO/download gates remain separate."
+    verify_denial_gates(request, cases, defused.fromstring)
+    first_line = (
+        "S3 fixture byte checks and eight explicit denial gates passed. "
+        "Human SSO/download gates remain separate."
     )
+    print(first_line)
     print("Fixture browser path: " + prefix.removeprefix("/spi-evidence") + "manifest.json")
 
 
@@ -114,34 +124,36 @@ def ensure_fixture(request: Request, prefix: str, body: bytes, manifest: bytes) 
     for filename, content in (("E001-fixture.json", body), ("manifest.json", manifest)):
         path = prefix + filename
         status, old = request("writer", "GET", path, b"")
-        if status == 200:
+        if status == STATUS_OK:
             if old != content:
                 msg = "existing deterministic fixture mismatch; no overwrite"
                 raise ValueError(msg)
-        elif status == 404:
-            if request("writer", "PUT", path, content)[0] != 200:
+        elif status == STATUS_NOT_FOUND:
+            if request("writer", "PUT", path, content)[0] != STATUS_OK:
                 msg = "fixture PUT failed; inspect privately, no blind retry"
                 raise ValueError(msg)
         else:
             msg = "cannot verify fixture absence; no PUT"
             raise ValueError(msg)
         status, received = request("reader", "GET", path, b"")
-        if status != 200 or received != content:
+        if status != STATUS_OK or received != content:
             msg = "reader bytes mismatch"
             raise ValueError(msg)
 
 
-def verify_denial_gates(request: Request, cases: list[tuple[str, str, str]]) -> None:
+def verify_denial_gates(
+    request: Request, cases: list[tuple[str, str, str]], parse: Callable[[bytes], Element]
+) -> None:
     """Require an explicit 403 denial for every negative IAM gate case."""
     for role, method, path in cases:
         status, data = request(role, method, path, b"")
-        if status != 403:
+        if status != STATUS_FORBIDDEN:
             msg = "negative IAM gate failed; require explicit deny, not 404 or transport failure"
             raise ValueError(msg)
-        # XML parsing only, no remote entities/external fetch and no body logging.
-        doc = ET.fromstring(data)
+        # XML parsing with entity features disabled, no external fetch, no body logging.
+        doc = parse(data)
         code = next((e.text for e in doc.iter() if e.tag.rsplit("}", 1)[-1] == "Code"), None)
-        if code not in ("AccessDenied", "AllAccessDisabled"):
+        if code not in DENIAL_CODES:
             msg = "unexpected denial response"
             raise ValueError(msg)
 
@@ -150,5 +162,8 @@ if __name__ == "__main__":
     try:
         main()
     except (OSError, ValueError, SyntaxError, ImportError, RuntimeError):
-        msg = "Runtime gate failed; no secret/response body printed. Inspect private state; do not activate SPI."
+        msg = (
+            "Runtime gate failed; no secret/response body printed. "
+            "Inspect private state; do not activate SPI."
+        )
         raise SystemExit(msg) from None

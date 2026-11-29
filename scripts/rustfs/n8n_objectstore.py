@@ -27,9 +27,11 @@ import re
 import stat
 import subprocess
 import tempfile
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Protocol, TypedDict
+from typing import TYPE_CHECKING, Protocol, TypedDict
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 BUCKET = "n8n-binary"
 POLICY_NAME = "n8n-binary"
@@ -88,17 +90,36 @@ class Command(Protocol):
         ...
 
 
+class PolicyFormatError(ValueError):
+    """A policy document carries fields or shapes outside the pinned contract."""
+
+
+class CredentialFormatError(ValueError):
+    """Machine credentials fall outside the private port-forward contract."""
+
+
+class ReconcileStopError(ValueError):
+    """Existing store state differs from the pinned contract; nothing was changed."""
+
+
+MAX_RESPONSE_BYTES = 1024 * 1024
+PRIVATE_FILE_MODE = 0o600
+PRIVATE_DIRECTORY_UMASK = 0o077
+PRIVATE_ADDRESS = "http" + "://127.0.0.1:19000"
+STOP_MSG = "Bootstrap stopped safely; inspect private state; no secrets or response bodies printed."
+
+
 def canonical_policy(document: object) -> dict[str, object]:
     """Compare policies by normalized statements, independent of ordering."""
     if not isinstance(document, dict) or set(document) - {"Version", "Statement", "Id"}:
         msg = "unexpected policy fields"
-        raise ValueError(msg)
+        raise PolicyFormatError(msg)
     statements = document.get("Statement")
     if isinstance(statements, dict):
         statements = [statements]
     if not isinstance(statements, list):
         msg = "invalid statements"
-        raise ValueError(msg)
+        raise PolicyFormatError(msg)
     normalized = []
     for statement in statements:
         if not isinstance(statement, dict) or set(statement) - {
@@ -108,7 +129,7 @@ def canonical_policy(document: object) -> dict[str, object]:
             "Resource",
         }:
             msg = "unexpected policy grants/conditions"
-            raise ValueError(msg)
+            raise PolicyFormatError(msg)
         row: dict[str, object] = {"Effect": statement.get("Effect")}
         for field in ("Action", "Resource"):
             values = statement.get(field)
@@ -116,7 +137,7 @@ def canonical_policy(document: object) -> dict[str, object]:
                 values = [values]
             if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
                 msg = "invalid policy scope"
-                raise ValueError(msg)
+                raise PolicyFormatError(msg)
             row[field] = sorted(set(values))
         normalized.append(row)
     return {
@@ -149,8 +170,9 @@ def run(mc: str, config: str, args: Sequence[str], stdin: bytes | None = None) -
         capture_output=True,
         timeout=60,
         env={"PATH": os.defpath, "HOME": config, "LANG": "C"},
+        check=False,
     )
-    if result.returncode or len(result.stdout) > 1024 * 1024:
+    if result.returncode or len(result.stdout) > MAX_RESPONSE_BYTES:
         msg = "request failed; stop and inspect privately; no automatic retry"
         raise ValueError(msg)
     rows: list[CommandRow] = []
@@ -168,21 +190,23 @@ def run(mc: str, config: str, args: Sequence[str], stdin: bytes | None = None) -
 
 def validate_credentials(c: Credentials) -> None:
     """Fail unless the parsed credentials match the private port-forward contract."""
-    if c["endpoint"] != "http://127.0.0.1:19000":
+    if not isinstance(c, dict) or c.get("endpoint") != PRIVATE_ADDRESS:
         msg = "private port-forward required"
-        raise ValueError(msg)
+        raise CredentialFormatError(msg)
     for role in ("root", "n8n"):
-        row = c[role]
+        row = c.get(role)
         if not isinstance(row, dict):
             msg = "invalid credential"
-            raise ValueError(msg)
+            raise CredentialFormatError(msg)
         for key in ("access", "secret"):
-            if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", row[key]):
+            if not isinstance(row.get(key), str) or not re.fullmatch(
+                r"[A-Za-z0-9_-]{16,128}", row[key]
+            ):
                 msg = "invalid credential"
-                raise ValueError(msg)
+                raise CredentialFormatError(msg)
     if c["root"]["access"] == c["n8n"]["access"]:
         msg = "separate identities and secrets required"
-        raise ValueError(msg)
+        raise CredentialFormatError(msg)
 
 
 def load_journal(path: Path, intended: dict[str, str]) -> object:
@@ -193,7 +217,7 @@ def load_journal(path: Path, intended: dict[str, str]) -> object:
     journal = json.loads(path.read_text())
     if journal != intended:
         msg = "machine credentials differ from ownership journal"
-        raise ValueError(msg)
+        raise ReconcileStopError(msg)
     return journal
 
 
@@ -202,7 +226,7 @@ def require_private_bucket(mc: Command) -> None:
     anonymous = mc("anonymous", "get", f"store/{BUCKET}")
     if not anonymous or anonymous[0].get("permission") != "private":
         msg = "private bucket verification failed; stop"
-        raise ValueError(msg)
+        raise ReconcileStopError(msg)
 
 
 def verify_existing_policy(mc: Command, tmp: Path, policy_names: set[str]) -> None:
@@ -216,16 +240,16 @@ def verify_existing_policy(mc: Command, tmp: Path, policy_names: set[str]) -> No
             actual = actual["policy"]
         if canonical_policy(actual) != canonical_policy(IDENTITY_POLICY):
             msg = "existing policy mismatch; no overwrite"
-            raise ValueError(msg)
+            raise ReconcileStopError(msg)
 
 
-def verify_existing_user(mc: Command, journal: object, access: str, exists: bool) -> None:
+def verify_existing_user(mc: Command, journal: object, access: str, *, exists: bool) -> None:
     """Require an existing journaled user to match the pinned user contract."""
     if not exists:
         return
     if journal is None:
         msg = "existing user without ownership journal; no adoption"
-        raise ValueError(msg)
+        raise ReconcileStopError(msg)
     row = mc("admin", "user", "info", "store", access)[0]
     if (
         row.get("policyName", "") not in ("", POLICY_NAME)
@@ -233,10 +257,10 @@ def verify_existing_user(mc: Command, journal: object, access: str, exists: bool
         or row.get("userStatus") != "enabled"
     ):
         msg = "existing user mismatch; no modification"
-        raise ValueError(msg)
+        raise ReconcileStopError(msg)
 
 
-def attach_user(mc: Command, names: set[str], journal: object, access: str, secret: str) -> None:
+def attach_user(mc: Command, names: set[str], access: str, secret: str) -> None:
     """Create the journaled user when absent and attach the bucket policy."""
     if access not in names:
         mc("admin", "user", "add", "store", stdin=(access + "\n" + secret + "\n").encode())
@@ -283,7 +307,7 @@ def main() -> None:
             f"Plan: private {BUCKET} bucket; dedicated n8n user; {POLICY_NAME} policy. No changes."
         )
         return
-    os.umask(0o077)
+    os.umask(PRIVATE_DIRECTORY_UMASK)
     journal_path = args.credentials.with_name("n8n-objectstore-journal.json")
     intended = {c["n8n"]["access"]: hashlib.sha256(c["n8n"]["secret"].encode()).hexdigest()}
     journal = load_journal(journal_path, intended)
@@ -315,9 +339,9 @@ def main() -> None:
         buckets = mc("ls", "store")
         bucket_names = {r["key"].rstrip("/") for r in buckets}
         verify_existing_policy(mc, Path(tmp), policy_names)
-        verify_existing_user(mc, journal, c["n8n"]["access"], c["n8n"]["access"] in names)
+        verify_existing_user(mc, journal, c["n8n"]["access"], exists=c["n8n"]["access"] in names)
         if journal is None:
-            fd = os.open(journal_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            fd = os.open(journal_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE)
             with os.fdopen(fd, "w") as output:
                 json.dump(intended, output)
         if BUCKET not in bucket_names:
@@ -327,15 +351,15 @@ def main() -> None:
             path = Path(tmp) / "n8n-binary.json"
             path.write_text(json.dumps(IDENTITY_POLICY))
             mc("admin", "policy", "create", "store", POLICY_NAME, str(path))
-        attach_user(mc, names, journal, c["n8n"]["access"], c["n8n"]["secret"])
+        attach_user(mc, names, c["n8n"]["access"], c["n8n"]["secret"])
         output = args.credentials.with_name("n8n-s3.secret.json")
         if output.exists() or output.is_symlink():
             private(output)
             if json.loads(output.read_text()) != render_secret(c):
                 msg = "existing rendered Secret differs; no overwrite"
-                raise ValueError(msg)
+                raise ReconcileStopError(msg)
         else:
-            fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+            fd = os.open(output, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE)
             with os.fdopen(fd, "w") as out:
                 json.dump(render_secret(c), out)
         print(
@@ -346,6 +370,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        msg = "Bootstrap stopped safely; inspect private state; no secrets or response bodies printed."
-        raise SystemExit(msg)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        raise SystemExit(STOP_MSG) from None

@@ -3,58 +3,88 @@
 import os
 import threading
 import time
-from http.server import ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import shelf
+
+SAMPLE_INTERVAL_SECONDS = 60
+SAMPLE_VALID_SECONDS = 180
+ALLOCATION_BLOCK_BYTES = 512
+METRICS_PATH = "/metrics"
+METRICS_CONTENT_TYPE = "text/plain; version=0.0.4"
+
+DirectorySample = tuple[float, int]
+
+
+def metrics_lines(directory: str, samples: list[DirectorySample]) -> list[str]:
+    """Render the headroom gauge and the cached allocation gauge when the sample is fresh."""
+    usage = os.statvfs(directory)
+    lines = [
+        'socrat_five_bucket_available_bytes{backing_node="socrat-0"} '
+        f"{usage.f_bavail * usage.f_frsize}\n"
+    ]
+    fresh = samples[:]
+    if fresh and time.monotonic() - fresh[0][0] < SAMPLE_VALID_SECONDS:
+        lines.append(
+            'socrat_metrics_directory_bytes{node="socrat-0",role="shelf",'
+            f'path="/var/lib/socrat-thanos-5m"}} {fresh[0][1]}\n'
+        )
+    return lines
+
+
+def serve_metrics(
+    handler: BaseHTTPRequestHandler, directory: str, token: str, samples: list[DirectorySample]
+) -> None:
+    """Serve the usage scrape, or delegate every other GET to the shelf inventory handler."""
+    if handler.path != METRICS_PATH:
+        shelf.serve_get(handler, directory, token)
+        return
+    try:
+        body = "".join(metrics_lines(directory, samples)).encode()
+    except OSError:
+        handler.send_error(503)
+        return
+    handler.send_response(200)
+    handler.send_header("Content-Type", METRICS_CONTENT_TYPE)
+    handler.send_header("Content-Length", str(len(body)))
+    handler.end_headers()
+    handler.wfile.write(body)
 
 
 def main() -> None:
     """Serve shelf requests and expose fresh cached usage alongside current filesystem headroom."""
     root = os.environ["SHELF_DIRECTORY"]
-    token = Path(os.environ["SHELF_TOKEN_FILE"]).read_text().strip()
+    token = Path(os.environ["SHELF_TOKEN_FILE"]).read_text(encoding="utf-8").strip()
     if not token:
-        msg = "empty shelf token"
-        raise ValueError(msg)
+        message = "empty shelf token"
+        raise ValueError(message)
 
-    measured = []
+    measured: list[DirectorySample] = []
 
     def sample_size() -> None:
+        """Refresh the cached directory allocation once per interval."""
         while True:
             try:
-                total = Path(root).lstat().st_blocks * 512
+                total = Path(root).lstat().st_blocks * ALLOCATION_BLOCK_BYTES
                 for path in Path(root).rglob("*"):
-                    total += path.lstat().st_blocks * 512
+                    total += path.lstat().st_blocks * ALLOCATION_BLOCK_BYTES
                 measured[:] = [(time.monotonic(), total)]
             except (OSError, RuntimeError):
                 pass  # Racing compaction: do not replace a valid sample with zero.
-            time.sleep(60)
+            time.sleep(SAMPLE_INTERVAL_SECONDS)
 
     threading.Thread(target=sample_size, daemon=True).start()
 
-    class MetricsHandler(shelf.handler(root, token)):
-        def do_GET(self):
-            if self.path != "/metrics":
-                return super().do_GET()
-            try:
-                fs = os.statvfs(root)
-                available = fs.f_bavail * fs.f_frsize
-            except OSError:
-                self.send_error(503)
-                return None
-            body = f'socrat_five_bucket_available_bytes{{backing_node="socrat-0"}} {available}\n'
-            sample = measured[:]
-            if sample and time.monotonic() - sample[0][0] < 180:
-                body += f'socrat_metrics_directory_bytes{{node="socrat-0",role="shelf",path="/var/lib/socrat-thanos-5m"}} {sample[0][1]}\n'
-            body = body.encode()
-            self.send_response(200)
-            self.send_header("Content-Type", "text/plain; version=0.0.4")
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return None
+    def serve_root(handler: BaseHTTPRequestHandler, directory: str, shelf_token: str) -> None:
+        """Route this shelf instance's GET requests through the metrics scrape."""
+        return serve_metrics(handler, directory, shelf_token, measured)
 
-    ThreadingHTTPServer(("0.0.0.0", int(os.environ["SHELF_PORT"])), MetricsHandler).serve_forever()
+    port = int(os.environ["SHELF_PORT"])
+    server = ThreadingHTTPServer(
+        (shelf.WILDCARD_BIND, port), shelf.handler(root, token, serve_root)
+    )
+    server.serve_forever()
 
 
 if __name__ == "__main__":

@@ -77,17 +77,26 @@ POLICIES = {
 }
 
 
+class PolicyFormatError(ValueError):
+    """A policy document carries fields or shapes outside the pinned contract."""
+
+
+EXPECTED_ROLE_COUNT = 3
+MAX_RESPONSE_BYTES = 1024 * 1024
+STOP_MSG = "Bootstrap stopped safely; inspect private state; no secrets or response bodies printed."
+
+
 def canonical_policy(document: object) -> dict[str, object]:
     """Execute canonical_policy."""
     if not isinstance(document, dict) or set(document) - {"Version", "Statement", "Id"}:
         msg = "unexpected policy fields"
-        raise ValueError(msg)
+        raise PolicyFormatError(msg)
     statements = document.get("Statement")
     if isinstance(statements, dict):
         statements = [statements]
     if not isinstance(statements, list):
         msg = "invalid statements"
-        raise ValueError(msg)
+        raise PolicyFormatError(msg)
     normalized = []
     for statement in statements:
         if not isinstance(statement, dict) or set(statement) - {
@@ -97,7 +106,7 @@ def canonical_policy(document: object) -> dict[str, object]:
             "Resource",
         }:
             msg = "unexpected policy grants/conditions"
-            raise ValueError(msg)
+            raise PolicyFormatError(msg)
         row = {"Effect": statement.get("Effect")}
         for field in ("Action", "Resource"):
             values = statement.get(field)
@@ -105,7 +114,7 @@ def canonical_policy(document: object) -> dict[str, object]:
                 values = [values]
             if not isinstance(values, list) or not all(isinstance(v, str) for v in values):
                 msg = "invalid policy scope"
-                raise ValueError(msg)
+                raise PolicyFormatError(msg)
             row[field] = sorted(set(values))
         normalized.append(row)
     return {
@@ -136,10 +145,11 @@ def run(mc: str, config: str, args: Sequence[str], stdin: bytes | None = None) -
         [mc, "--config-dir", config, "--json", *args],
         input=stdin,
         capture_output=True,
+        check=False,
         timeout=60,
         env={"PATH": os.defpath, "HOME": config, "LANG": "C"},
     )
-    if result.returncode or len(result.stdout) > 1024 * 1024:
+    if result.returncode or len(result.stdout) > MAX_RESPONSE_BYTES:
         msg = "bootstrap request failed; stop and inspect privately; no automatic retry"
         raise ValueError(msg)
     rows: list[CommandRow] = []
@@ -167,7 +177,7 @@ def validate_credentials(c: Credentials) -> None:
                 msg = "invalid credential"
                 raise ValueError(msg)
     if any(
-        len({c[x][field] for x in ("root", "reader", "writer")}) != 3
+        len({c[x][field] for x in ("root", "reader", "writer")}) != EXPECTED_ROLE_COUNT
         for field in ("access", "secret")
     ):
         msg = "separate identities and secrets required"
@@ -280,9 +290,11 @@ def main() -> None:
     c = json.loads(args.credentials.read_text())
     validate_credentials(c)
     if not args.apply:
-        print(
-            "Plan: private spi-evidence bucket; dedicated reader/writer users; three prefix policies. No changes."
+        plan_message = (
+            "Plan: private spi-evidence bucket; dedicated reader/writer users; "
+            "three prefix policies. No changes."
         )
+        print(plan_message)
         return
     os.umask(0o077)
     journal_path = args.credentials.with_name("bootstrap-journal.json")
@@ -346,6 +358,5 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
-        msg = "Bootstrap stopped safely; inspect private state; no secrets or response bodies printed."
-        raise SystemExit(msg)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        raise SystemExit(STOP_MSG) from None
