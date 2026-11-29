@@ -457,6 +457,11 @@
       ],
       "deploy/storage/thanos-warm-seed/bootstrap_reader.py": [
         "S108"
+      ],
+      "services/spi/frontend/queue_web.py": [
+        "N803",
+        "FBT001",
+        "FBT002"
       ]
     },
     "ignoreReasons": {

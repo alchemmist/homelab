@@ -327,4 +327,8 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # endpoints pinned in discovery(), and the accepted return sits at the end of the
 # audited JWT_ERRORS handler chain.
 "services/spi/frontend/queue_oidc.py" = ["N818", "S105", "S310", "TRY300"]
+# Server.__init__ overrides socketserver.TCPServer.__init__; Liskov requires keeping
+# the stdlib's own capitalized RequestHandlerClass parameter name and its positional
+# boolean bind_and_activate default, so these three names are not free to rename.
+"services/spi/frontend/queue_web.py" = ["N803", "FBT001", "FBT002"]
 "services/**" = ["INP001"]

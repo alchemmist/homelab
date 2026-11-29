@@ -19,7 +19,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, override
 
 if TYPE_CHECKING:
+    from _socket import _RetAddress
     from collections.abc import Sequence
+    from socketserver import _RequestType
 
 from queue_oidc import OIDC, ORIGIN, STATE_COOKIE, Rejected, Unavailable, cookie
 
@@ -111,13 +113,7 @@ SIGNED_OUT = (
 
 def busy_response() -> bytes:
     """Render the fixed in-band 503 for a fully admitted server."""
-    return (
-        BUSY_STATUS_LINE
-        + BUSY_HEADERS
-        + str(len(BUSY_BODY)).encode()
-        + b"\r\n\r\n"
-        + BUSY_BODY
-    )
+    return BUSY_STATUS_LINE + BUSY_HEADERS + str(len(BUSY_BODY)).encode() + b"\r\n\r\n" + BUSY_BODY
 
 
 def expire(sock: socket.socket) -> None:
@@ -146,9 +142,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             timer.cancel()
 
     @override
-    def send_error(
-        self, code: int, message: str | None = None, explain: str | None = None
-    ) -> None:
+    def send_error(self, code: int, message: str | None = None, explain: str | None = None) -> None:
         """Answer every stdlib error with one opaque 400 and no diagnostic body."""
         self.send(HTTP_BAD_REQUEST, b"", mime=PLAIN_MIME)
 
@@ -373,21 +367,27 @@ class Server(http.server.ThreadingHTTPServer):
 
     daemon_threads = True
 
-    def __init__(self, *args: object, **kwargs: object) -> None:
+    def __init__(
+        self,
+        server_address: tuple[str | bytes | bytearray, int],
+        RequestHandlerClass: type[http.server.BaseHTTPRequestHandler],
+        bind_and_activate: bool = True,
+    ) -> None:
         """Bind the admission semaphore before the first listener thread starts."""
         self.slots = threading.BoundedSemaphore(ADMISSION_SLOTS)
-        super().__init__(*args, **kwargs)
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 
     @override
-    def process_request(self, request: socket.socket, client_address: tuple[str, int]) -> None:
+    def process_request(self, request: _RequestType, client_address: _RetAddress) -> None:
         """Admit the connection, or answer 503 in-band before dropping the socket."""
         if not self.slots.acquire(blocking=False):
             # Closing without an HTTP response becomes a misleading proxy 502.
             response = busy_response()
             LOGGER.warning("queue_frontend_busy")
             try:
-                request.settimeout(BUSY_SEND_TIMEOUT_SECONDS)
-                request.sendall(response)
+                if isinstance(request, socket.socket):
+                    request.settimeout(BUSY_SEND_TIMEOUT_SECONDS)
+                    request.sendall(response)
             except OSError:
                 pass
             finally:
@@ -400,9 +400,7 @@ class Server(http.server.ThreadingHTTPServer):
             raise
 
     @override
-    def process_request_thread(
-        self, request: socket.socket, client_address: tuple[str, int]
-    ) -> None:
+    def process_request_thread(self, request: _RequestType, client_address: _RetAddress) -> None:
         """Run one request, then hand its admission slot back."""
         try:
             super().process_request_thread(request, client_address)
@@ -410,7 +408,7 @@ class Server(http.server.ThreadingHTTPServer):
             self.slots.release()
 
     @override
-    def handle_error(self, request: socket.socket, client_address: tuple[str, int]) -> None:
+    def handle_error(self, request: _RequestType, client_address: _RetAddress) -> None:
         """Log only the exception class: no peer, target, header or body detail."""
         kind = sys.exc_info()[0]
         name = kind.__name__ if kind is not None else UNKNOWN_REASON
