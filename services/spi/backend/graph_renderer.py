@@ -22,7 +22,7 @@ MAX_REQUEST_BYTES = 32768
 class Renderer:
     def __init__(
         self, token, policy, *, transport=None, clock=time.monotonic, cache_bytes=16 * 1024 * 1024
-    ):
+    ) -> None:
         # Policy is generated from Git-owned graph inventory, not alert input.
         if (
             not isinstance(token, str)

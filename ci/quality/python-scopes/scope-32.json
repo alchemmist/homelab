@@ -1,0 +1,4 @@
+{
+  "include": ["services/spi/backend/*.py"],
+  "rules": ["ANN204"]
+}

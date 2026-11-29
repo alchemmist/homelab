@@ -13,7 +13,7 @@ GATEWAY_HOST = "socrat-alert-graphs.cattle-monitoring-system.svc.cluster.local"
 
 
 class GraphClient:
-    def __init__(self, token, *, transport=None):
+    def __init__(self, token, *, transport=None) -> None:
         if (
             not isinstance(token, str)
             or not 16 <= len(token) <= 4096

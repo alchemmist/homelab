@@ -9,7 +9,7 @@ from core import Failure
 
 
 class ManagedCatalog:
-    def __init__(self, policy=None):
+    def __init__(self, policy=None) -> None:
         self.policy = (
             copy.deepcopy(policy)
             if policy is not None

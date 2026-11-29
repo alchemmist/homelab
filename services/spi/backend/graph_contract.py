@@ -19,7 +19,7 @@ _ID = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
 
 
 class GraphError(ValueError):
-    def __init__(self, code="INVALID_SPEC"):
+    def __init__(self, code="INVALID_SPEC") -> None:
         self.code = code
         super().__init__(code)
 

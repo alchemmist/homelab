@@ -36,7 +36,7 @@ class Server(http.server.ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, address, renderer, tokens):
+    def __init__(self, address, renderer, tokens) -> None:
         if set(tokens) != {"telegram", "spi"} or tokens["telegram"] == tokens["spi"]:
             msg = "GRAPH_CONFIGURATION_INVALID"
             raise ValueError(msg)
