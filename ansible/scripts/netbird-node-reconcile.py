@@ -16,8 +16,9 @@ import re
 import subprocess
 import sys
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import NamedTuple, cast, override
 
 NS = "netbird-host-peers"
 ADMIN = "netbird-internal-admins"
@@ -25,6 +26,14 @@ DEST = "netbird-node-agents"
 NETWORK = "wireguard-internal"
 SERVICE = "homelab-netbird-node-automation"
 BASE = "https://netbird.socrat.alchemmist.xyz/api/"
+Doc = dict[str, object]
+Docs = list[Doc]
+
+
+def narrowed(value: object, message: str) -> None:
+    """Stop when an already-checked optional value is unexpectedly absent."""
+    if value is None:
+        raise RuntimeError(message)
 
 
 def require(ok: object, message: str) -> None:
@@ -33,7 +42,110 @@ def require(ok: object, message: str) -> None:
         raise ValueError(message)
 
 
-def atomic(path, value) -> None:
+def as_doc(value: object) -> Doc:
+    """Return one JSON object in place, rejecting anything else fail-closed.
+
+    The reconciler mutates the documents it reads, so this validator must never
+    copy: a non-string-keyed object is rebuilt once, every other object is
+    returned unchanged.
+    """
+    if not isinstance(value, dict):
+        msg = "JSON_OBJECT_REQUIRED"
+        raise TypeError(msg)
+    if any(not isinstance(key, str) for key in value):
+        return {str(key): item for key, item in value.items()}
+    return value
+
+
+def as_docs(value: object) -> Docs:
+    """Return the objects of one JSON array, rejecting anything else."""
+    if not isinstance(value, list):
+        msg = "JSON_ARRAY_REQUIRED"
+        raise TypeError(msg)
+    return [as_doc(item) for item in value]
+
+
+def as_list(value: object) -> list[object]:
+    """Return one JSON array with its raw entries."""
+    if not isinstance(value, list):
+        msg = "JSON_ARRAY_REQUIRED"
+        raise TypeError(msg)
+    return list(value)
+
+
+def member(document: object, key: str) -> Doc:
+    """Return one nested JSON object."""
+    return as_doc(as_doc(document)[key])
+
+
+def members(document: object, key: str) -> Docs:
+    """Return the objects of one nested JSON array."""
+    return as_docs(as_doc(document)[key])
+
+
+def opt_member(document: object, key: str) -> Doc:
+    """Return one optional nested JSON object, or an empty object."""
+    return as_doc(as_doc(document).get(key, {}))
+
+
+def node_map(document: object, key: str) -> dict[str, Doc]:
+    """Return one map of documents in place, rejecting a foreign entry shape.
+
+    Callers record enrollment state through the returned map, so the underlying
+    nested dictionary is validated and returned without copying.
+    """
+    raw = member(document, key)
+    for name, value in raw.items():
+        if not isinstance(value, dict) or any(
+            not isinstance(inner, str) for inner in value
+        ):
+            raw[name] = as_doc(value)
+    return cast("dict[str, Doc]", raw)
+
+
+def opt_members(document: object, key: str) -> Docs:
+    """Return the objects of one optional nested JSON array."""
+    return as_docs(as_doc(document).get(key, []))
+
+
+def as_str(value: object, label: str = "value") -> str:
+    """Return one JSON string, rejecting a missing or foreign type."""
+    if not isinstance(value, str):
+        msg = f"JSON_STRING_REQUIRED_{label}"
+        raise TypeError(msg)
+    return value
+
+
+def as_int(value: object, label: str = "value") -> int:
+    """Return one JSON whole number, rejecting a missing or foreign type."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        msg = f"JSON_INT_REQUIRED_{label}"
+        raise TypeError(msg)
+    return value
+
+
+def as_bool(value: object, label: str = "value") -> bool:
+    """Return one JSON boolean, rejecting a missing or foreign type."""
+    if not isinstance(value, bool):
+        msg = f"JSON_BOOL_REQUIRED_{label}"
+        raise TypeError(msg)
+    return value
+
+
+def as_number(value: object, label: str = "value") -> float:
+    """Return one JSON number, rejecting a missing or foreign type."""
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        msg = f"JSON_NUMBER_REQUIRED_{label}"
+        raise TypeError(msg)
+    return float(value)
+
+
+def text(document: object, key: str) -> str:
+    """Return one JSON string, rejecting a missing or foreign type."""
+    return as_str(as_doc(document)[key], key)
+
+
+def atomic(path: Path, value: object) -> None:
     """Durably write a JSON value to disk via a temporary file and rename."""
     tmp = path.with_suffix(".tmp")
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
@@ -44,19 +156,23 @@ def atomic(path, value) -> None:
     os.replace(tmp, path)
 
 
-def validate_config(c):
+def validate_config(c: Doc) -> Doc:
     """Enforce the reviewed image pin and other config invariants."""
     require(
-        re.fullmatch(r"netbirdio/netbird:0\.82\.0@sha256:[a-f0-9]{64}", c["image"]),
+        re.fullmatch(
+            r"netbirdio/netbird:0\.82\.0@sha256:[a-f0-9]{64}", str(c["image"])
+        ),
         "pinned client required",
     )
     require(isinstance(c["nodes"], dict) and c["nodes"], "inventory nodes required")
+    inventory = as_doc(c["nodes"])
     ips = []
-    for name, value in c["nodes"].items():
+    for name, value in inventory.items():
         require(re.fullmatch(r"socrat-[0-9]+", name), "invalid inventory node name")
-        ip = ipaddress.ip_address(value)
+        require(isinstance(value, str), "inventory address must be a string")
+        ip = ipaddress.ip_address(as_str(value, "inventory address"))
         require(
-            ip.version == 4
+            isinstance(ip, ipaddress.IPv4Address)
             and ip in ipaddress.ip_network("10.250.0.0/24")
             and int(str(ip).split(".")[-1]) not in (0, 255),
             "explicit WG host address required",
@@ -67,20 +183,30 @@ def validate_config(c):
         isinstance(c.get("reserved_addresses"), list),
         "reserved client address inventory required",
     )
-    reserved = {str(ipaddress.ip_address(v)) for v in c["reserved_addresses"]}
-    require(not set(ips) & reserved, "node address collides with a human/device WG client")
+    reserved = {
+        str(ipaddress.ip_address(as_str(v, "reserved address")))
+        for v in as_list(c["reserved_addresses"])
+    }
     require(
-        set(c.get("kernel_only_nodes", [])) <= set(c["nodes"]),
+        not set(ips) & reserved, "node address collides with a human/device WG client"
+    )
+    require(
+        set(as_list(c.get("kernel_only_nodes", []))) <= set(inventory),
         "kernel-only nodes must be admitted inventory nodes",
     )
     return c
 
 
-def manifests(host, image, enrollment=False, kernel_only=False):
+def manifests(
+    host: str,
+    image: str,
+    enrollment: bool = False,
+    kernel_only: bool = False,
+) -> Docs:
     """Render the node Deployment and Service manifests for a reviewed host."""
     require(re.fullmatch(r"socrat-[0-9]+", host), "invalid node")
     name = "machine-" + host
-    labels = {"app": name}
+    labels: Doc = {"app": name}
     env = {
         "NB_MANAGEMENT_URL": BASE[:-5],
         "NB_HOSTNAME": name,
@@ -97,7 +223,7 @@ def manifests(host, image, enrollment=False, kernel_only=False):
         "NB_LOG_FILE": "/dev/null",
         "NB_ENABLE_CAPTURE": "false",
     }
-    container = {
+    container: Doc = {
         "name": "peer",
         "image": image,
         "env": [{"name": k, "value": v} for k, v in env.items()],
@@ -121,15 +247,21 @@ def manifests(host, image, enrollment=False, kernel_only=False):
         # the one-off controller enrollment. Run only the service daemon.
         container["command"] = ["netbird"]
         container["args"] = ["service", "run"]
-        container["volumeMounts"] = [v for v in container["volumeMounts"] if v["name"] != "tun"]
+        container["volumeMounts"] = [
+            mount
+            for mount in members(container, "volumeMounts")
+            if mount["name"] != "tun"
+        ]
     if enrollment:
-        container["env"].append(
+        members(container, "env").append(
             {
                 "name": "NB_SETUP_KEY",
-                "valueFrom": {"secretKeyRef": {"name": name + "-enrollment", "key": "setup-key"}},
+                "valueFrom": {
+                    "secretKeyRef": {"name": name + "-enrollment", "key": "setup-key"}
+                },
             }
         )
-    documents = [
+    documents: Docs = [
         {
             "apiVersion": "v1",
             "kind": "PersistentVolumeClaim",
@@ -184,9 +316,11 @@ def manifests(host, image, enrollment=False, kernel_only=False):
     ]
 
     if kernel_only:
-        spec = documents[1]["spec"]["template"]["spec"]
-        spec["volumes"] = [v for v in spec["volumes"] if v["name"] != "tun"]
-        spec["tolerations"].append(
+        spec = member(member(member(documents[1], "spec"), "template"), "spec")
+        spec["volumes"] = [
+            volume for volume in members(spec, "volumes") if volume["name"] != "tun"
+        ]
+        members(spec, "tolerations").append(
             {
                 "key": "homelab.io/no-nfs",
                 "operator": "Equal",
@@ -197,10 +331,10 @@ def manifests(host, image, enrollment=False, kernel_only=False):
     return documents
 
 
-def policy_body(source, resource):
+def policy_body(source: object, resource: object) -> Doc:
     """Build the admin-to-node policy body for one inventory /32 resource."""
     return {
-        "name": "admin-wg-" + resource,
+        "name": f"admin-wg-{resource}",
         "enabled": True,
         "description": "Inventory node /32; native SSH authentication still required",
         "rules": [
@@ -220,35 +354,38 @@ def policy_body(source, resource):
 def member_ids(group: object) -> set[object]:
     """Return the ids of every peer currently recorded in the group."""
     return {
-        cast("dict[str, object]", p)["id"] if isinstance(p, dict) else p
-        for p in cast("list[object]", cast("dict[str, object]", group).get("peers") or [])
+        as_doc(peer)["id"] if isinstance(peer, dict) else peer
+        for peer in as_list(as_doc(group).get("peers") or [])
     }
 
 
-def unique(items, key, value):
+def unique(items: object, key: str, value: object) -> Doc:
     """Return the exactly one item matching key=value, refusing ambiguity."""
-    found = [v for v in items if v.get(key) == value]
+    found = [doc for doc in as_docs(items) if doc.get(key) == value]
     require(len(found) == 1, "missing or ambiguous " + key)
     return found[0]
 
 
-def policy_ok(p, admin, resource=None, group=None):
+def policy_ok(
+    p: object, admin: object, resource: object = None, group: object = None
+) -> bool:
     """Check that a policy matches the reviewed single-rule admin grant shape."""
-    rules = p.get("rules") or []
-    if not p.get("enabled") or len(rules) != 1:
+    policy = as_doc(p)
+    rules = as_docs(policy.get("rules") or [])
+    if not as_bool(policy.get("enabled"), "enabled") or len(rules) != 1:
         return False
-    r = rules[0]
-    src = {v["id"] if isinstance(v, dict) else v for v in (r.get("sources") or [])}
-    dst = {v["id"] if isinstance(v, dict) else v for v in (r.get("destinations") or [])}
-    return (
-        r.get("enabled")
+    r = as_doc(rules[0])
+    src = {entry["id"] for entry in opt_members(r, "sources")}
+    dst = {entry["id"] for entry in opt_members(r, "destinations")}
+    return bool(
+        as_bool(r["enabled"], "enabled")
         and r.get("action") == "accept"
         and r.get("protocol") == "all"
         and r.get("bidirectional") is False
         and not r.get("ports")
         and src == {admin}
-        and (r.get("destinationResource") or {}).get("id") == resource
-        and (resource is None or r["destinationResource"].get("type") == "host")
+        and opt_member(r, "destinationResource").get("id") == resource
+        and (resource is None or member(r, "destinationResource")["type"] == "host")
         and dst == ({group} if group else set())
     )
 
@@ -256,37 +393,36 @@ def policy_ok(p, admin, resource=None, group=None):
 class _PlanInputs(NamedTuple):
     """Guarded policies and inventory-node context for reconcile."""
 
-    policies: object
-    node: object
-    address: object
-    entry: object
-    seed: object
-    host: object
+    policies: Docs | None
+    node: Doc | None
+    address: str | None
+    entry: Doc | None
+    seed: Doc | None
+    host: str
 
 
 class _ResourceReview(NamedTuple):
     """Reviewed network resource and its managed admin-policy grants."""
 
     resources_path: str
-    resource: object
-    matching: object
+    resource: Doc | None
+    matching: Docs
 
 
 def node_ready(node: object) -> bool:
     """Report whether the Kubernetes node currently reports a Ready condition."""
-    status = cast("dict[str, object]", cast("dict[str, object]", node).get("status", {}))
-    conditions = cast("list[object]", status.get("conditions", []))
+    status = opt_member(node, "status")
     return any(
-        cast("dict[str, object]", c)["type"] == "Ready"
-        and cast("dict[str, object]", c)["status"] == "True"
-        for c in conditions
+        condition["type"] == "Ready" and condition["status"] == "True"
+        for condition in opt_members(status, "conditions")
     )
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
-    def redirect_request(self, *_a, **_kw) -> None:
+    @override
+    def redirect_request(self, *args: object, **kwargs: object) -> None:
         """Refuse redirects so credentials are never forwarded."""
         return
 
@@ -294,9 +430,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Runtime:
     """Runtime wrapper for reconciling NetBird node state."""
 
-    def __init__(self, folder, config, apply=False) -> None:
+    def __init__(self, folder: Path, config: Doc, apply: bool = False) -> None:
         """Initialize the reconciliation runtime."""
-        self.folder, self.config, self.apply = folder, validate_config(config), apply
+        self.folder = folder
+        self.config: Doc = validate_config(config)
+        self.apply = apply
         self.k = [
             "env",
             "K3S_CONFIG_FILE=/dev/null",
@@ -307,12 +445,14 @@ class Runtime:
         require(folder.stat().st_uid == os.geteuid(), "state directory owner mismatch")
         self.auth_path = folder / "credential.json"
         require(not self.auth_path.is_symlink(), "credential symlink refused")
-        self.auth = json.loads(self.auth_path.read_text())
+        self.auth: Doc = as_doc(json.loads(self.auth_path.read_text()))
         require(not self.auth_path.stat().st_mode & 0o077, "credential permissions")
         self.state_path = folder / "bindings.json"
         require(not self.state_path.is_symlink(), "bindings symlink refused")
-        self.state = (
-            json.loads(self.state_path.read_text()) if self.state_path.exists() else {"nodes": {}}
+        self.state: Doc = (
+            as_doc(json.loads(self.state_path.read_text()))
+            if self.state_path.exists()
+            else {"nodes": {}}
         )
         require(
             not self.state.get("pending"),
@@ -320,48 +460,54 @@ class Runtime:
         )
         self.changed = False
 
-    def api(self, method, path, body=None):
+    def api(self, method: str, path: str, body: object = None) -> object:
         """Call the NetBird management API with the pinned token."""
         req = urllib.request.Request(
             BASE + path,
             method=method,
             headers={
-                "Authorization": "Token " + self.auth["token"],
+                "Authorization": f"Token {text(self.auth, 'token')}",
                 "Content-Type": "application/json",
             },
             data=None if body is None else json.dumps(body).encode(),
         )
         with urllib.request.build_opener(NoRedirect).open(req, timeout=20) as response:
-            b = response.read()
-            return json.loads(b) if b else None
+            blob = response.read()
+            return json.loads(blob) if blob else None
 
-    def kub(self, args, obj=None, optional=False, stdin=None):
+    def kub(
+        self,
+        args: Sequence[str],
+        obj: Doc | None = None,
+        optional: bool = False,
+        stdin: bytes | None = None,
+    ) -> bytes:
         """Run a kubectl command with a strict allowlist per operation."""
-        args = list(args)
-        operation = args[2] if args[:1] == ["-n"] else args[0]
+        argv = list(args)
+        operation = argv[2] if argv[:1] == ["-n"] else argv[0]
         require(
             operation in ("get", "exec", "wait", "rollout", "delete"),
             "Kubernetes deployment mutations are exclusive to Argo CD",
         )
         if operation == "rollout":
             require(
-                (args[2:] if args[:1] == ["-n"] else args)[1] == "status",
+                (argv[2:] if argv[:1] == ["-n"] else argv)[1] == "status",
                 "only read-only rollout status is permitted",
             )
         if operation == "delete":
             require(
-                args[:2] == ["delete", "--raw"]
-                and args[2].startswith("/api/v1/namespaces/" + NS + "/pods/")
-                and obj
+                argv[:2] == ["delete", "--raw"]
+                and argv[2].startswith("/api/v1/namespaces/" + NS + "/pods/")
+                and obj is not None
                 and obj.get("kind") == "DeleteOptions"
-                and obj.get("preconditions", {}).get("uid")
-                and obj["preconditions"].get("resourceVersion"),
+                and member(obj, "preconditions").get("uid")
+                and member(obj, "preconditions").get("resourceVersion"),
                 "only UID-bound operational pod restart is permitted",
             )
         if optional:
-            args += ["--ignore-not-found"]
+            argv += ["--ignore-not-found"]
         p = subprocess.run(
-            self.k + args,
+            self.k + argv,
             input=stdin
             if stdin is not None
             else (None if obj is None else json.dumps(obj).encode()),
@@ -374,16 +520,18 @@ class Runtime:
         )
         return p.stdout
 
-    def get(self, kind, name, ns=NS, optional=False):
+    def get(
+        self, kind: str, name: str, ns: str = NS, optional: bool = False
+    ) -> Doc | None:
         """Fetch one object if present, or None when missing."""
         out = self.kub(["-n", ns, "get", kind, name, "-o", "json"], optional=optional)
-        return json.loads(out) if out.strip() else None
+        return as_doc(json.loads(out)) if out.strip() else None
 
     def save(self) -> None:
         """Persist the reconciler state atomically."""
         atomic(self.state_path, self.state)
 
-    def write(self, method, path, body):
+    def write(self, method: str, path: str, body: object) -> Doc | None:
         """Apply an already-verified mutation if planning permits it."""
         require(self.apply, "plan attempted mutation")
         require(not self.state.get("pending"), "uncertain previous write")
@@ -393,41 +541,64 @@ class Runtime:
         del self.state["pending"]
         self.save()
         self.changed = True
-        return response
+        return None if response is None else as_doc(response)
 
     @staticmethod
-    def require_argocd(obj) -> None:
+    def require_argocd(obj: Doc) -> None:
         """Assert the manifest is owned by the Argo CD application."""
-        meta = obj["metadata"]
+        meta = member(obj, "metadata")
         require(
-            meta.get("annotations", {})
-            .get("argocd.argoproj.io/tracking-id", "")
-            .startswith("netbird:")
-            or meta.get("labels", {}).get("app.kubernetes.io/instance") == "netbird",
+            str(
+                opt_member(meta, "annotations").get(
+                    "argocd.argoproj.io/tracking-id", ""
+                )
+            ).startswith("netbird:")
+            or opt_member(meta, "labels").get("app.kubernetes.io/instance")
+            == "netbird",
             "workload/PVC must already be owned by the root-managed netbird Argo CD Application",
         )
 
-    def restart_without_key(self, host, deployment) -> None:
+    def restart_without_key(self, host: str, deployment: Doc) -> None:
         # Operational acceptance restart only: never edit/create a workload spec.
         """Restart the deployment pod so the node key is never persisted."""
-        pods = json.loads(
-            self.kub(["-n", NS, "get", "pods", "-l", "app=machine-" + host, "-o", "json"])
-        )["items"]
+        pods = members(
+            as_doc(
+                json.loads(
+                    self.kub(
+                        [
+                            "-n",
+                            NS,
+                            "get",
+                            "pods",
+                            "-l",
+                            "app=machine-" + host,
+                            "-o",
+                            "json",
+                        ]
+                    )
+                )
+            ),
+            "items",
+        )
         require(len(pods) == 1, "ambiguous agent pod; no restart")
         pod = pods[0]
-        owners = pod["metadata"].get("ownerReferences", [])
+        pod_meta = member(pod, "metadata")
+        owners = opt_members(pod_meta, "ownerReferences")
         require(
-            len(owners) == 1 and owners[0]["kind"] == "ReplicaSet" and owners[0].get("controller"),
+            len(owners) == 1
+            and owners[0]["kind"] == "ReplicaSet"
+            and owners[0].get("controller"),
             "unexpected agent pod owner",
         )
-        rs = self.get("replicaset", owners[0]["name"])
+        rs = self.get("replicaset", text(owners[0], "name"))
         require(
-            rs["metadata"]["uid"] == owners[0]["uid"]
+            rs is not None
+            and member(rs, "metadata")["uid"] == owners[0]["uid"]
             and any(
-                v["kind"] == "Deployment"
-                and v["uid"] == deployment["metadata"]["uid"]
-                and v.get("controller")
-                for v in rs["metadata"].get("ownerReferences", [])
+                owner["kind"] == "Deployment"
+                and owner["uid"] == member(deployment, "metadata")["uid"]
+                and owner.get("controller")
+                for owner in opt_members(member(rs, "metadata"), "ownerReferences")
             ),
             "pod/deployment UID binding changed",
         )
@@ -435,7 +606,7 @@ class Runtime:
             [
                 "delete",
                 "--raw",
-                "/api/v1/namespaces/" + NS + "/pods/" + pod["metadata"]["name"],
+                "/api/v1/namespaces/" + NS + "/pods/" + text(pod_meta, "name"),
                 "-f",
                 "-",
             ],
@@ -443,8 +614,8 @@ class Runtime:
                 "apiVersion": "v1",
                 "kind": "DeleteOptions",
                 "preconditions": {
-                    "uid": pod["metadata"]["uid"],
-                    "resourceVersion": pod["metadata"]["resourceVersion"],
+                    "uid": pod_meta["uid"],
+                    "resourceVersion": pod_meta["resourceVersion"],
                 },
             },
         )
@@ -454,7 +625,7 @@ class Runtime:
                 NS,
                 "wait",
                 "--for=delete",
-                "pod/" + pod["metadata"]["name"],
+                "pod/" + text(pod_meta, "name"),
                 "--timeout=90s",
             ]
         )
@@ -481,27 +652,34 @@ class Runtime:
             ]
         )
 
-    def enroll_argocd_agent(self, host, node, deployment, pvc):
+    def enroll_argocd_agent(
+        self, host: str, node: Doc, deployment: Doc, pvc: Doc
+    ) -> tuple[Doc, Doc] | None:
         """Enroll the node and record ownership before any restart."""
         self.require_argocd(deployment)
         self.require_argocd(pvc)
-        peers = self.api("GET", "peers")
+        peers = as_docs(self.api("GET", "peers"))
         require(
-            not any(p.get("hostname") == host or p.get("name") == "machine-" + host for p in peers),
+            not any(
+                peer.get("hostname") == host or peer.get("name") == "machine-" + host
+                for peer in peers
+            ),
             "orphan existing peer: no name adoption",
         )
-        raw = json.loads(
-            self.kub(
-                [
-                    "-n",
-                    NS,
-                    "exec",
-                    "deployment/machine-" + host,
-                    "--",
-                    "netbird",
-                    "status",
-                    "--json",
-                ]
+        raw = as_doc(
+            json.loads(
+                self.kub(
+                    [
+                        "-n",
+                        NS,
+                        "exec",
+                        "deployment/machine-" + host,
+                        "--",
+                        "netbird",
+                        "status",
+                        "--json",
+                    ]
+                )
             )
         )
         require(
@@ -510,12 +688,13 @@ class Runtime:
         )
         if not self.apply:
             return None
-        self.state["nodes"][host] = {
+        state_nodes = node_map(self.state, "nodes")
+        state_nodes[host] = {
             "phase": "enrolling",
-            "node_uid": node["metadata"]["uid"],
-            "address": self.config["nodes"][host],
-            "deployment_uid": deployment["metadata"]["uid"],
-            "pvc_uid": pvc["metadata"]["uid"],
+            "node_uid": member(node, "metadata")["uid"],
+            "address": as_str(member(self.config, "nodes")[host], "inventory address"),
+            "deployment_uid": member(deployment, "metadata")["uid"],
+            "pvc_uid": member(pvc, "metadata")["uid"],
         }
         self.save()
         key = self.write(
@@ -531,7 +710,8 @@ class Runtime:
                 "allow_extra_dns_labels": False,
             },
         )
-        self.state["nodes"][host]["setup_key_id"] = key["id"]
+        key = as_doc(key)
+        state_nodes[host]["setup_key_id"] = key["id"]
         self.save()
         try:
             # v0.82 reads --setup-key-file using os.ReadFile. Send bytes over the
@@ -549,7 +729,7 @@ class Runtime:
                     "--setup-key-file",
                     "/dev/stdin",
                 ],
-                stdin=key["key"].encode(),
+                stdin=text(key, "key").encode(),
             )
             self.kub(
                 [
@@ -571,11 +751,15 @@ class Runtime:
                 "revoked": False,
             }
             self.save()
-            retired = self.api(
-                "PUT", "setup-keys/" + key["id"], {"revoked": True, "auto_groups": []}
+            retired = as_doc(
+                self.api(
+                    "PUT",
+                    "setup-keys/" + text(key, "id"),
+                    {"revoked": True, "auto_groups": []},
+                )
             )
             require(retired["revoked"], "setup-key retirement failed")
-            self.state["cleanup"]["revoked"] = True
+            member(self.state, "cleanup")["revoked"] = True
             self.save()
         self.restart_without_key(host, deployment)
         again, second = self.peer_for_status(host)
@@ -583,33 +767,42 @@ class Runtime:
             peer["id"] == again["id"] and status == second,
             "identity changed on key-free restart",
         )
+        workloads = [
+            as_doc(self.get(kind, "machine-" + host)) for kind in ("deployment", "pvc")
+        ]
         require(
-            self.get("deployment", "machine-" + host)["metadata"]["uid"]
-            == deployment["metadata"]["uid"]
-            and self.get("pvc", "machine-" + host)["metadata"]["uid"] == pvc["metadata"]["uid"],
+            member(workloads[0], "metadata")["uid"]
+            == member(deployment, "metadata")["uid"]
+            and member(workloads[1], "metadata")["uid"]
+            == member(pvc, "metadata")["uid"],
             "Argo CD workload or storage replaced during enrollment",
         )
         return peer, status
 
-    def guard(self):
+    def guard(self) -> Docs:
         """Validate the Argo CD application and inventory configuration."""
-        app = self.get("application", "netbird", ns="argocd")
-        source = app["spec"].get("source", {})
+        app = as_doc(self.get("application", "netbird", ns="argocd"))
+        app_spec = member(app, "spec")
+        source = opt_member(app_spec, "source")
         require(
-            app["spec"]["project"] == "default"
+            app_spec["project"] == "default"
             and source.get("path") == "charts/netbird"
             and source.get("targetRevision") == "main"
             and source.get("repoURL") == "https://github.com/alchemmist/homelab.git"
             and (
-                app["metadata"]
-                .get("annotations", {})
-                .get("argocd.argoproj.io/tracking-id", "")
-                .startswith("root:")
-                or app["metadata"].get("labels", {}).get("app.kubernetes.io/instance") == "root"
+                str(
+                    opt_member(member(app, "metadata"), "annotations").get(
+                        "argocd.argoproj.io/tracking-id", ""
+                    )
+                ).startswith("root:")
+                or opt_member(member(app, "metadata"), "labels").get(
+                    "app.kubernetes.io/instance"
+                )
+                == "root"
             ),
             "root-managed GitOps Application required; do not create one manually",
         )
-        groups = self.api("GET", "groups")
+        groups = as_docs(self.api("GET", "groups"))
         self.admin = unique(groups, "name", ADMIN)
         self.group = unique(groups, "name", DEST)
         require(
@@ -621,19 +814,23 @@ class Runtime:
             "dedicated machine destinations required",
         )
         net = unique(self.api("GET", "networks"), "name", NETWORK)
-        self.network = net["id"]
-        routers = self.api("GET", "networks/" + self.network + "/routers")
+        self.network = text(net, "id")
+        routers = as_docs(self.api("GET", "networks/" + self.network + "/routers"))
         require(
             len(routers) == 1
             and not routers[0].get("peer")
-            and routers[0]["peer_groups"] == [self.group["id"]]
+            and as_list(routers[0]["peer_groups"]) == [self.group["id"]]
             and routers[0]["enabled"]
             and routers[0]["masquerade"]
             and routers[0]["metric"] == 80,
             "native group-router drift",
         )
-        cluster = self.get("namespace", "kube-system", ns="default")["metadata"]["uid"]
-        namespace = self.get("namespace", NS, ns="default")["metadata"]["uid"]
+        cluster = member(
+            as_doc(self.get("namespace", "kube-system", ns="default")), "metadata"
+        )["uid"]
+        namespace = member(as_doc(self.get("namespace", NS, ns="default")), "metadata")[
+            "uid"
+        ]
         binding = {
             "cluster_uid": cluster,
             "namespace_uid": namespace,
@@ -647,45 +844,55 @@ class Runtime:
             "cluster/account/scope binding changed",
         )
         self.state["scope"] = binding
-        policies = self.api("GET", "policies")
+        policies = as_docs(self.api("GET", "policies"))
         all_id = unique(groups, "name", "All")["id"]
         for policy in policies:
-            for rule in policy.get("rules", []):
-                if policy.get("enabled") and rule.get("enabled") and rule.get("action") == "accept":
-                    endpoints = (rule.get("sources") or []) + (rule.get("destinations") or [])
+            for rule in opt_members(policy, "rules"):
+                if (
+                    policy.get("enabled")
+                    and rule.get("enabled")
+                    and rule.get("action") == "accept"
+                ):
+                    endpoints = opt_members(rule, "sources") + opt_members(
+                        rule, "destinations"
+                    )
                     require(
-                        all_id not in {g["id"] if isinstance(g, dict) else g for g in endpoints},
+                        all_id not in {endpoint["id"] for endpoint in endpoints},
                         "All-device grant violates enrollment default deny",
                     )
         require(
-            any(policy_ok(p, self.admin["id"], group=self.group["id"]) for p in policies),
+            any(
+                policy_ok(p, self.admin["id"], group=self.group["id"]) for p in policies
+            ),
             "admin own-node INPUT policy missing or broadened",
         )
         return policies
 
-    def status(self, host):
+    def status(self, host: str) -> Doc:
         """Read the current enrollment status of the host's node."""
-        value = json.loads(
-            self.kub(
-                [
-                    "-n",
-                    NS,
-                    "exec",
-                    "deployment/machine-" + host,
-                    "--",
-                    "netbird",
-                    "status",
-                    "--json",
-                ]
+        value = as_doc(
+            json.loads(
+                self.kub(
+                    [
+                        "-n",
+                        NS,
+                        "exec",
+                        "deployment/machine-" + host,
+                        "--",
+                        "netbird",
+                        "status",
+                        "--json",
+                    ]
+                )
             )
         )
         require(value["daemonStatus"] == "Connected", "agent not connected")
         return {
-            "ip": str(ipaddress.ip_interface(value["netbirdIp"]).ip),
+            "ip": str(ipaddress.ip_interface(text(value, "netbirdIp")).ip),
             "key": value["publicKey"],
         }
 
-    def peer_for_status(self, host):
+    def peer_for_status(self, host: str) -> tuple[Doc, Doc]:
         """Return the peer record matching the host's enrolled IP."""
         status = self.status(host)
         p = unique(self.api("GET", "peers"), "ip", status["ip"])
@@ -700,24 +907,26 @@ class Runtime:
         )
         return p, status
 
-    def verify_deployment(self, host, d) -> None:
+    def verify_deployment(self, host: str, d: Doc) -> None:
         """Verify the deployment manifest matches the expected rendering."""
         expected = manifests(
             host,
-            self.config["image"],
-            kernel_only=host in self.config.get("kernel_only_nodes", []),
+            str(self.config["image"]),
+            kernel_only=host in as_list(self.config.get("kernel_only_nodes", [])),
         )[1]
-        spec = d["spec"]["template"]["spec"]
-        want = expected["spec"]["template"]["spec"]
+        spec = member(member(member(d, "spec"), "template"), "spec")
+        want = member(member(member(expected, "spec"), "template"), "spec")
+        containers = as_docs(spec["containers"])
+        wanted_containers = as_docs(want["containers"])
         require(
-            d["spec"]["replicas"] == 1
-            and spec["nodeSelector"] == want["nodeSelector"]
-            and spec["hostNetwork"]
+            member(d, "spec")["replicas"] == 1
+            and member(spec, "nodeSelector") == member(want, "nodeSelector")
+            and as_bool(spec["hostNetwork"], "hostNetwork")
             and spec["automountServiceAccountToken"] is False
-            and len(spec["containers"]) == 1,
+            and len(containers) == 1,
             "agent placement/config drift",
         )
-        c, wc = spec["containers"][0], want["containers"][0]
+        c, wc = as_doc(containers[0]), as_doc(wanted_containers[0])
         require(
             c["image"] == wc["image"]
             and c["env"] == wc["env"]
@@ -727,23 +936,21 @@ class Runtime:
         )
         require(spec["volumes"] == want["volumes"], "persistent identity volumes drift")
 
-    def _plan_inputs(self, host: object, seed: object) -> _PlanInputs:
+    def _plan_inputs(self, host: str, seed: Doc | None) -> _PlanInputs:
         """Review adoption bindings and collect the inventory-node context."""
-        cfg = cast("dict[str, object]", self.config)
-        inventory = cast("dict[str, object]", cfg["nodes"])
+        inventory = {
+            key: as_str(value, "inventory address")
+            for key, value in member(self.config, "nodes").items()
+        }
         require(host in inventory, "host not enabled in inventory")
         policies = self.guard()
-        state_nodes = cast("dict[str, object]", cast("dict[str, object]", self.state)["nodes"])
-        known = {
-            cast("dict[str, object]", v)["peer_id"]
-            for v in state_nodes.values()
-            if cast("dict[str, object]", v).get("peer_id")
-        }
-        seed_raw = cast("dict[str, object]", seed) if seed else {}
+        state_nodes = node_map(self.state, "nodes")
+        known = {doc["peer_id"] for doc in state_nodes.values() if doc.get("peer_id")}
+        seed_nodes = opt_member(seed, "nodes") if seed else {}
         known |= {
-            cast("dict[str, object]", v)["id"]
-            for v in cast("dict[str, object]", seed_raw.get("nodes", {})).values()
-            if cast("dict[str, object]", v).get("id")
+            as_doc(value)["id"]
+            for value in seed_nodes.values()
+            if isinstance(value, dict)
         }
         require(
             member_ids(self.group) <= known,
@@ -768,94 +975,93 @@ class Runtime:
         entry = inputs.entry
         if not entry:
             return
-        raw_entry = cast("dict[str, object]", entry)
+        node = inputs.node
+        assert node is not None
+        metadata = member(node, "metadata")
         require(
-            raw_entry["phase"] == "ready",
+            entry["phase"] == "ready",
             "incomplete enrollment: inspect private state, never reissue automatically",
         )
-        metadata = cast("dict[str, object]", cast("dict[str, object]", inputs.node)["metadata"])
         require(
-            raw_entry["node_uid"] == metadata["uid"] and raw_entry["address"] == inputs.address,
+            entry["node_uid"] == metadata["uid"] and entry["address"] == inputs.address,
             "node reinstallation/address change requires explicit retirement",
         )
 
     def _existing_peer(
-        self, inputs: _PlanInputs, d: object, pvc: object
-    ) -> tuple[object, object] | None:
+        self, inputs: _PlanInputs, d: Doc, pvc: Doc
+    ) -> tuple[Doc, Doc] | None:
         """Verify existing identity storage and locate or enroll its agent peer."""
         host = inputs.host
         self.require_argocd(d)
         self.require_argocd(pvc)
         self.verify_deployment(host, d)
-        seed_raw = cast("dict[str, object]", inputs.seed) if inputs.seed else {}
-        if inputs.entry or cast("dict[str, object]", seed_raw.get("nodes", {})).get(host):
+        seed_nodes = opt_member(inputs.seed, "nodes") if inputs.seed else {}
+        if inputs.entry or seed_nodes.get(host):
             p, status = self.peer_for_status(host)
             if not inputs.entry:
                 require(
-                    cast("dict[str, object]", seed_raw["nodes"][host]).get("id")
-                    == cast("dict[str, object]", p)["id"],
+                    member(seed_nodes, host)["id"] == p["id"],
                     "trusted migration binding mismatch",
                 )
             return p, status
-        enrolled = self.enroll_argocd_agent(host, inputs.node, d, pvc)
-        return tuple(enrolled) if enrolled is not None else None
+        node = inputs.node
+        assert node is not None
+        return self.enroll_argocd_agent(host, node, d, pvc)
 
     def _require_lost_storage_absent(self, inputs: _PlanInputs) -> None:
         """Refuse re-enrollment when identity storage was lost."""
-        seed_raw = cast("dict[str, object]", inputs.seed) if inputs.seed else {}
+        seed_nodes = opt_member(inputs.seed, "nodes") if inputs.seed else {}
         require(
-            inputs.entry is None
-            and not cast("dict[str, object]", seed_raw.get("nodes", {})).get(inputs.host),
+            inputs.entry is None and not seed_nodes.get(inputs.host),
             "lost identity storage: no re-enrollment",
         )
-        peers = cast("list[object]", self.api("GET", "peers"))
-        host = cast("str", inputs.host)
+        host = inputs.host
         require(
             not any(
-                cast("dict[str, object]", p).get("hostname") == host
-                or cast("dict[str, object]", p).get("name") == "machine-" + host
-                for p in peers
+                peer.get("hostname") == host or peer.get("name") == "machine-" + host
+                for peer in as_docs(self.api("GET", "peers"))
             ),
             "orphan existing peer: no name adoption",
         )
 
     def _binding(
-        self, inputs: _PlanInputs, d: object, pvc: object, p: object, status: object
-    ) -> dict[str, object]:
+        self, inputs: _PlanInputs, d: Doc, pvc: Doc, p: Doc, status: Doc
+    ) -> Doc:
         """Assemble the persistent node/peer identity binding."""
         return {
             "phase": "ready",
-            "node_uid": cast("dict[str, dict[str, object]]", inputs.node)["metadata"]["uid"],
+            "node_uid": member(inputs.node, "metadata")["uid"],
             "address": inputs.address,
-            "deployment_uid": cast("dict[str, dict[str, object]]", d)["metadata"]["uid"],
-            "pvc_uid": cast("dict[str, dict[str, object]]", pvc)["metadata"]["uid"],
-            "peer_id": cast("dict[str, object]", p)["id"],
-            "ip": cast("dict[str, object]", status)["ip"],
-            "public_key": cast("dict[str, object]", status)["key"],
+            "deployment_uid": member(d, "metadata")["uid"],
+            "pvc_uid": member(pvc, "metadata")["uid"],
+            "peer_id": p["id"],
+            "ip": status["ip"],
+            "public_key": status["key"],
         }
 
-    def _require_bound_identity(self, inputs: _PlanInputs, binding: object, p: object) -> None:
+    def _require_bound_identity(
+        self, inputs: _PlanInputs, binding: Doc, p: Doc
+    ) -> None:
         """Require recorded bindings and destination-group membership to hold."""
         require(
             inputs.entry is None or inputs.entry == binding,
             "persistent node/peer identity drift",
         )
         require(
-            inputs.entry is None or cast("dict[str, object]", p)["id"] in member_ids(self.group),
+            inputs.entry is None or p["id"] in member_ids(self.group),
             "bound node removed from destination group; no automatic regrant",
         )
 
-    def _require_local_address(self, host: object, address: object) -> None:
+    def _require_local_address(self, host: str, address: str) -> None:
         """Require the inventory WG address to exist on the actual node."""
-        local = cast(
-            "list[object]",
+        local = as_docs(
             json.loads(
                 self.kub(
                     [
                         "-n",
                         NS,
                         "exec",
-                        "deployment/machine-" + cast("str", host),
+                        "deployment/machine-" + host,
                         "--",
                         "ip",
                         "-j",
@@ -865,48 +1071,38 @@ class Runtime:
                         "wg-socrat",
                     ]
                 )
-            ),
+            )
         )
         require(
             any(
-                cast("dict[str, object]", a).get("local") == address
-                for i in local
-                for a in cast("list[object]", cast("dict[str, object]", i).get("addr_info", []))
+                item.get("local") == address
+                for entry in local
+                for item in opt_members(entry, "addr_info")
             ),
             "inventory WG address is not on the actual node",
         )
 
-    def _verify_mesh_ping(self, host: object, p: object) -> None:
+    def _verify_mesh_ping(self, host: str, peer: Doc) -> None:
         """Ping every Ready inventory node when this peer is not yet admitted."""
-        nodes = cast(
-            "list[object]",
-            cast(
-                "dict[str, object]",
-                json.loads(self.kub(["get", "nodes", "-o", "json"])),
-            )["items"],
-        )
+        nodes = members(json.loads(self.kub(["get", "nodes", "-o", "json"])), "items")
         # Only Ready targets are required: an offline node is not mistaken for a broken mesh.
         ready = {
-            cast("dict[str, dict[str, object]]", cast("dict[str, object]", n)["metadata"])["name"]
-            for n in nodes
+            as_str(member(node, "metadata")["name"], "node name")
+            for node in nodes
             if any(
-                cast("dict[str, object]", c)["type"] == "Ready"
-                and cast("dict[str, object]", c)["status"] == "True"
-                for c in cast(
-                    "list[object]",
-                    cast("dict[str, dict[str, list[object]]]", n)["status"]["conditions"],
-                )
+                condition["type"] == "Ready" and condition["status"] == "True"
+                for condition in members(member(node, "status"), "conditions")
             )
         }
-        if cast("dict[str, object]", p)["id"] not in member_ids(self.group):
-            inventory = cast("dict[str, object]", cast("dict[str, object]", self.config)["nodes"])
+        if peer["id"] not in member_ids(self.group):
+            inventory = member(self.config, "nodes")
             for h in sorted(ready & inventory.keys()):
                 self.kub(
                     [
                         "-n",
                         NS,
                         "exec",
-                        "deployment/machine-" + cast("str", host),
+                        "deployment/machine-" + host,
                         "--",
                         "ping",
                         "-n",
@@ -914,108 +1110,102 @@ class Runtime:
                         "1",
                         "-W",
                         "3",
-                        inventory[h],
+                        as_str(inventory[h], "inventory address"),
                     ]
                 )
 
-    def _reviewed_resource(self, host: object, address: object) -> tuple[str, object | None]:
+    def _reviewed_resource(self, host: str, address: str) -> tuple[str, Doc | None]:
         """Locate the existing reviewed /32 resource for this inventory address."""
         resources_path = "networks/" + self.network + "/resources"
-        resources = cast("list[object]", self.api("GET", resources_path))
         found = [
-            r
-            for r in resources
-            if cast("dict[str, object]", r)["address"] == cast("str", address) + "/32"
+            resource
+            for resource in as_docs(self.api("GET", resources_path))
+            if resource["address"] == address + "/32"
         ]
         require(len(found) <= 1, "duplicate WG host resources")
         resource = found[0] if found else None
         if resource:
-            raw_resource = cast("dict[str, object]", resource)
             require(
-                raw_resource["name"] == "wg-" + cast("str", host)
-                and raw_resource["enabled"]
-                and raw_resource["type"] == "host"
-                and not raw_resource.get("groups"),
+                resource["name"] == "wg-" + host
+                and resource["enabled"]
+                and resource["type"] == "host"
+                and not resource.get("groups"),
                 "existing resource scope drift",
             )
         return resources_path, resource
 
-    def _matching_policies(self, policies: object, resource: object) -> list[object]:
+    def _matching_policies(self, policies: Docs, resource: Doc | None) -> Docs:
         """Collect and verify the managed admin-policy grant for the resource."""
-        matching: list[object] = []
         if not resource:
-            return matching
-        raw_resource = cast("dict[str, object]", resource)
+            return []
         matching = [
-            v
-            for v in cast("list[object]", policies)
+            policy
+            for policy in policies
             if any(
-                cast(
-                    "dict[str, object]",
-                    cast("dict[str, object]", r).get("destinationResource") or {},
-                ).get("id")
-                == raw_resource["id"]
-                for r in cast("list[object]", cast("dict[str, object]", v)["rules"])
+                opt_member(rule, "destinationResource").get("id") == resource["id"]
+                for rule in members(policy, "rules")
             )
-            and cast("dict[str, object]", v)["name"].startswith("admin-wg-")
+            and as_str(policy["name"], "policy name").startswith("admin-wg-")
         ]
         require(len(matching) <= 1, "duplicate managed resource policies")
         if matching:
             require(
-                policy_ok(matching[0], self.admin["id"], resource=raw_resource["id"]),
+                policy_ok(matching[0], self.admin["id"], resource=resource["id"]),
                 "admin resource policy drift",
             )
         return matching
 
     def _resource_review(self, inputs: _PlanInputs) -> _ResourceReview:
         """Assemble the reviewed network resource and its managed admin policy."""
-        resources_path, resource = self._reviewed_resource(inputs.host, inputs.address)
-        matching = self._matching_policies(inputs.policies, resource)
-        return _ResourceReview(resources_path=resources_path, resource=resource, matching=matching)
+        address = inputs.address
+        policies = inputs.policies
+        assert address is not None and policies is not None
+        resources_path, resource = self._reviewed_resource(inputs.host, address)
+        matching = self._matching_policies(policies, resource)
+        return _ResourceReview(
+            resources_path=resources_path, resource=resource, matching=matching
+        )
 
     def _require_grant_aligned(
-        self, grant: object, inputs: _PlanInputs, p: object, review: _ResourceReview
+        self, grant: Doc | None, inputs: _PlanInputs, peer: Doc, review: _ResourceReview
     ) -> None:
         """Require managed grants to be present without silent replacement or loss."""
         if grant:
-            raw_grant = cast("dict[str, object]", grant)
             require(
                 review.resource is not None
-                and cast("dict[str, object]", review.resource)["id"] == raw_grant["resource_id"]
+                and review.resource["id"] == grant["resource_id"]
                 and review.matching
-                and cast("dict[str, object]", cast("list[object]", review.matching)[0])["id"]
-                == raw_grant["policy_id"],
+                and review.matching[0]["id"] == grant["policy_id"],
                 "managed grant removed/replaced: explicit review required, no resurrection",
             )
         elif inputs.entry:
+            seed_nodes = opt_member(inputs.seed, "nodes") if inputs.seed else {}
+            legacy = seed_nodes.get(inputs.host)
             require(
-                inputs.seed is not None
-                and cast(
-                    "dict[str, object]",
-                    cast("dict[str, dict[str, object]]", inputs.seed)["nodes"].get(inputs.host, {}),
-                ).get("id")
-                == cast("dict[str, object]", p)["id"]
-                and review.resource
-                and review.matching,
+                isinstance(legacy, dict)
+                and as_doc(legacy).get("id") == peer["id"]
+                and review.resource is not None
+                and bool(review.matching),
                 "legacy binding needs explicit grant-ID migration",
             )
 
     def _apply_admission(
         self,
         inputs: _PlanInputs,
-        binding: object,
-        grant: object,
-        p: object,
+        binding: Doc,
+        grant: Doc | None,
+        peer: Doc,
         review: _ResourceReview,
     ) -> _ResourceReview:
         """Apply phase one: record admission and join the destination group."""
-        state_nodes = cast("dict[str, object]", cast("dict[str, object]", self.state)["nodes"])
-        state_nodes[inputs.host] = dict(cast("dict[str, object]", binding), phase="admitting")
+        state_nodes = node_map(self.state, "nodes")
+        state_nodes[inputs.host] = {**binding, "phase": "admitting"}
         self.save()
         if inputs.entry is None or grant is None:
             self.changed = True
-        if cast("dict[str, object]", p)["id"] not in member_ids(self.group):
-            fresh = self.api("GET", "groups/" + self.group["id"])
+        group_id = as_str(self.group["id"], "machine group id")
+        if peer["id"] not in member_ids(self.group):
+            fresh = as_doc(self.api("GET", "groups/" + group_id))
             require(
                 member_ids(fresh) == member_ids(self.group)
                 and not fresh.get("resources")
@@ -1025,53 +1215,58 @@ class Runtime:
             )
             self.write(
                 "PUT",
-                "groups/" + self.group["id"],
+                "groups/" + group_id,
                 {
                     "name": DEST,
                     "resources": [],
-                    "peers": sorted(member_ids(self.group) | {cast("dict[str, object]", p)["id"]}),
+                    "peers": sorted(
+                        str(member_id)
+                        for member_id in member_ids(self.group) | {peer["id"]}
+                    ),
                 },
             )
         if review.resource is None:
+            address = inputs.address
+            assert address is not None, "inventory address required for resource"
             created = self.write(
                 "POST",
                 review.resources_path,
                 {
-                    "name": "wg-" + cast("str", inputs.host),
+                    "name": "wg-" + inputs.host,
                     "description": "Inventory WG node; no broader prefix",
-                    "address": cast("str", inputs.address) + "/32",
+                    "address": address + "/32",
                     "enabled": True,
                 },
             )
+            assert created is not None
             return review._replace(resource=created)
         return review
 
-    def _apply_grant(self, inputs: _PlanInputs, binding: object, review: _ResourceReview) -> None:
+    def _apply_grant(
+        self, inputs: _PlanInputs, binding: Doc, review: _ResourceReview
+    ) -> None:
         """Apply phase two: ensure the admin policy grant and persist final bindings."""
         matching = review.matching
+        resource = review.resource
+        assert resource is not None, "reviewed resource missing at grant phase"
         if not matching:
-            matching = [
-                self.write(
-                    "POST",
-                    "policies",
-                    policy_body(
-                        self.admin["id"],
-                        cast("dict[str, object]", review.resource)["id"],
-                    ),
-                )
-            ]
-        cast(
-            "dict[str, object]",
-            cast("dict[str, object]", self.state).setdefault("grants", {}),
-        )[cast("str", inputs.host)] = {
-            "resource_id": cast("dict[str, object]", review.resource)["id"],
-            "policy_id": cast("dict[str, object]", cast("list[object]", matching)[0])["id"],
+            created = self.write(
+                "POST",
+                "policies",
+                policy_body(self.admin["id"], resource["id"]),
+            )
+            assert created is not None, "policy creation returned no record"
+            matching = [created]
+        grants = node_map(self.state, "grants") if "grants" in self.state else {}
+        self.state["grants"] = grants
+        grants[inputs.host] = {
+            "resource_id": resource["id"],
+            "policy_id": matching[0]["id"],
         }
-        state_nodes = cast("dict[str, object]", cast("dict[str, object]", self.state)["nodes"])
-        state_nodes[inputs.host] = binding
+        member(self.state, "nodes")[inputs.host] = binding
         self.save()
 
-    def reconcile(self, host, seed=None):
+    def reconcile(self, host: str, seed: Doc | None = None) -> Doc:
         """Reconcile one host end-to-end through verification and reporting."""
         inputs = self._plan_inputs(host, seed)
         if inputs.node is None:
@@ -1084,6 +1279,7 @@ class Runtime:
                 d is not None and pvc is not None,
                 "partial/missing identity storage: refuse replacement",
             )
+            assert d is not None and pvc is not None
             existing = self._existing_peer(inputs, d, pvc)
             if existing is None:
                 return {
@@ -1101,10 +1297,14 @@ class Runtime:
             }
         binding = self._binding(inputs, d, pvc, p, status)
         self._require_bound_identity(inputs, binding, p)
-        self._require_local_address(inputs.host, inputs.address)
+        address = inputs.address
+        assert address is not None, "inventory address required for a ready node"
+        self._require_local_address(inputs.host, address)
         self._verify_mesh_ping(inputs.host, p)
         review = self._resource_review(inputs)
-        grant = self.state.get("grants", {}).get(host)
+        grant = (
+            node_map(self.state, "grants").get(host) if "grants" in self.state else None
+        )
         self._require_grant_aligned(grant, inputs, p, review)
         if self.apply:
             review = self._apply_admission(inputs, binding, grant, p, review)
@@ -1128,7 +1328,9 @@ def main() -> None:
     args = parser.parse_args()
     folder = args.state_dir
     require(
-        folder.is_dir() and not folder.is_symlink() and not folder.stat().st_mode & 0o077,
+        folder.is_dir()
+        and not folder.is_symlink()
+        and not folder.stat().st_mode & 0o077,
         "private state directory required",
     )
     with (folder / "lock").open("a") as lock:
