@@ -103,6 +103,7 @@ class WireGuardPrivateWebTests(unittest.TestCase):
                 env={**os.environ, "CAPTURE": str(capture)},
                 check=False,
             )
+            assert capture.is_file(), "syntax-check transaction was not captured"
             assert result.returncode == 1
             assert not (directory / "transaction.unexpected").exists()
             assert (directory / "transaction.calls").read_text().splitlines() == ["list", "-c"]
