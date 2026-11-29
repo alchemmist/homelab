@@ -38,7 +38,13 @@ def check_reply(output: str, names: list[str], address: str) -> None:
         _, qmark, rest = block.partition(";; QUESTION SECTION:")
         qtext, amark, atext = rest.partition(";; ANSWER SECTION:")
         missing_sections = f"{name}: missing question or answer section"
-        if not qmark or not amark:
+        if (
+            not qmark
+            or not amark
+            or block.count(";; QUESTION SECTION:") != 1
+            or block.count(";; ANSWER SECTION:") != 1
+            or any(line.startswith(";") and not line.startswith(";;") for line in atext.splitlines())
+        ):
             raise ValueError(missing_sections)
         question = [
             line[1:].split()

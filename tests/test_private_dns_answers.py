@@ -221,3 +221,15 @@ def test_unknown_transport_rejected_before_commands(monkeypatch, transport):
     monkeypatch.setattr(audit.common, "command", forbidden)
     with pytest.raises(ValueError, match="unsupported DNS transport"):
         audit.check_case("fixture", "home", {}, ["example.test"], transport)
+
+
+def test_a_rejects_interleaved_question_sections():
+    """A later question must not be silently attributed to the next response."""
+    wire = (
+        REPLY
+        + ";; QUESTION SECTION:\n;two.test. IN A\n"
+        + REPLY.replace("example.test.", "two.test.")
+        + ";; QUESTION SECTION:\n;example.test. IN A\n"
+    )
+    with pytest.raises(ValueError):
+        check_reply(wire, ["example.test", "two.test"], "192.0.2.1")
