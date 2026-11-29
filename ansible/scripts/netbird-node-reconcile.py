@@ -1030,6 +1030,9 @@ class Runtime:
         self, inputs: _PlanInputs, d: Doc, pvc: Doc, p: Doc, status: Doc
     ) -> Doc:
         """Assemble the persistent node/peer identity binding."""
+        if inputs.node is None:
+            msg = "node required to build a peer binding"
+            raise ValueError(msg)
         return {
             "phase": "ready",
             "node_uid": member(inputs.node, "metadata")["uid"],
