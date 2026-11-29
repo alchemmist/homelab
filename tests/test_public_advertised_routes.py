@@ -95,7 +95,7 @@ def test_fresh_anonymous_fixed_peer(monkeypatch, host, status, body, want):
         return subprocess.CompletedProcess(args, 0, body + b"\n" + status.encode(), b"")
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert checks.check(host, "192.0.2.1") == want
+    assert checks._path(host, "192.0.2.1", checks.PATHS[host]) == want
 
 
 def test_no_dns_derived_connection_or_partial_acceptance():
@@ -401,3 +401,56 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
 
     monkeypatch.setattr(subprocess, "run", run)
     assert (probe.check("192.0.2.1") == "matched") == (fault is None)
+
+
+@pytest.mark.parametrize(
+    "frame,want",
+    [
+        (b'{"enabled":true,"ssoOnly":true}\n200 application/json', "matched"),
+        (
+            b'{"enabled":true,"ssoOnly":1}\n200 application/json',
+            "unexpected-application-response",
+        ),
+        (
+            b'{"enabled":true,"ssoOnly":false}\n200 application/json',
+            "unexpected-application-response",
+        ),
+        (
+            b'{"enabled":false,"enabled":true,"ssoOnly":true}\n200 application/json',
+            "unexpected-application-response",
+        ),
+        (
+            b'{"detail":"Not authenticated"}\n401 application/json',
+            "unexpected-application-response",
+        ),
+    ],
+)
+def test_monori_native_mode_and_denial_are_distinct(monkeypatch, frame, want):
+    from types import SimpleNamespace
+
+    seen = []
+
+    def run(args, **kwargs):
+        assert (
+            args[args.index("--resolve") + 1] == "monori.alchemmist.xyz:443:192.0.2.1"
+        )
+        assert not {"--location", "--insecure", "--cookie", "--data", "--user"} & set(
+            args
+        )
+        frames = {
+            "https://monori.alchemmist.xyz/api/auth/me": b'{"detail":"Not authenticated"}\n401 application/json',
+            "https://monori.alchemmist.xyz/api/auth/oidc/status": frame,
+        }
+        seen.append(args[-1])
+        return subprocess.CompletedProcess(args, 0, frames[args[-1]])
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks.check(checks.MONORI, "192.0.2.1") == want
+    assert seen == [
+        "https://monori.alchemmist.xyz/api/auth/me",
+        "https://monori.alchemmist.xyz/api/auth/oidc/status",
+    ]
