@@ -127,11 +127,11 @@ group_response = admin("GET", "core/groups/?name=homelab-observer")
 if group_response is None:
     msg = "Authentik returned no group listing"
     raise RuntimeError(msg)
-group = next(
-    cast("dict[str, object]", row)
-    for row in cast("list[object]", group_response["results"])
-    if cast("dict[str, object]", row)["name"] == "homelab-observer"
-)
+rows = group_response.get("results")
+group = next((row for row in rows if isinstance(row, dict) and row.get("name") == "homelab-observer"), None) if isinstance(rows, list) else None
+if group is None:
+    msg = "homelab-observer group not found"
+    raise RuntimeError(msg)
 user = admin(
     "POST",
     "core/users/",
