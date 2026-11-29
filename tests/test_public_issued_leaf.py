@@ -494,3 +494,28 @@ def test_blog_date_correlation_is_not_issuance_or_approval() -> None:
     ):
         with pytest.raises(ValueError, match="changed during samples"):
             measure(_supply(observations)[0], _supply(leaves)[1], "unused", t)
+
+
+@pytest.mark.parametrize("condition_type", ["Approved", "Ready"])
+def test_request_condition_must_observe_current_generation(
+    issued: Issue, condition_type: str
+) -> None:
+    """A matching generated leaf cannot rescue stale request conditions."""
+    metadata = dict(issued.request["metadata"], generation=2)
+    request = dict(issued.request, metadata=metadata)
+    for condition in request["status"]["conditions"]:
+        if condition["type"] == condition_type:
+            condition["observedGeneration"] = 1
+    with pytest.raises(NoEvidenceError, match="^request-not-current$"):
+        audit.issuance_anchor(
+            "wiki", issued.catalog, [issued.cert], [request], issued.now
+        )
+    for condition in request["status"]["conditions"]:
+        if condition["type"] == condition_type:
+            condition["observedGeneration"] = 2
+    assert (
+        audit.issuance_anchor(
+            "wiki", issued.catalog, [issued.cert], [request], issued.now
+        ).sha256
+        == issued.fingerprint
+    )
