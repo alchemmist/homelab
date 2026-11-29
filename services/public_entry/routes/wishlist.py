@@ -11,16 +11,28 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         raise ValueError("unsupported Wishlist owner objects") from exc
     if not admitted:
         raise ValueError("unsupported Wishlist owner objects")
-    return {"http": {
-        "routers": {"wishlist-native": {
-            "entryPoints": ["websecure"],
-            "tls": {},
-            "rule": "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)",
-            "priority": 1,
-            "service": "wishlist-native",
-        }},
-        "services": {"wishlist-native": {"loadBalancer": {
-            "passHostHeader": True,
-            "servers": [{"url": "http://wishlist.wishlist.svc.cluster.local:80"}],
-        }}},
-    }}
+    return {
+        "http": {
+            "routers": {
+                "wishlist-native": {
+                    "entryPoints": ["websecure"],
+                    "tls": {},
+                    "rule": "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)",
+                    "priority": len(
+                        "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)".encode()
+                    ),
+                    "service": "wishlist-native",
+                }
+            },
+            "services": {
+                "wishlist-native": {
+                    "loadBalancer": {
+                        "passHostHeader": True,
+                        "servers": [
+                            {"url": "http://wishlist.wishlist.svc.cluster.local:80"}
+                        ],
+                    }
+                }
+            },
+        }
+    }

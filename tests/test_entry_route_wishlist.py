@@ -1,4 +1,5 @@
 """Offline owner render and fail-closed drift evidence."""
+
 import copy
 
 import pytest

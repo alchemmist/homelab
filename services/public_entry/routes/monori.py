@@ -11,14 +11,28 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         raise ValueError("unsupported Monori owner observations") from exc
     if not admitted:
         raise ValueError("Monori frontend owner contract not admitted")
-    return {"http": {
-        "routers": {"monori-frontend": {
-            "entryPoints": ["websecure"], "tls": {},
-            "rule": "Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)",
-            "priority": len("Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)"), "service": "monori-frontend",
-        }},
-        "services": {"monori-frontend": {"loadBalancer": {
-            "passHostHeader": True,
-            "servers": [{"url": "http://monori.monori.svc.cluster.local:80"}],
-        }}},
-    }}
+    return {
+        "http": {
+            "routers": {
+                "monori-frontend": {
+                    "entryPoints": ["websecure"],
+                    "tls": {},
+                    "rule": "Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)",
+                    "priority": len(
+                        "Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)".encode()
+                    ),
+                    "service": "monori-frontend",
+                }
+            },
+            "services": {
+                "monori-frontend": {
+                    "loadBalancer": {
+                        "passHostHeader": True,
+                        "servers": [
+                            {"url": "http://monori.monori.svc.cluster.local:80"}
+                        ],
+                    }
+                }
+            },
+        }
+    }

@@ -1,7 +1,7 @@
 # Private fixture file runtime
 
 Disabled by default; no Application installs this chart. Enable only in a dedicated
-trusted staging namespace, with `disposableFixture=true`, `fixtureSecretName`
+trusted staging namespace named `public-file-fixture-*`, with `disposableFixture=true`, `fixtureSecretName`
 and `routeConfigMapName` explicitly supplied. No credentials are created, fetched
 through the API, or authorized by RBAC. Missing Secret/key projections prevent
 startup. The supplied Secret must contain only disposable `tls.crt` and `tls.key`.
@@ -18,7 +18,7 @@ supply arbitrary unreviewed configuration or use this as a production gateway.
 Only websecure TCP/8443 is bound, behind a ClusterIP. Strict default SNI and
 entrypoint TLS are configured independently of public routes. No dashboard,
 Kubernetes discovery, host sockets, API token, Secret objects or RBAC grants.
-Ingress is limited to labeled probes in `public-web-rehearsal`; namespace and
+Ingress is limited to labeled probes in the same dedicated fixture namespace; namespace and
 label write/exec privileges must be reviewed. NetworkPolicy enforcement is a
 prerequisite, not proven by rendering.
 

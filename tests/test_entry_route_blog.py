@@ -22,7 +22,9 @@ def test_owner_render_and_drift():
     ]
     changed = deepcopy(objects)
     ingress = next(o for o in changed if o["kind"] == "Ingress")
-    ingress["spec"]["rules"][1]["http"]["paths"][0]["backend"]["service"]["port"]["number"] = 81
+    ingress["spec"]["rules"][1]["http"]["paths"][0]["backend"]["service"]["port"][
+        "number"
+    ] = 81
     with pytest.raises(ValueError):
         compile_route(changed, catalog)
     with pytest.raises(ValueError):

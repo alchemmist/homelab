@@ -23,7 +23,9 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                     "entryPoints": ["websecure"],
                     "tls": {},
                     "rule": "Host(`www.alchemmist.xyz`) && PathPrefix(`/`)",
-                    "priority": 1,
+                    "priority": len(
+                        "Host(`www.alchemmist.xyz`) && PathPrefix(`/`)".encode()
+                    ),
                     "service": "blog-native",
                 }
             },

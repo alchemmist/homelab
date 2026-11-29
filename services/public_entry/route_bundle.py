@@ -3,12 +3,14 @@
 Fragments are Traefik dynamic dictionaries. References must resolve inside the
 bundle (optionally qualified @file); external providers are not trusted here.
 """
-from copy import deepcopy
+
 import re
+from copy import deepcopy
 
 
 def compose(fragments: list[dict]) -> dict:
     """Combine disjoint identities, rejecting ambiguous or incomplete graphs."""
+
     def require(ok):
         if not ok:
             raise ValueError("invalid or unresolved route bundle")
@@ -22,8 +24,13 @@ def compose(fragments: list[dict]) -> dict:
         for kind, entries in http.items():
             require(type(entries) is dict)
             for name, value in entries.items():
-                require(type(name) is str and re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None)
-                require(name not in sections[kind] and type(value) is dict and bool(value))
+                require(
+                    type(name) is str
+                    and re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None
+                )
+                require(
+                    name not in sections[kind] and type(value) is dict and bool(value)
+                )
                 sections[kind][name] = deepcopy(value)
 
     def resolve(value, kind):
@@ -43,7 +50,11 @@ def compose(fragments: list[dict]) -> dict:
             servers = spec.get("servers")
             require(type(servers) is list and bool(servers))
             for server in servers:
-                require(type(server) is dict and type(server.get("url")) is str and bool(server["url"]))
+                require(
+                    type(server) is dict
+                    and type(server.get("url")) is str
+                    and bool(server["url"])
+                )
             if "serversTransport" in spec:
                 resolve(spec["serversTransport"], "serversTransports")
         elif mode in ("weighted", "mirroring"):
@@ -74,8 +85,14 @@ def compose(fragments: list[dict]) -> dict:
         resolve(router.get("service"), "services")
         require(type(router.get("rule")) is str and bool(router["rule"].strip()))
         points = router.get("entryPoints")
-        require(type(points) is list and bool(points) and all(type(p) is str and p for p in points))
-        require(not router.get("middlewares"))  # No middleware definitions in this boundary.
+        require(
+            type(points) is list
+            and bool(points)
+            and all(type(p) is str and p for p in points)
+        )
+        require(
+            not router.get("middlewares")
+        )  # No middleware definitions in this boundary.
         if "tls" in router:
             require(type(router["tls"]) is dict)
         require("websecure" not in points or type(router.get("tls")) is dict)

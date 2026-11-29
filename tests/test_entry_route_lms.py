@@ -1,4 +1,5 @@
 """Offline owner-render checks for the LMS file-provider adapter."""
+
 import copy
 
 import pytest
@@ -16,7 +17,9 @@ def test_owner_render_and_authentication_drift():
         {"url": "http://lms.lms.svc.cluster.local:80"}
     ]
     drift = copy.deepcopy(objects)
-    deployment = next(d for d in drift if d["kind"] == "Deployment" and d["metadata"]["name"] == "lms")
+    deployment = next(
+        d for d in drift if d["kind"] == "Deployment" and d["metadata"]["name"] == "lms"
+    )
     env = deployment["spec"]["template"]["spec"]["containers"][0]["env"]
     next(e for e in env if e["name"] == "LMS_AUTH_MODE")["value"] = "disabled"
     with pytest.raises(ValueError):

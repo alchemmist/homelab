@@ -1,4 +1,6 @@
+{{- if or (not (kindIs "bool" .Values.enabled)) (not (kindIs "bool" .Values.disposableFixture)) }}{{ fail "boolean flags required" }}{{ end }}
 {{- if .Values.enabled }}
+{{- if not (hasPrefix "public-file-fixture-" .Release.Namespace) }}{{ fail "dedicated fixture namespace required" }}{{ end }}
 {{- if not .Values.disposableFixture }}
 {{- fail "disposableFixture acknowledgement is required; production keys are forbidden" }}
 {{- end }}
@@ -46,7 +48,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: traefik
-          image: traefik:v3.7.19
+          image: rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
           args:
             - --entrypoints.websecure.address=:8443
             - --entrypoints.websecure.http.tls=true
@@ -113,7 +115,7 @@ spec:
     - from:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: public-web-rehearsal
+              kubernetes.io/metadata.name: {{ .Release.Namespace | quote }}
           podSelector:
             matchLabels:
               homelab.alchemmist.xyz/public-entry-probe: 'true'

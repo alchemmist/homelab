@@ -1,4 +1,5 @@
 """Offline owner render and fail-closed translation evidence."""
+
 import copy
 import subprocess
 from pathlib import Path
@@ -13,9 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def test_owner_render_and_drift():
     rendered = subprocess.run(
-        ["helm", "template", "monori", str(ROOT / "charts/monori"),
-         "--namespace", "monori", "--set", "publicWebHost=monori.alchemmist.xyz"],
-        check=True, capture_output=True, text=True,
+        [
+            "helm",
+            "template",
+            "monori",
+            str(ROOT / "charts/monori"),
+            "--namespace",
+            "monori",
+            "--set",
+            "publicWebHost=monori.alchemmist.xyz",
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
     ).stdout
     objects = [o for o in yaml.safe_load_all(rendered) if o]
     catalog = yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())
@@ -25,6 +36,8 @@ def test_owner_render_and_drift():
     ]
     drift = copy.deepcopy(objects)
     ingress = next(o for o in drift if o["kind"] == "Ingress")
-    ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] = "back"
+    ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] = (
+        "back"
+    )
     with pytest.raises(ValueError):
         compile_route(drift, catalog)
