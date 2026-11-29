@@ -16,7 +16,7 @@ def evidence():
             "spec": {"syncPolicy": {"automated": {"enabled": False}}},
             "status": {"operationState": {"phase": "Succeeded", "finishedAt": "now"}},
         }
-    return {"parent": app("parent"), "children": [app("child")]}
+    return {"parent": app("root"), "children": [app("traefik-moscow"), app("vpn-transit")]}
 
 
 def test_complete_evidence():
@@ -47,5 +47,24 @@ def test_either_level_fails_closed(role, change):
 
 @pytest.mark.parametrize("data", [{}, {"children": []}, {"children": [{}]}])
 def test_missing_evidence(data):
+    with pytest.raises(ValueError):
+        verify(data)
+
+
+@pytest.mark.parametrize("change", ["empty", "missing", "unrelated", "parent", "duplicate", "namespace"])
+def test_exact_committed_scope(change):
+    data = evidence()
+    if change == "empty":
+        data["children"] = []
+    elif change == "missing":
+        data["children"].pop()
+    elif change == "unrelated":
+        data["children"][0]["metadata"]["name"] = "other"
+    elif change == "parent":
+        data["parent"]["metadata"]["name"] = "other"
+    elif change == "namespace":
+        data["children"][0]["metadata"]["namespace"] = "other"
+    else:
+        data["children"].append(copy.deepcopy(data["children"][0]))
     with pytest.raises(ValueError):
         verify(data)

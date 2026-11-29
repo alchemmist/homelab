@@ -7,6 +7,9 @@ No cluster access or changes are performed.
 
 import json
 import sys
+from pathlib import Path
+
+import yaml
 
 
 def verify(evidence: object) -> None:
@@ -16,6 +19,27 @@ def verify(evidence: object) -> None:
     children = evidence.get("children")
     if not isinstance(children, list) or not children:
         raise ValueError("missing child evidence")
+    # Resolve identities from the committed owners, never from caller-selected names.
+    root = Path(__file__).resolve().parents[2] / "deploy/argocd"
+    def identity(app):
+        meta = app.get("metadata", {})
+        return (meta.get("namespace"), meta.get("name"))
+
+    def committed(path):
+        return yaml.safe_load(path.read_text())
+
+    parent = committed(root / "root.yaml")
+    expected_parent = identity(parent)
+    expected_children = {
+        identity(committed(root / "apps" / f"{name}.yaml"))
+        for name in ("traefik-moscow", "vpn-transit")
+    }
+    if not isinstance(evidence.get("parent"), dict) or identity(evidence["parent"]) != expected_parent:
+        raise ValueError("wrong parent Application")
+    if any(not isinstance(app, dict) for app in children):
+        raise ValueError("missing Application evidence")
+    if {identity(app) for app in children} != expected_children:
+        raise ValueError("incomplete or unrelated child Applications")
     identities = set()
     for app in [evidence.get("parent"), *children]:
         if not isinstance(app, dict) or app.get("kind") != "Application":
