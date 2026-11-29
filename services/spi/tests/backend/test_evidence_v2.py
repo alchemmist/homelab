@@ -1,3 +1,12 @@
+"""Pin the evidence bundle, telemetry and provenance contracts end to end.
+
+These tests cover the paths a triage report depends on staying honest: redaction
+that cannot leak or be talked into leaking, artifact publishing that reconciles
+instead of duplicating when a response is lost, telemetry and provenance that
+report "unknown" rather than inventing a value, and downloads that never trust a
+stored checksum over the bytes they just read.
+"""
+
 import json
 import sys
 import unittest
@@ -22,14 +31,23 @@ from test_triage import event
 
 
 class ArtifactTests(unittest.TestCase):
-    def bundle(self, text="diagnostic"):
+    """Bundle assembly, redaction, and the idempotency of comment publishing.
+
+    The GitHub client is mocked throughout, so every assertion here is about the
+    bundle the builder produces and the requests it chooses to make, not about
+    network behaviour.
+    """
+
+    def bundle(self, text: str = "diagnostic") -> dict[str, object]:
+        """Build a one-artifact bundle around the shared sample failure event."""
         return prepare_bundle(
             event(),
             {"window": {"start": 1, "end": 2}},
             [{"name": "logs.json", "content": text, "source": {"query": "test"}}],
         )
 
-    def test_recursive_redaction_keeps_topology(self):
+    def test_recursive_redaction_keeps_topology(self) -> None:
+        """Redact nested secrets and credentials while keeping topology readable."""
         raw = {
             "password": "very confidential",
             "token": "abcdef",
@@ -46,26 +64,31 @@ class ArtifactTests(unittest.TestCase):
         assert "socrat-1" in value
         assert "BEGIN RSA" not in value
 
-    def test_known_exact_secret(self):
+    def test_known_exact_secret(self) -> None:
+        """Replace an explicitly supplied secret value verbatim."""
         assert redact("a super-secret-value b", ["super-secret-value"]) == "a [REDACTED] b"
 
-    def test_deterministic_and_manifest(self):
+    def test_deterministic_and_manifest(self) -> None:
+        """Produce byte-identical bundles and record a digest per artifact."""
         a = self.bundle()
         assert a == self.bundle()
         assert "sha256" in a["manifest"]["artifacts"][0]
         assert a["parts"][0]["id"] == "MANIFEST"
 
-    def test_explicit_truncation_and_parts(self):
+    def test_explicit_truncation_and_parts(self) -> None:
+        """Mark oversized content truncated and keep every part under the size cap."""
         b = self.bundle("x" * 100000)
         assert b["manifest"]["artifacts"][0]["truncated"]
         assert all(len(x["text"]) <= PART_SIZE for x in b["parts"])
 
-    def test_no_arbitrary_links(self):
+    def test_no_arbitrary_links(self) -> None:
+        """Drop a link injected into the manifest instead of rendering it."""
         b = self.bundle()
         b["manifest"]["links"] = [{"title": "evil", "url": "https://evil.example"}]
         assert "evil" not in index_markdown(b)
 
-    def test_idempotent_parts(self):
+    def test_idempotent_parts(self) -> None:
+        """Publish nothing twice when the recorded state already covers the parts."""
         g = Mock()
         g.comments.return_value = []
         g.request.return_value = {"html_url": "https://github.com/a/b/issues/1#issuecomment-1"}
@@ -77,7 +100,13 @@ class ArtifactTests(unittest.TestCase):
         publish_parts(g, 9, b, state, save)
         assert g.request.call_count == n
 
-    def test_lost_response_reconciles(self):
+    def test_lost_response_reconciles(self) -> None:
+        """Recover a part whose response was lost by finding its marker in comments.
+
+        The pending marker is persisted before the write, so a later pass can
+        match the comment that GitHub did create and finish without posting a
+        second copy.
+        """
         g = Mock()
         g.comments.return_value = []
         g.request.side_effect = Failure("UPSTREAM_TIMEOUT")
@@ -101,7 +130,8 @@ class ArtifactTests(unittest.TestCase):
         assert state["index_done"]
         assert g.request.call_count == len(b["parts"]) + 1
 
-    def test_ambiguous_not_blindly_retried(self):
+    def test_ambiguous_not_blindly_retried(self) -> None:
+        """Refuse to repeat a write that may already have landed server-side."""
         g = Mock()
         g.comments.return_value = []
         g.request.side_effect = Failure("HTTP_500")
@@ -114,7 +144,8 @@ class ArtifactTests(unittest.TestCase):
             publish_parts(g, 9, b, state, save)
         assert g.request.call_count == 1
 
-    def test_index_ambiguous_reconciles(self):
+    def test_index_ambiguous_reconciles(self) -> None:
+        """Treat an already-posted index comment as success instead of rewriting it."""
         b = self.bundle()
         state = {"done": {p["marker"]: "url" for p in b["parts"]}, "index_pending": True}
         g = Mock()
@@ -128,7 +159,8 @@ class ArtifactTests(unittest.TestCase):
         publish_parts(g, 9, b, state, Mock())
         g.request.assert_not_called()
 
-    def test_rate_limit_is_retryable_without_ambiguous_intent(self):
+    def test_rate_limit_is_retryable_without_ambiguous_intent(self) -> None:
+        """Record no pending write for a 429, which cannot have created anything."""
         g = Mock()
         g.comments.return_value = []
         g.request.side_effect = Failure("HTTP_429")
@@ -137,7 +169,8 @@ class ArtifactTests(unittest.TestCase):
             publish_parts(g, 9, self.bundle(), progress, Mock())
         assert "pending" not in progress
 
-    def test_untrusted_marker_cannot_hide_missing_artifact(self):
+    def test_untrusted_marker_cannot_hide_missing_artifact(self) -> None:
+        """Ignore a marker posted by an unverified author and publish the part."""
         b = self.bundle()
         g = Mock()
         g.comments.return_value = [{"body": b["parts"][0]["marker"], "user": {"login": "unknown"}}]
@@ -145,7 +178,8 @@ class ArtifactTests(unittest.TestCase):
         publish_parts(g, 9, b, {}, Mock())
         assert g.request.call_count == len(b["parts"]) + 1
 
-    def test_fence_injection_remains_data(self):
+    def test_fence_injection_remains_data(self) -> None:
+        """Keep injected code fences inert inside a part body."""
         b = self.bundle("```\nmalicious\n````")
         g = Mock()
         g.comments.return_value = []
