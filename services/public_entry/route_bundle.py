@@ -90,9 +90,8 @@ def compose(fragments: list[dict]) -> dict:
             and bool(points)
             and all(type(p) is str and p for p in points)
         )
-        require(
-            not router.get("middlewares")
-        )  # No middleware definitions in this boundary.
+        # This compiler has no approved middleware definitions or external providers.
+        require("middlewares" not in router)
         if "tls" in router:
             require(type(router["tls"]) is dict)
         require("websecure" not in points or type(router.get("tls")) is dict)

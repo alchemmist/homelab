@@ -11,7 +11,9 @@ The separately owned ConfigMap's `routes.yaml` must be a reviewed Traefik **HTTP
 dynamic configuration. Keep TLS options/certificates, TCP/UDP routers and secrets
 out of it: namespace ConfigMap writers are trusted configuration administrators.
 This chart does not compile or approve routes. Preserve explicit priorities,
-matching scope, ordered authentication middleware and verified backend TLS/SNI;
+matching scope and verified backend TLS/SNI. The four-owner compiler admits native
+backend authentication only; it rejects any router middleware field. Owners requiring
+ordered middleware must remain unpublished until their complete chain is supported;
 missing dependencies must block publication, never strip authentication. Do not
 supply arbitrary unreviewed configuration or use this as a production gateway.
 
