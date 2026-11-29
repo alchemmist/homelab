@@ -402,15 +402,19 @@ def classify_shutdown_replay(text: str) -> Doc:
         ):
             try:
                 fields = as_doc(json.loads(line[line.index("{") :]), "journal line")
-            except (ValueError, json.JSONDecodeError):
+            except (ValueError, TypeError):
                 unexpected += 1
                 continue
             if "Exporting failed. Dropping data." in line:
+                error = fields.get("error")
+                resource = fields.get("resource")
                 if (
-                    as_str(fields.get("error", ""), "error").startswith(
+                    isinstance(error, str)
+                    and error.startswith(
                         "interrupted due to shutdown:"
                     )
-                    and as_doc(fields.get("resource", {}), "resource").get(
+                    and isinstance(resource, dict)
+                    and resource.get(
                         "service.version"
                     )
                     == "0.164.0"
