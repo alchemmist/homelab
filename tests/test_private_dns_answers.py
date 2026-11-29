@@ -2,8 +2,10 @@
 
 import re
 import sys
+from pathlib import Path
 
 import pytest
+import yaml
 
 from ci.quality import private_dns_answers as audit
 from ci.quality.private_dns_answers import check_reply
@@ -91,7 +93,9 @@ def test_all_sites_attempted_without_partial_success(
             message = "invalid batch"
             raise ValueError(message)
 
-    expected = [(label, t) for label in ("home", "nl", "moscow") for t in ("udp", "tcp")]
+    expected = [
+        (label, t) for label in ("home", "nl", "moscow") for t in ("udp", "tcp")
+    ]
     assert audit.KUBE == [
         "kubectl",
         "--context=Socrat",
@@ -104,3 +108,96 @@ def test_all_sites_attempted_without_partial_success(
     assert len(seen) == len(expected)
     assert set(seen) == set(expected)
     assert capsys.readouterr().out.count("not verified") == int(failed is not None)
+
+
+NODATA = """;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 15
+;; flags: qr aa; QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0
+;; QUESTION SECTION:
+;monori.alchemmist.xyz. IN AAAA
+;; AUTHORITY SECTION:
+alchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. 2026112601 60 30 604800 60
+"""
+
+
+def test_private_aaaa_accepts_maximum_record_ttl_and_unsigned_serial():
+    wire = NODATA.replace("60 IN SOA", "2147483647 IN SOA").replace("2026112601", "4294967295")
+    audit.check_empty_aaaa(wire, ["monori.alchemmist.xyz"])
+
+
+def test_private_aaaa_nodata():
+    audit.check_empty_aaaa(NODATA, ["monori.alchemmist.xyz"])
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("NOERROR", "NXDOMAIN"),
+        ("qr aa", "qr"),
+        ("qr aa", "qr aa tc"),
+        ("ANSWER: 0", "ANSWER: 1"),
+        ("AUTHORITY: 1", "AUTHORITY: 0"),
+        ("IN AAAA", "IN A"),
+        (";monori.", ";cats."),
+        ("ns1.", "ns3."),
+        ("xyz. 60 IN SOA", "other. 60 IN SOA"),
+        ("60 IN SOA", "2147483648 IN SOA"),
+        ("2026112601", "4294967296"),
+        ("604800", "4294967296"),
+        (" 30 ", " -1 "),
+    ],
+)
+def test_private_aaaa_refuses_incomplete_or_wrong_evidence(old, new):
+    with pytest.raises(ValueError):
+        audit.check_empty_aaaa(NODATA.replace(old, new), ["monori.alchemmist.xyz"])
+
+
+def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
+    wire = (
+        ";; Got answer:\n"
+        + NODATA
+        + "\n;; Got answer:\n"
+        + NODATA.replace(";monori.", ";cats.")
+    )
+    names = ["monori.alchemmist.xyz", "cats.alchemmist.xyz"]
+    audit.check_empty_aaaa(wire, names)
+    with pytest.raises(ValueError, match="incomplete AAAA batch"):
+        audit.check_empty_aaaa(NODATA, names)
+
+
+@pytest.mark.parametrize("prefix", [";; partial reply\n", "unframed bytes\n"])
+def test_private_aaaa_does_not_discard_unaccounted_prefix(prefix):
+    with pytest.raises(ValueError, match="incomplete AAAA batch"):
+        audit.check_empty_aaaa(prefix + NODATA, ["monori.alchemmist.xyz"])
+
+
+def test_aaaa_validator_accepts_each_committed_authority_soa():
+    fleet = (
+        Path(__file__).resolve().parents[1]
+        / "deploy/public-web/private-dns-fleet/resources.yaml"
+    )
+    seen = []
+    for resource in yaml.safe_load_all(fleet.read_text(encoding="utf-8")):
+        if resource["kind"] != "ConfigMap" or "db.alchemmist.xyz" not in resource["data"]:
+            continue
+        zone = resource["data"]["db.alchemmist.xyz"].splitlines()
+        (origin,) = [line.split()[1] for line in zone if line.startswith("$ORIGIN ")]
+        (ttl,) = [line.split()[1] for line in zone if line.startswith("$TTL ")]
+        (soa,) = [line for line in zone if line.startswith("@ IN SOA ")]
+        wire = (
+            origin
+            + " "
+            + ttl
+            + " "
+            + soa.removeprefix("@ ").replace("(", "").replace(")", "")
+        )
+        audit.check_empty_aaaa(
+            NODATA.split(";; AUTHORITY SECTION:\n", 1)[0]
+            + ";; AUTHORITY SECTION:\n"
+            + wire
+            + "\n",
+            ["monori.alchemmist.xyz"],
+        )
+        seen.append(resource["metadata"]["name"])
+    replicas = yaml.safe_load(audit.CATALOG.read_text(encoding="utf-8"))["replicas"]
+    expected = sorted("authority-" + site + "-dns" for site in replicas)
+    assert expected and sorted(seen) == expected

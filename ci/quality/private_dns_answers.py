@@ -9,10 +9,12 @@ import subprocess
 import yaml
 
 from ci.quality import common
-from ci.quality.public_web import CATALOG
+from ci.quality.public_web import CATALOG, ZONE
 
 NAMESPACE = "public-dns-rehearsal"
 RR_FIELDS = 5
+NODATA_LINES = 6
+SOA_FIELDS = 11
 
 
 def check_reply(output: str, names: list[str], address: str) -> None:
@@ -58,6 +60,46 @@ def check_reply(output: str, names: list[str], address: str) -> None:
             raise ValueError(not_replica_address)
 
 
+def check_empty_aaaa(output: str, names: list[str]) -> None:
+    """Require one complete authoritative NODATA response per existing name, not silence."""
+    # dig -f may prefix each reply with its own "Got answer" line.
+    prefix, *blocks = re.split(
+        r"^(?:;; Got answer:\n)?;; ->>HEADER<<- ", output, flags=re.MULTILINE
+    )
+    if prefix.strip() or not names or len(blocks) != len(names):
+        reason = "incomplete AAAA batch"
+        raise ValueError(reason)
+    for name, block in zip(names, blocks, strict=True):
+        lines = [line.strip() for line in block.splitlines() if line.strip()]
+        if len(lines) != NODATA_LINES or not re.fullmatch(
+            r"opcode: QUERY, status: NOERROR, id: [0-9]+", lines[0]
+        ):
+            reason = "invalid AAAA response frame"
+            raise ValueError(reason)
+        flags = re.fullmatch(
+            r";; flags: (qr aa|aa qr); QUERY: 1, ANSWER: 0, AUTHORITY: 1, ADDITIONAL: 0", lines[1]
+        )
+        if (
+            not flags
+            or lines[2] != ";; QUESTION SECTION:"
+            or lines[3].split() != [";" + name + ".", "IN", "AAAA"]
+            or lines[4] != ";; AUTHORITY SECTION:"
+        ):
+            reason = "invalid AAAA question or counts"
+            raise ValueError(reason)
+        soa = lines[5].split()
+        if (
+            len(soa) != SOA_FIELDS
+            or soa[0] != ZONE + "."
+            or soa[2:6] != ["IN", "SOA", "ns1." + ZONE + ".", "hostmaster." + ZONE + "."]
+            or not re.fullmatch(r"[0-9]{1,10}", soa[1])
+            or int(soa[1]) >= 2**31
+            or not all(re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in soa[6:])
+        ):
+            reason = "invalid AAAA authority SOA"
+            raise ValueError(reason)
+
+
 KUBE = ["kubectl", "--context=Socrat", "--namespace", NAMESPACE]
 
 
@@ -99,7 +141,8 @@ def main() -> int:
                 failures += 1
             else:
                 print(
-                    f"{label} {transport}: {len(names)} authoritative self-IP answers", flush=True
+                    f"{label} {transport}: {len(names)} authoritative self-IP A and {len(names)} AAAA NODATA",
+                    flush=True,
                 )
     return int(failures != 0)
 
@@ -162,6 +205,12 @@ def check_case(
         timeout=30,
     )
     check_reply(result.stdout, names, str(ipaddress.IPv4Address(public_ip)))
+    result = common.command(
+        [*cmd[:-2], "+authority", *cmd[-2:]],
+        stdin="".join(f"{name}. AAAA\n" for name in names),
+        timeout=30,
+    )
+    check_empty_aaaa(result.stdout, names)
 
 
 if __name__ == "__main__":
