@@ -7,6 +7,7 @@ import unittest
 import urllib.parse
 from email.message import Message
 from pathlib import Path
+from typing import override
 from unittest.mock import Mock, patch
 
 import pytest
@@ -16,13 +17,15 @@ sys.path.insert(0, str(ROOT / "frontend"))
 import queue_oidc as q
 
 
-def headers(value):
+def headers(value: str) -> Message:
+    """Wrap one raw cookie header line in an email message."""
     h = Message()
     h["Cookie"] = value
     return h
 
 
-def metadata():
+def metadata() -> dict[str, object]:
+    """Render the pinned OIDC discovery document."""
     return {
         "issuer": q.ISSUER,
         "authorization_endpoint": q.AUTH_ORIGIN + "/application/o/authorize/",
@@ -35,16 +38,21 @@ def metadata():
 
 
 class ProtocolTests(unittest.TestCase):
-    def setUp(self):
+    """Confidential PKCE flow behaviour at the client boundary."""
+
+    def setUp(self) -> None:
+        """Install the offline metadata transport into a fresh client."""
         self.http = Mock(return_value=metadata())
         self.client = q.OIDC("local-fixture", "s" * 48, request=self.http)
 
-    def pending(self):
+    def pending(self) -> tuple[dict[str, list[str]], Message]:
+        """Start one flow and return its parsed query plus state cookie."""
         target, binding = self.client.begin()
         params = urllib.parse.parse_qs(urllib.parse.urlsplit(target).query)
         return params, headers(binding.split(";")[0])
 
-    def test_confidential_pkce_nonce_cookie_and_no_open_redirect(self):
+    def test_confidential_pkce_nonce_cookie_and_no_open_redirect(self) -> None:
+        """Assert the authorization URL keeps the secret server-side and cookie host-only."""
         target, binding = self.client.begin()
         p = urllib.parse.parse_qs(urllib.parse.urlsplit(target).query)
         assert p["redirect_uri"] == [q.CALLBACK]
@@ -57,7 +65,8 @@ class ProtocolTests(unittest.TestCase):
             assert flag in binding
         assert "Domain=" not in binding
 
-    def test_missing_forged_duplicate_state_and_errors_fail_before_exchange(self):
+    def test_missing_forged_duplicate_state_and_errors_fail_before_exchange(self) -> None:
+        """Assert hostile callback states never reach the token exchange."""
         p, h = self.pending()
         for query, cookie in [
             ("code=x&state=bad", h),
@@ -69,7 +78,8 @@ class ProtocolTests(unittest.TestCase):
                 self.client.finish(query, cookie)
         assert not any(c.args[0] == "POST" for c in self.http.call_args_list)
 
-    def test_exchange_is_one_shot_even_on_network_failure(self):
+    def test_exchange_is_one_shot_even_on_network_failure(self) -> None:
+        """Assert a consumed callback cannot be retried after an upstream failure."""
         p, h = self.pending()
         query = "code=local-code&state=" + p["state"][0]
         self.http.side_effect = q.Unavailable()
@@ -79,7 +89,8 @@ class ProtocolTests(unittest.TestCase):
             self.client.finish(query, h)
         assert self.http.call_count == 2
 
-    def test_valid_exchange_checks_exact_endpoints_and_keeps_tokens_off_browser(self):
+    def test_valid_exchange_checks_exact_endpoints_and_keeps_tokens_off_browser(self) -> None:
+        """Assert the token exchange pins endpoints and stores only an opaque session."""
         p, h = self.pending()
         state = p["state"][0]
         expected = self.client.pending[state]
@@ -102,7 +113,8 @@ class ProtocolTests(unittest.TestCase):
         self.client.logout(headers(session.split(";")[0]))
         assert not self.client.authorized(headers(session.split(";")[0]))
 
-    def test_metadata_cannot_redirect_credentials_or_choose_issuer(self):
+    def test_metadata_cannot_redirect_credentials_or_choose_issuer(self) -> None:
+        """Assert drifted discovery endpoints refuse the flow entirely."""
         for key in ("issuer", "authorization_endpoint", "token_endpoint", "jwks_uri"):
             data = metadata()
             data[key] = "https://evil.invalid/steal"
@@ -110,7 +122,8 @@ class ProtocolTests(unittest.TestCase):
             with self.subTest(key=key), pytest.raises(q.Unavailable):
                 client.begin()
 
-    def test_expired_and_duplicate_cookies_never_authorize(self):
+    def test_expired_and_duplicate_cookies_never_authorize(self) -> None:
+        """Assert expired or duplicated session cookies refuse authorization."""
         identity = "x" * 43
         self.client.sessions[identity] = {"sub": "fixture", "until": time.time() - 1}
         assert not self.client.authorized(headers(q.SESSION_COOKIE + "=" + identity))
@@ -119,7 +132,8 @@ class ProtocolTests(unittest.TestCase):
             headers(q.SESSION_COOKIE + "=" + identity + "; " + q.SESSION_COOKIE + "=" + identity)
         )
 
-    def test_memory_and_outbound_concurrency_are_bounded(self):
+    def test_memory_and_outbound_concurrency_are_bounded(self) -> None:
+        """Assert pending flows cannot exceed the memory or slot budget."""
         for _ in range(q.MAX_SESSIONS):
             self.client.begin()
         with pytest.raises(q.Unavailable):
@@ -129,7 +143,10 @@ class ProtocolTests(unittest.TestCase):
 
 @unittest.skipUnless(q.jwt is not None, "Pinned crypto is required in the native release image")
 class SignedTokenTests(unittest.TestCase):
-    def test_signed_identity_acceptance_and_negative_protocol_matrix(self):
+    """Signed ID token acceptance and the negative protocol matrix."""
+
+    def test_signed_identity_acceptance_and_negative_protocol_matrix(self) -> None:
+        """Assert only the exact pinned claims set passes signature verification."""
         import jwt
         from cryptography.hazmat.primitives.asymmetric import rsa
 
@@ -148,7 +165,8 @@ class SignedTokenTests(unittest.TestCase):
             "groups": ["app-spi-triage-operator"],
         }
 
-        def signed(claims):
+        def signed(claims: dict[str, object]) -> str:
+            """Sign one claim map with the fixture key."""
             return jwt.encode(claims, private, algorithm="RS256", headers={"kid": "fixture"})
 
         assert client.verify(signed(base), {"keys": [key]}, "native-nonce")["sub"] == base["sub"]
@@ -184,7 +202,10 @@ class SignedTokenTests(unittest.TestCase):
 
 @unittest.skipUnless(q.jwt is not None, "Pinned crypto is required in the native release image")
 class NativeHTTPFlowTests(unittest.TestCase):
-    def test_real_handler_code_callback_session_static_and_logout(self):
+    """End-to-end handler round trip over a real local socket."""
+
+    def test_real_handler_code_callback_session_static_and_logout(self) -> None:
+        """Drive login, callback, session, asset and logout through the real handler."""
         import http.client
         import threading
 
@@ -195,9 +216,10 @@ class NativeHTTPFlowTests(unittest.TestCase):
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))
         key.update(kid="fixture", alg="RS256", use="sig")
-        state = {}
+        state: dict[str, str] = {}
 
-        def transport(method, url, data=None):
+        def transport(method: str, url: str, data: bytes | None = None) -> dict[str, object]:
+            """Answer the discovery, JWKS and token endpoints for the local flow."""
             if url.endswith(".well-known/openid-configuration"):
                 return metadata()
             if url.endswith("/jwks/"):
@@ -225,7 +247,8 @@ class NativeHTTPFlowTests(unittest.TestCase):
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
 
-            def request(path, cookie=None, method="GET"):
+            def request(path: str, cookie: str | None = None, method: str = "GET") -> tuple[int, dict[str, str], list[str], bytes]:
+                """Issue one local request and return status, headers, cookies and body."""
                 conn = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=3)
                 h = {
                     "Host": "spi.socrat.alchemmist.xyz",
