@@ -11,6 +11,8 @@ import ssl
 from collections.abc import Mapping
 
 _LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+MAX_PORT = 65535
+MAX_HOST_LENGTH = 253
 
 
 def observe(
@@ -29,14 +31,16 @@ def observe(
     pins = dict(admitted)
     if (
         type(port) is not int
-        or not 1 <= port <= 65535
+        or not 1 <= port <= MAX_PORT
         or not reviewed
         or not pins.keys() <= reviewed
     ):
         msg = "invalid listener witness scope"
         raise ValueError(msg)
     if any(
-        not isinstance(h, str) or len(h) > 253 or not all(_LABEL.fullmatch(s) for s in h.split("."))
+        not isinstance(h, str)
+        or len(h) > MAX_HOST_LENGTH
+        or not all(_LABEL.fullmatch(s) for s in h.split("."))
         for h in reviewed
     ) or any(not isinstance(v, str) or not re.fullmatch("[0-9a-f]{64}", v) for v in pins.values()):
         msg = "invalid listener witness identity"
