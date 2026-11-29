@@ -1,0 +1,16 @@
+{
+  "include": [
+    "services/spi/legacy/frontend/queue_web.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN002",
+    "ANN003",
+    "ANN201",
+    "ANN202",
+    "ANN204",
+    "ANN205",
+    "ANN206",
+    "ANN401"
+  ]
+}
