@@ -27,7 +27,9 @@ ServeGet = Callable[[BaseHTTPRequestHandler, str, str], None]
 
 def json_map(document: JsonMap, field: str) -> JsonMap:
     """Read one nested object from decoded JSON, treating null and absence as empty."""
-    nested = document.get(field) or {}
+    nested = document.get(field)
+    if nested is None:
+        return {}
     if not isinstance(nested, dict):
         message = f"{field} must be a JSON object"
         raise TypeError(message)
