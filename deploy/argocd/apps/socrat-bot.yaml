@@ -18,7 +18,7 @@ spec:
       valueFiles:
         - ../../deploy/socrat-bot/values.yaml
       parameters:
-        - {name: publicWeb, value: 'true'}
+        - {name: publicWeb, value: "true"}
   destination:
     namespace: socrat-bot
     server: https://kubernetes.default.svc
