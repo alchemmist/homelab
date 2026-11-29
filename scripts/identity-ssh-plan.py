@@ -76,10 +76,10 @@ def canonical_uuid(value: object) -> str:
         text = value if isinstance(value, str) else ""
         require(text != "", "Canonical UUID required")
         require(str(uuid.UUID(text)) == text, "Canonical UUID required")
-        require(uuid.UUID(text).int != 0, "Nonzero UUID required")
     except (ValueError, AttributeError):
         msg = "Canonical UUID required"
         raise RefusedError(msg) from None
+    require(uuid.UUID(text).int != 0, "Nonzero UUID required")
     return text
 
 
