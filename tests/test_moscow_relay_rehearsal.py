@@ -61,12 +61,18 @@ def test_private_rehearsal_never_takes_public_sockets() -> None:
     service_spec = view(view(view(stage["Service", "vpn-transit"])["spec"]))
     assert service_spec["type"] == "ClusterIP"
     assert service_spec["selector"] == view(view(template["metadata"])["labels"])
-    legacy_labels = view(view(view(view(stage[legacy]["spec"])["template"])["metadata"])["labels"])
+    legacy_labels = view(
+        view(view(view(stage[legacy]["spec"])["template"])["metadata"])["labels"]
+    )
     assert service_spec["selector"] != legacy_labels
     config = json.loads(
-        plain(view(view(stage["ConfigMap", "vpn-transit-rehearsal"])["data"])["user.json"])
+        plain(
+            view(view(stage["ConfigMap", "vpn-transit-rehearsal"])["data"])["user.json"]
+        )
     )
-    baseline = json.loads((ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text())
+    baseline = json.loads(
+        (ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text()
+    )
     assert baseline["outbounds"][0].pop("sendThrough") == "10.250.0.40"
     assert config == baseline
     sockets = [
@@ -99,7 +105,9 @@ def test_private_rehearsal_never_takes_public_sockets() -> None:
                     "namespaceSelector": {
                         "matchLabels": {"kubernetes.io/metadata.name": "traefik-moscow"}
                     },
-                    "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik-moscow"}},
+                    "podSelector": {
+                        "matchLabels": {"app.kubernetes.io/name": "traefik-moscow"}
+                    },
                 }
             ]
         }
@@ -194,9 +202,9 @@ def test_www_split_fixture_is_exact_and_rejects_widened_owner_rules() -> None:
     assert www_router["rule"] == f"Host(`{WWW}`)"
     assert vpn_router["rule"] == f"HostSNI(`{VPN}`)"
     assert vpn_router["tls"] == {"passthrough": True}
-    assert view(view(view(view(out["tcp"])["services"])["fixture"])["loadBalancer"])["servers"] == [
-        {"address": "127.0.0.1:19443"}
-    ]
+    assert view(view(view(view(out["tcp"])["services"])["fixture"])["loadBalancer"])[
+        "servers"
+    ] == [{"address": "127.0.0.1:19443"}]
     assert "10.250.0.2" not in json.dumps(out)
     annotations = view(view(view(b["metadata"])["annotations"]))
     annotations["traefik.ingress.kubernetes.io/router.middlewares"] = "unreviewed"
@@ -251,3 +259,70 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
     ]:
         with pytest.raises(ValueError):
             configs(first, second, peer)
+
+
+def test_monori_relay_requires_the_native_denial_frame():
+    from ci.quality.moscow_blog_relay import Route, verified_response
+
+    assert Route.MONORI.value == ("monori.alchemmist.xyz", "/api/auth/me")
+    ok = b'HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 30\r\n\r\n{"detail":"Not authenticated"}'
+    assert verified_response(Route.MONORI, ok)
+    assert not verified_response(Route.BLOG, ok)
+    for old, new in [
+        (b"401", b"200"),
+        (b"application/json", b"text/plain"),
+        (b"30", b"29"),
+        (b"30", b"30\r\nContent-Length: 30"),
+        (b"30", b"30\r\nTransfer-Encoding: chunked"),
+        (b"Not authenticated", b"Not authorized"),
+    ]:
+        assert not verified_response(Route.MONORI, ok.replace(old, new))
+
+
+def test_relay_owner_reads_container_status_list_without_weakening_binding(monkeypatch):
+    from types import SimpleNamespace
+
+    from ci.quality import moscow_blog_relay as probe
+
+    cid = "a" * 64
+    status = {"ready": True, "name": "relay", "containerID": "containerd://" + cid}
+    container = {
+        "name": "relay",
+        "args": ["run", "-config", "/etc/relay/user.json"],
+        "volumeMounts": [
+            {
+                "name": "user-config",
+                "mountPath": "/etc/relay/user.json",
+                "readOnly": True,
+            }
+        ],
+    }
+    pod = {
+        "metadata": {},
+        "status": {"containerStatuses": [status]},
+        "spec": {
+            "nodeName": "socrat-4",
+            "hostNetwork": True,
+            "containers": [container],
+            "volumes": [
+                {
+                    "name": "user-config",
+                    "hostPath": {"path": probe.FILE, "type": "File"},
+                }
+            ],
+        },
+    }
+
+    def command(args, **kwargs):
+        assert args[:2] == ["kubectl", "--context=Socrat"]
+        return SimpleNamespace(stdout=json.dumps({"items": [pod]}))
+
+    monkeypatch.setattr(probe, "command", command)
+    assert probe.pod_owner() == "cri-containerd-" + cid + ".scope"
+    status["ready"] = False
+    with pytest.raises(ValueError):
+        probe.pod_owner()
+    status["ready"] = True
+    pod["status"]["containerStatuses"] = status
+    with pytest.raises(TypeError, match="observation is not a list"):
+        probe.pod_owner()

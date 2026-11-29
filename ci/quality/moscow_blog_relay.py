@@ -1,5 +1,6 @@
-"""Read-only Moscow TCP/443 www path witness. Never capture traffic or export session bytes."""
+"""Read-only Moscow TCP/443 blog and Monori path witness. Never capture traffic or export session bytes."""
 
+import argparse
 import hashlib
 import http.client
 import ipaddress
@@ -10,6 +11,7 @@ import ssl
 import subprocess
 import time
 from collections.abc import Callable
+from enum import Enum
 
 import yaml
 
@@ -90,7 +92,7 @@ def pod_owner() -> str:
     pod = view(pod_item)
     spec = view(pod["spec"])
     meta = view(pod["metadata"])
-    (status_item,) = entries(view(view(pod["status"])["containerStatuses"]))
+    (status_item,) = entries(view(pod["status"])["containerStatuses"])
     status = view(status_item)
     (container_item,) = entries(view(spec)["containers"])
     container = view(container_item)
@@ -162,12 +164,48 @@ def matches(
     }
 
 
-def exchange(ip: str, group: str) -> int:
+class Route(Enum):
+    """Fixed anonymous route controls; never accept a caller-provided Host or URL."""
+
+    BLOG = (HOST, "/")
+    MONORI = ("monori.alchemmist.xyz", "/api/auth/me")
+
+
+def verified_response(route: Route, wire: bytes) -> bool:
+    """Recognize the trusted route response, not just any successful TLS exchange."""
+    hdr, sep, body = wire.partition(b"\r\n\r\n")
+    if not sep or len(wire) >= HTTP_MAX_BODY:
+        return False
+    if route is Route.BLOG:
+        return (
+            hdr.startswith(b"HTTP/1.1 200 ")
+            and b"<title>Personal blog of Anton Grishin</title>" in body
+        )
+    if route is not Route.MONORI or not hdr.startswith(b"HTTP/1.1 401 "):
+        return False
+    headers = [line.partition(b":") for line in hdr.split(b"\r\n")[1:]]
+    if any(not marker or not re.fullmatch(rb"[A-Za-z0-9-]+", key) for key, marker, _ in headers):
+        return False
+
+    def values(name: bytes) -> list[bytes]:
+        return [value.strip() for key, _, value in headers if key.lower() == name]
+
+    return (
+        body == b'{"detail":"Not authenticated"}'
+        and values(b"content-length") == [str(len(body)).encode()]
+        and not values(b"transfer-encoding")
+        and len(values(b"content-type")) == 1
+        and values(b"content-type")[0].partition(b";")[0].lower().strip() == b"application/json"
+    )
+
+
+def exchange(ip: str, group: str, route: Route = Route.BLOG) -> int:
     """Open the reviewed TLS flow and count matching per-socket write deltas."""
+    host, path = route.value
     before = counters(group)
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
     ctx = ssl.create_default_context()
-    tls = ctx.wrap_bio(incoming, outgoing, server_hostname=HOST)
+    tls = ctx.wrap_bio(incoming, outgoing, server_hostname=host)
     with socket.create_connection((ip, 443), timeout=TLS_CONNECT_TIMEOUT) as raw:
 
         def flush() -> int:
@@ -200,7 +238,7 @@ def exchange(ip: str, group: str) -> int:
             time.sleep(COUNTER_SETTLE_SECONDS)
             return n, counters(group)
 
-        n1, first = fragment(b"GET / HTTP/1.1\r\nHost: " + HOST.encode() + b"\r\n")
+        n1, first = fragment(f"GET {path} HTTP/1.1\r\nHost: {host}\r\n".encode("ascii"))
         n2, second = fragment(b"Accept-Encoding: identity\r\nConnection: close\r\n")
         require(n1 != n2)
         tls.write(b"\r\n")
@@ -213,18 +251,11 @@ def exchange(ip: str, group: str) -> int:
                 body.extend(part)
             else:
                 break
-        hdr, sep, page = body.partition(b"\r\n\r\n")
-        trusted_title = b"<title>Personal blog of Anton Grishin</title>"
-        require(
-            sep
-            and hdr.startswith(b"HTTP/1.1 200 ")
-            and len(body) < HTTP_MAX_BODY
-            and trusted_title in page
-        )
+        require(verified_response(route, bytes(body)))
     return len(matches(before, opened, (first, n1), (second, n2)))
 
 
-def run() -> dict[str, object]:
+def run(route: Route = Route.BLOG) -> dict[str, object]:
     """Witness the two reviewed exchanges and return the exact outcome record."""
     config = CONFIG.read_bytes()
     digest = hashlib.sha256(config).hexdigest()
@@ -243,9 +274,9 @@ def run() -> dict[str, object]:
         )
 
     check()
-    require(exchange(control, w[1]) == 0)
+    require(exchange(control, w[1], route) == 0)
     check()
-    require(exchange(ip, w[1]) == 1)
+    require(exchange(ip, w[1], route) == 1)
     check()
     return {
         "homeControlMatchedNoFlow": True,
@@ -253,16 +284,21 @@ def run() -> dict[str, object]:
         "installedConfigMatchesGit": True,
         "uniqueNewFlowMatchedBothTlsWriteDeltas": True,
         "destination": "NL mesh TCP/443",
-        "trustedBlog": True,
+        ("trustedBlog" if route is Route.BLOG else "trustedMonoriDenial"): True,
     }
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    routes = {r.name.lower(): r for r in Route}
+    parser.add_argument("--route", choices=sorted(routes), default="blog")
+    args = parser.parse_args()
     try:
-        print(json.dumps(run(), sort_keys=True))
+        print(json.dumps(run(routes[args.route]), sort_keys=True))
     except (
         ValueError,
         KeyError,
+        TypeError,
         OSError,
         RuntimeError,
         subprocess.SubprocessError,
