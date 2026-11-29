@@ -13,7 +13,7 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
-from typing import Sequence, cast
+from typing import Sequence, TypeGuard, cast
 
 import yaml
 
@@ -65,7 +65,7 @@ def require(ok: object, message: str) -> None:
         raise ValueError(message)
 
 
-def text(value: object) -> bool:
+def text(value: object) -> TypeGuard[str]:
     """Return whether value is a non-blank string."""
     return isinstance(value, str) and bool(value.strip())
 
