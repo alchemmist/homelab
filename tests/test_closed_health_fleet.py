@@ -270,6 +270,7 @@ def test_effective_health_fleet() -> None:
             )
         )
     )
+    assert (lm, wl) == (lms_policy, wishlist_policy)
     assert unchanged == deployments
     assert policy_off["spec"]["egress"] == [
         rule for i, rule in enumerate(policy["spec"]["egress"]) if i != WIKI_EGRESS_RULE_INDEX
@@ -280,6 +281,7 @@ def test_effective_health_fleet() -> None:
     policy_off, separate_wiki, _separate_monori, lm, wl, _st, config_off, *unchanged = (
         other_objects(subprocess.check_output([*args, "--set", "closedWiki=false"]))
     )
+    assert (lm, wl) == (lms_policy, wishlist_policy)
     assert unchanged == deployments
     assert policy_off == policy
     assert separate_wiki["spec"] == {**wiki_policy["spec"], "egress": []}
