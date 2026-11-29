@@ -5,6 +5,8 @@ are sent to the model or stored in its context. Existing S3 publication performs
 its ordinary immutable PUT/GET verification on the reconstructed exact bytes.
 """
 
+from __future__ import annotations
+
 import datetime
 import hashlib
 import json
@@ -14,15 +16,21 @@ import stat
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 from graph_contract import GraphError, canonical, parse_annotation, resolve, validate_png
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from graph_client import GrafanaRenderer
 
 ARTIFACT_ROOT = Path("/data/graphs")
 MIN_FREE_BYTES = 256 * 1024 * 1024
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 
-def _private_fd(fd, directory):
+def _private_fd(fd: int, directory: bool) -> os.stat_result:
     info = os.fstat(fd)
     expected = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
     # Kubelet fsGroup can add group permissions on a previously private PVC.
@@ -43,7 +51,7 @@ def _private_fd(fd, directory):
     return info
 
 
-def _directory(path):
+def _directory(path: Path) -> Path:
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     try:
         fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -57,7 +65,7 @@ def _directory(path):
     return path
 
 
-def _read(path, limit):
+def _read(path: Path, limit: int) -> bytes:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as stream:
         info = _private_fd(stream.fileno(), False)
@@ -71,7 +79,7 @@ def _read(path, limit):
     return result
 
 
-def _immutable(path, data):
+def _immutable(path: Path, data: bytes) -> None:
     with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".capture-", delete=False) as stream:
         temporary = Path(stream.name)
         try:
@@ -93,7 +101,7 @@ def _immutable(path, data):
             temporary.unlink(missing_ok=True)
 
 
-def read_artifact(ref):
+def read_artifact(ref: object) -> bytes:
     if (
         not isinstance(ref, dict)
         or set(ref) != {"event_key", "render_digest"}
@@ -107,7 +115,12 @@ def read_artifact(ref):
     return data
 
 
-def collect(event, client, *, deadline=None):
+def collect(
+    event: dict[str, Any],
+    client: GrafanaRenderer,
+    *,
+    deadline: float | None = None,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     specs = parse_annotation(event.get("annotations", {}).get("spi_graphs"))
     if not specs:
         return [], []
@@ -207,7 +220,11 @@ def collect(event, client, *, deadline=None):
     return artifacts, missing
 
 
-def attach(bundle, artifacts, missing=()):
+def attach(
+    bundle: dict[str, Any],
+    artifacts: list[dict[str, Any]],
+    missing: Sequence[dict[str, Any]] = (),
+) -> dict[str, Any]:
     """Upgrade storage manifest only. Text/model context and legacy parts remain intact."""
     if not artifacts and not missing:
         return bundle
