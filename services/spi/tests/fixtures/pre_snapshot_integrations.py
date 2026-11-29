@@ -47,7 +47,7 @@ Return only JSON satisfying the supplied schema. Never invent metrics, code loca
 REQUEST_DEADLINE = threading.local()
 
 
-def metric_summary(value: Mapping[str, object]) -> object:
+def metric_summary(value: Mapping[str, object]) -> Mapping[str, object]:
     """Keep observed extrema/trend without sending repetitive sample arrays to LLM."""
     data = value.get("data", {}) if isinstance(value, dict) else {}
     if data.get("resultType") not in ("matrix", "vector"):
@@ -204,7 +204,7 @@ class GitHub:
             body,
         )
 
-    def pages(self, path: str) -> Iterator[object]:
+    def pages(self, path: str) -> Iterator[dict[str, object]]:
         """Pages."""
         page = 1
         page_size = 20
@@ -221,7 +221,11 @@ class GitHub:
             if not isinstance(data, list):
                 msg = "INVALID_GITHUB_PAGE"
                 raise Failure(msg)
-            yield from data
+            for entry in data:
+                if not isinstance(entry, dict):
+                    msg = "INVALID_GITHUB_PAGE_ENTRY"
+                    raise Failure(msg)
+                yield entry
             if len(data) < page_size:
                 break
             page += 1
@@ -229,7 +233,7 @@ class GitHub:
                 msg = "GITHUB_PAGINATION_BUDGET_EXCEEDED"
                 raise Failure(msg)
 
-    def issues(self, state: str = "open") -> object:
+    def issues(self, state: str = "open") -> list[dict[str, object]]:
         """Issues."""
         return [
             x
@@ -237,7 +241,7 @@ class GitHub:
             if "pull_request" not in x and x.get("title", "").startswith("[SPI]")
         ]
 
-    def comments(self, number: int) -> object:
+    def comments(self, number: int) -> list[dict[str, object]]:
         """Comments."""
         return list(self.pages("/issues/" + str(int(number)) + "/comments"))
 
