@@ -4,6 +4,8 @@ This module does not import service.py or open the SPI database. A gateway proce
 owns its own Grafana credential, policy and bounded cache, never worker secrets.
 """
 
+from __future__ import annotations
+
 import hashlib
 import hmac
 import http.client
@@ -11,17 +13,29 @@ import re
 import threading
 import time
 from collections import OrderedDict
+from collections.abc import Callable, Mapping
 
 from graph_contract import MAX_PNG_BYTES, GraphError, canonical, render_path, validate_png
 from s3_evidence import HTTPConnection
+
+type _Transport = Callable[[str, float], tuple[int, str, bytes]]
 
 GRAFANA_HOST = "kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local"
 MAX_REQUEST_BYTES = 32768
 
 
 class Renderer:
+    _cache: OrderedDict[str, tuple[float, tuple[bytes, str]]]
+    _inflight: dict[str, threading.Event]
+
     def __init__(
-        self, token, policy, *, transport=None, clock=time.monotonic, cache_bytes=16 * 1024 * 1024
+        self,
+        token: str,
+        policy: dict[str, list[str]],
+        *,
+        transport: _Transport | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        cache_bytes: int = 16 * 1024 * 1024,
     ) -> None:
         # Policy is generated from Git-owned graph inventory, not alert input.
         if (
@@ -53,7 +67,7 @@ class Renderer:
         self._spi = threading.BoundedSemaphore(1)
         self._inflight = {}
 
-    def _wire(self, path, seconds):
+    def _wire(self, path: str, seconds: float) -> tuple[int, str, bytes]:
         connection = HTTPConnection(GRAFANA_HOST, 80, timeout=seconds)
         connection.budget = seconds
         response = None
@@ -75,7 +89,7 @@ class Renderer:
                 response.close()
             connection.close()
 
-    def _cached(self, digest):
+    def _cached(self, digest: str) -> tuple[bytes, str] | None:
         item = self._cache.get(digest)
         if item and self._clock() - item[0] >= 3600:
             self._bytes -= len(item[1][0])
@@ -86,7 +100,9 @@ class Renderer:
             return item[1]
         return None
 
-    def render(self, request, *, caller, seconds):
+    def render(
+        self, request: Mapping[str, object], *, caller: str, seconds: float
+    ) -> tuple[bytes, str]:
         if (
             caller not in ("telegram", "spi")
             or type(seconds) not in (int, float)
