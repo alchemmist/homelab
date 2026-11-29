@@ -29,7 +29,7 @@ def upgrade(db: psycopg.Connection, root: Path) -> None:
         migration = matches[0]
         db.execute(migration.read_text())
         reached = db.execute("SELECT version_num FROM public.alembic_version").fetchall()
-        if [tuple(r.values()) for r in reached] != [(version,)]:
+        if reached != [(version,)]:
             msg = f"Migration did not reach {version}"
             raise RuntimeError(msg)
     db.execute("SELECT refund_tx_id, original_tx_id FROM public.refund_links LIMIT 0")
