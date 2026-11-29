@@ -249,9 +249,9 @@ def test_store_refusal_is_retried_before_reading_inventory(
         calls.append(url)
         if len(calls) == ONE_BLOCK:
             raise TIER.URLError(ConnectionRefusedError())
-        return {"blocks": []}
+        return {"blocks": [{"ulid": "loaded"}]}
 
     monkeypatch.setattr(TIER, "get", read)
     monkeypatch.setattr(TIER.time, "sleep", lambda *_arguments: None)
-    assert TIER.loaded("store") == {}
+    assert TIER.loaded("store") == {"loaded": {"ulid": "loaded"}}
     assert len(calls) == RETRY_AFTER_REFUSAL

@@ -160,7 +160,7 @@ def loaded(store: str) -> dict[str, dict[str, object]]:
     if not isinstance(blocks, list):
         msg = "Store inventory is not a list"
         raise TypeError(msg)
-    return {row_str(meta(item), "ulid"): meta(item) for item in blocks}
+    return {row_str(row, "ulid"): row for row in map(row_map, blocks)}
 
 
 def serves(store: str, block: dict[str, object], source: dict[str, object]) -> bool:
