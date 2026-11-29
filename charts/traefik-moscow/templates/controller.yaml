@@ -44,7 +44,10 @@ spec:
             - --entrypoints.{{ $net }}-{{ . }}.address=:{{ ternary 8443 . (eq . 443) }}/{{ $net }}
 {{- end }}
 {{- end }}
-          readinessProbe: {httpGet: {path: /ping, port: 19090}}
+          ports:
+            - {name: health, containerPort: 19090, protocol: TCP}
+          readinessProbe: {httpGet: {path: /ping, port: health}}
+          livenessProbe: {httpGet: {path: /ping, port: health}, initialDelaySeconds: 10}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 192Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
 ---
