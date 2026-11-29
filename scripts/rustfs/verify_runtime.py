@@ -14,6 +14,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
+from xml.etree.ElementTree import Element
 
 Request = Callable[[str, str, str, bytes], tuple[int, bytes]]
 
@@ -109,7 +110,7 @@ def main() -> None:
         ("writer", "GET", "/rustfs/admin/v3/info"),
         ("reader", "GET", "/rustfs/admin/v3/info"),
     ]
-    verify_denial_gates(request, cases)
+    verify_denial_gates(request, cases, defused.fromstring)
     first_line = (
         "S3 fixture byte checks and eight explicit denial gates passed. "
         "Human SSO/download gates remain separate."
@@ -140,7 +141,9 @@ def ensure_fixture(request: Request, prefix: str, body: bytes, manifest: bytes) 
             raise ValueError(msg)
 
 
-def verify_denial_gates(request: Request, cases: list[tuple[str, str, str]]) -> None:
+def verify_denial_gates(
+    request: Request, cases: list[tuple[str, str, str]], parse: Callable[[bytes], Element]
+) -> None:
     """Require an explicit 403 denial for every negative IAM gate case."""
     for role, method, path in cases:
         status, data = request(role, method, path, b"")
@@ -148,7 +151,7 @@ def verify_denial_gates(request: Request, cases: list[tuple[str, str, str]]) -> 
             msg = "negative IAM gate failed; require explicit deny, not 404 or transport failure"
             raise ValueError(msg)
         # XML parsing with entity features disabled, no external fetch, no body logging.
-        doc = defused.fromstring(data)
+        doc = parse(data)
         code = next((e.text for e in doc.iter() if e.tag.rsplit("}", 1)[-1] == "Code"), None)
         if code not in DENIAL_CODES:
             msg = "unexpected denial response"
