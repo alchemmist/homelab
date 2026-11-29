@@ -21,15 +21,24 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import cast, override
 
 SPEC = importlib.util.spec_from_file_location(
     "observer_plan", Path(__file__).with_name("observer-access-plan.py")
 )
+if SPEC is None or SPEC.loader is None:
+    msg = "observer plan module is not loadable"
+    raise ValueError(msg)
 planner = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(planner)
 
+OBSERVER_GROUP = "homelab-observer"
+PAGE_SIZE = 100
+MAX_PAGES = 101
+RESPONSE_BOUND_BYTES = 8 * 1024 * 1024
 
-def private(path, directory=False, owner_uid=None) -> None:
+
+def private(*, path: Path, directory: bool = False, owner_uid: int | None = None) -> None:
     """Reject symlinks, unexpected ownership or type, and group or other access."""
     expected_uid = os.geteuid() if owner_uid is None else owner_uid
     planner.require(
@@ -49,10 +58,10 @@ def readiness_directory(path: Path) -> None:
     owner_uid = None
     if os.geteuid() == 0 and path == Path("/home/alchemmist/.cache/homelab-authentik"):
         owner_uid = pwd.getpwnam("alchemmist").pw_uid
-    private(path, directory=True, owner_uid=owner_uid)
+    private(path=path, directory=True, owner_uid=owner_uid)
 
 
-def validate_path(system, path) -> None:
+def validate_path(system: object, path: object) -> None:
     """Reject traversal and paths outside the reviewed API prefixes for this system."""
     planner.require(
         isinstance(path, str)
@@ -63,7 +72,7 @@ def validate_path(system, path) -> None:
         and not path.startswith("//"),
         "Unsafe API path",
     )
-    parsed = urllib.parse.urlsplit(path)
+    parsed = urllib.parse.urlsplit(cast("str", path))
     decoded = parsed.path
     for _ in range(3):
         decoded = urllib.parse.unquote(decoded)
@@ -89,7 +98,7 @@ def validate_path(system, path) -> None:
     )
 
 
-def harbor_authorization(credentials):
+def harbor_authorization(credentials: dict[str, object]) -> tuple[str, str]:
     """Pair the Harbor authorization header with its matching configuration read endpoint."""
     if "harborJobserviceSecret" in credentials:
         secret = credentials["harborJobserviceSecret"]
@@ -97,7 +106,7 @@ def harbor_authorization(credentials):
             isinstance(secret, str) and secret and not any(c.isspace() for c in secret),
             "Invalid native Harbor machine credential",
         )
-        return "Harbor-Secret " + secret, "/api/v2.0/internalconfig"
+        return "Harbor-Secret " + cast("str", secret), "/api/v2.0/internalconfig"
     username, password = credentials["harborUsername"], credentials["harborPassword"]
     planner.require(
         isinstance(username, str)
@@ -107,18 +116,21 @@ def harbor_authorization(credentials):
         and password,
         "Invalid Harbor admin credential",
     )
-    return "Basic " + base64.b64encode(
-        (username + ":" + password).encode()
-    ).decode(), "/api/v2.0/configurations"
+    token = cast("str", username) + ":" + cast("str", password)
+    return (
+        "Basic " + base64.b64encode(token.encode()).decode(),
+        "/api/v2.0/configurations",
+    )
 
 
 class Client:
     """Observer API client using local credentials."""
 
-    def __init__(self, credentials) -> None:
+    def __init__(self, credentials: dict[str, object]) -> None:
         """Initialize the observer API client."""
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
+            @override
             def redirect_request(self, *_args: object, **_kwargs: object) -> None:
                 return None
 
@@ -143,14 +155,17 @@ class Client:
             for name in self.origins
         }
         harbor_header, self.harbor_config_path = harbor_authorization(credentials)
+        token = credentials["authentikToken"]
+        planner.require(isinstance(token, str) and bool(token), "Invalid Authentik token")
         self.auth = {
-            "authentik": "Bearer " + credentials["authentikToken"],
+            "authentik": "Bearer " + cast("str", token),
             "harbor": harbor_header,
         }
 
-    def call(self, system, method, path, body=None):
+    def call(self, system: str, method: str, path: object, body: object = None) -> object:
         """Call the Authentik, NetBird, Kubernetes or Harbor API."""
         validate_path(system, path)
+        target = self.origins[system] + cast("str", path)
         headers = {
             "Content-Type": "application/json-patch+json"
             if system == "kubernetes" and method == "PATCH"
@@ -159,15 +174,15 @@ class Client:
         if system in self.auth:
             headers["Authorization"] = self.auth[system]
         request = urllib.request.Request(
-            self.origins[system] + path,
+            target,
             method=method,
             headers=headers,
             data=None if body is None else json.dumps(body).encode(),
         )
         try:
             with self.openers[system].open(request, timeout=30) as response:
-                data = response.read(8 * 1024 * 1024 + 1)
-                planner.require(len(data) <= 8 * 1024 * 1024, "API response bound exceeded")
+                data = response.read(RESPONSE_BOUND_BYTES + 1)
+                planner.require(len(data) <= RESPONSE_BOUND_BYTES, "API response bound exceeded")
                 return json.loads(data) if data else None
         except urllib.error.HTTPError as error:
             status = error.code
@@ -176,77 +191,109 @@ class Client:
                 "Native API request failed or write uncertain: " + system + " HTTP " + str(status)
             ) from None
 
-    def rows(self, path):
+    def rows(self, path: object) -> list[object]:
         """Collect all pages of Authentik rows for the path."""
-        result = []
-        for page in range(1, 101):
+        result: list[object] = []
+        for page in range(1, MAX_PAGES):
             data = self.call(
                 "authentik",
                 "GET",
-                path + ("&" if "?" in path else "?") + "page_size=100&page=" + str(page),
+                cast("str", path)
+                + ("&" if "?" in cast("str", path) else "?")
+                + "page_size="
+                + str(PAGE_SIZE)
+                + "&page="
+                + str(page),
             )
-            result.extend(data["results"])
-            if not data["pagination"].get("next"):
+            page_data = cast("dict[str, object]", data)
+            result.extend(cast("list[object]", page_data["results"]))
+            if not cast("dict[str, object]", page_data["pagination"]).get("next"):
                 return result
         msg = "Incomplete IdP pagination"
         raise RuntimeError(msg)
 
-    def harbor_members(self, project):
+    def harbor_members(self, project: str) -> list[object]:
         """List all Harbor project members for the given project."""
-        result = []
-        for page in range(1, 101):
+        result: list[object] = []
+        for page in range(1, MAX_PAGES):
             data = self.call(
                 "harbor",
                 "GET",
-                "/api/v2.0/projects/" + project + "/members?page_size=100&page=" + str(page),
+                "/api/v2.0/projects/"
+                + project
+                + "/members?page_size="
+                + str(PAGE_SIZE)
+                + "&page="
+                + str(page),
             )
-            result.extend(data)
-            if len(data) < 100:
+            members = cast("list[object]", data)
+            result.extend(members)
+            if len(members) < PAGE_SIZE:
                 return result
         msg = "Incomplete Harbor pagination"
         raise RuntimeError(msg)
 
-    def harbor_groups(self):
+    def harbor_groups(self) -> list[object]:
         """List the Harbor user groups matching the observer group."""
-        result = []
-        for page in range(1, 101):
+        result: list[object] = []
+        for page in range(1, MAX_PAGES):
             data = self.call(
                 "harbor",
                 "GET",
-                "/api/v2.0/usergroups?group_name=homelab-observer&page_size=100&page=" + str(page),
+                "/api/v2.0/usergroups?group_name="
+                + OBSERVER_GROUP
+                + "&page_size="
+                + str(PAGE_SIZE)
+                + "&page="
+                + str(page),
             )
-            result.extend(g for g in data if g.get("group_name") == "homelab-observer")
-            if len(data) < 100:
+            groups = cast("list[object]", data)
+            result.extend(
+                group
+                for group in groups
+                if cast("dict[str, object]", group).get("group_name") == OBSERVER_GROUP
+            )
+            if len(groups) < PAGE_SIZE:
                 return result
         msg = "Incomplete Harbor group pagination"
         raise RuntimeError(msg)
 
 
-def snapshot(client, policy):
+def snapshot(client: Client, policy: dict[str, object]) -> dict[str, object]:
     """Read native RBAC, admission, and Harbor membership state for the planner."""
     kbase = "/apis/management.cattle.io/v3/"
 
-    def get(path):
+    def get(path: str) -> object:
         return client.call("kubernetes", "GET", kbase + path)
 
-    globals_ = get("globalroles")["items"]
-    cluster = policy["rancher"]["cluster"]
-    config = client.call("harbor", "GET", client.harbor_config_path)
+    globals_ = cast("list[object]", cast("dict[str, object]", get("globalroles"))["items"])
+    rancher = cast("dict[str, object]", policy["rancher"])
+    cluster = cast("str", rancher["cluster"])
+    config = cast("dict[str, object]", client.call("harbor", "GET", client.harbor_config_path))
 
-    def value(key):
-        return config[key]["value"]
+    def value(key: str) -> object:
+        return cast("dict[str, object]", config[key])["value"]
 
-    apps = client.rows("core/applications/?superuser_full_list=true")
-    apps = [{k: app[k] for k in ["slug", "pk", "provider", "policy_engine_mode"]} for app in apps]
+    applications = client.rows("core/applications/?superuser_full_list=true")
+    apps = [
+        {
+            key: cast("dict[str, object]", application)[key]
+            for key in ["slug", "pk", "provider", "policy_engine_mode"]
+        }
+        for application in applications
+    ]
     return {
         "groups": client.rows("core/groups/"),
         "apps": apps,
         "bindings": client.rows("policies/bindings/"),
         "globalRoles": globals_,
         "rancherLoginRole": next(
-            r for r in globals_ if r["metadata"]["name"] == policy["rancher"]["globalRole"]
+            row
+            for row in globals_
+            if cast("dict[str, object]", cast("dict[str, object]", row)["metadata"])["name"]
+            == rancher["globalRole"]
         ),
-        "rancherClusterRole": get("roletemplates/" + policy["rancher"]["clusterRole"]),
+        "rancherClusterRole": get("roletemplates/" + cast("str", rancher["clusterRole"])),
         "rancherGroupBinding": get(
             "namespaces/" + cluster + "/clusterroletemplatebindings/homelab-observer-group"
         ),
@@ -258,13 +305,16 @@ def snapshot(client, policy):
             "oidcAdminGroup": value("oidc_admin_group"),
             "projectCreationRestriction": value("project_creation_restriction"),
             "projects": {
-                name: client.harbor_members(name) for name in policy["harbor"]["projects"]
+                name: client.harbor_members(name)
+                for name in cast(
+                    "list[str]", cast("dict[str, object]", policy["harbor"])["projects"]
+                )
             },
         },
     }
 
 
-def normalized(value):
+def normalized(value: object) -> object:
     """Remove volatile media URL fields recursively before hashing the snapshot."""
     if isinstance(value, dict):
         # Computed signed media URLs do not define group membership or access.
@@ -274,7 +324,7 @@ def normalized(value):
     return value
 
 
-def digest(state, policy, operations):
+def digest(state: object, policy: object, operations: object) -> str:
     """Bind approval to the normalized snapshot, reviewed policy, and ordered operations."""
     return hashlib.sha256(
         json.dumps(
@@ -311,8 +361,8 @@ def main() -> None:
     parser.add_argument("--approve-plan-hash")
     args = parser.parse_args()
     os.umask(0o077)
-    private(args.credentials.parent, directory=True)
-    private(args.credentials)
+    private(path=args.credentials.parent, directory=True)
+    private(path=args.credentials)
     if args.authentik_directory:
         readiness_directory(args.authentik_directory)
         planner.require(
@@ -324,7 +374,7 @@ def main() -> None:
         "Private absolute state path required",
     )
     args.state.mkdir(mode=0o700, parents=True, exist_ok=True)
-    private(args.state, directory=True)
+    private(path=args.state, directory=True)
     with (args.state / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         planner.require(
