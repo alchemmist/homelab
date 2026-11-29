@@ -878,7 +878,7 @@ class Model:
 class Evidence:
     """Observability-evidence transport with path allow-listing."""
 
-    def __init__(self, http: HTTP, token: str, base: str, github: GitHub=None) -> None:
+    def __init__(self, http: HTTP, token: str, base: str, github: GitHub | None = None) -> None:
         """Initialize the transport."""
         self.http = http
         self.token = token
