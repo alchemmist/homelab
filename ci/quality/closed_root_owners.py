@@ -4,17 +4,25 @@ import argparse
 import hashlib
 import json
 import subprocess
+from typing import Final
 
 import yaml
 
 from ci.quality.closed_argocd_backend import eligible as argo_eligible
+from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.closed_status_owner import render_status
-from ci.quality.public_web import CATALOG, ROOT
+from ci.quality.public_web import CATALOG as _PUBLIC_WEB_CATALOG
+from ci.quality.public_web import ROOT
 
-APP = "format-quorum"
+APP: Final = "format-quorum"
+Docs = list[Obj]
+CATALOG: Final = _PUBLIC_WEB_CATALOG
 HOST = "fq.alchemmist.xyz"
 PIN = "format-quorum-tls"
 OUTPUT = ROOT / "deploy/public-web/closed-root-owners.yaml"
+# Reviewed document counts per owner render; a drift changes the admission set.
+FORMAT_QUORUM_DOCUMENT_COUNT = 6
+VENICE_DOCUMENT_COUNT = 8
 
 
 # Namespace, resource name, approved host, pin, Service port, upstream port,
@@ -108,11 +116,19 @@ ROOTS = {
 }
 
 
-def eligible(items, catalog, *, owner=APP):
+def eligible(
+    items: Docs,
+    catalog: Obj,
+    *,
+    owner: str = APP,
+) -> bool:
     """Only translate the complete reviewed root matcher and exact upstream contract."""
     ns, name, host, pin, svc_port, target_port, selector = ROOTS[owner]
     wiki = owner == "wiki-runtime"
-    if catalog["hosts"].get(ns, {}).get(host) != {"dns": "managed", "tlsSourceName": pin}:
+    if view(view(catalog["hosts"]).get(ns, {})).get(host) != {
+        "dns": "managed",
+        "tlsSourceName": pin,
+    }:
         return False
     if owner in {"img-proxy", "remark42"}:
         # One two-container Pod; review the nginx privacy config and VPN sidecar
@@ -146,8 +162,9 @@ def eligible(items, catalog, *, owner=APP):
                 ): "a0e3137c4dd6ce5da7941a42ae00f47450b7df3d824a2480905ce242472e6d48",
             }
             extras = {("Secret", name + "-env"), ("PersistentVolumeClaim", name + "-data")}
-        keys = [(d["kind"], d["metadata"]["name"]) for d in items]
-        if len(keys) != 6 or set(keys) != set(expected) | extras | {
+        keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
+        # The reviewed document count is an exact admission-set guard.
+        if len(keys) != FORMAT_QUORUM_DOCUMENT_COUNT or set(keys) != set(expected) | extras | {
             ("Ingress", name),
             ("Service", name),
         }:
@@ -179,8 +196,9 @@ def eligible(items, catalog, *, owner=APP):
                 candidate,
             ): "3cc89643dcaa890398f1cbd1c4ad5a210a22c0a433d03040b5027f91ed5dbec4",
         }
-        keys = [(d["kind"], d["metadata"]["name"]) for d in items]
-        if len(keys) != 8 or set(keys) != set(reviewed) | {
+        keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
+        # The reviewed document count is an exact admission-set guard.
+        if len(keys) != VENICE_DOCUMENT_COUNT or set(keys) != set(reviewed) | {
             ("Ingress", name),
             ("Service", name),
             ("ServiceAccount", name),
@@ -201,7 +219,7 @@ def eligible(items, catalog, *, owner=APP):
         # Only the reviewed GitHub application server; the separate redelivery job
         # must never acquire the label selected by the closed egress policy.
         redelivery = name + "-webhook-redelivery"
-        if sorted((d["kind"], d["metadata"]["name"]) for d in items) != sorted(
+        if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != sorted(
             [
                 ("Ingress", name),
                 ("Service", name),
@@ -211,18 +229,26 @@ def eligible(items, catalog, *, owner=APP):
             ]
         ):
             return False
-        job = next(d for d in items if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"][
-            "template"
-        ]
-        if selector.items() <= job.get("metadata", {}).get("labels", {}).items():
+        job = view(
+            view(
+                view(view(next(d for d in items if d["kind"] == "CronJob")["spec"])["jobTemplate"])[
+                    "spec"
+                ]
+            )["template"]
+        )
+        if selector.items() <= view(view(job.get("metadata", {})).get("labels", {})).items():
             return False
-    if owner == "umami" and sorted((d["kind"], d["metadata"]["name"]) for d in items) != [
+    if owner == "umami" and sorted(
+        (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
+    ) != [
         ("Deployment", name),
         ("Ingress", name),
         ("Service", name),
     ]:
         return False
-    if owner == "blog" and sorted((d["kind"], d["metadata"]["name"]) for d in items) != [
+    if owner == "blog" and sorted(
+        (plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items
+    ) != [
         ("Deployment", name),
         ("Ingress", name),
         ("Service", name),
@@ -230,7 +256,9 @@ def eligible(items, catalog, *, owner=APP):
     ]:
         return False
     owners = [d for d in items if d["kind"] == "Ingress"]
-    services = [d for d in items if d["kind"] == "Service" and d["metadata"]["name"] == name]
+    services = [
+        d for d in items if d["kind"] == "Service" and plain(view(d["metadata"])["name"]) == name
+    ]
     if (
         len(owners) != 1
         or len(services) != 1
@@ -241,12 +269,13 @@ def eligible(items, catalog, *, owner=APP):
         return False
     ing, svc = owners[0], services[0]
     if any(
-        d["metadata"]["name"] != name or d["metadata"].get("namespace", ns if wiki else None) != ns
+        plain(view(d["metadata"])["name"]) != name
+        or view(d["metadata"]).get("namespace", ns if wiki else None) != ns
         for d in (ing, svc)
     ):
         return False
     if (
-        target_port == "http" and owner != "remark42" or owner in {"lms", "blog"}
+        (target_port == "http" and owner != "remark42") or owner in {"lms", "blog"}
     ) and not _named_runtime(items, ns, name, selector, host, wiki=wiki):
         return False
     port = {"name": "http"} if wiki else {"number": svc_port}
@@ -255,8 +284,9 @@ def eligible(items, catalog, *, owner=APP):
     return (
         ing["apiVersion"] == "networking.k8s.io/v1"
         and svc["apiVersion"] == "v1"
-        and ing["metadata"].get("labels", {}).get("homelab.alchemmist.xyz/public-web") == "true"
-        and ing["metadata"].get("annotations")
+        and view(view(ing["metadata"]).get("labels", {})).get("homelab.alchemmist.xyz/public-web")
+        == "true"
+        and view(ing["metadata"]).get("annotations")
         == {"cert-manager.io/cluster-issuer": "letsencrypt-http01"}
         and ing["spec"]
         == {
@@ -278,7 +308,7 @@ def eligible(items, catalog, *, owner=APP):
                 for source_host in source_hosts
             ],
         }
-        and not svc["metadata"].get("annotations")
+        and not view(svc["metadata"]).get("annotations")
         and svc["spec"]
         == {
             "selector": selector,
@@ -298,27 +328,42 @@ def eligible(items, catalog, *, owner=APP):
     )
 
 
-def _named_runtime(items, ns, name, selector, host, *, wiki):
+def _named_runtime(
+    items: Docs,
+    ns: str,
+    name: str,
+    selector: dict[str, str],
+    host: str,
+    *,
+    wiki: bool,
+) -> bool:
     workloads = [
         d
         for d in items
         if d["kind"] in {"Deployment", "DaemonSet", "StatefulSet", "Job", "ReplicaSet"}
-        and d["metadata"].get("namespace", ns) == ns
+        and view(d["metadata"]).get("namespace", ns) == ns
         and all(
-            d["spec"]["template"].get("metadata", {}).get("labels", {}).get(k) == v
+            view(view(view(view(d["spec"])["template"]).get("metadata", {})).get("labels", {})).get(
+                k
+            )
+            == v
             for k, v in selector.items()
         )
     ]
     if (
         len(workloads) != 1
         or workloads[0]["kind"] != "Deployment"
-        or workloads[0]["metadata"]["name"] != name
+        or plain(view(workloads[0]["metadata"])["name"]) != name
     ):
         return False
-    template = workloads[0]["spec"]["template"]
-    pod = template["spec"]
-    containers = pod["containers"]
-    if template["metadata"]["labels"] != selector or pod.get("hostNetwork") or len(containers) != 1:
+    template = view(view(workloads[0]["spec"])["template"])
+    pod = view(template["spec"])
+    containers = [view(c) for c in entries(pod["containers"])]
+    if (
+        view(template["metadata"])["labels"] != selector
+        or pod.get("hostNetwork")
+        or len(containers) != 1
+    ):
         return False
     c = containers[0]
     if ns == "blog":
@@ -351,14 +396,15 @@ def _named_runtime(items, ns, name, selector, host, *, wiki):
     return (
         c["name"] == "wiki"
         and c.get("ports") == [{"name": "http", "containerPort": 8080}]
-        and [v for v in c["env"] if v["name"] == "WIKI_PUBLIC"]
+        and [view(v) for v in entries(c["env"]) if view(v)["name"] == "WIKI_PUBLIC"]
         == [{"name": "WIKI_PUBLIC", "value": "true"}]
-        and [v for v in c["env"] if v["name"] == "PUBLIC_ORIGIN"]
+        and [view(v) for v in entries(c["env"]) if view(v)["name"] == "PUBLIC_ORIGIN"]
         == [{"name": "PUBLIC_ORIGIN", "value": "https://" + host}]
     )
 
 
-def owner_render(*, owner=APP):
+def owner_render(*, owner: str = APP) -> Docs:
+    """Helm-render one reviewed owner release with its exact parameter matrix."""
     ns = ROOTS[owner][0]
     release = owner
     path, file = (
@@ -367,12 +413,12 @@ def owner_render(*, owner=APP):
         else (f"charts/{owner}", f"../../deploy/{owner}/values.yaml")
     )
     spec = yaml.safe_load((ROOT / f"deploy/argocd/apps/{release}.yaml").read_text())["spec"]
-    src = spec["source"]
+    src = view(spec["source"])
     files = [file, "alert-graphs.values.yaml"] if owner == "lms" else [file]
     if owner in {"img-proxy", "umami", "remark42", "pr-agent"}:
         files = []
-    params = src.get("helm", {}).get("parameters", [])
-    reviewed_params = [[]]
+    params = [view(p) for p in entries(view(src.get("helm", {})).get("parameters", []))]
+    reviewed_params: list[list[dict[str, str]]] = [[]]
     if owner == "pr-agent":
         reviewed_params.append([{"name": "publicWebHost", "value": ROOTS[owner][2]}])
     if owner in {"lms", "wishlist", "img-proxy", "umami", "remark42", "venice-api"}:
@@ -400,12 +446,14 @@ def owner_render(*, owner=APP):
     for value_file in files:
         command.extend(["-f", str(chart / value_file)])
     for param in params:
-        command.extend(["--set", param["name"] + "=" + param["value"]])
+        command.extend(["--set", plain(param["name"]) + "=" + plain(param["value"])])
     raw = subprocess.check_output(command)
+
     return [d for d in yaml.safe_load_all(raw) if d]
 
 
-def render():
+def render() -> str:
+    """Compile the closed-root admission bitmap for every reviewed owner."""
     catalog = yaml.safe_load(CATALOG.read_text())
     bits = {
         k: eligible(owner_render(owner=w), catalog, owner=w)
@@ -428,7 +476,8 @@ def render():
     return "# Generated by python -m ci.quality.closed_root_owners\n" + yaml.safe_dump(bits)
 
 
-def main():
+def main() -> int:
+    """Write or check the generated closed-root admission bitmap."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()

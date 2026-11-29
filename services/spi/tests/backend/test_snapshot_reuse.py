@@ -2,6 +2,7 @@
 
 import copy
 import unittest
+from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
@@ -13,7 +14,10 @@ GOOD = {"issue_number": 0, "reason": "Different problem", "confidence": "low"}
 
 
 class ReviewReuseTests(unittest.TestCase):
-    def issues(self):
+    """Review reuse tests for snapshot churn without external writes."""
+
+    def issues(self) -> list[dict[str, object]]:
+        """Build 61 synthetic open issues with distinct numbers and comments."""
         return [
             {
                 "number": i,
@@ -25,15 +29,19 @@ class ReviewReuseTests(unittest.TestCase):
             for i in range(1, 62)
         ]
 
-    def prepare(self, issues, event=None):
+    def prepare(
+        self, issues: list[dict[str, object]], event: dict[str, object] | None = None
+    ) -> tuple[Model, dict[str, object]]:
+        """Run a first matching pass and return the model with its last progress proof."""
         m = Model(Mock(), "fake")
         m.call = Mock(return_value=GOOD)
         saved = []
         m.match(event or f.event(), issues, on_progress=lambda p: saved.append(copy.deepcopy(p)))
         assert m.call.call_count == 6
-        return m, saved[-1]
+        return m, cast("dict[str, object]", saved[-1])
 
-    def test_four_jobs_exact_partitions_survive_updates_inserts_deletes_reordering(self):
+    def test_four_jobs_exact_partitions_survive_updates_inserts_deletes_reordering(self) -> None:
+        """Prepared proofs survive comment edits, inserts, deletes and reordering."""
         original = self.issues()
         for index in range(4):
             m, proof = self.prepare(original, f.event(start="2026-11-03T13:00:0%dZ" % index))
@@ -61,7 +69,8 @@ class ReviewReuseTests(unittest.TestCase):
             assert len(retained) == (5 if index in (0, 2) else 6)
             assert proof["snapshot"] == original
 
-    def test_owner_model_prompt_and_content_proofs_fail_closed(self):
+    def test_owner_model_prompt_and_content_proofs_fail_closed(self) -> None:
+        """Unknown models, prompt changes and mutated proofs fail closed."""
         issues = self.issues()
         m, proof = self.prepare(issues)
         m.call.reset_mock()
@@ -95,7 +104,8 @@ class ReviewReuseTests(unittest.TestCase):
                 m.match(f.event(), issues, bad)
             m.call.assert_not_called()
 
-    def test_transfer_persisted_before_admission_and_legacy_never_rebound(self):
+    def test_transfer_persisted_before_admission_and_legacy_never_rebound(self) -> None:
+        """Transfers persist before admission and legacy proofs never rebind."""
         issues = self.issues()
         m, proof = self.prepare(issues)
         current = copy.deepcopy(issues)
@@ -109,12 +119,16 @@ class ReviewReuseTests(unittest.TestCase):
         m.match(f.event(), current, {"version": 2, **proof, "contract": "unknown"})
         assert m.call.call_count == 6
 
-    def test_closed_nominee_is_removed_and_semantic_final_recomputed(self):
+    def test_closed_nominee_is_removed_and_semantic_final_recomputed(self) -> None:
+        """A closed nominee is dropped and the semantic final pass recomputes."""
         issues = self.issues()
         m = Model(Mock(), "fake")
         saved = []
 
-        def choose(task, data, schema, deadline):
+        def choose(
+            task: str, data: dict[str, object], schema: object, deadline: float
+        ) -> dict[str, object]:
+            """Answer a batch call with the first open issue number."""
             return dict(GOOD, issue_number=data["open_issues"][0]["number"])
 
         m.call = Mock(side_effect=choose)
@@ -126,13 +140,17 @@ class ReviewReuseTests(unittest.TestCase):
         assert len(result["reviewed_numbers"]) == 60
         assert m.call.call_count > 1  # invalidated batch plus semantic nominee reduction
 
-    def test_selection_proof_survives_repeated_restart_deferral(self):
+    def test_selection_proof_survives_repeated_restart_deferral(self) -> None:
+        """Repeated admission deferrals keep the selection proof intact."""
         issues = self.issues()
         m = Model(Mock(), "fake")
         saved = []
         calls = [0]
 
-        def choose(task, data, schema, deadline):
+        def choose(
+            task: str, data: dict[str, object], schema: object, deadline: float
+        ) -> dict[str, object]:
+            """Count calls and defer admission on the eighth batch."""
             calls[0] += 1
             if calls[0] == 8:
                 msg = "LLM_ADMISSION_DEFERRED"
@@ -156,7 +174,8 @@ class ReviewReuseTests(unittest.TestCase):
         m.match(f.event(), issues, saved[-1])
         assert m.call.call_count == 4
 
-    def test_cheap_signature_same_universe_without_comments(self):
+    def test_cheap_signature_same_universe_without_comments(self) -> None:
+        """An unchanged signature reuses the universe without comment fetches."""
         g = GitHub(Mock(), "unused")
         g.issues = Mock(return_value=self.issues())
         g.comments = Mock()
@@ -166,10 +185,13 @@ class ReviewReuseTests(unittest.TestCase):
 
 
 class EarlyFenceTests(unittest.TestCase):
+    """Tests that unsafe fences defer analysis and preserve budgets."""
+
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
 
-    def test_twenty_safe_deferrals_zero_analysis_preserve_cache_and_budget(self):
+    def test_twenty_safe_deferrals_zero_analysis_preserve_cache_and_budget(self) -> None:
+        """Twenty safe deferrals analyse nothing and preserve cache and budget."""
         key = self.store.enqueue(f.event())["job_id"]
         self.store.claim()
         proof = {"private": "fake-proof"}
@@ -196,7 +218,8 @@ class EarlyFenceTests(unittest.TestCase):
         with self.store.db() as c:
             assert c.execute("select count(*) from job_failure_budget").fetchone()[0] == 0
 
-    def test_rollback_result_reset_retains_separate_checkpoint(self):
+    def test_rollback_result_reset_retains_separate_checkpoint(self) -> None:
+        """Result resets keep a separate checkpoint for rollback."""
         from core import Store
 
         model = Model(Mock(), "fake")
@@ -217,7 +240,8 @@ class EarlyFenceTests(unittest.TestCase):
         model.call.assert_not_called()
         assert self.store.match_checkpoint(key) == proof
 
-    def test_unsafe_intent_not_cleared_or_patient(self):
+    def test_unsafe_intent_not_cleared_or_patient(self) -> None:
+        """Unsafe intent is neither cleared nor treated as patient."""
         key = self.store.enqueue(f.event())["job_id"]
         self.store.claim()
         self.store.save(key, 3, {"publication_backend": "legacy"}, intent='{"number":7}')
@@ -232,10 +256,13 @@ class EarlyFenceTests(unittest.TestCase):
 
 
 class ChurnPublicationTests(unittest.TestCase):
+    """Tests that prepared jobs publish after own-bot snapshot churn."""
+
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
 
-    def test_four_prepared_jobs_eventually_publish_after_own_bot_updates(self):
+    def test_four_prepared_jobs_eventually_publish_after_own_bot_updates(self) -> None:
+        """Four prepared jobs publish one after another despite own-bot updates."""
         import hashlib
         from types import SimpleNamespace
 
@@ -264,7 +291,8 @@ class ChurnPublicationTests(unittest.TestCase):
             evidence = Mock()
             bundle_count = [0]
 
-            def collect(event):
+            def collect(event: dict[str, object]) -> dict[str, object]:
+                """Return an evidence bundle with one uniquely numbered log entry."""
                 bundle_count[0] += 1
                 return {
                     "bundle": prepare_bundle(
@@ -277,7 +305,8 @@ class ChurnPublicationTests(unittest.TestCase):
             evidence.collect.side_effect = collect
             stored = {}
 
-            def upload(key, raw):
+            def upload(key: str, raw: bytes) -> dict[str, object]:
+                """Store a bundle object once and return its S3 receipt fields."""
                 if key in stored:
                     assert stored[key] == raw
                 stored[key] = raw
@@ -329,7 +358,8 @@ class ChurnPublicationTests(unittest.TestCase):
                 )
                 jobs.append((key, event))
 
-            def post(method, path, body):
+            def post(method: str, path: str, body: dict[str, object]) -> dict[str, object]:
+                """Accept comment posts, record the publication and bump the issue snapshot."""
                 assert method == "POST"
                 assert path == "/issues/1/comments"
                 assert "fake " not in body["body"]

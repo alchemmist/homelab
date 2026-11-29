@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Offline-only NetBird pilot compiler. Never applies resources or calls production APIs."""
 
+from __future__ import annotations
+
 import argparse
 import base64
 import hashlib
@@ -11,7 +13,7 @@ import re
 import sys
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import Sequence, TypeGuard, cast
 
 import yaml
 
@@ -57,16 +59,19 @@ STUN_PORT = 3478
 HEALTH_PORT = 9000
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
+    """Raise ValueError when ok is false, keeping message as the full detail."""
     if not ok:
         raise ValueError(message)
 
 
-def text(value):
+def text(value: object) -> TypeGuard[str]:
+    """Return whether value is a non-blank string."""
     return isinstance(value, str) and bool(value.strip())
 
 
-def hostname(value):
+def hostname(value: object) -> bool:
+    """Return whether value is an approved public FQDN candidate."""
     return (
         text(value)
         and len(value) < 254
@@ -76,11 +81,12 @@ def hostname(value):
     )
 
 
-def identifier(value):
-    return text(value) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", value)
+def identifier(value: object) -> bool:
+    """Return whether value is a reviewed Kubernetes identifier candidate."""
+    return text(value) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", value) is not None
 
 
-def existing_node_host(value):
+def existing_node_host(value: object) -> bool:
     """Return whether value names an existing socrat node, not placement approval."""
     if not text(value):
         return False
@@ -92,7 +98,8 @@ def existing_node_host(value):
     return len(labels) > 1 and labels[0] in {"0", "1", "2", "3"} and labels[1] == "socrat"
 
 
-def validate(c):
+def validate(c: dict[str, object]) -> dict[str, object]:
+    """Validate the full pilot inputs document against the compiler schema."""
     expected = {
         "schema_version",
         "management_fqdn",
@@ -253,15 +260,24 @@ def validate(c):
     return c
 
 
-def image(name):
+def image(name: str) -> str:
+    """Return the locked image reference for one named image."""
     item = json.loads(LOCK.read_text())["images"][name]
+    def field(key: str) -> str:
+        """Read a required non-empty image lock field."""
+        value: object = item[key]
+        if not text(value):
+            msg = f"Invalid image {key} for {name}"
+            raise ValueError(msg)
+        return value
+
     if item.get("reference"):
-        return item["reference"]
-    return item["repository"] + ":" + item["tag"] + "@" + item["digest"]
+        return field("reference")
+    return field("repository") + ":" + field("tag") + "@" + field("digest")
 
 
-def witness_ready(path) -> None:
-    """Proof that Dex already has an external connector. localAuthDisabled fails closed without one."""
+def witness_ready(path: Path) -> None:
+    """Require a witness file proving an external connector exists."""
     data = json.loads(path.read_text())
     require(
         set(data) == {"external_connectors"},
@@ -273,8 +289,10 @@ def witness_ready(path) -> None:
     )
 
 
-def server_config(c, secrets, auth_mode="bootstrap"):
-    """Runtime config for v0.82.0 combined server.
+def server_config(
+    c: dict[str, object], secrets: dict[str, str], auth_mode: str = "bootstrap"
+) -> dict[str, object]:
+    """Build the runtime config for the v0.82.0 combined server.
 
     Simplified YAML only exposes `server`. Management.DisableDefaultPolicy is not
     loaded from this file (the management section is internal), so a new account
@@ -285,10 +303,14 @@ def server_config(c, secrets, auth_mode="bootstrap"):
     unless a non-local connector already exists.
     """
     require(auth_mode in ("bootstrap", "idp-only"), "auth mode invalid")
+    management_host = c["management_fqdn"]
+    if not text(management_host):
+        msg = "management_fqdn must be a non-empty string"
+        raise ValueError(msg)
     config = {
         "server": {
             "listenAddress": ":80",
-            "exposedAddress": "https://" + c["management_fqdn"] + ":443",
+            "exposedAddress": "https://" + management_host + ":443",
             "stunPorts": [STUN_PORT],
             "metricsPort": 9090,
             "healthcheckAddress": ":9000",
@@ -299,12 +321,12 @@ def server_config(c, secrets, auth_mode="bootstrap"):
             "disableGeoliteUpdate": True,
             "authSecret": secrets["NB_RELAY_SECRET"],
             "auth": {
-                "issuer": "https://" + c["management_fqdn"] + "/oauth2",
+                "issuer": "https://" + management_host + "/oauth2",
                 "localAuthDisabled": auth_mode == "idp-only",
                 "signKeyRefreshEnabled": True,
                 "sessionCookieEncryptionKey": secrets["NB_COOKIE_KEY"],
                 "dashboardRedirectURIs": [
-                    "https://" + c["management_fqdn"] + x for x in ["/nb-auth", "/nb-silent-auth"]
+                    "https://" + management_host + x for x in ["/nb-auth", "/nb-silent-auth"]
                 ],
                 "cliRedirectURIs": ["http://localhost:53000/"],
             },
@@ -320,7 +342,8 @@ def server_config(c, secrets, auth_mode="bootstrap"):
     return config
 
 
-def account_settings(c):
+def account_settings(c: dict[str, object]) -> dict[str, object]:
+    """Return the pilot account settings merge document."""
     require(
         c["review"].get("authentik_groups_claim_verified") is True,
         "Authentik groups claim is not verified",
@@ -345,7 +368,7 @@ def account_settings(c):
     }
 
 
-def port_forward_sources(cidrs):
+def port_forward_sources(cidrs: Sequence[str] | None) -> list[str]:
     """Node and CNI-bridge addresses that may open a port-forward. Not pod or Service CIDRs."""
     require(
         isinstance(cidrs, list) and 1 <= len(cidrs) <= 8,
@@ -367,7 +390,9 @@ def port_forward_sources(cidrs):
     return cleaned
 
 
-def ingress_allowed(policy, source, port, protocol="TCP") -> bool:
+def ingress_allowed(
+    policy: dict[str, object], source: str, port: int, protocol: str = "TCP"
+) -> bool:
     """Return whether one ingress rule matches the source."""
     source_ip = ipaddress.ip_address(source)
     for rule in policy["spec"].get("ingress") or []:
@@ -395,8 +420,12 @@ def ingress_allowed(policy, source, port, protocol="TCP") -> bool:
     return False
 
 
-def manifests(c, publication="internal", port_forward_cidrs=None):
-    """Control plane only. No router, Secret, or Argo Application.
+def manifests(
+    c: dict[str, object],
+    publication: str = "internal",
+    port_forward_cidrs: Sequence[str] | None = None,
+) -> list[dict[str, object]]:
+    """Build the control-plane manifests only. No router, Secret, or Argo Application.
 
     Internal publication is the first apply: namespace, data PVC, server and
     dashboard Deployments, and a NetworkPolicy. No Service, Ingress, or NodePort.
@@ -408,7 +437,13 @@ def manifests(c, publication="internal", port_forward_cidrs=None):
     """
     require(publication in ("internal", "edge"), "publication invalid")
 
-    def obj(kind, name, namespace, api="v1", **fields) -> dict[str, object]:
+    def obj(
+        kind: str,
+        name: str,
+        namespace: str | None,
+        api: str = "v1",
+        **fields: object,
+    ) -> dict[str, object]:
         meta = {"name": name}
         if namespace:
             meta["namespace"] = namespace
@@ -584,7 +619,7 @@ def manifests(c, publication="internal", port_forward_cidrs=None):
     return result
 
 
-def forwarder_files(c):
+def forwarder_files(c: dict[str, object]) -> dict[str, str]:
     """In-namespace proxy. ipAllowList uses the socket address, not X-Forwarded-For."""
     server = "server." + NS + ".svc.cluster.local:80"
     dashboard = "dashboard." + NS + ".svc.cluster.local:80"
@@ -705,7 +740,8 @@ def forwarder_files(c):
     }
 
 
-def edge_manifests(c):
+def edge_manifests(c: dict[str, object]) -> list[dict[str, object]]:
+    """Build the netbird-edge manifests: ConfigMap, Deployment, Services, and Ingresses."""
     files = forwarder_files(c)
     labels = {"app": "netbird-edge-forwarder"}
     docs = [obj_edge("ConfigMap", "edge-forwarder", data=files)]
@@ -796,7 +832,8 @@ def edge_manifests(c):
     return docs
 
 
-def obj_edge(kind, name, api="v1", **fields):
+def obj_edge(kind: str, name: str, api: str = "v1", **fields: object) -> dict[str, object]:
+    """Build a netbird-edge namespace manifest object with control-plane labels."""
     return {
         "apiVersion": api,
         "kind": kind,
@@ -809,7 +846,15 @@ def obj_edge(kind, name, api="v1", **fields):
     }
 
 
-def ingress(c, name, paths, port, scheme, priority):
+def ingress(
+    c: dict[str, object],
+    name: str,
+    paths: Sequence[str],
+    port: int,
+    scheme: str | None,
+    priority: str,
+) -> dict[str, object]:
+    """Build one netbird-edge Ingress object for the given edge path rules."""
     annotations = {
         "traefik.ingress.kubernetes.io/router.entrypoints": "websecure",
         "traefik.ingress.kubernetes.io/router.priority": priority,
@@ -849,8 +894,8 @@ def ingress(c, name, paths, port, scheme, priority):
     return body
 
 
-def validate_internal(c):
-    """First-stage inputs. DNS, STUN, and Ingress reviews belong to edge publication."""
+def validate_internal(c: dict[str, object]) -> dict[str, object]:
+    """Validate first-stage inputs. DNS, STUN, and Ingress reviews belong to edge publication."""
     require(
         isinstance(c, dict) and c.get("schema_version") == 1,
         "unsupported schema_version",
@@ -868,8 +913,8 @@ def validate_internal(c):
     return c
 
 
-def validate_control_plane(c):
-    """Edge publication inputs. Router placement and resource grants are not required."""
+def validate_control_plane(c: dict[str, object]) -> dict[str, object]:
+    """Validate edge publication inputs. Router placement and resource grants not required."""
     require(
         isinstance(c, dict) and c.get("schema_version") == 1,
         "unsupported schema_version",
@@ -891,7 +936,8 @@ def validate_control_plane(c):
     return c
 
 
-def router_compose(c, peer):
+def router_compose(c: dict[str, object], peer: dict[str, object]) -> dict[str, object]:
+    """Build the compose document for one SSH routing-peer NetBird router."""
     return {
         "services": {
             "routing-peer": {
@@ -927,7 +973,9 @@ def router_compose(c, peer):
     }
 
 
-def access_requests(c, bindings, snapshot):
+def access_requests(
+    c: dict[str, object], bindings: dict[str, object], snapshot: dict[str, object]
+) -> list[dict[str, object]]:
     """Compile only against reviewed IDs from an EMPTY, dedicated pilot account/network."""
     require(
         set(snapshot) == {"policies", "routes", "groups", "peers", "networks"},
@@ -1068,7 +1116,10 @@ def access_requests(c, bindings, snapshot):
     return requests
 
 
-def dump(path, value, yaml_format=False, private=False) -> None:
+def dump(
+    path: Path, value: object, yaml_format: bool = False, private: bool = False
+) -> None:
+    """Write one value as YAML or JSON, refusing to overwrite existing files."""
     # No overwrites or symlink following; runtime output must be on a protected local tmpfs.
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     fd = os.open(path, flags, 0o600 if private else 0o644)
@@ -1080,7 +1131,9 @@ def dump(path, value, yaml_format=False, private=False) -> None:
         )
 
 
-def render_control_plane(c, out, port_forward_cidrs) -> None:
+def render_control_plane(
+    c: dict[str, object], out: Path, port_forward_cidrs: Sequence[str]
+) -> None:
     """Write the internal-only manifests. Does not write Services, Ingress, or routers."""
     validate_internal(c)
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -1088,7 +1141,8 @@ def render_control_plane(c, out, port_forward_cidrs) -> None:
         yaml.safe_dump_all(manifests(c, "internal", port_forward_cidrs), f, sort_keys=False)
 
 
-def render(c, out) -> None:
+def render(c: dict[str, object], out: Path) -> None:
+    """Write the edge manifests and derived artifacts into a fresh output directory."""
     # Host-router generation is a separate artifact. router_compose stays the old interface.
     require(
         not any(existing_node_host(p["host"]) for p in c["routing_peers"]),
@@ -1120,6 +1174,7 @@ def render(c, out) -> None:
 
 
 def verify_images() -> None:
+    """Verify locked image pins against the Docker Hub registry without mutating state."""
     for name, item in json.loads(LOCK.read_text())["images"].items():
         if item.get("skip_registry_verify"):
             require(
@@ -1165,6 +1220,7 @@ def verify_images() -> None:
 
 
 def main() -> None:
+    """Parse argv, run the selected compiler command, and emit the local artifact reports."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "command",

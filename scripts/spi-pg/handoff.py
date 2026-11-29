@@ -28,17 +28,44 @@ ADMIT = ("/enqueue", "/enqueue-group", "/telegram-receipt")
 
 
 @contextmanager
-def txn() -> Iterator[psycopg.Connection[psycopg.Row]]:
+def txn() -> Iterator[psycopg.Connection]:
     """Open one advisory-locked transaction against the handoff database."""
     with psycopg.connect(URL, connect_timeout=5, row_factory=factory) as d:
         d.execute("SELECT pg_advisory_xact_lock(%s)", (LOCK,))
         yield d
 
 
+def admitted_mode_live(db: psycopg.Connection) -> bool:
+    """Read the one handoff.mode row's live flag, failing loud if it is missing.
+
+    handoff.mode is a singleton the deployment creates once, so its single row always
+    exists; the None the driver's fetchone type admits means the table was never
+    seeded, which must fail fast rather than be read as a mapping.
+    """
+    row = db.execute("SELECT live FROM handoff.mode").fetchone()
+    if row is None:
+        msg = "handoff.mode singleton row is missing"
+        raise RuntimeError(msg)
+    return bool(row["live"])
+
+
+def one_value(db: psycopg.Connection, query: str, column: str) -> object:
+    """Read one named column of the single row an aggregate query returns.
+
+    Every caller below runs a count or EXISTS that always yields exactly one row, so
+    the None fetchone admits is a malformed query and must fail fast.
+    """
+    row = db.execute(query).fetchone()
+    if row is None:
+        msg = f"aggregate query returned no row: {query}"
+        raise RuntimeError(msg)
+    return row[column]
+
+
 def admit(path: str, data: dict[str, object]) -> object:
     """Route one admitted request through the temporary handoff transaction."""
     with txn() as d:
-        if not d.execute("SELECT live FROM handoff.mode").fetchone()["live"]:
+        if not admitted_mode_live(d):
             d.execute("SET LOCAL search_path=handoff")
         c = Conn(d)
         st = SimpleNamespace(db=lambda: nullcontext(c))
@@ -77,10 +104,10 @@ def admit(path: str, data: dict[str, object]) -> object:
 def activate() -> None:
     """Merge admitted handoff rows into the live public tables once, atomically."""
     with txn() as d:
-        if d.execute("SELECT live FROM handoff.mode").fetchone()["live"] is not False:
+        if admitted_mode_live(d) is not False:
             msg = "handoff mode must still be live=false at activation"
             raise RuntimeError(msg)
-        if not d.execute("SELECT EXISTS(SELECT FROM public.jobs) ready").fetchone()["ready"]:
+        if not bool(one_value(d, "SELECT EXISTS(SELECT FROM public.jobs) ready", "ready")):
             msg = "public jobs table must exist before activation"
             raise RuntimeError(msg)
         d.execute(
@@ -101,9 +128,9 @@ def activate() -> None:
             )
         print(
             "merged admissions:",
-            d.execute("SELECT count(*) n FROM handoff.jobs").fetchone()["n"],
+            one_value(d, "SELECT count(*) n FROM handoff.jobs", "n"),
             "receipt events:",
-            d.execute("SELECT count(*) n FROM handoff.telegram_receipt_events").fetchone()["n"],
+            one_value(d, "SELECT count(*) n FROM handoff.telegram_receipt_events", "n"),
         )
         d.execute("UPDATE handoff.mode SET live=true")
 

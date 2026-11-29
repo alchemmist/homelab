@@ -9,6 +9,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 [lint.per-file-ignores]
 # Behavior names document pytest functions and unittest methods in test modules.
 "tests/**/test_*.py" = ["D102", "D103"]
+# The closed-health fleet test is one exhaustive render-and-assert scenario per
+# case; the fixture socket's context-manager return is exercised through the
+# probe's own code path, so the type-stub style rules stay per-file ignored.
+"tests/test_closed_health_fleet.py" = ["C901", "PLR0915", "PYI034"]
 # Pytest rewrites assertions in the tests tree (unchanged assertion policy).
 "**/tests/**" = ["S101"]
 # Tests load modules inside test functions to isolate runpy/importlib reloads
@@ -42,6 +46,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and must propagate each batch's own ruff exit status (tests pin that
 # contract on the raw runner), which the failing dispatcher cannot carry.
 "ci/quality/ruff_scope.py" = ["S603"]
+# The reviewed closed-root admission compiler: the reviewed matcher is one
+# exhaustive guard chain by design (every branch pins a reviewed contract and
+# cannot move behind a shared helper without weakening the review), and its
+# fixed-argv helm render is the reviewed execution site like the drivers above.
+"ci/quality/closed_root_owners.py" = ["S603", "C901", "PLR0911", "PLR0912", "PLR0913"]
 # Copy-deployed VPN operational programs (persist() ships these single files
 # to hosts without a repo checkout): reviewed fixed-operand subprocess calls
 # are their documented function, and routing them through ci.quality.common
@@ -202,6 +211,18 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # fixed reviewed subprocess/socket calls, bounded retry loops and guard chains
 # are inseparable safety steps under a single tree lock.
 "tools/watchdog/runtime/relay.py" = ["TRY300", "TRY301", "PLR2004", "S603", "S607", "S104", "C901", "PLR0912", "PLR0915", "T201"]
+# The watchdog runtime keeps guarded_workloads(running) positional with a boolean
+# default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
+# FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
+"tools/watchdog/runtime/server.py" = ["FBT001"]
+# The native four-host metrics canary runs entirely inside one private
+# /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
+# requires root, a non-symlink path whose parent is exactly /var/tmp and whose
+# name carries the canary prefix, then requires the directory to be root-owned
+# with a 0o700 mode before any write. The path is a reviewed controller literal
+# (never attacker-influenced) chosen for reboot-durable evidence, so the S108
+# host-tmp heuristic does not apply.
+"ansible/scripts/otel-host-metrics-canary.py" = ["S108"]
 
 # The HOME egress tool is one reviewed sequential CAS/state guard chain per mode
 # (apply, boot, direct-probe upgrade); its branches are inseparable safety steps.
@@ -327,4 +348,20 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # endpoints pinned in discovery(), and the accepted return sits at the end of the
 # audited JWT_ERRORS handler chain.
 "services/spi/frontend/queue_oidc.py" = ["N818", "S105", "S310", "TRY300"]
+# Server.__init__ overrides socketserver.TCPServer.__init__; Liskov requires keeping
+# the stdlib's own capitalized RequestHandlerClass parameter name and its positional
+# boolean bind_and_activate default, so these three names are not free to rename.
+# The pod listener's fixed 0.0.0.0 bind is the reviewed S104 exemption (edge admits
+# one Host name), and the non-object worker answer keeps its reviewed ValueError
+# reason (TRY004) because the HEAD wire contract pins the exception class.
+"services/spi/frontend/queue_web.py" = ["N803", "FBT001", "FBT002", "S104", "TRY004"]
+# Server.__init__ overrides socketserver/HTTPServer.__init__; Liskov requires keeping
+# the stdlib's own capitalized RequestHandlerClass parameter name and its positional
+# boolean bind_and_activate default, so these three names are not free to rename.
+"services/rustfs_gateway/gateway.py" = ["N803", "FBT001", "FBT002"]
 "services/**" = ["INP001"]
+# Vendor type stubs restate the pinned driver's own exception names, several of which
+# (psycopg.errors.QueryCanceled, DeadlockDetected, ...) carry no `Error` suffix. Ruff's
+# N818 would rename them away from the vendor spelling the backend catches by SQLSTATE,
+# so the rule is silenced for the one file that declares those classes.
+"ci/quality/stubs/psycopg/errors/__init__.pyi" = ["N818"]

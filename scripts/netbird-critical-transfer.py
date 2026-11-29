@@ -82,7 +82,7 @@ def _verify_sqlite(src: sqlite3.Connection) -> None:
         raise RuntimeError(msg)
 
 
-def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection) -> set[str]:
+def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> set[str]:
     """Require identical public-table sets and the reviewed Dex ledger."""
     st = {
         r[0]
@@ -95,7 +95,11 @@ def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection)
         msg = "Source and target table sets differ: " + name
         raise RuntimeError(msg)
     if name == "idp":
-        pg_count = db.execute("select count(*) from migrations").fetchone()[0]
+        pg_row = db.execute("select count(*) from migrations").fetchone()
+        if pg_row is None:
+            msg = "Dex PostgreSQL migration ledger count query returned no row"
+            raise RuntimeError(msg)
+        pg_count = pg_row[0]
         if pg_count != DEX_MIGRATIONS_PG:
             msg = "Dex pg migration ledger must keep its reviewed count"
             raise RuntimeError(msg)
@@ -112,7 +116,7 @@ def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection)
     return tables
 
 
-def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connection) -> int:
+def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> int:
     """Copy one reviewed table and verify the transferred values."""
     cols = list(
         db.execute(
@@ -162,7 +166,7 @@ def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connecti
     sel = ",".join(q(n) + ("::text" if k in ("json", "jsonb") else "") for n, k in cols)
     actual = [
         tuple(
-            json.dumps(json.loads(v), sort_keys=True)
+            json.dumps(json.loads(cast("str", v)), sort_keys=True)
             if k in ("json", "jsonb") and v is not None
             else convert(v, k)
             for (_, k), v in zip(cols, r, strict=False)
@@ -186,7 +190,7 @@ def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connecti
     return len(rows)
 
 
-def move(name: str, src: sqlite3.Connection, db: psycopg.Connection) -> None:
+def move(name: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> None:
     """Move one reviewed NetBird source database into its isolated target."""
     _verify_sqlite(src)
     tables = _verify_pg_ready(name, src, db)

@@ -48,7 +48,7 @@ def _verify_source_clean(src: sqlite3.Connection) -> None:
         raise RuntimeError(msg)
 
 
-def _verify_schema(src: sqlite3.Connection, db: psycopg.Connection) -> "list[str]":
+def _verify_schema(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> "list[str]":
     """Apply the reviewed schema and verify the exact reviewed table set."""
     if db.execute("select from pg_tables where schemaname='public'").fetchone():
         msg = "Target database must be empty before the import"
@@ -69,7 +69,7 @@ def _verify_schema(src: sqlite3.Connection, db: psycopg.Connection) -> "list[str
     return tabs
 
 
-def _verify_columns(src: sqlite3.Connection, db: psycopg.Connection, t: str) -> "list[str]":
+def _verify_columns(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], t: str) -> "list[str]":
     """Verify one table's column list matches the applied PostgreSQL schema."""
     cols = [str(r[1]) for r in src.execute("pragma table_info(" + t + ")")]
     if cols != [
@@ -85,7 +85,7 @@ def _verify_columns(src: sqlite3.Connection, db: psycopg.Connection, t: str) -> 
     return cols
 
 
-def _copy_table(src: sqlite3.Connection, db: psycopg.Connection, t: str) -> int:
+def _copy_table(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], t: str) -> int:
     """Copy one reviewed table and verify its row-receipt and count."""
     table = sql.Identifier(t)
     cols = _verify_columns(src, db, t)
@@ -108,7 +108,7 @@ def _copy_table(src: sqlite3.Connection, db: psycopg.Connection, t: str) -> int:
     return count
 
 
-def transfer(src: sqlite3.Connection, db: psycopg.Connection) -> int:
+def transfer(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> int:
     """Import every reviewed table and return the verified row total."""
     _verify_source_clean(src)
     tabs = _verify_schema(src, db)

@@ -15,17 +15,22 @@ from queue_admin import QueueAdmin, authorized
 
 
 class QueueAdminTests(unittest.TestCase):
-    def setUp(self):
+    """Admin HTTP contract for the durable job queue."""
+
+    def setUp(self) -> None:
+        """Create an isolated SQLite store and one seeded queued job."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = Store(Path(self.temp.name) / "queue.sqlite")
         self.api = QueueAdmin(self.store)
         self.key = self.store.enqueue(f.event())["job_id"]
 
-    def row(self):
+    def row(self) -> dict[str, object]:
+        """Fetch the minimal DTO for the seeded job."""
         return next(x for x in self.api.list({})["items"] if x["id"] == self.key)
 
-    def test_dedicated_auth_does_not_accept_worker_key_duplicates_or_non_ascii(self):
+    def test_dedicated_auth_does_not_accept_worker_key_duplicates_or_non_ascii(self) -> None:
+        """Queue auth ignores the worker header, non-ASCII, and empty tokens."""
         token = "local-fixture-" * 4
         headers = Message()
         headers["X-Worker-Token"] = token
@@ -39,7 +44,8 @@ class QueueAdminTests(unittest.TestCase):
         assert not authorized(other, token)
         assert not authorized(other, "")
 
-    def test_minimal_dto_no_raw_event_result_or_fences(self):
+    def test_minimal_dto_no_raw_event_result_or_fences(self) -> None:
+        """The list DTO exposes safe fields and hides raw event/intent/fences."""
         value = self.row()
         assert value["can_cancel"]
         assert value["state"] == "queued"
@@ -48,7 +54,8 @@ class QueueAdminTests(unittest.TestCase):
             assert field not in value
         assert self.api.list({})["limits"]["tokens_per_minute"] == 30000
 
-    def test_cancel_preserves_row_checkpoint_budget_and_previous_error_audit(self):
+    def test_cancel_preserves_row_checkpoint_budget_and_previous_error_audit(self) -> None:
+        """Cancellation keeps the safe checkpoint, budget row, and prior error."""
         with self.store.db() as c:
             c.execute(
                 "UPDATE jobs SET state='retry',error='GITHUB_READ_TIMEOUT',result=? WHERE id=?",
@@ -72,29 +79,33 @@ class QueueAdminTests(unittest.TestCase):
             assert audit["previous_error"] == "GITHUB_READ_TIMEOUT"
             assert audit["previous_state"] == "retry"
         assert self.api.list({})["total"] == 0
-        assert self.store.enqueue(f.event())["duplicate"] == True
+        assert self.store.enqueue(f.event())["duplicate"]
         assert self.store.get(self.key)["state"] == "cancelled"
 
-    def test_duplicate_cancel_has_one_audit_receipt(self):
+    def test_duplicate_cancel_has_one_audit_receipt(self) -> None:
+        """Replaying a cancellation is idempotent and writes a single audit row."""
         request = {"job_id": self.key, "expected_updated": self.row()["updated"]}
         self.api.cancel(request)
         assert self.api.cancel(request)["already_applied"]
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()[0] == 1
 
-    def test_stale_version_rejected_after_claim(self):
+    def test_stale_version_rejected_after_claim(self) -> None:
+        """A cancellation with a stale version is rejected once the job is claimed."""
         item = self.row()
         self.store.claim()
         with pytest.raises(Failure):
             self.api.cancel({"job_id": self.key, "expected_updated": item["updated"]})
         assert self.store.get(self.key)["state"] == "processing"
 
-    def test_cancel_wins_then_claim_cannot_take_it(self):
+    def test_cancel_wins_then_claim_cannot_take_it(self) -> None:
+        """A cancelled job is never handed out to a later claim."""
         item = self.row()
         self.api.cancel({"job_id": self.key, "expected_updated": item["updated"]})
         assert not self.store.claim().get("job_id")
 
-    def test_wait_owner_never_cancellable_even_if_job_is_retry(self):
+    def test_wait_owner_never_cancellable_even_if_job_is_retry(self) -> None:
+        """A job with a live wait owner stays non-cancellable even in retry state."""
         self.store.claim()
         owner = self.store.owners.bind(self.key, "123", "durable-v1", "match", time.time())
         self.store.owners.defer(owner, "LLM_ADMISSION_DEFERRED", 61, time.time())
@@ -105,7 +116,8 @@ class QueueAdminTests(unittest.TestCase):
         with pytest.raises(Failure, match="QUEUE_ITEM_NOT_CANCELLABLE"):
             self.api.cancel({"job_id": self.key, "expected_updated": item["updated"]})
 
-    def test_terminal_and_publication_states_are_not_cancellable(self):
+    def test_terminal_and_publication_states_are_not_cancellable(self) -> None:
+        """Terminal and publication-held states all reject cancellation."""
         for state, intent, issue, result in [
             ("complete", None, 0, {}),
             ("dead", None, 0, {}),
@@ -125,7 +137,8 @@ class QueueAdminTests(unittest.TestCase):
                 with pytest.raises(Failure, match="QUEUE_ITEM_NOT_CANCELLABLE"):
                     self.api.cancel({"job_id": self.key, "expected_updated": current["updated"]})
 
-    def test_audit_failure_rolls_back_cancellation(self):
+    def test_audit_failure_rolls_back_cancellation(self) -> None:
+        """An audit-trigger failure rolls the whole cancellation back."""
         with self.store.db() as c:
             if self.store.pg_url:
                 c.execute(
@@ -143,7 +156,8 @@ class QueueAdminTests(unittest.TestCase):
             self.api.cancel({"job_id": self.key, "expected_updated": item["updated"]})
         assert self.store.get(self.key)["state"] == "queued"
 
-    def seed_ordering(self):
+    def seed_ordering(self) -> list[str]:
+        """Insert a deterministic set of jobs to exercise cursor ordering."""
         keys = [self.key]
         for n in range(1, 12):
             value = f.event()
@@ -173,7 +187,8 @@ class QueueAdminTests(unittest.TestCase):
                 c.execute("INSERT OR REPLACE INTO job_failure_budget VALUES(?,?)", (key, n % 2))
         return keys
 
-    def test_default_oldest_created_not_stage_or_processing_priority(self):
+    def test_default_oldest_created_not_stage_or_processing_priority(self) -> None:
+        """Default listing orders by oldest created, ignoring stage/processing bias."""
         self.seed_ordering()
         rows = self.api.list({})["items"]
         assert [(r["created"], r["id"]) for r in rows] == sorted(
@@ -182,7 +197,8 @@ class QueueAdminTests(unittest.TestCase):
         assert self.api.list({})["sort"] == "created"
         assert self.api.list({})["direction"] == "asc"
 
-    def test_cursor_all_sorts_directions_exact_ties_and_global_order(self):
+    def test_cursor_all_sorts_directions_exact_ties_and_global_order(self) -> None:
+        """The all cursor sorts every direction, breaks ties, and stays globally ordered."""
         self.seed_ordering()
         for sort in ("created", "alert", "state", "progress"):
             for direction in ("asc", "desc"):
@@ -219,7 +235,8 @@ class QueueAdminTests(unittest.TestCase):
                     ]
                     assert order == sorted(order, reverse=direction == "desc")
 
-    def test_created_cursor_does_not_skip_after_earlier_cancellation_or_new_arrival(self):
+    def test_created_cursor_does_not_skip_after_earlier_cancellation_or_new_arrival(self) -> None:
+        """The created cursor neither skips nor repeats after cancellations or arrivals."""
         self.seed_ordering()
         first = self.api.list({"limit": 3})
         row = first["items"][0]
@@ -230,10 +247,11 @@ class QueueAdminTests(unittest.TestCase):
         new = self.store.enqueue(value)["job_id"]
         following = self.api.list({"after": first["next_cursor"], "limit": 100})["items"]
         assert len(following) == 10
-        assert len(set(r["id"] for r in first["items"] + following)) == 13
+        assert len({r["id"] for r in first["items"] + following}) == 13
         assert new in [r["id"] for r in following]
 
-    def test_invalid_cursor_order_values_and_sql_are_rejected(self):
+    def test_invalid_cursor_order_values_and_sql_are_rejected(self) -> None:
+        """Malformed cursor/order parameters and injection attempts are rejected."""
         self.seed_ordering()
         cursor = self.api.list({"limit": 2})["next_cursor"]
         for query in (
@@ -251,7 +269,8 @@ class QueueAdminTests(unittest.TestCase):
                 self.api.list(query)
         assert self.api.list({})["total"] == 12
 
-    def seed_batch(self, count):
+    def seed_batch(self, count: int) -> list[str]:
+        """Bulk-insert a batch of jobs and return their identifiers."""
         event = json.dumps(f.event())
         values = [
             (hashlib.sha256(("batch" + str(n)).encode()).hexdigest(), event) for n in range(count)
@@ -263,7 +282,8 @@ class QueueAdminTests(unittest.TestCase):
             )
         return [{"job_id": key, "expected_updated": 1} for key, _ in values]
 
-    def test_bulk_400_one_transaction_preserves_history_and_is_idempotent(self):
+    def test_bulk_400_one_transaction_preserves_history_and_is_idempotent(self) -> None:
+        """A bulk cancel is one transaction, preserves history, and is idempotent."""
         from unittest.mock import patch
 
         batch = self.seed_batch(400)
@@ -288,7 +308,8 @@ class QueueAdminTests(unittest.TestCase):
             assert c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()[0] == 400
         assert self.store.get(self.key)["state"] == "queued"  # unselected arrival untouched
 
-    def test_bulk_skips_changed_owned_and_publication_rows_in_same_commit(self):
+    def test_bulk_skips_changed_owned_and_publication_rows_in_same_commit(self) -> None:
+        """Bulk cancel skips changed, owned, and publication rows within one commit."""
         self.store.claim()
         owner = self.store.owners.bind(self.key, "123", "durable-v1", "match", time.time())
         self.store.owners.defer(owner, "LLM_ADMISSION_DEFERRED", 61, time.time())
@@ -318,7 +339,8 @@ class QueueAdminTests(unittest.TestCase):
         assert "JOB_NOT_FOUND" in [r["code"] for r in result["skipped"]]
         assert self.store.get(self.key)["state"] == "processing"
 
-    def test_bulk_audit_error_rolls_back_entire_batch(self):
+    def test_bulk_audit_error_rolls_back_entire_batch(self) -> None:
+        """An audit error mid-batch rolls back the entire bulk operation."""
         batch = self.seed_batch(10)
         with self.store.db() as c:
             if self.store.pg_url:
@@ -342,7 +364,8 @@ class QueueAdminTests(unittest.TestCase):
             assert c.execute("SELECT count(*) FROM jobs WHERE state='cancelled'").fetchone()[0] == 0
             assert c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()[0] == 0
 
-    def test_bulk_rejects_invalid_or_duplicate_input_without_partial_writes(self):
+    def test_bulk_rejects_invalid_or_duplicate_input_without_partial_writes(self) -> None:
+        """Invalid or duplicate bulk input is rejected with no partial writes."""
         batch = self.seed_batch(1)
         for bad in (
             {},
@@ -359,7 +382,8 @@ class QueueAdminTests(unittest.TestCase):
                 self.api.cancel_batch(bad)
         assert self.store.get(batch[0]["job_id"])["state"] == "queued"
 
-    def test_bulk_maximum_stays_inside_fixed_http_body_and_response_bounds(self):
+    def test_bulk_maximum_stays_inside_fixed_http_body_and_response_bounds(self) -> None:
+        """The bulk maximum keeps request body and response within fixed bounds."""
         from queue_admin import MAX_CANCEL_BATCH
 
         batch = self.seed_batch(MAX_CANCEL_BATCH)
@@ -370,7 +394,8 @@ class QueueAdminTests(unittest.TestCase):
         assert len(result["skipped"]) == MAX_CANCEL_BATCH
         assert len(json.dumps(result).encode()) < 512000
 
-    def test_query_and_cancel_validation(self):
+    def test_query_and_cancel_validation(self) -> None:
+        """Query and cancel endpoints validate their inputs and reject bad requests."""
         for bad in (
             {"state": "all;DROP TABLE jobs"},
             {"limit": True},

@@ -14,6 +14,11 @@
         "D102",
         "D103"
       ],
+      "tests/test_closed_health_fleet.py": [
+        "C901",
+        "PLR0915",
+        "PYI034"
+      ],
       "**/tests/**": [
         "S101"
       ],
@@ -110,6 +115,13 @@
       ],
       "ci/quality/ruff_scope.py": [
         "S603"
+      ],
+      "ci/quality/closed_root_owners.py": [
+        "S603",
+        "C901",
+        "PLR0911",
+        "PLR0912",
+        "PLR0913"
       ],
       "ci/quality/install_collections.py": [
         "S603"
@@ -218,6 +230,12 @@
         "PLR0912",
         "PLR0915",
         "T201"
+      ],
+      "tools/watchdog/runtime/server.py": [
+        "FBT001"
+      ],
+      "ansible/scripts/otel-host-metrics-canary.py": [
+        "S108"
       ],
       "ansible/scripts/vpn-home-transit-egress.py": [
         "C901",
@@ -457,6 +475,21 @@
       ],
       "deploy/storage/thanos-warm-seed/bootstrap_reader.py": [
         "S108"
+      ],
+      "services/spi/frontend/queue_web.py": [
+        "N803",
+        "FBT001",
+        "FBT002",
+        "S104",
+        "TRY004"
+      ],
+      "services/rustfs_gateway/gateway.py": [
+        "N803",
+        "FBT001",
+        "FBT002"
+      ],
+      "ci/quality/stubs/psycopg/errors/__init__.pyi": [
+        "N818"
       ]
     },
     "ignoreReasons": {
@@ -490,7 +523,9 @@
     ],
     "mypyPath": [
       "charts/spi-triage/files",
-      "tests/spi_triage"
+      "tests/spi_triage",
+      "services/spi/frontend",
+      "ci/quality/stubs"
     ],
     "errorCodes": [
       "explicit-override",

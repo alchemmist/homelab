@@ -16,6 +16,11 @@ import urllib.request
 from datetime import datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
+from collections.abc import Callable, Iterator, Mapping
+from typing import TYPE_CHECKING, NoReturn
+
+if TYPE_CHECKING:
+    from core import Store
 
 from core import (
     ASSIGNMENT,
@@ -42,7 +47,7 @@ Return only JSON satisfying the supplied schema. Never invent metrics, code loca
 REQUEST_DEADLINE = threading.local()
 
 
-def metric_summary(value):
+def metric_summary(value: Mapping[str, object]) -> Mapping[str, object]:
     """Keep observed extrema/trend without sending repetitive sample arrays to LLM."""
     data = value.get("data", {}) if isinstance(value, dict) else {}
     if data.get("resultType") not in ("matrix", "vector"):
@@ -79,16 +84,23 @@ def metric_summary(value):
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    """Redirect handler that refuses every redirect (SSRF guard)."""
+
+    def redirect_request(self, *args: object, **kwargs: object) -> NoReturn:
+        """Refuse to follow any redirect by raising Failure."""
         msg = "HTTP_REDIRECT_FORBIDDEN"
         raise Failure(msg)
 
 
 class HTTP:
-    def __init__(self):
+    """HTTP client with redirect policy and response-size ceiling."""
+
+    def __init__(self) -> None:
+        """Initialize the transport."""
         self.opener = urllib.request.build_opener(NoRedirect())
 
-    def request(self, method, url, headers=None, body=None, timeout=30, limit=2_000_000):
+    def request(self, method: str, url: str, headers: Mapping[str, str] | None = None, body: object = None, timeout: float = 30, limit: int = 2_000_000) -> object:
+        """Request."""
         remaining = getattr(REQUEST_DEADLINE, "at", time.monotonic() + timeout) - time.monotonic()
         if remaining < 1:
             msg = "REQUEST_BUDGET_EXCEEDED"
@@ -161,7 +173,10 @@ class HTTP:
 
 
 class GitHub:
-    def __init__(self, http, token_file, repo="alchemmist/homelab"):
+    """GitHub REST transport for pinned alchemmist/homelab."""
+
+    def __init__(self, http: HTTP, token_file: str, repo: str = "alchemmist/homelab") -> None:
+        """Initialize the transport."""
         if repo != "alchemmist/homelab":
             msg = "REPOSITORY_NOT_ALLOWED"
             raise Failure(msg)
@@ -169,7 +184,8 @@ class GitHub:
         self.token_file = token_file
         self.root = "https://api.github.com/repos/" + repo
 
-    def request(self, method, path, body=None):
+    def request(self, method: str, path: str, body: object = None) -> object:
+        """Request."""
         if not path.startswith("/") or ".." in path or "://" in path:
             msg = "INVALID_GITHUB_PATH"
             raise Failure(msg)
@@ -188,7 +204,8 @@ class GitHub:
             body,
         )
 
-    def pages(self, path):
+    def pages(self, path: str) -> Iterator[dict[str, object]]:
+        """Pages."""
         page = 1
         page_size = 20
         while True:
@@ -204,7 +221,11 @@ class GitHub:
             if not isinstance(data, list):
                 msg = "INVALID_GITHUB_PAGE"
                 raise Failure(msg)
-            yield from data
+            for entry in data:
+                if not isinstance(entry, dict):
+                    msg = "INVALID_GITHUB_PAGE_ENTRY"
+                    raise Failure(msg)
+                yield entry
             if len(data) < page_size:
                 break
             page += 1
@@ -212,17 +233,20 @@ class GitHub:
                 msg = "GITHUB_PAGINATION_BUDGET_EXCEEDED"
                 raise Failure(msg)
 
-    def issues(self, state="open"):
+    def issues(self, state: str = "open") -> list[dict[str, object]]:
+        """Issues."""
         return [
             x
             for x in self.pages("/issues?state=" + state + "&sort=created&direction=desc")
             if "pull_request" not in x and x.get("title", "").startswith("[SPI]")
         ]
 
-    def comments(self, number):
+    def comments(self, number: int) -> list[dict[str, object]]:
+        """Comments."""
         return list(self.pages("/issues/" + str(int(number)) + "/comments"))
 
-    def source_reference(self, url):
+    def source_reference(self, url: str) -> object:
+        """Source reference."""
         parsed = urllib.parse.urlsplit(url)
         prefix = "/alchemmist/homelab/blob/main/"
         if (
@@ -253,10 +277,12 @@ class GitHub:
             }
         )
 
-    def open_signature(self):
+    def open_signature(self) -> object:
+        """Open signature."""
         return digest([(x["number"], x["updated_at"]) for x in self.issues()])
 
-    def snapshot(self):
+    def snapshot(self) -> object:
+        """Snapshot."""
         issues = self.issues()
         # Title, root analysis and bounded latest comments: never silently drop an issue.
         result = []
@@ -285,7 +311,8 @@ class GitHub:
             )
         return result
 
-    def primary_reference(self, marker, number=0):
+    def primary_reference(self, marker: str, number: int = 0) -> object:
+        """Primary reference."""
         from evidence_bundle import trusted_comment
         from telegram_links import primary_url
 
@@ -325,7 +352,8 @@ class GitHub:
             raise Failure(msg) from None
         return matches[0]
 
-    def reconcile(self, marker, number=0):
+    def reconcile(self, marker: str, number: int = 0) -> object:
+        """Reconcile."""
         from evidence_bundle import trusted_comment
 
         if number:
@@ -350,14 +378,17 @@ class GitHub:
 
 
 class Model:
+    """OpenAI-compatible model transport with deterministic payloads."""
+
     def __init__(
         self,
-        http,
-        key,
-        base="http://litellm.llm.svc.cluster.local:4000/v1",
-        min_interval=21,
-        store=None,
-    ):
+        http: HTTP,
+        key: str,
+        base: str = "http://litellm.llm.svc.cluster.local:4000/v1",
+        min_interval: float = 21,
+        store: Store | None = None,
+    ) -> None:
+        """Initialize the transport."""
         self.http = http
         self.key = key
         self.base = base
@@ -367,10 +398,12 @@ class Model:
         # the same configured PVC database, not an instance-local rate limiter.
         self.store = store
 
-    def payload(self, task, data, schema):
+    def payload(self, task: str, data: dict[str, object], schema: dict[str, object]) -> dict[str, object]:
         # Preserve identities and visible excerpt metadata. core.clean is an
         # ingestion sanitizer with silent list/string caps, unsuitable here.
-        def redact(v):
+        """Payload."""
+        def redact(v: object) -> object:
+            """Redact."""
             if isinstance(v, dict):
                 return {
                     str(k): "[REDACTED]" if SECRET_KEY.search(str(k)) else redact(x)
@@ -403,12 +436,13 @@ class Model:
         }
 
     @staticmethod
-    def reservation(body):
+    def reservation(body: dict[str, object]) -> object:
         # qwen-byte-bound-v1: validated against the deployed revision's NFC +
         # ByteLevel BPE and text-only, two-message, thinking-disabled template.
         # Count actual content, NOT HTTP JSON escaping. BPE merges cannot
         # increase the pre-merge byte count. Schema is charged separately even
         # though vLLM guided decoding does not insert it in the prompt.
+        """Reservation."""
         if (
             body.get("model") != "qwen3.8-27b"
             or [m.get("role") for m in body.get("messages", [])] != ["system", "user"]
@@ -427,7 +461,7 @@ class Model:
         return content + schema + 256 + body["max_tokens"]
 
     @staticmethod
-    def bounded_context(value, limit=300):
+    def bounded_context(value: object, limit: int = 300) -> object:
         """Explicit excerpts, never mutate full persisted source or drop IDs.
 
         Lists/dict keys (including every candidate/artifact identity) survive.
@@ -458,7 +492,8 @@ class Model:
             "limitations",
         }
 
-        def visit(v, key=""):
+        def visit(v: object, key: str = "") -> object:
+            """Visit."""
             if key in protected:
                 return v
             if isinstance(v, dict):
@@ -480,7 +515,8 @@ class Model:
 
         return visit(value)
 
-    def call(self, task, data, schema, deadline):
+    def call(self, task: str, data: dict[str, object], schema: dict[str, object], deadline: float) -> object:
+        """Call."""
         last = "INVALID_MODEL_SCHEMA"
         body = self.payload(task, data, schema)
         tokens = self.reservation(body)
@@ -544,7 +580,8 @@ class Model:
                 raise Failure("LLM_" + last) from None
         raise Failure("LLM_" + last)
 
-    def match(self, event, issues, progress=None, on_progress=None):
+    def match(self, event: dict[str, object], issues: list[dict[str, object]], progress: dict[str, object] | None = None, on_progress: Callable[[object], None] | None = None) -> object:
+        """Match."""
         deadline = time.monotonic() + 780
         event_identity = digest(event)
         event = self.bounded_context(event)
@@ -560,7 +597,8 @@ class Model:
         task = "Choose the same underlying problem from these OPEN SPI issues, or issue_number=0. Explain ambiguity in at most 120 words. Return compact strict JSON."
         signature = digest(issues)
 
-        def excerpt(issue):
+        def excerpt(issue: dict[str, object]) -> object:
+            """Excerpt."""
             value = dict(issue)
             for field in ("body", "title"):
                 if isinstance(value.get(field), str) and len(value[field].encode("utf-8")) > 1600:
@@ -668,7 +706,8 @@ class Model:
             msg = "INVALID_MATCH_PROGRESS"
             raise Failure(msg)
 
-        def checkpoint():
+        def checkpoint() -> None:
+            """Checkpoint."""
             value = {
                 "version": 3,
                 "contract": contract,
@@ -797,7 +836,8 @@ class Model:
             "reviewed_numbers": [x["number"] for x in issues],
         }
 
-    def analyze(self, event, match, evidence):
+    def analyze(self, event: dict[str, object], match: dict[str, object], evidence: dict[str, object]) -> object:
+        """Analyze."""
         evidence = dict(evidence)
         bundle = evidence.pop("bundle", None)
         if bundle:
@@ -840,13 +880,17 @@ class Model:
 
 
 class Evidence:
-    def __init__(self, http, token, base, github=None):
+    """Observability-evidence transport with path allow-listing."""
+
+    def __init__(self, http: HTTP, token: str, base: str, github: GitHub | None = None) -> None:
+        """Initialize the transport."""
         self.http = http
         self.token = token
         self.base = base.rstrip("/")
         self.github = github
 
-    def get(self, path, params=None):
+    def get(self, path: str, params: Mapping[str, object] | None = None) -> object:
+        """Get."""
         if not path.startswith("/api/") or ".." in path:
             msg = "INVALID_OBSERVABILITY_PATH"
             raise Failure(msg)
@@ -859,7 +903,8 @@ class Evidence:
             raise Failure(msg)
         return clean(value)
 
-    def collect(self, event):
+    def collect(self, event: dict[str, object]) -> object:
+        """Collect."""
         result = {"queries": [], "missing": [], "rule_definitions": []}
         raw_samples = []
         labels = event["labels"]
@@ -870,7 +915,8 @@ class Evidence:
         lo = int(start - 900)
         hi = int(min(now, start + 900))
 
-        def fetch(kind, path, params=None):
+        def fetch(kind: str, path: str, params: Mapping[str, object] | None = None) -> object:
+            """Fetch."""
             if len(result["queries"]) >= 8:
                 return None
             try:

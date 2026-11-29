@@ -1,33 +1,153 @@
 """Bounded native four-host metrics canary. Never targets production ingestion."""
 
+from __future__ import annotations
+
 import argparse
 import copy
 import hashlib
 import ipaddress
 import json
 import os
-from datetime import UTC, datetime
-from pathlib import Path
-from typing import TYPE_CHECKING, cast
-
-if TYPE_CHECKING:
-    from collections.abc import Callable
 import socket
 import ssl
 import subprocess
 import time
 import urllib.parse
 import urllib.request
+from datetime import UTC, datetime
+from pathlib import Path
+from ssl import SSLContext
+from typing import TYPE_CHECKING, Literal, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+
+Doc = dict[str, object]
+Docs = dict[str, Doc]
+Point = dict[str, object]
+Points = list[Point]
+Result = dict[str, object]
+Phase = Literal[
+    "prepare",
+    "backend-start",
+    "agents-start",
+    "probe",
+    "await-queued",
+    "await-drained",
+    "outage-proof",
+    "telemetry",
+    "gateway-stop",
+    "gateway-start",
+    "agent-restart",
+    "drain-start",
+    "agents-cleanup",
+    "backend-cleanup",
+    "journal-evidence",
+    "cleanup",
+]
+
+# OTLP gRPC port the receiver binds on the backend host only, never 0.0.0.0.
+OTLP_BACKEND_PORT = 43170
+# Largest tolerated clock skew (seconds) on the native scrape-contract stamp.
+SCRAPE_CONTRACT_MAX_AGE = 900
+# Number of distinct native host agents the canary must observe together.
+NATIVE_AGENT_COUNT = 4
+# Consecutive stable observations required before accepting agent convergence.
+AGENT_CONVERGENCE_SAMPLES = 3
+# Upper bound (seconds) on an individual host-agent freshness age value.
+AGENT_FRESHNESS_MAX_AGE = 15
+# Poll interval (seconds) between agent convergence observations.
+AGENT_POLL_INTERVAL = 5
+# Wall-clock budget (seconds) for one telemetry convergence phase.
+TELEMETRY_PHASE_BUDGET = 60
+# Minimum settle time (seconds) before an await-queued size is trusted.
+TELEMETRY_QUEUE_SETTLE = 12
 
 
-def command(arguments):
-    return subprocess.run(arguments, check=True, capture_output=True, text=True, timeout=30).stdout
+def as_doc(value: object, label: str) -> Doc:
+    """Narrow one JSON object without weakening the stored payload."""
+    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
+        msg = f"Expected JSON object for {label}"
+        raise TypeError(msg)
+    return cast("Doc", value)
 
 
-def verify(path, expected) -> None:
+def as_docs(value: object, label: str) -> Docs:
+    """Narrow one JSON object whose members are all objects."""
+    document = as_doc(value, label)
+    if not all(isinstance(member, dict) for member in document.values()):
+        msg = f"Expected JSON objects for {label}"
+        raise TypeError(msg)
+    return cast("Docs", document)
+
+
+def as_int(value: object, label: str) -> int:
+    """Narrow one JSON number or digit string."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        msg = f"Expected a number for {label}"
+        raise TypeError(msg)
+    return int(value)
+
+
+def as_float(value: object, label: str) -> float:
+    """Narrow one JSON number or digit string."""
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        msg = f"Expected a number for {label}"
+        raise TypeError(msg)
+    return float(value)
+
+
+def as_str(value: object, label: str) -> str:
+    """Narrow one JSON string."""
+    if not isinstance(value, str):
+        msg = f"Expected a string for {label}"
+        raise TypeError(msg)
+    return value
+
+
+def sample(value: object, label: str) -> tuple[float, str]:
+    """Read a Prometheus timestamp and its string-encoded value."""
+    if not isinstance(value, list) or len(value) != 2 or not isinstance(value[1], str):
+        msg = f"Expected a sample pair for {label}"
+        raise TypeError(msg)
+    return as_float(value[0], label), value[1]
+
+
+def as_pairs(value: object, label: str) -> list[tuple[float, str]]:
+    """Narrow one Prometheus sample list of [timestamp, value] pairs."""
+    if not isinstance(value, list) or not all(isinstance(row, list) for row in value):
+        msg = f"Expected a sample list for {label}"
+        raise TypeError(msg)
+    return [sample(row, label) for row in cast("list[object]", value)]
+
+
+def as_points(value: object, label: str) -> Points:
+    """Narrow one Prometheus result vector."""
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        msg = f"Expected a result vector for {label}"
+        raise TypeError(msg)
+    return cast("Points", value)
+
+
+def command(arguments: Sequence[str]) -> str:
+    """Run one owned controller command and return its captured stdout."""
+    return subprocess.run(
+        arguments, check=True, capture_output=True, text=True, timeout=30
+    ).stdout
+
+
+def verify(path: Path, expected: str) -> None:
+    """Refuse to run a canary binary that drifted from its pinned digest."""
     stat = path.lstat()
-    if path.is_symlink() or not path.is_file() or stat.st_uid != 0 or stat.st_mode & 0o022:
-        message = "Native canary executable must be root owned and not writable by others"
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or stat.st_uid != 0
+        or stat.st_mode & 0o022
+    ):
+        message = (
+            "Native canary executable must be root owned and not writable by others"
+        )
         raise ValueError(message)
     with path.open("rb") as stream:
         if hashlib.file_digest(stream, "sha256").hexdigest() != expected:
@@ -35,39 +155,85 @@ def verify(path, expected) -> None:
             raise ValueError(message)
 
 
-def configs(root, request):
-    agent = json.loads((root / "agent-source.json").read_text())
-    agent["receivers"] = {"prometheus": agent["receivers"]["prometheus"]}
-    agent["extensions"] = {"file_storage": agent["extensions"]["file_storage"]}
+def configs(root: Path, request: Doc) -> tuple[Doc, Doc]:
+    """Build the trimmed agent and gateway collector configurations."""
+    agent = as_doc(json.loads((root / "agent-source.json").read_text()), "agent source")
+    agent["receivers"] = {
+        "prometheus": as_doc(agent["receivers"], "agent receivers")["prometheus"]
+    }
+    agent["extensions"] = {
+        "file_storage": as_doc(agent["extensions"], "agent extensions")["file_storage"]
+    }
+    agent_processors = as_docs(agent["processors"], "agent processors")
     agent["processors"] = {
-        key: agent["processors"][key] for key in ("memory_limiter", "resource", "batch/metrics")
+        key: agent_processors[key]
+        for key in ("memory_limiter", "resource", "batch/metrics")
     }
     agent["service"] = {
         "extensions": ["file_storage"],
         "telemetry": {
             "metrics": {
                 "readers": [
-                    {"pull": {"exporter": {"prometheus": {"host": "127.0.0.1", "port": 18888}}}}
+                    {
+                        "pull": {
+                            "exporter": {
+                                "prometheus": {"host": "127.0.0.1", "port": 18888}
+                            }
+                        }
+                    }
                 ]
             }
         },
-        "pipelines": {"metrics": agent["service"]["pipelines"]["metrics"]},
+        "pipelines": {
+            "metrics": as_docs(
+                as_doc(agent["service"], "agent service")["pipelines"],
+                "agent pipelines",
+            )["metrics"]
+        },
     }
-    gateway = json.loads((root / "cluster-source.json").read_text())
-    grpc = copy.deepcopy(gateway["receivers"]["otlp"]["protocols"]["grpc"])
-    grpc["endpoint"] = request["backendIP"] + ":43170"
+    gateway = as_doc(
+        json.loads((root / "cluster-source.json").read_text()), "cluster source"
+    )
+    grpc = as_doc(
+        copy.deepcopy(
+            as_docs(
+                as_doc(
+                    as_docs(gateway["receivers"], "gateway receivers")["otlp"],
+                    "gateway otlp",
+                )["protocols"],
+                "gateway protocols",
+            )["grpc"],
+        ),
+        "gateway grpc",
+    )
+    grpc["endpoint"] = as_str(request["backendIP"], "backend IP") + ":43170"
     gateway["receivers"] = {"otlp": {"protocols": {"grpc": grpc}}}
-    gateway["extensions"] = {"file_storage": gateway["extensions"]["file_storage"]}
-    gateway["processors"] = {
-        key: gateway["processors"][key] for key in ("memory_limiter", "batch/metrics")
+    gateway["extensions"] = {
+        "file_storage": as_doc(gateway["extensions"], "gateway extensions")[
+            "file_storage"
+        ]
     }
-    gateway["exporters"] = {"otlp_http/metrics": gateway["exporters"]["otlp_http/metrics"]}
+    gateway_processors = as_docs(gateway["processors"], "gateway processors")
+    gateway["processors"] = {
+        key: gateway_processors[key] for key in ("memory_limiter", "batch/metrics")
+    }
+    gateway["exporters"] = {
+        "otlp_http/metrics": as_doc(gateway["exporters"], "gateway exporters")[
+            "otlp_http/metrics"
+        ]
+    }
     gateway["service"] = {
         "extensions": ["file_storage"],
         "telemetry": {
             "metrics": {
                 "readers": [
-                    {"pull": {"exporter": {"prometheus": {"host": "127.0.0.1", "port": 18889}}}}
+                    {
+                        "pull": {
+                            "exporter": {
+                                "prometheus": {"host": "127.0.0.1", "port": 18889}
+                            }
+                        }
+                    }
                 ]
             }
         },
@@ -82,58 +248,83 @@ def configs(root, request):
     return agent, gateway
 
 
-def context(root):
+def context(root: Path) -> SSLContext:
+    """Build the mutual-TLS context pinned to the canary certificate authority."""
     result = ssl.create_default_context(cafile=str(root / "tls/ca.crt"))
     result.load_cert_chain(str(root / "tls/client.crt"), str(root / "tls/client.key"))
     return result
 
 
-def query(root, expression, range_parameters=None):
+def query(root: Path, expression: str, range_parameters: Doc | None = None) -> Points:
+    """Query the private Prometheus backend and return its result vector."""
     endpoint = "query_range" if range_parameters else "query"
-    parameters = {"query": expression, **(range_parameters or {})}
-    url = "https://127.0.0.1:19099/api/v1/" + endpoint + "?" + urllib.parse.urlencode(parameters)
+    parameters: Doc = {"query": expression, **(range_parameters or {})}
+    url = (
+        "https://127.0.0.1:19099/api/v1/"
+        + endpoint
+        + "?"
+        + urllib.parse.urlencode(parameters)
+    )
     with urllib.request.urlopen(url, context=context(root), timeout=5) as response:
         payload = json.load(response)
     if payload.get("status") != "success":
         message = "Native shadow Prometheus query failed"
         raise ValueError(message)
-    return payload["data"]["result"]
+    return as_points(as_doc(payload["data"], "query data")["result"], "query result")
 
 
-def identity(labels):
+def identity(labels: Mapping[str, object]) -> str:
+    """Hash one label set so equivalent targets compare equal across hosts."""
     return hashlib.sha256(
         json.dumps(labels, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
-def unit(root, label):
+def unit(root: Path, label: str) -> str:
+    """Name the systemd unit owned by this host for one canary role."""
     return root.name + "-" + label + ".service"
 
 
-def stop(root, labels) -> None:
+def stop(root: Path, labels: Sequence[str]) -> None:
+    """Stop every owned unit that is still running."""
     for label in labels:
         if (
-            command(["systemctl", "show", unit(root, label), "-p", "MainPID", "--value"]).strip()
+            command(
+                ["systemctl", "show", unit(root, label), "-p", "MainPID", "--value"]
+            ).strip()
             != "0"
         ):
             command(["systemctl", "stop", unit(root, label)])
 
 
-def start(root, label, executable, arguments, memory, environment=None, extra=None) -> None:
+def start(
+    root: Path,
+    label: str,
+    executable: Path,
+    arguments: Sequence[str],
+    memory: int,
+    environment: Mapping[str, str] | None = None,
+    extra: Sequence[str] | None = None,
+) -> None:
+    """Start one bounded canary service under systemd-run."""
     properties = [
         f"MemoryMax={memory}",
         "MemorySwapMax=0",
         "RuntimeMaxSec=900",
         "CPUQuota=100%",
         "OOMPolicy=kill",
-    ] + (extra or [])
+        *(extra or []),
+    ]
     argv = ["systemd-run", "--no-block", "--collect", "--unit=" + unit(root, label)]
     argv += ["--property=" + item for item in properties]
-    argv += ["--setenv=" + key + "=" + value for key, value in (environment or {}).items()]
+    argv += [
+        "--setenv=" + key + "=" + value for key, value in (environment or {}).items()
+    ]
     command([*argv, str(executable), *arguments])
 
 
-def wait_port(ip, port) -> None:
+def wait_port(ip: str, port: int) -> None:
+    """Wait until one owned listener accepts connections."""
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline:
         try:
@@ -145,7 +336,8 @@ def wait_port(ip, port) -> None:
     raise RuntimeError(message)
 
 
-def environment(root, request):
+def environment(root: Path, request: Doc) -> dict[str, str]:
+    """Build the shared collector process environment for this host."""
     return {
         "GOMAXPROCS": "2",
         "GOMEMLIMIT": "192MiB",
@@ -153,16 +345,19 @@ def environment(root, request):
         "OTEL_STORAGE_DIR": str(root / "queues"),
         "OTEL_SCRAPE_CONFIG": str(root / "scrape.json"),
         "OTEL_NODE_NAME": socket.gethostname(),
-        "OTEL_CLUSTER_ENDPOINT": request["backendIP"] + ":43170",
+        "OTEL_CLUSTER_ENDPOINT": as_str(request["backendIP"], "backend IP") + ":43170",
         "OTEL_CLUSTER_TLS_NAME": "localhost",
         "OTEL_METRICS_ENDPOINT": "https://127.0.0.1:19099/api/v1/otlp",
     }
 
 
-def telemetry(root):
-    with urllib.request.urlopen("http://127.0.0.1:18888/metrics", timeout=5) as response:
+def telemetry(_root: Path) -> dict[str, float]:
+    """Sum the durable exporter telemetry exposed by the local agent."""
+    with urllib.request.urlopen(
+        "http://127.0.0.1:18888/metrics", timeout=5
+    ) as response:
         lines = response.read(4 * 1024 * 1024 + 1).decode().splitlines()
-    selected = {}
+    selected: dict[str, float] = {}
     for line in lines:
         if line.startswith("otelcol_exporter_") and not line.startswith("#"):
             metric, value = line.rsplit(" ", 1)
@@ -183,7 +378,8 @@ def telemetry(root):
     return selected
 
 
-def classify_shutdown_replay(text):
+def classify_shutdown_replay(text: str) -> Doc:
+    """Account shutdown send errors against items replayed from the queue."""
     # Pinned upstream 0.164 logs every Send error as "Dropping data", but
     # persistent_queue.onDone retains IsShutdownErr items for startup replay.
     # Never exempt generic send failures or merely trust the log wording.
@@ -205,14 +401,23 @@ def classify_shutdown_replay(text):
             or "Moved items for dispatching back to queue" in line
         ):
             try:
-                fields = json.loads(line[line.index("{") :])
-            except (ValueError, json.JSONDecodeError):
+                fields = as_doc(json.loads(line[line.index("{") :]), "journal line")
+            except (ValueError, TypeError):
                 unexpected += 1
                 continue
             if "Exporting failed. Dropping data." in line:
+                error = fields.get("error")
+                resource = fields.get("resource")
                 if (
-                    fields.get("error", "").startswith("interrupted due to shutdown:")
-                    and fields.get("resource", {}).get("service.version") == "0.164.0"
+                    isinstance(error, str)
+                    and error.startswith(
+                        "interrupted due to shutdown:"
+                    )
+                    and isinstance(resource, dict)
+                    and resource.get(
+                        "service.version"
+                    )
+                    == "0.164.0"
                     and fields.get("otelcol.component.id") == "otlp"
                     and fields.get("otelcol.signal") == "metrics"
                 ):
@@ -230,20 +435,28 @@ def classify_shutdown_replay(text):
         "restoredInFlightRequests": replayed,
         "unexpectedDropEvents": unexpected,
         "persistentStorageErrors": storage_errors,
-        "shutdownReplayAccounted": shutdown == replayed and unexpected == 0 and storage_errors == 0,
+        "shutdownReplayAccounted": shutdown == replayed
+        and unexpected == 0
+        and storage_errors == 0,
     }
 
 
-def validate_contract(root, request, now=None) -> None:
-    collected = datetime.fromisoformat(request["scrapeContractCollectedAt"])
+def validate_contract(root: Path, request: Doc, now: datetime | None = None) -> None:
+    """Require a fresh, byte-identical frozen scrape contract for this host."""
+    collected = datetime.fromisoformat(
+        as_str(request["scrapeContractCollectedAt"], "collected at")
+    )
     age = ((now or datetime.now(UTC)) - collected).total_seconds()
-    if not 0 <= age <= 900:
+    if not 0 <= age <= SCRAPE_CONTRACT_MAX_AGE:
         message = "Native host scrape contract is stale or future-dated"
         raise ValueError(message)
     node = socket.gethostname()
-    document = json.loads((root / "scrape.json").read_text())
+    document = as_doc(json.loads((root / "scrape.json").read_text()), "scrape contract")
     encoded = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
-    if hashlib.sha256(encoded).hexdigest() != request["hostScrapeSHA256"][node]:
+    if hashlib.sha256(encoded).hexdigest() != as_str(
+        as_doc(request["hostScrapeSHA256"], "host scrape digests")[node],
+        "scrape digest",
+    ):
         message = "Frozen native host source config changed after compilation"
         raise ValueError(message)
 
@@ -254,24 +467,32 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def prepare_phase(root, request, result) -> None:
+def prepare_phase(root: Path, request: Doc, result: Result) -> None:
     """Validate the contract and write validated agent/gateway configurations."""
     validate_contract(root, request)
-    available = (
-        int(
-            dict(line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines())[
-                "MemAvailable"
-            ].split()[0]
-        )
-        * 1024
+    meminfo = {
+        key: value
+        for line in Path("/proc/meminfo").read_text().splitlines()
+        for key, value in [line.split(":", 1)]
+    }
+    available = as_int(meminfo["MemAvailable"].split()[0], "available memory") * 1024
+    minimum = as_int(
+        as_doc(request["minimumAvailableMemoryBytes"], "memory reserves")[
+            socket.gethostname()
+        ],
+        "memory reserve",
     )
-    minimum = request["minimumAvailableMemoryBytes"][socket.gethostname()]
     require(
         available >= minimum,
         "Native canary would breach preserved memory reserve",
     )
-    verify(root / "otelcol-contrib", request["collectorSHA256"])
-    verify(Path(request["exporterPath"]), request["exporterSHA256"])
+    verify(
+        root / "otelcol-contrib", as_str(request["collectorSHA256"], "collector digest")
+    )
+    verify(
+        Path(as_str(request["exporterPath"], "exporter path")),
+        as_str(request["exporterSHA256"], "exporter digest"),
+    )
     agent, gateway = configs(root, request)
     for name, value in [("agent.json", agent), ("gateway.json", gateway)]:
         (root / name).write_text(json.dumps(value))
@@ -279,6 +500,7 @@ def prepare_phase(root, request, result) -> None:
             [str(root / "otelcol-contrib"), "validate", "--config=" + str(root / name)],
             env={**os.environ, **environment(root, request)},
             capture_output=True,
+            check=False,
             timeout=60,
         )
         require(
@@ -288,13 +510,22 @@ def prepare_phase(root, request, result) -> None:
     result["availableMemoryBytes"] = available
 
 
-def backend_start_phase(root, request, _result) -> None:
+def backend_start_phase(root: Path, request: Doc, _result: Result) -> None:
     """Start the private Prometheus OTLP backend and the gateway collector."""
-    verify(root / "prometheus", request["prometheusSHA256"])
+    verify(
+        root / "prometheus", as_str(request["prometheusSHA256"], "prometheus digest")
+    )
     for port in (19099, 43170, 18889):
         with socket.socket() as handle:
             handle.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            handle.bind((request["backendIP"] if port == 43170 else "127.0.0.1", port))
+            handle.bind(
+                (
+                    as_str(request["backendIP"], "backend IP")
+                    if port == OTLP_BACKEND_PORT
+                    else "127.0.0.1",
+                    port,
+                )
+            )
     tls = {
         "cert_file": str(root / "tls/server.crt"),
         "key_file": str(root / "tls/server.key"),
@@ -340,10 +571,10 @@ def backend_start_phase(root, request, _result) -> None:
         env,
     )
     wait_port("127.0.0.1", 19099)
-    wait_port(request["backendIP"], 43170)
+    wait_port(as_str(request["backendIP"], "backend IP"), 43170)
 
 
-def agents_start_phase(root, request, _result) -> None:
+def agents_start_phase(root: Path, request: Doc, _result: Result) -> None:
     """Start the node exporter and its private agent collector."""
     for port in (19100, 18888):
         with socket.socket() as handle:
@@ -352,7 +583,7 @@ def agents_start_phase(root, request, _result) -> None:
     start(
         root,
         "exporter",
-        Path(request["exporterPath"]),
+        Path(as_str(request["exporterPath"], "exporter path")),
         [
             "--web.listen-address=127.0.0.1:19100",
             "--path.procfs=/proc",
@@ -387,54 +618,78 @@ def agents_start_phase(root, request, _result) -> None:
     wait_port("127.0.0.1", 18888)
 
 
-def probe_phase(root, request, result) -> None:
+def probe_phase(root: Path, request: Doc, result: Result) -> None:
     """Poll until all four agents report equivalent fresh targets."""
     expected = {
-        identity({**labels, "__name__": "up"}) for labels in request["expectedLabels"].values()
+        identity({**labels, "__name__": "up"})
+        for labels in as_docs(request["expectedLabels"], "expected labels").values()
     }
     consecutive = 0
+    ages: Points = []
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
         actual = query(root, "up")
         ages = query(root, "time() - timestamp(up)")
         if (
-            {identity(point["metric"]) for point in actual} == expected
-            and all(point["value"][1] == "1" for point in actual)
-            and len(ages) == 4
-            and all(0 <= float(point["value"][1]) < 15 for point in ages)
+            {identity(as_doc(point["metric"], "metric labels")) for point in actual}
+            == expected
+            and all(
+                sample(point["value"], "sample value")[1] == "1" for point in actual
+            )
+            and len(ages) == NATIVE_AGENT_COUNT
+            and all(
+                0
+                <= as_float(sample(point["value"], "sample value")[1], "age")
+                < AGENT_FRESHNESS_MAX_AGE
+                for point in ages
+            )
         ):
             consecutive += 1
-            if consecutive >= 3:
+            if consecutive >= AGENT_CONVERGENCE_SAMPLES:
                 break
         else:
             consecutive = 0
-        time.sleep(5)
+        time.sleep(AGENT_POLL_INTERVAL)
     require(
-        consecutive >= 3,
+        consecutive >= AGENT_CONVERGENCE_SAMPLES,
         "Four native agents did not preserve all target labels and fresh up values",
     )
     result.update(
         {
             "healthyTargetCount": 4,
             "allTargetLabelsEquivalent": True,
-            "maximumUpAgeSeconds": max(float(point["value"][1]) for point in ages),
+            "maximumUpAgeSeconds": max(
+                as_float(sample(point["value"], "sample value")[1], "age")
+                for point in ages
+            ),
         }
     )
 
 
-def outage_proof_phase(root, request, result) -> None:
+def outage_proof_phase(root: Path, request: Doc, result: Result) -> None:
     """Prove pre-restart outage samples survived the durable queues."""
-    stops = json.loads((root / "gateway-stop-result.json").read_text())["timeUnixSeconds"]
-    restarts = json.loads((root / "restarts.json").read_text())
+    stops = as_float(
+        as_doc(
+            json.loads((root / "gateway-stop-result.json").read_text()), "gateway stop"
+        )["timeUnixSeconds"],
+        "gateway stop time",
+    )
+    restarts = as_docs(json.loads((root / "restarts.json").read_text()), "restarts")
     points = query(root, "up[10m]")
-    by_identity = {identity(point["metric"]): point for point in points}
-    counts = {}
-    for node, labels in request["expectedLabels"].items():
-        series = by_identity[identity({**labels, "__name__": "up"})]
-        restart = restarts[node]["restartStartedAt"]
+    by_identity = {
+        identity(as_doc(point["metric"], "metric labels")): point for point in points
+    }
+    counts: Doc = {}
+    for node, labels in as_docs(request["expectedLabels"], "expected labels").items():
+        series = as_doc(
+            by_identity[identity({**labels, "__name__": "up"})], "outage series"
+        )
+        restart = as_float(
+            as_doc(restarts[node], "restart record")["restartStartedAt"], "restart time"
+        )
         count = sum(
             stops < float(timestamp) < restart and value == "1"
-            for timestamp, value in series["values"]
+            for timestamp, value in as_pairs(series["values"], "sample list")
         )
         require(
             count >= 1,
@@ -445,14 +700,16 @@ def outage_proof_phase(root, request, result) -> None:
     result["allFourPersistentQueuesSurvivedAgentRestart"] = True
 
 
-def cleanup_phase(root, _request, result) -> None:
+def cleanup_phase(root: Path, _request: Doc, result: Result) -> None:
     """Stop every owned service and remove the temporary credentials."""
     labels = ["agent", "exporter"] + (
         ["gateway", "prometheus"] if socket.gethostname() == "socrat-1" else []
     )
     # Cleanup credentials only after an explicit all-agent barrier and backend-last stop.
     states = [
-        command(["systemctl", "show", unit(root, name), "-p", "MainPID", "--value"]).strip()
+        command(
+            ["systemctl", "show", unit(root, name), "-p", "MainPID", "--value"]
+        ).strip()
         for name in labels
     ]
     require(
@@ -469,15 +726,17 @@ def cleanup_phase(root, _request, result) -> None:
     result["temporaryTLSRemoved"] = True
 
 
-def await_queue_phase(root, _request, result) -> None:
+def await_queue_phase(root: Path, _request: Doc, result: Result) -> None:
     """Await the durable exporter queue reaching its expected bounded state."""
     phase = result["phase"]
     started = time.monotonic()
-    while time.monotonic() - started < 60:
+    while time.monotonic() - started < TELEMETRY_PHASE_BUDGET:
         current = telemetry(root)
         size = sum(value for name, value in current.items() if "queue_size" in name)
         if phase == "await-queued":
-            converged = size > 0 and time.monotonic() - started >= 12
+            converged = (
+                size > 0 and time.monotonic() - started >= TELEMETRY_QUEUE_SETTLE
+            )
         else:
             converged = size == 0
         if converged:
@@ -489,10 +748,12 @@ def await_queue_phase(root, _request, result) -> None:
         raise ValueError(message)
 
 
-def drain_start_phase(root, request, _result) -> None:
+def drain_start_phase(root: Path, request: Doc, _result: Result) -> None:
     """Start the agent collector with its OTLP drain receiver configuration."""
     agent = json.loads((root / "agent.json").read_text())
-    agent["receivers"] = {"otlp": {"protocols": {"grpc": {"endpoint": "127.0.0.1:18887"}}}}
+    agent["receivers"] = {
+        "otlp": {"protocols": {"grpc": {"endpoint": "127.0.0.1:18887"}}}
+    }
     agent["service"]["pipelines"]["metrics"]["receivers"] = ["otlp"]
     (root / "agent-drain.json").write_text(json.dumps(agent))
     start(
@@ -506,14 +767,20 @@ def drain_start_phase(root, request, _result) -> None:
     wait_port("127.0.0.1", 18888)
 
 
-def selected_cleanup_phase(root, _request, result) -> None:
+def selected_cleanup_phase(root: Path, _request: Doc, result: Result) -> None:
     """Stop the phase's selected services and require them to be gone."""
     phase = result["phase"]
-    labels = ["agent", "exporter"] if phase == "agents-cleanup" else ["gateway", "prometheus"]
+    labels = (
+        ["agent", "exporter"]
+        if phase == "agents-cleanup"
+        else ["gateway", "prometheus"]
+    )
     stop(root, labels)
     require(
         all(
-            command(["systemctl", "show", unit(root, name), "-p", "MainPID", "--value"]).strip()
+            command(
+                ["systemctl", "show", unit(root, name), "-p", "MainPID", "--value"]
+            ).strip()
             == "0"
             for name in labels
         ),
@@ -522,7 +789,7 @@ def selected_cleanup_phase(root, _request, result) -> None:
     result["allSelectedProcessesStopped"] = True
 
 
-def journal_phase(root, _request, result) -> None:
+def journal_phase(root: Path, _request: Doc, result: Result) -> None:
     """Record rejection counts and queue evidence from the agent journal."""
     text = command(["journalctl", "--no-pager", "-o", "cat", "-u", unit(root, "agent")])
     markers = {
@@ -531,25 +798,31 @@ def journal_phase(root, _request, result) -> None:
         "failedScrapeCommits": "Scrape commit failed",
     }
     result["rejections"] = {key: text.count(marker) for key, marker in markers.items()}
-    files = [p for p in (root / "queues").rglob("*") if p.is_file() and not p.is_symlink()]
+    files = [
+        p for p in (root / "queues").rglob("*") if p.is_file() and not p.is_symlink()
+    ]
     result["queueLogicalBytesAfterDrain"] = sum(p.stat().st_size for p in files)
-    result["queueAllocatedBytesAfterDrain"] = sum(p.stat().st_blocks * 512 for p in files)
+    result["queueAllocatedBytesAfterDrain"] = sum(
+        p.stat().st_blocks * 512 for p in files
+    )
     result["queueSaturationOrFullHighWaterVerified"] = False
-    result["strictUnclassifiedLogGatePassed"] = not any(result["rejections"].values())
+    rejections = as_doc(result["rejections"], "rejections")
+    result["strictUnclassifiedLogGatePassed"] = not any(rejections.values())
     result["shutdownReplay"] = classify_shutdown_replay(text)
 
 
-def telemetry_phase(root, _request, result) -> None:
+def telemetry_phase(root: Path, _request: Doc, result: Result) -> None:
     """Record current exporter telemetry and the agent cgroup memory peak."""
     result["exporterTelemetry"] = telemetry(root)
     result["agentCgroup"] = command(
         ["systemctl", "show", unit(root, "agent"), "-p", "ControlGroup", "--value"]
     ).strip()
-    peak = Path("/sys/fs/cgroup") / result["agentCgroup"].lstrip("/") / "memory.peak"
+    agent_cgroup = as_str(result["agentCgroup"], "agent cgroup")
+    peak = Path("/sys/fs/cgroup") / agent_cgroup.lstrip("/") / "memory.peak"
     result["agentMemoryPeakBytes"] = int(peak.read_text()) if peak.is_file() else None
 
 
-def gateway_start_phase(root, request, _result) -> None:
+def gateway_start_phase(root: Path, request: Doc, _result: Result) -> None:
     """Start the gateway collector against the private OTLP backend."""
     start(
         root,
@@ -559,10 +832,10 @@ def gateway_start_phase(root, request, _result) -> None:
         2**30,
         {**environment(root, request), "GOMEMLIMIT": "768MiB"},
     )
-    wait_port(request["backendIP"], 43170)
+    wait_port(as_str(request["backendIP"], "backend IP"), 43170)
 
 
-def agent_restart_phase(root, _request, result) -> None:
+def agent_restart_phase(root: Path, _request: Doc, result: Result) -> None:
     """Restart the agent collector and record the restart instant."""
     result["restartStartedAt"] = time.time()
     result["telemetryBeforeRestart"] = telemetry(root)
@@ -570,12 +843,12 @@ def agent_restart_phase(root, _request, result) -> None:
     wait_port("127.0.0.1", 18888)
 
 
-def gateway_stop_phase(root, _request, _result) -> None:
+def gateway_stop_phase(root: Path, _request: Doc, _result: Result) -> None:
     """Stop the gateway collector."""
     stop(root, ["gateway"])
 
 
-DISPATCH: "dict[str, Callable[[object, object, object], None]]" = {
+DISPATCH: dict[str, Callable[[Path, Doc, Result], None]] = {
     "prepare": prepare_phase,
     "backend-start": backend_start_phase,
     "agents-start": agents_start_phase,
@@ -595,7 +868,8 @@ DISPATCH: "dict[str, Callable[[object, object, object], None]]" = {
 }
 
 
-def run(root, phase):
+def run(root: Path, phase: str) -> Result:
+    """Run one explicit canary phase inside the private workspace."""
     require(
         all(
             [
@@ -614,17 +888,18 @@ def run(root, phase):
     )
     request = json.loads((root / "request.json").read_text())
     require(
-        ipaddress.ip_address(request["backendIP"]) in ipaddress.ip_network("10.250.0.0/24"),
+        ipaddress.ip_address(as_str(request["backendIP"], "backend IP"))
+        in ipaddress.ip_network("10.250.0.0/24"),
         "Backend must bind only the existing private WireGuard range",
     )
-    result = {
+    result: Result = {
         "phase": phase,
         "hostname": socket.gethostname(),
         "productionIngestionChanged": False,
     }
     dispatch = DISPATCH.get(phase)
     require(dispatch is not None, "Unknown explicit canary phase")
-    handler = cast("Callable[[object, object, object], None]", dispatch)
+    handler = cast("Callable[[Path, Doc, Result], None]", dispatch)
     handler(root, request, result)
     result["timeUnixSeconds"] = time.time()
     (root / (phase + "-result.json")).write_text(json.dumps(result, indent=2) + "\n")

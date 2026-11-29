@@ -1,3 +1,13 @@
+"""Pin durable S3 evidence publication through the triage engine.
+
+These checks cover the storage-backed publish path end to end: public links that
+match the real gateway, per-file checkpoints that survive a transient failure and a
+process restart, snapshot-churn bounds that fail closed instead of looping, and the
+legacy-to-S3 toggle that never republishes or drops a completed audit.
+"""
+
+from __future__ import annotations
+
 import hashlib
 import importlib.util
 import re
@@ -16,7 +26,10 @@ from test_triage import event, report
 
 
 class EngineStorageTests(unittest.TestCase):
-    def setUp(self):
+    """Drive the storage-backed engine through publish, churn and restart."""
+
+    def setUp(self) -> None:
+        """Point the public origin at the fixture and reset durable state."""
         origin = patch.dict(
             "os.environ", {"SPI_EVIDENCE_PUBLIC_ORIGIN": "https://rustfs.socrat.alchemmist.xyz"}
         )
@@ -46,7 +59,8 @@ class EngineStorageTests(unittest.TestCase):
             self.store, self.g, Mock(), Mock(), write=True, storage=self.s, storage_backend="s3"
         )
 
-    def verify(self, key, raw):
+    def verify(self, key: str, raw: bytes) -> dict[str, object]:
+        """Record a verified storage receipt for one uploaded object."""
         assert self.store.get(self.key)["result"]["publication_backend"] == "s3"
         self.g.request.assert_not_called()
         return {
@@ -57,11 +71,15 @@ class EngineStorageTests(unittest.TestCase):
             "verified": True,
         }
 
-    def assert_public_links(self, body, objects):
+    def assert_public_links(self, body: str, objects: list[tuple[str, bytes]]) -> None:
+        """Check every published link against the real evidence gateway."""
         spec = importlib.util.spec_from_file_location(
             "public_link_gateway",
             Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py",
         )
+        if spec is None or spec.loader is None:
+            msg = "MISSING_GATEWAY_MODULE"
+            raise Failure(msg)
         gateway = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gateway)
         urls = re.findall(
@@ -82,7 +100,8 @@ class EngineStorageTests(unittest.TestCase):
             # The historical bucket-qualified public URL must remain rejected.
             assert gateway.KEY.fullmatch("/spi-evidence/" + key) is None
 
-    def test_renderer_all_objects_match_actual_gateway(self):
+    def test_renderer_all_objects_match_actual_gateway(self) -> None:
+        """Rendered storage links must equal what the real gateway accepts."""
         bundle = prepare_bundle(
             event(),
             {},
@@ -101,7 +120,8 @@ class EngineStorageTests(unittest.TestCase):
         assert storage_objects(bundle) == objects
         assert storage_markdown([]) == ""
 
-    def test_verified_before_single_primary(self):
+    def test_verified_before_single_primary(self) -> None:
+        """Verify every object before a single primary issue is created."""
         self.engine.run("publish", self.key)
         assert self.s.ensure_object.call_count == 2
         assert self.g.request.call_count == 1
@@ -110,10 +130,12 @@ class EngineStorageTests(unittest.TestCase):
         assert "private diagnostic" not in body
         self.assert_public_links(body, storage_objects(self.bundle))
 
-    def test_per_file_checkpoint_restart_toggle(self):
+    def test_per_file_checkpoint_restart_toggle(self) -> None:
+        """Resume a per-file upload checkpoint after a transient failure."""
         n = [0]
 
-        def upload(k, b):
+        def upload(k: str, b: bytes) -> dict[str, object]:
+            """Fail the second upload once to exercise the checkpoint."""
             n[0] += 1
             if n[0] == 2:
                 raise StorageTransient(2)
@@ -132,7 +154,8 @@ class EngineStorageTests(unittest.TestCase):
         assert self.s.ensure_object.call_count == 3
         assert self.g.request.call_count == 1
 
-    def test_patient_budgets_independent(self):
+    def test_patient_budgets_independent(self) -> None:
+        """Keep per-code failure budgets independent and patient."""
         for code, count in [("LLM_HTTP_429", 20), ("STORAGE_TRANSIENT", 12)]:
             for _ in range(count):
                 self.store.fail(self.key, code, 2)
@@ -143,7 +166,8 @@ class EngineStorageTests(unittest.TestCase):
         self.engine.run("publish", self.key)
         assert self.g.request.call_count == 1
 
-    def test_postupload_invalidation_keeps_original_audit_not_new_bundle_binding(self):
+    def test_postupload_invalidation_keeps_original_audit_not_new_bundle_binding(self) -> None:
+        """Keep the original audit when a late snapshot invalidates the bundle."""
         import copy
 
         self.g.snapshot.side_effect = [[], [{"number": 3, "updated_at": "new"}]]
@@ -177,7 +201,8 @@ class EngineStorageTests(unittest.TestCase):
         assert self.bundle == original
         self.g.request.assert_called_once()
 
-    def test_twenty_late_churns_are_durably_bounded(self):
+    def test_twenty_late_churns_are_durably_bounded(self) -> None:
+        """Bound late snapshot churn to two durable replacements."""
         import copy
 
         original = copy.deepcopy(self.bundle)
@@ -216,7 +241,8 @@ class EngineStorageTests(unittest.TestCase):
         assert self.s.ensure_object.call_count == 6
         self.g.request.assert_not_called()
 
-    def test_real_stage_route_bounds_analysis_and_uploads(self):
+    def test_real_stage_route_bounds_analysis_and_uploads(self) -> None:
+        """Bound analysis retries and uploads across the real stage route."""
         self.store.save(self.key, 0, {}, state="processing")
         self.engine.model.match.return_value = {"candidates": []}
         self.engine.model.analyze.return_value = report()
@@ -248,7 +274,8 @@ class EngineStorageTests(unittest.TestCase):
         assert len(self.store.get(self.key)["result"]["snapshot_audit"]) == 2
         self.g.request.assert_not_called()
 
-    def test_replacement_transaction_rollback_and_stage_zero_replay(self):
+    def test_replacement_transaction_rollback_and_stage_zero_replay(self) -> None:
+        """Roll back a failed snapshot replacement and replay from stage zero."""
         self.g.snapshot.return_value = [{"number": 3, "updated_at": "new"}]
         with self.store.db() as c:
             if self.store.pg_url:
@@ -276,7 +303,8 @@ class EngineStorageTests(unittest.TestCase):
         with self.store.db() as c:
             assert c.execute("SELECT replacements FROM snapshot_budget").fetchone()[0] == 1
 
-    def test_late_preupload_bound_survives_restart(self):
+    def test_late_preupload_bound_survives_restart(self) -> None:
+        """Keep the pre-upload snapshot bound across a store restart."""
         for cycle in range(3):
             self.store = Store(self.store.path)
             self.engine.store = self.store
@@ -297,7 +325,8 @@ class EngineStorageTests(unittest.TestCase):
         self.s.ensure_object.assert_not_called()
         self.g.request.assert_not_called()
 
-    def test_old_result_reset_fails_closed_with_independent_retention(self):
+    def test_old_result_reset_fails_closed_with_independent_retention(self) -> None:
+        """Fail closed on an old-result reset and retain it independently."""
         self.g.snapshot.side_effect = [[], [{"number": 3, "updated_at": "new"}]]
         with pytest.raises(Failure):
             self.engine.run("publish", self.key)
@@ -314,7 +343,8 @@ class EngineStorageTests(unittest.TestCase):
             assert ledger["replacements"] == 1
         self.engine.model.match.assert_not_called()
 
-    def test_unknown_overbound_audit_retained(self):
+    def test_unknown_overbound_audit_retained(self) -> None:
+        """Retain an over-bound audit whose outcome is unknown."""
         self.r["snapshot_audit"] = [{"unknown": n} for n in range(4)]
         self.store.save(self.key, 3, self.r)
         with pytest.raises(Failure, match="WRITE_NEEDS_REVIEW"):
@@ -322,7 +352,8 @@ class EngineStorageTests(unittest.TestCase):
         assert self.store.get(self.key)["result"] == self.r
         self.s.ensure_object.assert_not_called()
 
-    def test_changed_snapshot_preserves_lock(self):
+    def test_changed_snapshot_preserves_lock(self) -> None:
+        """Preserve the storage lock when the open-issue snapshot changes."""
         self.g.snapshot.side_effect = [[], [{"number": 3, "updated_at": "new"}]]
         with pytest.raises(Failure, match="OPEN_SPI_CHANGED"):
             self.engine.run("publish", self.key)
@@ -337,7 +368,8 @@ class EngineStorageTests(unittest.TestCase):
             ]
         )
 
-    def test_checkpoint_tampering_rejected(self):
+    def test_checkpoint_tampering_rejected(self) -> None:
+        """Reject a tampered storage-publication checkpoint."""
         self.r["publication_backend"] = "s3"
         self.r["storage_publication"] = {"binding": [], "verified": []}
         self.store.save(self.key, 3, self.r)
@@ -346,14 +378,16 @@ class EngineStorageTests(unittest.TestCase):
         self.g.request.assert_not_called()
         self.s.ensure_object.assert_not_called()
 
-    def test_empty_bundle(self):
+    def test_empty_bundle(self) -> None:
+        """Publish the primary when the evidence bundle is empty."""
         self.r["evidence"] = {}
         self.store.save(self.key, 3, self.r)
         self.engine.run("publish", self.key)
         self.s.ensure_object.assert_not_called()
         assert self.g.request.call_count == 1
 
-    def test_new_legacy_lock_survives_toggle_after_rejection(self):
+    def test_new_legacy_lock_survives_toggle_after_rejection(self) -> None:
+        """Keep the new legacy lock across a backend toggle after rejection."""
         self.engine.storage_backend = "legacy"
         self.g.comments.return_value = []
         self.g.request.side_effect = Failure("HTTP_429")
@@ -367,7 +401,8 @@ class EngineStorageTests(unittest.TestCase):
         self.engine.run("publish", self.key)
         self.s.ensure_object.assert_not_called()
 
-    def test_legacy_orphan_checkpoints_preserved(self):
+    def test_legacy_orphan_checkpoints_preserved(self) -> None:
+        """Preserve legacy artifact-publication progress across a backend toggle."""
         import copy
 
         for progress in (
@@ -390,7 +425,8 @@ class EngineStorageTests(unittest.TestCase):
         self.g.request.assert_not_called()
         self.s.ensure_object.assert_not_called()
 
-    def test_completed_legacy_orphan_is_noop(self):
+    def test_completed_legacy_orphan_is_noop(self) -> None:
+        """Publish a completed legacy orphan without taking action."""
         self.r["artifact_publication"] = {"index_pending": True}
         self.store.save(self.key, 4, self.r, state="complete")
         self.engine.run("publish", self.key)
@@ -399,7 +435,8 @@ class EngineStorageTests(unittest.TestCase):
         self.g.snapshot.assert_not_called()
         self.s.ensure_object.assert_not_called()
 
-    def test_legacy_intent_reconciles_before_snapshot_each_checkpoint(self):
+    def test_legacy_intent_reconciles_before_snapshot_each_checkpoint(self) -> None:
+        """Reconcile legacy intent before each snapshot checkpoint."""
         import copy
         import json
 
@@ -434,7 +471,8 @@ class EngineStorageTests(unittest.TestCase):
                 ]
                 original_save = self.store.save
 
-                def checkpoint(*args, **kwargs):
+                def checkpoint(*args: object, **kwargs: object) -> None:
+                    """Pass a save through and assert the intent landed."""
                     original_save(*args, **kwargs)
                     if args[1] == 3:
                         assert self.store.get(self.key)["intent"] is not None
@@ -449,17 +487,20 @@ class EngineStorageTests(unittest.TestCase):
         self.g.request.assert_not_called()
         self.s.ensure_object.assert_not_called()
 
-    def resolved_job(self):
+    def resolved_job(self) -> str:
+        """Enqueue a resolved alert already bound to a closed issue."""
         key = self.store.enqueue(event("resolved"))["job_id"]
         r = {"resolved_issue": 9, "evidence": {"bundle": self.bundle}}
         self.store.save(key, 3, r, state="processing")
         return key
 
-    def test_resolved_closes_during_upload(self):
+    def test_resolved_closes_during_upload(self) -> None:
+        """Close a resolved job during upload without creating an issue."""
         key = self.resolved_job()
         self.g.request.side_effect = [{"state": "open"}, {"state": "closed"}]
 
-        def upload(k, b):
+        def upload(k: str, b: bytes) -> dict[str, object]:
+            """Return a verified receipt without touching the fixture store."""
             return {
                 "bucket": "spi-evidence",
                 "key": k,
@@ -474,7 +515,8 @@ class EngineStorageTests(unittest.TestCase):
         assert [c.args[0] for c in self.g.request.call_args_list] == ["GET", "GET"]
         assert self.s.ensure_object.call_count == 2
 
-    def test_resolved_intent_not_abandoned_when_closed(self):
+    def test_resolved_intent_not_abandoned_when_closed(self) -> None:
+        """Keep the resolved intent when reconciling a closed issue."""
         import json
 
         key = self.resolved_job()
@@ -494,7 +536,8 @@ class EngineStorageTests(unittest.TestCase):
         self.g.request.assert_not_called()
         assert self.store.get(key)["state"] == "complete"
 
-    def test_storage_conflict_never_falls_back(self):
+    def test_storage_conflict_never_falls_back(self) -> None:
+        """Fail hard on a storage conflict instead of falling back to legacy."""
         from s3_evidence import StorageConflict
 
         self.s.ensure_object.side_effect = StorageConflict()
@@ -505,13 +548,15 @@ class EngineStorageTests(unittest.TestCase):
         self.g.comments.assert_not_called()
         assert self.store.get(self.key)["result"]["publication_backend"] == "s3"
 
-    def test_ambiguous_storage_then_github_one_primary(self):
+    def test_ambiguous_storage_then_github_one_primary(self) -> None:
+        """Create exactly one primary when a storage or GitHub response is lost."""
         # An accepted PUT can lose its response. The next ensure reconciles it;
         # an accepted primary can likewise lose its response, never POST twice.
         stored = {}
         posts = []
 
-        def ensure(k, b):
+        def ensure(k: str, b: bytes) -> dict[str, object]:
+            """Reconcile an accepted PUT whose response was lost."""
             if k not in stored:
                 stored[k] = b
                 if len(stored) == 1:
@@ -524,7 +569,8 @@ class EngineStorageTests(unittest.TestCase):
             self.engine.run("publish", self.key)
         self.store.save(self.key, 3, self.store.get(self.key)["result"], state="processing")
 
-        def post(method, path, data):
+        def post(method: str, path: str, data: dict[str, object]) -> None:
+            """Lose the primary POST response after it was accepted."""
             assert len(self.store.get(self.key)["result"]["storage_publication"]["verified"]) == 2
             posts.append(data)
             msg = "HTTP_502"
@@ -549,7 +595,8 @@ class EngineStorageTests(unittest.TestCase):
             p["text"] for p in self.bundle["parts"] if p["id"] == "E001"
         ).encode("ascii")
 
-    def test_patient_engine_failures_then_github_recovery(self):
+    def test_patient_engine_failures_then_github_recovery(self) -> None:
+        """Recover via GitHub after repeated transient engine failures."""
         for _ in range(20):
             self.store.fail(self.key, "LLM_HTTP_429", 1)
         self.s.ensure_object.side_effect = StorageTransient(1)

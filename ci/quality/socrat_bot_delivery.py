@@ -4,13 +4,19 @@ Never contact Telegram, a webhook or the IdP, and never emit redirect parameters
 No claim about remote Telegram registration or actual event delivery.
 """
 
+from __future__ import annotations
+
 import ipaddress
 import json
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from typing import TYPE_CHECKING, Final
 from urllib.parse import urlsplit
 
 import yaml
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 from ci.quality.public_web import CATALOG, ROOT
 
@@ -18,15 +24,21 @@ NS = "socrat-bot"
 HOST = "bot.socrat.alchemmist.xyz"
 NAME = "socrat-bot"
 URL = "https://" + HOST + "/telegram/webhook"
+CONTROL_CHARACTER_LIMIT: Final = 32
+OBSERVED_FIELD_COUNT: Final = 8
+SINGLE_REPLICA: Final = "1"
+EXPECTED_SITES: Final = 3
 
 
-def require(ok):
+def require(ok: object) -> None:
+    """Stop with a fixed message when a live observation is not fully verified."""
     if not ok:
         msg = "unverified bot configuration"
         raise ValueError(msg)
 
 
-def redirect(location):
+def redirect(location: str) -> bool:
+    """Accept only the exact Authentik authorize redirect without control characters."""
     try:
         parsed = urlsplit(location)
         return (
@@ -35,13 +47,14 @@ def redirect(location):
             and parsed.path == "/application/o/authorize/"
             and bool(parsed.query)
             and not parsed.fragment
-            and not any(ord(c) < 32 for c in location)
+            and not any(ord(char) < CONTROL_CHARACTER_LIMIT for char in location)
         )
     except ValueError:
         return False
 
 
-def wire(ip):
+def wire(ip: str) -> str:
+    """Probe the public entry over one pinned IP and classify the anonymous answers."""
     args = [
         "curl",
         "--disable",
@@ -69,6 +82,7 @@ def wire(ip):
                     "\\n%{response_code}\\n%header{location}",
                     "https://" + HOST + path,
                 ],
+                check=False,
                 capture_output=True,
                 timeout=10,
             )
@@ -92,7 +106,8 @@ def wire(ip):
     return "matched" if all(result) else "unexpected-response"
 
 
-def fields(resource, expr, selector=None):
+def fields(resource: str, expr: str, selector: str | None = None) -> str:
+    """Project the requested live fields for one in-namespace resource."""
     args = ["kubectl", "--context=Socrat", "--request-timeout=6s", "-n", NS, "get", resource]
     args += ["-l", selector] if selector else []
     return subprocess.check_output(
@@ -100,9 +115,11 @@ def fields(resource, expr, selector=None):
     )
 
 
-def snapshot():
-    # Project only the two non-secret settings from the application container.
-    def settings(prefix):
+def snapshot() -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """Return the live deployment and pod fingerprints that must not drift."""
+
+    def settings(prefix: str) -> str:
+        """Project only the two non-secret environment values under ``prefix``."""
         return "".join(
             '{"|"}{'
             + prefix
@@ -114,13 +131,27 @@ def snapshot():
 
     dep = fields(
         "deployment/" + NAME,
-        "{.metadata.uid}|{.metadata.generation}|{.status.observedGeneration}|{.spec.replicas}|{.status.updatedReplicas}|{.status.readyReplicas}"
+        (
+            "{.metadata.uid}|{.metadata.generation}|{.status.observedGeneration}"
+            "|{.spec.replicas}|{.status.updatedReplicas}|{.status.readyReplicas}"
+        )
         + settings(".spec.template.spec"),
     ).split("|")
-    require(len(dep) == 8 and dep[0] and dep[1] == dep[2] and dep[3:6] == ["1"] * 3)
+    require(
+        len(dep) == OBSERVED_FIELD_COUNT
+        and dep[0]
+        and dep[1] == dep[2]
+        and dep[3:6] == [SINGLE_REPLICA] * 3
+    )
     pod = fields(
         "pods",
-        '{range .items[*]}{.metadata.uid}|{.metadata.deletionTimestamp}|{.status.conditions[?(@.type=="Ready")].status}|{.metadata.ownerReferences[?(@.controller==true)].kind}|{.metadata.ownerReferences[?(@.controller==true)].name}|{.metadata.ownerReferences[?(@.controller==true)].uid}'
+        (
+            '{range .items[*]}{.metadata.uid}|{.metadata.deletionTimestamp}'
+            '|{.status.conditions[?(@.type=="Ready")].status}'
+            '|{.metadata.ownerReferences[?(@.controller==true)].kind}'
+            '|{.metadata.ownerReferences[?(@.controller==true)].name}'
+            '|{.metadata.ownerReferences[?(@.controller==true)].uid}'
+        )
         + settings(".spec")
         + '{"\\n"}{end}',
         "app.kubernetes.io/name=socrat-bot,app.kubernetes.io/instance=socrat-bot",
@@ -128,7 +159,7 @@ def snapshot():
     require(len(pod) == 1)
     p = pod[0].split("|")
     require(
-        len(p) == 8
+        len(p) == OBSERVED_FIELD_COUNT
         and p[0]
         and p[1:4] == ["", "True", "ReplicaSet"]
         and p[5]
@@ -142,29 +173,41 @@ def snapshot():
     return tuple(dep), tuple(p)
 
 
-def pin(site_ips, values, settings):
+def pin(
+    site_ips: Mapping[str, str], values: Mapping[str, object], settings: Sequence[str]
+) -> str:
+    """Return the single site whose advertised address the webhook is pinned to."""
+    def text(key: str) -> str:
+        """Return one non-secret Telegram string, or an empty string when absent."""
+        entry = values.get("telegram")
+        if not isinstance(entry, dict):
+            return ""
+        value = entry.get(key)
+        return value if isinstance(value, str) else ""
+
+    webhook_url, webhook_ip = text("webhookURL"), text("webhookIP")
     require(
-        values["telegram"]["webhookURL"] == settings[0] == URL
-        and values["telegram"]["webhookIP"] == settings[1]
+        bool(webhook_url)
+        and bool(webhook_ip)
+        and webhook_url == settings[0] == URL
+        and webhook_ip == settings[1]
     )
     sites = [s for s, ip in site_ips.items() if ip == settings[1]]
     require(len(sites) == 1)
     return sites[0]
 
 
-def main():
+def main() -> int:
+    """Print the anonymous route matrix for the site holding the configured webhook IP."""
     try:
         ips = {
             s: str(ipaddress.IPv4Address(v["publicIP"]))
             for s, v in yaml.safe_load(CATALOG.read_text())["replicas"].items()
         }
-        require(set(ips) == {"home", "nl", "moscow"} and len(set(ips.values())) == 3)
+        require(set(ips) == {"home", "nl", "moscow"} and len(set(ips.values())) == EXPECTED_SITES)
         before = snapshot()
-        site = pin(
-            ips,
-            yaml.safe_load((ROOT / "deploy/socrat-bot/values.yaml").read_text()),
-            before[0][-2:],
-        )
+        values = yaml.safe_load((ROOT / "deploy/socrat-bot/values.yaml").read_text())
+        site = pin(ips, values, before[0][-2:])
         with ThreadPoolExecutor(3) as pool:
             routes = dict(zip(ips, pool.map(wire, ips.values()), strict=True))
         require(snapshot() == before)

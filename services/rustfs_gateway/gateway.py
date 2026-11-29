@@ -274,7 +274,7 @@ class Reader:
     """Artifact reader backed by the gateway opener."""
 
     def __init__(self) -> None:
-
+        """Bind the fixed auth, S3 and HTTP clients the reader depends on."""
         self.http = opener()
         self.auth = os.environ["AUTH_URL"]
         if self.auth != ORIGIN + "/outpost.goauthentik.io/auth/nginx":
@@ -470,7 +470,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PATCH = do_POST
 
     def answer(self) -> None:
-        """Author, route and answer one request with strict redirect rules."""
+        """Route and answer one request while enforcing strict redirect rules."""
         self.close_connection = True
         self.header_timer.cancel()
         # Only a fixed legacy authority may redirect, with an exact validated raw
@@ -596,7 +596,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "private, no-store" if filename else "no-store")
         self.send_header(
             "Content-Security-Policy",
-            "default-src 'none'; img-src 'self' data:; media-src 'self'; object-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+            "default-src 'none'; "
+            "img-src 'self' data:; "
+            "media-src 'self'; "
+            "object-src 'self'; "
+            "style-src 'unsafe-inline'; "
+            "base-uri 'none'; "
+            "form-action 'none'; "
+            "frame-ancestors 'none'",
         )
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Connection", "close")
@@ -649,6 +656,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         RequestHandlerClass: type[socketserver.BaseRequestHandler],
         bind_and_activate: bool = True,
     ) -> None:
+        """Bind the connection semaphore before the first listener thread starts."""
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 

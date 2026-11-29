@@ -6,7 +6,7 @@ from pathlib import Path
 import psycopg
 
 
-def upgrade(db, root) -> None:
+def upgrade(db: psycopg.Connection[tuple[object, ...]], root: Path) -> None:
     """Upgrade in the caller's transaction; never infer earlier state or downgrade."""
     marker = root / "revision"
     target = marker.read_text().strip() if marker.exists() else "0022"
@@ -28,7 +28,8 @@ def upgrade(db, root) -> None:
             raise RuntimeError(msg)
         migration = matches[0]
         db.execute(migration.read_text())
-        if db.execute("SELECT version_num FROM public.alembic_version").fetchall() != [(version,)]:
+        reached = db.execute("SELECT version_num FROM public.alembic_version").fetchall()
+        if reached != [(version,)]:
             msg = f"Migration did not reach {version}"
             raise RuntimeError(msg)
     db.execute("SELECT refund_tx_id, original_tx_id FROM public.refund_links LIMIT 0")
