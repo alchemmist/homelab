@@ -240,7 +240,7 @@ def validate_transition(policy: Mapping[str, object], histories: Sequence[object
         old_doc = cast("dict[str, object]", old)
         for row in _rows(old_doc["assignments"]):
             require(
-                set(_key_lines(row["hosts"]) + _key_lines(row["revoked_hosts"]))
+                set(_key_lines(row.get("hosts"), "Invalid policy history") + _key_lines(row.get("revoked_hosts"), "Invalid policy history"))
                 <= current.get(row["uuid"] if isinstance(row["uuid"], str) else "", set()),
                 "Removed host/assignment needs an explicit retained revocation tombstone",
             )
@@ -525,11 +525,11 @@ def export(path: Path, payload: Mapping[str, object], approval: str | None) -> N
         raise RefusedError(msg) from None
 
 
-def _key_lines(value: object) -> list[str]:
+def _key_lines(value: object, message: str = "Explicit inventory hosts required") -> list[str]:
     """Narrow a validated host list for strict typing."""
     require(
         isinstance(value, list) and all(isinstance(h, str) for h in value),
-        "Explicit inventory hosts required",
+        message,
     )
     return cast("list[str]", value)
 
