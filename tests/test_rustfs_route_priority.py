@@ -46,3 +46,9 @@ def test_duplicate_and_empty_snapshots():
     for items in ([], [route(), route()]):
         with pytest.raises(ValueError):
             MODULE.priorities({"kind": "List", "items": items})
+
+
+@pytest.mark.parametrize("snapshot", [None, [], "Ingress", {"kind": "List", "items": [None]}])
+def test_non_object_snapshots_fail_closed(snapshot):
+    with pytest.raises(ValueError):
+        MODULE.priorities(snapshot)

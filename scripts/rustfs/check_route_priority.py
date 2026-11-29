@@ -12,27 +12,34 @@ from pathlib import Path
 ANNOTATION = "traefik.ingress.kubernetes.io/router.priority"
 
 
-def priorities(document):
+def priorities(document: object) -> dict[tuple[str, str], int]:
     """Index explicit priorities, rejecting incomplete or ambiguous snapshots."""
+    if not isinstance(document, dict):
+        message = "snapshot must be an object"
+        raise ValueError(message)
     items = document.get("items") if document.get("kind") == "List" else [document]
     if not isinstance(items, list) or not items:
-        raise ValueError("empty or invalid ingress snapshot")
+        message = "empty or invalid ingress snapshot"
+        raise ValueError(message)
     result = {}
     for item in items:
-        if item.get("kind") != "Ingress":
-            raise ValueError("snapshot must contain only Ingress objects")
+        if not isinstance(item, dict) or item.get("kind") != "Ingress":
+            message = "snapshot must contain only Ingress objects"
+            raise ValueError(message)
         metadata = item["metadata"]
         key = (metadata.get("namespace", "default"), metadata["name"])
         value = metadata.get("annotations", {}).get(ANNOTATION)
         if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
-            raise ValueError("explicit decimal priority required")
+            message = "explicit decimal priority required"
+            raise ValueError(message)
         if key in result:
-            raise ValueError("duplicate ingress identity")
+            message = "duplicate ingress identity"
+            raise ValueError(message)
         result[key] = int(value)
     return result
 
 
-def check(desired, observed):
+def check(desired: object, observed: object) -> list[str]:
     """Return bounded identity-only diagnostics; extra routes block acceptance."""
     expected, actual = priorities(desired), priorities(observed)
     return [f"{namespace}/{name}: priority mismatch or missing route"
@@ -40,7 +47,7 @@ def check(desired, observed):
             if expected.get((namespace, name)) != actual.get((namespace, name))]
 
 
-def main():
+def main() -> int:
     """Read local files only and fail closed on malformed input."""
     if len(sys.argv) != 3:
         print(__doc__, file=sys.stderr)
