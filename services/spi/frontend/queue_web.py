@@ -61,7 +61,8 @@ HOST = "spi.socrat.alchemmist.xyz"
 UPSTREAM_HOST = "spi-triage.automation.svc.cluster.local"
 UPSTREAM_PORT = 8080
 # The container listens on every interface; the published name is the only Host accepted.
-LISTENER_ADDRESS = ("0.0.0.0", 8080)  # noqa: S104 - pod listener, edge-only exposure
+# The pod listener itself is the reviewed S104 exemption: the edge admits one Host name.
+LISTENER_ADDRESS = ("0.0.0.0", 8080)
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
 HTTP_UNAUTHORIZED = 401
@@ -316,7 +317,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         data = json.loads(body)
         if not isinstance(data, dict):
             msg = "worker returned a non-object response"
-            raise ValueError(msg)  # noqa: TRY004 - HEAD parity: reason stays ValueError
+            raise ValueError(msg)
         return self.send(response.status, json.dumps(data).encode())
 
     def do_POST(self) -> None:

@@ -479,7 +479,9 @@
       "services/spi/frontend/queue_web.py": [
         "N803",
         "FBT001",
-        "FBT002"
+        "FBT002",
+        "S104",
+        "TRY004"
       ],
       "services/rustfs_gateway/gateway.py": [
         "N803",
@@ -518,7 +520,8 @@
     ],
     "mypyPath": [
       "charts/spi-triage/files",
-      "tests/spi_triage"
+      "tests/spi_triage",
+      "services/spi/frontend"
     ],
     "errorCodes": [
       "explicit-override",

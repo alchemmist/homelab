@@ -351,7 +351,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # Server.__init__ overrides socketserver.TCPServer.__init__; Liskov requires keeping
 # the stdlib's own capitalized RequestHandlerClass parameter name and its positional
 # boolean bind_and_activate default, so these three names are not free to rename.
-"services/spi/frontend/queue_web.py" = ["N803", "FBT001", "FBT002"]
+# The pod listener's fixed 0.0.0.0 bind is the reviewed S104 exemption (edge admits
+# one Host name), and the non-object worker answer keeps its reviewed ValueError
+# reason (TRY004) because the HEAD wire contract pins the exception class.
+"services/spi/frontend/queue_web.py" = ["N803", "FBT001", "FBT002", "S104", "TRY004"]
 # Server.__init__ overrides socketserver/HTTPServer.__init__; Liskov requires keeping
 # the stdlib's own capitalized RequestHandlerClass parameter name and its positional
 # boolean bind_and_activate default, so these three names are not free to rename.
