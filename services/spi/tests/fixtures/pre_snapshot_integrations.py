@@ -394,7 +394,7 @@ class Model:
         # the same configured PVC database, not an instance-local rate limiter.
         self.store = store
 
-    def payload(self, task: str, data: dict[str, object], schema: dict[str, object]) -> object:
+    def payload(self, task: str, data: dict[str, object], schema: dict[str, object]) -> dict[str, object]:
         # Preserve identities and visible excerpt metadata. core.clean is an
         # ingestion sanitizer with silent list/string caps, unsuitable here.
         """Payload."""
