@@ -25,7 +25,7 @@ NATIVE_UNITS = ["homelab-vpn-primary.service", "homelab-vpn-caddy.service"]
 class Watchdog:
     """Watchdog that monitors link health and triggers VPN failover."""
 
-    def __init__(self, config) -> None:
+    def __init__(self, config: dict[str, object]) -> None:
         """Initialize the failover watchdog."""
         self.config = config
         self.state = Path(config.get("state_dir", STATE_DIR))
@@ -41,7 +41,7 @@ class Watchdog:
         self.units = config.get("native_units", NATIVE_UNITS)
         self.timeout = config.get("timeout_seconds", 4)
 
-    def write(self, name, data) -> None:
+    def write(self, name: str, data: object) -> None:
         """Persist state data atomically to the state directory."""
         target = self.state / name
         temporary = target.with_suffix(".tmp")
@@ -57,7 +57,7 @@ class Watchdog:
         finally:
             os.close(descriptor)
 
-    def command(self, *args):
+    def command(self, *args: str) -> str:
         # A rejoining etcd voter may need longer than ordinary unit operations.
         """Run a command with the configured timeout and return its stdout."""
         timeout = (
@@ -71,7 +71,7 @@ class Watchdog:
             args, check=True, capture_output=True, text=True, timeout=timeout
         ).stdout.strip()
 
-    def service_installed(self, unit) -> bool:
+    def service_installed(self, unit: str) -> bool:
         """Report whether a systemd unit is installed on this host."""
         state = self.command("systemctl", "show", unit, "--property=LoadState", "--value")
         if state == "not-found":
@@ -80,18 +80,18 @@ class Watchdog:
             raise RuntimeError("Cannot verify systemd unit: " + unit + ": " + state)
         return True
 
-    def service_active(self, unit):
+    def service_active(self, unit: str) -> bool:
         """Report whether a systemd unit is currently active."""
         return self.command("systemctl", "show", unit, "--property=ActiveState", "--value") not in (
             "inactive",
             "failed",
         )
 
-    def kubernetes_group(self, group):
+    def kubernetes_group(self, group: str) -> bool:
         """Check whether a cgroup belongs to Kubernetes or a fenced unit."""
         return "kubepods" in group or any("/" + unit in group for unit in self.fenced_units)
 
-    def processes(self):
+    def processes(self) -> list[int]:
         """Enumerate Kubernetes processes with their cgroup and cmdline."""
         result = []
         for entry in Path("/proc").iterdir():
@@ -106,7 +106,7 @@ class Watchdog:
                 result.append(int(entry.name))
         return result
 
-    def terminate(self, pid, sig) -> None:
+    def terminate(self, pid: int, sig: int) -> None:
         """Signal a PID and wait for it to exit via pidfd."""
         try:
             descriptor = os.pidfd_open(pid)
@@ -157,7 +157,7 @@ class Watchdog:
             msg = "Native startup requires verified Kubernetes fencing"
             raise RuntimeError(msg)
 
-    def occupied(self):
+    def occupied(self) -> list[tuple[str, int]]:
         """Report which configured listen ports are already bound on this host."""
         wanted = {(item["protocol"], int(item["port"])) for item in self.config["listen_ports"]}
         found = set()
@@ -190,7 +190,7 @@ class Watchdog:
                     msg = "VPN database integrity check failed"
                     raise RuntimeError(msg)
 
-    def health(self):
+    def health(self) -> dict[str, object]:
         """Probe configured TCP endpoints and collect per-host failures."""
         errors = []
         for host, port in self.config["tcp_endpoints"]:
@@ -259,13 +259,13 @@ class Watchdog:
             }
         return {"healthy": not errors, "errors": errors}
 
-    def clock(self):
+    def clock(self) -> tuple[str, float]:
         """Return the boot identifier and current uptime in seconds."""
         return Path("/proc/sys/kernel/random/boot_id").read_text().strip(), float(
             Path("/proc/uptime").read_text().split()[0]
         )
 
-    def counters(self, boot):
+    def counters(self, boot: str) -> dict[str, object]:
         """Load accumulated failure counters if they belong to this boot."""
         try:
             saved = json.loads((self.state / "failures.json").read_text())
@@ -281,7 +281,7 @@ class Watchdog:
             }
         )
 
-    def fencing_evidence(self, health):
+    def fencing_evidence(self, health: dict[str, object]) -> bool:
         """Require loss of the workload, its traffic path and local self-repair."""
         errors = health.get("errors", [])
         port = self.config.get("vpn_workload_port", 32087)
@@ -305,8 +305,8 @@ class Watchdog:
                 continue
         return True
 
-    def return_window(self):
-        """Persistent monotonic cooldown; reboot or entry into fallback starts it anew."""
+    def return_window(self) -> float:
+        """Report the persistent monotonic cooldown; a reboot restarts it anew."""
         boot, uptime = self.clock()
         marker = (self.state / "active").stat()
         generation = [boot, marker.st_ino, marker.st_mtime_ns]
@@ -319,7 +319,7 @@ class Watchdog:
             self.write("return-window.json", record)
         return max(0, record["due"] - uptime)
 
-    def confirm_failure(self, *, fencing=False):
+    def confirm_failure(self, *, fencing: bool = False) -> tuple[bool, dict[str, object]]:
         # Independent samples, under the existing lock, before destructive action.
         """Re-check health independently before any destructive action."""
         for _ in range(max(1, int(self.config.get("confirmation_checks", 2)))):
@@ -370,7 +370,7 @@ class Watchdog:
             self.command("systemctl", "start", unit)
         return {"mode": "fallback", "restarted": True, **self.health()}
 
-    def activate(self):
+    def activate(self) -> dict[str, object]:
         """Enter fallback mode after preflight, arming the active marker."""
         self.preflight()
         if not (self.state / "active").exists():
@@ -418,17 +418,20 @@ class Watchdog:
         return {"mode": "fallback", "failures": failures, **health}
 
     @property
-    def owner_permit(self):
+    def owner_permit(self) -> Path:
+        """Return the owner permit path that gates the cluster handoff."""
         return Path("/var/lib/homelab-vpn-owner/cluster")
 
-    def cancel_warm_return(self):
+    def cancel_warm_return(self) -> dict[str, object]:
+        """Roll back a warm return by re-entering fallback activation."""
         self.owner_permit.unlink(missing_ok=True)
         self.write("active", {"reason": "warm return rollback"})
         self.fence()
         (self.state / "warming").unlink(missing_ok=True)
         return self.activate()
 
-    def cluster_query(self, *args):
+    def cluster_query(self, *args: str) -> str:
+        """Query the cluster API through kubectl and return its stdout."""
         return self.command(
             "k3s",
             "kubectl",
@@ -437,7 +440,8 @@ class Watchdog:
             *args,
         )
 
-    def guarded_workloads(self, running=False):
+    def guarded_workloads(self, running: bool = False) -> bool:
+        """Check whether the held VPN workloads are in the expected state."""
         for ns, name in (("x-ui", "primary"), ("traefik-edge", "traefik")):
             pods = json.loads(
                 self.cluster_query(
@@ -503,7 +507,8 @@ class Watchdog:
                 return False
         return True
 
-    def confirm_return_path(self, probe):
+    def confirm_return_path(self, probe: str) -> None:
+        """Probe the external VPN path until it accepts a fresh connection."""
         # A cold ingress may not accept the first connection. Bound the whole
         # acceptance window, not just the interval between samples.
         until = time.monotonic() + 8
@@ -534,8 +539,8 @@ class Watchdog:
         msg = "External VPN acceptance deadline expired"
         raise RuntimeError(msg)
 
-    def coordinated_return(self):
-        """A witness outage or busy shared lock defers the transfer, never forces it."""
+    def coordinated_return(self) -> dict[str, object]:
+        """Defer the transfer on a witness outage or busy lock; never force it."""
         with subprocess.Popen(
             [
                 "ssh",
@@ -572,7 +577,8 @@ class Watchdog:
                 lock.stdin.close()
                 lock.terminate()
 
-    def warm_return(self, lock=None):
+    def warm_return(self, lock: subprocess.Popen | None = None) -> dict[str, object]:
+        """Re-activate Kubernetes when the cluster path is verified healthy."""
         # Preflight must not remove a fence. The external probe is a provisioned,
         # root-owned executable that makes a fresh authenticated VPN request.
         probe = "/usr/local/sbin/homelab-vpn-external-probe"
@@ -619,7 +625,7 @@ class Watchdog:
             self.cancel_warm_return()
             raise
 
-    def tick(self):
+    def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
         if (self.state / "warming").exists():
             return self.cancel_warm_return()
@@ -659,7 +665,7 @@ class Watchdog:
             return self.activate()
         return {"mode": "kubernetes", "failures": saved["failures"], **health}
 
-    def rehearse_warm_failback(self, backend):
+    def rehearse_warm_failback(self, backend: object) -> dict[str, object]:
         """Exercise the staged protocol with an injected lab backend, never from tick."""
         # Holding workloads must survive kubelet restarts, not just prevent scheduling.
         backend.hold_cluster_vpn_and_ingress()
@@ -679,7 +685,7 @@ class Watchdog:
             raise
         return {"mode": "kubernetes"}
 
-    def failback(self):
+    def failback(self) -> dict[str, object]:
         """Exit fallback mode and restart the primary Kubernetes path."""
         if not (self.state / "active").exists():
             msg = "Fallback is not active"
@@ -721,7 +727,7 @@ class Watchdog:
             raise
         return {"mode": "kubernetes", "grace": True}
 
-    def status(self):
+    def status(self) -> dict[str, object]:
         """Return the current failover mode and inhibition summary."""
         return {
             "mode": "fallback" if (self.state / "active").exists() else "kubernetes",

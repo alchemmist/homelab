@@ -202,6 +202,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # fixed reviewed subprocess/socket calls, bounded retry loops and guard chains
 # are inseparable safety steps under a single tree lock.
 "tools/watchdog/runtime/relay.py" = ["TRY300", "TRY301", "PLR2004", "S603", "S607", "S104", "C901", "PLR0912", "PLR0915", "T201"]
+# The watchdog runtime keeps guarded_workloads(running) positional with a boolean
+# default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
+# FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
+"tools/watchdog/runtime/server.py" = ["FBT001"]
 
 # The HOME egress tool is one reviewed sequential CAS/state guard chain per mode
 # (apply, boot, direct-probe upgrade); its branches are inseparable safety steps.
