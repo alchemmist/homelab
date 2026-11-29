@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 import yaml
+from ansible.plugins.filter.core import to_bool
 from jinja2 import Environment, StrictUndefined
 
 ROLE = Path(__file__).resolve().parents[1] / "ansible/roles/wireguard_private_web"
@@ -85,7 +86,7 @@ class WireGuardPrivateWebTests(unittest.TestCase):
             )
             binary.chmod(0o755)
             env = Environment(undefined=StrictUndefined)
-            env.filters["bool"] = bool
+            env.filters["bool"] = to_bool
             env.filters["quote"] = lambda value: shlex.quote(str(value))
             script = env.from_string(SCRIPT).render(
                 values
@@ -142,7 +143,7 @@ sys.exit(1 if s['apply_calls'] == 1 else 0)
 """)
             binary.chmod(0o755)
             environment = Environment(undefined=StrictUndefined)
-            environment.filters["bool"] = bool
+            environment.filters["bool"] = to_bool
             environment.filters["quote"] = lambda value: shlex.quote(str(value))
             rendered = environment.from_string(SCRIPT).render(
                 wireguard_private_web_binary_by_os_family={"Debian": str(binary)},
