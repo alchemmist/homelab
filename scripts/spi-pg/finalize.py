@@ -99,9 +99,7 @@ def _pg_rowmap(
     with db.cursor(name=cursor_name) as cursor:
         cursor.itersize = 500
         cursor.execute(query)
-        return {
-            tuple(row[:nkeys]): tuple(row[nkeys:]) for row in (tuple(r.values()) for r in cursor)
-        }
+        return {row[:nkeys]: row[nkeys:] for row in cursor}
 
 
 def _row_signature(col_types: "list[str]", row: "tuple[object, ...]") -> "tuple[object, ...]":
