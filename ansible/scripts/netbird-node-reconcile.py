@@ -62,7 +62,9 @@ def as_docs(value: object) -> Docs:
     if not isinstance(value, list):
         msg = "JSON_ARRAY_REQUIRED"
         raise TypeError(msg)
-    return [as_doc(item) for item in value]
+    for index, item in enumerate(value):
+        value[index] = as_doc(item)
+    return cast("Docs", value)
 
 
 def as_list(value: object) -> list[object]:
