@@ -263,9 +263,17 @@ def validate(c: dict[str, object]) -> dict[str, object]:
 def image(name: str) -> str:
     """Return the locked image reference for one named image."""
     item = json.loads(LOCK.read_text())["images"][name]
+    def field(key: str) -> str:
+        """Read a required non-empty image lock field."""
+        value: object = item[key]
+        if not text(value):
+            msg = f"Invalid image {key} for {name}"
+            raise ValueError(msg)
+        return value
+
     if item.get("reference"):
-        return item["reference"]
-    return item["repository"] + ":" + item["tag"] + "@" + item["digest"]
+        return field("reference")
+    return field("repository") + ":" + field("tag") + "@" + field("digest")
 
 
 def witness_ready(path: Path) -> None:
