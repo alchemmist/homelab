@@ -35,7 +35,9 @@ def test_owner_render_and_drift():
         {"url": "http://monori.monori.svc.cluster.local:80"}
     ]
     drift = copy.deepcopy(objects)
-    ingress = next(o for o in drift if o["kind"] == "Ingress")
+    (ingress,) = [
+        o for o in drift if o["kind"] == "Ingress" and o["metadata"]["name"] == "monori"
+    ]
     ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] = (
         "back"
     )
