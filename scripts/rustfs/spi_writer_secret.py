@@ -138,7 +138,9 @@ def render(directory: str | Path) -> None:
             "data": {CREDENTIALS_DATA_KEY: base64.b64encode(payload).decode()},
         }
         output = d / OUTPUT_NAME
-        if output.exists() or output.is_symlink():
+        if output.is_symlink():
+            refuse()
+        if output.exists():
             if private_json(output) != doc:
                 refuse()
             return
