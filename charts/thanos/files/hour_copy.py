@@ -341,8 +341,7 @@ def inventory(bucket: Bucket, prefix: str, dest: Path) -> dict[str, int]:
     keys = bucket.listing(prefix)
     rel = {k[len(prefix) :]: n for k, n in keys.items()}
     if "deletion-mark.json" in rel:
-        message = "marked"
-        raise ValueError(message)
+        return rel
     if (
         not {"meta.json", "index"} <= rel.keys()
         or not any(k.startswith("chunks/") for k in rel)
@@ -443,7 +442,10 @@ def copy_hour(bucket: Bucket, prefix: str, dest: Path) -> int:
         if (stage / "meta.json").read_bytes() != meta:
             message = "block changed during copy"
             raise OSError(message)
-        if bucket.listing(prefix) != {prefix + k: n for k, n in rel.items()}:
+        final = bucket.listing(prefix)
+        if prefix + "deletion-mark.json" in final:
+            return 0
+        if final != {prefix + k: n for k, n in rel.items()}:
             message = "block changed during copy"
             raise OSError(message)
         publish(stage, dest / uid, dest, expected)
