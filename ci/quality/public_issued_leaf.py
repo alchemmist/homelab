@@ -1,4 +1,4 @@
-"""Read-only issued-leaf witness for two reviewed public routes (never reads Secrets).
+"""Read-only issued-leaf witness for reviewed public routes (never reads Secrets).
 
 An Approved CertificateRequest is issuance evidence, NOT approval of writers or
 permission to provision a listener. A trusted TLS match alone is not HTTP, local
@@ -38,6 +38,12 @@ OWNERS: dict[str, tuple[str, str, str, frozenset[str]]] = {
         "blog-tls",
         "www.alchemmist.xyz",
         frozenset({"www.alchemmist.xyz", "alchemmist.xyz"}),
+    ),
+    "monori": (
+        "monori",
+        "monori-tls",
+        "monori.alchemmist.xyz",
+        frozenset({"monori.alchemmist.xyz"}),
     ),
     "wiki": (
         "wiki",
@@ -140,7 +146,7 @@ def wire(host: str, ip: str) -> str:
 
 
 def main() -> int:
-    """Witness both reviewed routes; narrate wire matches without ever granting writers."""
+    """Witness the selected reviewed route; narrate wire matches without ever granting writers."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("owner", choices=OWNERS)
     owner = parser.parse_args().owner
