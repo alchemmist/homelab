@@ -326,12 +326,14 @@ def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block
     if marked is not None or (dest / uid / "deletion-mark.json").exists():
         return None
     # Don't recreate an input already compacted into a larger local block.
+    if (dest / uid).exists():
+        return uid, meta, m
     compacted = any(
         covers(json_row(f.read_bytes()), m)
         for f in dest.glob("*/meta.json")
         if ULID.fullmatch(f.parent.name) and not (f.parent / "deletion-mark.json").exists()
     )
-    return None if not (dest / uid).exists() and compacted else (uid, meta, m)
+    return None if compacted else (uid, meta, m)
 
 
 def inventory(bucket: Bucket, prefix: str, dest: Path) -> dict[str, int]:
