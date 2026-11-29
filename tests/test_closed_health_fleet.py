@@ -521,7 +521,7 @@ def test_wiki_requires_public_runtime_and_unmodified_named_backend() -> None:
         (
             "Ingress",
             lambda r: r["metadata"]["annotations"].update(
-                {"traefik.ingress.ingress.kubernetes.io/router.middlewares": "auth"}
+                {"traefik.ingress.kubernetes.io/router.middlewares": "auth"}
             ),
         ),
     ]
