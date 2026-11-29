@@ -43,3 +43,37 @@ def test_tcp_and_udp_443_are_independent():
     evidence[("udp", 443)] = frozenset({"unknown"})
     with pytest.raises(ValueError):
         require_owner(evidence, None)
+
+
+@pytest.mark.parametrize("owner", ["", " transit", "transit ", 1, False])
+def test_invalid_identities(owner):
+    with pytest.raises(ValueError):
+        require_owner(snapshot(None), owner)
+
+
+@pytest.mark.parametrize("key", [("TCP", 80), ("tcp", 80.0), ("udp", True), ("tcp", 0)])
+def test_invalid_extra_tuple(key):
+    evidence = snapshot(None)
+    evidence.pop(key, None)
+    evidence[key] = frozenset()
+    with pytest.raises(ValueError):
+        require_owner(evidence, None)
+
+
+def test_duplicate_owner_rows_are_not_accepted_as_sets():
+    evidence = snapshot("transit")
+    evidence[("tcp", 80)] = ["transit", "transit"]
+    with pytest.raises(ValueError):
+        require_owner(evidence, "transit")
+
+
+def test_phase_order_and_retry():
+    from ci.quality.public_port_handoff import Handoff
+
+    handoff = Handoff("transit", "traefik")
+    with pytest.raises(ValueError):
+        handoff.observe(snapshot("traefik"), "traefik")
+    for owner in ("transit", None, "traefik", None, "transit"):
+        handoff.observe(snapshot(owner), owner)
+    with pytest.raises(ValueError):
+        handoff.observe(snapshot("transit"), "transit")
