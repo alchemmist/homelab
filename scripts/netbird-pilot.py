@@ -295,10 +295,14 @@ def server_config(
     unless a non-local connector already exists.
     """
     require(auth_mode in ("bootstrap", "idp-only"), "auth mode invalid")
+    management_host = c["management_fqdn"]
+    if not text(management_host):
+        msg = "management_fqdn must be a non-empty string"
+        raise ValueError(msg)
     config = {
         "server": {
             "listenAddress": ":80",
-            "exposedAddress": "https://" + c["management_fqdn"] + ":443",
+            "exposedAddress": "https://" + management_host + ":443",
             "stunPorts": [STUN_PORT],
             "metricsPort": 9090,
             "healthcheckAddress": ":9000",
@@ -309,12 +313,12 @@ def server_config(
             "disableGeoliteUpdate": True,
             "authSecret": secrets["NB_RELAY_SECRET"],
             "auth": {
-                "issuer": "https://" + c["management_fqdn"] + "/oauth2",
+                "issuer": "https://" + management_host + "/oauth2",
                 "localAuthDisabled": auth_mode == "idp-only",
                 "signKeyRefreshEnabled": True,
                 "sessionCookieEncryptionKey": secrets["NB_COOKIE_KEY"],
                 "dashboardRedirectURIs": [
-                    "https://" + c["management_fqdn"] + x for x in ["/nb-auth", "/nb-silent-auth"]
+                    "https://" + management_host + x for x in ["/nb-auth", "/nb-silent-auth"]
                 ],
                 "cliRedirectURIs": ["http://localhost:53000/"],
             },
