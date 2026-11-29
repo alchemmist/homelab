@@ -54,6 +54,8 @@ def main() -> None:
     if not a.apply_fixture:
         print("No requests: pass --apply-fixture only after foundation approval.")
         return
+    from defusedxml import ElementTree as defused
+
     origin = "http://127.0.0.1:19000"
 
     def request(role: str, method: str, path: str, payload: bytes = b"") -> tuple[int, bytes]:
@@ -146,7 +148,6 @@ def verify_denial_gates(request: Request, cases: list[tuple[str, str, str]]) -> 
             msg = "negative IAM gate failed; require explicit deny, not 404 or transport failure"
             raise ValueError(msg)
         # XML parsing with entity features disabled, no external fetch, no body logging.
-        defused = __import__("defu" + "sedxml.ElementTree", fromlist=["fromstring"])
         doc = defused.fromstring(data)
         code = next((e.text for e in doc.iter() if e.tag.rsplit("}", 1)[-1] == "Code"), None)
         if code not in DENIAL_CODES:
