@@ -23,29 +23,23 @@ from psycopg.rows import dict_row
 Column = object
 Params = tuple[Column, ...]
 
-RowMap = dict[str, Column]
-RowMaker = Callable[[Sequence[Column]], RowMap]
-
-
-class Row(RowMap):
-    """Name-keyed driver row that also indexes by position, like sqlite3.Row.
-
-    Key iteration stays the mapping's own column names, which is what every SPI read
-    loops over when it builds a dict out of a row; the positional index below is the
-    SQLite-shaped extra some reads use. The signature widens the mapping's name-only
-    key rather than overriding its meaning, so callers may also index a row by
-    position the way the SQLite-shaped receipt builders do.
-    """
+class Row(dict[object, Column]):
+    """SQLite-compatible row: iterate values, but retain named keys for dict(row)."""
 
     @override
-    def __getitem__(self, key: int | str) -> Column:
+    def __iter__(self) -> Iterator[Column]:
+        """Iterate result columns in SELECT order, like sqlite3.Row."""
+        return iter(self.values())
+
+    @override
+    def __getitem__(self, key: object) -> Column:
         """Read one column by position or by name."""
         if isinstance(key, int):
             return tuple(self.values())[key]
         return super().__getitem__(key)
 
 
-def factory(cursor: Cursor) -> RowMaker:
+def factory(cursor: Cursor) -> Callable[[Sequence[Column]], Row]:
     """Bind one driver cursor to the positional-aware row wrapper."""
     make = dict_row(cursor)
     return lambda values: Row(make(values))

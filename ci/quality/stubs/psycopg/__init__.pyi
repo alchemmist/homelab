@@ -160,11 +160,11 @@ def connect(
 ) -> Connection[tuple[Column, ...]]: ...
 
 @overload
-def connect(
+def connect[R](
     conninfo: str = "",
     *,
     connect_timeout: int | None = None,
     autocommit: bool = False,
-    row_factory: RowFactory,
+    row_factory: Callable[[Cursor], Callable[[Sequence[Column]], R]],
     **kwargs: object,
-) -> Connection: ...
+) -> Connection[R]: ...
