@@ -331,4 +331,8 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the stdlib's own capitalized RequestHandlerClass parameter name and its positional
 # boolean bind_and_activate default, so these three names are not free to rename.
 "services/spi/frontend/queue_web.py" = ["N803", "FBT001", "FBT002"]
+# Server.__init__ overrides socketserver/HTTPServer.__init__; Liskov requires keeping
+# the stdlib's own capitalized RequestHandlerClass parameter name and its positional
+# boolean bind_and_activate default, so these three names are not free to rename.
+"services/rustfs_gateway/gateway.py" = ["N803", "FBT001", "FBT002"]
 "services/**" = ["INP001"]

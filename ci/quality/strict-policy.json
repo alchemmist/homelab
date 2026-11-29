@@ -462,6 +462,11 @@
         "N803",
         "FBT001",
         "FBT002"
+      ],
+      "services/rustfs_gateway/gateway.py": [
+        "N803",
+        "FBT001",
+        "FBT002"
       ]
     },
     "ignoreReasons": {

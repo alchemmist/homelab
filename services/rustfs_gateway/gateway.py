@@ -274,7 +274,7 @@ class Reader:
     """Artifact reader backed by the gateway opener."""
 
     def __init__(self) -> None:
-
+        """Bind the fixed auth, S3 and HTTP clients the reader depends on."""
         self.http = opener()
         self.auth = os.environ["AUTH_URL"]
         if self.auth != ORIGIN + "/outpost.goauthentik.io/auth/nginx":
@@ -649,6 +649,7 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
         RequestHandlerClass: type[socketserver.BaseRequestHandler],
         bind_and_activate: bool = True,
     ) -> None:
+        """Bind the connection semaphore before the first listener thread starts."""
         self.slots = threading.BoundedSemaphore(MAX_CONNECTIONS)
         super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 
