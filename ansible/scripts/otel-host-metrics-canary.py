@@ -630,12 +630,12 @@ def probe_phase(root: Path, request: Doc, result: Result) -> None:
             {identity(as_doc(point["metric"], "metric labels")) for point in actual}
             == expected
             and all(
-                as_strs(point["value"], "sample value")[1] == "1" for point in actual
+                sample(point["value"], "sample value")[1] == "1" for point in actual
             )
             and len(ages) == NATIVE_AGENT_COUNT
             and all(
                 0
-                <= as_float(as_strs(point["value"], "sample value")[1], "age")
+                <= as_float(sample(point["value"], "sample value")[1], "age")
                 < AGENT_FRESHNESS_MAX_AGE
                 for point in ages
             )
@@ -655,7 +655,7 @@ def probe_phase(root: Path, request: Doc, result: Result) -> None:
             "healthyTargetCount": 4,
             "allTargetLabelsEquivalent": True,
             "maximumUpAgeSeconds": max(
-                as_float(as_strs(point["value"], "sample value")[1], "age")
+                as_float(sample(point["value"], "sample value")[1], "age")
                 for point in ages
             ),
         }
