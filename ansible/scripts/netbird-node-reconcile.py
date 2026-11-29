@@ -1225,7 +1225,7 @@ class Runtime:
                     "name": DEST,
                     "resources": [],
                     "peers": sorted(
-                        str(member_id)
+                        as_str(member_id, "peer id")
                         for member_id in member_ids(self.group) | {peer["id"]}
                     ),
                 },
