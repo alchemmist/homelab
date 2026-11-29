@@ -119,8 +119,7 @@ def bindings_map(document: object) -> dict[str, str]:
             msg = "Restricted Linux username required"
             raise RefusedError(msg)
         require(
-            re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name)
-            and name not in EXCLUDED,
+            re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name) and name not in EXCLUDED,
             "Restricted Linux username required",
         )
         require(
@@ -240,7 +239,10 @@ def validate_transition(policy: Mapping[str, object], histories: Sequence[object
         old_doc = cast("dict[str, object]", old)
         for row in _rows(old_doc["assignments"]):
             require(
-                set(_key_lines(row.get("hosts"), "Invalid policy history") + _key_lines(row.get("revoked_hosts"), "Invalid policy history"))
+                set(
+                    _key_lines(row.get("hosts"), "Invalid policy history")
+                    + _key_lines(row.get("revoked_hosts"), "Invalid policy history")
+                )
                 <= current.get(row["uuid"] if isinstance(row["uuid"], str) else "", set()),
                 "Removed host/assignment needs an explicit retained revocation tombstone",
             )

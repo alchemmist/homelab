@@ -199,7 +199,9 @@ def validate_credentials(c: Credentials) -> None:
             msg = "invalid credential"
             raise CredentialFormatError(msg)
         for key in ("access", "secret"):
-            if not isinstance(row.get(key), str) or not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", row[key]):
+            if not isinstance(row.get(key), str) or not re.fullmatch(
+                r"[A-Za-z0-9_-]{16,128}", row[key]
+            ):
                 msg = "invalid credential"
                 raise CredentialFormatError(msg)
     if c["root"]["access"] == c["n8n"]["access"]:

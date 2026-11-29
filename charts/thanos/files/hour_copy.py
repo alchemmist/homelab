@@ -202,6 +202,7 @@ class Bucket:
 
 def parse_listing(body: bytes) -> ET.Element:
     """Parse the signed endpoint's listing document with entity features disabled."""
+
     class ListingBuilder(ET.TreeBuilder):
         def doctype(self, name: str, pubid: str | None, system: str | None) -> None:
             msg = "listing document types are forbidden"
