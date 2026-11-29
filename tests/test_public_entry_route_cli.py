@@ -49,7 +49,11 @@ def test_fixture_service_resolves_to_only_permitted_pod_port():
             "enabled=true,disposableFixture=true,nodeName=socrat-4,fixtureSecretName=fixture,routeConfigMapName=routes",
         ]
     )
-    docs = {d["kind"]: d["spec"] for d in yaml.safe_load_all(raw) if "spec" in d}
+    docs = {
+        d["kind"]: d["spec"]
+        for d in yaml.safe_load_all(raw)
+        if "spec" in d and d["metadata"]["name"] == "check-file-runtime"
+    }
     svc, policy = docs["Service"], docs["NetworkPolicy"]
     template = docs["Deployment"]["template"]
     assert (
@@ -109,7 +113,9 @@ def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in():
             if doc and doc["kind"] == "NetworkPolicy"
         ]
 
-    (base,) = policies(flags)
+    off = policies(flags)
+    (base,) = [p for p in off if "Ingress" in p["spec"]["policyTypes"]]
+    (closed,) = [p for p in off if p != base]
     rendered = policies(flags + ",monoriFixtureEgress=true")
     assert len(rendered) == 2 and base in rendered
     (extra,) = [policy["spec"] for policy in rendered if policy != base]
@@ -117,6 +123,8 @@ def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in():
         extra["policyTypes"] == ["Egress"]
         and extra["podSelector"] == base["spec"]["podSelector"]
     )
+    assert closed["spec"] == {**extra, "egress": []}
+    assert closed["metadata"] == next(p["metadata"] for p in rendered if p != base)
     for rule, (ns, labels, ports) in zip(
         extra["egress"],
         [

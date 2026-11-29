@@ -1,6 +1,6 @@
 {{- if not (kindIs "bool" .Values.monoriFixtureEgress) }}{{ fail "monoriFixtureEgress must be boolean" }}{{ end }}
-{{- if .Values.monoriFixtureEgress }}
-{{- if not (and .Values.enabled .Values.disposableFixture) }}{{ fail "Monori egress requires an enabled disposable runtime" }}{{ end }}
+{{- if and .Values.monoriFixtureEgress (not (and .Values.enabled .Values.disposableFixture)) }}{{ fail "Monori egress requires an enabled disposable runtime" }}{{ end }}
+{{- if .Values.enabled }}
 {{- $name := printf "%s-file-runtime" .Release.Name | trunc 63 | trimSuffix "-" }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -10,6 +10,7 @@ spec:
   podSelector:
     matchLabels: {app.kubernetes.io/instance: {{ $name }}}
   policyTypes: [Egress]
+{{- if .Values.monoriFixtureEgress }}
   egress:
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori}}
@@ -19,4 +20,7 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {k8s-app: kube-dns}}
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+{{- else }}
+  egress: []
+{{- end }}
 {{- end }}

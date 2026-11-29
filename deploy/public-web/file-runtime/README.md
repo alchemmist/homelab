@@ -25,13 +25,14 @@ label write/exec privileges must be reviewed. NetworkPolicy enforcement is a
 prerequisite, not proven by rendering.
 
 Egress is denied by default, including DNS. For a Monori-only rehearsal,
-`monoriFixtureEgress=true` adds one policy for this release's runtime Pods:
+`monoriFixtureEgress=true` opens the dedicated policy for this release's runtime Pods:
 `monori/app=monori` TCP/8000 and `kube-system/k8s-app=kube-dns` UDP/TCP 53.
 Both namespace and Pod labels are required in each peer. The policy does not
 admit other owners, Monori backend ports, arbitrary selectors or IP ranges.
 It is separate from the ingress/default-deny policy. To withdraw this grant,
-verify that the additional policy is actually gone; omitting a manifest under
-`prune: false` does not revoke it. This chart has no Argo Application.
+keep the release enabled and set `monoriFixtureEgress=false`: the same policy
+now renders `egress: []`. Verify the live policy and a fresh upstream connection.
+Disabling the entire chart first under `prune: false` does not revoke existing grants. This chart has no Argo Application.
 
 [Private traffic rehearsal](https://github.com/alchemmist/homelab/pull/800#issuecomment-7256710687):
 four native routes were exercised with disposable certificates and explicitly
