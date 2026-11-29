@@ -1,0 +1,56 @@
+"""Offline pre-handoff gate for explicitly supplied parent/child Argo evidence.
+
+Read JSON {"parent": Application, "children": [Application, ...]} from stdin.
+This verifies supplied evidence, not freshness, manual-sync fencing or authorization.
+No cluster access or changes are performed.
+"""
+
+import json
+import sys
+
+
+def verify(evidence: object) -> None:
+    """Reject incomplete evidence and queued, running or ambiguous operations."""
+    if not isinstance(evidence, dict):
+        raise ValueError("missing reconciliation evidence")
+    children = evidence.get("children")
+    if not isinstance(children, list) or not children:
+        raise ValueError("missing child evidence")
+    identities = set()
+    for app in [evidence.get("parent"), *children]:
+        if not isinstance(app, dict) or app.get("kind") != "Application":
+            raise ValueError("missing Application evidence")
+        meta = app.get("metadata", {})
+        identity = (meta.get("namespace"), meta.get("name"))
+        if not all(isinstance(value, str) and value for value in identity):
+            raise ValueError("missing Application identity")
+        if identity in identities:
+            raise ValueError("duplicate Application evidence")
+        identities.add(identity)
+        if not meta.get("uid") or not meta.get("resourceVersion"):
+            raise ValueError("missing observation identity")
+        automated = app.get("spec", {}).get("syncPolicy", {}).get("automated", {})
+        if not isinstance(automated, dict) or automated.get("enabled") is not False:
+            raise ValueError("automatic reconciliation is not explicitly disabled")
+        if app.get("operation") is not None:
+            raise ValueError("queued operation")
+        state = app.get("status", {}).get("operationState")
+        if not isinstance(state, dict) or state.get("phase") not in {
+            "Succeeded", "Failed", "Error"
+        } or not state.get("finishedAt"):
+            raise ValueError("missing or in-flight operation state")
+
+
+def main() -> int:
+    """Return a fail-closed exit status for local evidence."""
+    try:
+        verify(json.load(sys.stdin))
+    except (ValueError, TypeError, AttributeError):
+        print("reconciliation freeze evidence rejected", file=sys.stderr)
+        return 1
+    print("supplied parent/child freeze evidence verified; not handoff authorization")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
