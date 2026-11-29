@@ -1,0 +1,123 @@
+{{- if .Values.enabled }}
+{{- if not .Values.disposableFixture }}
+{{- fail "disposableFixture acknowledgement is required; production keys are forbidden" }}
+{{- end }}
+{{- $secret := required "fixtureSecretName is required" .Values.fixtureSecretName }}
+{{- $routes := required "routeConfigMapName is required" .Values.routeConfigMapName }}
+{{- $name := printf "%s-file-runtime" .Release.Name | trunc 63 | trimSuffix "-" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}-tls
+data:
+  tls.yaml: |
+    tls:
+      options:
+        default:
+          sniStrict: true
+          minVersion: VersionTLS12
+      certificates:
+        - certFile: /fixture/tls.crt
+          keyFile: /fixture/tls.key
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ $name }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: traefik
+          image: traefik:v3.7.19
+          args:
+            - --entrypoints.websecure.address=:8443
+            - --entrypoints.websecure.http.tls=true
+            - --providers.file.directory=/dynamic
+            - --providers.file.watch=true
+            - --api.dashboard=false
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          ports:
+            - name: websecure
+              containerPort: 8443
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          volumeMounts:
+            - {name: dynamic, mountPath: /dynamic, readOnly: true}
+            - {name: fixture, mountPath: /fixture, readOnly: true}
+      volumes:
+        - name: dynamic
+          projected:
+            sources:
+              - configMap:
+                  name: {{ $name }}-tls
+                  items:
+                    - {key: tls.yaml, path: tls.yaml}
+              - configMap:
+                  name: {{ $routes | quote }}
+                  items:
+                    - {key: routes.yaml, path: routes.yaml}
+        - name: fixture
+          secret:
+            secretName: {{ $secret | quote }}
+            defaultMode: 0440
+            items:
+              - {key: tls.crt, path: tls.crt}
+              - {key: tls.key, path: tls.key}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/instance: {{ $name }}
+  ports:
+    - {name: websecure, port: 443, targetPort: websecure, protocol: TCP}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ $name }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-web-rehearsal
+          podSelector:
+            matchLabels:
+              homelab.alchemmist.xyz/public-entry-probe: 'true'
+      ports:
+        - {port: 8443, protocol: TCP}
+  egress: []
+{{- end }}

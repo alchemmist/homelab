@@ -1,0 +1,7 @@
+enabled: false
+# Explicit acknowledgement; references must contain disposable material only.
+disposableFixture: false
+fixtureSecretName: ''
+# Separately reviewed public-only Traefik dynamic HTTP configuration ConfigMap.
+# Key routes.yaml; must not contain TLS settings or private material.
+routeConfigMapName: ''
