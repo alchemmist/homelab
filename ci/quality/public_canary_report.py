@@ -25,7 +25,12 @@ def build_report(data):
         gates[name] = 'pass' if valid else 'blocked'
     return {
         'scope': 'synthetic-offline-only',
-        'decision': 'go' if all(v == 'pass' for v in gates.values()) else 'no-go',
+        'decision': 'rehearsal-only' if all(v == 'pass' for v in gates.values()) else 'no-go',
+        'no_go_reasons': [
+            'Synthetic evidence cannot establish live readiness or authorize rollout',
+            *[f'{name}: requires pass status and a nonempty evidence reference'
+              for name, status in gates.items() if status == 'blocked'],
+        ],
         'gates': gates,
         'publication_authorized': False,
         'live_readiness_established': False,
@@ -41,7 +46,8 @@ def main():
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(report, sort_keys=True))
-    return 0 if report['decision'] == 'go' else 1
+    # Fail closed for shell callers even when the rehearsal passes.
+    return 1
 
 
 if __name__ == '__main__':
