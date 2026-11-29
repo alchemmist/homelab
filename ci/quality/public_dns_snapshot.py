@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 import yaml
 
 from ci.quality import common
-from ci.quality.public_web import CATALOG, ZONE
+from ci.quality.public_web_catalog import CATALOG, ZONE
 
 MAX_NAME_LENGTH = 253
 ANSWER_ROW_FIELDS = 5

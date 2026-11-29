@@ -16,7 +16,7 @@ import yaml
 
 from ci.quality import openhands_public_auth
 from ci.quality.public_dns_snapshot import observe, questions
-from ci.quality.public_web import CATALOG
+from ci.quality.public_web_catalog import CATALOG
 
 REMARK = "remark42.alchemmist.xyz"
 REMARK_EMBED_SHA256 = "dfe16bead0dfeff7b2cefb0a0ba874c2a51b995737aec0abd2eac4e844934581"
@@ -26,7 +26,9 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+LMS = "lms.alchemmist.xyz"
 PATHS = {
+    LMS: "/api/me",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -38,6 +40,7 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    LMS: ("/",),
     MONORI: (MONORI_MODE,),
     ARGO: ("/api/version",),
     HARBOR: ("/v2", "/api/v2.0/ping"),
@@ -46,7 +49,11 @@ ADDITIONAL = {
 CHALLENGE = (
     b'Bearer realm="https://harbor.socrat.alchemmist.xyz/service/token",service="harbor-registry"'
 )
-DENIALS = {VENICE: "Missing bearer token", MONORI: "Not authenticated"}
+DENIALS = {
+    LMS: "Authentication required",
+    VENICE: "Missing bearer token",
+    MONORI: "Not authenticated",
+}
 LIMIT = 131072
 
 
@@ -71,6 +78,7 @@ def check(host, ip):
 def _path(host, ip, path):
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
+    login = host == LMS and path == "/"
     args = [
         "curl",
         "--disable",
@@ -91,7 +99,8 @@ def _path(host, ip, path):
         "Accept-Encoding: identity",
         "--write-out",
         "\\n%{response_code} %{content_type}"
-        + ("\\n%header{www-authenticate}" if registry else ""),
+        + ("\\n%header{www-authenticate}" if registry else "")
+        + ("\\n%header{location}" if login else ""),
         url,
     ]
     try:
@@ -107,6 +116,10 @@ def _path(host, ip, path):
             63: "oversize",
         }.get(r.returncode, "transfer-failed")
     output = r.stdout
+    if login:
+        output, sep, location = output.rpartition(b"\n")
+        if not sep or location != b"/auth/login?next=%2F":
+            return "unexpected-login-target"
     if registry:
         output, sep, challenge = output.rpartition(b"\n")
         if not sep or challenge != CHALLENGE:
@@ -116,6 +129,8 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if login:
+        return "matched" if code == b"303" else "unexpected-login-status"
     if host == REMARK:
         if (path, code, mime, body) in (
             ("/ping", b"200", b"text/plain", b"pong"),

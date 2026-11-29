@@ -454,3 +454,86 @@ def test_monori_native_mode_and_denial_are_distinct(monkeypatch, frame, want):
         "https://monori.alchemmist.xyz/api/auth/me",
         "https://monori.alchemmist.xyz/api/auth/oidc/status",
     ]
+
+
+@pytest.mark.parametrize(
+    ("denial", "redirect", "want"),
+    [
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"\n303 \n/auth/login?next=%2F",
+            "matched",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"x" * (checks.LIMIT + 1) + b"\n303 \n/auth/login?next=%2F",
+            "invalid-response",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n200 application/json',
+            b"",
+            "unexpected-application-response",
+        ),
+        (
+            b'{"detail":"no","detail":"Authentication required"}\n401 application/json',
+            b"",
+            "unexpected-application-response",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"\n303 \n//other/auth/login",
+            "unexpected-login-target",
+        ),
+        (
+            b'{"detail":"Authentication required"}\n401 application/json',
+            b"\n302 \n/auth/login?next=%2F",
+            "unexpected-login-status",
+        ),
+    ],
+)
+def test_lms_native_denial_then_relative_redirect(monkeypatch, denial, redirect, want):
+    from types import SimpleNamespace
+
+    paths = []
+
+    def run(args, **kwargs):
+        fixed = {
+            "https://lms.alchemmist.xyz/api/me": "/api/me",
+            "https://lms.alchemmist.xyz/": "/",
+        }
+        assert args[-1] in fixed, "unexpected LMS probe URL"
+        path = fixed[args[-1]]
+        paths.append(path)
+        assert args[-1] == "https://lms.alchemmist.xyz" + path
+        assert args[args.index("--resolve") + 1] == "lms.alchemmist.xyz:443:192.0.2.1"
+        assert ("%header{location}" in args[args.index("--write-out") + 1]) == (
+            path == "/"
+        )
+        assert not {"--cookie", "--insecure", "--location"} & set(args)
+        return subprocess.CompletedProcess(
+            args, 0, denial if path == "/api/me" else redirect
+        )
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks.check(checks.LMS, "192.0.2.1") == want
+    assert paths == (["/api/me", "/"] if redirect else ["/api/me"])
+
+
+def test_lms_login_timeout_is_not_a_redirect_result(monkeypatch):
+    from types import SimpleNamespace
+
+    def run(args, *, timeout, capture_output, check):
+        assert timeout == 9 and capture_output and not check
+        assert args[-1] == "https://lms.alchemmist.xyz/"
+        return subprocess.CompletedProcess(args, 28, b"\n303 \n/auth/login?next=%2F")
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks._path(checks.LMS, "192.0.2.1", "/") == "timeout"
