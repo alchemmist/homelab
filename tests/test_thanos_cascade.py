@@ -72,6 +72,13 @@ class CascadePlanTests(unittest.TestCase):
         result = call(raw, now=8 * DAY)
         assert result["markRaw"] == ["raw-old"]
 
+    def test_listing_resolution_defaults_only_at_metadata_boundary(self) -> None:
+        meta = {"ulid": "raw", "minTime": 0, "maxTime": DAY}
+        assert CASCADE.parse_ls(json.dumps(meta))[0]["resolution"] == 0
+        for resolution in ("300000", 300000.0):
+            listed = dict(meta, thanos={"downsample": {"resolution": resolution}})
+            assert CASCADE.parse_ls(json.dumps(listed))[0]["resolution"] == FIVE
+
     def test_missing_resolution_rejects_plan(self) -> None:
         unknown = block("unknown", 0, DAY)
         del unknown["resolution"]
