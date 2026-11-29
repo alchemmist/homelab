@@ -395,6 +395,13 @@ def report(
         payload["failureKind"] = "quality"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.write_text(json.dumps(payload, indent=2) + "\n")
+    if check == "manifests":
+        for item in blocking:
+            location = item["location"]
+            sys.stdout.write(
+                f"{location['path']}:{location['startLine']}: "
+                f"[{item['ruleId']}] {item['message']}\n"
+            )
     sys.stdout.write(
         f"{check}: {files} targets, {len(blocking)} blocking findings, "
         f"{len(reviewed)} reviewed non-secrets, {historical} historical entries ignored\n"
