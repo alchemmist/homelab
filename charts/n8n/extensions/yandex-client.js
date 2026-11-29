@@ -64,7 +64,12 @@ async function operation(credentials,{text='',check=false,forceRefresh=false,ded
   let session=sessions.get(key),refreshed=false;
   if(forceRefresh||!session||session.until<=Date.now()){session=await fresh(credentials,signal,transport);sessions.set(key,session);refreshed=true;}
   const put=()=>request('https://iot.quasar.yandex.ru/m/v4/user/scenarios/'+credentials.scenarioId,{method:'PUT',headers:{'x-csrf-token':session.csrf,'Content-Type':'application/json'},body:JSON.stringify(payload(credentials,check?'Напоминания календаря готовы.':text))},session.jar,signal,transport,'SCENARIO_UPDATE');
-  let r=await put();
+  let r;
+  try{r=await put();}catch(e){
+   // A maintenance check replaces the same scenario; it never executes it.
+   if(!check||e.code!=='NETWORK_OR_TIMEOUT'||signal?.aborted)throw e;
+   r=await put();
+  }
   if([401,403].includes(r.status)){
    sessions.delete(key);session=await fresh(credentials,signal,transport);sessions.set(key,session);refreshed=true;r=await put();
   }
