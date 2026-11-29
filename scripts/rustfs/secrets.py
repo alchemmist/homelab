@@ -1,12 +1,21 @@
 #!/usr/bin/env python3
 """Render dedicated Secret manifests into private files; never apply or print them."""
 
+from __future__ import annotations
+
 import argparse
 import base64
 import importlib.util
 import json
 import os
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from types import ModuleType
+
+IDENTITY_ROLES = ("root", "reader", "writer")
+EXPECTED_IDENTITIES = 3
 
 
 def main() -> None:
@@ -21,7 +30,7 @@ def main() -> None:
     if spec is None or spec.loader is None:
         msg = "Cannot load RustFS bootstrap"
         raise ImportError(msg)
-    b = importlib.util.module_from_spec(spec)
+    b: ModuleType = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(b)
     st = d.lstat()
     if not d.is_dir() or d.is_symlink() or st.st_uid != os.getuid() or st.st_mode & 0o077:
@@ -32,13 +41,13 @@ def main() -> None:
     storage = json.loads((d / "storage.json").read_text())
     client = json.loads((d / "rustfs-client.json").read_text())
     if any(
-        len({storage[x][field] for x in ("root", "reader", "writer")}) != 3
+        len({storage[x][field] for x in IDENTITY_ROLES}) != EXPECTED_IDENTITIES
         for field in ("access", "secret")
     ):
         msg = "separate identities and secrets required"
         raise ValueError(msg)
     objects = []
-    for role in ("root", "reader", "writer"):
+    for role in IDENTITY_ROLES:
         # Writer is held separately for later SPI activation; never mount now.
         values = {
             "access-key": storage[role]["access"],
@@ -80,4 +89,4 @@ if __name__ == "__main__":
         main()
     except (ImportError, OSError, RuntimeError, ValueError):
         msg = "Secret preparation refused; inspect private inputs; nothing printed."
-        raise SystemExit(msg)
+        raise SystemExit(msg) from None

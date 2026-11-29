@@ -15,6 +15,9 @@ from typing import cast
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 spec = spec_from_file_location("backup", Path(__file__).with_name("identity-backup.py"))
+if spec is None or spec.loader is None:
+    msg = "Cannot load identity-backup module"
+    raise RuntimeError(msg)
 b = module_from_spec(spec)
 spec.loader.exec_module(b)
 
@@ -67,7 +70,7 @@ def _restore_webui_database(tar: tarfile.TarFile) -> None:
 def _verify_database_dump(tar: tarfile.TarFile, service: str) -> tuple[bytes, int]:
     """Peek the SQL dump and registry blobs without extracting host paths."""
     if service == "authentik":
-        json.load(tar.extractfile("credentials.json"))
+        json.load(cast("io.BufferedReader", tar.extractfile("credentials.json")))
         with tarfile.open(fileobj=io.BytesIO(_sqlite_member(tar, "data.tar"))) as data:
             data.getmembers()  # Never extract host paths.
         return _sqlite_member(tar, "database.dump"), 0
@@ -77,7 +80,8 @@ def _verify_database_dump(tar: tarfile.TarFile, service: str) -> tuple[bytes, in
     with tarfile.open(fileobj=io.BytesIO(_sqlite_member(tar, "registry.tar"))) as registry:
         for member in registry.getmembers():
             if member.isfile() and member.name.endswith("/data"):
-                digest = hashlib.sha256(registry.extractfile(member).read()).hexdigest()
+                raw = registry.extractfile(member)
+                digest = hashlib.sha256(raw.read() if raw else b"").hexdigest()
                 if member.name.split("/")[-2] != digest:
                     msg = "Harbor blob checksum mismatch"
                     raise RuntimeError(msg)
@@ -93,7 +97,7 @@ def _run_restore_pod(service: str, dump: bytes, blobs: int) -> None:
     name = "identity-restore-" + uuid.uuid4().hex[:10]
     k = ["kubectl", "--kubeconfig", "/etc/rancher/k3s/k3s.yaml", "-n", "identity"]
 
-    def run(argv, data=None) -> bytes:
+    def run(argv: list[str], data: bytes | None = None) -> bytes:
         cmd = "env K3S_CONFIG_FILE=/dev/null " + shlex.join(k + argv)
         result = subprocess.run(
             [*b.SSH, cmd], input=data, capture_output=True, timeout=300, check=False

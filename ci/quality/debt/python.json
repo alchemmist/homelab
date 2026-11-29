@@ -1614,56 +1614,6 @@
       "rule": "S104"
     },
     {
-      "id": "b19135fbc6f12e856304ba9c191bcd33d61b1adeeb15ceb7ce841e6c0d35e300.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "S310"
-    },
-    {
-      "id": "e3e769e9f23158b3b412c0fff8838ed10841923f782c90eabfe4adcae4492902.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "UP022"
-    },
-    {
-      "id": "91719a0ce4dd8fc748229432c6cf8c3079154ad240da5447b958e34f46433851.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "S603"
-    },
-    {
-      "id": "5c1ddbff022ad5f1ca813322fad599a5165664fd7a511fb1bb4440ee39e2f9a1.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "S310"
-    },
-    {
-      "id": "c7ad239db105f1625637e72cc7cb9d53b8781eb69fe8cfdce2eba3d3b89f1ab1.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "S310"
-    },
-    {
-      "id": "2b1ec76709aab6db89457ffd61168a933eb7df47ba2026d0eb3edb44b6f8374f.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "S310"
-    },
-    {
-      "id": "5d8882bc71c4fdd561859b0838ba14b648a6a0f84dd035621cc76c348beab8fc.1",
-      "path": "charts/thanos/files/cascade.py",
-      "rule": "SIM117"
-    },
-    {
-      "id": "221a7ac3e34eb70b0807a3ab835d2d0db1516f786e72171a0ef777eac1d02104.1",
-      "path": "charts/thanos/files/disk.py",
-      "rule": "UP031"
-    },
-    {
-      "id": "36ff2aaf32ee32f6751a9d08e2f979c05c097e0006490a6529e5b1e60b786b84.1",
-      "path": "charts/thanos/files/shelf.py",
-      "rule": "S104"
-    },
-    {
-      "id": "5faad37ea7d3b9e872d874a32cbfb586ecba509231001e869dcad4ccc55e0a0f.1",
-      "path": "charts/thanos/files/shelf.py",
-      "rule": "SIM115"
-    },
-    {
       "id": "821465d1ebd7a2e6cba4ec46474cc9c9695f7b5d62e13258c46df20e138c48f5.1",
       "path": "deploy/platform/rancher/public-entry/files/observer_membership.py",
       "rule": "S310"
@@ -5287,61 +5237,6 @@
       "id": "1ff561f7873426b166db3d6e0e4566474cc6804766d56f5e54272e1ed679ce6c.1",
       "path": "scripts/run-official-mcp.py",
       "rule": "S606"
-    },
-    {
-      "id": "586e574af9cf422e290c0350cf4a0730078851713fc03fcab169b218df56287d.1",
-      "path": "scripts/rustfs/bootstrap.py",
-      "rule": "UP022"
-    },
-    {
-      "id": "2002c94befd405b9327d3c259f0a5bbcfd5c43bc337334f53a3f1245293cf506.1",
-      "path": "scripts/rustfs/bootstrap.py",
-      "rule": "S603"
-    },
-    {
-      "id": "9a8491208b314f9fb7d00baeffb0b3a823c258ca4da018be7976f3827d3874a6.1",
-      "path": "scripts/rustfs/bootstrap.py",
-      "rule": "B904"
-    },
-    {
-      "id": "61bbcc0ca8ccf763ece2748332f05955d8caed0ea6d4c06f33ff7dbd3d63e579.1",
-      "path": "scripts/rustfs/provision_identity.py",
-      "rule": "S310"
-    },
-    {
-      "id": "78630fef37c9c2c756def6799b95b58dafe7d641c0e5238043b1b5a903e0c31f.1",
-      "path": "scripts/rustfs/provision_identity.py",
-      "rule": "F841"
-    },
-    {
-      "id": "056ad46ae056b8139f8c82ac5a0260de2d20de2195c1ba1729a5563c8912f27c.1",
-      "path": "scripts/rustfs/provision_identity.py",
-      "rule": "B904"
-    },
-    {
-      "id": "61faf0be5a4fb2c054958ab28ff85acb9f506f82672f6a75ab8ea6a4687ef2f2.1",
-      "path": "scripts/rustfs/secrets.py",
-      "rule": "B904"
-    },
-    {
-      "id": "a921bb7d559c5eb72f1d99a7bd9dc907d40d7cb4968f89a3825de952d04006b0.1",
-      "path": "scripts/rustfs/unified_identity.py",
-      "rule": "S108"
-    },
-    {
-      "id": "ec30de2a649dbb07b5521e257b677fdd3a24fd7aa57750601d5429644ff43d17.1",
-      "path": "scripts/rustfs/verify_runtime.py",
-      "rule": "S310"
-    },
-    {
-      "id": "f5573d7b9ee656b1c0f4c0b2f846727dddca699c95805a731a721b74eea8a2d4.1",
-      "path": "scripts/rustfs/verify_runtime.py",
-      "rule": "S314"
-    },
-    {
-      "id": "77dda9b5726b405ede05ba84175118f5b53607e8410b4dbf1c5c9ffea88f98e4.1",
-      "path": "scripts/rustfs/verify_runtime.py",
-      "rule": "B904"
     },
     {
       "id": "96801f9025032ecce6106debd6ef575da72f06bbf6c7495c36220077ad2b9145.1",

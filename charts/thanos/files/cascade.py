@@ -1,5 +1,6 @@
 """Plan and apply Thanos block cascades through the compactor."""
 
+import io
 import json
 import os
 import signal
@@ -10,55 +11,66 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable
+from http.client import HTTPResponse
 from pathlib import Path
-from typing import IO, Never, Protocol, cast
+from types import FrameType
+from typing import Never, TypedDict
 
 Block = dict[str, object]
+JsonMap = dict[str, object]
+Runner = Callable[[list[str]], str]
 
 
-class SupportsFileno(Protocol):
-    """A seekable upload source that reports its own descriptor and bytes."""
+def json_map(document: JsonMap, field: str) -> JsonMap:
+    """Read one nested object from decoded JSON, treating null and absence as empty."""
+    nested = document.get(field)
+    if nested is None:
+        return {}
+    if not isinstance(nested, dict):
+        message = f"{field} must be a JSON object"
+        raise TypeError(message)
+    return {str(key): value for key, value in nested.items()}
 
-    def fileno(self) -> int:
-        """Return the open descriptor used to size the upload."""
-        ...
 
-    def read(self, size: int = -1) -> bytes:
-        """Return up to ``size`` bytes, or to end of file when negative."""
-        ...
-
-
-def _number(row: Block, key: str) -> int:
-    """Return one numeric block field, rejecting a missing or non-numeric value."""
-    value = row[key]
-    if isinstance(value, bool) or not isinstance(value, int | float):
-        msg = f"BLOCK_{key.upper()}_INVALID"
-        raise TypeError(msg)
+def json_int(document: JsonMap, field: str) -> int:
+    """Read one mandatory integer from decoded JSON."""
+    value = document[field]
+    if isinstance(value, bool) or not isinstance(value, int | float | str):
+        message = f"{field} must be a number"
+        raise TypeError(message)
     return int(value)
 
 
-def _label(row: Block, key: str) -> str:
-    """Return one string block field, rejecting a missing or non-string value."""
-    value = row[key]
-    if not isinstance(value, str):
-        msg = f"BLOCK_{key.upper()}_INVALID"
-        raise TypeError(msg)
-    return value
+def block_millis(block: Block, field: str) -> int:
+    """Read one mandatory millisecond field of a block row."""
+    return json_int(block, field)
 
 
-def _mapping(row: Mapping[str, object], key: str) -> Mapping[str, object]:
-    """Return one nested object, treating a missing or malformed value as empty."""
-    value = row.get(key)
-    return value if isinstance(value, dict) else {}
+def block_ulid(block: Block) -> str:
+    """Read the ULID of a block row."""
+    return str(block["ulid"])
 
 
-def _count(row: Mapping[str, object], key: str) -> int:
-    """Return one replica count, treating an absent value as zero."""
-    value = row.get(key)
-    if value is None or isinstance(value, bool):
-        return 0
-    return value if isinstance(value, int) else 0
+def block_resolution(block: Block) -> int:
+    """Read the downsampling resolution of a block row in milliseconds."""
+    return json_int(block, "resolution")
+
+
+def block_marked(block: Block) -> bool:
+    """Report whether a block row already carries a deletion mark."""
+    return bool(block.get("deletionMark"))
+
+
+class Plan(TypedDict):
+    """ULID lists chosen by the cascade planner, in stable order."""
+
+    copyFive: list[str]
+    copyHour: list[str]
+    markRaw: list[str]
+    markFiveSource: list[str]
+    markHourSource: list[str]
+    markFiveShelf: list[str]
 
 
 RAW_RESOLUTION = 0
@@ -69,19 +81,20 @@ FIVE_KEEP_MS = 30 * 86400000
 DISK_FLOOR_BYTES = 40 * 1024**3
 FIVE_BYTES_PER_DAY = int(0.35 * 1024**3)
 DAY_MS = 86400000
+FRESH_SAMPLE_SECONDS = 120
 
 
-def fully_covered(block: Block, covers: list[Block]) -> bool:
+def fully_covered(block: Block, covers: Iterable[Block]) -> bool:
     """Check that unmarked intervals span the block without a gap."""
-    start = _number(block, "minTime")
-    end = _number(block, "maxTime")
+    start = block_millis(block, "minTime")
+    end = block_millis(block, "maxTime")
     if end <= start:
         return True
     intervals = sorted(
-        (_number(cover, "minTime"), _number(cover, "maxTime"))
+        (block_millis(cover, "minTime"), block_millis(cover, "maxTime"))
         for cover in covers
-        if not cover.get("deletionMark")
-        and _number(cover, "maxTime") > _number(cover, "minTime")
+        if not block_marked(cover)
+        and block_millis(cover, "maxTime") > block_millis(cover, "minTime")
     )
     cursor = start
     for left, right in intervals:
@@ -97,32 +110,31 @@ def fully_covered(block: Block, covers: list[Block]) -> bool:
 
 def block_bytes(block: Block) -> int:
     """Use the recorded size, or estimate 5m bytes from the block duration."""
-    recorded = block.get("bytes")
-    if recorded is not None:
-        return int(cast("int | float", recorded))
-    span = max(0, _number(block, "maxTime") - _number(block, "minTime")) / DAY_MS
+    if block.get("bytes") is not None:
+        return json_int(block, "bytes")
+    span = max(0, block_millis(block, "maxTime") - block_millis(block, "minTime")) / DAY_MS
     return int(span * FIVE_BYTES_PER_DAY)
 
 
-def selected(blocks: list[Block]) -> list[str]:
+def selected(blocks: Iterable[Block]) -> list[str]:
     """Return ULIDs in stable order for the plan output."""
-    return sorted(_label(block, "ulid") for block in blocks)
+    return sorted(block_ulid(block) for block in blocks)
 
 
 def _five_source_blocks(
-    raw_fives: list[dict[str, object]],
-    raw_hours: list[dict[str, object]],
-    shelf_five_ids: set[object],
+    raw_fives: list[Block],
+    raw_hours: list[Block],
+    shelf_five_ids: set[str],
     *,
     five_reachable: bool,
-) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    copy_five: list[dict[str, object]] = []
-    mark_five_source: list[dict[str, object]] = []
+) -> tuple[list[Block], list[Block]]:
+    copy_five: list[Block] = []
+    mark_five_source: list[Block] = []
     if five_reachable:
         for block in raw_fives:
-            if block.get("deletionMark") or not fully_covered(block, raw_hours):
+            if block_marked(block) or not fully_covered(block, raw_hours):
                 continue
-            if block["ulid"] in shelf_five_ids:
+            if block_ulid(block) in shelf_five_ids:
                 mark_five_source.append(block)
             else:
                 copy_five.append(block)
@@ -130,18 +142,18 @@ def _five_source_blocks(
 
 
 def _hour_source_blocks(
-    raw_hours: list[dict[str, object]],
-    shelf_hour_ids: set[object],
+    raw_hours: list[Block],
+    shelf_hour_ids: set[str],
     *,
     hour_reachable: bool,
-) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
-    copy_hour: list[dict[str, object]] = []
-    mark_hour_source: list[dict[str, object]] = []
+) -> tuple[list[Block], list[Block]]:
+    copy_hour: list[Block] = []
+    mark_hour_source: list[Block] = []
     if hour_reachable:
         for block in raw_hours:
-            if block.get("deletionMark"):
+            if block_marked(block):
                 continue
-            if block["ulid"] in shelf_hour_ids:
+            if block_ulid(block) in shelf_hour_ids:
                 mark_hour_source.append(block)
             else:
                 copy_hour.append(block)
@@ -149,24 +161,24 @@ def _hour_source_blocks(
 
 
 def _five_shelf_removals(
-    five_blocks: list[dict[str, object]],
-    shelf_hours: list[dict[str, object]],
+    five_blocks: list[Block],
+    shelf_hours: list[Block],
     *,
     hour_reachable: bool,
     now_ms: int,
     disk_free_bytes: int | None,
-) -> list[dict[str, object]]:
-    chosen: list[dict[str, object]] = []
+) -> list[Block]:
+    chosen: list[Block] = []
     if hour_reachable:
         eligible = [
             block
             for block in five_blocks
-            if block.get("resolution") == FIVE_RESOLUTION
-            and not block.get("deletionMark")
+            if block_resolution(block) == FIVE_RESOLUTION
+            and not block_marked(block)
             and fully_covered(block, shelf_hours)
         ]
         aged = [
-            block for block in eligible if cast("int", block["maxTime"]) <= now_ms - FIVE_KEEP_MS
+            block for block in eligible if block_millis(block, "maxTime") <= now_ms - FIVE_KEEP_MS
         ]
         chosen = list(aged)
         if disk_free_bytes is not None and disk_free_bytes < DISK_FLOOR_BYTES:
@@ -174,7 +186,7 @@ def _five_shelf_removals(
             freed = sum(block_bytes(block) for block in chosen)
             rest = sorted(
                 (block for block in eligible if block not in chosen),
-                key=lambda block: (cast("int", block["minTime"]), block["ulid"]),
+                key=lambda block: (block_millis(block, "minTime"), block_ulid(block)),
             )
             for block in rest:
                 if freed >= deficit:
@@ -190,15 +202,16 @@ def plan(
     hour_blocks: list[Block],
     now_ms: int,
     disk_free_bytes: int | None,
+    *,
     five_reachable: bool,
     hour_reachable: bool,
-) -> dict[str, list[str]]:
+) -> Plan:
     """Choose copies and deletion marks from the supplied inventories without performing I/O."""
-    raw_hours = [block for block in raw_blocks if block.get("resolution") == HOUR_RESOLUTION]
-    raw_fives = [block for block in raw_blocks if block.get("resolution") == FIVE_RESOLUTION]
-    shelf_five_ids = {block["ulid"] for block in five_blocks}
-    shelf_hour_ids = {block["ulid"] for block in hour_blocks}
-    shelf_hours = [block for block in hour_blocks if block.get("resolution") == HOUR_RESOLUTION]
+    raw_hours = [block for block in raw_blocks if block_resolution(block) == HOUR_RESOLUTION]
+    raw_fives = [block for block in raw_blocks if block_resolution(block) == FIVE_RESOLUTION]
+    shelf_five_ids = {block_ulid(block) for block in five_blocks}
+    shelf_hour_ids = {block_ulid(block) for block in hour_blocks}
+    shelf_hours = [block for block in hour_blocks if block_resolution(block) == HOUR_RESOLUTION]
 
     copy_five, mark_five_source = _five_source_blocks(
         raw_fives, raw_hours, shelf_five_ids, five_reachable=five_reachable
@@ -210,9 +223,9 @@ def plan(
     mark_raw = [
         block
         for block in raw_blocks
-        if block.get("resolution") == RAW_RESOLUTION
-        and not block.get("deletionMark")
-        and cast("int", block["maxTime"]) <= now_ms - RAW_KEEP_MS
+        if block_resolution(block) == RAW_RESOLUTION
+        and not block_marked(block)
+        and block_millis(block, "maxTime") <= now_ms - RAW_KEEP_MS
         and fully_covered(block, raw_fives)
     ]
 
@@ -245,21 +258,27 @@ def parse_ls(text: str) -> list[Block]:
             index += 1
         if index >= length:
             break
-        meta, index = decoder.raw_decode(text, index)
-        downsample = (meta.get("thanos") or {}).get("downsample") or {}
+        decoded, index = decoder.raw_decode(text, index)
+        if not isinstance(decoded, dict):
+            message = "block metadata must be a JSON object"
+            raise TypeError(message)
+        meta: JsonMap = {str(key): value for key, value in decoded.items()}
+        downsample = json_map(json_map(meta, "thanos"), "downsample")
         blocks.append(
             {
-                "ulid": meta["ulid"],
-                "minTime": int(meta["minTime"]),
-                "maxTime": int(meta["maxTime"]),
-                "resolution": int(downsample.get("resolution") or 0),
+                "ulid": str(meta["ulid"]),
+                "minTime": json_int(meta, "minTime"),
+                "maxTime": json_int(meta, "maxTime"),
+                "resolution": block_resolution(downsample)
+                if downsample.get("resolution") is not None
+                else 0,
                 "deletionMark": False,
             }
         )
     return blocks
 
 
-def apply_deletion_marks(blocks: list[Block], unmarked_ulids: list[str]) -> list[Block]:
+def apply_deletion_marks(blocks: list[Block], unmarked_ulids: Iterable[str]) -> list[Block]:
     """Flag rows in place when their ULIDs are absent from the unmarked listing."""
     unmarked = set(unmarked_ulids)
     for block in blocks:
@@ -267,38 +286,35 @@ def apply_deletion_marks(blocks: list[Block], unmarked_ulids: list[str]) -> list
     return blocks
 
 
-def _row_list(payload: Mapping[str, object], key: str) -> list[Block]:
-    """Return one inventory list from CLI JSON, treating an absent key as empty."""
-    rows = payload.get(key) or []
-    return [] if not isinstance(rows, list) else [row for row in rows if isinstance(row, dict)]
+def inventory_rows(payload: dict[str, object], field: str) -> list[Block]:
+    """Read one optional block inventory from the CLI JSON payload."""
+    rows = payload.get(field) or []
+    if not isinstance(rows, list):
+        message = f"{field} must be a list of block objects"
+        raise TypeError(message)
+    return [dict(row) for row in rows if isinstance(row, dict)]
 
 
-def _whole(payload: Mapping[str, object], key: str) -> int:
-    """Return one whole-number CLI field, rejecting a missing or fractional value."""
-    value = payload[key]
-    if isinstance(value, bool) or not isinstance(value, int | float) or int(value) != value:
-        msg = f"PLAN_{key.upper()}_INVALID"
-        raise TypeError(msg)
-    return int(value)
-
-
-def load_plan(payload: Mapping[str, object]) -> dict[str, list[str]]:
+def load_plan(payload: dict[str, object]) -> Plan:
     """Plan from CLI JSON; default missing inventories to empty and reachability flags to false."""
     free = payload.get("diskFreeBytes")
     return plan(
-        _row_list(payload, "raw"),
-        _row_list(payload, "five"),
-        _row_list(payload, "hour"),
-        _whole(payload, "nowMs"),
-        None if free is None else _whole(payload, "diskFreeBytes"),
-        bool(payload.get("fiveReachable")),
-        bool(payload.get("hourReachable")),
+        inventory_rows(payload, "raw"),
+        inventory_rows(payload, "five"),
+        inventory_rows(payload, "hour"),
+        json_int(payload, "nowMs"),
+        None if free is None else json_int(payload, "diskFreeBytes"),
+        five_reachable=bool(payload.get("fiveReachable")),
+        hour_reachable=bool(payload.get("hourReachable")),
     )
 
 
 def kubernetes_request(
-    method: str, path: str, body: dict[str, object] | None = None, timeout: int = 30
-) -> dict[str, object]:
+    method: str,
+    path: str,
+    body: JsonMap | None = None,
+    timeout: int = 30,
+) -> JsonMap:
     """Send an in-cluster JSON request using the service account token and CA."""
     token = Path("/var/run/secrets/kubernetes.io/serviceaccount/token").read_text().strip()
     host = os.environ.get("KUBERNETES_SERVICE_HOST", "kubernetes.default.svc")
@@ -319,7 +335,17 @@ def kubernetes_request(
     )
     with urllib.request.urlopen(request, context=context, timeout=timeout) as response:
         raw = response.read()
-    return json.loads(raw) if raw else {}
+    if not raw:
+        return {}
+    return json_map({"root": json.loads(raw)}, "root")
+
+
+def nested_int(document: dict[str, object], section: str, field: str) -> int:
+    """Read one optional integer from a nested Kubernetes object map."""
+    inner = document.get(section)
+    values = inner if isinstance(inner, dict) else {}
+    value = values.get(field)
+    return 0 if value is None else int(value)
 
 
 def scale_compactor(namespace: str, name: str, replicas: int) -> None:
@@ -337,12 +363,10 @@ def wait_compactor_idle(namespace: str, name: str, timeout: int = 180) -> None:
     path = f"/apis/apps/v1/namespaces/{namespace}/deployments/{name}"
     while True:
         deployment = kubernetes_request("GET", path)
-        spec = _mapping(deployment, "spec")
-        status = _mapping(deployment, "status")
-        spec_count = _count(spec, "replicas")
-        ready = _count(status, "readyReplicas")
-        current = _count(status, "replicas")
-        if spec_count == 0 and ready == 0 and current == 0:
+        desired = nested_int(deployment, "spec", "replicas")
+        ready = nested_int(deployment, "status", "readyReplicas")
+        current = nested_int(deployment, "status", "replicas")
+        if desired == 0 and ready == 0 and current == 0:
             return
         if time.monotonic() >= deadline:
             message = "compactor did not scale to zero"
@@ -365,41 +389,44 @@ def disk_free_bytes(prometheus_url: str) -> int | None:
     """Return available bytes from a single usable query sample, or None if unknown."""
     query = (
         'max(node_filesystem_avail_bytes{job="node-exporter",mountpoint="/",fstype=~"ext4|xfs"}'
-        ' * on(instance) group_left(nodename) node_uname_info{job="node-exporter",nodename="socrat-1"})'
+        " * on(instance) group_left(nodename) node_uname_info"
+        '{job="node-exporter",nodename="socrat-1"})'
     )
     if os.environ.get("FIVE_SHARED") == "1":
         bucket = 'socrat_five_bucket_available_bytes{backing_node="socrat-0"}'
-        query = f"{bucket} and (time() - timestamp({bucket}) < 120)"
+        query = f"{bucket} and (time() - timestamp({bucket}) < {FRESH_SAMPLE_SECONDS})"
     url = prometheus_url.rstrip("/") + "/api/v1/query?" + urllib.parse.urlencode({"query": query})
     try:
         with urllib.request.urlopen(url, timeout=20) as response:
             payload = json.load(response)
-        result = payload.get("data", {}).get("result") or []
-        if payload.get("status") != "success" or len(result) != 1:
-            return None
-        available = int(float(result[0]["value"][1]))
-        return available if available >= 0 else None
-    except (
-        urllib.error.URLError,
-        TimeoutError,
-        KeyError,
-        ValueError,
-        OverflowError,
-        IndexError,
-        TypeError,
-    ):
+    except (urllib.error.URLError, TimeoutError, ValueError):
         return None
+    if not isinstance(payload, dict) or payload.get("status") != "success":
+        return None
+    data = payload.get("data")
+    result = data.get("result") if isinstance(data, dict) else None
+    if not isinstance(result, list) or len(result) != 1:
+        return None
+    try:
+        available = int(float(result[0]["value"][1]))
+    except (KeyError, ValueError, OverflowError, IndexError, TypeError):
+        return None
+    return available if available >= 0 else None
 
 
-def list_blocks(
-    config: str, thanos_bin: str, runner: Callable[[list[str]], str]
-) -> list[Block]:
+def list_blocks(config: str, thanos_bin: str, runner: Runner) -> list[Block]:
     """Compare full and unmarked bucket listings to recover deletion status."""
-    common = ["--objstore.config-file=" + config, "-o", "json", "--timeout=2m", "--log.level=error"]
+    common = [
+        "--objstore.config-file=" + config,
+        "-o",
+        "json",
+        "--timeout=2m",
+        "--log.level=error",
+    ]
     listed = runner([thanos_bin, "tools", "bucket", "ls", *common])
     unmarked = runner([thanos_bin, "tools", "bucket", "ls", *common, "--exclude-delete"])
     blocks = parse_ls(listed)
-    apply_deletion_marks(blocks, [_label(block, "ulid") for block in parse_ls(unmarked)])
+    apply_deletion_marks(blocks, [block_ulid(block) for block in parse_ls(unmarked)])
     return blocks
 
 
@@ -414,9 +441,7 @@ def command_code(result: object, label: str) -> None:
     raise subprocess.CalledProcessError(1, label)
 
 
-def mark_blocks(
-    ulids: list[str], config: str, thanos_bin: str, runner: Callable[[list[str]], object]
-) -> None:
+def mark_blocks(ulids: Iterable[str], config: str, thanos_bin: str, runner: Runner) -> None:
     """Request Thanos deletion marks without removing block objects directly."""
     for ulid in ulids:
         command_code(
@@ -441,15 +466,16 @@ def shelf_open(
     url: str,
     token: str,
     method: str,
-    data: bytes | SupportsFileno | None = None,
+    data: io.IOBase | bytes | None = None,
     timeout: int = 120,
-) -> IO[bytes]:
+) -> HTTPResponse:
     """Open a bearer-authenticated shelf request, supplying the length for file uploads."""
     headers = {"Authorization": "Bearer " + token, "Accept": "application/json"}
-    if not isinstance(data, bytes) and data is not None:
+    if isinstance(data, io.IOBase):
         headers["Content-Length"] = str(os.fstat(data.fileno()).st_size)
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    return cast("IO[bytes]", urllib.request.urlopen(request, timeout=timeout))
+    response: HTTPResponse = urllib.request.urlopen(request, timeout=timeout)
+    return response
 
 
 def fetch_shelf(base: str, token: str) -> tuple[list[Block], bool]:
@@ -459,27 +485,27 @@ def fetch_shelf(base: str, token: str) -> tuple[list[Block], bool]:
     try:
         with shelf_open(base.rstrip("/") + "/v1/blocks", token, "GET") as response:
             payload = json.load(response)
-        if not isinstance(payload, list):
-            return [], False
-        return payload, True
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, ValueError):
         return [], False
+    if not isinstance(payload, list):
+        return [], False
+    return payload, True
 
 
 def upload_block(base: str, token: str, directory: str, ulid: str) -> None:
     """Stream the local block into shelf staging, then commit after all files were sent."""
-    root = os.path.join(directory, ulid)
-    if not os.path.isdir(root):
+    root = Path(directory) / ulid
+    if not root.is_dir():
         raise FileNotFoundError(ulid)
     prefix = base.rstrip("/") + "/v1/blocks/" + ulid
     with shelf_open(prefix, token, "POST", b"") as response:
         response.read()
-    for dirpath, _dirnames, filenames in os.walk(root):
+    for dirpath, _dirnames, filenames in os.walk(os.fspath(root)):
         for filename in filenames:
-            full = os.path.join(dirpath, filename)
-            relative = os.path.relpath(full, root).replace(os.sep, "/")
+            entry = Path(dirpath) / filename
+            relative = entry.relative_to(root).as_posix()
             with (
-                open(full, "rb") as handle,
+                entry.open("rb") as handle,
                 shelf_open(
                     prefix + "/files/" + relative, token, "PUT", handle, timeout=600
                 ) as response,
@@ -489,11 +515,14 @@ def upload_block(base: str, token: str, directory: str, ulid: str) -> None:
         response.read()
 
 
-def mark_shelf(base: str, token: str, ulids: list[str]) -> None:
+def mark_shelf(base: str, token: str, ulids: Iterable[str]) -> None:
     """Post deletion markers for the selected shelf blocks without removing their data."""
     for ulid in ulids:
         with shelf_open(
-            base.rstrip("/") + "/v1/blocks/" + ulid + "/deletion-mark", token, "POST", b"{}"
+            base.rstrip("/") + "/v1/blocks/" + ulid + "/deletion-mark",
+            token,
+            "POST",
+            b"{}",
         ) as response:
             response.read()
 
@@ -530,8 +559,8 @@ def execute() -> int:
             hour_blocks,
             int(time.time() * 1000),
             disk_free_bytes(prometheus_url),
-            five_reachable,
-            hour_reachable,
+            five_reachable=five_reachable,
+            hour_reachable=hour_reachable,
         )
         if five_reachable:
             for ulid in current["copyFive"]:
@@ -548,8 +577,8 @@ def execute() -> int:
             hour_blocks,
             int(time.time() * 1000),
             disk_free_bytes(prometheus_url),
-            five_reachable,
-            hour_reachable,
+            five_reachable=five_reachable,
+            hour_reachable=hour_reachable,
         )
         mark_blocks(
             confirmed["markRaw"] + confirmed["markFiveSource"] + confirmed["markHourSource"],
@@ -575,7 +604,7 @@ def main(argv: list[str] | None = None) -> int:
         sys.stdout.write("\n")
         return 0
 
-    def stop(signum: int, frame: object) -> Never:
+    def stop(signum: int, _frame: FrameType | None) -> Never:
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, stop)
