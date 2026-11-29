@@ -1,0 +1,4 @@
+{
+  "include": ["services/spi/backend/report_bounds.py"],
+  "rules": ["ANN001", "ANN201", "ANN204"]
+}
