@@ -204,3 +204,25 @@ def test_existing_production_oidc_pair_preserved(home: bool, vps: bool) -> None:
         assert [x for x in lines if x.startswith(prefix)] == [
             prefix + ip for ip in ([zone.HOME] if home else zone.healthy_addresses(home, vps))
         ]
+
+
+def test_disposable_moscow_record_preserves_every_working_rrset() -> None:
+    from itertools import product
+
+    for home, nl, mhome, moscow in product((False, True), repeat=4):
+        for enabled in (False, True):
+            kwargs = {"monori_health": (mhome, moscow)}
+            baseline = zone.render(123, home, nl, **kwargs)
+            rendered = zone.render(123, home, nl, **kwargs, moscow_canary=enabled)
+            assert "ingress-canary-moscow" not in baseline
+            assert rendered == baseline + (
+                "ingress-canary-moscow IN A 91.189.82.238\n" if enabled else ""
+            )
+    with pytest.raises(ValueError, match="Canary owner already exists"):
+        zone.render(
+            123,
+            True,
+            True,
+            web_answers={"ingress-canary-moscow": zone.HOME},
+            moscow_canary=True,
+        )

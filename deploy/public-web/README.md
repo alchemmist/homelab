@@ -423,3 +423,15 @@ reader. The actual inventory must still match the reviewed plan exactly. Never b
 Git wholesale. A name pin is not proof of the key bytes, the authority of a
 namespace writer or successful TLS delivery; validate leaf material and test
 the listener independently. The private DNS stage needs neither pins nor keys.
+
+The Knot refresh role supports a dedicated first HTTP-01 test owner,
+`ingress-canary-moscow.alchemmist.xyz`. `public_dns_moscow_canary` is a strict
+boolean, defaults to false, and is not enabled in inventory. If explicitly
+approved on the authority fleet, every refresh includes exactly one A pointing
+to Moscow for this owner, independently of web health. There is no generic
+name/address input. Returning the setting to false removes that owner on the
+next refresh; it does not purge positive or negative resolver caches. Verify
+serial advancement and authoritative answers at every site before proceeding.
+This disposable name is distinct from managed services' final per-authority
+self-IP answers. Do not publish it or create an ACME order until the fenced
+port handoff and approvals in the ingress plan. No Certificate is created here.
