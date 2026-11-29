@@ -235,3 +235,23 @@ def test_soa_ttl_and_serial_have_distinct_inclusive_upper_bounds():
         " 12 60 30", " 4294967295 60 30"
     )
     assert snap.addresses(wire, HOST, "AAAA") == []
+
+
+@pytest.mark.parametrize("mode", ["empty", "missing-row", "extra-row", "wrong-site"])
+def test_cli_rejects_incomplete_or_inconsistent_sample(monkeypatch, mode):
+    def observe(site, ip, names):
+        rows = {h + "/" + p: {"A": [ip], "AAAA": []}
+                for h in names for p in ("udp", "tcp")}
+        if site == "nl":
+            if mode == "empty":
+                rows.clear()
+            elif mode == "missing-row":
+                rows.pop(HOST + "/tcp")
+            elif mode == "extra-row":
+                rows[HOST + "/other"] = {"A": [ip], "AAAA": []}
+            else:
+                site = "home"
+        return site, rows
+
+    monkeypatch.setattr(snap, "observe", observe)
+    assert snap.main() == 1
