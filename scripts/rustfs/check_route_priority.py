@@ -1,0 +1,58 @@
+"""Offline comparison of saved Kubernetes Ingress JSON; never contacts a cluster.
+
+Usage: python scripts/rustfs/check_route_priority.py desired.json observed.json
+Inputs are an Ingress or a Kubernetes List of Ingress objects. This checks only
+priority parity for desired routes, not ownership, reachability or rollout.
+"""
+
+import json
+import sys
+from pathlib import Path
+
+ANNOTATION = "traefik.ingress.kubernetes.io/router.priority"
+
+
+def priorities(document):
+    """Index explicit priorities, rejecting incomplete or ambiguous snapshots."""
+    items = document.get("items") if document.get("kind") == "List" else [document]
+    if not isinstance(items, list) or not items:
+        raise ValueError("empty or invalid ingress snapshot")
+    result = {}
+    for item in items:
+        if item.get("kind") != "Ingress":
+            raise ValueError("snapshot must contain only Ingress objects")
+        metadata = item["metadata"]
+        key = (metadata.get("namespace", "default"), metadata["name"])
+        value = metadata.get("annotations", {}).get(ANNOTATION)
+        if not isinstance(value, str) or not value.isascii() or not value.isdecimal():
+            raise ValueError("explicit decimal priority required")
+        if key in result:
+            raise ValueError("duplicate ingress identity")
+        result[key] = int(value)
+    return result
+
+
+def check(desired, observed):
+    """Return bounded identity-only diagnostics; extra routes block acceptance."""
+    expected, actual = priorities(desired), priorities(observed)
+    return [f"{namespace}/{name}: priority mismatch or missing route"
+            for namespace, name in sorted(expected.keys() | actual.keys())
+            if expected.get((namespace, name)) != actual.get((namespace, name))]
+
+
+def main():
+    """Read local files only and fail closed on malformed input."""
+    if len(sys.argv) != 3:
+        print(__doc__, file=sys.stderr)
+        return 2
+    try:
+        errors = check(*(json.loads(Path(path).read_text()) for path in sys.argv[1:]))
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        print("Invalid local ingress snapshot", file=sys.stderr)
+        return 2
+    print("\n".join(errors) if errors else "Priority parity accepted (offline only)")
+    return int(bool(errors))
+
+
+if __name__ == "__main__":
+    sys.exit(main())
