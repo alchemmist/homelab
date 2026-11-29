@@ -6,7 +6,7 @@ from pathlib import Path
 import psycopg
 
 
-def upgrade(db: psycopg.Connection, root: Path) -> None:
+def upgrade(db: psycopg.Connection[tuple[object, ...]], root: Path) -> None:
     """Upgrade in the caller's transaction; never infer earlier state or downgrade."""
     marker = root / "revision"
     target = marker.read_text().strip() if marker.exists() else "0022"

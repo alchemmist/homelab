@@ -50,7 +50,7 @@ def _sqlite_tables(src: sqlite3.Connection) -> "list[str]":
     ]
 
 
-def _verify_table_sets(src: sqlite3.Connection, db: psycopg.Connection) -> "list[str]":
+def _verify_table_sets(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> "list[str]":
     """Verify the reviewed table count and its exact match with PostgreSQL."""
     tabs = _sqlite_tables(src)
     if len(tabs) != PG_TABLE_COUNT:
@@ -65,7 +65,7 @@ def _verify_table_sets(src: sqlite3.Connection, db: psycopg.Connection) -> "list
 
 
 def _verify_table_meta(
-    src: sqlite3.Connection, db: psycopg.Connection, name: str
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], name: str
 ) -> "tuple[list[str], list[str], list[str]]":
     """Verify one table's keys and ordered columns against the PostgreSQL preseed."""
     cols = src.execute("pragma table_info(" + name + ")").fetchall()
@@ -90,7 +90,7 @@ def _verify_table_meta(
 
 
 def _pg_rowmap(
-    db: psycopg.Connection,
+    db: psycopg.Connection[tuple[object, ...]],
     query: "sql.Composed",
     nkeys: int,
     cursor_name: str = "checked_rows",
@@ -133,7 +133,7 @@ def _upsert(col_names: "list[str]", keys: "list[str]", name: str) -> "sql.Compos
 
 
 def _reconcile_table(
-    src: sqlite3.Connection, db: psycopg.Connection, t: str
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], t: str
 ) -> "tuple[sql.Composed, int, _RECEIPT_ROWS, sql.Composed, set[tuple[object, ...]], int]":
     """Reconcile one reviewed table, returning its receipt parts and upsert count."""
     col_names, col_types, keys = _verify_table_meta(src, db, t)
@@ -171,7 +171,7 @@ def _reconcile_table(
 
 
 def _delete_extras(
-    db: psycopg.Connection,
+    db: psycopg.Connection[tuple[object, ...]],
     todo: list[_Receipt],
 ) -> int:
     """Delete PostgreSQL rows absent from the source, newest table first."""
@@ -184,7 +184,7 @@ def _delete_extras(
 
 
 def _final_verify(
-    db: psycopg.Connection,
+    db: psycopg.Connection[tuple[object, ...]],
     todo: list[_Receipt],
 ) -> None:
     """Re-read every reconciled table and require the exact typed receipt."""
@@ -195,7 +195,7 @@ def _final_verify(
             raise RuntimeError(msg)
 
 
-def reconcile(src: sqlite3.Connection, db: psycopg.Connection, *, _verify_only: bool) -> None:
+def reconcile(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], *, _verify_only: bool) -> None:
     """Reconcile the final cold source into the locked PostgreSQL preseed."""
     _verify_source_integrity(src)
     tabs = _verify_table_sets(src, db)

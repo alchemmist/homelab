@@ -179,7 +179,7 @@ class PostgresDB(Database):
             )
             conn.execute("ALTER TABLE wallpaper ADD COLUMN IF NOT EXISTS execution_url TEXT")
 
-    def _conn(self) -> psycopg.Connection:
+    def _conn(self) -> psycopg.Connection[tuple[object, ...]]:
         """Open a fresh autocommit connection to the Postgres database."""
         return psycopg.connect(self.url, autocommit=True)
 

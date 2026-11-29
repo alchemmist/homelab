@@ -82,7 +82,7 @@ def _verify_sqlite(src: sqlite3.Connection) -> None:
         raise RuntimeError(msg)
 
 
-def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection) -> set[str]:
+def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> set[str]:
     """Require identical public-table sets and the reviewed Dex ledger."""
     st = {
         r[0]
@@ -116,7 +116,7 @@ def _verify_pg_ready(name: str, src: sqlite3.Connection, db: psycopg.Connection)
     return tables
 
 
-def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connection) -> int:
+def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> int:
     """Copy one reviewed table and verify the transferred values."""
     cols = list(
         db.execute(
@@ -190,7 +190,7 @@ def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connecti
     return len(rows)
 
 
-def move(name: str, src: sqlite3.Connection, db: psycopg.Connection) -> None:
+def move(name: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> None:
     """Move one reviewed NetBird source database into its isolated target."""
     _verify_sqlite(src)
     tables = _verify_pg_ready(name, src, db)
