@@ -34,3 +34,28 @@ def valid_discovery(document: object, metadata: object) -> bool:
         == "application/json"
         and all(document.get(key) == value for key, value in ENDPOINTS.items())
     )
+
+
+def valid_discovery_response(body: object, metadata: object) -> bool:
+    """Validate at most 64 KiB of raw provider JSON, without making requests.
+
+    Reject duplicate fields before converting to dictionaries. Collector metadata
+    is separate trusted input; this does not establish live readiness.
+    """
+    import json
+
+    def unique_object(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError("Duplicate discovery field")
+            result[key] = value
+        return result
+
+    if not isinstance(body, bytes) or len(body) > 65536:
+        return False
+    try:
+        document = json.loads(body.decode("utf-8"), object_pairs_hook=unique_object)
+    except (ValueError, RecursionError):
+        return False
+    return valid_discovery(document, metadata)

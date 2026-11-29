@@ -45,3 +45,44 @@ def test_missing_metadata(key):
 def test_non_objects(value):
     assert not valid_discovery(value, metadata())
     assert not valid_discovery(dict(ENDPOINTS), value)
+
+
+def provider_response():
+    """Synthetic Authentik-shaped response, not captured live evidence."""
+    from pathlib import Path
+    return (Path(__file__).parent / "fixtures/monori/discovery.json").read_bytes()
+
+
+def test_provider_response():
+    from ci.quality.monori_discovery import valid_discovery_response
+    assert valid_discovery_response(provider_response(), metadata())
+
+
+@pytest.mark.parametrize("key", ENDPOINTS)
+def test_duplicate_provider_fields(key):
+    import json
+    from ci.quality.monori_discovery import valid_discovery_response
+    body = provider_response()
+    for value in [ENDPOINTS[key], "https://example.invalid/"]:
+        duplicate = json.dumps(key) + ":" + json.dumps(value) + ","
+        assert not valid_discovery_response(b"{" + duplicate.encode() + body[1:], metadata())
+
+
+@pytest.mark.parametrize("key", ENDPOINTS)
+@pytest.mark.parametrize("origin", [
+    "https://auth.socrat.alchemmist.xyz.evil.invalid",
+    "https://auth.socrat.alchemmist.xyz@evil.invalid",
+    "http://auth.socrat.alchemmist.xyz", "https://example.invalid",
+])
+def test_provider_cross_origin_aliases(key, origin):
+    import json
+    from ci.quality.monori_discovery import HOST, valid_discovery_response
+    document = json.loads(provider_response())
+    document[key] = document[key].replace(HOST, origin)
+    assert not valid_discovery_response(json.dumps(document).encode(), metadata())
+
+
+@pytest.mark.parametrize("body", [b"{", b"\xff", b"[]", b" " * 65537, b"[" * 2000])
+def test_invalid_or_unbounded_response(body):
+    from ci.quality.monori_discovery import valid_discovery_response
+    assert not valid_discovery_response(body, metadata())
