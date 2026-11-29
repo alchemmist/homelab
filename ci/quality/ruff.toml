@@ -9,6 +9,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 [lint.per-file-ignores]
 # Behavior names document pytest functions and unittest methods in test modules.
 "tests/**/test_*.py" = ["D102", "D103"]
+# The closed-health fleet test is one exhaustive render-and-assert scenario per
+# case; the fixture socket's context-manager return is exercised through the
+# probe's own code path, so the type-stub style rules stay per-file ignored.
+"tests/test_closed_health_fleet.py" = ["C901", "PLR0915", "PYI034"]
 # Pytest rewrites assertions in the tests tree (unchanged assertion policy).
 "**/tests/**" = ["S101"]
 # Tests load modules inside test functions to isolate runpy/importlib reloads
@@ -42,6 +46,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and must propagate each batch's own ruff exit status (tests pin that
 # contract on the raw runner), which the failing dispatcher cannot carry.
 "ci/quality/ruff_scope.py" = ["S603"]
+# The reviewed closed-root admission compiler: the reviewed matcher is one
+# exhaustive guard chain by design (every branch pins a reviewed contract and
+# cannot move behind a shared helper without weakening the review), and its
+# fixed-argv helm render is the reviewed execution site like the drivers above.
+"ci/quality/closed_root_owners.py" = ["S603", "C901", "PLR0911", "PLR0912", "PLR0913"]
 # Copy-deployed VPN operational programs (persist() ships these single files
 # to hosts without a repo checkout): reviewed fixed-operand subprocess calls
 # are their documented function, and routing them through ci.quality.common
