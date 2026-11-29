@@ -244,8 +244,11 @@ def connection(url: str, *, read_only: bool = False) -> Iterator[Conn]:
                 conn.execute(f"SELECT pg_advisory_xact_lock({ADVISORY_LOCK})")
             yield conn
             driver_call(db.commit)
-        except BaseException:
+        except BaseException as failure:
             # The SQLite path rolls back at the same point, so a failed caller sees the
             # same abandoned transaction on either backend before the error propagates.
-            driver_call(db.rollback)
+            try:
+                db.rollback()
+            except psycopg.Error as rollback_error:
+                failure.add_note(f"Rollback also failed: {rollback_error}")
             raise
