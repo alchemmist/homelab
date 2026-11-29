@@ -107,7 +107,7 @@ def encloses(target: dict[str, object], source: dict[str, object], res: int) -> 
         resolution(target) == res
         and row_map(target["thanos"])["labels"] == row_map(source["thanos"])["labels"]
         and row_int(target, "minTime") <= row_int(source, "minTime")
-        and row_int(source, "maxTime") <= row_int(target, "maxTime")
+        and row_int(source, "minTime") < row_int(source, "maxTime") <= row_int(target, "maxTime")
         and bool(ids)
         and ids <= set(row_list(row_map(target["compaction"]), "sources"))
         and row_int(row_map(target["stats"]), "numSamples") > 0
