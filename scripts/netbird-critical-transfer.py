@@ -169,7 +169,7 @@ def _copy_table(name: str, t: str, src: sqlite3.Connection, db: psycopg.Connecti
             json.dumps(json.loads(cast("str", v)), sort_keys=True)
             if k in ("json", "jsonb") and v is not None
             else convert(v, k)
-            for (_, k), v in zip(cols, r.values(), strict=False)
+            for (_, k), v in zip(cols, r, strict=False)
         )
         for r in db.execute("SELECT " + sel + " FROM " + q(t))
     ]
