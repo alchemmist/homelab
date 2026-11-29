@@ -22,6 +22,9 @@ spec:
     server: https://kubernetes.default.svc
   syncPolicy:
     automated:
+      # Keep the existing live hold until the owner approves the full rollout.
+      # No automatic pruning or self-healing runs while disabled.
+      enabled: false
       prune: false
       selfHeal: true
     syncOptions:
