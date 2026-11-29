@@ -19,8 +19,10 @@ SOA_FIELDS = 11
 
 def check_reply(output: str, names: list[str], address: str) -> None:
     """Check the question, authoritative status and complete answer of every response."""
-    blocks = output.split(";; ->>HEADER<<- ")[1:]
-    if len(blocks) != len(names):
+    prefix, *blocks = re.split(
+        r"^(?:;; Got answer:\n)?;; ->>HEADER<<- ", output, flags=re.MULTILINE
+    )
+    if prefix.strip() or not names or len(blocks) != len(names):
         reason = "incomplete dig batch"
         raise ValueError(reason)
     for name, block in zip(names, blocks, strict=True):
@@ -151,6 +153,8 @@ def check_case(
     pod: str, label: str, entry: dict[str, object], names: list[str], transport: str
 ) -> None:
     """Run one dig batch inside the approved Pod and verify its answers."""
+    if transport not in {"udp", "tcp"}:
+        raise ValueError("unsupported DNS transport")
     svc = json.loads(
         common.command(
             [*KUBE, "get", "service", f"authority-{label}-probe", "-o", "json"], timeout=15

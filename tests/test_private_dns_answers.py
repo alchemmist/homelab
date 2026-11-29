@@ -201,3 +201,23 @@ def test_aaaa_validator_accepts_each_committed_authority_soa():
     replicas = yaml.safe_load(audit.CATALOG.read_text(encoding="utf-8"))["replicas"]
     expected = sorted("authority-" + site + "-dns" for site in replicas)
     assert expected and sorted(seen) == expected
+
+
+@pytest.mark.parametrize("prefix", [";; partial reply\n", "unframed bytes\n"])
+def test_a_rejects_unaccounted_question_prefix(prefix):
+    with pytest.raises(ValueError, match="incomplete dig batch"):
+        check_reply(prefix + REPLY, ["example.test"], "192.0.2.1")
+
+
+def test_a_accepts_dig_batch_separators():
+    check_reply(";; Got answer:\n" + REPLY, ["example.test"], "192.0.2.1")
+
+
+@pytest.mark.parametrize("transport", ["TCP", "", "quic"])
+def test_unknown_transport_rejected_before_commands(monkeypatch, transport):
+    def forbidden(*args, **kwargs):
+        pytest.fail("invalid transport must not execute commands")
+
+    monkeypatch.setattr(audit.common, "command", forbidden)
+    with pytest.raises(ValueError, match="unsupported DNS transport"):
+        audit.check_case("fixture", "home", {}, ["example.test"], transport)
