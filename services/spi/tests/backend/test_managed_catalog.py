@@ -11,16 +11,22 @@ from integrations import GitHub
 from managed_catalog import ManagedCatalog
 from test_wait_integration import IntegrationTests
 
+Doc = dict[str, object]
+
 
 class PolicyTests(unittest.TestCase):
-    def test_bounded_unique_catalog_and_complete_historical_aliases(self):
+    """Managed-catalog policy validation and deterministic topic routing."""
+
+    def test_bounded_unique_catalog_and_complete_historical_aliases(self) -> None:
+        """The shipped policy stays bounded and every historical alias resolves."""
         p = ManagedCatalog()
         assert len(p.by_issue) == 20
         assert len(p.aliases) == 152
         assert p.route(f.event(), previous=164)["issue"] == 12
         assert p.route(f.event(), previous=54)["issue"] == 21
 
-    def test_empty_overfull_and_duplicate_policies_fail_closed(self):
+    def test_empty_overfull_and_duplicate_policies_fail_closed(self) -> None:
+        """Empty, overfull, and duplicate-issue policies fail closed at construction."""
         with pytest.raises(Failure):
             ManagedCatalog({})
         p = copy.deepcopy(ManagedCatalog().policy)
@@ -32,19 +38,28 @@ class PolicyTests(unittest.TestCase):
         with pytest.raises(Failure):
             ManagedCatalog(p)
 
-    def test_unknown_critical_incident_has_visible_review_bucket(self):
+    def test_unknown_critical_incident_has_visible_review_bucket(self) -> None:
+        """An unknown critical incident lands in the visible review bucket."""
         e = f.event()
         e["labels"] = {"alertname": "NewServiceFailure", "severity": "critical"}
         assert ManagedCatalog().route(e)["topic"] == "review"
 
-    def test_pod_hash_changes_do_not_create_separate_workstreams(self):
+    def test_pod_hash_changes_do_not_create_separate_workstreams(self) -> None:
+        """Pod-suffix churn routes to one workstream instead of new issues."""
         p = ManagedCatalog()
         for pod in ("harbor-jobservice-abcd-123", "harbor-jobservice-xyzt-456"):
             e = f.event()
-            e["labels"] = {"namespace": "harbor", "pod": pod, "alertname": "KubePodNotReady"}
+            e["labels"] = {
+                "namespace": "harbor",
+                "pod": pod,
+                "alertname": "KubePodNotReady",
+            }
             assert p.route(e)["issue"] == 25
 
-    def test_no_post_issues_even_with_query_or_slash_and_before_reading_credentials(self):
+    def test_no_post_issues_even_with_query_or_slash_and_before_reading_credentials(
+        self,
+    ) -> None:
+        """A creation-disabled client rejects POST issues before any HTTP call."""
         http = Mock()
         g = GitHub(http, "nonexistent", allow_issue_creation=False)
         for path in ("/issues", "/issues/", "/issues?x=1"):
@@ -54,13 +69,16 @@ class PolicyTests(unittest.TestCase):
 
 
 class ManagedFlowTests(IntegrationTests):
-    def managed(self):
-        self.engine.catalog = ManagedCatalog()
-        self.posts = []
+    """Full engine runs against the managed catalog with a scripted GitHub."""
 
-        def request(method, path, body=None):
+    def managed(self) -> None:
+        """Install the catalog and a scripted issue/comment GitHub transport."""
+        self.engine.catalog = ManagedCatalog()
+        self.posts: list[tuple[str, object]] = []
+
+        def request(method: str, path: str, body: object = None) -> Doc:
             if method == "GET":
-                number = int(path.split("/")[-1])
+                number = int(path.rsplit("/", 1)[-1])
                 key = self.engine.catalog.by_issue[number]
                 return {
                     "number": number,
@@ -78,7 +96,10 @@ class ManagedFlowTests(IntegrationTests):
 
         self.github.request.side_effect = request
 
-    def test_full_run_has_no_paid_match_or_catalog_scan_and_keeps_report_evidence(self):
+    def test_full_run_has_no_paid_match_or_catalog_scan_and_keeps_report_evidence(
+        self,
+    ) -> None:
+        """A managed run skips paid match and catalog scans, publishing one comment."""
         self.managed()
         for stage in ("match", "collect", "analyze", "publish"):
             self.data = self.engine.run_v1(stage, self.data)
@@ -95,7 +116,8 @@ class ManagedFlowTests(IntegrationTests):
         assert self.store.get(self.key)["issue"] == 17
         assert self.store.get(self.key)["attempts"] == 1
 
-    def test_closed_or_unmarked_anchor_stops_before_any_paid_analysis(self):
+    def test_closed_or_unmarked_anchor_stops_before_any_paid_analysis(self) -> None:
+        """A closed or unmarked anchor issue stops before any paid analysis."""
         self.managed()
         self.github.request.side_effect = None
         for row in (
@@ -110,26 +132,32 @@ class ManagedFlowTests(IntegrationTests):
             with self.subTest(row=row):
                 self.github.request.return_value = row
                 with pytest.raises(Failure, match="CATALOG_TARGET_UNAVAILABLE"):
-                    self.engine.catalog.issue(self.github, self.engine.catalog.route(f.event()))
+                    self.engine.catalog.issue(
+                        self.github, self.engine.catalog.route(f.event())
+                    )
         self.model.match.assert_not_called()
         self.model.analyze.assert_not_called()
 
-    def test_topic_comment_churn_does_not_repeat_paid_work(self):
+    def test_topic_comment_churn_does_not_repeat_paid_work(self) -> None:
+        """Comment churn on publish never triggers a snapshot retry or re-analysis."""
         self.managed()
         for stage in ("match", "collect", "analyze"):
             self.data = self.engine.run_v1(stage, self.data)
-        self.github.open_signature.side_effect = AssertionError("No global snapshot retry allowed")
+        self.github.open_signature.side_effect = AssertionError(
+            "No global snapshot retry allowed"
+        )
         self.data = self.engine.run_v1("publish", self.data)
         assert self.data["status"] == "complete"
         self.model.analyze.assert_called_once()
 
-    def test_ambiguous_comment_keeps_original_intent_without_new_issue(self):
+    def test_ambiguous_comment_keeps_original_intent_without_new_issue(self) -> None:
+        """An upstream comment failure keeps the original intent instead of a new issue."""
         self.managed()
         for stage in ("match", "collect", "analyze"):
             self.data = self.engine.run_v1(stage, self.data)
         original = self.github.request.side_effect
 
-        def fail(method, path, body=None):
+        def fail(method: str, path: str, body: object = None) -> Doc:
             if method == "POST":
                 msg = "UPSTREAM_NETWORK_ERROR"
                 raise Failure(msg)
@@ -141,14 +169,17 @@ class ManagedFlowTests(IntegrationTests):
         assert "17" in self.store.get(self.key)["intent"]
         self.model.analyze.assert_called_once()
 
-    def test_high_impact_probe_is_promoted_without_another_analysis_call(self):
+    def test_high_impact_probe_is_promoted_without_another_analysis_call(self) -> None:
+        """A high-impact report promotes the route without another paid analysis."""
         self.managed()
         import json
 
         event = self.store.get(self.key)["event"]
         event["labels"] = {"alertname": "NewServiceFailure", "severity": "warning"}
         with self.store.db() as c:
-            c.execute("UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key))
+            c.execute(
+                "UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key)
+            )
         report = f.report()
         report["severity"] = "high"
         self.model.analyze.return_value = report
@@ -159,7 +190,8 @@ class ManagedFlowTests(IntegrationTests):
         assert row["issue"] == 17
         self.model.analyze.assert_called_once()
 
-    def test_s3_diagnostics_are_verified_before_comment_and_kept_private(self):
+    def test_s3_diagnostics_are_verified_before_comment_and_kept_private(self) -> None:
+        """S3 evidence is verified before commenting and never leaks raw bytes."""
         import hashlib
         from unittest.mock import patch
 
@@ -167,13 +199,15 @@ class ManagedFlowTests(IntegrationTests):
 
         self.managed()
         bundle = prepare_bundle(
-            f.event(), {}, [{"name": "logs.json", "content": "private diagnostic bytes"}]
+            f.event(),
+            {},
+            [{"name": "logs.json", "content": "private diagnostic bytes"}],
         )
         self.evidence.collect.return_value = {"bundle": bundle}
         self.engine.storage_backend = "s3"
         self.engine.storage = Mock()
 
-        def verify(key, raw):
+        def verify(key: object, raw: object) -> Doc:
             assert len(self.posts) == 0
             return {
                 "bucket": "spi-evidence",
@@ -185,7 +219,8 @@ class ManagedFlowTests(IntegrationTests):
 
         self.engine.storage.ensure_object.side_effect = verify
         with patch.dict(
-            "os.environ", {"SPI_EVIDENCE_PUBLIC_ORIGIN": "https://rustfs.socrat.alchemmist.xyz"}
+            "os.environ",
+            {"SPI_EVIDENCE_PUBLIC_ORIGIN": "https://rustfs.socrat.alchemmist.xyz"},
         ):
             for stage in ("match", "collect", "analyze", "publish"):
                 self.data = self.engine.run_v1(stage, self.data)
@@ -197,7 +232,10 @@ class ManagedFlowTests(IntegrationTests):
 
 
 class ProductionContractTests(unittest.TestCase):
-    def test_every_production_github_client_blocks_new_issue_creation(self):
+    """Static guarantees over the production service wiring."""
+
+    def test_every_production_github_client_blocks_new_issue_creation(self) -> None:
+        """Every GitHub client built in serve() disables automatic issue creation."""
         import ast
         import inspect
 
@@ -207,7 +245,9 @@ class ProductionContractTests(unittest.TestCase):
         clients = [
             n
             for n in ast.walk(tree)
-            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "GitHub"
+            if isinstance(n, ast.Call)
+            and isinstance(n.func, ast.Name)
+            and n.func.id == "GitHub"
         ]
         assert len(clients) >= 2
         for node in clients:
@@ -217,10 +257,13 @@ class ProductionContractTests(unittest.TestCase):
 
 
 class ResolutionAliasTests(unittest.TestCase):
+    """Alias resolution after the original episode completed."""
+
     setUp = f.CoreTests.setUp
     tearDown = f.CoreTests.tearDown
 
-    def test_resolved_episode_follows_alias_without_rewriting_old_job(self):
+    def test_resolved_episode_follows_alias_without_rewriting_old_job(self) -> None:
+        """A resolved episode routes via the alias without rewriting the old job."""
         from service import Engine
 
         old = self.store.enqueue(f.event())["job_id"]
@@ -233,7 +276,7 @@ class ResolutionAliasTests(unittest.TestCase):
         evidence.collect.return_value = {}
         posts = []
 
-        def request(method, path, body=None):
+        def request(method: str, path: str, body: object = None) -> Doc:
             if method == "GET":
                 assert path == "/issues/21"
                 return {
@@ -247,7 +290,9 @@ class ResolutionAliasTests(unittest.TestCase):
             return {"id": 555}
 
         github.request.side_effect = request
-        engine = Engine(self.store, github, model, evidence, write=True, catalog=ManagedCatalog())
+        engine = Engine(
+            self.store, github, model, evidence, write=True, catalog=ManagedCatalog()
+        )
         data = engine.claim({"execution_id": "1001", "workflow_revision": "durable-v1"})
         assert data["job_id"] == key
         for stage in ("match", "collect", "analyze", "publish"):
