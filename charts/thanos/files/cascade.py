@@ -52,11 +52,7 @@ def block_ulid(block: Block) -> str:
 
 def block_resolution(block: Block) -> int:
     """Read the downsampling resolution of a block row in milliseconds."""
-    value = block.get("resolution") or 0
-    if isinstance(value, bool) or not isinstance(value, int | float | str):
-        message = "resolution must be a number"
-        raise TypeError(message)
-    return int(value)
+    return json_int(block, "resolution")
 
 
 def block_marked(block: Block) -> bool:
@@ -271,7 +267,9 @@ def parse_ls(text: str) -> list[Block]:
                 "ulid": str(meta["ulid"]),
                 "minTime": json_int(meta, "minTime"),
                 "maxTime": json_int(meta, "maxTime"),
-                "resolution": block_resolution(downsample),
+                "resolution": block_resolution(downsample)
+                if downsample.get("resolution") is not None
+                else 0,
                 "deletionMark": False,
             }
         )
@@ -399,7 +397,7 @@ def disk_free_bytes(prometheus_url: str) -> int | None:
     try:
         with urllib.request.urlopen(url, timeout=20) as response:
             payload = json.load(response)
-    except (urllib.error.URLError, TimeoutError):
+    except (urllib.error.URLError, TimeoutError, ValueError):
         return None
     result = payload.get("data", {}).get("result") or []
     if payload.get("status") != "success" or len(result) != 1:
@@ -413,7 +411,13 @@ def disk_free_bytes(prometheus_url: str) -> int | None:
 
 def list_blocks(config: str, thanos_bin: str, runner: Runner) -> list[Block]:
     """Compare full and unmarked bucket listings to recover deletion status."""
-    common = ["--objstore.config-file=" + config, "-o", "json", "--timeout=2m", "--log.level=error"]
+    common = [
+        "--objstore.config-file=" + config,
+        "-o",
+        "json",
+        "--timeout=2m",
+        "--log.level=error",
+    ]
     listed = runner([thanos_bin, "tools", "bucket", "ls", *common])
     unmarked = runner([thanos_bin, "tools", "bucket", "ls", *common, "--exclude-delete"])
     blocks = parse_ls(listed)
@@ -510,7 +514,10 @@ def mark_shelf(base: str, token: str, ulids: Iterable[str]) -> None:
     """Post deletion markers for the selected shelf blocks without removing their data."""
     for ulid in ulids:
         with shelf_open(
-            base.rstrip("/") + "/v1/blocks/" + ulid + "/deletion-mark", token, "POST", b"{}"
+            base.rstrip("/") + "/v1/blocks/" + ulid + "/deletion-mark",
+            token,
+            "POST",
+            b"{}",
         ) as response:
             response.read()
 

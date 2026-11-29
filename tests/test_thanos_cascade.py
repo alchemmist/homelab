@@ -45,7 +45,13 @@ def block(ulid, start, end, resolution=0, deletion=False, size=None) -> dict[str
 
 def call(raw, five=None, hour=None, now=100 * DAY, disk=None, five_up=True, hour_up=True) -> _Plan:
     result: _Plan = CASCADE.plan(
-        raw, five or [], hour or [], now, disk, five_reachable=five_up, hour_reachable=hour_up
+        raw,
+        five or [],
+        hour or [],
+        now,
+        disk,
+        five_reachable=five_up,
+        hour_reachable=hour_up,
     )
     return result
 
@@ -65,6 +71,12 @@ class CascadePlanTests(unittest.TestCase):
         ]
         result = call(raw, now=8 * DAY)
         assert result["markRaw"] == ["raw-old"]
+
+    def test_missing_resolution_rejects_plan(self) -> None:
+        unknown = block("unknown", 0, DAY)
+        del unknown["resolution"]
+        with pytest.raises(KeyError, match="resolution"):
+            call([unknown, block("five", 0, DAY, FIVE)])
 
     def test_raw_younger_than_five_days_is_not_marked(self) -> None:
         raw = [
@@ -258,4 +270,11 @@ def test_shared_pressure_reads_only_one_fresh_bucket_sample(
     rows *= 2
     assert CASCADE.disk_free_bytes("http://prom") is None
     rows.clear()
+    assert CASCADE.disk_free_bytes("http://prom") is None
+
+
+def test_invalid_pressure_response_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    from io import BytesIO
+
+    monkeypatch.setattr(CASCADE.urllib.request, "urlopen", lambda *args, **kwargs: BytesIO(b""))
     assert CASCADE.disk_free_bytes("http://prom") is None
