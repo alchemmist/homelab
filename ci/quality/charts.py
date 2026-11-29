@@ -337,6 +337,11 @@ def kube_lint(
         meta = view(doc["metadata"])
         return doc["kind"], meta.get("namespace", ""), meta["name"]
 
+    resources = list(resources)
+    peers = list(peers)
+    if not resources and not peers:
+        # Empty default renders are valid; kube-linter emits no JSON for empty input.
+        return []
     peer_keys = {key(doc) for doc in peers}
     if peer_keys.intersection(key(doc) for doc in resources):
         msg = "Ambiguous cross-release lint resource"
