@@ -99,7 +99,7 @@ class HTTP:
         """Initialize the transport."""
         self.opener = urllib.request.build_opener(NoRedirect())
 
-    def request(self, method: str, url: str, headers: Mapping[str, str] | None=None, body: object=None, timeout: float=30, limit: int=2_000_000) -> object:
+    def request(self, method: str, url: str, headers: Mapping[str, str] | None = None, body: object = None, timeout: float = 30, limit: int = 2_000_000) -> object:
         """Request."""
         remaining = getattr(REQUEST_DEADLINE, "at", time.monotonic() + timeout) - time.monotonic()
         if remaining < 1:
@@ -175,7 +175,7 @@ class HTTP:
 class GitHub:
     """GitHub REST transport for pinned alchemmist/homelab."""
 
-    def __init__(self, http: HTTP, token_file: str, repo: str="alchemmist/homelab") -> None:
+    def __init__(self, http: HTTP, token_file: str, repo: str = "alchemmist/homelab") -> None:
         """Initialize the transport."""
         if repo != "alchemmist/homelab":
             msg = "REPOSITORY_NOT_ALLOWED"
@@ -184,7 +184,7 @@ class GitHub:
         self.token_file = token_file
         self.root = "https://api.github.com/repos/" + repo
 
-    def request(self, method: str, path: str, body: object=None) -> object:
+    def request(self, method: str, path: str, body: object = None) -> object:
         """Request."""
         if not path.startswith("/") or ".." in path or "://" in path:
             msg = "INVALID_GITHUB_PATH"
@@ -229,7 +229,7 @@ class GitHub:
                 msg = "GITHUB_PAGINATION_BUDGET_EXCEEDED"
                 raise Failure(msg)
 
-    def issues(self, state: str="open") -> object:
+    def issues(self, state: str = "open") -> object:
         """Issues."""
         return [
             x
@@ -307,7 +307,7 @@ class GitHub:
             )
         return result
 
-    def primary_reference(self, marker: str, number: int=0) -> object:
+    def primary_reference(self, marker: str, number: int = 0) -> object:
         """Primary reference."""
         from evidence_bundle import trusted_comment
         from telegram_links import primary_url
@@ -348,7 +348,7 @@ class GitHub:
             raise Failure(msg) from None
         return matches[0]
 
-    def reconcile(self, marker: str, number: int=0) -> object:
+    def reconcile(self, marker: str, number: int = 0) -> object:
         """Reconcile."""
         from evidence_bundle import trusted_comment
 
@@ -457,7 +457,7 @@ class Model:
         return content + schema + 256 + body["max_tokens"]
 
     @staticmethod
-    def bounded_context(value: object, limit: int=300) -> object:
+    def bounded_context(value: object, limit: int = 300) -> object:
         """Explicit excerpts, never mutate full persisted source or drop IDs.
 
         Lists/dict keys (including every candidate/artifact identity) survive.
@@ -488,7 +488,7 @@ class Model:
             "limitations",
         }
 
-        def visit(v: object, key: str="") -> object:
+        def visit(v: object, key: str = "") -> object:
             """Visit."""
             if key in protected:
                 return v
@@ -576,7 +576,7 @@ class Model:
                 raise Failure("LLM_" + last) from None
         raise Failure("LLM_" + last)
 
-    def match(self, event: dict[str, object], issues: list[dict[str, object]], progress: dict[str, object] | None=None, on_progress: Callable[[object], None] | None=None) -> object:
+    def match(self, event: dict[str, object], issues: list[dict[str, object]], progress: dict[str, object] | None = None, on_progress: Callable[[object], None] | None = None) -> object:
         """Match."""
         deadline = time.monotonic() + 780
         event_identity = digest(event)
@@ -885,7 +885,7 @@ class Evidence:
         self.base = base.rstrip("/")
         self.github = github
 
-    def get(self, path: str, params: Mapping[str, object] | None=None) -> object:
+    def get(self, path: str, params: Mapping[str, object] | None = None) -> object:
         """Get."""
         if not path.startswith("/api/") or ".." in path:
             msg = "INVALID_OBSERVABILITY_PATH"
@@ -911,7 +911,7 @@ class Evidence:
         lo = int(start - 900)
         hi = int(min(now, start + 900))
 
-        def fetch(kind: str, path: str, params: Mapping[str, object] | None=None) -> object:
+        def fetch(kind: str, path: str, params: Mapping[str, object] | None = None) -> object:
             """Fetch."""
             if len(result["queries"]) >= 8:
                 return None
