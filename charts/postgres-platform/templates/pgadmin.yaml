@@ -88,6 +88,7 @@ spec:
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           ports: [{name: http, containerPort: 5050}]
           readinessProbe: {httpGet: {path: /misc/ping, port: http}}
+          livenessProbe: {httpGet: {path: /misc/ping, port: http}, periodSeconds: 20, failureThreshold: 3}
           resources: {requests: {cpu: 50m, memory: 192Mi}, limits: {memory: 768Mi}}
           env:
             - {name: PGADMIN_REPLACE_SERVERS_ON_STARTUP, value: "True"}
