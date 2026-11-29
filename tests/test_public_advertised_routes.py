@@ -736,3 +736,153 @@ def test_pr_agent_fixed_read_only_pair(monkeypatch, root, missing, want):
     )
     assert (checks.check(checks.PR_AGENT, "192.0.2.1") == "matched") is want
     assert seen == paths
+
+
+@pytest.mark.parametrize(
+    "host,path,wire,want",
+    [
+        (
+            checks.KUMA,
+            "/",
+            b"{}\n302 application/json\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.STATUS, "/status/socrat", b"\n302 text/html\n/", True),
+        (checks.STATUS, "/status/socrat", b"{}\n302 application/json\n/", False),
+        (
+            checks.STATUS,
+            "/status/socrat",
+            b"\n302 text/html\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.KUMA, "/", b"\n302 text/html\nhttps://status.alchemmist.xyz/", True),
+        (checks.KUMA, "/", b"\n301 text/html\nhttps://status.alchemmist.xyz/", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n", True),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n/other", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/plain\n", False),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            True,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":1,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":false,"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+    ],
+)
+def test_status_policy_peer(monkeypatch, host, path, wire, want):
+    from types import SimpleNamespace
+
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+
+    def run(args, **kwargs):
+        assert (
+            args[args.index("--write-out") + 1]
+            == r"\n%{response_code} %{content_type}\n%header{location}"
+        )
+        assert (
+            args[-1] == "https://" + host + path
+            and args[args.index("--resolve") + 1] == host + ":443:192.0.2.1"
+        )
+        assert not {
+            "--location",
+            "--insecure",
+            "--cookie",
+            "--data",
+            "--request",
+        } & set(args)
+        return subprocess.CompletedProcess(args, 0, wire)
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (checks._path(host, "192.0.2.1", path) == "matched") is want
+
+
+def test_real_curl_location_framing_with_and_without_header(monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from types import SimpleNamespace
+
+    seen = []
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/status/socrat"
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Content-Type", "text/html")
+            if len(seen) == 1:
+                self.send_header("Location", "/")
+            self.end_headers()
+            self.wfile.write(b"policy body\n302 text/html\n/\n")
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Redirect) as server:
+        t = Thread(target=server.serve_forever, daemon=True)
+        t.start()
+
+        def run(args, **kwargs):
+            # Exercise curl's actual write-out expansion on loopback, not external TLS.
+            fmt = args[args.index("--write-out") + 1]
+            return subprocess.run(
+                [
+                    "curl",
+                    "--disable",
+                    "--noproxy",
+                    "*",
+                    "--silent",
+                    "--proto",
+                    "=http",
+                    "--max-time",
+                    "3",
+                    "--write-out",
+                    fmt,
+                    f"http://127.0.0.1:{server.server_port}/status/socrat",
+                ],
+                **kwargs,
+            )
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        try:
+            assert [
+                checks._path(checks.STATUS, "192.0.2.1", "/status/socrat")
+                for _ in range(2)
+            ] == ["matched", "unexpected-status-location"]
+        finally:
+            server.shutdown()
+            t.join(3)
+    assert seen == ["/status/socrat"] * 2
+
+
+def test_status_policy_paths_are_disjoint_and_fully_classified():
+    redirects = set(checks.STATUS_REDIRECTS)
+    nonredirects = {
+        (checks.STATUS, checks.PATHS[checks.STATUS]),
+        (checks.STATUS, checks.STATUS_DENIED),
+    }
+    assert redirects == {(checks.STATUS, "/status/socrat"), (checks.KUMA, "/")}
+    assert len(nonredirects) == 2 and redirects.isdisjoint(nonredirects)
+    assert redirects | nonredirects == {
+        (host, path)
+        for host in (checks.STATUS, checks.KUMA)
+        for path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+    }
