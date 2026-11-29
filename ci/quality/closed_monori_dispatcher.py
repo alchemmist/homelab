@@ -69,3 +69,29 @@ def fixture(route, blog, blog_service, ingress, service):
         {"certFile": "/fixture/monori.crt", "keyFile": "/fixture/monori.key"}
     )
     return out
+
+
+def main():
+    """Compile five local YAML objects to a closed Traefik dynamic file.
+
+    Certificates must be disposable synthetic files mounted under /fixture.
+    This does not start Traefik, read Secrets, or validate runtime readiness.
+    """
+    import argparse
+    from pathlib import Path
+
+    import yaml
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("route", "blog", "blog-service", "ingress", "service"):
+        parser.add_argument(name, type=Path)
+    args = parser.parse_args()
+    documents = [
+        yaml.safe_load(getattr(args, name).read_text())
+        for name in ("route", "blog", "blog-service", "ingress", "service")
+    ]
+    print(yaml.safe_dump(fixture(*documents), sort_keys=False), end="")
+
+
+if __name__ == "__main__":
+    main()

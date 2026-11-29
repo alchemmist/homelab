@@ -2,6 +2,7 @@
 
 import copy
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -12,7 +13,7 @@ from ci.quality.closed_monori_dispatcher import fixture
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_combined_dispatcher():
+def test_combined_dispatcher(tmp_path):
     def render(chart, namespace, *args):
         return [
             d
@@ -53,6 +54,28 @@ def test_combined_dispatcher():
         svc["spec"].update(type="ClusterIP", clusterIP=f"10.43.1.{i}")
         svc["spec"]["ports"][0]["protocol"] = "TCP"
     out = fixture(route, b, bs, m, ms)
+    inputs = []
+    for name, document in zip(
+        ("route", "blog", "blog-service", "ingress", "service"),
+        (route, b, bs, m, ms),
+    ):
+        path = tmp_path / (name + ".yaml")
+        path.write_text(yaml.safe_dump(document))
+        inputs.append(str(path))
+    rendered = subprocess.check_output(
+        [sys.executable, "-m", "ci.quality.closed_monori_dispatcher", *inputs],
+        cwd=ROOT,
+    )
+    assert yaml.safe_load(rendered) == out
+    frontend = select(monori, "Deployment")
+    assert frontend["spec"]["template"]["spec"]["containers"][0]["ports"] == [
+        {"name": "http", "containerPort": 8000}
+    ]
+    assert ms["spec"]["ports"][0]["targetPort"] == "http"
+    assert out["tls"]["certificates"] == [
+        {"certFile": "/fixture/www.crt", "keyFile": "/fixture/www.key"},
+        {"certFile": "/fixture/monori.crt", "keyFile": "/fixture/monori.key"},
+    ]
     assert set(out["http"]["routers"]) == {"www", "monori"}
     assert out["tls"]["options"]["default"]["sniStrict"] is True
     assert all(c["keyFile"].startswith("/fixture/") for c in out["tls"]["certificates"])
