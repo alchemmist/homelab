@@ -143,11 +143,11 @@ user = admin(
         "is_active": True,
     },
 )
+if user is None or user.get("pk") is None:
+    msg = "Authentik did not return a probe identity ID"
+    raise RuntimeError(msg)
+user_pk = user["pk"]
 try:
-    if user is None:
-        msg = "Authentik did not create the probe identity"
-        raise RuntimeError(msg)
-    user_pk = user["pk"]
     admin(
         "POST",
         "core/users/" + str(user_pk) + "/set_password/",
