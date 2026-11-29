@@ -59,3 +59,11 @@ def test_rejects_incomplete_graph(mutation):
 def test_duplicate_even_identical():
     with pytest.raises(ValueError):
         compose([fragment(), fragment()])
+
+
+@pytest.mark.parametrize("references", [["auth@file"], ["auth@docker"], [], None, ""])
+def test_unapproved_router_middleware_never_disappears(references):
+    source = fragment()
+    source["http"]["routers"]["r"]["middlewares"] = references
+    with pytest.raises(ValueError):
+        compose([source])
