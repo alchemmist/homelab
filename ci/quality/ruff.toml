@@ -319,4 +319,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "charts/spi-triage/files/telegram_delivery.py" = ["BLE001", "S110"]
 "services/spi/legacy/backend/telegram_delivery.py" = ["BLE001", "S110", "PLC0415", "S310", "T201", "PLR0913"]
 "services/spi/backend/telegram_delivery.py" = ["BLE001", "S110", "PLC0415", "S310", "T201", "PLR0913"]
+# The SPI operator BFF OIDC client is one reviewed trust boundary: Rejected and
+# Unavailable are the module-private outcome names the queue OIDC suite imports
+# (renaming them to an Error suffix would rename the tested seam), the
+# TOKEN_AUTH_METHOD literal names the discovery-declared token_endpoint_auth_method
+# value rather than a secret, urllib opens only the two fixed issuer-metadata
+# endpoints pinned in discovery(), and the accepted return sits at the end of the
+# audited JWT_ERRORS handler chain.
+"services/spi/frontend/queue_oidc.py" = ["N818", "S105", "S310", "TRY300"]
 "services/**" = ["INP001"]
