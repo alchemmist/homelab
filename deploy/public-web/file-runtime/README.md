@@ -2,7 +2,7 @@
 
 Disabled by default; no Application installs this chart. Enable only in a dedicated
 trusted staging namespace named `public-file-fixture-*`, with `disposableFixture=true`, `fixtureSecretName`
-and `routeConfigMapName` explicitly supplied. No credentials are created, fetched
+and a reviewed entrance `nodeName` and `routeConfigMapName` explicitly supplied. No credentials are created, fetched
 through the API, or authorized by RBAC. Missing Secret/key projections prevent
 startup. The supplied Secret must contain only disposable `tls.crt` and `tls.key`.
 Never point this chart at production keys.

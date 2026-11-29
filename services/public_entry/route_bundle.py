@@ -96,4 +96,4 @@ def compose(fragments: list[dict]) -> dict:
         if "tls" in router:
             require(type(router["tls"]) is dict)
         require("websecure" not in points or type(router.get("tls")) is dict)
-    return {"http": sections}
+    return {"http": {key: value for key, value in sections.items() if value}}

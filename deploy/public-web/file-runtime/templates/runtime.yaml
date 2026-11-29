@@ -6,6 +6,7 @@
 {{- end }}
 {{- $secret := required "fixtureSecretName is required" .Values.fixtureSecretName }}
 {{- $routes := required "routeConfigMapName is required" .Values.routeConfigMapName }}
+{{- if not (has .Values.nodeName (list "socrat-0" "socrat-2" "socrat-4")) }}{{ fail "reviewed entrance node required" }}{{ end }}
 {{- $name := printf "%s-file-runtime" .Release.Name | trunc 63 | trimSuffix "-" }}
 apiVersion: v1
 kind: ConfigMap
@@ -39,6 +40,10 @@ spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
       hostNetwork: false
+      nodeSelector: {kubernetes.io/hostname: {{ .Values.nodeName | quote }}}
+{{- if eq .Values.nodeName "socrat-4" }}
+      tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
+{{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
