@@ -387,7 +387,8 @@ class ModelTimerTests(unittest.TestCase):
             now = time.time()
 
             def request(*_args: object, **kwargs: object) -> dict[str, object]:
-                assert kwargs["timeout"] > 1700
+                timeout = kwargs["timeout"]
+                assert isinstance(timeout, int | float) and timeout > 1700
                 with store.db() as c:
                     row = c.execute("select * from llm_admission").fetchone()
                     assert row["expires"] > now + 1800
