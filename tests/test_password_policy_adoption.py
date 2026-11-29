@@ -38,3 +38,42 @@ def test_rejects_unbounded_or_unowned_capture(change):
         policy["spec"]["ingress"] = []
     app["status"] = {"sync": {"status": "Synced"}}
     assert not accepted(app, policy)
+
+
+def test_rendered_cold_contract_is_not_adoption():
+    """Helm proves the cold contract; captured Argo ownership is separate."""
+    import subprocess
+    from pathlib import Path
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    app = yaml.safe_load(
+        (root / "deploy/argocd/apps/password-self-service.yaml").read_text()
+    )
+    for enabled in (False, True):
+        result = subprocess.run(
+            ["helm", "template", "password-self-service",
+             "charts/password-self-service", "--namespace", "identity",
+             "--set", f"allowNlFlannelPeer={str(enabled).lower()}"],
+            cwd=root, check=True, capture_output=True, text=True,
+        )
+        policy = next(
+            doc for doc in yaml.safe_load_all(result.stdout)
+            if doc and doc.get("kind") == "NetworkPolicy"
+            and doc["metadata"]["name"] == "password-self-service-nl-peer"
+        )
+        assert bool(policy["spec"]["ingress"]) is enabled
+        assert not accepted(app, policy)  # Rendering does not establish adoption.
+        policy["metadata"].setdefault("annotations", {})[
+            "argocd.argoproj.io/tracking-id"
+        ] = fixture()[1]["metadata"]["annotations"]["argocd.argoproj.io/tracking-id"]
+        assert accepted(app, policy) is enabled
+        wrong_app = deepcopy(app)
+        wrong_app["metadata"]["name"] = "other-application"
+        assert not accepted(wrong_app, policy)
+        policy["metadata"]["annotations"]["argocd.argoproj.io/tracking-id"] = (
+            "other-application:networking.k8s.io/NetworkPolicy:identity/"
+            "password-self-service-nl-peer"
+        )
+        assert not accepted(app, policy)
