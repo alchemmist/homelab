@@ -238,7 +238,12 @@ def serve_get(handler: BaseHTTPRequestHandler, directory: str, token: str) -> No
     if not _authorized(handler, token):
         return
     if handler.path.split("?", 1)[0] == "/v1/blocks":
-        _send_json(handler, 200, list_blocks(directory))
+        try:
+            blocks = list_blocks(directory)
+        except (ValueError, KeyError, TypeError, OSError):
+            handler.send_error(500, "Shelf inventory unavailable")
+            return
+        _send_json(handler, 200, blocks)
         return
     handler.send_error(404)
 
