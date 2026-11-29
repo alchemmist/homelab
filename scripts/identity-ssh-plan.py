@@ -115,15 +115,14 @@ def bindings_map(document: object) -> dict[str, str]:
         ent = cast("dict[str, object]", entry)
         ident = canonical_uuid(ent["uuid"])
         name = ent["name"]
-        require(
-            isinstance(name, str)
-            and re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name)
-            and name not in EXCLUDED,
-            "Restricted Linux username required",
-        )
         if not isinstance(name, str):
             msg = "Restricted Linux username required"
             raise RefusedError(msg)
+        require(
+            re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name)
+            and name not in EXCLUDED,
+            "Restricted Linux username required",
+        )
         require(
             ident not in result and name not in result.values(),
             "Duplicate UUID or Linux username",
