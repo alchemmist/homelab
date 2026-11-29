@@ -29,3 +29,56 @@ def test_late_owner_drift_does_not_emit_partial_bundle(capsys, monkeypatch):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == "Rejected owner monori (ValueError); no routes emitted.\n"
+
+
+def test_fixture_service_resolves_to_only_permitted_pod_port():
+    import subprocess
+    from pathlib import Path
+
+    chart = Path(__file__).resolve().parents[1] / "deploy/public-web/file-runtime"
+    ns = "public-file-fixture-test"
+    raw = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            "check",
+            str(chart),
+            "-n",
+            ns,
+            "--set",
+            "enabled=true,disposableFixture=true,nodeName=socrat-4,fixtureSecretName=fixture,routeConfigMapName=routes",
+        ]
+    )
+    docs = {d["kind"]: d["spec"] for d in yaml.safe_load_all(raw) if "spec" in d}
+    svc, policy = docs["Service"], docs["NetworkPolicy"]
+    template = docs["Deployment"]["template"]
+    assert (
+        svc["selector"]
+        == template["metadata"]["labels"]
+        == policy["podSelector"]["matchLabels"]
+    )
+    (port,) = svc["ports"]
+    (pod_port,) = template["spec"]["containers"][0]["ports"]
+    assert svc["type"] == "ClusterIP" and port["port"] == 443
+    assert port["targetPort"] == pod_port["name"] and pod_port["containerPort"] == 8443
+    assert policy["ingress"] == [
+        {
+            "from": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": ns}
+                    },
+                    "podSelector": {
+                        "matchLabels": {
+                            "homelab.alchemmist.xyz/public-entry-probe": "true"
+                        }
+                    },
+                }
+            ],
+            "ports": [{"port": 8443, "protocol": "TCP"}],
+        }
+    ]
+    assert policy["egress"] == [] and set(policy["policyTypes"]) == {
+        "Ingress",
+        "Egress",
+    }
