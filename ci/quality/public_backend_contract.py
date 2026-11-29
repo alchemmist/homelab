@@ -232,6 +232,9 @@ def _ready_backend(
         and any(
             view(e).get("addresses")
             and view(view(e).get("conditions", {})).get("ready") is True
+            # Older producers may omit serving; an explicit false contradicts
+            # readiness and must not establish backend availability.
+            and view(view(e).get("conditions", {})).get("serving", True) is True
             and not view(view(e).get("conditions", {})).get("terminating", False)
             for e in entries(view(sl).get("endpoints", []))
         )

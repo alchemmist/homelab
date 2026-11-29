@@ -523,3 +523,12 @@ def test_path_diff_preserves_source_priority_for_overlapping_exact_route() -> No
     report = path_diff([prefix, exact], source_strict=False)
     tie = next(row for row in report if row["witness"] == "/api/probe/x")
     assert len(tie["original"]) == len(tie["candidate"]) == 2
+
+
+@pytest.mark.parametrize("serving,accepted", [(False, False), (True, True), (None, False)])
+def test_explicit_serving_condition_must_agree_with_readiness(serving, accepted) -> None:
+    catalog, objects = fixture()
+    objects[2]["endpoints"][0]["conditions"]["serving"] = serving
+    report = inventory(catalog, objects)
+    assert report["routes"][0]["readyEndpoint"] is accepted
+    assert bool(report["errors"]) is not accepted
