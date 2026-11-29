@@ -304,15 +304,10 @@ def five_marks(
     uid: str,
     m: dict[str, object],
     age: int,
-    now: int,
-    t: dict[str, object],
     *,
     apply: bool,
 ) -> None:
     """Retire an aged 5m block, or suppress its regeneration, once the hour covers it."""
-    if now - row_int(t, "maxTime") >= (730 - EXPIRY_SLACK_DAYS) * DAY:
-        # Never retire a 5m parent on the basis of an hourly file near its own expiry.
-        return
     if not current(b, m):
         return
     if age >= FIVE_RETENTION_DAYS * DAY:
@@ -369,10 +364,12 @@ def tiers(b: WarmBucket, dest: Path, confirmed: set[str], *, apply: bool = False
         for t in cold.values():
             if not encloses(t, m, HOUR) or not cold_ok(dest, t):
                 continue
+            if res == FIVE and now - row_int(t, "maxTime") >= (730 - EXPIRY_SLACK_DAYS) * DAY:
+                continue
             if not serves("thanos-store-1h", t, m):
                 continue
             if res == FIVE:
-                five_marks(b, uid, m, age, now, t, apply=apply)
+                five_marks(b, uid, m, age, apply=apply)
             if res == HOUR and hour_attested(b, dest, confirmed, uid) and current(b, m):
                 # Suppress regeneration from every still-live overlapping parent before release.
                 release_hour(b, dest, active, m, t, apply=apply)
