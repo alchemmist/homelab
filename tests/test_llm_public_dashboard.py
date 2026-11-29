@@ -101,6 +101,11 @@ def _sharing_contract(source: str) -> None:
         'need(a.approve_plan_hash == digest, "Fresh exact plan approval required")',
     )
     post = _same_statement(apply.body, 'code, after = api("POST", endpoint, desired)')
+    echoed_dashboard = _same_statement(
+        apply.body,
+        'need(after.get("dashboardUid") == UID, "Public share create echoed another dashboard")',
+    )
+    assert apply.body.index(post) < apply.body.index(echoed_dashboard)
     assert apply.body[0] is approval
     assert apply.body.index(approval) < apply.body.index(post)
     assert body.index(locked) < body.index(settings)
@@ -133,6 +138,7 @@ def test_public_sharing_does_not_enable_org_anonymous() -> None:
     ("needle", "replacement"),
     [
         ('[False, "false"]', '[True, "true"]'),
+        ('after.get("dashboardUid")', 'after.get("uid")'),
         ('"annotationsEnabled": False', '"annotationsEnabled": True'),
         ('"timeSelectionEnabled": True', '"timeSelectionEnabled": False'),
         ("a.approve_plan_hash == digest", "True"),
