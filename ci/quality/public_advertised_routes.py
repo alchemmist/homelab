@@ -26,6 +26,8 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+PR_AGENT = "pr-agent.socrat.alchemmist.xyz"
+PR_AGENT_ABSENT = "/closed-probe-does-not-exist"
 WISHLIST = "wishlist.alchemmist.xyz"
 WISHLIST_MISSING = "/static/ingress-witness-absent.css"
 WISHLIST_CSS_SHA256 = "0517b21fbc2bb477daf4921857a00d5fa1668fe5d1a3b9845a63a3a57c453809"
@@ -37,6 +39,7 @@ PATHS = {
     LMS: "/api/me",
     UMAMI: "/api/websites",
     WISHLIST: "/static/style.css",
+    PR_AGENT: "/",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -51,6 +54,7 @@ ADDITIONAL = {
     UMAMI: ("/api/heartbeat", "/script.js"),
     LMS: ("/",),
     WISHLIST: (WISHLIST_MISSING,),
+    PR_AGENT: (PR_AGENT_ABSENT,),
     MONORI: (MONORI_MODE,),
     ARGO: ("/api/version",),
     HARBOR: ("/v2", "/api/v2.0/ping"),
@@ -190,7 +194,7 @@ def _path(host, ip, path):
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI)):
+    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT)):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
             if host == UMAMI and isinstance(data, dict):
@@ -209,6 +213,11 @@ def _path(host, ip, path):
                     and type(data["error"]["status"]) is int
                 ):
                     return "matched"
+            if host == PR_AGENT and (path, code, data) in (
+                ("/", b"200", {"status": "ok"}),
+                (PR_AGENT_ABSENT, b"404", {"detail": "Not Found"}),
+            ):
+                return "matched"
             if host == ARGO and isinstance(data, dict):
                 if (
                     path == "/api/version"

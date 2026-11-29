@@ -702,3 +702,61 @@ def test_registry_challenge_does_not_mask_unexpected_payload(monkeypatch, error,
 
     monkeypatch.setattr(subprocess, "run", run)
     assert (checks._path(checks.HARBOR, "192.0.2.1", "/v2/") == "matched") is ok
+
+
+@pytest.mark.parametrize(
+    "root,missing,want",
+    [
+        (
+            b'{"status":"ok"}\n200 application/json',
+            b'{"detail":"Not Found"}\n404 application/json; charset=utf-8',
+            True,
+        ),
+        (b'{"status":"bad","status":"ok"}\n200 application/json', None, False),
+        (b'{"status":"ok","extra":1}\n200 application/json', None, False),
+        (
+            b'{"status":"ok"}\n200 application/json',
+            b'{"detail":"Not Found"}\n200 application/json',
+            False,
+        ),
+        (
+            b'{"status":"ok"}\n200 application/json',
+            b"404 page not found\n404 text/plain",
+            False,
+        ),
+    ],
+)
+def test_pr_agent_fixed_read_only_pair(monkeypatch, root, missing, want):
+    from types import SimpleNamespace
+
+    paths = ["https://pr-agent.socrat.alchemmist.xyz/"] + (
+        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"]
+        if missing
+        else []
+    )
+    seen = []
+
+    def run(args, **kwargs):
+        assert (
+            args[-1] == paths[len(seen)]
+            and args[args.index("--resolve") + 1]
+            == "pr-agent.socrat.alchemmist.xyz:443:192.0.2.1"
+        )
+        assert not set(args) & {
+            "--data",
+            "--request",
+            "--location",
+            "--insecure",
+            "--cookie",
+            "--user",
+        }
+        seen.append(args[-1])
+        return subprocess.CompletedProcess(args, 0, root if len(seen) == 1 else missing)
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (checks.check(checks.PR_AGENT, "192.0.2.1") == "matched") is want
+    assert seen == paths
