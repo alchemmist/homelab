@@ -36,6 +36,36 @@ def cases(catalog: dict[str, object]) -> dict[tuple[str, str, str], str]:
     return rows
 
 
+def endpoint_coverage(
+    catalog: dict[str, object], results: dict[tuple[str, str, str], bool]
+) -> dict[tuple[str, str], dict[str, object]]:
+    """Summarize supplied fixed-IP results offline, never infer outage evidence.
+
+    Results are exact namespace/name/entrance cases, not DNS or isolation proof.
+    Missing cases and truthy non-booleans cannot count as endpoint success.
+    No observations are collected and no catalog classification is changed.
+    """
+    matrix = cases(catalog)
+    output = {}
+    for ns, host in sorted({(ns, host) for ns, host, _ in matrix}):
+        eligible = all(
+            state == "unverified"
+            for (namespace, name, _), state in matrix.items()
+            if (namespace, name) == (ns, host)
+        )
+        entries = view(catalog["replicas"])
+        output[ns, host] = {
+            "all_fixed_ip_endpoints_pass": eligible and bool(entries) and all(
+                results.get((ns, host, entry)) is True for entry in entries
+            ),
+            "sole_survivor_evidence": {
+                entry: "unverified" if eligible else matrix[ns, host, entry]
+                for entry in entries
+            },
+        }
+    return output
+
+
 def dns_view(host: str) -> set[str]:
     """Use the client's ordinary address selection inputs, including any IPv6 answers."""
     return {str(item[4][0]) for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}
