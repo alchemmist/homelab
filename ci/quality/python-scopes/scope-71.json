@@ -1,0 +1,14 @@
+{
+  "include": [
+    "ansible/files/configure_webui_fetch_timeout.py",
+    "ansible/files/verify_rancher_nodes.py",
+    "ansible/roles/vps_workload_offload/files/unpin_admission.py",
+    "scripts/run-official-mcp.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN002",
+    "ANN201",
+    "D103"
+  ]
+}

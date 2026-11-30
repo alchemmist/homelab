@@ -15,8 +15,8 @@ spec.loader.exec_module(creds)
 BASE = Path.home() / ".local/share/homelab/mcp"
 
 
-def command(name):
-    """Execute command."""
+def command(name: str) -> tuple[list[str], dict[str, str]]:
+    """Build the argv and environment for one pinned official MCP server."""
     env = dict(os.environ)
     if name == "argocd":
         env.update(
@@ -65,7 +65,10 @@ def main() -> None:
         args, env = command(sys.argv[1])
         os.execvpe(args[0], args, env)
     except (OSError, ValueError):
-        msg = "Official MCP prerequisite missing/unsafe; run scripts/setup-official-mcp.py (no tokens in logs)."
+        msg = (
+            "Official MCP prerequisite missing/unsafe; "
+            "run scripts/setup-official-mcp.py (no tokens in logs)."
+        )
         raise SystemExit(msg) from None
 
 

@@ -8,13 +8,21 @@ import subprocess
 import urllib.request
 
 
-def kubectl(*arguments):
-    """Kubectl."""
-    return json.loads(
-        subprocess.check_output(
-            ["kubectl", *arguments, "-o", "json"],
-            stderr=subprocess.DEVNULL,
-        )
+from typing import cast
+
+_JSON = dict[str, object]
+
+
+def kubectl(*arguments: str) -> _JSON:
+    """Run kubectl with JSON output and return the decoded object."""
+    return cast(
+        "_JSON",
+        json.loads(
+            subprocess.check_output(
+                ["kubectl", *arguments, "-o", "json"],
+                stderr=subprocess.DEVNULL,
+            )
+        ),
     )
 
 
