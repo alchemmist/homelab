@@ -26,6 +26,18 @@ MONORI = "monori.alchemmist.xyz"
 WIKI = "wiki.socrat.alchemmist.xyz"
 ARGO = "argocd.socrat.alchemmist.xyz"
 HARBOR = "harbor.socrat.alchemmist.xyz"
+STATUS = "status.alchemmist.xyz"
+KUMA = "kuma.socrat.alchemmist.xyz"
+STATUS_REDIRECTS = {
+    (STATUS, "/status/socrat"): b"/",
+    (KUMA, "/"): b"https://status.alchemmist.xyz/",
+}
+STATUS_DENIED = "/closed-policy-check"
+PR_AGENT = "pr-agent.socrat.alchemmist.xyz"
+PR_AGENT_ABSENT = "/closed-probe-does-not-exist"
+WISHLIST = "wishlist.alchemmist.xyz"
+WISHLIST_MISSING = "/static/ingress-witness-absent.css"
+WISHLIST_CSS_SHA256 = "0517b21fbc2bb477daf4921857a00d5fa1668fe5d1a3b9845a63a3a57c453809"
 UMAMI = "umami.alchemmist.xyz"
 # Reviewed public asset bytes; version drift needs a fresh baseline.
 UMAMI_SCRIPT = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f"
@@ -33,6 +45,10 @@ LMS = "lms.alchemmist.xyz"
 PATHS = {
     LMS: "/api/me",
     UMAMI: "/api/websites",
+    WISHLIST: "/static/style.css",
+    PR_AGENT: "/",
+    STATUS: "/api/v1/config",
+    KUMA: "/",
     openhands_public_auth.HOST: "/",
     BLOG: "/",
     VENICE: "/v1/models",
@@ -46,6 +62,9 @@ MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
     UMAMI: ("/api/heartbeat", "/script.js"),
     LMS: ("/",),
+    WISHLIST: (WISHLIST_MISSING,),
+    PR_AGENT: (PR_AGENT_ABSENT,),
+    STATUS: ("/status/socrat", STATUS_DENIED),
     MONORI: (MONORI_MODE,),
     ARGO: ("/api/version",),
     HARBOR: ("/v2", "/api/v2.0/ping"),
@@ -84,6 +103,7 @@ def _path(host, ip, path):
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
+    status_policy = host in (STATUS, KUMA)
     args = [
         "curl",
         "--disable",
@@ -105,7 +125,7 @@ def _path(host, ip, path):
         "--write-out",
         "\\n%{response_code} %{content_type}"
         + ("\\n%header{www-authenticate}" if registry else "")
-        + ("\\n%header{location}" if login else ""),
+        + ("\\n%header{location}" if status_policy or login else ""),
         url,
     ]
     try:
@@ -129,6 +149,10 @@ def _path(host, ip, path):
         output, sep, challenge = output.rpartition(b"\n")
         if not sep or challenge != CHALLENGE:
             return "unexpected-registry-challenge"
+    if status_policy:
+        output, sep, location = output.rpartition(b"\n")
+        if not sep or location != STATUS_REDIRECTS.get((host, path), b""):
+            return "unexpected-status-location"
     body, marker, metadata = output.rpartition(b"\n")
     code, _, ct = metadata.partition(b" ")
     mime = ct.partition(b";")[0].lower().strip()
@@ -136,6 +160,25 @@ def _path(host, ip, path):
         return "invalid-response"
     if login:
         return "matched" if code == b"303" else "unexpected-login-status"
+    if host == WISHLIST:
+        if path == PATHS[WISHLIST] and (
+            code,
+            mime,
+            len(body),
+            hashlib.sha256(body).hexdigest(),
+        ) == (b"200", b"text/css", 17556, WISHLIST_CSS_SHA256):
+            return "matched"
+        if path == WISHLIST_MISSING and (code, mime, body) == (
+            b"404",
+            b"application/json",
+            b'{"detail":"Not Found"}',
+        ):
+            return "matched"
+        return "unexpected-static-response"
+    if (host, path) in STATUS_REDIRECTS:
+        return "matched" if (code, mime) == (b"302", b"text/html") else "unexpected-status-redirect"
+    if host == STATUS and path == STATUS_DENIED and code == b"404" and mime == b"text/html":
+        return "matched"
     if host == REMARK:
         if (path, code, mime, body) in (
             ("/ping", b"200", b"text/plain", b"pong"),
@@ -170,9 +213,20 @@ def _path(host, ip, path):
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI)):
+    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT, STATUS)):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
+            if (
+                host == STATUS
+                and path == PATHS[STATUS]
+                and code == b"200"
+                and isinstance(data, dict)
+                and set(data) == {"announcements", "authenticated", "oidc"}
+                and isinstance(data["announcements"], list)
+                and data["authenticated"] is True
+                and data["oidc"] is False
+            ):
+                return "matched"
             if host == UMAMI and isinstance(data, dict):
                 if (
                     path == "/api/heartbeat"
@@ -189,6 +243,11 @@ def _path(host, ip, path):
                     and type(data["error"]["status"]) is int
                 ):
                     return "matched"
+            if host == PR_AGENT and (path, code, data) in (
+                ("/", b"200", {"status": "ok"}),
+                (PR_AGENT_ABSENT, b"404", {"detail": "Not Found"}),
+            ):
+                return "matched"
             if host == ARGO and isinstance(data, dict):
                 if (
                     path == "/api/version"

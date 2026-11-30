@@ -1,4 +1,5 @@
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -548,3 +549,307 @@ def test_reviewed_umami_digest_has_sha256_shape():
     import re
 
     assert re.fullmatch(r"[0-9a-f]{64}", checks.UMAMI_SCRIPT)
+
+
+def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
+    import hashlib
+
+    css = b"x" * 17556
+    monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
+    for first, last, expected in [
+        (css, b'{"detail":"Not Found"}\n404 application/json', "matched"),
+        (css, b"{}\n404 application/json", "unexpected-static-response"),
+        (
+            css,
+            b'{"detail":"Not Found"}\n200 application/json',
+            "unexpected-static-response",
+        ),
+        (css[:-1] + b"y", None, "unexpected-static-response"),
+    ]:
+        urls = []
+
+        def run(args, **kwargs):
+            assert (
+                args[args.index("--resolve") + 1]
+                == "wishlist.alchemmist.xyz:443:192.0.2.1"
+            )
+            assert not {"--cookie", "--location", "--insecure"} & set(args)
+            urls.append(args[-1])
+            body = first + b"\n200 text/css" if len(urls) == 1 else last
+            return subprocess.CompletedProcess(args, 0, body)
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        assert checks.check(checks.WISHLIST, "192.0.2.1") == expected
+        assert urls == ["https://wishlist.alchemmist.xyz/static/style.css"] + (
+            ["https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"]
+            if last
+            else []
+        )
+
+
+@pytest.mark.parametrize(
+    "length,want",
+    [
+        (17555, "unexpected-static-response"),
+        (17556, "matched"),
+        (17557, "unexpected-static-response"),
+    ],
+)
+def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length, want):
+    import hashlib
+
+    css = b"x" * length
+    monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
+
+    def run(args, **kwargs):
+        assert args[-1] == "https://wishlist.alchemmist.xyz/static/style.css"
+        return subprocess.CompletedProcess(args, 0, css + b"\n200 text/css")
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (
+        checks._path(checks.WISHLIST, "192.0.2.1", checks.PATHS[checks.WISHLIST])
+        == want
+    )
+
+
+@pytest.mark.parametrize(
+    "suffix,want", [(b"", "matched"), (b"\n", "unexpected-static-response")]
+)
+def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
+    monkeypatch, suffix, want
+):
+    def run(args, **kwargs):
+        assert (
+            args[-1]
+            == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
+        )
+        return subprocess.CompletedProcess(
+            args,
+            0,
+            b'{"detail":"Not Found"}'
+            + suffix
+            + b"\n404 application/json; charset=utf-8",
+        )
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert checks._path(checks.WISHLIST, "192.0.2.1", checks.WISHLIST_MISSING) == want
+
+
+@pytest.mark.parametrize(
+    "root,missing,want",
+    [
+        (
+            b'{"status":"ok"}\n200 application/json',
+            b'{"detail":"Not Found"}\n404 application/json; charset=utf-8',
+            True,
+        ),
+        (b'{"status":"bad","status":"ok"}\n200 application/json', None, False),
+        (b'{"status":"ok","extra":1}\n200 application/json', None, False),
+        (
+            b'{"status":"ok"}\n200 application/json',
+            b'{"detail":"Not Found"}\n200 application/json',
+            False,
+        ),
+        (
+            b'{"status":"ok"}\n200 application/json',
+            b"404 page not found\n404 text/plain",
+            False,
+        ),
+    ],
+)
+def test_pr_agent_fixed_read_only_pair(monkeypatch, root, missing, want):
+    from types import SimpleNamespace
+
+    paths = ["https://pr-agent.socrat.alchemmist.xyz/"] + (
+        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"]
+        if missing
+        else []
+    )
+    seen = []
+
+    def run(args, **kwargs):
+        assert (
+            args[-1] == paths[len(seen)]
+            and args[args.index("--resolve") + 1]
+            == "pr-agent.socrat.alchemmist.xyz:443:192.0.2.1"
+        )
+        assert not set(args) & {
+            "--data",
+            "--request",
+            "--location",
+            "--insecure",
+            "--cookie",
+            "--user",
+        }
+        seen.append(args[-1])
+        return subprocess.CompletedProcess(args, 0, root if len(seen) == 1 else missing)
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (checks.check(checks.PR_AGENT, "192.0.2.1") == "matched") is want
+    assert seen == paths
+
+
+@pytest.mark.parametrize(
+    "host,path,wire,want",
+    [
+        (
+            checks.KUMA,
+            "/",
+            b"{}\n302 application/json\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.STATUS, "/status/socrat", b"\n302 text/html\n/", True),
+        (checks.STATUS, "/status/socrat", b"{}\n302 application/json\n/", False),
+        (
+            checks.STATUS,
+            "/status/socrat",
+            b"\n302 text/html\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.KUMA, "/", b"\n302 text/html\nhttps://status.alchemmist.xyz/", True),
+        (checks.KUMA, "/", b"\n301 text/html\nhttps://status.alchemmist.xyz/", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n", True),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n/other", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/plain\n", False),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            True,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":1,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":false,"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+    ],
+)
+def test_status_policy_peer(monkeypatch, host, path, wire, want):
+    from types import SimpleNamespace
+
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+
+    def run(args, **kwargs):
+        assert (
+            args[args.index("--write-out") + 1]
+            == r"\n%{response_code} %{content_type}\n%header{location}"
+        )
+        assert (
+            args[-1] == "https://" + host + path
+            and args[args.index("--resolve") + 1] == host + ":443:192.0.2.1"
+        )
+        assert not {
+            "--location",
+            "--insecure",
+            "--cookie",
+            "--data",
+            "--request",
+        } & set(args)
+        return subprocess.CompletedProcess(args, 0, wire)
+
+    monkeypatch.setattr(
+        checks,
+        "subprocess",
+        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+    )
+    assert (checks._path(host, "192.0.2.1", path) == "matched") is want
+
+
+def test_real_curl_location_framing_with_and_without_header(monkeypatch):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from types import SimpleNamespace
+
+    seen = []
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_GET(self):
+            assert self.path == "/status/socrat"
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Content-Type", "text/html")
+            if len(seen) == 1:
+                self.send_header("Location", "/")
+            self.end_headers()
+            self.wfile.write(b"policy body\n302 text/html\n/\n")
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Redirect) as server:
+        t = Thread(target=server.serve_forever, daemon=True)
+        t.start()
+
+        def run(args, **kwargs):
+            # Exercise curl's actual write-out expansion on loopback, not external TLS.
+            fmt = args[args.index("--write-out") + 1]
+            return subprocess.run(
+                [
+                    "curl",
+                    "--disable",
+                    "--noproxy",
+                    "*",
+                    "--silent",
+                    "--proto",
+                    "=http",
+                    "--max-time",
+                    "3",
+                    "--write-out",
+                    fmt,
+                    f"http://127.0.0.1:{server.server_port}/status/socrat",
+                ],
+                **kwargs,
+            )
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        try:
+            assert [
+                checks._path(checks.STATUS, "192.0.2.1", "/status/socrat")
+                for _ in range(2)
+            ] == ["matched", "unexpected-status-location"]
+        finally:
+            server.shutdown()
+            t.join(3)
+    assert seen == ["/status/socrat"] * 2
+
+
+def test_status_policy_paths_are_disjoint_and_fully_classified():
+    redirects = set(checks.STATUS_REDIRECTS)
+    nonredirects = {
+        (checks.STATUS, checks.PATHS[checks.STATUS]),
+        (checks.STATUS, checks.STATUS_DENIED),
+    }
+    assert redirects == {(checks.STATUS, "/status/socrat"), (checks.KUMA, "/")}
+    assert len(nonredirects) == 2 and redirects.isdisjoint(nonredirects)
+    assert redirects | nonredirects == {
+        (host, path)
+        for host in (checks.STATUS, checks.KUMA)
+        for path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+    }

@@ -155,6 +155,8 @@ registry:
         ephemeral-storage: 64Mi
         memory: 256Mi
 trivy:
+  nodeSelector:
+    kubernetes.io/hostname: socrat-1
   image:
     tag: v2.15.4@sha256:813ca81b4a4ea0f44f5fa81cca2645eeb58d4b1f6c66b428df9d506174bb71d9
   enabled: true

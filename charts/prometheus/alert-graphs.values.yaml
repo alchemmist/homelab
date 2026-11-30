@@ -20,6 +20,12 @@ kube-prometheus-stack:
               expr: |
                 (kube_job_failed{job="kube-state-metrics"} > 0)
                 unless on(namespace, job_name)
+                kube_job_owner{job="kube-state-metrics",namespace="kube-system",owner_kind="CronJob",owner_name="descheduler"}
+                unless on(namespace, job_name)
+                kube_job_owner{job="kube-state-metrics",namespace="cattle-monitoring-system",owner_kind="CronJob",owner_name="thanos-hour-inventory"}
+                unless on(namespace, job_name)
+                kube_job_owner{job="kube-state-metrics",namespace="cattle-monitoring-system",owner_kind="CronJob",owner_name="thanos-cascade"}
+                unless on(namespace, job_name)
                 kube_job_owner{job="kube-state-metrics",namespace="pr-agent",owner_kind="CronJob",owner_name="pr-agent-webhook-redelivery"}
                 unless on(namespace, job_name)
                 (
@@ -34,6 +40,28 @@ kube-prometheus-stack:
                   )
                 )
               for: 15m
+              labels:
+                severity: warning
+            - alert: SocratScheduledJobStale
+              annotations:
+                description: >-
+                  Check {{ $labels.namespace }}/{{ $labels.cronjob }} and its last-success
+                  telemetry.
+                spi_graphs: >-
+                  {"version":1,"graphs":[{"id":"primary","title":"SocratScheduledJobStale","dashboard_uid":"alerts-32fe12c750259f22","panel_id":5,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratScheduledJobStale
+                  / rule
+                  evaluations","dashboard_uid":"alerts-32fe12c750259f22","panel_id":6,"variables":{},"before_seconds":7200,"after_seconds":300}]}
+                summary: Scheduled job has no recent successful completion.
+              expr: |
+                (time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="kube-system",cronjob="descheduler"}) > 900)
+                or max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="kube-system",cronjob="descheduler"}))
+                or
+                (time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="cattle-monitoring-system",cronjob="thanos-hour-inventory"}) > 2100)
+                or max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="cattle-monitoring-system",cronjob="thanos-hour-inventory"}))
+                or
+                (time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="cattle-monitoring-system",cronjob="thanos-cascade"}) > 7800)
+                or max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job="kube-state-metrics",namespace="cattle-monitoring-system",cronjob="thanos-cascade"}))
+              for: 1m
               labels:
                 severity: warning
             - alert: SocratPrAgentWebhookRedeliveryFailed
@@ -441,6 +469,11 @@ kube-prometheus-stack:
           {"version":1,"graphs":[{"id":"primary","title":"SocratPrAgentWebhookRedeliveryFailed","dashboard_uid":"alerts-32fe12c750259f22","panel_id":3,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratPrAgentWebhookRedeliveryFailed
           / rule
           evaluations","dashboard_uid":"alerts-32fe12c750259f22","panel_id":4,"variables":{},"before_seconds":7200,"after_seconds":300}]}
+      SocratScheduledJobStale:
+        spi_graphs: >-
+          {"version":1,"graphs":[{"id":"primary","title":"SocratScheduledJobStale","dashboard_uid":"alerts-32fe12c750259f22","panel_id":5,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratScheduledJobStale
+          / rule
+          evaluations","dashboard_uid":"alerts-32fe12c750259f22","panel_id":6,"variables":{},"before_seconds":7200,"after_seconds":300}]}
       TargetDown:
         spi_graphs: >-
           {"version":1,"graphs":[{"id":"primary","title":"TargetDown","dashboard_uid":"alerts-74abc29f7bedb572","panel_id":3,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"TargetDown
