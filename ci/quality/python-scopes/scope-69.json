@@ -1,0 +1,9 @@
+{
+  "include": [
+    "ansible/roles/desktop_panel/files/waybar-gpu.py"
+  ],
+  "rules": [
+    "ANN201",
+    "E501"
+  ]
+}
