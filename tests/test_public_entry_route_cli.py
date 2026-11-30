@@ -205,6 +205,7 @@ def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_name
 
 def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
     import pytest
+
     from services.public_entry import monori_fixture as fixture
 
     # Preserve the actual Helm owner render; change only the file-runtime output.
