@@ -1,0 +1,13 @@
+{
+  "include": [
+    "ansible/files/configure_litellm_branding.py",
+    "ansible/files/configure_webui_search.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN002",
+    "ANN201",
+    "D103",
+    "E501"
+  ]
+}

@@ -158,8 +158,8 @@ async def _verify_users(desired_permissions: dict[str, object], after_access_gra
     return len(users)
 
 
-def configure():
-    """Configure."""
+def configure() -> dict[str, object]:
+    """Enable SearXNG web search, default search permission and Qwen tools for all users."""
     token = _create_admin_token()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
