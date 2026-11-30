@@ -1,0 +1,13 @@
+{
+  "include": [
+    "ansible/scripts/spi-public-dns.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN201",
+    "D103",
+    "E501",
+    "PLW1510",
+    "TRY300"
+  ]
+}
