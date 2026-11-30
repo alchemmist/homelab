@@ -1,0 +1,8 @@
+{
+  "include": [
+    "scripts/reconcile-active-logging.py"
+  ],
+  "rules": [
+    "E501"
+  ]
+}
