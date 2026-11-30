@@ -14,12 +14,13 @@ import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import override
 
 HOST = "harbor.socrat.alchemmist.xyz"
 
 
-def configure(repository) -> None:
-    """Perform the configure operation."""
+def configure(repository: str) -> None:
+    """Verify the scoped robot push grant and write a private Docker config."""
     if not re.fullmatch(r"homelab/[a-z0-9-]+", repository):
         msg = "INVALID_REPOSITORY"
         raise ValueError(msg)
@@ -42,7 +43,9 @@ def configure(repository) -> None:
     # Normal DNS, native robot auth and certificate verification. No redirects
     # should be involved in the native registry machine endpoint.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *_args, **_kwargs) -> None:
+        @override
+        def redirect_request(self, *_args: object, **_kwargs: object) -> None:
+            """Refuse redirects so the token exchange never follows them."""
             return None
 
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
@@ -76,7 +79,8 @@ def configure(repository) -> None:
     with open(os.environ["GITHUB_ENV"], "a") as stream:
         stream.write("DOCKER_CONFIG=" + str(directory) + "\n")
     print(
-        "Verified existing scoped robot pull/push grant; configured private ephemeral Docker credentials."
+        "Verified existing scoped robot pull/push grant; "
+        "configured private ephemeral Docker credentials."
     )
 
 

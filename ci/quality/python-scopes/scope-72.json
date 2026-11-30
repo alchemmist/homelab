@@ -1,0 +1,14 @@
+{
+  "include": [
+    "scripts/harbor_ci_auth.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN002",
+    "ANN003",
+    "ANN201",
+    "D102",
+    "D401",
+    "E501"
+  ]
+}
