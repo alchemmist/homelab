@@ -748,12 +748,13 @@ class Runtime:
             peer["id"] == again["id"] and status == second,
             "identity changed on key-free restart",
         )
-        workloads = [as_doc(self.get(kind, "machine-" + host)) for kind in ("deployment", "pvc")]
-        require(
-            member(workloads[0], "metadata")["uid"] == member(deployment, "metadata")["uid"]
-            and member(workloads[1], "metadata")["uid"] == member(pvc, "metadata")["uid"],
-            "Argo CD workload or storage replaced during enrollment",
-        )
+        for kind, original in (("deployment", deployment), ("pvc", pvc)):
+            current = self.get(kind, "machine-" + host)
+            require(
+                current is not None
+                and member(current, "metadata")["uid"] == member(original, "metadata")["uid"],
+                "Argo CD workload or storage replaced during enrollment",
+            )
         return peer, status
 
     def guard(self) -> Docs:
