@@ -73,6 +73,8 @@ class ProtocolTests(unittest.TestCase):
         p, h = self.pending()
         for query, cookie in [
             ("code=x&state=bad", h),
+            ("code=x&state=", h),
+            ("code=&state=" + p["state"][0], h),
             ("code=x&state=" + p["state"][0], headers("")),
             ("code=x&state=" + p["state"][0] + "&state=other", h),
             ("error=access_denied&state=" + p["state"][0], h),
