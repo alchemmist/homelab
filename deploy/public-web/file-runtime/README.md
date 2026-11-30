@@ -38,3 +38,15 @@ Disabling the entire chart first under `prune: false` does not revoke existing g
 four native routes were exercised with disposable certificates and explicitly
 scoped temporary egress on each entrance node. Only Monori egress is packaged
 here. No public port, production TLS key, user login or site outage was tested.
+
+### Render the complete Monori fixture offline
+
+`python -m services.public_entry.monori_fixture --site moscow` emits both the
+owner-compiled routes ConfigMap and the chart resources. Choose `home`, `nl` or
+`moscow`. Every document explicitly targets `public-file-fixture-monori-<site>`;
+there is no Namespace, Secret, RBAC, public listener or apply/sync step. An
+operator must separately verify ownership of the dedicated namespace and provide
+only a disposable TLS Secret named `monori-disposable-tls` there. The default
+render is closed; `--allow-frontend` opens the exact rehearsal policy. Rendering
+again without the flag produces an in-place withdrawal, not a deletion. Do not
+redirect a failed command over a known-good manifest; stage and verify first.

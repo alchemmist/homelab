@@ -1,0 +1,78 @@
+"""Render, but never install, one namespace-bound disposable Monori file runtime."""
+
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+import yaml
+
+from ci.quality.closed_root_owners import CATALOG, owner_render
+from services.public_entry.route_bundle import compose
+from services.public_entry.routes.monori import compile_route
+
+SITES = {"home": "socrat-0", "nl": "socrat-2", "moscow": "socrat-4"}
+CHART = Path(__file__).resolve().parents[2] / "deploy/public-web/file-runtime"
+
+
+def render(site: str, *, allow_frontend: bool = False) -> str:
+    node = SITES[site]
+    namespace = f"public-file-fixture-monori-{site}"
+    routes = compose(
+        [
+            compile_route(
+                owner_render(owner="monori"), yaml.safe_load(CATALOG.read_text())
+            )
+        ]
+    )
+    chart = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            "monori",
+            str(CHART),
+            "--namespace",
+            namespace,
+            "--set",
+            "enabled=true,disposableFixture=true,fixtureSecretName=monori-disposable-tls,"
+            f"routeConfigMapName=monori-compiled,nodeName={node},monoriFixtureEgress={str(allow_frontend).lower()}",
+        ]
+    )
+    docs = [
+        {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "metadata": {"name": "monori-compiled"},
+            "data": {"routes.yaml": yaml.safe_dump(routes)},
+        }
+    ]
+    docs.extend(yaml.safe_load_all(chart))
+    for doc in docs:
+        if (
+            doc["kind"] not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
+            or doc["metadata"].get("namespace", namespace) != namespace
+        ):
+            raise ValueError("unexpected fixture resource")
+        doc["metadata"]["namespace"] = namespace
+    # Emit isolation policies before the workload for first-time consumers.
+    docs.sort(
+        key=lambda doc: {
+            "NetworkPolicy": 0,
+            "ConfigMap": 1,
+            "Service": 2,
+            "Deployment": 3,
+        }[doc["kind"]]
+    )
+    return yaml.safe_dump_all(docs, explicit_start=True)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--site", choices=SITES, required=True)
+    parser.add_argument("--allow-frontend", action="store_true")
+    args = parser.parse_args(argv)
+    sys.stdout.write(render(args.site, allow_frontend=args.allow_frontend))
+
+
+if __name__ == "__main__":
+    main()

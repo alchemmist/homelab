@@ -167,3 +167,37 @@ def test_owner_deployment_must_match_the_service_namespace():
                 frontend["metadata"]["namespace"] = namespace
             with pytest.raises(ValueError):
                 adapter.compile_route(objects, catalog)
+
+
+def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_namespace():
+    from services.public_entry.monori_fixture import SITES, render
+
+    for site, node in SITES.items():
+        closed = list(yaml.safe_load_all(render(site)))
+        opened = list(yaml.safe_load_all(render(site, allow_frontend=True)))
+        changes = [(a, b) for a, b in zip(closed, opened, strict=True) if a != b]
+        ((before, after),) = changes
+        assert (
+            before["kind"] == "NetworkPolicy"
+            and before["metadata"] == after["metadata"]
+        )
+        assert before["spec"]["egress"] == [] and len(after["spec"]["egress"]) == 2
+        assert len(closed) == 6 and all(
+            d["metadata"]["namespace"] == "public-file-fixture-monori-" + site
+            for d in closed
+        )
+        dep = closed[-1]
+        assert dep["kind"] == "Deployment"
+        pod = dep["spec"]["template"]["spec"]
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
+        (cm,) = [
+            d for d in closed if d["kind"] == "ConfigMap" and "routes.yaml" in d["data"]
+        ]
+        cfg = yaml.safe_load(cm["data"]["routes.yaml"])["http"]
+        assert set(cfg["routers"]) == {"monori-frontend"}
+        assert any(
+            s["configMap"]["name"] == cm["metadata"]["name"]
+            for v in pod["volumes"]
+            if "projected" in v
+            for s in v["projected"]["sources"]
+        )
