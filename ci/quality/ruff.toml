@@ -210,6 +210,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
 "tools/watchdog/runtime/server.py" = ["FBT001"]
+# The k3s overlay-marks helper keeps rules(interface, cidr, exists) positional: the
+# coupled test test_k3s_overlay_marks.py calls it with the bool by position and the
+# script must stay callable that way. FBT001/FBT002 are an unsatisfiable pair on the
+# same bool parameter, so FBT001 stays reviewed per-file (the ANN ratchet gate resets
+# per-file-ignores and still locks annotations independently).
+"ansible/scripts/k3s-overlay-marks.py" = ["FBT001"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
