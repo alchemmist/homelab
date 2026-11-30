@@ -1,0 +1,11 @@
+{
+  "include": [
+    "scripts/spi-pg/finalize.py",
+    "scripts/spi-pg/transfer.py",
+    "scripts/spi-pg/handoff.py",
+    "scripts/update-uptime-kuma-service-catalog.py"
+  ],
+  "rules": [
+    "E501"
+  ]
+}
