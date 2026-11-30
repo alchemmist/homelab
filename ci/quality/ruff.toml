@@ -137,6 +137,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # its authored single-line activation SQL, fails closed with a reviewed 500
 # on any unexpected failure and serves the in-cluster cutover listener.
 "scripts/spi-pg/handoff.py" = ["SLF001", "E501", "BLE001", "S104"]
+# verify_worker_topology ships an Etcd shim mirroring the sibling helper's class
+# name (N802) and wraps its whole CLI body in one handler (BLE001).
+"ansible/roles/k3s_role_rebalance/files/verify_worker_topology.py" = ["N802", "BLE001"]
 # The workflow builder carries reviewed Russian-language certificates, prompts
 # and JS bodies in folded single lines, and issues only literal reviewed SQL
 # texts with values bound through queryReplacement templates.

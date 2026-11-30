@@ -1,0 +1,14 @@
+{
+  "include": [
+    "ansible/roles/k3s_role_rebalance/files/verify_worker_topology.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN002",
+    "ANN201",
+    "D102",
+    "D103",
+    "E501",
+    "TC003"
+  ]
+}
