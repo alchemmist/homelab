@@ -1,0 +1,21 @@
+{
+  "include": [
+    "ansible/files/helm_manifest_changed.py",
+    "ansible/roles/authentik/files/bootstrap.py",
+    "ansible/roles/authentik/files/branding.py",
+    "ansible/roles/authentik/files/lifecycle.py",
+    "ansible/roles/container_resource_policy/files/reconcile_pods.py",
+    "ansible/roles/vpn_consolidation/files/probe_vpn.py",
+    "ansible/roles/wireguard_tcp_transport/files/guard.py",
+    "ansible/scripts/moscow-watchdog-upgrade.py",
+    "ansible/scripts/otel-vllm-sdk-rollout.py",
+    "ci/quality/moscow_blog_relay.py",
+    "ci/quality/private_dns_answers.py",
+    "scripts/check-llm-monitoring.py",
+    "scripts/check-official-mcp.py"
+  ],
+  "rules": [
+    "E501",
+    "PLW1510"
+  ]
+}

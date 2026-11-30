@@ -24,7 +24,9 @@ def sha(data: bytes) -> str:
 
 def unit(name: str) -> bool:
     """Report whether a systemd unit reports active."""
-    return subprocess.run(["systemctl", "is-active", "--quiet", name], timeout=5).returncode == 0
+    return subprocess.run(
+        ["systemctl", "is-active", "--quiet", name], timeout=5, check=False
+    ).returncode == 0
 
 
 def install(candidate: pathlib.Path, expected: str) -> None:

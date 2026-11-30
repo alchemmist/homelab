@@ -39,7 +39,9 @@ def main() -> None:
         "-j",
         "DROP",
     ]
-    result = subprocess.run([binary, "-w", "10", "-C", "INPUT", *rule], capture_output=True)
+    result = subprocess.run(
+        [binary, "-w", "10", "-C", "INPUT", *rule], capture_output=True, check=False
+    )
     if result.returncode == 1:
         subprocess.run([binary, "-w", "10", "-I", "INPUT", "1", *rule], check=True)
     elif result.returncode != 0:

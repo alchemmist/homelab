@@ -447,7 +447,10 @@ def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> N
         record()
         print(json.dumps(receipt))
         return
-    msg_0 = "Candidate readiness/drain pending; preimages retained, no force kill or destructive automatic rollback"
+    msg_0 = (
+        "Candidate readiness/drain pending; preimages retained, "
+        "no force kill or destructive automatic rollback"
+    )
     raise ValueError(msg_0)
 
 
