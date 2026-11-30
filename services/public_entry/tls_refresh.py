@@ -12,6 +12,10 @@ from types import MappingProxyType
 from services.public_entry.tls_selection import Source, SourceMaterial, select_sources
 
 # The transport must apply its own byte and time limits before parsing JSON.
+HTTP_STATUS_MIN = 100
+HTTP_STATUS_MAX = 599
+HTTP_STATUS_OK = 200
+
 ExactGet = Callable[[Source], tuple[int, object]]
 
 
@@ -57,9 +61,7 @@ def _decode(ref: Source, doc: object) -> SourceMaterial | None:
     return SourceMaterial(*fields)
 
 
-def refresh(
-    ownership: Mapping[Source, frozenset[str]], get: ExactGet, now: datetime
-) -> Refresh:
+def refresh(ownership: Mapping[Source, frozenset[str]], get: ExactGet, now: datetime) -> Refresh:
     """Call only reviewed exact refs. A later per-source failure cannot undo a denial.
 
     Transient failures omit the affected source too (availability tradeoff).
@@ -82,10 +84,10 @@ def refresh(
         except (JSONDecodeError, UnicodeDecodeError):
             withheld[ref] = "invalid-response"
             continue
-        if type(status) is not int or not 100 <= status <= 599:
+        if type(status) is not int or not HTTP_STATUS_MIN <= status <= HTTP_STATUS_MAX:
             withheld[ref] = "invalid-response"
             continue
-        if status != 200:
+        if status != HTTP_STATUS_OK:
             withheld[ref] = {403: "denied", 404: "missing"}.get(status, "unavailable")
             continue
         pair = _decode(ref, doc)

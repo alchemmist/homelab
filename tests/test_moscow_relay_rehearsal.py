@@ -61,18 +61,12 @@ def test_private_rehearsal_never_takes_public_sockets() -> None:
     service_spec = view(view(view(stage["Service", "vpn-transit"])["spec"]))
     assert service_spec["type"] == "ClusterIP"
     assert service_spec["selector"] == view(view(template["metadata"])["labels"])
-    legacy_labels = view(
-        view(view(view(stage[legacy]["spec"])["template"])["metadata"])["labels"]
-    )
+    legacy_labels = view(view(view(view(stage[legacy]["spec"])["template"])["metadata"])["labels"])
     assert service_spec["selector"] != legacy_labels
     config = json.loads(
-        plain(
-            view(view(stage["ConfigMap", "vpn-transit-rehearsal"])["data"])["user.json"]
-        )
+        plain(view(view(stage["ConfigMap", "vpn-transit-rehearsal"])["data"])["user.json"])
     )
-    baseline = json.loads(
-        (ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text()
-    )
+    baseline = json.loads((ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text())
     assert baseline["outbounds"][0].pop("sendThrough") == "10.250.0.40"
     assert config == baseline
     sockets = [
@@ -105,9 +99,7 @@ def test_private_rehearsal_never_takes_public_sockets() -> None:
                     "namespaceSelector": {
                         "matchLabels": {"kubernetes.io/metadata.name": "traefik-moscow"}
                     },
-                    "podSelector": {
-                        "matchLabels": {"app.kubernetes.io/name": "traefik-moscow"}
-                    },
+                    "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik-moscow"}},
                 }
             ]
         }
@@ -202,9 +194,9 @@ def test_www_split_fixture_is_exact_and_rejects_widened_owner_rules() -> None:
     assert www_router["rule"] == f"Host(`{WWW}`)"
     assert vpn_router["rule"] == f"HostSNI(`{VPN}`)"
     assert vpn_router["tls"] == {"passthrough": True}
-    assert view(view(view(view(out["tcp"])["services"])["fixture"])["loadBalancer"])[
-        "servers"
-    ] == [{"address": "127.0.0.1:19443"}]
+    assert view(view(view(view(out["tcp"])["services"])["fixture"])["loadBalancer"])["servers"] == [
+        {"address": "127.0.0.1:19443"}
+    ]
     assert "10.250.0.2" not in json.dumps(out)
     annotations = view(view(view(b["metadata"])["annotations"]))
     annotations["traefik.ingress.kubernetes.io/router.middlewares"] = "unreviewed"
@@ -235,9 +227,7 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
         {"tag": "deny", "protocol": "blackhole"},
         {"tag": "echo", "protocol": "freedom"},
     ]
-    assert all(
-        c["inbounds"][0]["listen"] == "127.0.0.1" for c in (server, right, wrong)
-    )
+    assert all(c["inbounds"][0]["listen"] == "127.0.0.1" for c in (server, right, wrong))
     assert server["inbounds"][0]["settings"] == {"clients": [{"password": a}]}
     for client, credential in [(right, a), (wrong, b)]:
         out = client["outbounds"][0]
@@ -248,9 +238,7 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
         assert s["wsSettings"] == {"path": PATH} and s["tlsSettings"] == {
             "serverName": "vpn.alchemmist.xyz",
             "disableSystemRoot": True,
-            "certificates": [
-                {"usage": "verify", "certificateFile": "/client/fixture-ca.crt"}
-            ],
+            "certificates": [{"usage": "verify", "certificateFile": "/client/fixture-ca.crt"}],
         }
     for first, second, peer in [
         (a, a, "10.42.1.1"),

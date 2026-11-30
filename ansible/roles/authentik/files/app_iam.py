@@ -64,9 +64,7 @@ def rows(
     while True:
         data = api(
             "GET",
-            path
-            + ("&" if "?" in path else "?")
-            + urlencode({"page_size": 100, "page": page}),
+            path + ("&" if "?" in path else "?") + urlencode({"page_size": 100, "page": page}),
         )
         results = cast("list[dict[str, object]]", data["results"])
         result.extend(results)
@@ -95,13 +93,10 @@ def validate_group(group: dict[str, object]) -> None:
         or group.get("parent") is not None
     ):
         raise RuntimeError(
-            "App group must be non-superuser without inheritance/RBAC: "
-            + str(group["name"])
+            "App group must be non-superuser without inheritance/RBAC: " + str(group["name"])
         )
     if group.get("attributes") != GROUP_MARKER:
-        raise RuntimeError(
-            "Refusing adoption of unmarked app group: " + str(group["name"])
-        )
+        raise RuntimeError("Refusing adoption of unmarked app group: " + str(group["name"]))
 
 
 def validate_bindings(
@@ -121,9 +116,7 @@ def validate_bindings(
             or binding.get("negate", False)
             or binding.get("failure_result", False)
         ):
-            message = (
-                "Application binding drift; review UI policy before reconciliation"
-            )
+            message = "Application binding drift; review UI policy before reconciliation"
             raise RuntimeError(message)
         seen.add(group)
     return seen
@@ -137,9 +130,7 @@ def standard_scope_ids(
     result: list[object] = []
     for scope in required:
         name = "authentik default OAuth Mapping: OpenID '" + scope + "'"
-        selected = [
-            m for m in scopes if m.get("name") == name and m.get("scope_name") == scope
-        ]
+        selected = [m for m in scopes if m.get("name") == name and m.get("scope_name") == scope]
         if len(selected) != 1:
             raise RuntimeError("Missing/ambiguous default OIDC scope: " + scope)
         result.append(selected[0]["pk"])

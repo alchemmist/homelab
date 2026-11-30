@@ -42,9 +42,7 @@ PROVIDER = {
     "access_token_validity": "minutes=5",
     "refresh_token_validity": "hours=8",
     "issuer_mode": "per_provider",
-    "redirect_uris": [
-        {"matching_mode": "strict", "url": "https://" + HOST + "/oauth2/callback"}
-    ],
+    "redirect_uris": [{"matching_mode": "strict", "url": "https://" + HOST + "/oauth2/callback"}],
 }
 
 
@@ -66,8 +64,7 @@ def inspect(api):
     owner = iam.one(api, "core/groups/", "name", "homelab-owner")
     iam.require("Existing owner group missing", ok=owner is not None)
     flows = {
-        key: iam.one(api, "flows/instances/", "slug", value)
-        for key, value in iam.FLOWS.items()
+        key: iam.one(api, "flows/instances/", "slug", value) for key, value in iam.FLOWS.items()
     }
     iam.require(
         "Existing authentication/consent/invalidation flow missing",
@@ -88,9 +85,7 @@ def inspect(api):
         iam.require("Missing/ambiguous standard scope: " + scope, ok=len(found) == 1)
         selected.append(found[0]["pk"])
     groups = [
-        v
-        for v in mappings
-        if v.get("name") == "homelab-groups" and v.get("scope_name") == "groups"
+        v for v in mappings if v.get("name") == "homelab-groups" and v.get("scope_name") == "groups"
     ]
     iam.require(
         "Groups mapping drift",
@@ -131,19 +126,15 @@ def validate(api, owner, settings, provider, app, journal) -> None:
         iam.require("OIDC provider drift: " + key, ok=actual == value)
     iam.require(
         "Identity ownership drift",
-        ok=provider["pk"] == journal["provider_pk"]
-        and str(app["pk"]) == str(journal["app_pk"]),
+        ok=provider["pk"] == journal["provider_pk"] and str(app["pk"]) == str(journal["app_pk"]),
     )
     iam.require(
         "Client-secret drift; no rotation",
-        ok=secrets.compare_digest(
-            provider.get("client_secret", ""), journal["client_secret"]
-        ),
+        ok=secrets.compare_digest(provider.get("client_secret", ""), journal["client_secret"]),
     )
     iam.require(
         "Application drift",
-        ok=app.get("provider") == provider["pk"]
-        and all(app.get(k) == v for k, v in APP.items()),
+        ok=app.get("provider") == provider["pk"] and all(app.get(k) == v for k, v in APP.items()),
     )
     bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
     iam.require("Unexpected application bindings", ok=len(bindings) == 1)
@@ -162,13 +153,9 @@ def validate(api, owner, settings, provider, app, journal) -> None:
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab/openhands"
-    p.add_argument(
-        "--credentials", type=Path, default=private / "authentik-api-token.json"
-    )
+    p.add_argument("--credentials", type=Path, default=private / "authentik-api-token.json")
     p.add_argument("--state-dir", type=Path, default=private / "oidc")
-    p.add_argument(
-        "--backup-receipt", type=Path, default=private / "oidc-backup-receipt.json"
-    )
+    p.add_argument("--backup-receipt", type=Path, default=private / "oidc-backup-receipt.json")
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
@@ -182,9 +169,7 @@ def main() -> None:
     fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     marker = a.state_dir / "uncertain.json"
     file = a.state_dir / "client.json"
-    iam.require(
-        "Uncertain prior write; inspect manually, do not retry", ok=not marker.exists()
-    )
+    iam.require("Uncertain prior write; inspect manually, do not retry", ok=not marker.exists())
     journal = None
     if file.exists():
         iam.private(file)
@@ -219,9 +204,7 @@ def main() -> None:
     if not provider:
         iam.private(a.backup_receipt)
         receipt = json.loads(a.backup_receipt.read_text())
-        age = (
-            datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])
-        ).total_seconds()
+        age = (datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])).total_seconds()
         backup = Path(receipt["encryptedBackup"])
         iam.private(backup)
         iam.require(
@@ -242,9 +225,7 @@ def main() -> None:
             "providers/oauth2/",
             {**settings, "client_secret": journal["client_secret"]},
         )
-        app = api.call(
-            "POST", "core/applications/", {**APP, "provider": provider["pk"]}
-        )
+        app = api.call("POST", "core/applications/", {**APP, "provider": provider["pk"]})
         api.call(
             "POST",
             "policies/bindings/",

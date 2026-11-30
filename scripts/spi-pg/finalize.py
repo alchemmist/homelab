@@ -50,7 +50,9 @@ def _sqlite_tables(src: sqlite3.Connection) -> "list[str]":
     ]
 
 
-def _verify_table_sets(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> "list[str]":
+def _verify_table_sets(
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]
+) -> "list[str]":
     """Verify the reviewed table count and its exact match with PostgreSQL."""
     tabs = _sqlite_tables(src)
     if len(tabs) != PG_TABLE_COUNT:
@@ -195,7 +197,9 @@ def _final_verify(
             raise RuntimeError(msg)
 
 
-def reconcile(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], *, _verify_only: bool) -> None:
+def reconcile(
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], *, _verify_only: bool
+) -> None:
     """Reconcile the final cold source into the locked PostgreSQL preseed."""
     _verify_source_integrity(src)
     tabs = _verify_table_sets(src, db)

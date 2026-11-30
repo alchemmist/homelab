@@ -263,6 +263,7 @@ def validate(c: dict[str, object]) -> dict[str, object]:
 def image(name: str) -> str:
     """Return the locked image reference for one named image."""
     item = json.loads(LOCK.read_text())["images"][name]
+
     def field(key: str) -> str:
         """Read a required non-empty image lock field."""
         value: object = item[key]
@@ -1116,9 +1117,7 @@ def access_requests(
     return requests
 
 
-def dump(
-    path: Path, value: object, yaml_format: bool = False, private: bool = False
-) -> None:
+def dump(path: Path, value: object, yaml_format: bool = False, private: bool = False) -> None:
     """Write one value as YAML or JSON, refusing to overwrite existing files."""
     # No overwrites or symlink following; runtime output must be on a protected local tmpfs.
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
