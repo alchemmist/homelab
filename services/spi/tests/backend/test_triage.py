@@ -258,9 +258,7 @@ class EvidenceTests(unittest.TestCase):
         """Host profiles drop raw trace attributes from evidence."""
         http = Mock()
 
-        def request(
-            _method: str, url: str, *_args: object, **_kwargs: object
-        ) -> dict[str, object]:
+        def request(_method: str, url: str, *_args: object, **_kwargs: object) -> dict[str, object]:
             if "/api/v1/query?" in url:
                 return {"data": {"result": [{"metric": {"nodename": "socrat-0"}}]}}
             if "/api/traces/" in url:

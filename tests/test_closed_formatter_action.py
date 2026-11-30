@@ -29,9 +29,7 @@ class Wire:
         return io.BytesIO(self.data)
 
 
-def response(
-    body: bytes, headers: bytes = b"", status: int = 200
-) -> http.client.HTTPResponse:
+def response(body: bytes, headers: bytes = b"", status: int = 200) -> http.client.HTTPResponse:
     """Drive the real http parser over a canned response stream."""
     raw = f"HTTP/1.1 {status} status\r\n".encode() + headers + b"\r\n" + body
     # The parser only needs a makefile-backed object; HTTPResponse itself is typed
@@ -130,8 +128,7 @@ def test_public_formatter_requires_two_distinct_results_and_fixed_https_peer(
         assert not {"--location", "--insecure", "--cookie"} & set(args)
         return SimpleNamespace(
             returncode=0,
-            stdout=json.dumps({"formatted": expected + "\n"}).encode()
-            + b"\n200 application/json",
+            stdout=json.dumps({"formatted": expected + "\n"}).encode() + b"\n200 application/json",
         )
 
     monkeypatch.setattr(witness, "subprocess", SimpleNamespace(run=run))
@@ -156,8 +153,6 @@ def test_public_response_failure_verdicts(monkeypatch):
         monkeypatch.setattr(
             witness,
             "subprocess",
-            SimpleNamespace(
-                run=lambda *_a, **_k: SimpleNamespace(returncode=0, stdout=data)
-            ),
+            SimpleNamespace(run=lambda *_a, **_k: SimpleNamespace(returncode=0, stdout=data)),
         )
         assert witness.sample("192.0.2.1") == verdict

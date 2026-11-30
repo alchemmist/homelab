@@ -35,16 +35,12 @@ class CatsImageTest(unittest.TestCase):
     def test_workload_uses_a_tokenless_dedicated_service_account(self) -> None:
         """Avoid the default identity and disable unnecessary API credentials."""
         documents = [
-            document
-            for document in yaml.safe_load_all(self.render())
-            if document is not None
+            document for document in yaml.safe_load_all(self.render()) if document is not None
         ]
         service_account = next(
             document for document in documents if document["kind"] == "ServiceAccount"
         )
-        deployment = next(
-            document for document in documents if document["kind"] == "Deployment"
-        )
+        deployment = next(document for document in documents if document["kind"] == "Deployment")
 
         assert service_account["automountServiceAccountToken"] is False
         pod_spec = deployment["spec"]["template"]["spec"]
@@ -68,14 +64,10 @@ class CatsImageTest(unittest.TestCase):
                 "app.kubernetes.io/instance": "cats",
             }
             assert service["selector"] == selector
-            assert (
-                docs["Deployment"]["spec"]["template"]["metadata"]["labels"] == selector
-            )
+            assert docs["Deployment"]["spec"]["template"]["metadata"]["labels"] == selector
             port = service["ports"][0]["targetPort"]
             assert port == expected
-            assert service["ports"] == [
-                {"name": "http", "port": 80, "targetPort": expected}
-            ]
+            assert service["ports"] == [{"name": "http", "port": 80, "targetPort": expected}]
             assert c["ports"] == [{"containerPort": port}]
             assert c["readinessProbe"] == {
                 "httpGet": {"path": "/", "port": port},
@@ -214,9 +206,7 @@ def test_cache_fixture_reports_malformed_owner_shape(monkeypatch):
         cache,
         "subprocess",
         SimpleNamespace(
-            check_output=lambda *_: (
-                b"kind: Deployment\nspec: {}\n---\nkind: ServiceAccount\n"
-            )
+            check_output=lambda *_: b"kind: Deployment\nspec: {}\n---\nkind: ServiceAccount\n"
         ),
     )
     with pytest.raises(ValueError, match="unreviewed Cats runtime"):
@@ -247,9 +237,9 @@ def test_fixture_preserves_only_the_reviewed_http_readiness(monkeypatch):
             )
         )
     )
-    c = next(d for d in docs if d and d["kind"] == "Deployment")["spec"]["template"][
-        "spec"
-    ]["containers"][0]
+    c = next(d for d in docs if d and d["kind"] == "Deployment")["spec"]["template"]["spec"][
+        "containers"
+    ][0]
     probe = {
         "httpGet": {"path": "/", "port": 5173},
         "periodSeconds": 5,
@@ -262,10 +252,7 @@ def test_fixture_preserves_only_the_reviewed_http_readiness(monkeypatch):
         "subprocess",
         SimpleNamespace(check_output=lambda *_: yaml.safe_dump_all(docs).encode()),
     )
-    assert all(
-        p["spec"]["containers"][0]["readinessProbe"] == probe
-        for p in cache.fixture(ns)[2:]
-    )
+    assert all(p["spec"]["containers"][0]["readinessProbe"] == probe for p in cache.fixture(ns)[2:])
     c["readinessProbe"]["httpGet"]["port"] = 5174
     with pytest.raises(ValueError, match="unreviewed Cats runtime"):
         cache.fixture(ns)

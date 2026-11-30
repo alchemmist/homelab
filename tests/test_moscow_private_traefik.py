@@ -40,6 +40,10 @@ def test_moscow_private_rehearsal() -> None:
     assert not pod["hostNetwork"]
     (container,) = pod["containers"]
     assert all("hostPort" not in p for p in container.get("ports", []))
+    health = next(p for p in container["ports"] if p["name"] == "health")
+    assert health["containerPort"] == 19090
+    assert container["readinessProbe"]["httpGet"]["port"] == "health"
+    assert container["livenessProbe"]["httpGet"]["port"] == "health"
     args = container["args"]
     assert not any(
         "http3" in a or "ingressendpoint" in a or "insecureskipverify" in a.lower() for a in args

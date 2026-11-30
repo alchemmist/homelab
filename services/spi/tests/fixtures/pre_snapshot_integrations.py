@@ -99,7 +99,15 @@ class HTTP:
         """Initialize the transport."""
         self.opener = urllib.request.build_opener(NoRedirect())
 
-    def request(self, method: str, url: str, headers: Mapping[str, str] | None = None, body: object = None, timeout: float = 30, limit: int = 2_000_000) -> object:
+    def request(
+        self,
+        method: str,
+        url: str,
+        headers: Mapping[str, str] | None = None,
+        body: object = None,
+        timeout: float = 30,
+        limit: int = 2_000_000,
+    ) -> object:
         """Request."""
         remaining = getattr(REQUEST_DEADLINE, "at", time.monotonic() + timeout) - time.monotonic()
         if remaining < 1:
@@ -398,10 +406,13 @@ class Model:
         # the same configured PVC database, not an instance-local rate limiter.
         self.store = store
 
-    def payload(self, task: str, data: dict[str, object], schema: dict[str, object]) -> dict[str, object]:
+    def payload(
+        self, task: str, data: dict[str, object], schema: dict[str, object]
+    ) -> dict[str, object]:
         # Preserve identities and visible excerpt metadata. core.clean is an
         # ingestion sanitizer with silent list/string caps, unsuitable here.
         """Payload."""
+
         def redact(v: object) -> object:
             """Redact."""
             if isinstance(v, dict):
@@ -515,7 +526,9 @@ class Model:
 
         return visit(value)
 
-    def call(self, task: str, data: dict[str, object], schema: dict[str, object], deadline: float) -> object:
+    def call(
+        self, task: str, data: dict[str, object], schema: dict[str, object], deadline: float
+    ) -> object:
         """Call."""
         last = "INVALID_MODEL_SCHEMA"
         body = self.payload(task, data, schema)
@@ -580,7 +593,13 @@ class Model:
                 raise Failure("LLM_" + last) from None
         raise Failure("LLM_" + last)
 
-    def match(self, event: dict[str, object], issues: list[dict[str, object]], progress: dict[str, object] | None = None, on_progress: Callable[[object], None] | None = None) -> object:
+    def match(
+        self,
+        event: dict[str, object],
+        issues: list[dict[str, object]],
+        progress: dict[str, object] | None = None,
+        on_progress: Callable[[object], None] | None = None,
+    ) -> object:
         """Match."""
         deadline = time.monotonic() + 780
         event_identity = digest(event)
@@ -836,7 +855,9 @@ class Model:
             "reviewed_numbers": [x["number"] for x in issues],
         }
 
-    def analyze(self, event: dict[str, object], match: dict[str, object], evidence: dict[str, object]) -> object:
+    def analyze(
+        self, event: dict[str, object], match: dict[str, object], evidence: dict[str, object]
+    ) -> object:
         """Analyze."""
         evidence = dict(evidence)
         bundle = evidence.pop("bundle", None)

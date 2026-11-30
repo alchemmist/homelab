@@ -341,13 +341,14 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                 (group,) = d["spec"]["groups"]
                 assert [r["alert"] for r in group["rules"]] == [
                     "KubeJobFailed",
+                    "SocratScheduledJobStale",
                     "SocratPrAgentWebhookRedeliveryFailed",
                 ]
                 # Pin the reviewed additive rule without refreshing the historical fixture.
                 payload = json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
                 assert (
                     hashlib.sha256(payload).hexdigest()
-                    == "461ecd97ea3b1f2c9d6ff8aaf8be167ed64458d9b21fe9693bf40fa06e7f64be"
+                    == "5aaa43cdc5b0387efd59af0f2366b41fc6854eaedc63e60efed8cdcadb946065"
                 )
                 continue
             actual[k] = {
