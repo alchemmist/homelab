@@ -201,3 +201,27 @@ def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_name
             if "projected" in v
             for s in v["projected"]["sources"]
         )
+
+
+def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
+    import pytest
+    from services.public_entry import monori_fixture as fixture
+
+    # Preserve the actual Helm owner render; change only the file-runtime output.
+    original = fixture.subprocess.check_output
+    for namespace in (None, "other-namespace"):
+
+        def bad_chart(argv, **kwargs):
+            data = original(argv, **kwargs)
+            if str(fixture.CHART) not in argv:
+                return data
+            docs = list(yaml.safe_load_all(data))
+            if namespace is None:
+                del docs[0]["metadata"]["namespace"]
+            else:
+                docs[0]["metadata"]["namespace"] = namespace
+            return yaml.safe_dump_all(docs).encode()
+
+        monkeypatch.setattr(fixture.subprocess, "check_output", bad_chart)
+        with pytest.raises(ValueError, match="unexpected fixture resource"):
+            fixture.render("moscow")

@@ -5,6 +5,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  namespace: {{ .Release.Namespace | quote }}
   name: {{ $name }}-monori-egress
 spec:
   podSelector:

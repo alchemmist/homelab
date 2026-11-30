@@ -42,7 +42,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         {
             "apiVersion": "v1",
             "kind": "ConfigMap",
-            "metadata": {"name": "monori-compiled"},
+            "metadata": {"namespace": namespace, "name": "monori-compiled"},
             "data": {"routes.yaml": yaml.safe_dump(routes)},
         }
     ]
@@ -50,10 +50,9 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
     for doc in docs:
         if (
             doc["kind"] not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
-            or doc["metadata"].get("namespace", namespace) != namespace
+            or doc["metadata"].get("namespace") != namespace
         ):
             raise ValueError("unexpected fixture resource")
-        doc["metadata"]["namespace"] = namespace
     # Emit isolation policies before the workload for first-time consumers.
     docs.sort(
         key=lambda doc: {
