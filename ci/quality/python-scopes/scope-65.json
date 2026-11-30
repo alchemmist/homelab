@@ -1,0 +1,10 @@
+{
+  "include": [
+    "ansible/roles/wireguard_tcp_transport/files/guard.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN201",
+    "D103"
+  ]
+}

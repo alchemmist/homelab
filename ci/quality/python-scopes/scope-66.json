@@ -1,0 +1,10 @@
+{
+  "include": [
+    "scripts/configure-openhands-loop.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN201",
+    "D103"
+  ]
+}

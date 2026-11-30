@@ -1,0 +1,11 @@
+{
+  "include": [
+    "scripts/apply-uptime-kuma-status-page.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN201",
+    "D103",
+    "E501"
+  ]
+}
