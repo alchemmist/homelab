@@ -1,0 +1,14 @@
+{
+  "include": [
+    "ansible/roles/k3s_ha/files/backup_server.py",
+    "scripts/mcp-credential.py",
+    "scripts/redisinsight-reader-group.py",
+    "scripts/socrat-bot-admin-group.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN002",
+    "ANN201",
+    "D103"
+  ]
+}
