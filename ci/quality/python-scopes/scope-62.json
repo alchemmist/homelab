@@ -1,0 +1,13 @@
+{
+  "include": [
+    "ansible/scripts/wg-peer15-relay.py"
+  ],
+  "rules": [
+    "ANN001",
+    "ANN201",
+    "D103",
+    "E501",
+    "PLW1510",
+    "TRY300"
+  ]
+}
