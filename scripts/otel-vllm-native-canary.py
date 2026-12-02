@@ -233,7 +233,9 @@ def run() -> None:
         import importlib.metadata
 
         from opentelemetry import trace
-        from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
+        from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
+            OTLPSpanExporter,
+        )
         from opentelemetry.sdk.trace import SpanProcessor
         from opentelemetry.trace import Status, StatusCode
         from vllm.tracing import init_tracer
