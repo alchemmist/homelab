@@ -1,0 +1,12 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: storage-mariadb-common-1
+  namespace: mariadb
+  annotations:
+    volume.kubernetes.io/selected-node: socrat-5
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  storageClassName: local-hdd
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 20Gi}}

@@ -369,7 +369,9 @@ kube-prometheus-stack:
               labels: {severity: warning}
               annotations:
                 summary: Scheduled job has no recent successful completion.
-                description: Check {{ $labels.namespace }}/{{ $labels.cronjob }} and its last-success telemetry.
+                description: >-
+                  Check {{ $labels.namespace }}/{{ $labels.cronjob }} and its
+                  last-success telemetry.
             - alert: SocratPrAgentWebhookRedeliveryFailed
               expr: |
                 ((kube_job_failed{job="kube-state-metrics",namespace="pr-agent"} > 0)
