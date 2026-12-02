@@ -69,3 +69,16 @@ def test_only_named_release_secret_can_inherit_the_validated_destination():
     secret["metadata"]["name"] = "foreign"
     with pytest.raises(ValueError):
         compile_route(rows, catalog)
+
+
+def test_absent_nonsecret_namespace_and_explicit_null_secret_namespace_reject():
+    catalog = yaml.safe_load(CATALOG.read_text())
+    for kind in ("Service", "Secret"):
+        rows = owner_render(owner="remark42")
+        meta = next(o["metadata"] for o in rows if o["kind"] == kind)
+        if kind == "Secret":
+            meta["namespace"] = None
+        else:
+            del meta["namespace"]
+        with pytest.raises(ValueError):
+            compile_route(rows, catalog)
