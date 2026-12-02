@@ -1,6 +1,7 @@
 """Compare only Monori's public discovery and JWKS before selecting a TLS frontend."""
 
 import http.client
+import argparse
 import json
 import signal
 import socket
@@ -71,6 +72,17 @@ def sample(ip, tls):
     return config, jwks
 
 
+def native_service(fetch_sample=sample):
+    """Use exactly the trust a direct hostAliases switch would rely on."""
+    before = fetch_sample(HOME, True)
+    try:
+        direct = fetch_sample(BACK, True)
+    finally:
+        # An independently valid HOME after-control is required even on rejection.
+        after = fetch_sample(HOME, True)
+    return before == direct == after
+
+
 def check():
     reference = sample(HOME, True)
     print("trusted-home-before", flush=True)
@@ -80,9 +92,19 @@ def check():
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--native-https",
+        action="store_true",
+        help="Test the existing Authentik ClusterIP with normal TLS; no proxy or custom CA",
+    )
+    args = parser.parse_args()
     signal.alarm(22)
     try:
-        matched = check()
+        matched = native_service() if args.native_https else check()
+    except ssl.SSLCertVerificationError as exc:
+        print("certificate-rejected:", exc.verify_code)
+        sys.exit(1)
     except (OSError, ValueError, AttributeError, http.client.HTTPException) as exc:
         print("metadata-unconfirmed:", type(exc).__name__)
         sys.exit(1)
