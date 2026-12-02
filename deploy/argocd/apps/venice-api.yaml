@@ -15,7 +15,7 @@ spec:
       valueFiles:
         - ../../deploy/venice-api/values.yaml
       parameters:
-        - {name: publicWeb, value: 'true'}
+        - {name: publicWeb, value: "true"}
   destination:
     server: https://kubernetes.default.svc
     namespace: venice-api

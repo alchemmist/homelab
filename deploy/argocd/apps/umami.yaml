@@ -15,7 +15,7 @@ spec:
     helm:
       releaseName: umami
       parameters:
-        - {name: publicWeb, value: 'true'}
+        - {name: publicWeb, value: "true"}
   destination:
     namespace: umami
     server: https://kubernetes.default.svc
