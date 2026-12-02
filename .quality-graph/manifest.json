@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "e70536d185f8f7fc1b5600d82435c4de25fda22d0748872ca265197022c9d915",
+  "graphDigest": "bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -60,7 +60,7 @@
         "adapter": "exit-code"
       },
       "step": {
-        "run": "uv run pytest -q tests/test_public_web_entrances.py::test_public_https"
+        "run": "make public-https"
       },
       "timeoutMinutes": 10,
       "title": "Public HTTPS coverage"
