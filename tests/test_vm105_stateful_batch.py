@@ -135,6 +135,13 @@ def expect_spi_cutover(
     expected: dict[tuple[str, str], dict[str, object]], *, postgres: bool
 ) -> None:
     """Extend the pinned SPI render by the committed storage cutover, not the live chart."""
+    # 855bd4c2 removes only the queue UI issuer Service-IP pin in both DB modes.
+    # Amend the historical expectation; keep the complete current render intact.
+    queue = expected["Deployment", "spi-queue-ui"]
+    queue_pod = _mapping(_mapping(_mapping(queue["spec"])["template"])["spec"])
+    assert queue_pod.pop("hostAliases") == [
+        {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+    ]
     # The pinned render already includes the pg-common:5432 egress peer.
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])
