@@ -20,6 +20,7 @@
       "tests/test_entry_route_wiki.py",
       "tests/test_entry_route_status.py",
       "tests/test_entry_route_remark42.py",
+      "tests/test_entry_route_img_proxy.py",
       "tests/test_entry_route_bundle.py",
       "tests/test_entry_route_lms.py",
       "tests/test_entry_route_monori.py",

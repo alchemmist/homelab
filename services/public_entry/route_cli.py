@@ -20,6 +20,7 @@ ADAPTERS = {
     "wiki-runtime": "wiki",
     "status": "status",
     "remark42": "remark42",
+    "img-proxy": "img_proxy",
 }
 OWNERS = tuple(ADAPTERS)
 

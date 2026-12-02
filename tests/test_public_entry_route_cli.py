@@ -22,6 +22,7 @@ REJECTED_OWNER_MESSAGES = (
     "unreviewed LMS owner",
     "unreviewed formatter owner set",
     "unsupported Remark42 owner render",
+    "Unsupported img-proxy owner contract",
 )
 OWNER_REJECTION_PATTERN = re.compile("|".join(re.escape(m) for m in REJECTED_OWNER_MESSAGES))
 
@@ -40,6 +41,7 @@ def test_native_owner_bundle(capsys: pytest.CaptureFixture[str]) -> None:
         "wiki-root",
         "status-closedStatus",
         "remark42-root",
+        "img_proxy-root",
         "status-closedStatusRedirect",
     }
     for router in routes.values():
