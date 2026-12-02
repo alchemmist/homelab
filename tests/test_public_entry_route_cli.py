@@ -20,16 +20,24 @@ REJECTED_OWNER_MESSAGES = (
     "Monori frontend owner contract not admitted",
     "unsupported Wishlist owner objects",
     "unreviewed LMS owner",
+    "unreviewed formatter owner set",
 )
 OWNER_REJECTION_PATTERN = re.compile("|".join(re.escape(m) for m in REJECTED_OWNER_MESSAGES))
 
 
-def test_four_owner_bundle(capsys: pytest.CaptureFixture[str]) -> None:
+def test_native_owner_bundle(capsys: pytest.CaptureFixture[str]) -> None:
     assert route_cli.main([part for o in route_cli.OWNERS for part in ("--owner", o)]) == 0
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == len(route_cli.OWNERS)
+    assert set(routes) == {
+        "blog-www",
+        "monori-frontend",
+        "wishlist-native",
+        "lms-native",
+        "format_quorum-web",
+        "wiki-root",
+    }
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"]
         assert router["tls"] == {}
@@ -171,12 +179,23 @@ def test_owner_deployment_must_match_the_service_namespace() -> None:
     catalog = yaml.safe_load(CATALOG.read_text())
     for owner in route_cli.OWNERS:
         objects = owner_render(owner=owner)
+        if owner == "wiki-runtime":
+            # Native chart omits namespaces; owner_render verifies the Argo destination.
+            frontend = next(obj for obj in objects if obj["kind"] == "Deployment")
+            view(frontend["metadata"])["namespace"] = "unreviewed"
+            from services.public_entry.routes import wiki
+
+            with pytest.raises(ValueError, match="unsupported wiki"):
+                wiki.compile_route(objects, catalog)
+            continue
         (frontend,) = [
             obj
             for obj in objects
             if obj["kind"] == "Deployment" and view(obj["metadata"])["name"] == owner
         ]
-        adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
+        adapter = importlib.import_module(
+            f"services.public_entry.routes.{route_cli.ADAPTERS[owner]}"
+        )
         metadata = view(frontend["metadata"])
         for namespace in (None, "unreviewed"):
             if namespace is None:
