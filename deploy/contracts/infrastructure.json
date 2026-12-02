@@ -15,27 +15,10 @@
     "purpose": "Scoped verified native issuer transport; preserve SNI, TLS, callback and PKCE. Not cluster DNS or authorization.",
     "consumers": [
       {
-        "file": "charts/open-webui/values.yaml",
-        "path": [
-          "hostAliases"
-        ]
-      },
-      {
-        "file": "deploy/spi-triage/values.yaml",
-        "path": [
-          "queueUI",
-          "hostAliases"
-        ]
-      },
-      {
         "file": "deploy/platform/litellm/values.yaml",
         "path": [
           "hostAliases"
         ]
-      },
-      {
-        "file": "deploy/platform/redisinsight/resources/deployment.yaml",
-        "path": ["spec", "template", "spec", "hostAliases"]
       },
       {
         "file": "deploy/platform/rancher/values.yaml",
@@ -53,13 +36,6 @@
         "file": "deploy/grafana/values.yaml",
         "path": [
           "grafana",
-          "hostAliases"
-        ]
-      },
-      {
-        "file": "deploy/openhands/values.yaml",
-        "path": [
-          "oidc",
           "hostAliases"
         ]
       }
