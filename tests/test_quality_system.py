@@ -1317,3 +1317,20 @@ def test_wiki_language_checks_prose_but_allows_technical_examples(
     findings, count = language.check([name])
     assert count == 1
     assert [item["location"]["startLine"] for item in findings] == [2, 17, 19]
+
+
+def test_publisher_trigger_review_expires_on_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The accepted occurrence cannot authorize even a one-byte publisher edit."""
+    from ci.quality import common
+
+    path = ".github/workflows/quality-graph-publish.yml"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_bytes((ROOT / path).read_bytes())
+    monkeypatch.setattr(common, "ROOT", tmp_path)
+    item = common.finding("zizmor/dangerous-triggers", path, 4, "trigger")
+    assert not common.classify("workflow", [item])[0]
+    target.write_bytes(target.read_bytes() + b"\n")
+    assert common.classify("workflow", [item])[0]
