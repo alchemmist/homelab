@@ -8,7 +8,10 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         accepted = eligible(objects, catalog, owner="remark42") and all(
             "deletionTimestamp" not in o["metadata"]
             and o["metadata"].get(
-                "namespace", "remark42" if o["kind"] == "Secret" else None
+                "namespace",
+                "remark42"
+                if (o["kind"], o["metadata"]["name"]) == ("Secret", "remark42-env")
+                else None,
             )
             == "remark42"
             for o in objects

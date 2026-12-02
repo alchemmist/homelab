@@ -55,3 +55,17 @@ def test_remark42_uses_app_service_and_rejects_sidecar_or_ownership_drift():
             obj["metadata"]["namespace"] = "foreign"
         with pytest.raises(ValueError):
             compile_route(changed, catalog)
+
+
+def test_only_named_release_secret_can_inherit_the_validated_destination():
+    rows = owner_render(owner="remark42")
+    catalog = yaml.safe_load(CATALOG.read_text())
+    secret = next(o for o in rows if o["kind"] == "Secret")
+    assert (
+        secret["metadata"]["name"] == "remark42-env"
+        and "namespace" not in secret["metadata"]
+    )
+    assert compile_route(rows, catalog)
+    secret["metadata"]["name"] = "foreign"
+    with pytest.raises(ValueError):
+        compile_route(rows, catalog)
