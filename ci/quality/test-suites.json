@@ -14,6 +14,7 @@
       "tests/test_browser_watchdog.py",
       "tests/test_closed_harbor_paths.py",
       "tests/test_entry_route_blog.py",
+      "tests/test_entry_route_argocd_archive.py",
       "tests/test_entry_route_harbor_fixture.py",
       "tests/test_entry_route_format_quorum.py",
       "tests/test_entry_route_wiki.py",
