@@ -1125,3 +1125,17 @@ only the destination. Repeat through the authenticated private candidate with
 no direct fallback; distinguish UDP payload inside a TCP tunnel from an actual
 UDP VPN transport. Do not copy real user profiles or weaken private-IP filters.
 Keep the legacy relay serving until the private-path gates pass.
+
+**Private Moscow wire (2 December, 23:00–23:02 UTC):** The synthetic Trojan/WS
+client stayed on `socrat-0`, retained strict TLS for `vpn.alchemmist.xyz`, and
+received the expected HTTP 200 through the private Moscow Service. Temporary
+loopback SSH forwards to the Moscow node supplied the private TCP path only;
+they were closed. This was not an external ingress-policy or host-port test.
+From `socrat-4`, strict `curl --http3-only` (no HTTP/2 or TCP fallback) for
+`umami.alchemmist.xyz/api/heartbeat` returned HTTP/3 200 and verified TLS on
+all three diagnostic paths: NL WG `10.250.0.2`, private candidate `10.43.141.219`
+and the still-serving old Moscow public address. This is bidirectional delivery
+on UDP/443, not proof of WireGuard or AmneziaWG identity or payload on other
+ports. NL's UDP/32085 listener belongs to Xray and UDP/32086 to x-ui; the host
+`wg-socrat` interface is not either listener. Do not modify its peer set as a
+substitute test. No public socket handoff, deployment change or ACME order.
