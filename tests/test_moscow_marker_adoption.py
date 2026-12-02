@@ -61,3 +61,70 @@ def test_off_is_a_revision_bound_control_plane_result_only():
     assert m.observe(rev, read) == "route-not-reviewed-off-spec"
     rows.pop()
     assert m.observe(rev, read) == "inventory-mismatch"
+
+
+def test_backend_requires_live_service_and_pod_identity_not_reused_names():
+    meta = {"namespace": m.NS, "name": m.NAME, "uid": "svc"}
+    port = {"name": "http", "protocol": "TCP", "port": 18081}
+    svc = {
+        "metadata": meta,
+        "spec": {
+            "type": "ClusterIP",
+            "selector": {"app": m.NAME},
+            "ports": [{**port, "port": 80, "targetPort": "http"}],
+        },
+    }
+    owner = {
+        "kind": "Service",
+        "apiVersion": "v1",
+        "name": m.NAME,
+        "uid": "svc",
+        "controller": True,
+    }
+    ref = {"kind": "Pod", "namespace": m.NS, "name": "marker", "uid": "pod"}
+    e = {
+        "targetRef": ref,
+        "addresses": ["10.0.0.3"],
+        "conditions": {"ready": True},
+        "nodeName": "socrat-4",
+    }
+    slices = {
+        "items": [
+            {
+                "metadata": {
+                    "namespace": m.NS,
+                    "labels": {"kubernetes.io/service-name": m.NAME},
+                    "ownerReferences": [owner],
+                },
+                "endpoints": [e],
+                "ports": [port],
+            }
+        ]
+    }
+    pod = {
+        "metadata": {**ref, "labels": {"app": m.NAME}},
+        "spec": {"nodeName": "socrat-4"},
+        "status": {
+            "phase": "Running",
+            "conditions": [{"type": "Ready", "status": "True"}],
+            "podIP": "10.0.0.3",
+        },
+    }
+
+    def seen():
+        return m.backend_uid(svc, slices, {"items": [pod]})
+
+    assert seen() == "pod"
+    for mapping, key, value in [
+        (owner, "uid", "old-service"),
+        (ref, "uid", "old-pod"),
+        (e, "addresses", ["10.0.0.4"]),
+        (e["conditions"], "ready", False),
+        (pod["spec"], "nodeName", "socrat-2"),
+    ]:
+        old = mapping[key]
+        mapping[key] = value
+        assert seen() is None
+        mapping[key] = old
+    slices["items"].append(slices["items"][0])
+    assert seen() is None

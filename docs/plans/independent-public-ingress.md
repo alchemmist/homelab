@@ -1087,3 +1087,9 @@ and UID and test the private controller, not the backend Service. A 404 alone
 cannot distinguish a deliberately withdrawn route from an absent controller
 configuration. A read failure is inconclusive, not evidence of absence.
 This command neither syncs the child nor grants permission to activate it.
+
+Use `--backend` on that same command to require one Ready endpoint on
+`socrat-4` for the marker Service. It binds the EndpointSlice controller
+reference to the live Service UID and the target reference, IP and node to the
+live Ready Pod before reporting its UID. A different UID on a later read is
+not evidence of an in-place rollback. Neither mode sends a marker request.

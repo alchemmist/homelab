@@ -19,7 +19,7 @@ RESOURCES = {
 }
 
 
-def named(namespace, resource):
+def query(namespace, resource, *selection):
     data = subprocess.check_output(
         [
             "kubectl",
@@ -29,14 +29,78 @@ def named(namespace, resource):
             namespace,
             "get",
             resource,
-            NAME,
-            "--ignore-not-found",
+            *selection,
             "-o",
             "json",
         ],
         timeout=15,
     )
     return json.loads(data) if data.strip() else None
+
+
+def named(namespace, resource):
+    return query(namespace, resource, NAME, "--ignore-not-found")
+
+
+def backend_uid(service, slices, pods):
+    """Return the one Ready marker UID, not proof of traffic or rollout ownership."""
+    if not service or len(slices["items"]) != 1 or len(pods["items"]) != 1:
+        return None
+    sm = service["metadata"]
+    spec = service["spec"]
+    sl = slices["items"][0]
+    meta = sl["metadata"]
+    pod = pods["items"][0]
+    pm = pod["metadata"]
+    port = {"name": "http", "protocol": "TCP", "port": 18081}
+    if (
+        any(m.get("deletionTimestamp") or m.get("namespace") != NS for m in (sm, meta, pm))
+        or sm["name"] != NAME
+        or not sm.get("uid")
+        or spec.get("type") != "ClusterIP"
+        or spec.get("selector") != {"app": NAME}
+        or spec.get("ports") != [{**port, "port": 80, "targetPort": "http"}]
+        or meta.get("labels", {}).get("kubernetes.io/service-name") != NAME
+        or not any(
+            r.get("kind") == "Service"
+            and r.get("apiVersion") == "v1"
+            and r.get("controller") is True
+            and r.get("name") == NAME
+            and r.get("uid") == sm["uid"]
+            for r in meta.get("ownerReferences", [])
+        )
+        or sl.get("ports") != [port]
+        or len(sl["endpoints"]) != 1
+    ):
+        return None
+    e = sl["endpoints"][0]
+    ref = e.get("targetRef", {})
+    if (
+        not pm.get("uid")
+        or pm.get("labels", {}).get("app") != NAME
+        or pod["spec"].get("nodeName") != "socrat-4"
+        or pod["status"].get("phase") != "Running"
+        or not any(
+            c.get("type") == "Ready" and c.get("status") == "True"
+            for c in pod["status"].get("conditions", [])
+        )
+        or e.get("nodeName") != "socrat-4"
+        or e["conditions"].get("ready") is not True
+        or e["conditions"].get("terminating") is True
+        or not pod["status"].get("podIP")
+        or e.get("addresses") != [pod["status"]["podIP"]]
+        or any(
+            ref.get(k) != v
+            for k, v in {
+                "kind": "Pod",
+                "namespace": NS,
+                "name": pm["name"],
+                "uid": pm["uid"],
+            }.items()
+        )
+    ):
+        return None
+    return pm["uid"]
 
 
 def observe(revision, read=named):
@@ -95,13 +159,33 @@ def observe(revision, read=named):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("revision", help="full independently reviewed main commit expected in Argo")
+    parser.add_argument(
+        "--backend",
+        action="store_true",
+        help="also bind the Ready EndpointSlice to its live marker Pod",
+    )
     args = parser.parse_args()
     try:
         result = observe(args.revision)
+        if args.backend and result == "off-control-plane-observed":
+            uid = backend_uid(
+                named(NS, "service"),
+                query(
+                    NS,
+                    "endpointslices.discovery.k8s.io",
+                    "-l",
+                    f"kubernetes.io/service-name={NAME}",
+                ),
+                query(NS, "pods", "-l", f"app={NAME}"),
+            )
+            result = "backend-unconfirmed" if not uid else "off-control-plane-ready-backend " + uid
     except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
         result = "observation-incomplete"
     print(result)
-    return int(result != "off-control-plane-observed")
+    return int(
+        result != "off-control-plane-observed"
+        and not result.startswith("off-control-plane-ready-backend ")
+    )
 
 
 if __name__ == "__main__":
