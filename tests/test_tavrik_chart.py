@@ -198,7 +198,7 @@ def test_workloads_are_nonroot_and_keep_failures_observable() -> None:
 
 
 def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
-    objects = render()
+    objects = render("ingress.enabled=false")
     services = [item for item in objects if item["kind"] == "Service"]
     assert {item["metadata"]["name"] for item in services} == {
         "tavrik",
@@ -294,7 +294,7 @@ def test_https_route_requires_exact_explicit_host() -> None:
         "resources=null",
         "resources.backend=null",
         "app=null",
-        "ingress.enabled=true",
+        "ingress.enabled=true,publicWebHost=",
         "ingress.enabled=true,publicWebHost=other.example",
         "ingress.enabled=true,ingress.host=other.example,publicWebHost=other.example",
     ],
@@ -306,7 +306,7 @@ def test_invalid_or_unapproved_configuration_is_rejected(override: str) -> None:
     assert "schema" in failure.value.stderr
 
 
-def test_application_is_registered_without_activating_or_pruning() -> None:
+def test_application_auto_syncs_git_without_pruning() -> None:
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/tavrik.yaml").read_text())
     assert "finalizers" not in app["metadata"]
     assert app["spec"]["project"] == "default"
@@ -318,7 +318,7 @@ def test_application_is_registered_without_activating_or_pruning() -> None:
         "parameters": [],
     }
     assert app["spec"]["syncPolicy"]["automated"] == {
-        "enabled": False,
+        "enabled": True,
         "prune": False,
         "selfHeal": True,
     }

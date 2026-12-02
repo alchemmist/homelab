@@ -20,7 +20,7 @@ spec:
     namespace: tavrik
   syncPolicy:
     automated:
-      enabled: false
+      enabled: true
       prune: false
       selfHeal: true
     syncOptions:
