@@ -1,0 +1,14 @@
+# Sourced by dhcpcd before its resolver hook. Keep DHCP order and unrelated leases.
+if [ "${interface:-}" = ens18 ] && [ "${new_dhcp_server_identifier:-}" = 172.18.84.1 ]; then
+    case " ${new_domain_name_servers:-} " in
+        *' 10.89.87.46 '*)
+            _s5_dns=
+            for _s5_ns in $new_domain_name_servers; do
+                [ "$_s5_ns" = 10.89.87.46 ] || _s5_dns="${_s5_dns:+$_s5_dns }$_s5_ns"
+            done
+            # Never erase a lease's sole DNS option.
+            [ -z "$_s5_dns" ] || new_domain_name_servers=$_s5_dns
+            unset _s5_dns _s5_ns
+            ;;
+    esac
+fi
