@@ -32,7 +32,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: phpmyadmin
-          image: docker.io/library/phpmyadmin:5.2.3-apache
+          image: mirror.gcr.io/library/phpmyadmin:5.2.3-apache@sha256:ec508ad6e288af0fe9a56ce70c6cc8e1a7207fb7ab273f1f9fd2052f5151434a
           ports: [{name: http, containerPort: 80}]
           env:
             - {name: PMA_HOST, value: mariadb-common-primary.mariadb.svc.cluster.local}
