@@ -15,6 +15,20 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         )
         container = deployment["spec"]["template"]["spec"]["containers"][0]
         env = container["env"]
+        db = "LMS_DATABASE_URL"
+        approved_refs = {db, "LMS_OIDC_CLIENT_ID", "LMS_OIDC_CLIENT_SECRET"}
+        if (
+            "envFrom" in container
+            or any("valueFrom" in e and e["name"] not in approved_refs for e in env)
+            or [e for e in env if e.get("name") == db]
+            != [
+                {
+                    "name": db,
+                    "valueFrom": {"secretKeyRef": {"name": "lms-pg-common", "key": db}},
+                }
+            ]
+        ):
+            raise ValueError("unreviewed LMS environment reference")
         expected = {
             "LMS_AUTH_MODE": "oidc",
             "LMS_PUBLIC_URL": "https://lms.alchemmist.xyz",
