@@ -69,6 +69,7 @@ spec:
             - --scope=openid profile groups
             - --oidc-email-claim=sub
             - --oidc-groups-claim=groups
+            - --allowed-group=phpmyadmin-reader
             - --allowed-group=homelab-owner
             - --email-domain=*
             - --code-challenge-method=S256
