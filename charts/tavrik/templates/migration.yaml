@@ -30,7 +30,20 @@ spec:
         - name: migrate
           image: {{ include "tavrik.image" .Values.image | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [php, yii, migrate, --interactive=0]
+          # A new pod can start before its network path is usable. Retry only
+          # the authenticated TLS preflight, never a partially executed DDL job.
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              php -r '
+                for ($i = 0; $i < 25; $i++) {
+                  try {
+                    $db = new PDO(getenv("DB_DSN"), getenv("DB_USER"), getenv("DB_PASSWORD"), [PDO::ATTR_TIMEOUT => 3, Pdo\Mysql::ATTR_SSL_CA => getenv("DB_SSL_CA"), Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT => true]);
+                    exit(0);
+                  } catch (PDOException $e) { sleep(2); }
+                }
+                fwrite(STDERR, "Database TLS preflight timed out\n"); exit(1);'
+              exec php yii migrate --interactive=0
           env:
             {{- include "tavrik.dbEnv" (dict "root" . "username" .Values.database.migrationUsername "secretName" .Values.database.migrationSecretName) | nindent 12 }}
           securityContext:
