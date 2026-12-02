@@ -191,10 +191,10 @@ def main():
     except (OSError, subprocess.SubprocessError):
         result = "observation-incomplete"
     print(result)
-    return int(
-        result != "off-control-plane-observed"
-        and not result.startswith("off-control-plane-ready-backend ")
+    accepted = result == "off-control-plane-observed" or result.startswith(
+        "off-control-plane-ready-backend "
     )
+    return 0 if accepted else 1
 
 
 if __name__ == "__main__":
