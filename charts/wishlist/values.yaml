@@ -34,7 +34,6 @@ resources:
 persistence:
   existingClaim: wishlist-data
   requireExistingData: false
-hostAliases: []
 
 observability:
   enabled: false
