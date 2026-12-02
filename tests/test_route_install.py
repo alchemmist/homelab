@@ -137,3 +137,20 @@ def test_rejected_compiler_reports_only_exit_status(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match=r"^route compilation rejected \(exit 2\)$"):
         writer.stage(("blog",))
     assert not list(writer.directory.iterdir())
+
+
+def test_compiler_timeout_preserves_previous_snapshot(tmp_path, monkeypatch):
+    import subprocess
+
+    writer = RouteInstaller(tmp_path / "private")
+    writer.stage(("blog",))
+    target = writer.directory / "routes.yaml"
+    old = target.read_bytes()
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired([], 90, output=b"partial", stderr=b"private")
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    with pytest.raises(TimeoutError, match="timed out before publication"):
+        writer.stage(("monori",))
+    assert list(writer.directory.iterdir()) == [target] and target.read_bytes() == old

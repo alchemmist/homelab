@@ -40,13 +40,18 @@ class RouteInstaller:
             argv.extend(("--owner", owner))
         # The checked-out compiler, not a caller-provided validation predicate,
         # supplies the complete candidate. Capture diagnostics without logging them.
-        proc = subprocess.run(
-            argv,
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True,
-            timeout=90,
-            check=False,
-        )
+        try:
+            proc = subprocess.run(
+                argv,
+                cwd=Path(__file__).resolve().parents[2],
+                capture_output=True,
+                timeout=90,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            raise TimeoutError(
+                "route compilation timed out before publication"
+            ) from None
         if proc.returncode:
             raise ValueError(f"route compilation rejected (exit {proc.returncode})")
         if not proc.stdout.strip():
