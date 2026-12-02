@@ -1,6 +1,9 @@
 {{- if .Values.publicEntry.kumaPolicyProxy.enabled }}
 {{- $spread := .Values.publicEntry.kumaPolicyProxy.spreadAcrossEntrances }}
 {{- if not (kindIs "bool" $spread) }}{{ fail "spreadAcrossEntrances must be boolean" }}{{ end }}
+{{- $moscow := .Values.publicEntry.kumaPolicyProxy.includeMoscowInSpread }}
+{{- if not (kindIs "bool" $moscow) }}{{ fail "includeMoscowInSpread must be boolean" }}{{ end }}
+{{- if and $moscow (not $spread) }}{{ fail "Moscow requires spreadAcrossEntrances" }}{{ end }}
 {{- if not (regexMatch "^docker.io/library/nginx:.+@sha256:[a-f0-9]{64}$" .Values.publicEntry.kumaPolicyProxy.image) }}
 {{- fail "Kuma policy proxy requires a verified immutable stock nginx image" }}
 {{- end }}
@@ -22,7 +25,7 @@ metadata:
   annotations: {argocd.argoproj.io/sync-wave: '-1'}
 spec:
 {{- if $spread }}
-  replicas: 2
+  replicas: {{ ternary 3 2 $moscow }}
   minReadySeconds: 5
   strategy:
     type: RollingUpdate
@@ -43,12 +46,16 @@ spec:
     spec:
       automountServiceAccountToken: false
 {{- if $spread }}
+{{- if $moscow }}
+      tolerations:
+        - {key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}
+{{- end }}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - {key: kubernetes.io/hostname, operator: In, values: [socrat-0, socrat-2]}
+                  - {key: kubernetes.io/hostname, operator: In, values: {{ ternary "[socrat-0, socrat-2, socrat-4]" "[socrat-0, socrat-2]" $moscow }}}
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - topologyKey: kubernetes.io/hostname

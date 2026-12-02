@@ -33,7 +33,9 @@ def test_public_read_only_status_and_legacy_https_redirect(
         ("location / { return 404; }", "location / { proxy_pass http://kuma; }"),
     ],
 )
-def test_proxy_rejects_unsafe_mutations(rendered_policy: str, old: str, new: str) -> None:
+def test_proxy_rejects_unsafe_mutations(
+    rendered_policy: str, old: str, new: str
+) -> None:
     """Mutate the real policy only after passing the positive control."""
     assert_read_only_status_policy(rendered_policy)
     assert old in rendered_policy
@@ -41,14 +43,18 @@ def test_proxy_rejects_unsafe_mutations(rendered_policy: str, old: str, new: str
         assert_read_only_status_policy(rendered_policy.replace(old, new))
 
 
-def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect() -> None:
+def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect() -> (
+    None
+):
     import subprocess
 
     import yaml
 
     from tests.public_entry_contract import ROOT
 
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/uptime-kuma.yaml").read_text())["spec"]
+    app = yaml.safe_load((ROOT / "deploy/argocd/apps/uptime-kuma.yaml").read_text())[
+        "spec"
+    ]
     src = app["source"]
     helm = src["helm"]
     base = [
@@ -97,12 +103,14 @@ def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect()
         "port": {"number": 80},
     }
     retained = [p for p in helm["parameters"] if p["name"] != "host"]
-    assert [p["value"] for p in retained if p["name"] == "publicStatusHost"] == [rule["host"]]
+    assert [p["value"] for p in retained if p["name"] == "publicStatusHost"] == [
+        rule["host"]
+    ]
     mismatched = parameters(omit={"host"})
     changed = reader(docs([*mismatched, "--set-string", "host=other.invalid"]))
-    assert changed["spec"]["rules"][0]["host"] == "other.invalid" and key not in changed[
-        "metadata"
-    ].get("labels", {})
+    assert changed["spec"]["rules"][0][
+        "host"
+    ] == "other.invalid" and key not in changed["metadata"].get("labels", {})
     invalid = subprocess.run(
         [*base, *options, "--set", "publicEntry.kumaPolicyProxy.enabled=false"],
         capture_output=True,
@@ -112,7 +120,9 @@ def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect()
     assert invalid.returncode and "read-only policy proxy" in invalid.stderr
 
 
-def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_independent() -> None:
+def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_independent() -> (
+    None
+):
     from copy import deepcopy
 
     import yaml
@@ -140,14 +150,20 @@ def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_indepen
         ),
     ]:
         clone = deepcopy(docs)
-        change(next(d for d in clone if d["kind"] == kind and d["metadata"]["name"] == name))
+        change(
+            next(
+                d for d in clone if d["kind"] == kind and d["metadata"]["name"] == name
+            )
+        )
         assert admission(clone, catalog) == no
     for host, key in [
         (NS, "closedStatus"),
         ("kuma-admin-browser", "closedStatusRedirect"),
     ]:
         clone = deepcopy(docs)
-        ing = next(d for d in clone if d["kind"] == "Ingress" and d["metadata"]["name"] == host)
+        ing = next(
+            d for d in clone if d["kind"] == "Ingress" and d["metadata"]["name"] == host
+        )
         ing["metadata"]["labels"].clear()
         assert admission(clone, catalog) == {**yes, key: False}
         ing["spec"]["rules"][0]["host"] = "*.alchemmist.xyz"
@@ -221,3 +237,61 @@ def test_spread_changes_only_proxy_placement_not_gatus_or_any_route() -> None:
         [*args, "--set-string", SPREAD + "=false"], capture_output=True, check=False
     )
     assert invalid.returncode and b"must be boolean" in invalid.stderr
+
+
+def test_optional_three_site_spread_changes_only_three_placement_fields():
+    import subprocess
+
+    import yaml
+
+    from ci.quality.closed_status_owner import NS, PROXY, SPREAD, owner_objects
+    from ci.quality.public_web import ROOT
+
+    flag = "publicEntry.kumaPolicyProxy.includeMoscowInSpread"
+    args = [
+        "helm",
+        "template",
+        NS,
+        str(ROOT / "charts/uptime-kuma"),
+        "-n",
+        NS,
+        "--set",
+        "publicStatusHost=status.alchemmist.xyz",
+    ]
+
+    def indexed(rows):
+        return {(o["kind"], o["metadata"]["name"]): o for o in rows if o}
+
+    baseline = indexed(owner_objects())
+
+    def render(*flags):
+        return indexed(yaml.safe_load_all(subprocess.check_output([*args, *flags])))
+
+    spread = ["--set", SPREAD + "=true"]
+    assert render(*spread, "--set", flag + "=false") == baseline
+    three = render(*spread, "--set", flag + "=true")
+    spec = three["Deployment", PROXY]["spec"]
+    assert spec["replicas"] == 3
+    spec["replicas"] = 2
+    pod = spec["template"]["spec"]
+    assert pod.pop("tolerations") == [
+        {
+            "key": "homelab.io/bootstrap",
+            "operator": "Equal",
+            "value": "true",
+            "effect": "NoSchedule",
+        }
+    ]
+    terms = pod["affinity"]["nodeAffinity"][
+        "requiredDuringSchedulingIgnoredDuringExecution"
+    ]["nodeSelectorTerms"]
+    nodes = terms[0]["matchExpressions"][0]["values"]
+    assert nodes == ["socrat-0", "socrat-2", "socrat-4"]
+    nodes.pop()
+    assert three == baseline
+    for opts, reason in [
+        (["--set", flag + "=true"], b"requires spread"),
+        ([*spread, "--set-string", flag + "=false"], b"must be boolean"),
+    ]:
+        result = subprocess.run([*args, *opts], capture_output=True, check=False)
+        assert result.returncode and reason in result.stderr
