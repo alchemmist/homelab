@@ -82,3 +82,8 @@ def test_absent_nonsecret_namespace_and_explicit_null_secret_namespace_reject():
             del meta["namespace"]
         with pytest.raises(ValueError):
             compile_route(rows, catalog)
+
+
+def test_empty_remark42_render_is_not_a_route():
+    with pytest.raises(ValueError):
+        compile_route([], yaml.safe_load(CATALOG.read_text()))
