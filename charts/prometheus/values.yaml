@@ -375,7 +375,6 @@ kube-prometheus-stack:
                 or max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{
                 job="kube-state-metrics",namespace="cattle-monitoring-system",
                 cronjob="thanos-cascade"}))
-
               for: 1m
               labels: {severity: warning}
               annotations:
