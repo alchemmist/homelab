@@ -106,10 +106,7 @@ def software_update_extension(document) -> None:
     assert document == {
         "apiVersion": "v1",
         "kind": "ConfigMap",
-        "metadata": {
-            "name": "software-update-otel",
-            "namespace": "cattle-monitoring-system",
-        },
+        "metadata": {"name": "software-update-otel", "namespace": "cattle-monitoring-system"},
         "data": {"collector.yaml": document["data"]["collector.yaml"]},
     }
     assert yaml.safe_load(document["data"]["collector.yaml"]) == {
@@ -156,9 +153,7 @@ def software_update_extension(document) -> None:
         },
         "service": {
             "pipelines": {
-                "metrics": {
-                    "receivers": ["prometheus", "otlp", "prometheus/software_updates"]
-                }
+                "metrics": {"receivers": ["prometheus", "otlp", "prometheus/software_updates"]}
             }
         },
     }, "Software update receiver scope changed"
@@ -171,15 +166,10 @@ def migration_payload(document) -> dict[str, object]:
     if (kind, name) == ("PrometheusRule", "kube-prometheus-stack-node-exporter"):
         result = copy.deepcopy(document)
         (group,) = result["spec"]["groups"]
-        assert not any(
-            rule.get("alert") == "NodeSystemSaturation" for rule in group["rules"]
-        )
+        assert not any(rule.get("alert") == "NodeSystemSaturation" for rule in group["rules"])
         # Restore the one replaced upstream rule for comparison with the frozen handoff.
         group["rules"].insert(
-            17,
-            json.loads(
-                (ROOT / "tests/fixtures/upstream-node-saturation.json").read_text()
-            ),
+            17, json.loads((ROOT / "tests/fixtures/upstream-node-saturation.json").read_text())
         )
         return result
     if (kind, name) == ("PrometheusRule", "kube-prometheus-stack-kubernetes-apps"):
@@ -228,17 +218,12 @@ def migration_payload(document) -> dict[str, object]:
         return result
     # Reverse only the verified warm-S3 shipper delta (2948f0e2).
     shipper = spec["thanos"]
-    assert shipper["objectStorageConfig"] == {
-        "name": "thanos-warm-shipper",
-        "key": "objstore.yml",
-    }
+    assert shipper["objectStorageConfig"] == {"name": "thanos-warm-shipper", "key": "objstore.yml"}
     shipper["objectStorageConfig"]["name"] = "thanos-objstore-raw"
     assert shipper["volumeMounts"] == [
         {"mountPath": "/trust", "name": "thanos-warm-ca", "readOnly": True}
     ]
-    shipper["volumeMounts"] = [
-        {"mountPath": "/var/lib/socrat-thanos", "name": "thanos-data"}
-    ]
+    shipper["volumeMounts"] = [{"mountPath": "/var/lib/socrat-thanos", "name": "thanos-data"}]
     assert spec["volumes"][0] == {
         "name": "thanos-warm-ca",
         "secret": {
@@ -253,9 +238,7 @@ def migration_payload(document) -> dict[str, object]:
     source = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())[
         "kube-prometheus-stack"
     ]["prometheus"]["prometheusSpec"]
-    assert spec["containers"] == source["containers"], (
-        "OTel overrides differ from owning inputs"
-    )
+    assert spec["containers"] == source["containers"], "OTel overrides differ from owning inputs"
     collector, probes = spec["containers"]
     assert collector["name"] == "otel-cluster"
     assert collector["args"] == [
@@ -285,16 +268,8 @@ def migration_payload(document) -> dict[str, object]:
     assert collector["volumeMounts"] == [
         {"mountPath": "/etc/otel/config", "name": "otel-config", "readOnly": True},
         {"mountPath": "/etc/otel/tls", "name": "otel-tls", "readOnly": True},
-        {
-            "mountPath": "/etc/otel/source-auth",
-            "name": "otel-source-auth",
-            "readOnly": True,
-        },
-        {
-            "mountPath": "/etc/prometheus/certs",
-            "name": "otel-source-tls",
-            "readOnly": True,
-        },
+        {"mountPath": "/etc/otel/source-auth", "name": "otel-source-auth", "readOnly": True},
+        {"mountPath": "/etc/prometheus/certs", "name": "otel-source-tls", "readOnly": True},
         {
             "mountPath": "/var/lib/otel-data",
             "name": "prometheus-kube-prometheus-stack-prometheus-db",
@@ -310,14 +285,7 @@ def migration_payload(document) -> dict[str, object]:
         "name": "prometheus",
         **{
             name: {
-                "exec": {
-                    "command": [
-                        "/bin/promtool",
-                        "check",
-                        kind,
-                        "--url=http://127.0.0.1:9090",
-                    ]
-                }
+                "exec": {"command": ["/bin/promtool", "check", kind, "--url=http://127.0.0.1:9090"]}
             }
             for name, kind in [
                 ("livenessProbe", "healthy"),
@@ -333,10 +301,7 @@ def migration_payload(document) -> dict[str, object]:
         }
     }
     spec.pop("containers")
-    extension = {
-        "name": "software-update-otel",
-        "configMap": {"name": "software-update-otel"},
-    }
+    extension = {"name": "software-update-otel", "configMap": {"name": "software-update-otel"}}
     assert spec["volumes"].count(extension) == 1
     spec["volumes"].remove(extension)
     return cast("dict[str, object]", result)
@@ -344,9 +309,7 @@ def migration_payload(document) -> dict[str, object]:
 
 def test_disjoint_complete_payload_identical_handoff() -> None:
     """Test behavior for test_disjoint_complete_payload_identical_handoff."""
-    fixture = json.loads(
-        (ROOT / "tests/fixtures/prometheus-service-handoff.json").read_text()
-    )
+    fixture = json.loads((ROOT / "tests/fixtures/prometheus-service-handoff.json").read_text())
     actual = {}
     all_owners = {}
     for name in COMPONENTS:
@@ -354,10 +317,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
             k = key(d)
             assert k not in all_owners, "Duplicate owner: " + k
             all_owners[k] = name
-            if (
-                k
-                == "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-node-saturation"
-            ):
+            if k == "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-node-saturation":
                 assert name == "node-exporter"
                 (group,) = d["spec"]["groups"]
                 (rule,) = group["rules"]
@@ -387,8 +347,8 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                 # Pin the reviewed additive rule without refreshing the historical fixture.
                 payload = json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
                 # Pin refreshed for the yamllint line-length rewrap of the
-                # SocratScheduledJobStale expr; whitespace-only, tokens and semantics
-                # unchanged (promtool-verified), so the historical fixture stays as is.
+                # SocratScheduledJobStale expr; whitespace-only, tokens and
+                # semantics unchanged (promtool-verified).
                 assert (
                     hashlib.sha256(payload).hexdigest()
                     == "d6adb0136f014dc02bd53a841a7c1644022ed4460d25b688b242901982e22769"
@@ -397,9 +357,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
             actual[k] = {
                 "owner": name,
                 "sha256": hashlib.sha256(
-                    json.dumps(
-                        migration_payload(d), sort_keys=True, separators=(",", ":")
-                    ).encode()
+                    json.dumps(migration_payload(d), sort_keys=True, separators=(",", ":")).encode()
                 ).hexdigest(),
             }
     assert set(all_owners) == set(fixture) | {
@@ -427,10 +385,7 @@ def test_each_application_has_only_its_own_runtime() -> None:
         assert len(deps) == int(name in ("prometheus-operator", "kube-state-metrics"))
         assert ("CustomResourceDefinition" in kinds) == (name == "prometheus-operator")
         if name != "prometheus-operator":
-            assert not kinds & {
-                "MutatingWebhookConfiguration",
-                "ValidatingWebhookConfiguration",
-            }
+            assert not kinds & {"MutatingWebhookConfiguration", "ValidatingWebhookConfiguration"}
 
 
 def test_offline_source_is_immutable_shared_code_not_shared_ownership() -> None:
@@ -464,10 +419,7 @@ def test_offline_source_is_immutable_shared_code_not_shared_ownership() -> None:
                 else []
             ),
         }
-        assert app["spec"]["syncPolicy"]["automated"] == {
-            "prune": False,
-            "selfHeal": True,
-        }
+        assert app["spec"]["syncPolicy"]["automated"] == {"prune": False, "selfHeal": True}
 
 
 def test_aggregate_application_and_values_are_gone() -> None:
@@ -477,8 +429,7 @@ def test_aggregate_application_and_values_are_gone() -> None:
 
 
 @pytest.mark.parametrize(
-    "violation",
-    ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service"],
+    "violation", ["scrape-target", "second-owner", "otel-image", "otel-mount", "probe", "service"]
 )
 def test_current_extension_projection_rejects_mutations(violation: str) -> None:
     """The historical comparison stays strict after validating each new input."""
