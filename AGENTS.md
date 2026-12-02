@@ -15,6 +15,10 @@ Use English for all project content you commit to this repository or publish on 
 
 Use the [ready-to-merge skill](.agents/skills/ready-to-merge/SKILL.md) when opening a PR or addressing review feedback.
 
+## Harbor
+
+Use the [Harbor API skill](.agents/skills/harbor-api/SKILL.md) for registry operations instead of browser automation.
+
 ## MCP
 
 No particular agent or MCP client is required. For optional connections, read `docs/platform/agent-access/official-mcp.md` and
