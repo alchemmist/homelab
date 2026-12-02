@@ -4,7 +4,7 @@ worker:
     - name: native-serving-pair
       secret:
         secretName: authentik-native-serving-tls
-        defaultMode: 288 # 0440 with the existing fsGroup 1000
+        defaultMode: 288  # 0440 with the existing fsGroup 1000
         items:
           - {key: tls.crt, path: tls.crt}
           - {key: tls.key, path: tls.key}
