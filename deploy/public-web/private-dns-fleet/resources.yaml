@@ -6,20 +6,20 @@ metadata:
   name: authority-home-stage
   namespace: public-dns-rehearsal
   annotations:
-    argocd.argoproj.io/sync-wave: '-1'
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: authority-home
   policyTypes:
-  - Ingress
-  - Egress
+    - Ingress
+    - Egress
   egress: []
   ingress:
-  - from:
-    - podSelector:
-        matchLabels:
-          homelab.alchemmist.xyz/public-entry-probe: 'true'
+    - from:
+        - podSelector:
+            matchLabels:
+              homelab.alchemmist.xyz/public-entry-probe: "true"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -109,14 +109,14 @@ spec:
   selector:
     app.kubernetes.io/instance: authority-home
   ports:
-  - name: dns-tcp
-    port: 53
-    targetPort: 1053
-    protocol: TCP
-  - name: dns-udp
-    port: 53
-    targetPort: 1053
-    protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: 1053
+      protocol: TCP
+    - name: dns-udp
+      port: 53
+      targetPort: 1053
+      protocol: UDP
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -133,15 +133,16 @@ spec:
       labels:
         app.kubernetes.io/instance: authority-home
       annotations:
-        homelab.alchemmist.xyz/zone-hash: e37454f0dd81ba000dc984e81b796627555f6c9bddee27a82a4a00e0f48ef8bc
+        homelab.alchemmist.xyz/zone-hash: >-
+          e37454f0dd81ba000dc984e81b796627555f6c9bddee27a82a4a00e0f48ef8bc
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
       tolerations:
-      - key: homelab.io/bootstrap
-        operator: Equal
-        value: 'true'
-        effect: NoSchedule
+        - key: homelab.io/bootstrap
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -149,36 +150,37 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - name: coredns
-        image: docker.io/rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
-        args:
-        - -conf
-        - /etc/coredns/Corefile
-        readinessProbe:
-          tcpSocket:
-            port: 1053
-        resources:
-          requests:
-            cpu: 20m
-            memory: 32Mi
-          limits:
-            memory: 96Mi
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
-            add:
-            - NET_BIND_SERVICE
-        volumeMounts:
-        - name: dns
-          mountPath: /etc/coredns
-          readOnly: true
+        - name: coredns
+          image: >-
+            docker.io/rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
+          args:
+            - -conf
+            - /etc/coredns/Corefile
+          readinessProbe:
+            tcpSocket:
+              port: 1053
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 96Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_BIND_SERVICE
+          volumeMounts:
+            - name: dns
+              mountPath: /etc/coredns
+              readOnly: true
       volumes:
-      - name: dns
-        configMap:
-          name: authority-home-dns
+        - name: dns
+          configMap:
+            name: authority-home-dns
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -186,20 +188,20 @@ metadata:
   name: authority-moscow-stage
   namespace: public-dns-rehearsal
   annotations:
-    argocd.argoproj.io/sync-wave: '-1'
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: authority-moscow
   policyTypes:
-  - Ingress
-  - Egress
+    - Ingress
+    - Egress
   egress: []
   ingress:
-  - from:
-    - podSelector:
-        matchLabels:
-          homelab.alchemmist.xyz/public-entry-probe: 'true'
+    - from:
+        - podSelector:
+            matchLabels:
+              homelab.alchemmist.xyz/public-entry-probe: "true"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -289,14 +291,14 @@ spec:
   selector:
     app.kubernetes.io/instance: authority-moscow
   ports:
-  - name: dns-tcp
-    port: 53
-    targetPort: 1053
-    protocol: TCP
-  - name: dns-udp
-    port: 53
-    targetPort: 1053
-    protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: 1053
+      protocol: TCP
+    - name: dns-udp
+      port: 53
+      targetPort: 1053
+      protocol: UDP
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -313,15 +315,16 @@ spec:
       labels:
         app.kubernetes.io/instance: authority-moscow
       annotations:
-        homelab.alchemmist.xyz/zone-hash: eabe2d4876ac62dacfe5cce99c20dd07c155e04b71209c7ca23dbd39ba1be3b5
+        homelab.alchemmist.xyz/zone-hash: >-
+          eabe2d4876ac62dacfe5cce99c20dd07c155e04b71209c7ca23dbd39ba1be3b5
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
       tolerations:
-      - key: homelab.io/bootstrap
-        operator: Equal
-        value: 'true'
-        effect: NoSchedule
+        - key: homelab.io/bootstrap
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -329,36 +332,37 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - name: coredns
-        image: docker.io/rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
-        args:
-        - -conf
-        - /etc/coredns/Corefile
-        readinessProbe:
-          tcpSocket:
-            port: 1053
-        resources:
-          requests:
-            cpu: 20m
-            memory: 32Mi
-          limits:
-            memory: 96Mi
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
-            add:
-            - NET_BIND_SERVICE
-        volumeMounts:
-        - name: dns
-          mountPath: /etc/coredns
-          readOnly: true
+        - name: coredns
+          image: >-
+            docker.io/rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
+          args:
+            - -conf
+            - /etc/coredns/Corefile
+          readinessProbe:
+            tcpSocket:
+              port: 1053
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 96Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_BIND_SERVICE
+          volumeMounts:
+            - name: dns
+              mountPath: /etc/coredns
+              readOnly: true
       volumes:
-      - name: dns
-        configMap:
-          name: authority-moscow-dns
+        - name: dns
+          configMap:
+            name: authority-moscow-dns
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -366,20 +370,20 @@ metadata:
   name: authority-nl-stage
   namespace: public-dns-rehearsal
   annotations:
-    argocd.argoproj.io/sync-wave: '-1'
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   podSelector:
     matchLabels:
       app.kubernetes.io/instance: authority-nl
   policyTypes:
-  - Ingress
-  - Egress
+    - Ingress
+    - Egress
   egress: []
   ingress:
-  - from:
-    - podSelector:
-        matchLabels:
-          homelab.alchemmist.xyz/public-entry-probe: 'true'
+    - from:
+        - podSelector:
+            matchLabels:
+              homelab.alchemmist.xyz/public-entry-probe: "true"
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -469,14 +473,14 @@ spec:
   selector:
     app.kubernetes.io/instance: authority-nl
   ports:
-  - name: dns-tcp
-    port: 53
-    targetPort: 1053
-    protocol: TCP
-  - name: dns-udp
-    port: 53
-    targetPort: 1053
-    protocol: UDP
+    - name: dns-tcp
+      port: 53
+      targetPort: 1053
+      protocol: TCP
+    - name: dns-udp
+      port: 53
+      targetPort: 1053
+      protocol: UDP
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -493,15 +497,16 @@ spec:
       labels:
         app.kubernetes.io/instance: authority-nl
       annotations:
-        homelab.alchemmist.xyz/zone-hash: ddc21c4d25203964dd8004c2c596cc78bc9fb474e7182d3185eb1b26b497158a
+        homelab.alchemmist.xyz/zone-hash: >-
+          ddc21c4d25203964dd8004c2c596cc78bc9fb474e7182d3185eb1b26b497158a
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2
       tolerations:
-      - key: homelab.io/bootstrap
-        operator: Equal
-        value: 'true'
-        effect: NoSchedule
+        - key: homelab.io/bootstrap
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       automountServiceAccountToken: false
       securityContext:
         runAsNonRoot: true
@@ -509,33 +514,34 @@ spec:
         seccompProfile:
           type: RuntimeDefault
       containers:
-      - name: coredns
-        image: docker.io/rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
-        args:
-        - -conf
-        - /etc/coredns/Corefile
-        readinessProbe:
-          tcpSocket:
-            port: 1053
-        resources:
-          requests:
-            cpu: 20m
-            memory: 32Mi
-          limits:
-            memory: 96Mi
-        securityContext:
-          allowPrivilegeEscalation: false
-          readOnlyRootFilesystem: true
-          capabilities:
-            drop:
-            - ALL
-            add:
-            - NET_BIND_SERVICE
-        volumeMounts:
-        - name: dns
-          mountPath: /etc/coredns
-          readOnly: true
+        - name: coredns
+          image: >-
+            docker.io/rancher/mirrored-coredns-coredns@sha256:7efd3c635b03efd68c4e8398fc45f0d993d0e9ab016f72c1cefb0fd6d01aa286
+          args:
+            - -conf
+            - /etc/coredns/Corefile
+          readinessProbe:
+            tcpSocket:
+              port: 1053
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              memory: 96Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+              add:
+                - NET_BIND_SERVICE
+          volumeMounts:
+            - name: dns
+              mountPath: /etc/coredns
+              readOnly: true
       volumes:
-      - name: dns
-        configMap:
-          name: authority-nl-dns
+        - name: dns
+          configMap:
+            name: authority-nl-dns
