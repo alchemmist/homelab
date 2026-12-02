@@ -15,12 +15,15 @@ def compose(fragments: list[dict]) -> dict:
         if not ok:
             raise ValueError("invalid or unresolved route bundle")
 
-    require(type(fragments) is list)
+    require(type(fragments) is list and bool(fragments))
     sections = {key: {} for key in ("routers", "services", "serversTransports")}
     for fragment in fragments:
         require(type(fragment) is dict and set(fragment) == {"http"})
         http = fragment["http"]
         require(type(http) is dict and set(http) <= sections.keys())
+        # Each requested owner must actually contribute a route. An empty
+        # success must not silently withdraw that owner while neighbors survive.
+        require(type(http.get("routers")) is dict and bool(http["routers"]))
         for kind, entries in http.items():
             require(type(entries) is dict)
             for name, value in entries.items():
