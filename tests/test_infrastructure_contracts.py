@@ -24,38 +24,7 @@ class InfrastructureContracts(unittest.TestCase):
 
     def test_registered_consumers_and_mesh(self) -> None:
         """Accept the canonical repository contract set unchanged."""
-        assert contract.check(ROOT) == 3
-
-    def test_grafana_issuer_consumer_is_exact_and_refuses_drift(self) -> None:
-        """Review a remaining consumer and reject IP/scope drift in copied files."""
-        configuration = json.loads((ROOT / "deploy/contracts/infrastructure.json").read_text())
-        matches = [
-            row
-            for row in configuration["issuerTransport"]["consumers"]
-            if row["file"] == "deploy/grafana/values.yaml"
-        ]
-        assert matches == [
-            {"file": "deploy/grafana/values.yaml", "path": ["grafana", "hostAliases"]}
-        ]
-        for violation in ("ip", "scope"):
-            with (
-                self.subTest(violation=violation),
-                tempfile.TemporaryDirectory() as directory,
-            ):
-                root = self.fixture(directory)
-                target = root / "deploy/grafana/values.yaml"
-                text = target.read_text()
-                if violation == "ip":
-                    text = text.replace("10.43.218.222", "10.43.218.223")
-                else:
-                    text = text.replace(
-                        "[auth.socrat.alchemmist.xyz]",
-                        "[auth.socrat.alchemmist.xyz, unrelated.example]",
-                    )
-                assert text != target.read_text()
-                target.write_text(text)
-                with pytest.raises(ValueError):
-                    contract.check(root)
+        assert contract.check(ROOT) == 0
 
     def fixture(self, directory: str) -> Path:
         """Copy every registered contract fixture into a temporary root."""
@@ -82,13 +51,23 @@ class InfrastructureContracts(unittest.TestCase):
             p = root / name
             p.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, p)
+        # Exercise legacy regeneration on synthetic consumers only. Production
+        # has no registered exceptions; it must stay that way.
+        for name in ("fixture/first.yaml", "fixture/last.yaml"):
+            path = root / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(
+                "hostAliases:\n  - ip: 10.43.218.222\n    hostnames: [auth.socrat.alchemmist.xyz]\n"
+            )
+            c["issuerTransport"]["consumers"].append({"file": name, "path": ["hostAliases"]})
+        (root / "deploy/contracts/infrastructure.json").write_text(json.dumps(c))
         return root
 
     def test_drift_rejected_and_generation_only_changes_ip(self) -> None:
         """Reject issuer IP drift and restore the original bytes on write."""
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
-            p = root / "deploy/platform/rancher/values.yaml"
+            p = root / "fixture/first.yaml"
             original = p.read_text()
             p.write_text(original.replace("10.43.218.222", "10.43.218.223"))
             with pytest.raises(ValueError, match="Issuer IP drift"):
@@ -149,7 +128,7 @@ class InfrastructureContracts(unittest.TestCase):
         """Refuse to regenerate a hostname list that gained an extra name."""
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
-            p = root / "deploy/platform/rancher/values.yaml"
+            p = root / "fixture/first.yaml"
             p.write_text(
                 p.read_text().replace(
                     "[auth.socrat.alchemmist.xyz]",
@@ -175,7 +154,7 @@ class InfrastructureContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
             p = root / "ansible/scripts/wg-peer15-relay.py"
-            assert contract.check(root) == 3
+            assert contract.check(root) == 2
             original = p.read_text()
             tree = ast.parse(original)
             front = [
