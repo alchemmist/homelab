@@ -1,27 +1,48 @@
 """Exercise real owner inputs, not mocked adapter imports."""
 
+import re
+
+import pytest
 import yaml
 
+from ci.quality.closed_root_owners import CATALOG, owner_render
 from services.public_entry import route_cli
 
+FRONTEND_SERVICE_PORT = 443
+FRONTEND_CONTAINER_PORT = 8443
+FIXTURE_NETWORK_POLICY_COUNT = 2
+FIXTURE_EGRESS_RULE_COUNT = 2
+FIXTURE_DOCUMENT_COUNT = 6
+# The exact reviewed rejection messages each owner adapter must emit when its
+# Deployment appears under no namespace or a foreign one.
+REJECTED_OWNER_MESSAGES = (
+    "blog owner drift",
+    "Monori frontend owner contract not admitted",
+    "unsupported Wishlist owner objects",
+    "unreviewed LMS owner",
+)
+OWNER_REJECTION_PATTERN = re.compile("|".join(re.escape(m) for m in REJECTED_OWNER_MESSAGES))
 
-def test_four_owner_bundle(capsys):
+
+def test_four_owner_bundle(capsys: pytest.CaptureFixture[str]) -> None:
     assert route_cli.main([part for o in route_cli.OWNERS for part in ("--owner", o)]) == 0
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == 4
+    assert len(routes) == len(route_cli.OWNERS)
     for router in routes.values():
-        assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
+        assert router["entryPoints"] == ["websecure"]
+        assert router["tls"] == {}
         assert router["priority"] == len(router["rule"].encode())
 
 
-def test_late_owner_drift_does_not_emit_partial_bundle(capsys, monkeypatch):
-    original = route_cli.owner_render
+def test_late_owner_drift_does_not_emit_partial_bundle(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr(
         route_cli,
         "owner_render",
-        lambda *, owner: [] if owner == "monori" else original(owner=owner),
+        lambda *, owner: [] if owner == "monori" else owner_render(owner=owner),
     )
     assert route_cli.main(["--owner", "blog", "--owner", "monori"]) == 1
     captured = capsys.readouterr()
@@ -54,11 +75,14 @@ def test_fixture_service_resolves_to_only_permitted_pod_port() -> None:
     }
     svc, policy = docs["Service"], docs["NetworkPolicy"]
     template = docs["Deployment"]["template"]
-    assert svc["selector"] == template["metadata"]["labels"] == policy["podSelector"]["matchLabels"]
+    assert svc["selector"] == template["metadata"]["labels"]
+    assert svc["selector"] == policy["podSelector"]["matchLabels"]
     (port,) = svc["ports"]
     (pod_port,) = template["spec"]["containers"][0]["ports"]
-    assert svc["type"] == "ClusterIP" and port["port"] == 443
-    assert port["targetPort"] == pod_port["name"] and pod_port["containerPort"] == 8443
+    assert svc["type"] == "ClusterIP"
+    assert port["port"] == FRONTEND_SERVICE_PORT
+    assert port["targetPort"] == pod_port["name"]
+    assert pod_port["containerPort"] == FRONTEND_CONTAINER_PORT
     assert policy["ingress"] == [
         {
             "from": [
@@ -69,10 +93,11 @@ def test_fixture_service_resolves_to_only_permitted_pod_port() -> None:
                     },
                 }
             ],
-            "ports": [{"port": 8443, "protocol": "TCP"}],
+            "ports": [{"port": FRONTEND_CONTAINER_PORT, "protocol": "TCP"}],
         }
     ]
-    assert policy["egress"] == [] and set(policy["policyTypes"]) == {
+    assert policy["egress"] == []
+    assert set(policy["policyTypes"]) == {
         "Ingress",
         "Egress",
     }
@@ -84,33 +109,43 @@ def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in() -> None:
 
     chart = Path(__file__).resolve().parents[1] / "deploy/public-web/file-runtime"
     helm = ["helm", "template", "check", str(chart), "-n", "public-file-fixture-test"]
-    flags = "enabled=true,disposableFixture=true,nodeName=socrat-4,fixtureSecretName=fixture,routeConfigMapName=routes"
+    flags = (
+        "enabled=true,disposableFixture=true,nodeName=socrat-4,"
+        "fixtureSecretName=fixture,routeConfigMapName=routes"
+    )
     for args in (
         ["--set", "monoriFixtureEgress=true"],
         ["--set", flags, "--set-string", "monoriFixtureEgress=false"],
     ):
         assert subprocess.run(helm + args, capture_output=True, check=False).returncode != 0
 
-    def policies(options):
-        return [
+    def policies(options: str) -> list[dict[str, object]]:
+        """Return every NetworkPolicy document the fixture chart renders for the set."""
+        rendered: list[dict[str, object]] = [
             doc
-            for doc in yaml.safe_load_all(subprocess.check_output(helm + ["--set", options]))
-            if doc and doc["kind"] == "NetworkPolicy"
+            for doc in yaml.safe_load_all(subprocess.check_output([*helm, "--set", options]))
+            if isinstance(doc, dict) and doc["kind"] == "NetworkPolicy"
         ]
+        return rendered
 
     off = policies(flags)
-    (base,) = [p for p in off if "Ingress" in p["spec"]["policyTypes"]]
+    (base,) = [
+        p for p in off if isinstance(p["spec"], dict) and "Ingress" in p["spec"]["policyTypes"]
+    ]
     (closed,) = [p for p in off if p != base]
     rendered = policies(flags + ",monoriFixtureEgress=true")
-    assert len(rendered) == 2 and base in rendered
-    (extra,) = [policy["spec"] for policy in rendered if policy != base]
-    assert (
-        extra["policyTypes"] == ["Egress"] and extra["podSelector"] == base["spec"]["podSelector"]
-    )
-    assert closed["spec"] == {**extra, "egress": []}
+    assert len(rendered) == FIXTURE_NETWORK_POLICY_COUNT
+    assert base in rendered
+    (extra_spec,) = [policy["spec"] for policy in rendered if policy != base]
+    (base_spec,) = [p["spec"] for p in rendered if p == base]
+    assert isinstance(extra_spec, dict)
+    assert isinstance(base_spec, dict)
+    assert extra_spec["policyTypes"] == ["Egress"]
+    assert extra_spec["podSelector"] == base_spec["podSelector"]
+    assert closed["spec"] == {**extra_spec, "egress": []}
     assert closed["metadata"] == next(p["metadata"] for p in rendered if p != base)
     for rule, (ns, labels, ports) in zip(
-        extra["egress"],
+        extra_spec["egress"],
         [
             ("monori", {"app": "monori"}, [("TCP", 8000)]),
             ("kube-system", {"k8s-app": "kube-dns"}, [("UDP", 53), ("TCP", 53)]),
@@ -131,23 +166,24 @@ def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in() -> None:
 def test_owner_deployment_must_match_the_service_namespace() -> None:
     import importlib
 
-    import pytest
+    from ci.quality.closed_root_backend import view
 
-    catalog = yaml.safe_load(route_cli.CATALOG.read_text())
+    catalog = yaml.safe_load(CATALOG.read_text())
     for owner in route_cli.OWNERS:
-        objects = route_cli.owner_render(owner=owner)
+        objects = owner_render(owner=owner)
         (frontend,) = [
             obj
             for obj in objects
-            if obj["kind"] == "Deployment" and obj["metadata"]["name"] == owner
+            if obj["kind"] == "Deployment" and view(obj["metadata"])["name"] == owner
         ]
         adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
+        metadata = view(frontend["metadata"])
         for namespace in (None, "unreviewed"):
             if namespace is None:
-                del frontend["metadata"]["namespace"]
+                del metadata["namespace"]
             else:
-                frontend["metadata"]["namespace"] = namespace
-            with pytest.raises(ValueError):
+                metadata["namespace"] = namespace
+            with pytest.raises(ValueError, match=OWNER_REJECTION_PATTERN):
                 adapter.compile_route(objects, catalog)
 
 
@@ -159,9 +195,12 @@ def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_name
         opened = list(yaml.safe_load_all(render(site, allow_frontend=True)))
         changes = [(a, b) for a, b in zip(closed, opened, strict=True) if a != b]
         ((before, after),) = changes
-        assert before["kind"] == "NetworkPolicy" and before["metadata"] == after["metadata"]
-        assert before["spec"]["egress"] == [] and len(after["spec"]["egress"]) == 2
-        assert len(closed) == 6 and all(
+        assert before["kind"] == "NetworkPolicy"
+        assert before["metadata"] == after["metadata"]
+        assert before["spec"]["egress"] == []
+        assert len(after["spec"]["egress"]) == FIXTURE_EGRESS_RULE_COUNT
+        assert len(closed) == FIXTURE_DOCUMENT_COUNT
+        assert all(
             d["metadata"]["namespace"] == "public-file-fixture-monori-" + site for d in closed
         )
         dep = closed[-1]
@@ -179,13 +218,15 @@ def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_name
         )
 
 
-def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
-    import pytest
+def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import subprocess
 
     from services.public_entry import monori_fixture as fixture
 
     # Preserve the actual Helm owner render; change only the file-runtime output.
-    original = fixture.subprocess.check_output
+    original = subprocess.check_output
     for namespace in (
         None,
         "other-namespace",
@@ -195,8 +236,9 @@ def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
         "renamed",
     ):
 
-        def bad_chart(argv, **kwargs):
-            data = original(argv, **kwargs)
+        def bad_chart(argv: list[str], namespace: str | None = namespace) -> bytes:
+            """Return the owner render unchanged, or the mutated fixture output."""
+            data = original(argv)
             if str(fixture.CHART) not in argv:
                 return data
             docs = list(yaml.safe_load_all(data))
@@ -212,8 +254,10 @@ def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
                 del docs[0]["metadata"]["namespace"]
             else:
                 docs[0]["metadata"]["namespace"] = namespace
-            return yaml.safe_dump_all(docs).encode()
+            payload = yaml.safe_dump_all(docs).encode()
+            assert isinstance(payload, bytes)
+            return payload
 
-        monkeypatch.setattr(fixture.subprocess, "check_output", bad_chart)
+        monkeypatch.setattr(subprocess, "check_output", bad_chart)
         with pytest.raises(ValueError, match="unexpected fixture resource"):
             fixture.render("moscow")
