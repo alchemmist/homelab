@@ -10,7 +10,9 @@
     "storage",
     "ingress",
     "nodeName",
-    "replicaCount"
+    "replicaCount",
+    "resources",
+    "app"
   ],
   "properties": {
     "replicaCount": {
@@ -208,6 +210,141 @@
     },
     "publicWebHost": {
       "type": "string"
+    },
+    "resources": {
+      "type": "object",
+      "required": [
+        "backend",
+        "frontend",
+        "migration",
+        "database"
+      ],
+      "properties": {
+        "backend": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "frontend": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "migration": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "database": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "required": [
+        "allowPlainLdapOverVpn",
+        "minimumFreePhotoBytes"
+      ],
+      "properties": {
+        "allowPlainLdapOverVpn": {
+          "type": "boolean"
+        },
+        "minimumFreePhotoBytes": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        }
+      }
     }
   },
   "if": {
