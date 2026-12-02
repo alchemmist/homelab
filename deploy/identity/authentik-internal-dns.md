@@ -1,4 +1,15 @@
-# Authentik internal HTTPS DNS dependency
+# Retire the Authentik cluster DNS override
+
+The desired normal state is ordinary resolution of the public issuer name.
+Do not reinstall the former VIP zone or use workload hostAliases. Remove only
+the exact former owned key, after testing the issuer from the natural observer
+Pod and the upstream DNS views on both CoreDNS nodes. CAS-test ConfigMap UID,
+resourceVersion and data. Preserve every other key. Keep a private preimage.
+Verify each CoreDNS replica and ClusterIP, verified HTTPS from socrat-5, and
+three natural successful observer Jobs after convergence. On regression restore
+only the old key using a fresh CAS preimage, without overwriting concurrent keys.
+
+## Historical installation contract (superseded)
 
 `auth.socrat.alchemmist.xyz` must resolve **inside Kubernetes** to the existing
 private HOME HA HTTPS VIP `192.168.0.250`, not to independently selected public ingress

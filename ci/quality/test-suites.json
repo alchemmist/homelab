@@ -162,6 +162,7 @@
       "tests/test_app_iam.py",
       "tests/test_argocd_refresh.py",
       "tests/test_authentik_branding.py",
+      "tests/test_authentik_native_serving_candidate.py",
       "tests/test_browser_test_runner.py",
       "tests/test_cats_image.py",
       "tests/test_control_plane_safety_rules.py",

@@ -1,0 +1,9 @@
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: authentik-native-serving, namespace: identity}
+spec:
+  secretName: authentik-native-serving-tls
+  dnsNames: [auth.socrat.alchemmist.xyz]
+  issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: letsencrypt-http01}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  usages: [digital signature, server auth]

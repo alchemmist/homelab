@@ -4,6 +4,20 @@ metadata: {name: phpmyadmin-config, namespace: mariadb}
 data:
   config.user.inc.php: |
     <?php
+    // Only the loopback OIDC gateway can reach Apache. The proxy replaces
+    // X-Forwarded-Email with the verified sub (oidc-email-claim=sub).
+    $subject = strtolower($_SERVER['HTTP_X_FORWARDED_EMAIL'] ?? '');
+    $personal = in_array($subject, ['9e33877a-3eaa-4541-98eb-8cdc10088ef6', '9e33877a3eaa454198eb8cdc10088ef6'], true);
+    $groups = array_map('trim', explode(',', $_SERVER['HTTP_X_FORWARDED_GROUPS'] ?? ''));
+    if (!$personal && ($subject === '' || !in_array('phpmyadmin-reader', $groups, true))) {
+        http_response_code(403);
+        exit('Reader group required.');
+    }
+    $cfg['Servers'][1]['auth_type'] = 'config';
+    $cfg['Servers'][1]['user'] = $personal ? 'pma_alchemmist' : 'pma_group_reader';
+    $cfg['Servers'][1]['password'] = file_get_contents($personal ? '/run/pma-db/password' : '/run/pma-reader/password');
+    $cfg['NavigationLogoLink'] = '/oauth2/sign_out';
+    $cfg['NavigationLogoLinkWindow'] = 'main';
     $cfg['AllowArbitraryServer'] = false;
     $cfg['Servers'][1]['AllowRoot'] = false;
     $cfg['Servers'][1]['AllowNoPassword'] = false;
@@ -50,6 +64,8 @@ spec:
           readinessProbe: {exec: {command: [php, -r, "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]}}
           volumeMounts:
             - {name: ca, mountPath: /etc/mariadb-ca, readOnly: true}
+            - {name: reader-db, mountPath: /run/pma-reader, readOnly: true}
+            - {name: personal-db, mountPath: /run/pma-db, readOnly: true}
             - {name: config, mountPath: /etc/phpmyadmin/config.user.inc.php, subPath: config.user.inc.php, readOnly: true}
         - name: oauth2-proxy
           image: >-
@@ -85,7 +101,7 @@ spec:
             - --pass-access-token=false
             - --pass-authorization-header=false
             - --pass-basic-auth=false
-            - --pass-user-headers=false
+            - --pass-user-headers=true
             - --request-logging=false
           env:
             - name: OAUTH2_PROXY_CLIENT_ID
@@ -97,6 +113,10 @@ spec:
           ports: [{name: proxy, containerPort: 4180}]
           readinessProbe: {httpGet: {path: /ready, port: proxy}}
       volumes:
+        - name: reader-db
+          secret: {secretName: pma-group-reader}
+        - name: personal-db
+          secret: {secretName: pma-alchemmist}
         - name: ca
           secret: {secretName: mariadb-common-ca-bundle, items: [{key: ca.crt, path: ca.crt}]}
         - name: config

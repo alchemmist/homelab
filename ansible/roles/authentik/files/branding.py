@@ -41,6 +41,35 @@ FIELDS = (
 )
 
 
+def brand_fields(
+    row: dict[str, object], *, creating: bool = False
+) -> dict[str, object]:
+    """Inherit native settings on creation; never PATCH TLS bindings from a snapshot."""
+    return {
+        key: row[key]
+        for key in FIELDS
+        if key in row
+        and (creating or key not in ("web_certificate", "client_certificates"))
+    }
+
+
+def delete_unbound_brand(headers: dict[str, str], expected_uuid: object) -> None:
+    """Refuse theme cleanup after another owner attached TLS or identity changed."""
+    _, latest = exact_brand(headers)
+    if (
+        not latest
+        or latest.get("brand_uuid") != expected_uuid
+        or "web_certificate" not in latest
+        or latest["web_certificate"] is not None
+        or latest.get("client_certificates") != []
+    ):
+        message = (
+            "Brand identity or TLS ownership unconfirmed; refusing automatic deletion"
+        )
+        raise RuntimeError(message)
+    api("DELETE", "core/brands/" + cast("str", expected_uuid) + "/", headers)
+
+
 def protected_json(path: Path, value: object) -> None:
     """Atomically persist JSON readable only by the owner."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -71,7 +100,8 @@ def exact_brand(
 ) -> tuple[list[dict[str, object]], dict[str, object] | None]:
     """Return every brand row and the unique domain brand, if present."""
     rows = cast(
-        "list[dict[str, object]]", api("GET", "core/brands/?page_size=100", headers)["results"]
+        "list[dict[str, object]]",
+        api("GET", "core/brands/?page_size=100", headers)["results"],
     )
     matches = [row for row in rows if row["domain"] == HOST]
     if len(matches) > 1:
@@ -93,14 +123,14 @@ def _rollback(headers: dict[str, str], journal_path: Path, backup_arg: Path) -> 
             "PATCH",
             "core/brands/" + cast("str", current["brand_uuid"]) + "/",
             headers,
-            {key: before[key] for key in FIELDS if key in before},
+            brand_fields(before),
         )
     elif current:
         journal = cast("dict[str, object]", json.loads(journal_path.read_text()))
         if current["brand_uuid"] != journal["brand_uuid"]:
             message = "Refusing to remove an unrelated brand"
             raise RuntimeError(message)
-        api("DELETE", "core/brands/" + cast("str", current["brand_uuid"]) + "/", headers)
+        delete_unbound_brand(headers, current["brand_uuid"])
     flow = cast("dict[str, object]", backup["flow_before"])
     api(
         "PATCH",
@@ -114,7 +144,10 @@ def _rollback(headers: dict[str, str], journal_path: Path, backup_arg: Path) -> 
             "PATCH",
             "stages/identification/" + cast("str", stage["pk"]) + "/",
             headers,
-            {"password_stage": stage["password_stage"], "user_fields": stage["user_fields"]},
+            {
+                "password_stage": stage["password_stage"],
+                "user_fields": stage["user_fields"],
+            },
         )
     if backup.get("password_before"):
         stage = cast("dict[str, object]", backup["password_before"])
@@ -124,12 +157,18 @@ def _rollback(headers: dict[str, str], journal_path: Path, backup_arg: Path) -> 
             headers,
             {"allow_show_password": stage["allow_show_password"]},
         )
-    print("Brand and native display settings restored; no user/provider/session changes")
+    print(
+        "Brand and native display settings restored; no user/provider/session changes"
+    )
 
 
-def _collect_asset_urls(theme: Path) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
+def _collect_asset_urls(
+    theme: Path,
+) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
     """Verify every theme asset on the public edge and map it to its URL."""
-    assets = cast("dict[str, dict[str, object]]", json.loads((theme / "assets.json").read_text()))
+    assets = cast(
+        "dict[str, dict[str, object]]", json.loads((theme / "assets.json").read_text())
+    )
     urls: dict[str, str] = {}
     for key, asset in assets.items():
         path = theme / cast("str", asset["path"])
@@ -197,17 +236,23 @@ def _render_css(theme: Path, urls: dict[str, str]) -> str:
     return css.strip()
 
 
-def _resolve_native_stages(headers: dict[str, str]) -> tuple[dict[str, object], dict[str, object]]:
+def _resolve_native_stages(
+    headers: dict[str, str],
+) -> tuple[dict[str, object], dict[str, object]]:
     """Fetch the reviewed identification and password stages exactly once."""
     ident = cast(
         "list[dict[str, object]]",
-        api("GET", "stages/identification/?name=default-authentication-identification", headers)[
-            "results"
-        ],
+        api(
+            "GET",
+            "stages/identification/?name=default-authentication-identification",
+            headers,
+        )["results"],
     )
     password = cast(
         "list[dict[str, object]]",
-        api("GET", "stages/password/?name=default-authentication-password", headers)["results"],
+        api("GET", "stages/password/?name=default-authentication-password", headers)[
+            "results"
+        ],
     )
     if len(ident) != 1 or len(password) != 1:
         message = "Expected reviewed native identification/password stages"
@@ -218,7 +263,10 @@ def _resolve_native_stages(headers: dict[str, str]) -> tuple[dict[str, object], 
 def _revert_applied(
     headers: dict[str, str],
     previous: tuple[
-        dict[str, object] | None, dict[str, object], dict[str, object], dict[str, object]
+        dict[str, object] | None,
+        dict[str, object],
+        dict[str, object],
+        dict[str, object],
     ],
     created: dict[str, object] | None,
 ) -> None:
@@ -230,10 +278,10 @@ def _revert_applied(
                 "PATCH",
                 "core/brands/" + cast("str", created["brand_uuid"]) + "/",
                 headers,
-                {key: current[key] for key in FIELDS if key in current},
+                brand_fields(current),
             )
         else:
-            api("DELETE", "core/brands/" + cast("str", created["brand_uuid"]) + "/", headers)
+            delete_unbound_brand(headers, created["brand_uuid"])
     api(
         "PATCH",
         "flows/instances/" + cast("str", flow["slug"]) + "/",
@@ -244,7 +292,10 @@ def _revert_applied(
         "PATCH",
         "stages/identification/" + cast("str", ident["pk"]) + "/",
         headers,
-        {"password_stage": ident.get("password_stage"), "user_fields": ident["user_fields"]},
+        {
+            "password_stage": ident.get("password_stage"),
+            "user_fields": ident["user_fields"],
+        },
     )
     api(
         "PATCH",
@@ -266,7 +317,9 @@ def _apply_brand(
     base = current or next(row for row in rows if row["default"])
     flows = cast(
         "list[dict[str, object]]",
-        api("GET", "flows/instances/?slug=default-authentication-flow", headers)["results"],
+        api("GET", "flows/instances/?slug=default-authentication-flow", headers)[
+            "results"
+        ],
     )
     if len(flows) != 1:
         message = "Expected one default authentication flow"
@@ -284,7 +337,7 @@ def _apply_brand(
     ):
         message = "Unmanaged domain CSS found; manual review required"
         raise RuntimeError(message)
-    payload = {key: base[key] for key in FIELDS if key in base}
+    payload = brand_fields(base, creating=current is None)
     base_attributes = base.get("attributes")
     attributes = cast(
         "dict[str, object]",
@@ -333,7 +386,10 @@ def _apply_brand(
     try:
         if current:
             created = api(
-                "PATCH", "core/brands/" + cast("str", current["brand_uuid"]) + "/", headers, payload
+                "PATCH",
+                "core/brands/" + cast("str", current["brand_uuid"]) + "/",
+                headers,
+                payload,
             )
         else:
             created = api("POST", "core/brands/", headers, payload)
@@ -395,7 +451,10 @@ def main() -> None:
     credentials = cast(
         "dict[str, object]", json.loads((args.root / "credentials.json").read_text())
     )
-    headers = {"Authorization": "Bearer " + cast("str", credentials["AUTHENTIK_BOOTSTRAP_TOKEN"])}
+    headers = {
+        "Authorization": "Bearer "
+        + cast("str", credentials["AUTHENTIK_BOOTSTRAP_TOKEN"])
+    }
     if (
         args.action != "rollback"
         and api("GET", "admin/version/", headers).get("version_current") != "2026.8.6"

@@ -1,0 +1,9 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata: {name: pma-group-reader, namespace: mariadb}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  name: pma_group_reader
+  passwordSecretKeyRef: {name: pma-group-reader, key: password}
+  maxUserConnections: 5
+  require: {ssl: true}

@@ -62,7 +62,10 @@ class AuthentikBrandingTests(unittest.TestCase):
     def test_static_asset_checksums(self) -> None:
         """All manifest asset checksums match the files on disk."""
         for item in json.loads((THEME / "assets.json").read_text()).values():
-            assert hashlib.sha256((THEME / item["path"]).read_bytes()).hexdigest() == item["sha256"]
+            assert (
+                hashlib.sha256((THEME / item["path"]).read_bytes()).hexdigest()
+                == item["sha256"]
+            )
 
     def test_static_bundle_has_no_scripts_or_secrets(self) -> None:
         """The static bundle ships only static assets, without scripts or secrets."""
@@ -86,7 +89,9 @@ class AuthentikBrandingTests(unittest.TestCase):
     def test_static_pod_is_sandboxed_and_small(self) -> None:
         """The static pod is sandboxed, digest-pinned, and memory-capped."""
         deployment = next(
-            i for i in load("branding_static").render(THEME)["items"] if i["kind"] == "Deployment"
+            i
+            for i in load("branding_static").render(THEME)["items"]
+            if i["kind"] == "Deployment"
         )
         pod = deployment["spec"]["template"]["spec"]
         assert not pod["automountServiceAccountToken"]
@@ -101,7 +106,9 @@ class AuthentikBrandingTests(unittest.TestCase):
     def test_ingress_is_only_public_static_prefix(self) -> None:
         """Only the public static prefix is exposed via ingress and TLS."""
         ingress = next(
-            i for i in load("branding_static").render(THEME)["items"] if i["kind"] == "Ingress"
+            i
+            for i in load("branding_static").render(THEME)["items"]
+            if i["kind"] == "Ingress"
         )
         assert ingress["spec"]["rules"][0]["host"] == "auth.socrat.alchemmist.xyz"
         paths = ingress["spec"]["rules"][0]["http"]["paths"]
@@ -131,8 +138,13 @@ class AuthentikBrandingTests(unittest.TestCase):
     def test_nested_mfa_child_without_challenge_part_is_covered(self) -> None:
         """Nested MFA children lacking a challenge part stay visible and styled."""
         css = (THEME / "theme.css").read_text()
-        assert ":host(:is([part='challenge'],ak-stage-authenticator-validate-code))" in css
-        assert ":host(ak-stage-authenticator-validate-code) .pf-c-button:focus-visible" in css
+        assert (
+            ":host(:is([part='challenge'],ak-stage-authenticator-validate-code))" in css
+        )
+        assert (
+            ":host(ak-stage-authenticator-validate-code) .pf-c-button:focus-visible"
+            in css
+        )
         assert "ak-stage-authenticator-validate-code{display:none" not in css
 
     def test_server_denial_template_is_scoped_and_centered(self) -> None:
@@ -144,7 +156,10 @@ class AuthentikBrandingTests(unittest.TestCase):
             in css
         )
         assert ".pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary" in css
-        assert ".pf-c-page__drawer .ak-c-form-static .username{overflow-wrap:anywhere" in css
+        assert (
+            ".pf-c-page__drawer .ak-c-form-static .username{overflow-wrap:anywhere"
+            in css
+        )
         assert "ak-back-home{display:none" not in css
         assert "pf-icon-error-circle-o{display:none" not in css
 
@@ -283,7 +298,10 @@ class NatureBackgroundTests(unittest.TestCase):
         """Early single-layer scenes stay within the AVIF transfer budget."""
         css = (THEME / "theme.css").read_text()
         assert "@import url('__ASSET_NATURE_SCENE__')" in css
-        assert "ak-drawer#flow-drawer{min-height:100svh;background:transparent!important}" in css
+        assert (
+            "ak-drawer#flow-drawer{min-height:100svh;background:transparent!important}"
+            in css
+        )
         for photo in json.loads((THEME / "nature.json").read_text())["photos"]:
             for variant, cap in [("desktop", 220000), ("mobile", 100000)]:
                 assert photo[variant + "AvifBytes"] <= cap
@@ -293,7 +311,10 @@ class NatureBackgroundTests(unittest.TestCase):
             assert photo["previewBytes"] < preview_byte_cap
             assert photo["sceneCssBytes"] < scene_css_byte_cap
             scene = (
-                THEME / json.loads((THEME / "assets.json").read_text())[photo["sceneCss"]]["path"]
+                THEME
+                / json.loads((THEME / "assets.json").read_text())[photo["sceneCss"]][
+                    "path"
+                ]
             )
             assert "data:image/webp;base64," in scene.read_text()
             assert "javascript" not in scene.read_text()
@@ -314,10 +335,14 @@ class NatureBackgroundTests(unittest.TestCase):
         assert len(all_files) == len(json.loads((THEME / "assets.json").read_text()))
         # All projected assets together stay under the sixteen megabyte cap.
         total_asset_cap = 16000000
-        assert sum(len(base64.b64decode(v)) for v in all_files.values()) < total_asset_cap
+        assert (
+            sum(len(base64.b64decode(v)) for v in all_files.values()) < total_asset_cap
+        )
         deployment = next(i for i in items if i["kind"] == "Deployment")
         volumes = deployment["spec"]["template"]["spec"]["volumes"]
-        sources = next(v for v in volumes if v["name"] == "assets")["projected"]["sources"]
+        sources = next(v for v in volumes if v["name"] == "assets")["projected"][
+            "sources"
+        ]
         assert {s["configMap"]["name"] for s in sources} == {
             c["metadata"]["name"] for c in cms if c.get("binaryData")
         }
@@ -325,3 +350,62 @@ class NatureBackgroundTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def test_theme_rollback_does_not_restore_stale_tls_bindings(tmp_path):
+    brand = load("branding")
+    before = {
+        "brand_uuid": "domain",
+        "branding_title": "before",
+        "web_certificate": "old",
+        "client_certificates": ["client-old"],
+    }
+    backup = tmp_path / "backup.json"
+    backup.write_text(
+        json.dumps(
+            {"brand_before": before, "flow_before": {"slug": "flow", "title": "old"}}
+        )
+    )
+    live = {
+        **before,
+        "web_certificate": "renewed",
+        "client_certificates": ["client-new"],
+    }
+    with (
+        patch.object(brand, "exact_brand", return_value=([live], live)),
+        patch.object(brand, "api") as api,
+    ):
+        brand._rollback({}, tmp_path / "journal", backup)
+    assert api.call_args_list[0].args == (
+        "PATCH",
+        "core/brands/domain/",
+        {},
+        {"branding_title": "before"},
+    )
+    assert brand.brand_fields(before, creating=True)["web_certificate"] == "old"
+
+
+@pytest.mark.parametrize(
+    "delta",
+    [
+        {"web_certificate": "serving"},
+        {"client_certificates": ["mutual"]},
+        {"brand_uuid": "foreign"},
+        {"client_certificates": None},
+    ],
+)
+def test_theme_rechecks_tls_ownership_before_deleting(delta):
+    brand = load("branding")
+    current = {
+        "brand_uuid": "domain",
+        "web_certificate": None,
+        "client_certificates": [],
+        **delta,
+    }
+    with (
+        patch.object(brand, "exact_brand", return_value=([current], current)),
+        patch.object(brand, "api") as api,
+        pytest.raises(RuntimeError, match="refusing automatic deletion"),
+    ):
+        brand.delete_unbound_brand({}, "domain")
+    api.assert_not_called()

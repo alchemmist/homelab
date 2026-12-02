@@ -1,0 +1,12 @@
+# Review-only second values file; not selected by the production Application.
+worker:
+  volumes:
+    - name: native-serving-pair
+      secret:
+        secretName: authentik-native-serving-tls
+        defaultMode: 288 # 0440 with the existing fsGroup 1000
+        items:
+          - {key: tls.crt, path: tls.crt}
+          - {key: tls.key, path: tls.key}
+  volumeMounts:
+    - {name: native-serving-pair, mountPath: /certs/authentik-native-serving, readOnly: true}
