@@ -15,6 +15,7 @@
       "tests/test_closed_harbor_paths.py",
       "tests/test_entry_route_blog.py",
       "tests/test_entry_route_bundle.py",
+      "tests/test_entry_route_img_proxy.py",
       "tests/test_entry_route_lms.py",
       "tests/test_entry_route_monori.py",
       "tests/test_entry_route_wishlist.py",

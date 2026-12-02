@@ -10,7 +10,7 @@ import yaml
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from services.public_entry.route_bundle import compose
 
-OWNERS = ("blog", "monori", "wishlist", "lms")
+OWNERS = ("blog", "monori", "wishlist", "lms", "img-proxy")
 
 
 def main(argv=None):
@@ -25,7 +25,9 @@ def main(argv=None):
         fragments = []
         for owner in owners:
             stage = f"owner {owner}"
-            adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
+            adapter = importlib.import_module(
+                f"services.public_entry.routes.{owner.replace('-', '_')}"
+            )
             fragments.append(adapter.compile_route(owner_render(owner=owner), catalog))
         stage = "bundle"
         output = yaml.safe_dump(compose(fragments), sort_keys=True)
