@@ -3,14 +3,14 @@ replicaCount: 1
 nodeName: socrat-5
 image:
   repository: harbor.socrat.alchemmist.xyz/tavrik/backend
-  tag: 012b07c49789735d21afe41d9398326f6bda6da2
-  digest: sha256:e0ba61f6eb9f0775fd507a6d1a965990e301a080a3e74b8a228d95457f36364b
+  tag: e9c119cbcbf92de23c06ac5df101b92f70e7d068
+  digest: sha256:6536802a3f5bc8344132fc3d73adea9eff79df6b886fb532f601d17edb115d79
   pullPolicy: IfNotPresent
 frontend:
   image:
     repository: harbor.socrat.alchemmist.xyz/tavrik/frontend
-    tag: 012b07c49789735d21afe41d9398326f6bda6da2
-    digest: sha256:9e3dd11a89a619d31a0743e1802f0410b7555b8a0a0351456133109368c62063
+    tag: e9c119cbcbf92de23c06ac5df101b92f70e7d068
+    digest: sha256:2705e3ced120640f2c737b94d199a1e4562024459091db1001d4e442d5a01eeb
     pullPolicy: IfNotPresent
 database:
   host: mariadb-common-primary.mariadb.svc.cluster.local
