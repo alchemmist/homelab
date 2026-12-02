@@ -1,6 +1,7 @@
 """Guard the NL watch/RBAC boundary against undeclared rendered Ingress hosts."""
 
 import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -22,6 +23,7 @@ def check_ingress(doc: dict, fallback: str) -> None:
     if ns not in CAT:
         # These explicitly approved routes exist only on HOME; never grant an NL watch.
         home_only = {
+            ("mariadb", "phpmyadmin"): "mariadb.socrat.alchemmist.xyz",
             ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
             ("redis", "redisinsight"): "redis.socrat.alchemmist.xyz",
             ("tavrik", "tavrik"): "tavrik.antropophag.ru",
@@ -98,6 +100,31 @@ def test_effective_nl_discovery_scope() -> None:
         assert set(scope.split(",")) == approved
 
 
+def _manifest_files(path: Path, *, recurse: bool) -> list[Path]:
+    files = path.rglob("*") if recurse else path.iterdir()
+    return sorted(f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"})
+
+
+def test_recursive_ingress_scope(tmp_path: Path) -> None:
+    """Nested manifests belong to recursive sources, not their shallow neighbors."""
+    nested = tmp_path / "tenant"
+    nested.mkdir()
+    files = [nested / ("ui" + ext) for ext in (".yaml", ".yml", ".json")]
+    for file in files:
+        file.touch()
+    assert _manifest_files(tmp_path, recurse=False) == []
+    assert _manifest_files(tmp_path, recurse=True) == sorted(files)
+    with pytest.raises(AssertionError):
+        check_ingress(
+            {
+                "kind": "Ingress",
+                "metadata": {"name": "phpmyadmin"},
+                "spec": {"rules": [{"host": "other.socrat.alchemmist.xyz"}]},
+            },
+            "mariadb",
+        )
+
+
 def test_public_ingresses() -> None:
     """Inspect local Argo charts with their actual release names and production values."""
     targets, _ = argocd_targets()
@@ -114,7 +141,9 @@ def test_public_ingresses() -> None:
             path = ROOT / src["path"]
             if (path / "Chart.yaml").exists():
                 continue
-            for file in path.glob("*.yaml"):
+            for file in _manifest_files(
+                path, recurse=src.get("directory", {}).get("recurse") is True
+            ):
                 for doc in yaml.safe_load_all(file.read_text()):
                     if doc:
                         check_ingress(doc, spec["destination"]["namespace"])
