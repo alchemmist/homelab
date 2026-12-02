@@ -259,3 +259,23 @@ def test_probe_total_deadline_interrupts_slow_progress():
 
     with pytest.raises(TimeoutError):
         wire.timed_observe(slow, 0.05)
+
+
+def test_truncated_404_is_not_a_valid_off_response(monkeypatch):
+    import socket
+
+    import pytest
+
+    from ci.quality import moscow_marker_wire as wire
+
+    local, remote = socket.socketpair()
+    with remote:
+        remote.sendall(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 20\r\n\r\n404 page not found\n"
+        )
+        remote.shutdown(socket.SHUT_WR)
+        monkeypatch.setattr(
+            wire.socket, "create_connection", lambda *args, **kwargs: local
+        )
+        with pytest.raises(ValueError, match="incomplete"):
+            wire.sample(wire.MARKER, "/ingress-check", False, 64)

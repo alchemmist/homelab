@@ -27,7 +27,10 @@ def sample(host, path, tls, limit):
             )
             with http.client.HTTPResponse(conn) as response:
                 response.begin()
-                return response.status, response.read(limit + 1)
+                body = response.read(limit + 1)
+                if response.length not in (0, None):
+                    raise ValueError("incomplete or oversized response")
+                return response.status, body
 
 
 def observe(request=sample):
