@@ -128,3 +128,36 @@ def test_backend_requires_live_service_and_pod_identity_not_reused_names():
         mapping[key] = old
     slices["items"].append(slices["items"][0])
     assert seen() is None
+
+
+def test_private_wire_needs_both_controls_and_exact_http_responses():
+    from ci.quality import moscow_marker_wire as wire
+
+    sequence = [
+        (200, wire.TITLE),
+        (404, b"404 page not found\n"),
+        (404, b"404 page not found\n"),
+        (200, wire.TITLE),
+    ]
+    calls = []
+
+    def run(values):
+        iterator = iter(values)
+
+        def request(*args):
+            calls.append(args)
+            return next(iterator)
+
+        return wire.observe(request)
+
+    assert run(sequence) == "private-off-responses-observed"
+    assert calls == [
+        (wire.BLOG, "/", True, 262144),
+        (wire.MARKER, "/ingress-check", False, 64),
+        (wire.MARKER, "/ingress-check/", False, 64),
+        (wire.BLOG, "/", True, 262144),
+    ]
+    for index, value in enumerate(sequence):
+        drift = sequence.copy()
+        drift[index] = (value[0], b"different route")
+        assert run(drift) != "private-off-responses-observed"

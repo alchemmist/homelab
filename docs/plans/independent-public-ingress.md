@@ -1093,3 +1093,21 @@ Use `--backend` on that same command to require one Ready endpoint on
 reference to the live Service UID and the target reference, IP and node to the
 live Ready Pod before reporting its UID. A different UID on a later read is
 not evidence of an in-place rollback. Neither mode sends a marker request.
+
+After `--backend` reports the reviewed off state, use an **already authorized**
+private probe in `traefik-moscow` (label `homelab.alchemmist.xyz/moscow-probe=true`,
+Python 3 and a trusted CA bundle). Confirm the current `traefik-moscow` Service
+still owns `10.43.141.219`, TCP 80/443. Stop on mismatch or absent probe; do not
+relabel a workload, use the public relay or port-forward as a substitute.
+
+```sh
+kubectl --context=Socrat --request-timeout=30s -n traefik-moscow exec -i "$PROBE" \
+  -c "$CONTAINER" -- python3 - < ci/quality/moscow_marker_wire.py
+```
+
+This samples the exact HTTP marker path and trailing slash between two trusted
+HTTPS `www` title checks on the same numeric private Service. Require the exact
+Traefik default 404 body for both HTTP requests. Record the timestamps, probe
+UID, reviewed Git revision and backend UID separately; repeat the control-plane
+check afterwards. This is a sampled off-state data path, not active marker
+selection, proof of uninterrupted access, public traffic, or permission to sync.
