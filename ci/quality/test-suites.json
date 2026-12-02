@@ -13,6 +13,7 @@
       "tests/test_browser_auth_policy.py",
       "tests/test_browser_watchdog.py",
       "tests/test_closed_harbor_paths.py",
+      "tests/test_monori_issuer_endpoints.py",
       "tests/test_coredns_placement_recovery.py",
       "tests/test_dashboard_descriptions.py",
       "tests/test_deployment_ownership.py",
@@ -127,7 +128,8 @@
       "tests/test_webui_tool_guard.py",
       "tests/test_wg_peer15_relay.py",
       "tests/test_wishlist_images.py",
-      "tests/test_wishlist_observability.py"
+      "tests/test_wishlist_observability.py",
+      "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
       "tests/openhands/test_oidc.py",
@@ -160,6 +162,7 @@
       "tests/test_app_iam.py",
       "tests/test_argocd_refresh.py",
       "tests/test_authentik_branding.py",
+      "tests/test_authentik_native_serving_candidate.py",
       "tests/test_browser_test_runner.py",
       "tests/test_cats_image.py",
       "tests/test_control_plane_safety_rules.py",

@@ -1,0 +1,165 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: phpmyadmin-config, namespace: mariadb}
+data:
+  config.user.inc.php: |
+    <?php
+    // Only the loopback OIDC gateway can reach Apache. The proxy replaces
+    // X-Forwarded-Email with the verified sub (oidc-email-claim=sub).
+    $subject = strtolower($_SERVER['HTTP_X_FORWARDED_EMAIL'] ?? '');
+    if (!in_array($subject, ['9e33877a-3eaa-4541-98eb-8cdc10088ef6', '9e33877a3eaa454198eb8cdc10088ef6'], true)) {
+        http_response_code(403);
+        exit('No database account assigned to this identity.');
+    }
+    $cfg['Servers'][1]['auth_type'] = 'config';
+    $cfg['Servers'][1]['user'] = 'pma_alchemmist';
+    $cfg['Servers'][1]['password'] = file_get_contents('/run/pma-db/password');
+    $cfg['AllowArbitraryServer'] = false;
+    $cfg['Servers'][1]['AllowRoot'] = false;
+    $cfg['Servers'][1]['AllowNoPassword'] = false;
+    $cfg['Servers'][1]['ssl_verify'] = true;
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: phpmyadmin, namespace: mariadb}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: phpmyadmin}}
+  template:
+    metadata: {labels: {app: phpmyadmin}}
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - {key: kubernetes.io/hostname, operator: In, values: [socrat-1, socrat-0]}
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - {key: kubernetes.io/hostname, operator: In, values: [socrat-1]}
+      automountServiceAccountToken: false
+      containers:
+        - name: phpmyadmin
+          image: mirror.gcr.io/library/phpmyadmin:5.2.3-apache # verified import: @sha256:ec508ad6e288af0fe9a56ce70c6cc8e1a7207fb7ab273f1f9fd2052f5151434a
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              sed -i 's/^Listen 80$/Listen 127.0.0.1:8080/' /etc/apache2/ports.conf
+              sed -i 's/<VirtualHost \*:80>/<VirtualHost 127.0.0.1:8080>/' /etc/apache2/sites-available/000-default.conf
+              exec /docker-entrypoint.sh apache2-foreground
+          env:
+            - {name: PMA_HOST, value: mariadb-common-primary.mariadb.svc.cluster.local}
+            - {name: PMA_SSL, value: '1'}
+            - {name: PMA_SSL_VERIFY, value: '1'}
+            - {name: PMA_SSL_CA, value: /etc/mariadb-ca/ca.crt}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          readinessProbe: {exec: {command: [php, -r, "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]}}
+          volumeMounts:
+            - {name: ca, mountPath: /etc/mariadb-ca, readOnly: true}
+            - {name: personal-db, mountPath: /run/pma-db, readOnly: true}
+            - {name: config, mountPath: /etc/phpmyadmin/config.user.inc.php, subPath: config.user.inc.php, readOnly: true}
+        - name: oauth2-proxy
+          image: >-
+            quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+          securityContext:
+            runAsUser: 65532
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources: {requests: {cpu: 20m, memory: 32Mi}, limits: {memory: 128Mi}}
+          args:
+            - --http-address=0.0.0.0:4180
+            - --provider=oidc
+            - --oidc-issuer-url=https://auth.socrat.alchemmist.xyz/application/o/phpmyadmin/
+            - --redirect-url=https://mariadb.socrat.alchemmist.xyz/oauth2/callback
+            - --upstream=http://127.0.0.1:8080/
+            - --scope=openid profile groups
+            - --oidc-email-claim=sub
+            - --oidc-groups-claim=groups
+            - --allowed-group=phpmyadmin-reader
+            - --allowed-group=homelab-owner
+            - --email-domain=*
+            - --code-challenge-method=S256
+            - --reverse-proxy=true
+            - --skip-provider-button=true
+            - --session-cookie-minimal=true
+            - --cookie-expire=30m
+            - --cookie-name=__Host-phpmyadmin_oidc
+            - --cookie-secure=true
+            - --cookie-httponly=true
+            - --cookie-samesite=lax
+            - --cookie-path=/
+            - --pass-access-token=false
+            - --pass-authorization-header=false
+            - --pass-basic-auth=false
+            - --pass-user-headers=true
+            - --request-logging=false
+          env:
+            - name: OAUTH2_PROXY_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: phpmyadmin-oidc, key: client-id}}
+            - name: OAUTH2_PROXY_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: phpmyadmin-oidc, key: client-secret}}
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom: {secretKeyRef: {name: phpmyadmin-oidc, key: cookie-secret}}
+          ports: [{name: proxy, containerPort: 4180}]
+          readinessProbe: {httpGet: {path: /ready, port: proxy}}
+      volumes:
+        - name: personal-db
+          secret: {secretName: pma-alchemmist}
+        - name: ca
+          secret: {secretName: mariadb-common-ca-bundle, items: [{key: ca.crt, path: ca.crt}]}
+        - name: config
+          configMap: {name: phpmyadmin-config}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: phpmyadmin, namespace: mariadb}
+spec:
+  selector: {app: phpmyadmin}
+  ports: [{name: http, port: 80, targetPort: proxy}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: phpmyadmin, namespace: mariadb}
+spec:
+  podSelector: {matchLabels: {app: phpmyadmin}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{port: 4180, protocol: TCP}]
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: phpmyadmin-tls}
+spec:
+  secretName: phpmyadmin-tls
+  dnsNames: [mariadb.socrat.alchemmist.xyz]
+  issuerRef: {name: letsencrypt-http01, kind: ClusterIssuer}
+...
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: phpmyadmin
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.tls: "true"
+    traefik.ingress.kubernetes.io/router.observability.accesslogs: "false"
+    traefik.ingress.kubernetes.io/router.observability.tracing: "false"
+spec:
+  ingressClassName: traefik
+  tls: [{hosts: [mariadb.socrat.alchemmist.xyz], secretName: phpmyadmin-tls}]
+  rules:
+    - host: mariadb.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: {service: {name: phpmyadmin, port: {number: 80}}}
+...

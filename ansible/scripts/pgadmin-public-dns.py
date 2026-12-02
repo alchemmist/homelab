@@ -13,6 +13,8 @@ from pathlib import Path
 CURRENT = Path("/usr/local/libexec/public_dns_zone.py")
 PROFILE = "redisinsight" if "redisinsight" in Path(__file__).name else "pgadmin"
 NAME = "redis.socrat" if PROFILE == "redisinsight" else "pg.socrat"
+if "phpmyadmin" in Path(__file__).name:
+    PROFILE, NAME = "phpmyadmin", "mariadb.socrat"
 ROOT = Path(f"/var/lib/homelab-{PROFILE}-public-dns")
 
 
