@@ -46,8 +46,10 @@ class RouteInstaller:
             timeout=90,
             check=False,
         )
-        if proc.returncode or not proc.stdout.strip():
-            raise ValueError("route compilation rejected")
+        if proc.returncode:
+            raise ValueError(f"route compilation rejected (exit {proc.returncode})")
+        if not proc.stdout.strip():
+            raise ValueError("route compiler emitted no snapshot")
         candidate = proc.stdout
         fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         temporary = None

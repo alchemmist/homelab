@@ -123,3 +123,17 @@ def test_relative_directory_is_bound_at_creation(tmp_path, monkeypatch):
     monkeypatch.chdir(other)
     writer.stage(("blog",))
     assert (tmp_path / "private/routes.yaml").is_file() and not list(other.iterdir())
+
+
+def test_rejected_compiler_reports_only_exit_status(tmp_path, monkeypatch):
+    import subprocess
+
+    writer = RouteInstaller(tmp_path / "private")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess([], 2, b"partial", b"private"),
+    )
+    with pytest.raises(ValueError, match=r"^route compilation rejected \(exit 2\)$"):
+        writer.stage(("blog",))
+    assert not list(writer.directory.iterdir())
