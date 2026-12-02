@@ -1073,3 +1073,25 @@ Chart по умолчанию выдаёт пустой ingress именно в 
 даже при prune=false. Для отката снять параметр `allowNlFlannelPeer` в релизе
 или задать false. Базовые Pod/namespace selectors и egress к Authentik прежние.
 Это восстанавливает текущий путь, но не независимость Москвы от NL.
+
+### Status proxy: three-site placement rehearsal and acceptance boundary
+
+`publicEntry.kumaPolicyProxy.includeMoscowInSpread` is an offline placement
+option, not selected by the `uptime-kuma` Application. With spread already on,
+it admits `socrat-4` to the required hostname list, tolerates the exact Moscow
+bootstrap taint and requests three replicas. The current two-host route compiler
+admission intentionally rejects that changed Deployment for **both** status
+names. Do not select the option in Argo on the strength of the placement test:
+first review the complete owner render and its route admission together.
+
+Even an observed third Ready proxy would not prove Moscow-only status service.
+Its readiness probe calls `/api/v1/config` through Gatus; TCP liveness only
+checks the listener. Gatus currently has a single replica (`Recreate`) and uses
+PostgreSQL for history. A legacy redirect or a config response is not evidence
+that history can still be read or advances without HOME/NL. For a separately
+authorized rollout collect the reconciled revision, current Service/EndpointSlice
+and Ready Pod identities on all three nodes; sample a fresh history advance
+through the intended entrance without changing monitor configuration. Record
+which dependencies remained reachable. For rollback, revert desired placement,
+verify the two-site endpoints and repeat both status-name checks. Neither
+rollback nor a survivor test has been performed by the Helm rehearsal.

@@ -244,7 +244,8 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
 
     import yaml
 
-    from ci.quality.closed_status_owner import NS, PROXY, SPREAD, owner_objects
+    from ci.quality.closed_root_owners import CATALOG
+    from ci.quality.closed_status_owner import NS, PROXY, SPREAD, admission, owner_objects
     from ci.quality.public_web import ROOT
 
     flag = "publicEntry.kumaPolicyProxy.includeMoscowInSpread"
@@ -270,6 +271,10 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
     spread = ["--set", SPREAD + "=true"]
     assert render(*spread, "--set", flag + "=false") == baseline
     three = render(*spread, "--set", flag + "=true")
+    catalog = yaml.safe_load(CATALOG.read_text())
+    accepted = {"closedStatus": True, "closedStatusRedirect": True}
+    assert admission(list(baseline.values()), catalog) == accepted
+    assert admission(list(three.values()), catalog) == dict.fromkeys(accepted, False)
     spec = three["Deployment", PROXY]["spec"]
     assert spec["replicas"] == 3
     spec["replicas"] = 2
