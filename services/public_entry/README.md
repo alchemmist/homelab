@@ -67,3 +67,12 @@ This returns an in-memory batch, not persistent revocation, a freshness lease,
 a global cross-source transaction, or a listener acknowledgment. A runtime
 would still need bounded reads, an independently trusted approval source and
 consumer-visible fencing. No production grant or runtime wiring is included.
+
+`route_install.RouteInstaller` is a local, single-writer staging rehearsal on a
+trusted private parent directory. It creates a new dedicated directory, runs
+this checkout's route compiler and atomically replaces `routes.yaml`. Withdraw
+one owner by staging the explicit remaining nonempty set. No caller-supplied
+route bytes, empty-set withdrawal, restart adoption, shared directory, keys,
+cluster writes or provider acknowledgement. If directory fsync fails after
+rename, the new file may already be visible: do not infer rollback. This does
+not change the projected ConfigMap in the disposable runtime chart.
