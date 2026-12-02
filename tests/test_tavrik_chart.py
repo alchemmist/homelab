@@ -1,6 +1,7 @@
-"""Offline acceptance contracts for Tavrik's inactive pilot bootstrap."""
+"""Offline acceptance contracts for Tavrik releases."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
@@ -76,35 +77,44 @@ def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
     )
 
 
-def test_images_match_both_paired_release_values_and_existing_build() -> None:
+def test_paired_immutable_images_and_digest_precedence() -> None:
     defaults = yaml.safe_load((CHART / "values.yaml").read_text())
     release = yaml.safe_load(RELEASE.read_text())
-    for path in [("image",), ("frontend", "image")]:
+    for component, path in [("backend", ("image",)), ("frontend", ("frontend", "image"))]:
         left, right = defaults, release
         for key in path:
             left, right = left[key], right[key]
         assert left == right
-    objects = render()
+        assert right["repository"] == f"harbor.socrat.alchemmist.xyz/tavrik/{component}"
+        assert re.fullmatch(r"[a-f0-9]{40}", right["tag"])
+        assert re.fullmatch(r"sha256:[a-f0-9]{64}", right["digest"])
+    assert release["image"]["tag"] == release["frontend"]["image"]["tag"]
+    # Distinct fixture digests prove component mapping without pinning CI to
+    # the bootstrap release forever. Image existence is checked by publishing.
+    objects = render("image.digest=sha256:" + "1" * 64, "frontend.image.digest=sha256:" + "2" * 64)
     web = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
     images = {container["name"]: container["image"] for container in web["containers"]}
-    assert images == {
-        "backend": (
-            "harbor.socrat.alchemmist.xyz/tavrik/backend@"
-            "sha256:85b3b6f0da1b9c9219cf3456fe2feec15ed29baafebbb35bcfd5c55d5e817016"
-        ),
-        "frontend": (
-            "harbor.socrat.alchemmist.xyz/tavrik/frontend@"
-            "sha256:e2a62418215845c27435e78af5090f20d7c638c4ccd3a03d83c55027841421f0"
-        ),
-    }
+    assert set(images) == {"backend", "frontend"}
+    assert images["backend"] == "harbor.socrat.alchemmist.xyz/tavrik/backend@sha256:" + "1" * 64
+    assert images["frontend"] == "harbor.socrat.alchemmist.xyz/tavrik/frontend@sha256:" + "2" * 64
     assert web["imagePullSecrets"] == [{"name": "tavrik-harbor-pull"}]
     migration = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"]["spec"]
     assert migration["containers"][0]["image"] == images["backend"]
     fallback = object_named(
-        render("image.digest=", "frontend.image.digest="), "Deployment", "tavrik"
+        render(
+            "image.digest=",
+            "frontend.image.digest=",
+            "image.tag=" + "a" * 40,
+            "frontend.image.tag=" + "b" * 40,
+        ),
+        "Deployment",
+        "tavrik",
     )
-    for container in fallback["spec"]["template"]["spec"]["containers"]:
-        assert container["image"].endswith(":b66f7dcb56bd1cfc4039c933ab28ba2011eb8bd1")
+    tagged = {
+        item["name"]: item["image"] for item in fallback["spec"]["template"]["spec"]["containers"]
+    }
+    assert tagged["backend"] == "harbor.socrat.alchemmist.xyz/tavrik/backend:" + "a" * 40
+    assert tagged["frontend"] == "harbor.socrat.alchemmist.xyz/tavrik/frontend:" + "b" * 40
 
 
 def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
