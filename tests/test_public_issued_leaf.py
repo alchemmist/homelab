@@ -248,27 +248,30 @@ def test_current_issued_leaf(issued: Issue) -> None:
     )
 
 
-def test_monori_matches_only_its_pinned_single_name_issuance() -> None:
-    i = _issue("monori")
-    assert audit.OWNERS["monori"] == (
-        "monori",
-        "monori-tls",
-        "monori.alchemmist.xyz",
-        frozenset({"monori.alchemmist.xyz"}),
-    )
-    anchor = audit.issuance_anchor("monori", i.catalog, [i.cert], [i.request], i.now)
+@pytest.mark.parametrize(
+    ("owner", "host"),
+    [
+        ("monori", "monori.alchemmist.xyz"),
+        ("socrat-home", "socrat.alchemmist.xyz"),
+    ],
+)
+def test_single_name_owner_matches_only_its_pinned_issuance(owner: str, host: str) -> None:
+    i = _issue(owner)
+    pin = f"{owner}-tls"
+    assert audit.OWNERS[owner] == (owner, pin, host, frozenset({host}))
+    anchor = audit.issuance_anchor(owner, i.catalog, [i.cert], [i.request], i.now)
     assert anchor.sha256 == i.fingerprint
-    assert anchor.source == ("monori", "monori-tls")
+    assert anchor.source == (owner, pin)
     other = _issue("wiki")
     with pytest.raises(NoEvidenceError, match="^invalid-request-owner$"):
-        audit.issuance_anchor("monori", i.catalog, [i.cert], [other.request], i.now)
-    # Keep Monori metadata intact; the coherent foreign CSR/leaf pair must
+        audit.issuance_anchor(owner, i.catalog, [i.cert], [other.request], i.now)
+    # Keep owner metadata intact; the coherent foreign CSR/leaf pair must
     # reach the SAN comparison rather than failing on ownership or key pairing.
     wrong_san = deepcopy(i.request)
     wrong_san["spec"]["request"] = other.request["spec"]["request"]
     wrong_san["status"]["certificate"] = other.request["status"]["certificate"]
     with pytest.raises(NoEvidenceError, match="^issued-san-mismatch$"):
-        audit.issuance_anchor("monori", i.catalog, [i.cert], [wrong_san], i.now)
+        audit.issuance_anchor(owner, i.catalog, [i.cert], [wrong_san], i.now)
 
 
 def _one(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:

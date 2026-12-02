@@ -1106,3 +1106,11 @@ The scheduled observer failed at `idp_users` (DNS, 22:22), completed at 22:24,
 and failed at `idp_groups` (timeout, 22:25); neither failure reported a mutation.
 Do not attribute the timeout to `.46`. After an owner-approved repair, verify actual
 CoreDNS forwarding and consecutive natural observer runs, not just `/etc/resolv.conf`.
+
+The first scheduled renewal among the 34 managed source pins in the 2 December
+snapshot is `socrat-home/socrat-home-tls` (`renewalTime` 10 December 17:42:26 UTC).
+Use `uv run python -m ci.quality.public_issued_leaf socrat-home` before and after
+natural issuance. At baseline the current revision was 1; HOME and Moscow presented
+the validated leaf, but the workstation could not connect to NL. Compare the next
+Certificate revision and CertificateRequest as well as the live leaf: a scheduled
+time or another match of revision 1 is not renewal. Do not trigger issuance.
