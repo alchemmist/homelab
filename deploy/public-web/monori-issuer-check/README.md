@@ -52,3 +52,22 @@ that DNS SAN on every selected server, use that exact name for upstream TLS
 verification, and keep the original public Host for OIDC. Require independent
 issuer/trust provenance and renewal on both legs. Do not pin a sampled leaf,
 trust a Pod IP as identity, or turn off hostname verification for token traffic.
+
+### Prefer the existing native Service when it can terminate trusted TLS
+
+A proxy is not required just to remove the HOME alias: the existing
+`identity/authentik-server` ClusterIP already fronts the three native port-9443
+listeners. Run `python3 -IB - --native-https` from the backend using `check.py`
+on stdin. It tests that Service on 443 with the original SNI, ordinary trust
+and no forwarding header injected by the client. Discovery/JWKS must match the
+trusted HOME samples before and after. A Service sample covers one selected
+backend per connection: verify all Ready endpoints separately before a switch.
+This does not exercise code exchange, user login, renewal or outage survival.
+
+Authentik 2026.8.6's native keypair **generate** action produces a self-signed
+keypair, not a CSR for the ready public ACME issuer. Generating one with the
+right SAN and selecting it as a Brand web certificate alone will not make it
+trusted by unmodified Monori. Use a distinct, managed serving key with approved
+issuance, renewal and delivery to the native HTTPS servers, or separately
+review narrowly scoped client trust and rotation. Do not select or rotate an
+OIDC signing key for this purpose. No Brand API operation is part of the probe.

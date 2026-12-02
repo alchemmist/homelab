@@ -37,3 +37,29 @@ def test_missing_or_changed_destinations_reject(field):
             CHECK({**META, field: value})
     with pytest.raises(ValueError):
         CHECK({k: v for k, v in META.items() if k != field})
+
+
+def test_direct_service_rechecks_home_and_never_uses_cleartext():
+    module = runpy.run_path(
+        str(
+            Path(__file__).resolve().parents[1]
+            / "deploy/public-web/monori-issuer-check/check.py"
+        )
+    )
+    observed = []
+
+    def snap(ip, tls):
+        observed.append((ip, tls))
+        if ip == module["BACK"]:
+            raise ValueError("rejected")
+        return "public metadata"
+
+    with pytest.raises(ValueError, match="rejected"):
+        module["native_service"](snap)
+    assert observed == [
+        (module["HOME"], True),
+        (module["BACK"], True),
+        (module["HOME"], True),
+    ]
+    assert module["native_service"](lambda *_: "same")
+    assert not module["native_service"](lambda ip, _: ip)
