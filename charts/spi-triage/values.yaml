@@ -22,7 +22,6 @@ durableWaitEnabled: false
 llmMinuteTokens: 30000
 queueUI:
   enabled: false
-  hostAliases: []
   nodeName: socrat-3
   authEgressCIDRs: []
   oidc:
