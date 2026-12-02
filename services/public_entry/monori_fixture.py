@@ -51,10 +51,30 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         if (
             not isinstance(doc, dict)
             or not isinstance(doc.get("metadata"), dict)
-            or doc.get("kind") not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
+            or doc.get("kind")
+            not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
             or doc["metadata"].get("namespace") != namespace
         ):
             raise ValueError("unexpected fixture resource")
+    runtime = "monori-file-runtime"
+    expected = {
+        ("v1", "ConfigMap", "monori-compiled"),
+        ("v1", "ConfigMap", runtime + "-tls"),
+        ("v1", "Service", runtime),
+        ("apps/v1", "Deployment", runtime),
+        ("networking.k8s.io/v1", "NetworkPolicy", runtime),
+        ("networking.k8s.io/v1", "NetworkPolicy", runtime + "-monori-egress"),
+    }
+    for doc in docs:
+        identity = (doc.get("apiVersion"), doc["kind"], doc["metadata"].get("name"))
+        if (
+            not all(isinstance(part, str) for part in identity)
+            or identity not in expected
+        ):
+            raise ValueError("unexpected fixture resource")
+        expected.remove(identity)
+    if expected:
+        raise ValueError("unexpected fixture resource")
     # Emit isolation policies before the workload for first-time consumers.
     docs.sort(
         key=lambda doc: {
