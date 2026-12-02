@@ -210,14 +210,16 @@ def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
 
     # Preserve the actual Helm owner render; change only the file-runtime output.
     original = fixture.subprocess.check_output
-    for namespace in (None, "other-namespace"):
+    for namespace in (None, "other-namespace", "empty-doc"):
 
         def bad_chart(argv, **kwargs):
             data = original(argv, **kwargs)
             if str(fixture.CHART) not in argv:
                 return data
             docs = list(yaml.safe_load_all(data))
-            if namespace is None:
+            if namespace == "empty-doc":
+                docs.append(None)
+            elif namespace is None:
                 del docs[0]["metadata"]["namespace"]
             else:
                 docs[0]["metadata"]["namespace"] = namespace

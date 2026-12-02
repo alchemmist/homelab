@@ -49,7 +49,9 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
     docs.extend(yaml.safe_load_all(chart))
     for doc in docs:
         if (
-            doc["kind"] not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
+            not isinstance(doc, dict)
+            or not isinstance(doc.get("metadata"), dict)
+            or doc.get("kind") not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
             or doc["metadata"].get("namespace") != namespace
         ):
             raise ValueError("unexpected fixture resource")
