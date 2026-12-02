@@ -1111,3 +1111,13 @@ Traefik default 404 body for both HTTP requests. Record the timestamps, probe
 UID, reviewed Git revision and backend UID separately; repeat the control-plane
 check afterwards. This is a sampled off-state data path, not active marker
 selection, proof of uninterrupted access, public traffic, or permission to sync.
+
+Before the wire sample, check the selected container without installing anything:
+
+```sh
+kubectl --context=Socrat --request-timeout=10s -n traefik-moscow exec "$PROBE" \
+  -c "$CONTAINER" -- python3 -c 'import http.client, signal, socket, ssl, sys; assert sys.version_info >= (3, 10) and hasattr(signal, "setitimer") and ssl.create_default_context().get_ca_certs()'
+```
+
+A failed preflight or missing verdict line is **not sampled**, not a controller
+response. Stop rather than changing the image, CA bundle or probe permissions.
