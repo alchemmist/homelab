@@ -13,6 +13,7 @@
       "tests/test_browser_auth_policy.py",
       "tests/test_browser_watchdog.py",
       "tests/test_closed_harbor_paths.py",
+      "tests/test_monori_issuer_endpoints.py",
       "tests/test_coredns_placement_recovery.py",
       "tests/test_dashboard_descriptions.py",
       "tests/test_deployment_ownership.py",

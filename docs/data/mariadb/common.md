@@ -1,6 +1,6 @@
 # MariaDB common operations
 
-Argo applications `mariadb-operator-crds`, `mariadb-operator` and `mariadb-common` own the API, controller and data plane respectively. Keep the CRDs installed: deleting them deletes their custom resources. Do not prune or remove claims to troubleshoot. Use Git and reconcile only the affected application.
+Argo applications `mariadb-operator` (controller and CRDs) and `mariadb-platform` (data plane, including `mariadb-common`) own the deployment. Keep the CRDs installed: deleting them deletes their custom resources. Do not prune or remove claims to troubleshoot. Use Git and reconcile only the affected application.
 
 ## Check the live topology
 

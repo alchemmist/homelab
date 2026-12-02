@@ -2,14 +2,15 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: mariadb-common
+  name: mariadb-platform
   namespace: argocd
 spec:
   project: default
   source:
     repoURL: https://github.com/alchemmist/homelab.git
     targetRevision: main
-    path: deploy/platform/mariadb-common
+    path: deploy/platform/mariadb-platform
+    directory: {recurse: true}
   destination:
     namespace: mariadb
     server: https://kubernetes.default.svc

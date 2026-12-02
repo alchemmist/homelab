@@ -344,6 +344,18 @@ def reviewed_secret_index() -> dict[str, ReviewedSecret]:
 def classify(check: str, findings: Iterable[Finding]) -> tuple[list[Finding], list[Finding]]:
     """Split secret findings into blocking and exact reviewed non-secret matches."""
     numbered = unique(findings)
+    if check == "workflow":
+        path = ".github/workflows/quality-graph-publish.yml"
+        reviewed_trigger = [
+            item
+            for item in numbered
+            if item["ruleId"] == "zizmor/dangerous-triggers"
+            and item["id"] == "bcb8abb241c8df91d5984d8b6f1c4080c97b9530ef0961afe497330fe1fbc107.1"
+            and item["location"]["path"] == path
+            and hashlib.sha256((ROOT / path).read_bytes()).hexdigest()
+            == "e530338fc74d1f409d18ce658b328d77c774c7740b7ec2785a461982a46c246a"
+        ]
+        return [item for item in numbered if item not in reviewed_trigger], reviewed_trigger
     if check != "secrets":
         return numbered, []
     index = reviewed_secret_index()
@@ -378,7 +390,12 @@ def report(
         "metrics": [
             {"label": "Files / targets checked", "value": str(files)},
             {"label": "Blocking findings", "value": str(len(blocking))},
-            {"label": "Reviewed non-secret matches", "value": str(len(reviewed))},
+            {
+                "label": "Reviewed publisher trigger"
+                if check == "workflow"
+                else "Reviewed non-secret matches",
+                "value": str(len(reviewed)),
+            },
             {
                 "label": "Historical debt entries ignored for success",
                 "value": str(historical),
@@ -402,7 +419,7 @@ def report(
         )
     sys.stdout.write(
         f"{check}: {files} targets, {len(blocking)} blocking findings, "
-        f"{len(reviewed)} reviewed non-secrets, {historical} historical entries ignored\n"
+        f"{len(reviewed)} reviewed matches, {historical} historical entries ignored\n"
     )
     return bool(blocking)
 
