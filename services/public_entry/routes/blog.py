@@ -1,9 +1,10 @@
 """Compile only the reviewed www blog owner; never the shared apex or object routes."""
 
+from ci.quality.closed_root_backend import Obj, view
 from ci.quality.closed_root_owners import eligible
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Return the native all-method root route after complete owner admission.
 
     This fragment covers www only. TLS material and admission of other owners
@@ -13,7 +14,7 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         if not eligible(objects, catalog, owner="blog"):
             message = "blog owner drift"
             raise ValueError(message)
-        if any(o.get("metadata", {}).get("deletionTimestamp") for o in objects):
+        if any(view(o.get("metadata", {})).get("deletionTimestamp") for o in objects):
             message = "blog owner is deleting"
             raise ValueError(message)
     except (KeyError, TypeError, AttributeError) as exc:

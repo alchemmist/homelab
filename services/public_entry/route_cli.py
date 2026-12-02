@@ -31,16 +31,10 @@ def main(argv: list[str] | None = None) -> int:
         stage = "bundle"
         output = yaml.safe_dump(compose(fragments), sort_keys=True)
     except (ValueError, OSError, subprocess.CalledProcessError, yaml.YAMLError) as exc:
-        print(
-            f"Rejected {stage} ({type(exc).__name__}); no routes emitted.",
-            file=sys.stderr,
-        )
+        sys.stderr.write(f"Rejected {stage} ({type(exc).__name__}); no routes emitted.\n")
         return 1
     except ImportError:
-        print(
-            f"Internal adapter load failure at {stage}; no routes emitted.",
-            file=sys.stderr,
-        )
+        sys.stderr.write(f"Internal adapter load failure at {stage}; no routes emitted.\n")
         return 2
     sys.stdout.write(output)
     return 0

@@ -1,9 +1,10 @@
 """File-provider translation of the reviewed Monori frontend owner only."""
 
+from ci.quality.closed_root_backend import Obj
 from ci.quality.closed_root_owners import eligible
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Reject owner drift; retain native frontend routing and Host forwarding."""
     try:
         admitted = eligible(objects, catalog, owner="monori")

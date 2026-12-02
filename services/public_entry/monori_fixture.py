@@ -16,6 +16,7 @@ CHART = Path(__file__).resolve().parents[2] / "deploy/public-web/file-runtime"
 
 
 def render(site: str, *, allow_frontend: bool = False) -> str:
+    """Compile reviewed manifests without contacting a cluster."""
     node = SITES[site]
     namespace = f"public-file-fixture-monori-{site}"
     routes = compose(
@@ -34,7 +35,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
             f"routeConfigMapName=monori-compiled,nodeName={node},monoriFixtureEgress={str(allow_frontend).lower()}",
         ]
     )
-    docs = [
+    docs: list[object] = [
         {
             "apiVersion": "v1",
             "kind": "ConfigMap",
@@ -43,6 +44,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         }
     ]
     docs.extend(yaml.safe_load_all(chart))
+    checked = []
     for doc in docs:
         if (
             not isinstance(doc, dict)
@@ -52,6 +54,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         ):
             message = "unexpected fixture resource"
             raise ValueError(message)
+        checked.append(doc)
     runtime = "monori-file-runtime"
     expected = {
         ("v1", "ConfigMap", "monori-compiled"),
@@ -61,7 +64,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         ("networking.k8s.io/v1", "NetworkPolicy", runtime),
         ("networking.k8s.io/v1", "NetworkPolicy", runtime + "-monori-egress"),
     }
-    for doc in docs:
+    for doc in checked:
         identity = (doc.get("apiVersion"), doc["kind"], doc["metadata"].get("name"))
         if not all(isinstance(part, str) for part in identity) or identity not in expected:
             message = "unexpected fixture resource"
@@ -71,7 +74,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         message = "unexpected fixture resource"
         raise ValueError(message)
     # Emit isolation policies before the workload for first-time consumers.
-    docs.sort(
+    checked.sort(
         key=lambda doc: {
             "NetworkPolicy": 0,
             "ConfigMap": 1,
@@ -79,7 +82,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
             "Deployment": 3,
         }[doc["kind"]]
     )
-    return yaml.safe_dump_all(docs, explicit_start=True)
+    return yaml.safe_dump_all(checked, explicit_start=True)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -89,6 +92,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--allow-frontend", action="store_true")
     args = parser.parse_args(argv)
     sys.stdout.write(render(args.site, allow_frontend=args.allow_frontend))
+    return 0
 
 
 if __name__ == "__main__":

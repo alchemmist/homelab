@@ -1,9 +1,10 @@
 """Translate the reviewed native Wishlist root ingress without changing authentication."""
 
+from ci.quality.closed_root_backend import Obj
 from ci.quality.closed_root_owners import eligible
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Fail closed on owner drift; native root ingress has no method restriction."""
     try:
         admitted = eligible(objects, catalog, owner="wishlist")
