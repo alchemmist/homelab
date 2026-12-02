@@ -43,3 +43,19 @@ def test_owner_render_and_drift():
     )
     with pytest.raises(ValueError):
         compile_route(drift, catalog)
+
+
+def test_validator_error_preserved_for_library_but_not_cli(monkeypatch, capsys):
+    from services.public_entry import route_cli
+    from services.public_entry.routes import monori
+
+    def reject(*args, **kwargs):
+        raise ValueError("synthetic validator reason")
+
+    monkeypatch.setattr(monori, "eligible", reject)
+    with pytest.raises(ValueError, match="^synthetic validator reason$"):
+        monori.compile_route([], {})
+    assert route_cli.main(["--owner", "monori"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "Rejected owner monori (ValueError); no routes emitted.\n"

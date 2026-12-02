@@ -7,7 +7,7 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
     """Reject owner drift; retain native frontend routing and Host forwarding."""
     try:
         admitted = eligible(objects, catalog, owner="monori")
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
+    except (KeyError, TypeError, AttributeError) as exc:
         raise ValueError("unsupported Monori owner observations") from exc
     if not admitted:
         raise ValueError("Monori frontend owner contract not admitted")
