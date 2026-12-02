@@ -1073,3 +1073,36 @@ Chart по умолчанию выдаёт пустой ingress именно в 
 даже при prune=false. Для отката снять параметр `allowNlFlannelPeer` в релизе
 или задать false. Базовые Pod/namespace selectors и egress к Authentik прежние.
 Это восстанавливает текущий путь, но не независимость Москвы от NL.
+
+### 2 December 2026: public acceptance and remaining handoff gates (UTC)
+
+**Accepted as sole surviving public entrance: 0/3.** Do not count three positive HTTPS
+responses as three independent entrances. The Moscow relay still forwards to NL.
+
+| Layer | Observation | Acceptance boundary |
+| --- | --- | --- |
+| Git | [Quality Graph](https://github.com/alchemmist/homelab/actions/runs/46984282535) passed for `769532c82`. The Umami compiler is offline. | Not a file-provider deployment. |
+| Reconciliation | At 22:22, `root`, `traefik-moscow` and `vpn-transit` reported Synced/Healthy at that SHA, with no pending operation. The old host-network relay and the Pod-network rehearsal each had one ready replica. | The watchdog and automated reconciliation remained enabled. |
+| Public DNS | Two `.xyz` authorities returned the expected three glue addresses. From the operator workstation only 2/36 ordinary names at HOME (Authentik and LMS), 0/36 at NL and 0/36 at Moscow met exact self-A and empty authoritative AAAA over both UDP and TCP. NL's UDP A for Umami was inconclusive. | Delegation is not the self-IP gate. The workstation uses a VPN, not an independent external witness. |
+| Public HTTPS | From HOME all three addresses passed TLS for Umami: GET `/api/heartbeat` returned 200, GET `/script.js` 200 and GET `/api/auth/verify` 405. No event was posted. | Address-pinned diagnostics, not ordinary DNS or proof of local termination. |
+
+**Moscow: keep the legacy relay serving.** A verified SSH hop from HOME reached Moscow
+on TCP/2222, separate from the sockets under handoff. This was not an out-of-band test:
+the workstation used `utun4`. The private Services had ready endpoints, but the
+candidate's external witness policy admits only TCP/8080 from a single IPv4 address.
+Do not park the relay based on an HTTP marker. Obtain the old-path owner probe exit
+code and an approved private-path TCP **and** UDP client test with an allowed target.
+Recheck live sockets, ACME Challenges, reconciliation and watchdog state in the
+actual window; use the [release and return sequence](../../charts/vpn-transit/README.md).
+No public port or DNS switch and no public rollback were exercised in these checks.
+
+**System DNS: fix the upstream before migrating more consumers.** On `socrat-5`,
+`ifup@ens18.service` runs the DHCP client. Its lease supplies `10.89.87.46` among
+four resolvers. For `auth.socrat.alchemmist.xyz` only `.46` returned REFUSED for
+both A and AAAA over both transports. Between 22:26:07 and 22:26:27 the running
+CoreDNS replica on that node counted two new forwarded REFUSED responses from `.46`
+without synthetic queries. These are aggregate counters, not a per-request trace.
+The scheduled observer failed at `idp_users` (DNS, 22:22), completed at 22:24,
+and failed at `idp_groups` (timeout, 22:25); neither failure reported a mutation.
+Do not attribute the timeout to `.46`. After an owner-approved repair, verify actual
+CoreDNS forwarding and consecutive natural observer runs, not just `/etc/resolv.conf`.
