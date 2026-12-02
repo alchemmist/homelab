@@ -48,6 +48,8 @@ def observe(request=sample):
     for index in range(2):
         status, body = request(BLOG, "/", True, 262144)
         if status != 200 or len(body) > 262144 or TITLE not in body:
+            if not off:
+                return "off-response-and-blog-control-unconfirmed"
             return "blog-control-unconfirmed"
         if index == 0:
             for path in ("/ingress-check", "/ingress-check/"):

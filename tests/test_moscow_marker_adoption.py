@@ -154,6 +154,10 @@ def test_private_wire_needs_both_controls_and_exact_http_responses():
 
         return wire.observe(request)
 
+    assert run([sequence[0], (200, b"active"), sequence[2], (503, b"")]) == (
+        "off-response-and-blog-control-unconfirmed"
+    )
+    calls.clear()
     assert run(sequence) == "private-off-responses-observed"
     assert calls == [
         (wire.BLOG, "/", True, 262144),
