@@ -170,19 +170,15 @@ def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_indepen
         assert admission(clone, catalog) == no
 
 
-def test_spread_changes_only_proxy_placement_not_gatus_or_any_route() -> None:
-    import subprocess
+def _indexed(rows):
+    return {(r["kind"], r["metadata"]["name"]): r for r in rows if r}
 
-    import yaml
 
-    from ci.quality.closed_status_owner import NS, PROXY, SPREAD, owner_objects
+def _spread_args():
+    from ci.quality.closed_status_owner import NS
     from ci.quality.public_web import ROOT
 
-    def indexed(rows):
-        return {(r["kind"], r["metadata"]["name"]): r for r in rows if r}
-
-    selected = indexed(owner_objects())
-    args = [
+    return [
         "helm",
         "template",
         NS,
@@ -192,7 +188,18 @@ def test_spread_changes_only_proxy_placement_not_gatus_or_any_route() -> None:
         "--set",
         "publicStatusHost=status.alchemmist.xyz",
     ]
-    fallback = indexed(yaml.safe_load_all(subprocess.check_output(args)))
+
+
+def test_spread_changes_only_proxy_placement_not_gatus_or_any_route() -> None:
+    import subprocess
+
+    import yaml
+
+    from ci.quality.closed_status_owner import PROXY, SPREAD, owner_objects
+
+    selected = _indexed(owner_objects())
+    args = _spread_args()
+    fallback = _indexed(yaml.safe_load_all(subprocess.check_output(args)))
     new = selected["Deployment", PROXY]["spec"]
     old = fallback["Deployment", PROXY]["spec"]
     assert new["replicas"] == 2 and old["replicas"] == 1
@@ -245,28 +252,14 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
     import yaml
 
     from ci.quality.closed_root_owners import CATALOG
-    from ci.quality.closed_status_owner import NS, PROXY, SPREAD, admission, owner_objects
-    from ci.quality.public_web import ROOT
+    from ci.quality.closed_status_owner import PROXY, SPREAD, admission, owner_objects
 
     flag = "publicEntry.kumaPolicyProxy.includeMoscowInSpread"
-    args = [
-        "helm",
-        "template",
-        NS,
-        str(ROOT / "charts/uptime-kuma"),
-        "-n",
-        NS,
-        "--set",
-        "publicStatusHost=status.alchemmist.xyz",
-    ]
-
-    def indexed(rows):
-        return {(o["kind"], o["metadata"]["name"]): o for o in rows if o}
-
-    baseline = indexed(owner_objects())
+    args = _spread_args()
+    baseline = _indexed(owner_objects())
 
     def render(*flags):
-        return indexed(yaml.safe_load_all(subprocess.check_output([*args, *flags])))
+        return _indexed(yaml.safe_load_all(subprocess.check_output([*args, *flags])))
 
     spread = ["--set", SPREAD + "=true"]
     assert render(*spread, "--set", flag + "=false") == baseline
