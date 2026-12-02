@@ -161,3 +161,69 @@ def test_private_wire_needs_both_controls_and_exact_http_responses():
         drift = sequence.copy()
         drift[index] = (value[0], b"different route")
         assert run(drift) != "private-off-responses-observed"
+
+
+def test_blog_control_reads_real_tls_response(monkeypatch, tmp_path):
+    import socket
+    import ssl
+    import subprocess
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ci.quality import moscow_marker_wire as wire
+
+    key, cert = tmp_path / "fixture.key", tmp_path / "fixture.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-subj",
+            "/CN=" + wire.BLOG,
+            "-addext",
+            "subjectAltName=DNS:" + wire.BLOG,
+            "-keyout",
+            str(key),
+            "-out",
+            str(cert),
+        ],
+        check=True,
+        capture_output=True,
+        timeout=10,
+    )
+    client = ssl.create_default_context(cafile=str(cert))
+    server = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server.load_cert_chain(cert, key)
+    local, remote = socket.socketpair()
+    local.settimeout(4)
+    remote.settimeout(4)
+
+    def respond():
+        with (
+            server.wrap_socket(remote, server_side=True) as conn,
+            conn.makefile("rb") as stream,
+        ):
+            assert stream.readline() == b"GET / HTTP/1.1\r\n"
+            assert stream.readline() == b"Host: www.alchemmist.xyz\r\n"
+            assert stream.readline() == b"Accept-Encoding: identity\r\n"
+            assert stream.readline() == b"Connection: close\r\n"
+            assert stream.readline() == b"\r\n"
+            conn.sendall(
+                f"HTTP/1.1 200 OK\r\nContent-Length: {len(wire.TITLE)}\r\nConnection: close\r\n\r\n".encode()
+                + wire.TITLE
+            )
+
+    def connect(peer, timeout):
+        assert peer == (wire.PEER, 443) and timeout == 5
+        return local
+
+    monkeypatch.setattr(wire.socket, "create_connection", connect)
+    monkeypatch.setattr(wire.ssl, "create_default_context", lambda: client)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reply = pool.submit(respond)
+        assert wire.sample(wire.BLOG, "/", True, 262144) == (200, wire.TITLE)
+        reply.result(timeout=5)
