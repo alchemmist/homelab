@@ -16,7 +16,10 @@ def probe(peer):
     label, ip = peer.split("=", 1)
     result = subprocess.run(
         ["ping", "-n", "-I", "wg-socrat", "-q", "-c", "3", "-W", "2", ip],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12, check=False,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=12,
+        check=False,
     )
     return f'socrat_wg_mesh_reachable{{source="{sys.argv[1]}",target="{label}"}} {int(result.returncode == 0)}\n'
 

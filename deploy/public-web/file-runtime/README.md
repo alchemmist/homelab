@@ -1,0 +1,52 @@
+# Private fixture file runtime
+
+Disabled by default; no Application installs this chart. Enable only in a dedicated
+trusted staging namespace named `public-file-fixture-*`, with `disposableFixture=true`, `fixtureSecretName`
+and a reviewed entrance `nodeName` and `routeConfigMapName` explicitly supplied. No credentials are created, fetched
+through the API, or authorized by RBAC. Missing Secret/key projections prevent
+startup. The supplied Secret must contain only disposable `tls.crt` and `tls.key`.
+Never point this chart at production keys.
+
+The separately owned ConfigMap's `routes.yaml` must be a reviewed Traefik **HTTP**
+dynamic configuration. Keep TLS options/certificates, TCP/UDP routers and secrets
+out of it: namespace ConfigMap writers are trusted configuration administrators.
+This chart does not compile or approve routes. Preserve explicit priorities,
+matching scope and verified backend TLS/SNI. The four-owner compiler admits native
+backend authentication only; it rejects any router middleware field. Owners requiring
+ordered middleware must remain unpublished until their complete chain is supported;
+missing dependencies must block publication, never strip authentication. Do not
+supply arbitrary unreviewed configuration or use this as a production gateway.
+
+Only websecure TCP/8443 is bound, behind a ClusterIP. Strict default SNI and
+entrypoint TLS are configured independently of public routes. No dashboard,
+Kubernetes discovery, host sockets, API token, Secret objects or RBAC grants.
+Ingress is limited to labeled probes in the same dedicated fixture namespace; namespace and
+label write/exec privileges must be reviewed. NetworkPolicy enforcement is a
+prerequisite, not proven by rendering.
+
+Egress is denied by default, including DNS. For a Monori-only rehearsal,
+`monoriFixtureEgress=true` opens the dedicated policy for this release's runtime Pods:
+`monori/app=monori` TCP/8000 and `kube-system/k8s-app=kube-dns` UDP/TCP 53.
+Both namespace and Pod labels are required in each peer. The policy does not
+admit other owners, Monori backend ports, arbitrary selectors or IP ranges.
+It is separate from the ingress/default-deny policy. To withdraw this grant,
+keep the release enabled and set `monoriFixtureEgress=false`: the same policy
+now renders `egress: []`. Verify the live policy and a fresh upstream connection.
+Disabling the entire chart first under `prune: false` does not revoke existing grants. This chart has no Argo Application.
+
+[Private traffic rehearsal](https://github.com/alchemmist/homelab/pull/800#issuecomment-7256710687):
+four native routes were exercised with disposable certificates and explicitly
+scoped temporary egress on each entrance node. Only Monori egress is packaged
+here. No public port, production TLS key, user login or site outage was tested.
+
+### Render the complete Monori fixture offline
+
+`python -m services.public_entry.monori_fixture --site moscow` emits both the
+owner-compiled routes ConfigMap and the chart resources. Choose `home`, `nl` or
+`moscow`. Every document explicitly targets `public-file-fixture-monori-<site>`;
+there is no Namespace, Secret, RBAC, public listener or apply/sync step. An
+operator must separately verify ownership of the dedicated namespace and provide
+only a disposable TLS Secret named `monori-disposable-tls` there. The default
+render is closed; `--allow-frontend` opens the exact rehearsal policy. Rendering
+again without the flag produces an in-place withdrawal, not a deletion. Do not
+redirect a failed command over a known-good manifest; stage and verify first.

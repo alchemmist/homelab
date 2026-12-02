@@ -198,10 +198,7 @@ def _final_verify(
 
 
 def reconcile(
-    src: sqlite3.Connection,
-    db: psycopg.Connection[tuple[object, ...]],
-    *,
-    _verify_only: bool,
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], *, _verify_only: bool
 ) -> None:
     """Reconcile the final cold source into the locked PostgreSQL preseed."""
     _verify_source_integrity(src)

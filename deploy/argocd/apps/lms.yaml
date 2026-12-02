@@ -18,7 +18,7 @@ spec:
         - ../../deploy/lms/values.yaml
         - alert-graphs.values.yaml
       parameters:
-        - {name: publicWeb, value: 'true'}
+        - {name: publicWeb, value: "true"}
   destination:
     namespace: lms
     server: https://kubernetes.default.svc

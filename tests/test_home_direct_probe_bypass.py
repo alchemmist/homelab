@@ -19,7 +19,7 @@ def test_only_home0_local_probe_uid_tcp443_is_exempt() -> None:
     with patch.object(m.socket, "gethostname", return_value="socrat-1"):
         legacy = m.rules()
     bypass = (
-        ' ip daddr 109.120.141.60 tcp dport 443 meta skuid 19091 '
+        " ip daddr 109.120.141.60 tcp dport 443 meta skuid 19091 "
         'counter return comment "homelab-direct-ip-probe"\n'
     )
     assert new.replace(bypass, "") == legacy == m.rules(direct_probe=False)

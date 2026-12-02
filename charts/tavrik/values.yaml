@@ -1,0 +1,50 @@
+---
+replicaCount: 1
+nodeName: socrat-5
+image:
+  repository: harbor.socrat.alchemmist.xyz/tavrik/backend
+  tag: e9c119cbcbf92de23c06ac5df101b92f70e7d068
+  digest: sha256:6536802a3f5bc8344132fc3d73adea9eff79df6b886fb532f601d17edb115d79
+  pullPolicy: IfNotPresent
+frontend:
+  image:
+    repository: harbor.socrat.alchemmist.xyz/tavrik/frontend
+    tag: e9c119cbcbf92de23c06ac5df101b92f70e7d068
+    digest: sha256:2705e3ced120640f2c737b94d199a1e4562024459091db1001d4e442d5a01eeb
+    pullPolicy: IfNotPresent
+database:
+  host: mariadb-common-primary.mariadb.svc.cluster.local
+  port: 3306
+  name: tavrik
+  username: tavrik_app
+  secretName: tavrik-db
+  migrationUsername: tavrik_migrator
+  migrationSecretName: tavrik-db-migration
+  caConfigMapName: tavrik-db-ca
+imagePullSecrets: [tavrik-harbor-pull]
+appSecretName: tavrik-app
+app:
+  allowPlainLdapOverVpn: false
+  minimumFreePhotoBytes: "1073741824"
+storage:
+  className: local-hdd
+  photos: 20Gi
+  runtime: 1Gi
+publicWebHost: ""
+ingress:
+  enabled: false
+  host: tavrik.antropophag.ru
+  className: traefik
+  clusterIssuer: letsencrypt-http01
+  tlsSecretName: tavrik-tls
+resources:
+  backend:
+    requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 256Mi}
+    limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 512Mi}
+  frontend:
+    requests: {cpu: 25m, memory: 32Mi, ephemeral-storage: 256Mi}
+    limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 512Mi}
+  migration:
+    requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
+...

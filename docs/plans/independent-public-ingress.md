@@ -51,6 +51,18 @@ socrat-5 через port-forward, с проверкой UID EndpointSlice и з�
 (тайм-аут). С узла HOME оба совпали на публичном NL. Это проверка маршрута
 статики, не проверка сохранности данных, работы БД или авторизации Wishlist.
 
+### PR Agent: anonymous GET checks
+
+PR Agent: прямой HTTPS проверяет только два анонимных GET. `/` должен вернуть
+200 и JSON `{"status":"ok"}`, `/closed-probe-does-not-exist` — нативный 404
+и `{"detail":"Not Found"}`. Оба ответа сверены с готовым Pod на socrat-5
+по UID из EndpointSlice, TCP/3000. С рабочей машины пара прошла через HOME и
+Москву, NL дал тайм-аут; с HOME пара прошла и через публичный NL. До и после
+первой серии авторитетные ответы UDP/TCP совпали: HOME и NL объявили оба
+адреса HOME+NL, Москва только HOME; AAAA пуст. Это 0/6 ответов с единственным
+собственным IPv4. Проверка не обращается к webhook и не доказывает приём,
+подпись или доставку событий GitHub, повторную доставку или работу при потере HOME.
+
 ### PR 1. Единый список публикаций
 
 `deploy/public-web/entrances.yaml` содержит инвентарь экземпляров и общий каталог публикаций. Настройки отдельных реплик не содержат списков сайтов или namespace. При добавлении публичного имени все реплики получают один и тот же маршрут из Ingress владельца. Права на чтение Secrets пересматриваются **один раз для общего scope**. Смешанный namespace следует разделить до ввода всех реплик, а не молча исключить его на одной площадке. Argo использует одинаковый проверяемый TLS до backend. Выбор приложения для проверки не влияет на содержимое конфигурации.
@@ -135,6 +147,20 @@ resourceVersion Certificate и CertificateRequest, а также отпечат�
 свидетельство ошибки сертификата. Совпадение на публичном адресе Москвы не
 определяет место завершения TLS. Это не разрешение читать ключ, не проверка
 продления или логина и не основание переключать DNS или TCP/443.
+
+### Status and legacy Kuma routes
+
+Для status и старого имени kuma проверены публичные входы: публичная
+конфигурация Gatus (поля и типы, не содержимое объявлений), относительный
+302 `/status/socrat` → `/`, закрытый путь → 404 и точный абсолютный 302
+со старого имени на `https://status.alchemmist.xyz/`. Без перехода по Location,
+без попытки входа, административных операций или прямого запроса к Gatus.
+Поле `authenticated` в публичном JSON не доказывает наличие пользовательской
+сессии. С рабочей машины оба имени прошли через HOME и Москву, NL дал тайм-аут;
+с узла HOME по всем трём IP совпали статусы и цели перенаправлений. Перед и
+после серии с рабочей машины DNS стабилен, собственный IP только своего
+авторитета — 0/12. Два готовых прокси на socrat-0/2 не устраняют зависимость
+от единственного готового endpoint Gatus на socrat-3.
 
 ### PR 3. Ввод по одному имени, без массового переключения DNS
 
@@ -1047,3 +1073,69 @@ Chart по умолчанию выдаёт пустой ingress именно в 
 даже при prune=false. Для отката снять параметр `allowNlFlannelPeer` в релизе
 или задать false. Базовые Pod/namespace selectors и egress к Authentik прежние.
 Это восстанавливает текущий путь, но не независимость Москвы от NL.
+
+### 2 December 2026: public acceptance and remaining handoff gates (UTC)
+
+**Accepted as sole surviving public entrance: 0/3.** Do not count three positive HTTPS
+responses as three independent entrances. The Moscow relay still forwards to NL.
+
+| Layer | Observation | Acceptance boundary |
+| --- | --- | --- |
+| Git | [Quality Graph](https://github.com/alchemmist/homelab/actions/runs/46984282535) passed for `769532c82`. The Umami compiler is offline. | Not a file-provider deployment. |
+| Reconciliation | At 22:22, `root`, `traefik-moscow` and `vpn-transit` reported Synced/Healthy at that SHA, with no pending operation. The old host-network relay and the Pod-network rehearsal each had one ready replica. | The watchdog and automated reconciliation remained enabled. |
+| Public DNS | Two `.xyz` authorities returned the expected three glue addresses. From the operator workstation only 2/36 ordinary names at HOME (Authentik and LMS), 0/36 at NL and 0/36 at Moscow met exact self-A and empty authoritative AAAA over both UDP and TCP. NL's UDP A for Umami was inconclusive. | Delegation is not the self-IP gate. The workstation uses a VPN, not an independent external witness. |
+| Public HTTPS | From HOME all three addresses passed TLS for Umami: GET `/api/heartbeat` returned 200, GET `/script.js` 200 and GET `/api/auth/verify` 405. No event was posted. | Address-pinned diagnostics, not ordinary DNS or proof of local termination. |
+
+**Moscow: keep the legacy relay serving.** A verified SSH hop from HOME reached Moscow
+on TCP/2222, separate from the sockets under handoff. This was not an out-of-band test:
+the workstation used `utun4`. The private Services had ready endpoints, but the
+candidate's external witness policy admits only TCP/8080 from a single IPv4 address.
+Do not park the relay based on an HTTP marker. Obtain the old-path owner probe exit
+code and an approved private-path TCP **and** UDP client test with an allowed target.
+Recheck live sockets, ACME Challenges, reconciliation and watchdog state in the
+actual window; use the [release and return sequence](../../charts/vpn-transit/README.md).
+No public port or DNS switch and no public rollback were exercised in these checks.
+
+**System DNS: fix the upstream before migrating more consumers.** On `socrat-5`,
+`ifup@ens18.service` runs the DHCP client. Its lease supplies `10.89.87.46` among
+four resolvers. For `auth.socrat.alchemmist.xyz` only `.46` returned REFUSED for
+both A and AAAA over both transports. Between 22:26:07 and 22:26:27 the running
+CoreDNS replica on that node counted two new forwarded REFUSED responses from `.46`
+without synthetic queries. These are aggregate counters, not a per-request trace.
+The scheduled observer failed at `idp_users` (DNS, 22:22), completed at 22:24,
+and failed at `idp_groups` (timeout, 22:25); neither failure reported a mutation.
+Do not attribute the timeout to `.46`. After an owner-approved repair, verify actual
+CoreDNS forwarding and consecutive natural observer runs, not just `/etc/resolv.conf`.
+
+The first scheduled renewal among the 34 managed source pins in the 2 December
+snapshot is `socrat-home/socrat-home-tls` (`renewalTime` 10 December 17:42:26 UTC).
+Use `uv run python -m ci.quality.public_issued_leaf socrat-home` before and after
+natural issuance. At baseline the current revision was 1; HOME and Moscow presented
+the validated leaf, but the workstation could not connect to NL. Compare the next
+Certificate revision and CertificateRequest as well as the live leaf: a scheduled
+time or another match of revision 1 is not renewal. Do not trigger issuance.
+
+**Moscow VPN gate update (2 December):** The installed external probe on
+`socrat-4` returned 0 before any handoff. This satisfies the old public TCP
+baseline only; it is not evidence for the private listener or a UDP transport.
+For a non-mutating test destination, the HOME authority (`109.173.40.247:53`)
+answered nonrecursive `alchemmist.xyz. SOA` from `socrat-2` over TCP and UDP
+with AA, NOERROR and matching serial `1796252344`. This direct control checks
+only the destination. Repeat through the authenticated private candidate with
+no direct fallback; distinguish UDP payload inside a TCP tunnel from an actual
+UDP VPN transport. Do not copy real user profiles or weaken private-IP filters.
+Keep the legacy relay serving until the private-path gates pass.
+
+**Private Moscow wire (2 December, 23:00–23:02 UTC):** The synthetic Trojan/WS
+client stayed on `socrat-0`, retained strict TLS for `vpn.alchemmist.xyz`, and
+received the expected HTTP 200 through the private Moscow Service. Temporary
+loopback SSH forwards to the Moscow node supplied the private TCP path only;
+they were closed. This was not an external ingress-policy or host-port test.
+From `socrat-4`, strict `curl --http3-only` (no HTTP/2 or TCP fallback) for
+`umami.alchemmist.xyz/api/heartbeat` returned HTTP/3 200 and verified TLS on
+all three diagnostic paths: NL WG `10.250.0.2`, private candidate `10.43.141.219`
+and the still-serving old Moscow public address. This is bidirectional delivery
+on UDP/443, not proof of WireGuard or AmneziaWG identity or payload on other
+ports. NL's UDP/32085 listener belongs to Xray and UDP/32086 to x-ui; the host
+`wg-socrat` interface is not either listener. Do not modify its peer set as a
+substitute test. No public socket handoff, deployment change or ACME order.

@@ -13,6 +13,21 @@
       "tests/test_browser_auth_policy.py",
       "tests/test_browser_watchdog.py",
       "tests/test_closed_harbor_paths.py",
+      "tests/test_entry_route_blog.py",
+      "tests/test_entry_route_argocd_archive.py",
+      "tests/test_entry_route_harbor_fixture.py",
+      "tests/test_entry_route_format_quorum.py",
+      "tests/test_entry_route_wiki.py",
+      "tests/test_entry_route_status.py",
+      "tests/test_entry_route_remark42.py",
+      "tests/test_entry_route_img_proxy.py",
+      "tests/test_entry_route_umami.py",
+      "tests/test_entry_route_bundle.py",
+      "tests/test_entry_route_lms.py",
+      "tests/test_entry_route_monori.py",
+      "tests/test_entry_route_wishlist.py",
+      "tests/test_public_entry_route_cli.py",
+      "tests/test_monori_issuer_endpoints.py",
       "tests/test_coredns_placement_recovery.py",
       "tests/test_dashboard_descriptions.py",
       "tests/test_deployment_ownership.py",
@@ -127,9 +142,12 @@
       "tests/test_webui_tool_guard.py",
       "tests/test_wg_peer15_relay.py",
       "tests/test_wishlist_images.py",
-      "tests/test_wishlist_observability.py"
+      "tests/test_wishlist_observability.py",
+      "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
+      "tests/test_deploy_doctor.py",
+
       "tests/openhands/test_oidc.py",
       "tests/test_public_replica_contract.py",
       "tests/test_private_dns_answers.py",
@@ -160,6 +178,7 @@
       "tests/test_app_iam.py",
       "tests/test_argocd_refresh.py",
       "tests/test_authentik_branding.py",
+      "tests/test_authentik_native_serving_candidate.py",
       "tests/test_browser_test_runner.py",
       "tests/test_cats_image.py",
       "tests/test_control_plane_safety_rules.py",
@@ -216,7 +235,10 @@
       "tests/test_wiki_socrat0_placement.py",
       "tests/test_wg_socrat_pin_endpoints.py",
       "tests/test_wishlist_vm105.py",
-      "tests/test_x_ui_manifest.py"
+      "tests/test_x_ui_manifest.py",
+      "tests/test_tavrik_chart.py",
+      "tests/test_tavrik_cleanup.py",
+      "tests/test_tavrik_database_wait.py"
     ],
     "cluster": [
       "tests/kubernetes/test_cluster.py"

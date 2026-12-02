@@ -45,6 +45,12 @@ OWNERS: dict[str, tuple[str, str, str, frozenset[str]]] = {
         "monori.alchemmist.xyz",
         frozenset({"monori.alchemmist.xyz"}),
     ),
+    "socrat-home": (
+        "socrat-home",
+        "socrat-home-tls",
+        "socrat.alchemmist.xyz",
+        frozenset({"socrat.alchemmist.xyz"}),
+    ),
     "wiki": (
         "wiki",
         "wiki-tls",

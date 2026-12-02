@@ -24,18 +24,18 @@ class InfrastructureContracts(unittest.TestCase):
 
     def test_registered_consumers_and_mesh(self) -> None:
         """Accept the canonical repository contract set unchanged."""
-        assert contract.check(ROOT) == 12
+        assert contract.check(ROOT) == 3
 
-    def test_openhands_issuer_consumer_is_exact_and_refuses_drift(self) -> None:
-        """Review the sole additive consumer and reject IP/scope drift in copied files."""
+    def test_grafana_issuer_consumer_is_exact_and_refuses_drift(self) -> None:
+        """Review a remaining consumer and reject IP/scope drift in copied files."""
         configuration = json.loads((ROOT / "deploy/contracts/infrastructure.json").read_text())
         matches = [
             row
             for row in configuration["issuerTransport"]["consumers"]
-            if row["file"] == "deploy/openhands/values.yaml"
+            if row["file"] == "deploy/grafana/values.yaml"
         ]
         assert matches == [
-            {"file": "deploy/openhands/values.yaml", "path": ["oidc", "hostAliases"]}
+            {"file": "deploy/grafana/values.yaml", "path": ["grafana", "hostAliases"]}
         ]
         for violation in ("ip", "scope"):
             with (
@@ -43,7 +43,7 @@ class InfrastructureContracts(unittest.TestCase):
                 tempfile.TemporaryDirectory() as directory,
             ):
                 root = self.fixture(directory)
-                target = root / "deploy/openhands/values.yaml"
+                target = root / "deploy/grafana/values.yaml"
                 text = target.read_text()
                 if violation == "ip":
                     text = text.replace("10.43.218.222", "10.43.218.223")
@@ -175,7 +175,7 @@ class InfrastructureContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
             p = root / "ansible/scripts/wg-peer15-relay.py"
-            assert contract.check(root) == 12
+            assert contract.check(root) == 3
             original = p.read_text()
             tree = ast.parse(original)
             front = [

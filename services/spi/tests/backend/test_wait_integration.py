@@ -13,6 +13,7 @@ from core import MATCH_SCHEMA, Failure, Store
 from integrations import REQUEST_DEADLINE, Model
 from service import Engine
 
+
 class IntegrationTests(unittest.TestCase):
     """End-to-end worker/Store protocol over fakes, clock and admission ledger."""
 
@@ -33,9 +34,7 @@ class IntegrationTests(unittest.TestCase):
         self.model.analyze.return_value = f.report()
         self.evidence = Mock()
         self.evidence.collect.return_value = {"missing": ["logs"]}
-        self.engine = Engine(
-            self.store, self.github, self.model, self.evidence, write=True
-        )
+        self.engine = Engine(self.store, self.github, self.model, self.evidence, write=True)
         self.key = self.store.enqueue(f.event())["job_id"]
         self.identity = {"execution_id": "1234", "workflow_revision": "durable-v1"}
         self.data = self.engine.claim(self.identity)
@@ -81,9 +80,7 @@ class IntegrationTests(unittest.TestCase):
         assert self.github.request.call_count == 1
         assert self.store.get(self.key)["attempts"] == 1
         with self.store.db() as c:
-            assert (
-                c.execute("select count(*) from job_failure_budget").fetchone()[0] == 0
-            )
+            assert c.execute("select count(*) from job_failure_budget").fetchone()[0] == 0
         with pytest.raises(Failure):
             self.engine.run_v1("match", original)
 
@@ -98,9 +95,7 @@ class IntegrationTests(unittest.TestCase):
         assert job["state"] == "retry"
         assert job["stage"] == 2
         with self.store.db() as c:
-            assert (
-                c.execute("select failures from job_failure_budget").fetchone()[0] == 1
-            )
+            assert c.execute("select failures from job_failure_budget").fetchone()[0] == 1
         with pytest.raises(Failure):
             self.engine.claim(self.identity)
         self.github.request.assert_not_called()
@@ -164,9 +159,7 @@ class IntegrationTests(unittest.TestCase):
                 (self.now + 180, key),
             )
             b = self.store.owners.envelope(
-                c.execute(
-                    "SELECT * FROM workflow_wait_owner WHERE job_id=?", (key,)
-                ).fetchone()
+                c.execute("SELECT * FROM workflow_wait_owner WHERE job_id=?", (key,)).fetchone()
             )
         assert b["stage"] == "match"
         self.now = a["due_at"]
@@ -295,13 +288,8 @@ class IntegrationTests(unittest.TestCase):
                 self.now = self.data["due_at"]
             self.model.match.assert_not_called()
             with self.store.db() as c:
-                assert (
-                    c.execute("select count(*) from llm_admission").fetchone()[0] == 1
-                )
-                assert (
-                    c.execute("select count(*) from job_failure_budget").fetchone()[0]
-                    == 0
-                )
+                assert c.execute("select count(*) from llm_admission").fetchone()[0] == 1
+                assert c.execute("select count(*) from job_failure_budget").fetchone()[0] == 0
             assert self.data["deadline"] == start + 21600
         finally:
             self.engine.lock.release()
@@ -317,9 +305,7 @@ class IntegrationTests(unittest.TestCase):
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             results = list(
                 pool.map(
-                    lambda _job: self.store.owners.claim(
-                        "1234", "durable-v1", self.now
-                    ),
+                    lambda _job: self.store.owners.claim("1234", "durable-v1", self.now),
                     range(2),
                 )
             )
@@ -333,9 +319,7 @@ class IntegrationTests(unittest.TestCase):
             return {"candidates": []}
 
         self.model.match.side_effect = model
-        other_engine = Engine(
-            Store(self.store.path), self.github, self.model, self.evidence
-        )
+        other_engine = Engine(Store(self.store.path), self.github, self.model, self.evidence)
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             future = pool.submit(self.engine.run_v1, "match", self.data)
             assert entered.wait(3)

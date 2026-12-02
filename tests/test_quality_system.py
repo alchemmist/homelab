@@ -479,6 +479,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
         "docs-language": ["graph"],
+        "yaml": ["graph"],
         "javascript": ["graph"],
         "shell": ["graph"],
         "docker": ["graph"],
@@ -533,7 +534,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     assert recipe("tests-medium") == "uv run python -m ci.quality.tests medium --isolate-network"
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
-    assert set(local) == {"python", "tests-cluster", "yaml", "tests-fast", "manifests"}
+    assert set(local) == {"python", "tests-cluster", "tests-fast", "manifests"}
 
 
 def test_shell_policy_finds_extensionless_scripts_and_inline_steps(
@@ -622,8 +623,8 @@ def test_new_issuer_alias_is_invisible_to_the_registered_list(tmp_path: Path) ->
 
     infra = _load_checker("check_infrastructure_contracts.py")
     _copy_rels(tmp_path, _infra_files())
-    # Includes the owner-only Redis Insight OIDC gateway.
-    registered_issuer_count = 12
+    contract = json.loads((tmp_path / "deploy/contracts/infrastructure.json").read_text())
+    registered_issuer_count = len(contract["issuerTransport"]["consumers"])
     assert infra.check(tmp_path) == registered_issuer_count
     rogue = tmp_path / "deploy/new-issuer-consumer/values.yaml"
     rogue.parent.mkdir(parents=True)
@@ -1317,3 +1318,20 @@ def test_wiki_language_checks_prose_but_allows_technical_examples(
     findings, count = language.check([name])
     assert count == 1
     assert [item["location"]["startLine"] for item in findings] == [2, 17, 19]
+
+
+def test_publisher_trigger_review_expires_on_change(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The accepted occurrence cannot authorize even a one-byte publisher edit."""
+    from ci.quality import common
+
+    path = ".github/workflows/quality-graph-publish.yml"
+    target = tmp_path / path
+    target.parent.mkdir(parents=True)
+    target.write_bytes((ROOT / path).read_bytes())
+    monkeypatch.setattr(common, "ROOT", tmp_path)
+    item = common.finding("zizmor/dangerous-triggers", path, 4, "trigger")
+    assert not common.classify("workflow", [item])[0]
+    target.write_bytes(target.read_bytes() + b"\n")
+    assert common.classify("workflow", [item])[0]

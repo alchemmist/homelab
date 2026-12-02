@@ -2,9 +2,12 @@ export PATH := $(CURDIR)/.quality-tools/bin:$(PATH)
 export UV_LOCKED := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-check: graph docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
+check: graph public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
        javascript workflow shell docker ansible secrets dependencies tests-fast tests-medium \
        python manifests tests-cluster image-cves
+
+public-https:
+	uv run pytest -q tests/test_public_web_entrances.py::test_public_https
 
 setup:
 	uv sync --locked
@@ -102,7 +105,7 @@ manifests:
 tests-cluster:
 	uv run python -m ci.quality.tests cluster
 
-.PHONY: check setup graph ownership yaml python-scopes scripts-q000 deploy-i001 \
+.PHONY: public-https check setup graph ownership yaml python-scopes scripts-q000 deploy-i001 \
         rustfs-return-types javascript workflow shell docker ansible secrets dependencies \
         tests-fast tests-medium python manifests tests-cluster image-cves
 

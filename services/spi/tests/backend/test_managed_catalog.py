@@ -132,9 +132,7 @@ class ManagedFlowTests(IntegrationTests):
             with self.subTest(row=row):
                 self.github.request.return_value = row
                 with pytest.raises(Failure, match="CATALOG_TARGET_UNAVAILABLE"):
-                    self.engine.catalog.issue(
-                        self.github, self.engine.catalog.route(f.event())
-                    )
+                    self.engine.catalog.issue(self.github, self.engine.catalog.route(f.event()))
         self.model.match.assert_not_called()
         self.model.analyze.assert_not_called()
 
@@ -143,9 +141,7 @@ class ManagedFlowTests(IntegrationTests):
         self.managed()
         for stage in ("match", "collect", "analyze"):
             self.data = self.engine.run_v1(stage, self.data)
-        self.github.open_signature.side_effect = AssertionError(
-            "No global snapshot retry allowed"
-        )
+        self.github.open_signature.side_effect = AssertionError("No global snapshot retry allowed")
         self.data = self.engine.run_v1("publish", self.data)
         assert self.data["status"] == "complete"
         self.model.analyze.assert_called_once()
@@ -177,9 +173,7 @@ class ManagedFlowTests(IntegrationTests):
         event = self.store.get(self.key)["event"]
         event["labels"] = {"alertname": "NewServiceFailure", "severity": "warning"}
         with self.store.db() as c:
-            c.execute(
-                "UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key)
-            )
+            c.execute("UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key))
         report = f.report()
         report["severity"] = "high"
         self.model.analyze.return_value = report
@@ -245,9 +239,7 @@ class ProductionContractTests(unittest.TestCase):
         clients = [
             n
             for n in ast.walk(tree)
-            if isinstance(n, ast.Call)
-            and isinstance(n.func, ast.Name)
-            and n.func.id == "GitHub"
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "GitHub"
         ]
         assert len(clients) >= 2
         for node in clients:
@@ -290,9 +282,7 @@ class ResolutionAliasTests(unittest.TestCase):
             return {"id": 555}
 
         github.request.side_effect = request
-        engine = Engine(
-            self.store, github, model, evidence, write=True, catalog=ManagedCatalog()
-        )
+        engine = Engine(self.store, github, model, evidence, write=True, catalog=ManagedCatalog())
         data = engine.claim({"execution_id": "1001", "workflow_revision": "durable-v1"})
         assert data["job_id"] == key
         for stage in ("match", "collect", "analyze", "publish"):
