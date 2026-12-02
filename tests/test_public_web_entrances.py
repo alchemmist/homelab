@@ -20,14 +20,15 @@ def check_ingress(doc: dict, fallback: str) -> None:
     ns = doc["metadata"].get("namespace", fallback)
     spec = doc["spec"]
     if ns not in CAT:
-        # These private application routes exist on HOME; never grant an NL watch.
-        private = {
+        # These explicitly approved routes exist only on HOME; never grant an NL watch.
+        home_only = {
             ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
             ("redis", "redisinsight"): "redis.socrat.alchemmist.xyz",
+            ("tavrik", "tavrik"): "tavrik.antropophag.ru",
         }
         key = (ns, doc["metadata"].get("name"))
-        assert ns not in WATCH and key in private, ("undeclared ingress", key)
-        allowed = {private[key]}
+        assert ns not in WATCH and key in home_only, ("undeclared ingress", key)
+        allowed = {home_only[key]}
     else:
         allowed = {
             host

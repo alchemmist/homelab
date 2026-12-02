@@ -13,7 +13,7 @@ certify live VPN access, backup/restore or user acceptance.
   directory-volume requests are not quotas or HA. Confirm capacity and inodes.
 - The backend and frontend use existing Harbor digest pins, paired between chart
   and release values. Root `image` means backend; `frontend.image` means nginx.
-  The single-image releaser is not enabled for this two-image chart.
+  The application workflow promotes both digest pins atomically with the multi-image releaser.
 - Web and migration containers run as 10001:10001, read-only rootfs, drop ALL,
   RuntimeDefault seccomp, no privilege escalation or service-account token.
   Writable temporary mounts have explicit bounds; requests/limits are set.
@@ -30,7 +30,7 @@ certify live VPN access, backup/restore or user acceptance.
   server hostname through PDO, and do not silently downgrade TLS. Readiness uses
   DB/schema/photo storage; liveness remains independent of DB, LDAP and BI.
 - PHP-FPM remains loopback-only, nginx is the sole internal HTTP Service. Public
-  ingress and Application auto-sync remain disabled. Enabling ingress requires
+  HTTPS ingress is enabled and Application auto-sync follows main. Ingress requires
   the exact host opt-in and trusted HTTPS; secure cookies, upload limits, assets,
   deep links and response security headers remain unchanged. Forwarded-for is
   cleared: login rate limiting initially shares the ingress peer IP.
@@ -132,3 +132,20 @@ capture/upload/readback. Do not claim a working pilot based on a Healthy Pod.
 Rollback changes both image references in Git; it does not undo SQL migrations.
 An incompatible schema change needs the accepted restore procedure. Do not delete
 namespace, claims, Database/User/Grant resources or the Application as rollback.
+
+## Continuous delivery activation
+
+After the first successful rollout, enable automatic reconciliation for Tavrik
+only. The application workflow publishes both images after its required checks,
+then calls the pinned multi-image deploy-to-socrat action once with `images`
+keys `image` (backend) and `frontend` (frontend.image). Both values files are
+updated in one Git commit; no image override or direct CI-to-cluster operation
+is introduced. The write deploy key remains an Actions secret in the trusted
+application repository. A missing key fails promotion after image publication.
+
+Acceptance: Tavrik follows main automatically with selfHeal enabled, prune false,
+no cascading finalizer, and no Helm parameter overrides. Keep the existing image
+pins, database credentials, storage and public hostname unchanged in this
+activation change. Automatic reconciliation does not establish VPN/LDAP/BI or
+backup/restore acceptance. Schema changes must still follow the migration
+compatibility and coordinated rollback rules above.
