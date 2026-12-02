@@ -58,6 +58,8 @@ def compose(fragments: list[dict]) -> dict:
             if "serversTransport" in spec:
                 resolve(spec["serversTransport"], "serversTransports")
         elif mode in ("weighted", "mirroring"):
+            # Transport belongs on the leaf loadBalancer, not a service graph node.
+            require("serversTransport" not in spec)
             if mode == "mirroring":
                 edges[name].append(resolve(spec.get("service"), "services"))
             children = spec.get("services" if mode == "weighted" else "mirrors", [])

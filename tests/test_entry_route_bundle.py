@@ -67,3 +67,17 @@ def test_unapproved_router_middleware_never_disappears(references):
     source["http"]["routers"]["r"]["middlewares"] = references
     with pytest.raises(ValueError):
         compose([source])
+
+
+@pytest.mark.parametrize(
+    "mode,spec",
+    [("weighted", {"services": [{"name": "s"}]}), ("mirroring", {"service": "s"})],
+)
+def test_transport_only_belongs_to_upstream_load_balancer(mode, spec):
+    source = fragment()
+    source["http"]["routers"]["r"]["service"] = "parent"
+    source["http"]["services"]["parent"] = {mode: spec}
+    assert compose([source]) == source
+    spec["serversTransport"] = "t"
+    with pytest.raises(ValueError):
+        compose([source])
