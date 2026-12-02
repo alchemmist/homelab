@@ -90,7 +90,9 @@ uv run python -m tests.tavrik_runtime_smoke --docker-config /private/isolated-pu
 ```
 
 The manual smoke uses disposable local Docker resources and synthetic credentials,
-not the common server or corporate endpoints. Its standalone TLS MariaDB is only
+not the common server or corporate endpoints. It explicitly renders VPN disabled,
+plain LDAP disabled and the synthetic `tavrik-app` Secret; production VPN acceptance
+is separate (see [the VPN pilot](vpn.md)). Its standalone TLS MariaDB is only
 a test fixture, never a deployment. It tests actual rendered web/migration clients,
 valid CA/hostname, wrong CA/hostname rejection, DML versus DDL/foreign-database
 denial, repeated and failed migrations, assets/401, readiness/liveness failures,
