@@ -118,6 +118,13 @@ nodes:
         findings: false
         files: false
         node: false
+  public-https:
+    title: Public HTTPS coverage
+    profile: quality-helm
+    needs:
+      - graph
+    policy: *id001
+    run: uv run pytest -q tests/test_public_web_entrances.py::test_public_https
   docs-language:
     title: Documentation language
     profile: default

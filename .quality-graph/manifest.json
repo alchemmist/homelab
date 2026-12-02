@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "50ce042b1bd350cc5cbad64c8662c379cddd2c49d7a8233265e44b536c268c73",
+  "graphDigest": "e70536d185f8f7fc1b5600d82435c4de25fda22d0748872ca265197022c9d915",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -37,6 +37,33 @@
       },
       "timeoutMinutes": 5,
       "title": "Graph integrity"
+    },
+    {
+      "env": {},
+      "id": "public-https",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "uv run pytest -q tests/test_public_web_entrances.py::test_public_https"
+      },
+      "timeoutMinutes": 10,
+      "title": "Public HTTPS coverage"
     },
     {
       "env": {},
