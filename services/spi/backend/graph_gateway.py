@@ -95,7 +95,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         server: Server
 
     @override
-    def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+    def log_message(self, format: str, *args: object) -> None:
         pass
 
     @override
