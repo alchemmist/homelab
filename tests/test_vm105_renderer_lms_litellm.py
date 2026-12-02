@@ -98,9 +98,7 @@ class MigrationTests(unittest.TestCase):
                 },
             }
         ]
-        assert s["hostAliases"] == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
+        assert "hostAliases" not in s
         assert not any("persistentVolumeClaim" in x for x in s["volumes"])
         env = {e["name"]: e for e in s["containers"][0]["env"]}
         assert env["LMS_DATABASE_URL"]["valueFrom"]["secretKeyRef"] == {
