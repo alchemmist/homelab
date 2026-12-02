@@ -27,12 +27,6 @@
         ]
       },
       {
-        "file": "deploy/wishlist/values.yaml",
-        "path": [
-          "hostAliases"
-        ]
-      },
-      {
         "file": "deploy/wiki-runtime/values.yaml",
         "path": [
           "hostAliases"
