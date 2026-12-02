@@ -83,3 +83,11 @@ unpublished `.candidate-*`; just after rename the new snapshot can already be
 visible. A new writer can rebuild the intended owner set in a different fresh
 directory without touching either outcome. No consumer is switched to it.
 These process-exit observations are not power-loss durability guarantees.
+
+For an already obtained **local disposable** Traefik v3.7.19 `/api/rawdata`
+JSON sample, run `python -m ci.quality.local_route_provider blog monori`
+(or `blog` after withdrawal) with the sample on stdin. The command performs no
+network operations and prints only a verdict. It checks the expected file
+router/service identities, matchers, priorities, TLS settings and backend URLs;
+it neither authenticates the sample nor proves backend health, continuous
+availability, certificate selection or adoption by a cluster controller.
