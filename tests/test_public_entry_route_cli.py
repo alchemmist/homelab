@@ -223,10 +223,10 @@ def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(
 ) -> None:
     import subprocess
 
+    # Preserve the actual Helm owner render; change only the file-runtime output.
+    from ci.quality.common import command
     from services.public_entry import monori_fixture as fixture
 
-    # Preserve the actual Helm owner render; change only the file-runtime output.
-    original = subprocess.check_output
     for namespace in (
         None,
         "other-namespace",
@@ -236,11 +236,14 @@ def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(
         "renamed",
     ):
 
-        def bad_chart(argv: list[str], namespace: str | None = namespace) -> bytes:
+        def bad_chart(
+            argv: list[str], namespace: str | None = namespace
+        ) -> subprocess.CompletedProcess[str]:
             """Return the owner render unchanged, or the mutated fixture output."""
-            data = original(argv)
+            result = command(argv)
+            data = result.stdout
             if str(fixture.CHART) not in argv:
-                return data
+                return result
             docs = list(yaml.safe_load_all(data))
             if namespace == "empty-doc":
                 docs.append(None)
@@ -254,10 +257,8 @@ def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(
                 del docs[0]["metadata"]["namespace"]
             else:
                 docs[0]["metadata"]["namespace"] = namespace
-            payload = yaml.safe_dump_all(docs).encode()
-            assert isinstance(payload, bytes)
-            return payload
+            return subprocess.CompletedProcess(argv, 0, stdout=yaml.safe_dump_all(docs))
 
-        monkeypatch.setattr(subprocess, "check_output", bad_chart)
+        monkeypatch.setattr(fixture, "command", bad_chart)
         with pytest.raises(ValueError, match="unexpected fixture resource"):
             fixture.render("moscow")

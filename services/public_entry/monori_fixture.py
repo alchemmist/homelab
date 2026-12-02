@@ -1,13 +1,13 @@
 """Render, but never install, one namespace-bound disposable Monori file runtime."""
 
 import argparse
-import subprocess
 import sys
 from pathlib import Path
 
 import yaml
 
 from ci.quality.closed_root_owners import CATALOG, owner_render
+from ci.quality.common import command
 from services.public_entry.route_bundle import compose
 from services.public_entry.routes.monori import compile_route
 
@@ -22,7 +22,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
     routes = compose(
         [compile_route(owner_render(owner="monori"), yaml.safe_load(CATALOG.read_text()))]
     )
-    chart = subprocess.check_output(
+    chart = command(
         [
             "helm",
             "template",
@@ -34,7 +34,7 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
             "enabled=true,disposableFixture=true,fixtureSecretName=monori-disposable-tls,"
             f"routeConfigMapName=monori-compiled,nodeName={node},monoriFixtureEgress={str(allow_frontend).lower()}",
         ]
-    )
+    ).stdout
     docs: list[object] = [
         {
             "apiVersion": "v1",
