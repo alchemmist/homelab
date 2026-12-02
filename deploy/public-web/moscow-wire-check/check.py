@@ -40,7 +40,7 @@ def sample(host, path, tls, limit, method="GET"):
                     )
                 ):
                     raise ValueError("unconfirmed marker framing")
-                if host == MARKER and response.status == 200 and (
+                if host == MARKER and path == "/ingress-check" and response.status == 200 and (
                     response.headers.get_all("Cache-Control") != ["no-store"]
                     or response.headers.get_all("Content-Length") != [str(len(body))]
                 ):
@@ -82,6 +82,22 @@ def active():
     return "private-active-responses-observed"
 
 
+def solver():
+    path = "/.well-known/acme-challenge/fixture-only-moscow-wire"
+    if observe() != "private-off-responses-observed":
+        return "off-control-unconfirmed"
+    for host, suffix, method, expected in (
+        (MARKER, "", "GET", (200, b"fixture-only-moscow-wire.not-an-acme-account")),
+        (MARKER, "x", "GET", (404, DEFAULT_404)),
+        (MARKER, "/", "GET", (404, DEFAULT_404)),
+        (MARKER, "", "POST", (404, DEFAULT_404)),
+        ("not-marker.invalid", "", "GET", (404, DEFAULT_404)),
+    ):
+        if sample(host, path + suffix, False, 128, method) != expected:
+            return "solver-wire-unconfirmed"
+    return "private-solver-wire-observed"
+
+
 def timed_observe(check=observe, seconds=24):
     # Standalone POSIX probe runs in its own main thread. A periodic sender
     # cannot reset this deadline, including during TLS and header parsing.
@@ -99,8 +115,9 @@ def timed_observe(check=observe, seconds=24):
 
 if __name__ == "__main__":
     try:
-        result = timed_observe(active if sys.argv[1:] == ["active"] else observe)
+        checks = {(): observe, ("active",): active, ("solver",): solver}
+        result = timed_observe(checks[tuple(sys.argv[1:])])
     except (OSError, ValueError, http.client.HTTPException):
         result = "private-wire-incomplete"
     print(result)
-    sys.exit(int(result not in ("private-off-responses-observed", "private-active-responses-observed")))
+    sys.exit(int(result not in ("private-off-responses-observed", "private-active-responses-observed", "private-solver-wire-observed")))
