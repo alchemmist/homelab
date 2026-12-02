@@ -21,12 +21,6 @@
         ]
       },
       {
-        "file": "deploy/lms/values.yaml",
-        "path": [
-          "hostAliases"
-        ]
-      },
-      {
         "file": "deploy/spi-triage/values.yaml",
         "path": [
           "queueUI",
