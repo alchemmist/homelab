@@ -34,6 +34,7 @@ def sample(host, path, tls, limit):
 
 
 def observe(request=sample):
+    off = True
     for index in range(2):
         status, body = request(BLOG, "/", True, 262144)
         if status != 200 or len(body) > 262144 or TITLE not in body:
@@ -41,8 +42,8 @@ def observe(request=sample):
         if index == 0:
             for path in ("/ingress-check", "/ingress-check/"):
                 if request(MARKER, path, False, 64) != (404, b"404 page not found\n"):
-                    return "off-response-unconfirmed"
-    return "private-off-responses-observed"
+                    off = False
+    return "private-off-responses-observed" if off else "off-response-unconfirmed"
 
 
 def timed_observe(check=observe, seconds=24):

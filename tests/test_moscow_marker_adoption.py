@@ -158,9 +158,12 @@ def test_private_wire_needs_both_controls_and_exact_http_responses():
         (wire.BLOG, "/", True, 262144),
     ]
     for index, value in enumerate(sequence):
+        calls.clear()
         drift = sequence.copy()
         drift[index] = (value[0], b"different route")
         assert run(drift) != "private-off-responses-observed"
+        if index in (1, 2):
+            assert len(calls) == 4 and calls[-1][0] == wire.BLOG
 
 
 def test_blog_control_reads_real_tls_response(monkeypatch, tmp_path):
