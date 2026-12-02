@@ -54,6 +54,7 @@ data:
     sso.socrat IN A 109.120.141.60
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
+    mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
@@ -134,7 +135,7 @@ spec:
         app.kubernetes.io/instance: authority-home
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          e37454f0dd81ba000dc984e81b796627555f6c9bddee27a82a4a00e0f48ef8bc
+          c1b2833824e9e526517b2c2ceab458ee839d154162fecafa16e9b7b94b2c320e
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
@@ -236,6 +237,7 @@ data:
     sso.socrat IN A 109.120.141.60
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
+    mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
@@ -316,7 +318,7 @@ spec:
         app.kubernetes.io/instance: authority-moscow
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          eabe2d4876ac62dacfe5cce99c20dd07c155e04b71209c7ca23dbd39ba1be3b5
+          b5dafb002d6a7ba4bfdf1085ec0bd2deb1f9fa10098a8a7e6b813bc301feae5b
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
@@ -418,6 +420,7 @@ data:
     sso.socrat IN A 109.120.141.60
     devsyringe IN A 109.173.40.247
     mail IN A 109.173.40.247
+    mariadb.socrat IN A 109.173.40.247
     netbird-relay-vps.socrat IN A 109.120.141.60
     pg.socrat IN A 109.173.40.247
     redis.socrat IN A 109.173.40.247
@@ -498,7 +501,7 @@ spec:
         app.kubernetes.io/instance: authority-nl
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          ddc21c4d25203964dd8004c2c596cc78bc9fb474e7182d3185eb1b26b497158a
+          dc41a37da6807073d723bbba2da0b8e89678f9fa0cbc6fea80d4fbbcf402eeea
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2
