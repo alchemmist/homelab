@@ -14,6 +14,7 @@ def test_off_is_a_revision_bound_control_plane_result_only():
         for g, k, n in m.RESOURCES
     ]
     app = {
+        "metadata": {"name": m.NAME, "namespace": "argocd"},
         "spec": {
             "project": "default",
             "source": {
@@ -56,6 +57,9 @@ def test_off_is_a_revision_bound_control_plane_result_only():
         return app if ns == "argocd" else route
 
     assert m.observe(rev, read) == "off-control-plane-observed"
+    app["metadata"]["name"] = "other"
+    assert m.observe(rev, read) == "child-contract-mismatch"
+    app["metadata"]["name"] = m.NAME
     assert m.observe("b" * 40, read) == "reconciliation-unconfirmed"
     route["spec"]["routes"][0]["match"] = m.OFF.split(" && !")[0]
     assert m.observe(rev, read) == "route-not-reviewed-off-spec"

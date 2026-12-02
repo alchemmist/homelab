@@ -109,6 +109,13 @@ def observe(revision, read=named):
     app = read("argocd", "application.argoproj.io")
     if app is None:
         return "child-absent"
+    meta = app["metadata"]
+    if (
+        meta.get("name") != NAME
+        or meta.get("namespace") != "argocd"
+        or meta.get("deletionTimestamp")
+    ):
+        return "child-contract-mismatch"
     spec, status = app["spec"], app["status"]
     source = {
         "repoURL": "https://github.com/alchemmist/homelab.git",
