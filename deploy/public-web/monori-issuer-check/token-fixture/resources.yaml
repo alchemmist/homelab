@@ -7,19 +7,19 @@ spec:
     matchLabels:
       app: issuer-token-fixture
   policyTypes:
-  - Ingress
-  - Egress
+    - Ingress
+    - Egress
   ingress:
-  - from:
-    - namespaceSelector:
-        matchLabels:
-          kubernetes.io/metadata.name: monori
-      podSelector:
-        matchLabels:
-          app: monori-back
-    ports:
-    - protocol: TCP
-      port: 8443
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: monori
+          podSelector:
+            matchLabels:
+              app: monori-back
+      ports:
+        - protocol: TCP
+          port: 8443
   egress: []
 ---
 apiVersion: v1
@@ -31,9 +31,9 @@ spec:
   selector:
     app: issuer-token-fixture
   ports:
-  - name: https
-    port: 443
-    targetPort: 8443
+    - name: https
+      port: 443
+      targetPort: 8443
 ---
 apiVersion: v1
 kind: Pod
@@ -49,10 +49,10 @@ spec:
   nodeSelector:
     kubernetes.io/hostname: socrat-4
   tolerations:
-  - key: homelab.io/bootstrap
-    operator: Equal
-    value: 'true'
-    effect: NoSchedule
+    - key: homelab.io/bootstrap
+      operator: Equal
+      value: "true"
+      effect: NoSchedule
   securityContext:
     runAsNonRoot: true
     runAsUser: 101
@@ -61,90 +61,95 @@ spec:
     seccompProfile:
       type: RuntimeDefault
   containers:
-  - name: tls
-    image: nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
-    command:
-    - nginx
-    - -c
-    - /config/nginx.conf
-    - -g
-    - daemon off;
-    readinessProbe:
-      tcpSocket:
-        port: 8443
-      periodSeconds: 2
-    resources:
-      requests:
-        cpu: 5m
-        memory: 8Mi
-      limits:
-        cpu: 100m
-        memory: 32Mi
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop:
-        - ALL
-    volumeMounts:
-    - name: tmp
-      mountPath: /tmp
     - name: tls
-      mountPath: /tls
-      readOnly: true
-    - name: config
-      mountPath: /config
-      readOnly: true
-    - name: trust
-      mountPath: /trust
-      readOnly: true
-  - name: sink
-    image: python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
-    command:
-    - python3
-    - -IB
-    - /config/backend.py
-    readinessProbe:
-      exec:
-        command: [python3, -IBc, "import socket; socket.create_connection(('127.0.0.1',9443),1).close()"]
-      timeoutSeconds: 4
-      periodSeconds: 3
-    resources:
-      requests:
-        cpu: 5m
-        memory: 8Mi
-      limits:
-        cpu: 100m
-        memory: 32Mi
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop:
-        - ALL
-    volumeMounts:
-    - name: config
-      mountPath: /config
-      readOnly: true
-    - name: upstream
-      mountPath: /upstream
-      readOnly: true
+      image: "nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4b\
+        c6e9f93b19cec130cdf03"
+      command:
+        - nginx
+        - -c
+        - /config/nginx.conf
+        - -g
+        - daemon off;
+      readinessProbe:
+        tcpSocket:
+          port: 8443
+        periodSeconds: 2
+      resources:
+        requests:
+          cpu: 5m
+          memory: 8Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        - name: tls
+          mountPath: /tls
+          readOnly: true
+        - name: config
+          mountPath: /config
+          readOnly: true
+        - name: trust
+          mountPath: /trust
+          readOnly: true
+    - name: sink
+      image: "python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b\
+        24524da6cdc3af0c8"
+      command:
+        - python3
+        - -IB
+        - /config/backend.py
+      readinessProbe:
+        exec:
+          command:
+            - python3
+            - -IBc
+            - import socket; socket.create_connection(('127.0.0.1',9443),1).close()
+        timeoutSeconds: 4
+        periodSeconds: 3
+      resources:
+        requests:
+          cpu: 5m
+          memory: 8Mi
+        limits:
+          cpu: 100m
+          memory: 32Mi
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
+      volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+        - name: upstream
+          mountPath: /upstream
+          readOnly: true
   volumes:
-  - name: tmp
-    emptyDir:
-      medium: Memory
-      sizeLimit: 4Mi
-  - name: tls
-    secret:
-      secretName: disposable-metadata-tls
-      defaultMode: 288
-  - name: config
-    configMap:
-      name: issuer-token-fixture-config
-  - name: upstream
-    secret:
-      secretName: disposable-upstream-tls
-      defaultMode: 288
-  - name: trust
-    configMap:
-      name: fixture-upstream-ca
+    - name: tmp
+      emptyDir:
+        medium: Memory
+        sizeLimit: 4Mi
+    - name: tls
+      secret:
+        secretName: disposable-metadata-tls
+        defaultMode: 288
+    - name: config
+      configMap:
+        name: issuer-token-fixture-config
+    - name: upstream
+      secret:
+        secretName: disposable-upstream-tls
+        defaultMode: 288
+    - name: trust
+      configMap:
+        name: fixture-upstream-ca

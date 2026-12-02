@@ -4,7 +4,8 @@ metadata:
   name: mariadb-common
   namespace: mariadb
 spec:
-  image: docker.io/library/mariadb:11.4@sha256:a794d9eb009e20de605858a11f32f63b4075cbd197c650436f0e3b457e4caed7
+  image: "docker.io/library/mariadb:11.4@sha256:a794d9eb009e20de605858a11f32f63b4075cbd197c650436f\
+    0e3b457e4caed7"
   replicas: 2
   storage: {size: 20Gi, storageClassName: pg-local-retain}
   rootPasswordSecretKeyRef: {name: mariadb-common-root, key: password, generate: true}

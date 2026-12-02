@@ -1,3 +1,12 @@
+{{- if not (kindIs "bool" .Values.publicHostPorts) }}{{ fail "publicHostPorts requires a boolean" }}{{ end }}
+{{- if and .Values.publicHostPorts (not .Values.rehearsal) }}{{ fail "publicHostPorts requires the controller" }}{{ end }}
+{{- $witness := .Values.httpWitnessCIDR }}
+{{- if not (kindIs "string" $witness) }}{{ fail "httpWitnessCIDR requires a string" }}{{ end }}
+{{- if $witness }}
+{{- if not .Values.publicHostPorts }}{{ fail "httpWitnessCIDR requires publicHostPorts" }}{{ end }}
+{{- $octet := `(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])` }}
+{{- if not (regexMatch (printf `^%s(\.%s){3}/32$` $octet $octet) $witness) }}{{ fail "httpWitnessCIDR requires one IPv4 /32" }}{{ end }}
+{{- end }}
 {{- if .Values.rehearsal }}
 {{- if not .Values.watchNamespaces }}{{ fail "explicit Moscow Ingress namespaces required" }}{{ end }}
 {{- if ne .Release.Namespace "traefik-moscow" }}{{ fail "use the fenced traefik-moscow namespace" }}{{ end }}
@@ -46,6 +55,13 @@ spec:
 {{- end }}
           ports:
             - {name: health, containerPort: 19090, protocol: TCP}
+{{- if .Values.publicHostPorts }}
+{{- range $proto, $bindings := dict "TCP" (list (list 80 8080) (list 443 8443) (list 32053 32053) (list 32083 32083) (list 32084 32084)) "UDP" (list (list 443 8443) (list 32085 32085) (list 32086 32086)) }}
+{{- range $bindings }}
+            - {containerPort: {{ index . 1 }}, hostPort: {{ index . 0 }}, hostIP: 91.189.82.238, protocol: {{ $proto }}}
+{{- end }}
+{{- end }}
+{{- end }}
           readinessProbe: {httpGet: {path: /ping, port: health}}
           livenessProbe: {httpGet: {path: /ping, port: health}, initialDelaySeconds: 10}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 192Mi}}
@@ -78,4 +94,8 @@ spec:
   ingress:
     - from:
         - podSelector: {matchLabels: {homelab.alchemmist.xyz/moscow-probe: "true"}}
+{{- if $witness }}
+    - from: [{ipBlock: {cidr: {{ $witness | quote }}}}]
+      ports: [{protocol: TCP, port: 8080}]
+{{- end }}
 {{- end }}
