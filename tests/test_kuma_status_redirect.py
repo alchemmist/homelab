@@ -279,6 +279,7 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
     assert spec["replicas"] == 3
     spec["replicas"] = 2
     pod = spec["template"]["spec"]
+    assert "nodeSelector" not in pod
     assert pod.pop("tolerations") == [
         {
             "key": "homelab.io/bootstrap",
