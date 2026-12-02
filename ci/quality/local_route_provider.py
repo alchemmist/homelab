@@ -8,6 +8,12 @@ OWNERS = {
     "blog": ("blog-www", "blog-native", "www.alchemmist.xyz", "blog"),
     "monori": ("monori-frontend", "monori-frontend", "monori.alchemmist.xyz", "monori"),
 }
+# Only loopback management objects from the disposable v3.7.19 invocation.
+INTERNAL = {
+    "routers": {"api@internal", "dashboard@internal"},
+    "services": {"api@internal", "dashboard@internal", "noop@internal"},
+    "middlewares": {"dashboard_redirect@internal", "dashboard_stripprefix@internal"},
+}
 LIMIT = 1024 * 1024
 
 
@@ -44,6 +50,13 @@ def matches(data, owners):
             if not isinstance(entries, dict):
                 return False
             expected = {"routers": routers, "services": services}.get(section, {})
+            other = {k for k in entries if not k.endswith("@file")}
+            if not other <= INTERNAL.get(section, set()):
+                return False
+            if section == "routers" and any(
+                entries[k].get("entryPoints") != ["traefik"] for k in other
+            ):
+                return False
             if {k for k in entries if k.endswith("@file")} != expected.keys():
                 return False
     except (AttributeError, KeyError, TypeError):

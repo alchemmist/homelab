@@ -7,7 +7,7 @@ def test_blog_only_needs_exact_local_graph():
     rule = "Host(`www.alchemmist.xyz`) && PathPrefix(`/`)"
     graph = {
         "routers": {
-            "local@internal": {},
+            "api@internal": {"entryPoints": ["traefik"]},
             "blog-www@file": {
                 "rule": rule,
                 "priority": 45,
@@ -32,6 +32,8 @@ def test_blog_only_needs_exact_local_graph():
     assert not matches(graph, ["blog", "monori"])
     for mutate in [
         lambda g: g["routers"].update({"monori-frontend@file": {}}),
+        lambda g: g["routers"].update({"blog-www@internal": {}}),
+        lambda g: g["routers"]["api@internal"].update(entryPoints=["websecure"]),
         lambda g: g.update(tcpRouters={"legacy@file": {}}),
         lambda g: g["routers"]["blog-www@file"].update(priority=1),
         lambda g: g["routers"]["blog-www@file"].update(middlewares=["other@file"]),
