@@ -429,6 +429,10 @@ class StatefulBoundaries(unittest.TestCase):
                         backend = expected[("Deployment", "monori-back")]
                         template = _mapping(_mapping(backend["spec"])["template"])
                         pod = _mapping(template["spec"])
+                        # 094e0acd retired exactly this issuer DNS override.
+                        assert pod.pop("hostAliases") == [
+                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+                        ]
                         init = _mapping(_sequence(pod["initContainers"])[0])
                         args = _sequence(init["args"])
                         args[0] = (
