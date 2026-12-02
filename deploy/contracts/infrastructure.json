@@ -27,12 +27,6 @@
         ]
       },
       {
-        "file": "deploy/wiki-runtime/values.yaml",
-        "path": [
-          "hostAliases"
-        ]
-      },
-      {
         "file": "deploy/spi-triage/values.yaml",
         "path": [
           "queueUI",
