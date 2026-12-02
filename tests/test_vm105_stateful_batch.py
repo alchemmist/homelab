@@ -429,6 +429,11 @@ class StatefulBoundaries(unittest.TestCase):
                         backend = expected[("Deployment", "monori-back")]
                         template = _mapping(_mapping(backend["spec"])["template"])
                         pod = _mapping(template["spec"])
+                        # 094e0acd2 removed the issuer hostAliases from the
+                        # backend; OIDC now resolves through ordinary public DNS.
+                        assert pod.pop("hostAliases", None) == [
+                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+                        ]
                         init = _mapping(_sequence(pod["initContainers"])[0])
                         args = _sequence(init["args"])
                         args[0] = (
