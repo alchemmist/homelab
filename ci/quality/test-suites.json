@@ -146,6 +146,8 @@
       "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
+      "tests/test_deploy_doctor.py",
+
       "tests/openhands/test_oidc.py",
       "tests/test_public_replica_contract.py",
       "tests/test_private_dns_answers.py",
