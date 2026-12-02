@@ -51,3 +51,23 @@ def test_img_proxy_admits_only_reviewed_nginx_listener_and_privacy_policy():
             o["metadata"]["namespace"] = "foreign"
         with pytest.raises(ValueError):
             compile_route(changed, catalog)
+
+
+def test_only_pinned_nginx_config_inherits_the_validated_release_namespace():
+    rows = owner_render(owner="img-proxy")
+    catalog = yaml.safe_load(CATALOG.read_text())
+    assert [
+        (o["kind"], o["metadata"]["name"])
+        for o in rows
+        if "namespace" not in o["metadata"]
+    ] == [("ConfigMap", "img-proxy-nginx")]
+    assert compile_route(rows, catalog)
+    for idx, obj in enumerate(rows):
+        changed = deepcopy(rows)
+        meta = changed[idx]["metadata"]
+        if "namespace" in obj["metadata"]:
+            del meta["namespace"]
+        else:
+            meta["namespace"] = None
+        with pytest.raises(ValueError):
+            compile_route(changed, catalog)
