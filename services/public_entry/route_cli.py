@@ -21,6 +21,7 @@ ADAPTERS = {
     "status": "status",
     "remark42": "remark42",
     "img-proxy": "img_proxy",
+    "umami": "umami",
 }
 OWNERS = tuple(ADAPTERS)
 
