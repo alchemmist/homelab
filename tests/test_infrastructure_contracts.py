@@ -24,18 +24,18 @@ class InfrastructureContracts(unittest.TestCase):
 
     def test_registered_consumers_and_mesh(self) -> None:
         """Accept the canonical repository contract set unchanged."""
-        assert contract.check(ROOT) == 3
+        assert contract.check(ROOT) == 2
 
-    def test_grafana_issuer_consumer_is_exact_and_refuses_drift(self) -> None:
+    def test_rancher_issuer_consumer_is_exact_and_refuses_drift(self) -> None:
         """Review a remaining consumer and reject IP/scope drift in copied files."""
         configuration = json.loads((ROOT / "deploy/contracts/infrastructure.json").read_text())
         matches = [
             row
             for row in configuration["issuerTransport"]["consumers"]
-            if row["file"] == "deploy/grafana/values.yaml"
+            if row["file"] == "deploy/platform/rancher/values.yaml"
         ]
         assert matches == [
-            {"file": "deploy/grafana/values.yaml", "path": ["grafana", "hostAliases"]}
+            {"file": "deploy/platform/rancher/values.yaml", "path": ["hostAliases"]}
         ]
         for violation in ("ip", "scope"):
             with (
@@ -43,7 +43,7 @@ class InfrastructureContracts(unittest.TestCase):
                 tempfile.TemporaryDirectory() as directory,
             ):
                 root = self.fixture(directory)
-                target = root / "deploy/grafana/values.yaml"
+                target = root / "deploy/platform/rancher/values.yaml"
                 text = target.read_text()
                 if violation == "ip":
                     text = text.replace("10.43.218.222", "10.43.218.223")
@@ -175,7 +175,7 @@ class InfrastructureContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
             p = root / "ansible/scripts/wg-peer15-relay.py"
-            assert contract.check(root) == 3
+            assert contract.check(root) == 2
             original = p.read_text()
             tree = ast.parse(original)
             front = [

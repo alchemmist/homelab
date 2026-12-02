@@ -27,9 +27,6 @@ grafana:
       configMap: {name: pg-common-ca}
   extraVolumeMounts:
     - {name: pg-common-ca, mountPath: /etc/grafana/pg-ca, readOnly: true}
-  hostAliases:
-    - ip: 10.43.218.222
-      hostnames: [auth.socrat.alchemmist.xyz]
   extraInitContainers:
     - name: require-imported-grafana-db
       image:
