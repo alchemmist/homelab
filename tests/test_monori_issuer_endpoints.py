@@ -63,3 +63,37 @@ def test_direct_service_rechecks_home_and_never_uses_cleartext():
     ]
     assert module["native_service"](lambda *_: "same")
     assert not module["native_service"](lambda ip, _: ip)
+
+
+def test_production_monori_has_no_hosts_overrides():
+    import subprocess
+
+    import yaml
+
+    root = Path(__file__).resolve().parents[1]
+    rendered = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            "monori",
+            "charts/monori",
+            "-n",
+            "monori",
+            "-f",
+            "deploy/monori/values.yaml",
+            "--set",
+            "oidc.hostAliases[0].ip=192.0.2.1",
+            "--set",
+            "oidc.hostAliases[0].hostnames[0]=auth.socrat.alchemmist.xyz",
+        ],
+        cwd=root,
+    )
+    workloads = [
+        obj
+        for obj in yaml.safe_load_all(rendered)
+        if obj and obj["kind"] in ("Deployment", "Job")
+    ]
+    assert any(obj["metadata"]["name"] == "monori-back" for obj in workloads)
+    assert all(
+        "hostAliases" not in obj["spec"]["template"]["spec"] for obj in workloads
+    )
