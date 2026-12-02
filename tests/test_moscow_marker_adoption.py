@@ -63,6 +63,7 @@ def test_off_is_a_revision_bound_control_plane_result_only():
     assert m.observe("b" * 40, read) == "reconciliation-unconfirmed"
     route["spec"]["routes"][0]["match"] = m.OFF.split(" && !")[0]
     assert m.observe(rev, read) == "route-not-reviewed-off-spec"
+    route["spec"]["routes"][0]["match"] = m.OFF
     rows.pop()
     assert m.observe(rev, read) == "inventory-mismatch"
 
