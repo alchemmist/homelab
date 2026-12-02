@@ -402,8 +402,8 @@ class Smoke:
             == 0
         )
 
-    def run(self) -> None:
-        """Exercise healthy, failed and recreated runtime states."""
+    def run(self) -> dict[str, str | list[str]]:
+        """Exercise runtime states; let the caller report success after cleanup."""
         self.prepare()
         origin = self.start_web()
         self.wait_status(origin, 200)
@@ -471,29 +471,24 @@ class Smoke:
             ).stdout
             == "retained"
         )
-        sys.stdout.write(
-            json.dumps(
-                {
-                    "result": "passed",
-                    "checks": [
-                        "tls-valid-ca-hostname",
-                        "tls-reject-wrong-ca-hostname",
-                        "runtime-dml-deny-ddl-foreign-db",
-                        "nginx-config",
-                        "migrations-idempotent",
-                        "migration-failure",
-                        "http-assets",
-                        "anonymous-401",
-                        "database-outage",
-                        "readonly-photo-outage",
-                        "recreation-persistence",
-                    ],
-                }
-            )
-            + "\n"
-        )
+        return {
+            "result": "passed",
+            "checks": [
+                "tls-valid-ca-hostname",
+                "tls-reject-wrong-ca-hostname",
+                "runtime-dml-deny-ddl-foreign-db",
+                "nginx-config",
+                "migrations-idempotent",
+                "migration-failure",
+                "http-assets",
+                "anonymous-401",
+                "database-outage",
+                "readonly-photo-outage",
+                "recreation-persistence",
+            ],
+        }
 
-    def cleanup(self) -> None:
+    def cleanup(self) -> bool:
         """Remove only the uniquely named resources created by this smoke."""
         removals = [
             ("container", name, ["rm", "--force", name])
@@ -515,6 +510,7 @@ class Smoke:
             failures.append({"kind": kind, "name": name, "reason": reason})
         if failures:
             sys.stderr.write(json.dumps({"cleanup_failures": failures}) + "\n")
+        return not failures
 
     def mounts(self, pod: Node, container: Node, *, readonly_photos: bool) -> list[str]:
         """Translate the supported PVC, config and temporary mounts."""
@@ -552,9 +548,15 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="tavrik-runtime-") as temporary:
         smoke = Smoke(args.docker_config, Path(temporary))
         try:
-            smoke.run()
+            report = smoke.run()
         finally:
-            smoke.cleanup()
+            cleaned = smoke.cleanup()
+        # This is reached only if the checks succeeded; preserve their original
+        # exception when cleanup also reports a failure.
+        if not cleaned:
+            message = "Tavrik smoke cleanup failed"
+            raise RuntimeError(message)
+    sys.stdout.write(json.dumps(report) + "\n")
 
 
 if __name__ == "__main__":

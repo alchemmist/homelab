@@ -95,7 +95,10 @@ a test fixture, never a deployment. It tests actual rendered web/migration clien
 valid CA/hostname, wrong CA/hostname rejection, DML versus DDL/foreign-database
 denial, repeated and failed migrations, assets/401, readiness/liveness failures,
 and data/photo persistence. It removes only its own resources, continues cleanup
-after individual failures and does not print private command diagnostics.
+after individual failures and does not print private command diagnostics. Success
+is reported only after both checks and cleanup succeed. Failed container, volume
+or network removal fails an otherwise successful run; an earlier check exception
+is preserved if cleanup also fails.
 
 In Socrat, check Database/User/Grant Ready, then connect from the actual allowed
 pods. Check DATABASE(), CURRENT_USER(), @@read_only, Ssl_version and SHOW GRANTS;
