@@ -5,14 +5,20 @@ import yaml
 from services.public_entry import route_cli
 
 
-def test_four_owner_bundle(capsys):
+def test_native_owner_bundle(capsys):
     assert (
         route_cli.main([part for o in route_cli.OWNERS for part in ("--owner", o)]) == 0
     )
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == 4
+    assert set(routes) == {
+        "blog-www",
+        "monori-frontend",
+        "wishlist-native",
+        "lms-native",
+        "pr_agent-root",
+    }
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
         assert router["priority"] == len(router["rule"].encode())
@@ -159,7 +165,8 @@ def test_owner_deployment_must_match_the_service_namespace():
             for obj in objects
             if obj["kind"] == "Deployment" and obj["metadata"]["name"] == owner
         ]
-        adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
+        module = owner.replace("-", "_")
+        adapter = importlib.import_module(f"services.public_entry.routes.{module}")
         for namespace in (None, "unreviewed"):
             if namespace is None:
                 del frontend["metadata"]["namespace"]
