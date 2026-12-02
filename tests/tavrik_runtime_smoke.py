@@ -373,12 +373,26 @@ class Smoke:
 
     def cleanup(self) -> None:
         """Remove only the uniquely named resources created by this smoke."""
-        for name in reversed(list(dict.fromkeys(self.created_containers))):
-            command([*self.docker, "rm", "--force", name], check=False)
-        for name in self.created_volumes:
-            command([*self.docker, "volume", "rm", name], check=False)
+        removals = [
+            ("container", name, ["rm", "--force", name])
+            for name in reversed(list(dict.fromkeys(self.created_containers)))
+        ]
+        removals.extend(("volume", name, ["volume", "rm", name]) for name in self.created_volumes)
         if self.network_created:
-            command([*self.docker, "network", "rm", self.prefix], check=False)
+            removals.append(("network", self.prefix, ["network", "rm", self.prefix]))
+        failures: list[dict[str, str]] = []
+        for kind, name, arguments in removals:
+            try:
+                result = command([*self.docker, *arguments], check=False)
+            except (subprocess.TimeoutExpired, OSError) as error:
+                reason = type(error).__name__
+            else:
+                if result.returncode == 0:
+                    continue
+                reason = f"exit {result.returncode}"
+            failures.append({"kind": kind, "name": name, "reason": reason})
+        if failures:
+            sys.stderr.write(json.dumps({"cleanup_failures": failures}) + "\n")
 
     def mounts(self, pod: Node, container: Node, *, readonly_photos: bool) -> list[str]:
         """Translate the supported PVC, config and temporary mounts."""
