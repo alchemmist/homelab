@@ -153,7 +153,7 @@ class Smoke:
         if container is self.db_container:
             argv += ["--network-alias", "tavrik-database"]
         if container["name"] == "backend":
-            argv += ["--publish", "127.0.0.1::8080"]
+            argv += ["--publish", f"127.0.0.1::{HTTP_PORT}"]
         argv.extend(self.mounts(pod, container, readonly_photos=readonly_photos))
         assert not container.get("args") or container.get("command"), (
             "args-only overrides need explicit smoke support"
