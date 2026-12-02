@@ -680,7 +680,7 @@
     },
     "disabled": {
       "key-ordering": "Unsatisfiable beside ansible-lint key-order. Task mappings use that semantic order, not Unicode alphabetical order, so both rules cannot pass on the same mapping.",
-      "document-start": "Opening a YAML stream does not require a leading marker. Keep separators between documents.",
+      "document-start": "A leading marker is optional. Lint does not infer intended document boundaries from an otherwise valid mapping.",
       "document-end": "Explicit document ends are optional. Both marked and unmarked documents are accepted."
     }
   },
