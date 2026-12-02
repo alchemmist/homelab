@@ -14,6 +14,12 @@ Read the [Harbor runbook](../../../docs/platform/harbor/harbor.md) for registry 
 - Authenticate REST calls with HTTPS Basic authentication using an explicitly provisioned robot name and secret. Scope the robot to the project and actions requested. Do not borrow `ci-push`, `cluster-pull` or an admin password. If access is missing, request it; on this instance project creation is admin-only.
 - Supply credentials privately, e.g. a host-specific netrc mounted outside Git (mode `0600`). Never print the file, pass secrets in command arguments or enable shell tracing or HTTP debug logs.
 
+## When the user already supplied a robot secret
+
+Treat a bare token following the access prompt as the credential for the named project. Do not restart onboarding, ask for a JSON export, ask for the robot username, or make rotation a prerequisite just because the user pasted it. Save it privately and continue the original request in the same turn. Never repeat the value in a reply or tool argument.
+
+Use `scripts/accept-robot.py PROJECT` (relative to this skill) with the supplied secret on private stdin. On a local Mac, **if the user has identified the clipboard as containing the robot secret**, pipe `pbpaste` directly to the helper; do not inspect or print the clipboard. If private stdin is unavailable, ask only “Скопируй секрет робота в буфер и напиши «готово»”; no file, shell command or new robot is needed. Use this clipboard route only on the user's behalf, not for tokens quoted as examples in a transcript. Then use the installed credential for the requested API read. For project usage, query `GET /projects/{project}/summary` and report `quota.used.storage` in GiB, not the configured limit.
+
 ## Obtain access (one-time operator handoff)
 
 Use the project named in the task, not a hard-coded `homelab`. For example, if the task is about `schoolbot`, the entire user-facing instruction is: **Open Projects → schoolbot → Robot Accounts → New Robot Account. Name it `agent`, select the permissions you want, and create it. Download the robot JSON and tell me “ready”.** If the client provides private secret input, supplying just the secret there is enough instead. Do not give the user shell commands or ask them to build a credential file.
