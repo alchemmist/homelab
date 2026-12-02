@@ -8,6 +8,7 @@ import sys
 import yaml
 
 from ci.quality.closed_root_owners import CATALOG, owner_render
+from ci.quality.closed_status_owner import owner_objects as status_objects
 from services.public_entry.route_bundle import compose
 
 ADAPTERS = {
@@ -17,6 +18,7 @@ ADAPTERS = {
     "lms": "lms",
     "format-quorum": "format_quorum",
     "wiki-runtime": "wiki",
+    "status": "status",
 }
 OWNERS = tuple(ADAPTERS)
 
@@ -35,7 +37,8 @@ def main(argv: list[str] | None = None) -> int:
         for owner in owners:
             stage = f"owner {owner}"
             adapter = importlib.import_module(f"services.public_entry.routes.{ADAPTERS[owner]}")
-            fragments.append(adapter.compile_route(owner_render(owner=owner), catalog))
+            objects = status_objects() if owner == "status" else owner_render(owner=owner)
+            fragments.append(adapter.compile_route(objects, catalog))
         stage = "bundle"
         output = yaml.safe_dump(compose(fragments), sort_keys=True)
     except (ValueError, OSError, subprocess.CalledProcessError, yaml.YAMLError) as exc:

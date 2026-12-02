@@ -37,6 +37,8 @@ def test_native_owner_bundle(capsys: pytest.CaptureFixture[str]) -> None:
         "lms-native",
         "format_quorum-web",
         "wiki-root",
+        "status-closedStatus",
+        "status-closedStatusRedirect",
     }
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"]
@@ -178,6 +180,20 @@ def test_owner_deployment_must_match_the_service_namespace() -> None:
 
     catalog = yaml.safe_load(CATALOG.read_text())
     for owner in route_cli.OWNERS:
+        if owner == "status":
+            from ci.quality.closed_status_owner import PROXY, owner_objects
+            from services.public_entry.routes import status
+
+            objects = owner_objects()
+            proxy = next(
+                d
+                for d in objects
+                if d["kind"] == "Deployment" and view(d["metadata"])["name"] == PROXY
+            )
+            view(proxy["metadata"])["namespace"] = "unreviewed"
+            with pytest.raises(ValueError, match="incomplete status policy owner"):
+                status.compile_route(objects, catalog)
+            continue
         objects = owner_render(owner=owner)
         if owner == "wiki-runtime":
             # Native chart omits namespaces; owner_render verifies the Argo destination.
