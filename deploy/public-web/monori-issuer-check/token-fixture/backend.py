@@ -2,6 +2,7 @@
 
 import base64
 import http.server
+import socketserver
 import ssl
 from urllib.parse import parse_qs
 
@@ -38,7 +39,9 @@ class Sink(http.server.BaseHTTPRequestHandler):
         )
 
 
-with http.server.HTTPServer(("127.0.0.1", 9443), Sink) as server:
+# TCPServer binds the literal loopback address without HTTPServer.server_bind
+# attempting a reverse DNS lookup in the intentionally egress-denied Pod.
+with socketserver.TCPServer(("127.0.0.1", 9443), Sink) as server:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain("/upstream/tls.crt", "/upstream/tls.key")
     server.socket = context.wrap_socket(server.socket, server_side=True)

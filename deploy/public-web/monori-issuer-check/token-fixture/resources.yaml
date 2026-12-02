@@ -104,6 +104,11 @@ spec:
     - python3
     - -IB
     - /config/backend.py
+    readinessProbe:
+      exec:
+        command: [python3, -IBc, "import socket; socket.create_connection(('127.0.0.1',9443),1).close()"]
+      timeoutSeconds: 4
+      periodSeconds: 3
     resources:
       requests:
         cpu: 5m
