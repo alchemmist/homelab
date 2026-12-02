@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "d29efdd66bac1cd73082065a12cf9b0e35ce4f4fcca2676867fcdfd54418322e",
+  "graphDigest": "50ce042b1bd350cc5cbad64c8662c379cddd2c49d7a8233265e44b536c268c73",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -65,6 +65,34 @@
       },
       "timeoutMinutes": 5,
       "title": "Documentation language"
+    },
+    {
+      "env": {},
+      "id": "yaml",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "native",
+        "path": "reports/yaml.json"
+      },
+      "step": {
+        "run": "make yaml"
+      },
+      "timeoutMinutes": 5,
+      "title": "YAML structure"
     },
     {
       "env": {},

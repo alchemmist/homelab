@@ -105,7 +105,7 @@ profiles:
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt
           docker pull "${image}"
-# Temporarily unscheduled (PR #580): yaml, tests-fast, manifests.
+# Temporarily unscheduled (PR #580): tests-fast, manifests.
 # Their Make targets remain available for local diagnosis and restoration.
 nodes:
   graph:
@@ -127,6 +127,15 @@ nodes:
       - graph
     results:
       native: reports/docs-language.json
+  yaml:
+    title: YAML structure
+    profile: default
+    run: make yaml
+    policy: *id001
+    needs:
+      - graph
+    results:
+      native: reports/yaml.json
   python-scopes:
     title: Scoped Python rules
     profile: default
