@@ -205,6 +205,9 @@ def main() -> None:
         help="Prior accepted private receipt authorizing replacement of ONLY its exact owned key",
     )
     a = p.parse_args()
+    if a.apply:
+        msg = "Legacy Authentik VIP override retired: use the reviewed public-DNS migration rollback, not installation"
+        raise RuntimeError(msg)
     service = kubectl("-n", "kube-system", "get", "svc", "traefik", "-o", "json")
     cert = kubectl("-n", "cert-manager", "get", "deployment", "cert-manager", "-o", "json")
     _require_reviewed_preconditions(service, cert)
