@@ -1,5 +1,6 @@
 """Private HTTP off-state sample with a trusted blog control before and after."""
 
+import hashlib
 import http.client
 import signal
 import socket
@@ -98,6 +99,19 @@ def solver():
     return "private-solver-wire-observed"
 
 
+def vpn_tls():
+    # No client profile, application bytes, private WebSocket path or auth.
+    if observe() != "private-off-responses-observed":
+        return "off-control-unconfirmed"
+    with socket.create_connection((PEER, 443), timeout=5) as raw:
+        with ssl.create_default_context().wrap_socket(raw, server_hostname="vpn.alchemmist.xyz") as conn:
+            digest = hashlib.sha256(conn.getpeercert(binary_form=True)).hexdigest()
+    if observe() != "private-off-responses-observed":
+        return "off-control-unconfirmed"
+    print("vpn-public-leaf-sha256=" + digest)
+    return "private-vpn-tls-observed"
+
+
 def timed_observe(check=observe, seconds=24):
     # Standalone POSIX probe runs in its own main thread. A periodic sender
     # cannot reset this deadline, including during TLS and header parsing.
@@ -115,9 +129,9 @@ def timed_observe(check=observe, seconds=24):
 
 if __name__ == "__main__":
     try:
-        checks = {(): observe, ("active",): active, ("solver",): solver}
+        checks = {(): observe, ("active",): active, ("solver",): solver, ("vpn-tls",): vpn_tls}
         result = timed_observe(checks[tuple(sys.argv[1:])])
     except (OSError, ValueError, http.client.HTTPException):
         result = "private-wire-incomplete"
     print(result)
-    sys.exit(int(result not in ("private-off-responses-observed", "private-active-responses-observed", "private-solver-wire-observed")))
+    sys.exit(int(result not in ("private-off-responses-observed", "private-active-responses-observed", "private-solver-wire-observed", "private-vpn-tls-observed")))
