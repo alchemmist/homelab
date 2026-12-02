@@ -1,0 +1,219 @@
+"""Exercise real owner inputs, not mocked adapter imports."""
+
+import yaml
+
+from services.public_entry import route_cli
+
+
+def test_four_owner_bundle(capsys):
+    assert route_cli.main([part for o in route_cli.OWNERS for part in ("--owner", o)]) == 0
+    http = yaml.safe_load(capsys.readouterr().out)["http"]
+    assert set(http) == {"routers", "services"}
+    routes = http["routers"]
+    assert len(routes) == 4
+    for router in routes.values():
+        assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
+        assert router["priority"] == len(router["rule"].encode())
+
+
+def test_late_owner_drift_does_not_emit_partial_bundle(capsys, monkeypatch):
+    original = route_cli.owner_render
+    monkeypatch.setattr(
+        route_cli,
+        "owner_render",
+        lambda *, owner: [] if owner == "monori" else original(owner=owner),
+    )
+    assert route_cli.main(["--owner", "blog", "--owner", "monori"]) == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert captured.err == "Rejected owner monori (ValueError); no routes emitted.\n"
+
+
+def test_fixture_service_resolves_to_only_permitted_pod_port() -> None:
+    import subprocess
+    from pathlib import Path
+
+    chart = Path(__file__).resolve().parents[1] / "deploy/public-web/file-runtime"
+    ns = "public-file-fixture-test"
+    raw = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            "check",
+            str(chart),
+            "-n",
+            ns,
+            "--set",
+            "enabled=true,disposableFixture=true,nodeName=socrat-4,fixtureSecretName=fixture,routeConfigMapName=routes",
+        ]
+    )
+    docs = {
+        d["kind"]: d["spec"]
+        for d in yaml.safe_load_all(raw)
+        if "spec" in d and d["metadata"]["name"] == "check-file-runtime"
+    }
+    svc, policy = docs["Service"], docs["NetworkPolicy"]
+    template = docs["Deployment"]["template"]
+    assert svc["selector"] == template["metadata"]["labels"] == policy["podSelector"]["matchLabels"]
+    (port,) = svc["ports"]
+    (pod_port,) = template["spec"]["containers"][0]["ports"]
+    assert svc["type"] == "ClusterIP" and port["port"] == 443
+    assert port["targetPort"] == pod_port["name"] and pod_port["containerPort"] == 8443
+    assert policy["ingress"] == [
+        {
+            "from": [
+                {
+                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
+                    "podSelector": {
+                        "matchLabels": {"homelab.alchemmist.xyz/public-entry-probe": "true"}
+                    },
+                }
+            ],
+            "ports": [{"port": 8443, "protocol": "TCP"}],
+        }
+    ]
+    assert policy["egress"] == [] and set(policy["policyTypes"]) == {
+        "Ingress",
+        "Egress",
+    }
+
+
+def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in() -> None:
+    import subprocess
+    from pathlib import Path
+
+    chart = Path(__file__).resolve().parents[1] / "deploy/public-web/file-runtime"
+    helm = ["helm", "template", "check", str(chart), "-n", "public-file-fixture-test"]
+    flags = "enabled=true,disposableFixture=true,nodeName=socrat-4,fixtureSecretName=fixture,routeConfigMapName=routes"
+    for args in (
+        ["--set", "monoriFixtureEgress=true"],
+        ["--set", flags, "--set-string", "monoriFixtureEgress=false"],
+    ):
+        assert subprocess.run(helm + args, capture_output=True, check=False).returncode != 0
+
+    def policies(options):
+        return [
+            doc
+            for doc in yaml.safe_load_all(subprocess.check_output(helm + ["--set", options]))
+            if doc and doc["kind"] == "NetworkPolicy"
+        ]
+
+    off = policies(flags)
+    (base,) = [p for p in off if "Ingress" in p["spec"]["policyTypes"]]
+    (closed,) = [p for p in off if p != base]
+    rendered = policies(flags + ",monoriFixtureEgress=true")
+    assert len(rendered) == 2 and base in rendered
+    (extra,) = [policy["spec"] for policy in rendered if policy != base]
+    assert (
+        extra["policyTypes"] == ["Egress"] and extra["podSelector"] == base["spec"]["podSelector"]
+    )
+    assert closed["spec"] == {**extra, "egress": []}
+    assert closed["metadata"] == next(p["metadata"] for p in rendered if p != base)
+    for rule, (ns, labels, ports) in zip(
+        extra["egress"],
+        [
+            ("monori", {"app": "monori"}, [("TCP", 8000)]),
+            ("kube-system", {"k8s-app": "kube-dns"}, [("UDP", 53), ("TCP", 53)]),
+        ],
+        strict=True,
+    ):
+        assert rule == {
+            "to": [
+                {
+                    "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}},
+                    "podSelector": {"matchLabels": labels},
+                }
+            ],
+            "ports": [{"protocol": protocol, "port": port} for protocol, port in ports],
+        }
+
+
+def test_owner_deployment_must_match_the_service_namespace() -> None:
+    import importlib
+
+    import pytest
+
+    catalog = yaml.safe_load(route_cli.CATALOG.read_text())
+    for owner in route_cli.OWNERS:
+        objects = route_cli.owner_render(owner=owner)
+        (frontend,) = [
+            obj
+            for obj in objects
+            if obj["kind"] == "Deployment" and obj["metadata"]["name"] == owner
+        ]
+        adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
+        for namespace in (None, "unreviewed"):
+            if namespace is None:
+                del frontend["metadata"]["namespace"]
+            else:
+                frontend["metadata"]["namespace"] = namespace
+            with pytest.raises(ValueError):
+                adapter.compile_route(objects, catalog)
+
+
+def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_namespace() -> None:
+    from services.public_entry.monori_fixture import SITES, render
+
+    for site, node in SITES.items():
+        closed = list(yaml.safe_load_all(render(site)))
+        opened = list(yaml.safe_load_all(render(site, allow_frontend=True)))
+        changes = [(a, b) for a, b in zip(closed, opened, strict=True) if a != b]
+        ((before, after),) = changes
+        assert before["kind"] == "NetworkPolicy" and before["metadata"] == after["metadata"]
+        assert before["spec"]["egress"] == [] and len(after["spec"]["egress"]) == 2
+        assert len(closed) == 6 and all(
+            d["metadata"]["namespace"] == "public-file-fixture-monori-" + site for d in closed
+        )
+        dep = closed[-1]
+        assert dep["kind"] == "Deployment"
+        pod = dep["spec"]["template"]["spec"]
+        assert pod["nodeSelector"] == {"kubernetes.io/hostname": node}
+        (cm,) = [d for d in closed if d["kind"] == "ConfigMap" and "routes.yaml" in d["data"]]
+        cfg = yaml.safe_load(cm["data"]["routes.yaml"])["http"]
+        assert set(cfg["routers"]) == {"monori-frontend"}
+        assert any(
+            s["configMap"]["name"] == cm["metadata"]["name"]
+            for v in pod["volumes"]
+            if "projected" in v
+            for s in v["projected"]["sources"]
+        )
+
+
+def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(monkeypatch):
+    import pytest
+
+    from services.public_entry import monori_fixture as fixture
+
+    # Preserve the actual Helm owner render; change only the file-runtime output.
+    original = fixture.subprocess.check_output
+    for namespace in (
+        None,
+        "other-namespace",
+        "empty-doc",
+        "missing-policy",
+        "duplicate",
+        "renamed",
+    ):
+
+        def bad_chart(argv, **kwargs):
+            data = original(argv, **kwargs)
+            if str(fixture.CHART) not in argv:
+                return data
+            docs = list(yaml.safe_load_all(data))
+            if namespace == "empty-doc":
+                docs.append(None)
+            elif namespace == "missing-policy":
+                docs.remove(next(d for d in docs if d["kind"] == "NetworkPolicy"))
+            elif namespace == "duplicate":
+                docs.append(docs[0])
+            elif namespace == "renamed":
+                docs[0]["metadata"]["name"] += "-unexpected"
+            elif namespace is None:
+                del docs[0]["metadata"]["namespace"]
+            else:
+                docs[0]["metadata"]["namespace"] = namespace
+            return yaml.safe_dump_all(docs).encode()
+
+        monkeypatch.setattr(fixture.subprocess, "check_output", bad_chart)
+        with pytest.raises(ValueError, match="unexpected fixture resource"):
+            fixture.render("moscow")
