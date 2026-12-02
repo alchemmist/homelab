@@ -148,6 +148,25 @@ def refresh_api_targets(scrape):
     return result
 
 
+def retire_switcher_probe(scrape):
+    """Drop only the frozen service probe for the decommissioned proxy."""
+    result = copy.deepcopy(scrape)
+    prefix = "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/"
+    for job in list(result.get("scrape_configs", [])):
+        if job.get("job_name", "").startswith(prefix) and any(
+            rule.get("target_label") == "service_id" and rule.get("replacement") == "model-switcher"
+            for rule in job.get("relabel_configs", [])
+        ):
+            if job.get("params") != {
+                "module": ["http_2xx"],
+                "target": ["http://llm-switcher.llm.svc.cluster.local:8000/health"],
+            }:
+                msg = "Unreviewed model-switcher probe"
+                raise ValueError(msg)
+            result["scrape_configs"].remove(job)
+    return result
+
+
 def refresh_public_edge_probe(scrape):
     """Keep captured native scrape bundles aligned with the owned VPS probe."""
     targets = yaml.safe_load((ROOT / "charts/monitoring-k3s/values.yaml").read_text())[
@@ -158,7 +177,7 @@ def refresh_public_edge_probe(scrape):
         for t in targets
         if isinstance(t["id"], str) and t["id"] in {"edge-vps", "litellm-db", "umami-db"}
     }
-    result = copy.deepcopy(scrape)
+    result = retire_switcher_probe(scrape)
     for job in result.get("scrape_configs", []):
         if not job.get("job_name", "").startswith(
             "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/"
