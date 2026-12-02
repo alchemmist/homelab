@@ -67,3 +67,11 @@ This returns an in-memory batch, not persistent revocation, a freshness lease,
 a global cross-source transaction, or a listener acknowledgment. A runtime
 would still need bounded reads, an independently trusted approval source and
 consumer-visible fencing. No production grant or runtime wiring is included.
+
+`python -m services.public_entry.harbor_fixture --source-prefix-mode literal`
+prints a private five-router Harbor graph using the checkout's reviewed Helm
+release. The argument declares a rehearsal assumption; it does not observe
+provider configuration or exclusive host ownership. With literal prefixes,
+`/v2/` selects core and `/v2` selects the portal. There is no method filter,
+rewrite, registry authentication, Secret API access or publication step. This
+standalone graph is not registered in the directory writer's owner list.
