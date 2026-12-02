@@ -56,3 +56,6 @@ even when release values enable the VPN. Its rendered clients must resolve every
 Secret reference from local synthetic fixtures and retain their liveness checks.
 It neither mounts VPN identity nor starts a corporate connection; actual-Pod VPN
 acceptance is a separate operator-controlled check.
+
+The VPN Secret name must be 1–253 characters and satisfy the chart DNS name
+pattern. Schema validation rejects longer names before rendering workloads.

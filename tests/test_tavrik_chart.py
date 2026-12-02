@@ -738,3 +738,17 @@ def test_vpn_init_copies_private_files_idempotently_without_resetting_attempt(
     assert failed.returncode != 0
     assert calls.read_text().splitlines() == expected_check * 3
     assert (session / "auth-attempted").read_text() == "preserve"
+
+
+@pytest.mark.parametrize("length", [1, 253])
+def test_vpn_secret_name_length_boundary_is_accepted(length: int) -> None:
+    objects = vpn_render("vpn.secretName=" + "a" * length)
+    pod = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
+    volume = next(v for v in pod["volumes"] if v["name"] == "vpn-identity")
+    assert volume["secret"]["secretName"] == "a" * length
+
+
+def test_vpn_secret_name_over_limit_is_rejected() -> None:
+    with pytest.raises(subprocess.CalledProcessError) as failure:
+        vpn_render("vpn.secretName=" + "a" * 254)
+    assert "schema" in failure.value.stderr
