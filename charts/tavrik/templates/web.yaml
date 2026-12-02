@@ -28,26 +28,13 @@ spec:
         {{- range .Values.imagePullSecrets }}
         - name: {{ . }}
         {{- end }}
-      initContainers:
-        - name: migrate
-          image: {{ include "tavrik.image" .Values.image | quote }}
-          imagePullPolicy: {{ .Values.image.pullPolicy }}
-          command: [sh, -ec, 'umask 077; mkdir -p /app/runtime/sessions; exec php yii migrate --interactive=0']
-          env:
-            {{- include "tavrik.dbEnv" . | nindent 12 }}
-          securityContext:
-            {{- include "tavrik.security" . | nindent 12 }}
-          resources:
-            {{- toYaml .Values.resources.migration | nindent 12 }}
-          volumeMounts:
-            - {name: runtime, mountPath: /app/runtime}
-            - {name: backend-tmp, mountPath: /tmp}
       containers:
         - name: backend
           image: {{ include "tavrik.image" .Values.image | quote }}
           imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: [sh, -ec, 'umask 077; mkdir -p /app/runtime/sessions; exec php-fpm -F']
           env:
-            {{- include "tavrik.dbEnv" . | nindent 12 }}
+            {{- include "tavrik.dbEnv" (dict "root" . "username" .Values.database.username "secretName" .Values.database.secretName) | nindent 12 }}
             {{- range $key := list "APP_SECRET" "LDAP_URL" "LDAP_UPN_SUFFIX" "BI_DSN" "BI_USER" "BI_PASSWORD" }}
             - name: {{ $key }}
               valueFrom:
@@ -81,6 +68,7 @@ spec:
             periodSeconds: 5
             failureThreshold: 30
           volumeMounts:
+            - {name: database-ca, mountPath: /etc/tavrik-db-ca, readOnly: true}
             - {name: photos, mountPath: /app/storage/photos}
             - {name: runtime, mountPath: /app/runtime}
             - {name: backend-tmp, mountPath: /tmp}
@@ -111,6 +99,7 @@ spec:
             - {name: frontend-tmp, mountPath: /tmp}
             - {name: configuration, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
       volumes:
+        - {name: database-ca, configMap: {name: {{ .Values.database.caConfigMapName }}}}
         - {name: photos, persistentVolumeClaim: {claimName: {{ .Release.Name }}-photos}}
         - {name: runtime, persistentVolumeClaim: {claimName: {{ .Release.Name }}-runtime}}
         - {name: backend-tmp, emptyDir: {sizeLimit: 256Mi}}

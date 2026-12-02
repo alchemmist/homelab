@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/tavrik"
 RELEASE = ROOT / "deploy/tavrik/values.yaml"
-NETWORK_POLICY_COUNT = 2
+NETWORK_POLICY_COUNT = 1
 
 
 def render(*overrides: str, release: bool = True) -> list["Node"]:
@@ -39,8 +39,8 @@ def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
     claims = {
         obj["metadata"]["name"]: obj for obj in objects if obj["kind"] == "PersistentVolumeClaim"
     }
-    assert set(claims) == {"tavrik-photos", "tavrik-database", "tavrik-runtime"}
-    for name, size in [("photos", "20Gi"), ("database", "5Gi"), ("runtime", "1Gi")]:
+    assert set(claims) == {"tavrik-photos", "tavrik-runtime"}
+    for name, size in [("photos", "20Gi"), ("runtime", "1Gi")]:
         claim = claims["tavrik-" + name]
         assert claim["spec"]["storageClassName"] == "local-hdd"
         assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
@@ -49,22 +49,20 @@ def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
         assert annotations["helm.sh/resource-policy"] == "keep"
         assert "Prune=false" in annotations["argocd.argoproj.io/sync-options"]
         assert "Delete=false" in annotations["argocd.argoproj.io/sync-options"]
-    for item in (obj for obj in objects if obj["kind"] == "Deployment"):
-        assert item["spec"]["replicas"] == 1
-        assert item["spec"]["strategy"] == {"type": "Recreate"}
+    for item in (obj for obj in objects if obj["kind"] in {"Deployment", "Job"}):
+        if item["kind"] == "Deployment":
+            assert item["spec"]["replicas"] == 1
+            assert item["spec"]["strategy"] == {"type": "Recreate"}
         assert item["spec"]["template"]["spec"]["nodeSelector"] == {
             "kubernetes.io/hostname": "socrat-5"
         }
     web = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
-    database = object_named(objects, "Deployment", "tavrik-database")["spec"]["template"]["spec"]
     for pod, container, expected in [
-        (web, web["initContainers"][0], {"/app/runtime": "tavrik-runtime"}),
         (
             web,
             next(item for item in web["containers"] if item["name"] == "backend"),
             {"/app/runtime": "tavrik-runtime", "/app/storage/photos": "tavrik-photos"},
         ),
-        (database, database["containers"][0], {"/var/lib/mysql": "tavrik-database"}),
     ]:
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
         mounts = {mount["mountPath"]: mount for mount in container["volumeMounts"]}
@@ -81,7 +79,7 @@ def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
 def test_images_match_both_paired_release_values_and_existing_build() -> None:
     defaults = yaml.safe_load((CHART / "values.yaml").read_text())
     release = yaml.safe_load(RELEASE.read_text())
-    for path in [("image",), ("frontend", "image"), ("database", "image")]:
+    for path in [("image",), ("frontend", "image")]:
         left, right = defaults, release
         for key in path:
             left, right = left[key], right[key]
@@ -92,20 +90,21 @@ def test_images_match_both_paired_release_values_and_existing_build() -> None:
     assert images == {
         "backend": (
             "harbor.socrat.alchemmist.xyz/tavrik/backend@"
-            "sha256:1fa096be1b6447dd2832c800e25c223f28f33bcafae39344f106873762f90368"
+            "sha256:85b3b6f0da1b9c9219cf3456fe2feec15ed29baafebbb35bcfd5c55d5e817016"
         ),
         "frontend": (
             "harbor.socrat.alchemmist.xyz/tavrik/frontend@"
-            "sha256:98b67c7b1d7999aadbcc5364e122615b2489ab737c90527ee96388ba35f24cc6"
+            "sha256:e2a62418215845c27435e78af5090f20d7c638c4ccd3a03d83c55027841421f0"
         ),
     }
     assert web["imagePullSecrets"] == [{"name": "tavrik-harbor-pull"}]
-    assert web["initContainers"][0]["image"] == images["backend"]
+    migration = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"]["spec"]
+    assert migration["containers"][0]["image"] == images["backend"]
     fallback = object_named(
         render("image.digest=", "frontend.image.digest="), "Deployment", "tavrik"
     )
     for container in fallback["spec"]["template"]["spec"]["containers"]:
-        assert container["image"].endswith(":cb9b4ca393cada97a2e54f9b9b79ad1c68491be4")
+        assert container["image"].endswith(":b66f7dcb56bd1cfc4039c933ab28ba2011eb8bd1")
 
 
 def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
@@ -114,58 +113,66 @@ def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
         obj["kind"] in {"Secret", "ClusterRole", "ClusterRoleBinding"} for obj in objects
     )
     web = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
-    (migration,) = web["initContainers"]
+    assert not web.get("initContainers")
+    job = object_named(objects, "Job", "tavrik-migrate")
+    assert job["metadata"]["annotations"]["argocd.argoproj.io/hook"] == "PreSync"
+    pod = job["spec"]["template"]["spec"]
+    assert pod["restartPolicy"] == "Never"
+    assert pod["imagePullSecrets"] == [{"name": "tavrik-harbor-pull"}]
+    hook_policy = job["metadata"]["annotations"]["argocd.argoproj.io/hook-delete-policy"]
+    assert "BeforeHookCreation" in hook_policy
+    assert "HookFailed" not in hook_policy
+    rendered_configmaps = {obj["metadata"]["name"] for obj in objects if obj["kind"] == "ConfigMap"}
+    assert not any(
+        volume.get("configMap", {}).get("name") in rendered_configmaps for volume in pod["volumes"]
+    )
+    assert job["spec"]["activeDeadlineSeconds"] > 0
+    assert job["spec"]["backoffLimit"] > 0
+    (migration,) = pod["containers"]
     command = " ".join(migration.get("command", []) + migration.get("args", []))
     assert "php yii migrate --interactive=0" in command
     assert "|| true" not in command
-    migration_env = {entry["name"]: entry for entry in migration["env"]}
-    for name, key in [
-        ("DB_NAME", "database"),
-        ("DB_USER", "username"),
-        ("DB_PASSWORD", "password"),
+    backend = next(item for item in web["containers"] if item["name"] == "backend")
+    for client, owner, secret, identity in [
+        (migration, pod, "tavrik-db-migration", "tavrik_migrator"),
+        (backend, web, "tavrik-db", "tavrik_app"),
     ]:
-        assert migration_env[name]["valueFrom"]["secretKeyRef"] == {
-            "name": "tavrik-db",
-            "key": key,
+        env = {entry["name"]: entry for entry in client["env"]}
+        assert env["DB_USER"]["value"] == identity
+        assert env["DB_PASSWORD"]["valueFrom"]["secretKeyRef"] == {
+            "name": secret,
+            "key": "password",
         }
-    assert "tavrik-database" in migration_env["DB_DSN"]["value"]
-    for container in [migration, *web["containers"]]:
-        refs = [
-            entry["valueFrom"]["secretKeyRef"]
-            for entry in container.get("env", [])
-            if "valueFrom" in entry
-        ]
-        assert all(ref["key"] != "root-password" for ref in refs)
-        if container["name"] != "backend":
-            assert all(ref["name"] != "tavrik-app" for ref in refs)
-        if container["name"] == "frontend":
-            assert not refs
-    for obj in (item for item in objects if item["kind"] == "Deployment"):
-        pod = obj["spec"]["template"]["spec"]
-        assert not any("secret" in volume or "projected" in volume for volume in pod["volumes"])
-        for container in pod.get("initContainers", []) + pod["containers"]:
-            assert not container.get("envFrom"), (
-                "all secret delivery must be explicit key references"
-            )
-    db = object_named(objects, "Deployment", "tavrik-database")["spec"]["template"]["spec"]
-    root = next(
-        entry for entry in db["containers"][0]["env"] if entry["name"] == "MARIADB_ROOT_PASSWORD"
-    )
-    assert root["valueFrom"]["secretKeyRef"] == {
-        "name": "tavrik-db",
-        "key": "root-password",
-    }
+        assert env["DB_DSN"]["value"] == (
+            "mysql:host=mariadb-common-primary.mariadb.svc.cluster.local;port=3306;dbname=tavrik;charset=utf8mb4"
+        )
+        assert env["DB_SSL_CA"]["value"] == "/etc/tavrik-db-ca/ca.crt"
+        mount = next(
+            item for item in client["volumeMounts"] if item["mountPath"] == "/etc/tavrik-db-ca"
+        )
+        assert mount["readOnly"] is True
+        volume = next(item for item in owner["volumes"] if item["name"] == mount["name"])
+        assert volume["configMap"]["name"] == "tavrik-db-ca"
+    assert "tavrik-db-migration" not in json.dumps(web)
+    assert "tavrik-app" not in json.dumps(pod)
+    assert "persistentVolumeClaim" not in json.dumps(pod)
+    assert "root-password" not in json.dumps(objects)
+    assert not any(obj["kind"] in {"MariaDB", "StatefulSet"} for obj in objects)
+    assert {obj["metadata"]["name"] for obj in objects if obj["kind"] == "Deployment"} == {"tavrik"}
+    for owner in [web, pod]:
+        for container in owner["containers"]:
+            assert not container.get("envFrom")
 
 
 def test_workloads_are_nonroot_and_keep_failures_observable() -> None:
-    for deployment in (obj for obj in render() if obj["kind"] == "Deployment"):
+    for deployment in (obj for obj in render() if obj["kind"] in {"Deployment", "Job"}):
         pod = deployment["spec"]["template"]["spec"]
         assert pod["automountServiceAccountToken"] is False
         assert pod.get("hostNetwork", False) is False
         assert pod.get("hostPID", False) is False
         assert pod["securityContext"]["runAsNonRoot"] is True
         assert pod["securityContext"]["seccompProfile"]["type"] == "RuntimeDefault"
-        identity = 999 if deployment["metadata"]["name"] == "tavrik-database" else 10001
+        identity = 10001
         assert pod["securityContext"]["runAsUser"] == identity
         assert pod["securityContext"]["runAsGroup"] == identity
         assert pod["securityContext"]["fsGroup"] == identity
@@ -181,7 +188,7 @@ def test_workloads_are_nonroot_and_keep_failures_observable() -> None:
             assert container["resources"]["limits"]["cpu"]
             assert container["resources"]["requests"]["memory"]
             assert container["resources"]["limits"]["memory"]
-        for container in pod["containers"]:
+        for container in pod["containers"] if deployment["kind"] == "Deployment" else []:
             assert container["readinessProbe"]
             assert container["livenessProbe"]
             assert "health/ready" not in json.dumps(container["livenessProbe"])
@@ -195,7 +202,6 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     services = [item for item in objects if item["kind"] == "Service"]
     assert {item["metadata"]["name"] for item in services} == {
         "tavrik",
-        "tavrik-database",
     }
     for service in services:
         assert not service["spec"].get("externalIPs")
@@ -208,41 +214,14 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     web_service = object_named(objects, "Service", "tavrik")
     assert web_service["spec"].get("type", "ClusterIP") == "ClusterIP"
     assert [port["targetPort"] for port in web_service["spec"]["ports"]] == ["http"]
-    db_service = object_named(objects, "Service", "tavrik-database")
-    assert db_service["spec"].get("type", "ClusterIP") == "ClusterIP"
     policies = [obj for obj in objects if obj["kind"] == "NetworkPolicy"]
     assert len(policies) == NETWORK_POLICY_COUNT
-    db_policy = next(
-        obj
-        for obj in policies
-        if obj["spec"]["podSelector"]["matchLabels"].get("app.kubernetes.io/component")
-        == "database"
-    )
-    assert db_policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 3306}]
-    assert db_policy["spec"]["ingress"][0]["from"] == [
-        {
-            "podSelector": {
-                "matchLabels": {
-                    "app.kubernetes.io/instance": "tavrik",
-                    "app.kubernetes.io/component": "web",
-                }
-            }
-        }
-    ]
-    assert len(db_policy["spec"]["ingress"]) == 1
-    assert db_policy["spec"]["policyTypes"] == ["Ingress"]
-    for policy in policies:
-        component = policy["spec"]["podSelector"]["matchLabels"]["app.kubernetes.io/component"]
-        name = "tavrik-database" if component == "database" else "tavrik"
-        labels = object_named(objects, "Deployment", name)["spec"]["template"]["metadata"]["labels"]
-        assert policy["spec"]["podSelector"]["matchLabels"].items() <= labels.items()
+    policy = policies[0]
     web_labels = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["metadata"][
         "labels"
     ]
-    assert (
-        db_policy["spec"]["ingress"][0]["from"][0]["podSelector"]["matchLabels"].items()
-        <= web_labels.items()
-    )
+    assert policy["spec"]["podSelector"]["matchLabels"].items() <= web_labels.items()
+    assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8080}]
     config = object_named(objects, "ConfigMap", "tavrik-runtime")["data"]
     assert "listen = 127.0.0.1:9000" in config["fpm.conf"]
     nginx = config["nginx.conf"]
@@ -277,6 +256,9 @@ def test_https_route_requires_exact_explicit_host() -> None:
     [
         "appSecretName=",
         "database.secretName=",
+        "database.migrationSecretName=",
+        "database.caConfigMapName=",
+        "database.host=unapproved.example",
         "imagePullSecrets[0]=",
         "replicaCount=2",
         "storage.className=local-path",
@@ -317,3 +299,84 @@ def test_application_is_registered_without_activating_or_pruning() -> None:
     record = next(entry for entry in audit["applications"] if entry["application"] == "tavrik")
     assert record["decision"] == "own-app-no-new-wrapper"
     assert record["reason"]
+
+
+def test_common_database_has_scoped_tls_users_and_retained_tenant_resources() -> None:
+    documents = list(
+        yaml.safe_load_all(
+            (ROOT / "deploy/platform/mariadb-platform/tenants/tavrik.yaml").read_text()
+        )
+    )
+    sql = [item for item in documents if item["kind"] != "NetworkPolicy"]
+    assert sorted(item["kind"] for item in sql) == ["Database", "Grant", "Grant", "User", "User"]
+    for item in sql:
+        assert item["apiVersion"] == "k8s.mariadb.com/v1alpha1"
+        assert item["metadata"]["namespace"] == "mariadb"
+        assert item["spec"]["mariaDbRef"] == {"name": "mariadb-common"}
+        assert item["spec"]["cleanupPolicy"] == "Skip"
+        assert (
+            item["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+            == "Prune=false,Delete=false"
+        )
+    database = next(item for item in sql if item["kind"] == "Database")
+    assert database["spec"]["name"] == "tavrik"
+    users = {item["spec"]["name"]: item for item in sql if item["kind"] == "User"}
+    for username, secret in [
+        ("tavrik_app", "tavrik-db"),
+        ("tavrik_migrator", "tavrik-db-migration"),
+    ]:
+        assert users[username]["spec"]["require"] == {"ssl": True}
+        assert users[username]["spec"]["passwordSecretKeyRef"] == {
+            "name": secret,
+            "key": "password",
+        }
+    grants = {item["spec"]["username"]: item["spec"] for item in sql if item["kind"] == "Grant"}
+    for grant in grants.values():
+        assert grant["database"] == "tavrik"
+        assert grant["table"] == "*"
+        assert grant["grantOption"] is False
+    assert set(grants["tavrik_app"]["privileges"]) == {"SELECT", "INSERT", "UPDATE", "DELETE"}
+    assert set(grants["tavrik_migrator"]["privileges"]) == {
+        "SELECT",
+        "INSERT",
+        "UPDATE",
+        "DELETE",
+        "CREATE",
+        "ALTER",
+        "DROP",
+        "INDEX",
+        "REFERENCES",
+    }
+    assert not any(
+        item["kind"] in {"Secret", "MariaDB", "Service", "StatefulSet"} for item in documents
+    )
+
+
+def test_common_database_access_requires_tavrik_namespace_and_client_labels() -> None:
+    documents = list(
+        yaml.safe_load_all(
+            (ROOT / "deploy/platform/mariadb-platform/tenants/tavrik.yaml").read_text()
+        )
+    )
+    (policy,) = [item for item in documents if item["kind"] == "NetworkPolicy"]
+    assert policy["metadata"]["namespace"] == "mariadb"
+    assert policy["spec"]["podSelector"] == {
+        "matchLabels": {"app.kubernetes.io/instance": "mariadb-common"}
+    }
+    assert policy["spec"]["policyTypes"] == ["Ingress"]
+    (rule,) = policy["spec"]["ingress"]
+    assert rule["ports"] == [{"protocol": "TCP", "port": 3306}]
+    (peer,) = rule["from"]
+    assert peer["namespaceSelector"] == {"matchLabels": {"kubernetes.io/metadata.name": "tavrik"}}
+    assert peer["podSelector"]["matchLabels"] == {"app.kubernetes.io/instance": "tavrik"}
+    assert peer["podSelector"]["matchExpressions"] == [
+        {"key": "app.kubernetes.io/component", "operator": "In", "values": ["web", "migration"]}
+    ]
+    objects = render()
+    for kind, name, component in [
+        ("Deployment", "tavrik", "web"),
+        ("Job", "tavrik-migrate", "migration"),
+    ]:
+        labels = object_named(objects, kind, name)["spec"]["template"]["metadata"]["labels"]
+        assert labels["app.kubernetes.io/instance"] == "tavrik"
+        assert labels["app.kubernetes.io/component"] == component

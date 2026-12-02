@@ -1,12 +1,20 @@
 """Offline readiness contracts for Tavrik's local database recreation."""
 
+from __future__ import annotations
+
 import subprocess
 from http import HTTPStatus
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 import pytest
 
 from tests.tavrik_runtime_smoke import Smoke
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from tests.tavrik_contract import Node
 
 RECOVERY_PROBE_COUNT = 3
 
@@ -64,6 +72,9 @@ def orchestration_smoke() -> Smoke:
     smoke.prefix = "tavrik-smoke-fixture"
     smoke.database = {}
     smoke.web = {}
+    smoke.migration_pod = {}
+    smoke.created_volumes = []
+    smoke.volumes = {}
     smoke.db_container = {"image": "fixture-db"}
     smoke.migration = {"image": "fixture-migration"}
     smoke.containers = {"frontend": {"image": "fixture-web"}}
@@ -85,6 +96,8 @@ def test_initial_migration_waits_for_database_readiness_gate() -> None:
     with (
         patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")),
         patch.object(smoke, "launch", side_effect=launch),
+        patch.object(smoke, "provision_fixture_users"),
+        patch.object(smoke, "capture_database_address", create=True),
         patch.object(
             smoke,
             "wait_database_ready",
@@ -128,8 +141,11 @@ def test_recreated_database_waits_before_http_readiness() -> None:
         patch.object(smoke, "prepare"),
         patch.object(smoke, "start_web", return_value="http://127.0.0.1:8080"),
         patch.object(smoke, "verify_liveness"),
+        patch.object(smoke, "verify_database_access"),
         patch.object(smoke, "response", side_effect=responses),
         patch.object(smoke, "launch", side_effect=launch),
+        patch.object(smoke, "provision_fixture_users"),
+        patch.object(smoke, "capture_database_address", create=True),
         patch.object(smoke, "wait_status", side_effect=wait_status),
         patch.object(
             smoke,
@@ -140,3 +156,33 @@ def test_recreated_database_waits_before_http_readiness() -> None:
         pytest.raises(ReadinessReachedError),
     ):
         smoke.run()
+
+
+@pytest.mark.parametrize("name", ["backend", "migrate"])
+def test_client_database_name_survives_fixture_server_stop(name: str, tmp_path: Path) -> None:
+    from tests.tavrik_mariadb_fixture import HOST, WRONG_HOST
+
+    smoke = orchestration_smoke()
+    smoke.private = tmp_path
+    smoke.created_containers = []
+    smoke.database_address = "172.30.0.2"
+    pod: Node = {"securityContext": {"runAsUser": 10001}, "volumes": []}
+    container: Node = {"name": name, "image": "fixture", "env": [], "volumeMounts": []}
+    with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+        smoke.launch("fixture-client", pod, container)
+    argv = run.call_args.args[0]
+    mappings = [argv[index + 1] for index, value in enumerate(argv) if value == "--add-host"]
+    assert mappings == [HOST + ":172.30.0.2", WRONG_HOST + ":172.30.0.2"]
+
+
+def test_recreated_fixture_database_reuses_its_private_address(tmp_path: Path) -> None:
+    smoke = orchestration_smoke()
+    smoke.private = tmp_path
+    smoke.created_containers = []
+    smoke.database_address = "172.30.0.2"
+    smoke.db_container = {"name": "database", "image": "fixture", "env": [], "volumeMounts": []}
+    pod: Node = {"securityContext": {"runAsUser": 999}, "volumes": []}
+    with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, "", "")) as run:
+        smoke.launch("fixture-database", pod, smoke.db_container)
+    argv = run.call_args.args[0]
+    assert argv[argv.index("--ip") + 1] == "172.30.0.2"

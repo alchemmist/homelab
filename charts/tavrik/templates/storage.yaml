@@ -1,4 +1,4 @@
-{{- range $name, $size := dict "photos" .Values.storage.photos "database" .Values.storage.database "runtime" .Values.storage.runtime }}
+{{- range $name, $size := dict "photos" .Values.storage.photos "runtime" .Values.storage.runtime }}
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim

@@ -7,17 +7,15 @@
 {{- end -}}
 
 {{- define "tavrik.dbEnv" -}}
-- name: DB_NAME
-  valueFrom:
-    secretKeyRef: {name: {{ .Values.database.secretName }}, key: database}
 - name: DB_DSN
-  value: {{ printf "mysql:host=%s-database;dbname=$(DB_NAME);charset=utf8mb4" .Release.Name | quote }}
+  value: {{ printf "mysql:host=%s;port=%v;dbname=%s;charset=utf8mb4" .root.Values.database.host .root.Values.database.port .root.Values.database.name | quote }}
 - name: DB_USER
-  valueFrom:
-    secretKeyRef: {name: {{ .Values.database.secretName }}, key: username}
+  value: {{ .username | quote }}
 - name: DB_PASSWORD
   valueFrom:
-    secretKeyRef: {name: {{ .Values.database.secretName }}, key: password}
+    secretKeyRef: {name: {{ .secretName }}, key: password}
+- name: DB_SSL_CA
+  value: /etc/tavrik-db-ca/ca.crt
 {{- end -}}
 
 {{- define "tavrik.security" -}}

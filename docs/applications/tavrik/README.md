@@ -1,61 +1,82 @@
-# Tavrik pilot bootstrap
+# Tavrik pilot on MariaDB common
 
-## Scope and delivery gate
+Tavrik uses native corporate LDAP login, read-only ERP/BI integration, filesystem
+photos and its own database in the existing `mariadb-common` service. Owner:
+Antropophag. Host: `tavrik.antropophag.ru`. This PR prepares the pilot; it does not
+certify live VPN access, backup/restore or user acceptance.
 
-Tavrik is a mobile photo-capture application with native corporate LDAP login,
-read-only ERP/BI integration, MariaDB metadata and filesystem photo originals.
-This change prepares its first deployment; it does not certify a working pilot.
-Owner: Antropophag. Public hostname: `tavrik.antropophag.ru`.
+## Delivery and acceptance contract
 
-The source repository is `Antropophag/tavrik`. The initial backend/frontend images
-were published from `cb9b4ca393cada97a2e54f9b9b79ad1c68491be4`; paired values pin
-their existing Harbor digests. Root `image` means backend; `frontend.image` means
-nginx/assets. Do not enable the single-image releaser for this two-image chart.
+- `charts/tavrik` deploys one Recreate web Pod with PHP-FPM and nginx, and no
+  bundled database, database Service or database PVC. Two retained RWO claims on
+  `local-hdd`, pinned to `socrat-5`, hold photos (20Gi) and runtime (1Gi). These
+  directory-volume requests are not quotas or HA. Confirm capacity and inodes.
+- The backend and frontend use existing Harbor digest pins, paired between chart
+  and release values. Root `image` means backend; `frontend.image` means nginx.
+  The single-image releaser is not enabled for this two-image chart.
+- Web and migration containers run as 10001:10001, read-only rootfs, drop ALL,
+  RuntimeDefault seccomp, no privilege escalation or service-account token.
+  Writable temporary mounts have explicit bounds; requests/limits are set.
+- A separate Argo PreSync Job performs migrations with `tavrik_migrator`; a failed
+  Job blocks the application sync. No DDL credential enters the web Pod, including
+  init containers. The Job uses disposable runtime storage, not the photo claims.
+  Do not bypass the hook with selective sync. Failed hooks retain diagnostics;
+  successful hooks may be removed. Repeated migrations must be idempotent.
+- Runtime uses `tavrik_app` with SELECT/INSERT/UPDATE/DELETE on `tavrik.*` only.
+  Migration adds CREATE/ALTER/DROP/INDEX/REFERENCES on the same database, never
+  global privileges or GRANT OPTION. No human SQL reader is provisioned here.
+- Both clients connect to
+  `mariadb-common-primary.mariadb.svc.cluster.local:3306`, verify the public CA and
+  server hostname through PDO, and do not silently downgrade TLS. Readiness uses
+  DB/schema/photo storage; liveness remains independent of DB, LDAP and BI.
+- PHP-FPM remains loopback-only, nginx is the sole internal HTTP Service. Public
+  ingress and Application auto-sync remain disabled. Enabling ingress requires
+  the exact host opt-in and trusted HTTPS; secure cookies, upload limits, assets,
+  deep links and response security headers remain unchanged. Forwarded-for is
+  cleared: login rate limiting initially shares the ingress peer IP.
 
-The Application starts with **automated.enabled=false**, no deletion finalizer,
-`prune=false`, `selfHeal=true`, empty Helm parameters and Git-owned release values.
-Public ingress also starts disabled. A reviewed follow-up activates the service
-only after the operator has satisfied the gates below. Do not manually create a
-duplicate Application or use live image overrides.
+## Tenant resources and merge effect
 
-## Acceptance contract
+`deploy/platform/mariadb-platform/tenants/tavrik.yaml` is owned by the existing
+recursive **auto-syncing** `mariadb-platform` Application. Merging this PR creates
+an empty Database, two TLS-only Users, scoped Grants and a targeted NetworkPolicy;
+this tenant provisioning is active even while the Tavrik Application is inactive.
+No new MariaDB CR, operator, root credential, public SQL endpoint or replica is
+created. Existing platform/internal replication networking stays unchanged.
 
-- One Recreate web Deployment contains PHP-FPM and nginx; one Recreate MariaDB
-  Deployment owns its data. Published images use digest precedence over tag.
-- Three independent RWO claims request photos **20Gi**, database **5Gi**, runtime
-  **1Gi**. All explicitly use `local-hdd` on `socrat-5`, following the
-  [HDD-first contract](../../platform/storage/storage-tiers.md). These are nominal
-  directory-volume requests, not enforced quotas or an HA claim. PVCs have keep
-  and Argo Prune/Delete protection. No existing volume is reused or reformatted.
-- An init container migrates the database before either web process starts.
-  Failed migrations block startup. Recreate avoids simultaneous old/new writers.
-  Migration credentials are the app database account, never the MariaDB root
-  password or corporate credentials; initial scope matches the existing app.
-- Web containers run as 10001:10001, MariaDB as 999:999; root filesystems are
-  read-only, capabilities dropped, privilege escalation disabled, seccomp is
-  RuntimeDefault. No service-account token, host networking, hostPath or RBAC.
-- Secrets are references only: the chart does not generate or overwrite them.
-  The root database password is mounted only as MariaDB's environment reference.
-- PHP-FPM binds loopback and has no Service. nginx is the sole web Service port.
-  MariaDB is ClusterIP-only, with incoming traffic restricted to the web Pod.
-- Readiness verifies DB/schema/photo storage; liveness verifies processes without
-  depending on LDAP, BI or the database. Resource requests/limits and temporary
-  storage limits are explicit. Logs go to stdout/stderr without request bodies.
-- Ingress activation requires an exact owner host opt-in validated by the values
-  schema before template rendering, and trusted HTTPS.
-  nginx preserves secure transport to PHP, existing upload/body limits, assets,
-  deep links and the special SAMEORIGIN policy of the success SVG. Other pages
-  retain DENY, nosniff and no-referrer. Incoming forwarded headers do not override
-  PHP's trusted HTTPS setting. Real client-IP forwarding is not accepted yet:
-  initially login rate limiting sees the ingress peer IP, shared across clients.
-- Render tests cover defaults and release values, digest/tag precedence, secret
-  names, invalid public host, preserved claims and workload security. A local
-  synthetic runtime smoke covers migration, health, anonymous 401, assets and
-  restart persistence; it does not substitute for cluster/VPN acceptance.
+SQL resources use `cleanupPolicy: Skip` and Argo Prune/Delete protection. Removing
+Git objects is not database retirement or access revocation: explicitly revoke SQL
+privileges and retire data through the platform procedure. See the
+[common service runbook](../../data/mariadb/common.md).
 
-## Operator prerequisites
+Before merge, the operator privately prepares password Secrets in namespace
+`mariadb`: `tavrik-db` and `tavrik-db-migration`, each with key `password`. Each
+account gets an independent random password. Deliver matching copies into
+namespace `tavrik`, without the operator's root Secret. No password is committed.
+The initial DB planning allowance is 5Gi, not a reservation or quota; growth must
+be measured during the pilot. No fixed RPO/RTO is claimed for this asynchronous
+service. Independent backup and restore acceptance remain prerequisites for real
+production photos, as described below.
 
-Run offline rendering and the opt-in local smoke from this checkout:
+Before activating Tavrik, prepare namespace-scoped configuration:
+
+| Resource | Purpose |
+| --- | --- |
+| Secret `tavrik-harbor-pull` | project's pull-only registry robot |
+| Secret `tavrik-db` | runtime account password only |
+| Secret `tavrik-db-migration` | migration account password only, never in web Pod |
+| ConfigMap `tavrik-db-ca` | key `ca.crt`: only the public CA from `mariadb-common-ca-bundle` |
+| Secret `tavrik-app` | `APP_SECRET`, `LDAP_URL`, `LDAP_UPN_SUFFIX`, `BI_DSN`, `BI_USER`, `BI_PASSWORD` |
+
+Keep APP_SECRET at least 32 bytes and stable. Antropophag owns robot expiry and
+rotation. Do not publish exports, kubeconfigs, passwords or rendered Secrets.
+The tenant NetworkPolicy admits TCP 3306 only from namespace `tavrik` AND pods
+with instance `tavrik` and component `web` or `migration`. It does not replace the
+platform's internal ingress rule. The app does not introduce global routing or
+VPN changes. Verify corporate certificate trust and the personal VPN account's
+session policy before establishing another connection.
+
+## Verification
 
 ```sh
 helm lint charts/tavrik -f deploy/tavrik/values.yaml
@@ -63,66 +84,43 @@ uv run pytest -q tests/test_tavrik_chart.py
 uv run python -m tests.tavrik_runtime_smoke --docker-config /private/isolated-pull-store
 ```
 
-The smoke needs a local Docker engine with linux/amd64 support and an isolated
-registry credential store provisioned privately for pulling the project images.
-It renders the actual chart, uses synthetic credentials and uniquely named local
-containers/volumes, tests negative readiness and failed/repeated migrations, then
-removes only its own disposable resources. Cleanup attempts every owned resource
-even after a removal times out or cannot start, reports failures by resource name
-without raw command diagnostics, and preserves any original smoke exception.
-Initial database startup and recreation both wait for the database health check
-with a 90-second budget before proceeding to migrations or HTTP readiness.
-It never uses kubectl, real corporate
-endpoints, production data or the operator's default Docker login. It is not run
-inside credential-free offline PR tests; record its result separately.
+The manual smoke uses disposable local Docker resources and synthetic credentials,
+not the common server or corporate endpoints. Its standalone TLS MariaDB is only
+a test fixture, never a deployment. It tests actual rendered web/migration clients,
+valid CA/hostname, wrong CA/hostname rejection, DML versus DDL/foreign-database
+denial, repeated and failed migrations, assets/401, readiness/liveness failures,
+and data/photo persistence. It removes only its own resources, continues cleanup
+after individual failures and does not print private command diagnostics.
 
-Confirm live socrat-5 CPU/RAM, mounted HDD identity, physical capacity and inodes;
-Git configuration alone is not a capacity measurement. The nominal request is
-26Gi plus bounded temporary storage and database overhead. Keep default namespace
-storage selection explicit; do not silently use the cluster's default NFS class.
-
-Create namespace `tavrik` and these Secrets privately before activation:
-
-| Secret | Keys / purpose |
-| --- | --- |
-| `tavrik-harbor-pull` | kubernetes.io/dockerconfigjson, the project's pull-only robot |
-| `tavrik-db` | `database`, `username`, `password`, `root-password`; database `tavrik` and username `tavrik` |
-| `tavrik-app` | `APP_SECRET`, `LDAP_URL`, `LDAP_UPN_SUFFIX`, `BI_DSN`, `BI_USER`, `BI_PASSWORD` |
-
-Keep APP_SECRET at least 32 bytes and stable across upgrades. Do not reuse the
-CI robot in Kubernetes. Robot expiry/rotation is owned by Antropophag. Do not
-publish exports, kubeconfigs, passwords or rendered Secret objects in the PR.
-
-The separate Fortinet egress candidate remains unverified. It must preserve
-certificate validation and affect only Tavrik's corporate connections; it must
-not alter node routes or existing Socrat VPN workloads. Verify LDAP login, BI
-orders and failure/reconnect behavior before opening this hostname. Check the
-personal VPN account's simultaneous-session policy before attempting a second
-connection. No VPN password or session is touched by this chart.
+In Socrat, check Database/User/Grant Ready, then connect from the actual allowed
+pods. Check DATABASE(), CURRENT_USER(), @@read_only, Ssl_version and SHOW GRANTS;
+exercise an allowed operation and denied DDL/foreign-database operation using the
+runtime identity. Verify migration completion before normal traffic. A Ready CR
+alone does not demonstrate TLS, networking or credentials from another namespace.
 
 ## Backup, activation and rollback
 
-Before real production photos are admitted, select and provision an **independent
-backup destination**, agree retention/RPO/RTO and restore a matching database/photo
-backup into an isolated location. This PR does not invent a backup destination or
-copy another service's credentials. Retain is deletion protection, not backup.
+PreSync runs before the existing web Deployment is replaced. Recreate does not
+stop old writers before this hook. Ordinary updates must use migrations compatible
+with the running version. For an incompatible migration, first complete a separate
+sync setting `replicaCount: 0` while retaining the OLD image/schema, verify all
+writers have stopped and take the agreed backup; only then sync the new migration
+with web replicas still zero, validate it and resume web through another reviewed
+change. Combining a new image and `replicaCount: 0` in one commit does not establish
+this ordering. The first empty-database bootstrap has no previous writers.
 
-A consistent backup requires a write-stop window: stop the web Deployment through
-reviewed Git values, wait for writers to terminate, dump MariaDB, copy photo
-originals/receipts and runtime, and privately back up the application keys. Verify
-checksums and restore into a different database/volume before resuming the pilot.
-Do not treat a live uncoordinated photo copy plus a later SQL dump as a tested pair.
+The common service currently provides asynchronous replication, without a tested
+independent scheduled backup, restore rehearsal or PITR. Agree retention/RPO/RTO,
+choose an independent destination and restore an isolated matching database/photo
+backup before admitting real data. A consistent application backup requires a
+write-stop window, a coordinated database dump and photo/runtime copy, and private
+preservation of the application keys. Replication and PVC Retain are not backups.
 
-After storage, secrets, VPN and backup gates are accepted, enable the Application
-through a reviewed change; the chart already requests one web replica, but disabled
-auto-sync prevents its initial creation. Verify migrations and private readiness.
-Only then enable the exact public hostname, verify public DNS and HTTP-01 routing,
-trusted TLS, anonymous API rejection and authenticated capture/upload/readback on
-phone and tablet. Validate pod recreation and persistence. Monitor filesystem
-growth/inodes and DB readiness; local-hdd does not enforce the 20Gi photo budget.
+After storage, secrets, TLS, migrations, VPN and recovery are accepted, enable the
+Application through reviewed Git. Verify private health first, then enable ingress
+and validate public DNS, trusted HTTPS, anonymous rejection, LDAP login and mobile
+capture/upload/readback. Do not claim a working pilot based on a Healthy Pod.
 
-Rollback changes **both** image references in chart/release values through Git.
-It does not roll back SQL migrations. An incompatible migration needs the accepted
-restore procedure. Never delete PVCs, namespaces or the Application as rollback.
-This repository's ready-to-merge workflow leaves the reviewed PR for its owner;
-no cross-application sync, prune, infrastructure restart or auth changes are needed.
+Rollback changes both image references in Git; it does not undo SQL migrations.
+An incompatible schema change needs the accepted restore procedure. Do not delete
+namespace, claims, Database/User/Grant resources or the Application as rollback.

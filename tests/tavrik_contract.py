@@ -29,6 +29,9 @@ class Node(TypedDict, total=False):
     matchLabels: dict[str, str]
     data: dict[str, str]
     replicas: int
+    restartPolicy: str
+    activeDeadlineSeconds: int
+    backoffLimit: int
     accessModes: list[str]
     storageClassName: str
     nodeSelector: dict[str, str]

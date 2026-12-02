@@ -93,43 +93,45 @@
     "database": {
       "type": "object",
       "required": [
+        "host",
+        "port",
+        "name",
+        "username",
         "secretName",
-        "image"
+        "migrationUsername",
+        "migrationSecretName",
+        "caConfigMapName"
       ],
       "properties": {
+        "host": {
+          "const": "mariadb-common-primary.mariadb.svc.cluster.local"
+        },
+        "port": {
+          "const": 3306
+        },
+        "name": {
+          "const": "tavrik"
+        },
+        "username": {
+          "const": "tavrik_app"
+        },
+        "migrationUsername": {
+          "const": "tavrik_migrator"
+        },
         "secretName": {
           "type": "string",
           "minLength": 1,
           "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
         },
-        "image": {
-          "type": "object",
-          "required": [
-            "repository",
-            "tag",
-            "digest",
-            "pullPolicy"
-          ],
-          "properties": {
-            "repository": {
-              "type": "string",
-              "minLength": 1
-            },
-            "tag": {
-              "type": "string",
-              "minLength": 1
-            },
-            "digest": {
-              "type": "string",
-              "pattern": "^(sha256:[a-f0-9]{64})?$"
-            },
-            "pullPolicy": {
-              "enum": [
-                "IfNotPresent",
-                "Always"
-              ]
-            }
-          }
+        "migrationSecretName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "caConfigMapName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
         }
       }
     },
@@ -152,7 +154,6 @@
       "required": [
         "className",
         "photos",
-        "database",
         "runtime"
       ],
       "properties": {
@@ -160,10 +161,6 @@
           "const": "local-hdd"
         },
         "photos": {
-          "type": "string",
-          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
-        },
-        "database": {
           "type": "string",
           "pattern": "^[1-9][0-9]*(Mi|Gi)$"
         },
@@ -216,8 +213,7 @@
       "required": [
         "backend",
         "frontend",
-        "migration",
-        "database"
+        "migration"
       ],
       "properties": {
         "backend": {
@@ -271,31 +267,6 @@
           }
         },
         "migration": {
-          "type": "object",
-          "required": [
-            "requests",
-            "limits"
-          ],
-          "properties": {
-            "requests": {
-              "type": "object",
-              "required": [
-                "cpu",
-                "memory",
-                "ephemeral-storage"
-              ]
-            },
-            "limits": {
-              "type": "object",
-              "required": [
-                "cpu",
-                "memory",
-                "ephemeral-storage"
-              ]
-            }
-          }
-        },
-        "database": {
           "type": "object",
           "required": [
             "requests",

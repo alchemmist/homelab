@@ -3,22 +3,24 @@ replicaCount: 1
 nodeName: socrat-5
 image:
   repository: harbor.socrat.alchemmist.xyz/tavrik/backend
-  tag: cb9b4ca393cada97a2e54f9b9b79ad1c68491be4
-  digest: sha256:1fa096be1b6447dd2832c800e25c223f28f33bcafae39344f106873762f90368
+  tag: b66f7dcb56bd1cfc4039c933ab28ba2011eb8bd1
+  digest: sha256:85b3b6f0da1b9c9219cf3456fe2feec15ed29baafebbb35bcfd5c55d5e817016
   pullPolicy: IfNotPresent
 frontend:
   image:
     repository: harbor.socrat.alchemmist.xyz/tavrik/frontend
-    tag: cb9b4ca393cada97a2e54f9b9b79ad1c68491be4
-    digest: sha256:98b67c7b1d7999aadbcc5364e122615b2489ab737c90527ee96388ba35f24cc6
+    tag: b66f7dcb56bd1cfc4039c933ab28ba2011eb8bd1
+    digest: sha256:e2a62418215845c27435e78af5090f20d7c638c4ccd3a03d83c55027841421f0
     pullPolicy: IfNotPresent
 database:
+  host: mariadb-common-primary.mariadb.svc.cluster.local
+  port: 3306
+  name: tavrik
+  username: tavrik_app
   secretName: tavrik-db
-  image:
-    repository: docker.io/library/mariadb
-    tag: "11.4"
-    digest: sha256:a794d9eb009e20de605858a11f32f63b4075cbd197c650436f0e3b457e4caed7
-    pullPolicy: IfNotPresent
+  migrationUsername: tavrik_migrator
+  migrationSecretName: tavrik-db-migration
+  caConfigMapName: tavrik-db-ca
 imagePullSecrets: [tavrik-harbor-pull]
 appSecretName: tavrik-app
 app:
@@ -27,7 +29,6 @@ app:
 storage:
   className: local-hdd
   photos: 20Gi
-  database: 5Gi
   runtime: 1Gi
 publicWebHost: ""
 ingress:
@@ -46,7 +47,4 @@ resources:
   migration:
     requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
     limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
-  database:
-    requests: {cpu: 100m, memory: 256Mi, ephemeral-storage: 64Mi}
-    limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 128Mi}
 ...
