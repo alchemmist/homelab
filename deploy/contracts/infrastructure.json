@@ -21,17 +21,7 @@
         ]
       },
       {
-        "file": "deploy/monori/values.yaml",
-        "path": ["oidc", "hostAliases"]
-      },
-      {
         "file": "deploy/lms/values.yaml",
-        "path": [
-          "hostAliases"
-        ]
-      },
-      {
-        "file": "deploy/wishlist/values.yaml",
         "path": [
           "hostAliases"
         ]
