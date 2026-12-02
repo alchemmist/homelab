@@ -43,9 +43,14 @@ class ManifestDumper(yaml.SafeDumper):
         )
         nodes = []
         for key, value in pairs:
+            outer = self.in_mapping_key
             self.in_mapping_key = True
-            key_node = self.represent_data(key)
-            self.in_mapping_key = False
+            try:
+                key_node = self.represent_data(key)
+            finally:
+                # Restore the caller's context so a collection used as a key
+                # (or represented inside one) keeps its keys out of blocks.
+                self.in_mapping_key = outer
             nodes.append((key_node, self.represent_data(value)))
         return yaml.MappingNode(tag, nodes, flow_style=flow_style)
 
@@ -55,7 +60,7 @@ def _quotes_required(value: str) -> bool:
     dumped = yaml.safe_dump(
         {"value": value}, width=10**9, default_flow_style=False, allow_unicode=True
     )
-    return dumped.split("value:", 1)[1].lstrip()[:1] in {"'", '"'}
+    return dumped.removeprefix("value:").lstrip()[:1] in {"'", '"'}
 
 
 def _string(dumper: ManifestDumper, value: str) -> yaml.ScalarNode:
@@ -63,7 +68,13 @@ def _string(dumper: ManifestDumper, value: str) -> yaml.ScalarNode:
     style = None
     if "\n" in value:
         style = "|"
-    elif not dumper.in_mapping_key and " " not in value and len(value) > LONG_TOKEN_LENGTH:
+    elif (
+        not dumper.in_mapping_key
+        and " " not in value
+        and "\t" not in value
+        and value == value.strip()
+        and len(value) > LONG_TOKEN_LENGTH
+    ):
         # A single word cannot be wrapped, so put it on its own indented line.
         style = ">"
     elif _quotes_required(value):
