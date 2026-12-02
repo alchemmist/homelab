@@ -1,0 +1,8 @@
+---
+apiVersion: v2
+name: tavrik
+description: Inactive bootstrap for the Tavrik photo-capture pilot
+type: application
+version: 0.1.0
+appVersion: cb9b4ca393cada97a2e54f9b9b79ad1c68491be4
+...
