@@ -83,3 +83,8 @@ unpublished `.candidate-*`; just after rename the new snapshot can already be
 visible. A new writer can rebuild the intended owner set in a different fresh
 directory without touching either outcome. No consumer is switched to it.
 These process-exit observations are not power-loss durability guarantees.
+
+Run the staging library from a complete trusted homelab checkout, not a copied
+package or wheel: the compiler resolves its chart and catalog from that same
+checkout. Relative staging paths bind to the caller's working directory when
+the writer is created and do not follow later working-directory changes.

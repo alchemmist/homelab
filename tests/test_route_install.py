@@ -113,3 +113,13 @@ writer.stage(("blog",))
     rebuilt = (fresh.directory / "routes.yaml").read_bytes()
     assert rebuilt == (original[temporary] if phase == "before-replace" else target)
     assert {p.name: p.read_bytes() for p in previous.iterdir()} == original
+
+
+def test_relative_directory_is_bound_at_creation(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    writer = RouteInstaller("private")
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    writer.stage(("blog",))
+    assert (tmp_path / "private/routes.yaml").is_file() and not list(other.iterdir())

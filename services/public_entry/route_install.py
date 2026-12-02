@@ -20,7 +20,7 @@ class RouteInstaller:
     """
 
     def __init__(self, directory: Path):
-        directory = Path(directory)
+        directory = Path(directory).absolute()
         directory.mkdir(mode=0o700, parents=False, exist_ok=False)
         self.directory = directory
         self._identity = directory.stat().st_dev, directory.stat().st_ino
