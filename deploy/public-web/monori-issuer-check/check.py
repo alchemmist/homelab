@@ -1,7 +1,7 @@
 """Compare only Monori's public discovery and JWKS before selecting a TLS frontend."""
 
-import http.client
 import argparse
+import http.client
 import json
 import signal
 import socket
