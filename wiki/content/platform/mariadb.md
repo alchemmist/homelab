@@ -1,14 +1,14 @@
 ---
-title: "MariaDB: requesting a project database"
+title: "MariaDB: как запросить базу данных для проекта"
 weight: 36
 ---
 
-Request one database per project on `mariadb-common`. In your GitOps request specify the database name, owner, application namespace and pod selector, required privileges, expected growth, and recovery requirements. Do not commit credentials. Ask for a separate migration identity and, if needed, a personal SELECT-only account limited to this database. Never share the administrator account or grant access to all databases.
+Для каждого проекта запрашивайте отдельную базу на `mariadb-common`. В заявке GitOps укажите имя базы, владельца, пространство имён приложения, селектор подов, необходимые права, ожидаемый рост и требования к восстановлению. Не храните пароли в Git. Запросите отдельную учётную запись для миграций и, если нужно, личную запись с правом `SELECT` только для этой базы. Не передавайте учётную запись администратора и не выдавайте доступ ко всем базам.
 
-The platform maintainer owns Database, User and Grant resources in `mariadb` and a narrowly scoped network rule for the client workload. Deliver credentials privately to the application namespace and distribute only the public CA. Connect to `mariadb-common-primary.mariadb.svc.cluster.local:3306` with hostname and CA verification, not to an individual pod. Verify the intended database is accessible and an unrelated database is not. No external endpoint or pgAdmin membership is required.
+Сопровождающий платформы управляет ресурсами `Database`, `User` и `Grant` в пространстве имён `mariadb` и разрешает сетевой доступ только нужным клиентским подам. Передавайте учётные данные в пространство имён приложения по закрытому каналу. Распространяйте только открытый сертификат центра сертификации. Подключайтесь к `mariadb-common-primary.mariadb.svc.cluster.local:3306`, а не к отдельному поду, и проверяйте имя узла и цепочку сертификатов. Убедитесь, что ваша база доступна, а чужая — нет. Внешняя точка подключения и членство в pgAdmin не нужны.
 
-One primary acknowledges commits without waiting for its asynchronous replica. Losing the primary may lose acknowledged transactions; there is no fixed time bound. Emergency promotion requires an operator decision. Clients must reconnect after a role change. Replication and retained volumes are not backups. Do not onboard irreplaceable data until an independent restore has been tested and its recovery objectives agreed.
+Основной узел подтверждает транзакции, не дожидаясь асинхронной реплики. При его потере возможна утрата уже подтверждённых транзакций; гарантированной временной границы потерь нет. Решение об аварийном повышении реплики принимает оператор. После смены ролей клиенты должны подключиться заново. Репликация и сохранённые тома не заменяют резервные копии. Не размещайте невосполнимые данные, пока не проверено независимое восстановление и не согласованы его цели.
 
 ### phpMyAdmin
 
-The `mariadb-platform` application includes phpMyAdmin. There is no public ingress. An authorized Kubernetes operator can run `kubectl -n mariadb port-forward --address 127.0.0.1 svc/phpmyadmin 8080:80` and open `http://127.0.0.1:8080`. Use your own scoped MariaDB login. The UI has no stored database password, disables root login, and verifies the primary Service's TLS certificate using the operator CA. Do not expose the port-forward on a LAN interface.
+В приложение `mariadb-platform` входит phpMyAdmin без публичного входа. Уполномоченный оператор Kubernetes может выполнить `kubectl -n mariadb port-forward --address 127.0.0.1 svc/phpmyadmin 8080:80` и открыть `http://127.0.0.1:8080`. Войдите под своей учётной записью MariaDB с ограниченными правами. Интерфейс не хранит пароль базы, запрещает вход под `root` и проверяет TLS-сертификат сервиса основного узла по сертификату центра сертификации оператора. Не открывайте перенаправленный порт на сетевом интерфейсе локальной сети.
