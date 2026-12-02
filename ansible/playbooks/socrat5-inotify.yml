@@ -9,7 +9,7 @@
         dest: /etc/sysctl.d/99-socrat-inotify.conf
         owner: root
         group: root
-        mode: '0644'
+        mode: "0644"
         content: |
           fs.inotify.max_user_instances = 1024
     - name: Read current instance limit

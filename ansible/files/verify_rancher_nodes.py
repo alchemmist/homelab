@@ -6,8 +6,6 @@ import socket
 import ssl
 import subprocess
 import urllib.request
-
-
 from typing import cast
 
 _JSON = dict[str, object]
