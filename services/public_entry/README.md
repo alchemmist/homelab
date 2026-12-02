@@ -76,3 +76,10 @@ route bytes, empty-set withdrawal, restart adoption, shared directory, keys,
 cluster writes or provider acknowledgement. If directory fsync fails after
 rename, the new file may already be visible: do not infer rollback. This does
 not change the projected ConfigMap in the disposable runtime chart.
+
+After writer process loss, do not clean or adopt the old directory. A process
+exit just before rename can leave the prior complete `routes.yaml` and an
+unpublished `.candidate-*`; just after rename the new snapshot can already be
+visible. A new writer can rebuild the intended owner set in a different fresh
+directory without touching either outcome. No consumer is switched to it.
+These process-exit observations are not power-loss durability guarantees.

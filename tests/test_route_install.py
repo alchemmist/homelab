@@ -65,3 +65,51 @@ def test_directory_sync_error_does_not_imply_rollback(tmp_path, monkeypatch):
     assert set(yaml.safe_load(target.read_bytes())["http"]["routers"]) == {
         "monori-frontend"
     }
+
+
+@pytest.mark.parametrize("phase", ["before-replace", "after-replace"])
+def test_process_loss_does_not_authorize_restart_adoption(tmp_path, phase):
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    # Kill the writer at the actual replacement boundary; do not run finally.
+    # This is process death on a running filesystem, not machine power loss.
+    script = """
+import os, sys
+from pathlib import Path
+from services.public_entry.route_install import RouteInstaller
+writer = RouteInstaller(Path(sys.argv[1]))
+writer.stage(("blog", "monori"))
+replace = os.replace
+def stop(src, dst, **kwargs):
+    if sys.argv[2] == "after-replace":
+        replace(src, dst, **kwargs)
+    os._exit(73)
+os.replace = stop
+writer.stage(("blog",))
+"""
+    previous = tmp_path / "previous"
+    proc = subprocess.run(
+        [sys.executable, "-E", "-c", script, str(previous), phase],
+        cwd=Path(__file__).resolve().parents[1],
+        check=False,
+        timeout=60,
+    )
+    assert proc.returncode == 73
+    original = {p.name: p.read_bytes() for p in previous.iterdir()}
+    target = original["routes.yaml"]
+    routers = set(yaml.safe_load(target)["http"]["routers"])
+    if phase == "before-replace":
+        assert routers == {"blog-www", "monori-frontend"}
+        (temporary,) = set(original) - {"routes.yaml"}
+        assert temporary.startswith(".candidate-")
+    else:
+        assert routers == {"blog-www"} and set(original) == {"routes.yaml"}
+    with pytest.raises(FileExistsError):
+        RouteInstaller(previous)
+    fresh = RouteInstaller(tmp_path / "fresh")
+    fresh.stage(("blog",))
+    rebuilt = (fresh.directory / "routes.yaml").read_bytes()
+    assert rebuilt == (original[temporary] if phase == "before-replace" else target)
+    assert {p.name: p.read_bytes() for p in previous.iterdir()} == original
