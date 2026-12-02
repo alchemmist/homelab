@@ -5,14 +5,20 @@ import yaml
 from services.public_entry import route_cli
 
 
-def test_four_owner_bundle(capsys):
+def test_native_owner_bundle(capsys):
     assert (
         route_cli.main([part for o in route_cli.OWNERS for part in ("--owner", o)]) == 0
     )
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == 4
+    assert set(routes) == {
+        "monori-frontend",
+        "blog-www",
+        "lms-native",
+        "wishlist-native",
+        "remark42-root",
+    }
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
         assert router["priority"] == len(router["rule"].encode())

@@ -10,7 +10,7 @@ import yaml
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from services.public_entry.route_bundle import compose
 
-OWNERS = ("blog", "monori", "wishlist", "lms")
+OWNERS = ("blog", "monori", "wishlist", "lms", "remark42")
 
 
 def main(argv=None):
