@@ -3,16 +3,21 @@
 import json
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import pytest
 import yaml
 
+if TYPE_CHECKING:
+    from tests.tavrik_contract import Node
+
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/tavrik"
 RELEASE = ROOT / "deploy/tavrik/values.yaml"
+NETWORK_POLICY_COUNT = 2
 
 
-def render(*overrides: str, release: bool = True) -> list[dict]:
+def render(*overrides: str, release: bool = True) -> list["Node"]:
     """Render the public Helm interface without cluster access."""
     command = ["helm", "template", "tavrik", str(CHART), "--namespace", "tavrik"]
     if release:
@@ -20,16 +25,16 @@ def render(*overrides: str, release: bool = True) -> list[dict]:
     for override in overrides:
         command += ["--set", override]
     result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
-    return [item for item in yaml.safe_load_all(result.stdout) if item]
+    return [cast("Node", item) for item in yaml.safe_load_all(result.stdout) if item]
 
 
-def object_named(objects: list[dict], kind: str, name: str) -> dict:
+def object_named(objects: list["Node"], kind: str, name: str) -> "Node":
     """Find one Kubernetes object by its externally visible identity."""
     return next(obj for obj in objects if obj["kind"] == kind and obj["metadata"]["name"] == name)
 
 
 @pytest.mark.parametrize("release", [False, True])
-def test_persistent_data_is_explicit_retained_hdd(release: bool) -> None:
+def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
     objects = render(release=release)
     claims = {
         obj["metadata"]["name"]: obj for obj in objects if obj["kind"] == "PersistentVolumeClaim"
@@ -63,8 +68,8 @@ def test_persistent_data_is_explicit_retained_hdd(release: bool) -> None:
     ]:
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
         mounts = {mount["mountPath"]: mount for mount in container["volumeMounts"]}
-        for path, claim in expected.items():
-            assert volumes[mounts[path]["name"]]["persistentVolumeClaim"]["claimName"] == claim
+        for path, claim_name in expected.items():
+            assert volumes[mounts[path]["name"]]["persistentVolumeClaim"]["claimName"] == claim_name
             assert not mounts[path].get("readOnly", False)
     backend = next(item for item in web["containers"] if item["name"] == "backend")
     assert (
@@ -85,8 +90,14 @@ def test_images_match_both_paired_release_values_and_existing_build() -> None:
     web = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
     images = {container["name"]: container["image"] for container in web["containers"]}
     assert images == {
-        "backend": "harbor.socrat.alchemmist.xyz/tavrik/backend@sha256:1fa096be1b6447dd2832c800e25c223f28f33bcafae39344f106873762f90368",
-        "frontend": "harbor.socrat.alchemmist.xyz/tavrik/frontend@sha256:98b67c7b1d7999aadbcc5364e122615b2489ab737c90527ee96388ba35f24cc6",
+        "backend": (
+            "harbor.socrat.alchemmist.xyz/tavrik/backend@"
+            "sha256:1fa096be1b6447dd2832c800e25c223f28f33bcafae39344f106873762f90368"
+        ),
+        "frontend": (
+            "harbor.socrat.alchemmist.xyz/tavrik/frontend@"
+            "sha256:98b67c7b1d7999aadbcc5364e122615b2489ab737c90527ee96388ba35f24cc6"
+        ),
     }
     assert web["imagePullSecrets"] == [{"name": "tavrik-harbor-pull"}]
     assert web["initContainers"][0]["image"] == images["backend"]
@@ -155,8 +166,9 @@ def test_workloads_are_nonroot_and_keep_failures_observable() -> None:
         assert pod["securityContext"]["runAsNonRoot"] is True
         assert pod["securityContext"]["seccompProfile"]["type"] == "RuntimeDefault"
         identity = 999 if deployment["metadata"]["name"] == "tavrik-database" else 10001
-        for field in ["runAsUser", "runAsGroup", "fsGroup"]:
-            assert pod["securityContext"][field] == identity
+        assert pod["securityContext"]["runAsUser"] == identity
+        assert pod["securityContext"]["runAsGroup"] == identity
+        assert pod["securityContext"]["fsGroup"] == identity
         assert all("hostPath" not in volume for volume in pod["volumes"])
         for container in [*pod.get("initContainers", []), *pod["containers"]]:
             security = container["securityContext"]
@@ -199,7 +211,7 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     db_service = object_named(objects, "Service", "tavrik-database")
     assert db_service["spec"].get("type", "ClusterIP") == "ClusterIP"
     policies = [obj for obj in objects if obj["kind"] == "NetworkPolicy"]
-    assert len(policies) == 2
+    assert len(policies) == NETWORK_POLICY_COUNT
     db_policy = next(
         obj
         for obj in policies

@@ -59,7 +59,7 @@ Run offline rendering and the opt-in local smoke from this checkout:
 ```sh
 helm lint charts/tavrik -f deploy/tavrik/values.yaml
 uv run pytest -q tests/test_tavrik_chart.py
-uv run python scripts/tavrik-runtime-smoke.py --docker-config /private/isolated-pull-store
+uv run python -m tests.tavrik_runtime_smoke --docker-config /private/isolated-pull-store
 ```
 
 The smoke needs a local Docker engine with linux/amd64 support and an isolated
