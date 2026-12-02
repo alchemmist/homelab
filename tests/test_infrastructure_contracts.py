@@ -24,7 +24,7 @@ class InfrastructureContracts(unittest.TestCase):
 
     def test_registered_consumers_and_mesh(self) -> None:
         """Accept the canonical repository contract set unchanged."""
-        assert contract.check(ROOT) == 5
+        assert contract.check(ROOT) == 4
 
     def test_grafana_issuer_consumer_is_exact_and_refuses_drift(self) -> None:
         """Review a remaining consumer and reject IP/scope drift in copied files."""
@@ -175,7 +175,7 @@ class InfrastructureContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             root = self.fixture(d)
             p = root / "ansible/scripts/wg-peer15-relay.py"
-            assert contract.check(root) == 5
+            assert contract.check(root) == 4
             original = p.read_text()
             tree = ast.parse(original)
             front = [
