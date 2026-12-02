@@ -13,12 +13,19 @@ spec:
       enableServiceLinks: false
       nodeSelector: {kubernetes.io/hostname: socrat-4}
       tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
-      securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
       containers:
         - name: check
-          image: python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
+          image: "python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b\
+            24524da6cdc3af0c8"
           command: [python3, -IB, /check/check.py]
-          securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
           volumeMounts: [{name: script, mountPath: /check, readOnly: true}]
           resources: {requests: {cpu: 5m, memory: 12Mi}, limits: {cpu: 100m, memory: 40Mi}}
       volumes: [{name: script, configMap: {name: moscow-private-off-check}}]

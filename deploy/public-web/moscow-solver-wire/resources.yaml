@@ -21,10 +21,14 @@ spec:
   restartPolicy: Never
   nodeSelector: {kubernetes.io/hostname: socrat-4}
   tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
-  securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile: {type: RuntimeDefault}
   containers:
     - name: solver
-      image: quay.io/jetstack/cert-manager-acmesolver@sha256:c8c1225bb2fe8ab37a330b77f0d8c2ee6a41210fcb54fc07ca606ab9a022b8b7
+      image: "quay.io/jetstack/cert-manager-acmesolver@sha256:c8c1225bb2fe8ab37a330b77f0d8c2\
+        ee6a41210fcb54fc07ca606ab9a022b8b7"
       args:
         - --listen-port=8089
         - --domain=ingress-canary-moscow.alchemmist.xyz
@@ -32,7 +36,10 @@ spec:
         - --key=fixture-only-moscow-wire.not-an-acme-account
       readinessProbe: {tcpSocket: {port: 8089}, periodSeconds: 2}
       resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 100m, memory: 48Mi}}
-      securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
 ---
 apiVersion: v1
 kind: Service
@@ -52,5 +59,6 @@ spec:
   entryPoints: [web]
   routes:
     - kind: Rule
-      match: Host(`ingress-canary-moscow.alchemmist.xyz`) && Path(`/.well-known/acme-challenge/fixture-only-moscow-wire`) && Method(`GET`)
+      match: Host(`ingress-canary-moscow.alchemmist.xyz`) &&
+        Path(`/.well-known/acme-challenge/fixture-only-moscow-wire`) && Method(`GET`)
       services: [{name: moscow-solver-wire, port: 8089}]

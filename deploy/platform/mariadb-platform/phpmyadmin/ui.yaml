@@ -32,25 +32,37 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: phpmyadmin
-          image: mirror.gcr.io/library/phpmyadmin:5.2.3-apache # verified import: @sha256:ec508ad6e288af0fe9a56ce70c6cc8e1a7207fb7ab273f1f9fd2052f5151434a
+          # verified import:
+          # @sha256:ec508ad6e288af0fe9a56ce70c6cc8e1a7207fb7ab273f1f9fd2052f5151434a
+          image: mirror.gcr.io/library/phpmyadmin:5.2.3-apache
           command: [/bin/sh, -ec]
           args:
             - |
               sed -i 's/^Listen 80$/Listen 127.0.0.1:8080/' /etc/apache2/ports.conf
-              sed -i 's/<VirtualHost \*:80>/<VirtualHost 127.0.0.1:8080>/' /etc/apache2/sites-available/000-default.conf
+              sed -i 's/<VirtualHost \*:80>/<VirtualHost '\
+              '127.0.0.1:8080>/' /etc/apache2/sites-available/000-default.conf
               exec /docker-entrypoint.sh apache2-foreground
           env:
-            - {name: PMA_HOST, value: mariadb-common-primary.mariadb.svc.cluster.local}
-            - {name: PMA_SSL, value: '1'}
-            - {name: PMA_SSL_VERIFY, value: '1'}
+            - name: PMA_HOST
+              value: mariadb-common-primary.mariadb.svc.cluster.local
+            - {name: PMA_SSL, value: "1"}
+            - {name: PMA_SSL_VERIFY, value: "1"}
             - {name: PMA_SSL_CA, value: /etc/mariadb-ca/ca.crt}
           resources:
             requests: {cpu: 25m, memory: 64Mi}
             limits: {memory: 256Mi}
-          readinessProbe: {exec: {command: [php, -r, "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"]}}
+          readinessProbe:
+            exec:
+              command:
+                - php
+                - -r
+                - "exit(@fsockopen('127.0.0.1', 8080) ? 0 : 1);"
           volumeMounts:
             - {name: ca, mountPath: /etc/mariadb-ca, readOnly: true}
-            - {name: config, mountPath: /etc/phpmyadmin/config.user.inc.php, subPath: config.user.inc.php, readOnly: true}
+            - name: config
+              mountPath: /etc/phpmyadmin/config.user.inc.php
+              subPath: config.user.inc.php
+              readOnly: true
         - name: oauth2-proxy
           image: >-
             quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
