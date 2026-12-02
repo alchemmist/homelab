@@ -88,3 +88,8 @@ Run the staging library from a complete trusted homelab checkout, not a copied
 package or wheel: the compiler resolves its chart and catalog from that same
 checkout. Relative staging paths bind to the caller's working directory when
 the writer is created and do not follow later working-directory changes.
+The parent must remain under exclusive trusted control: mkdir and the first
+identity observation are separate operations. The later device/inode check
+can reject a different opened directory, not prove the absence of an intervening
+rename. This is not a shared-directory writer or a security boundary against a
+process that can replace the parent or its entries.

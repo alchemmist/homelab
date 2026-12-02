@@ -23,7 +23,8 @@ class RouteInstaller:
         directory = Path(directory).absolute()
         directory.mkdir(mode=0o700, parents=False, exist_ok=False)
         self.directory = directory
-        self._identity = directory.stat().st_dev, directory.stat().st_ino
+        info = directory.stat()
+        self._identity = info.st_dev, info.st_ino
 
     def stage(self, owners: tuple[str, ...]) -> None:
         """Compile an explicit nonempty owner set; never accept arbitrary route bytes."""
