@@ -11,4 +11,4 @@ weight: 36
 
 ### phpMyAdmin
 
-В приложение `mariadb-platform` входит phpMyAdmin без публичного входа. Уполномоченный оператор Kubernetes может выполнить `kubectl -n mariadb port-forward --address 127.0.0.1 svc/phpmyadmin 8080:80` и открыть `http://127.0.0.1:8080`. Войдите под своей учётной записью MariaDB с ограниченными правами. Интерфейс не хранит пароль базы, запрещает вход под `root` и проверяет TLS-сертификат сервиса основного узла по сертификату центра сертификации оператора. Не открывайте перенаправленный порт на сетевом интерфейсе локальной сети.
+The UI requires Authentik OIDC through oauth2-proxy. The initial access policy is `homelab-owner` only. Authentik access does not grant SQL privileges: use a personal scoped MariaDB account after sign-in. Direct HTTP port-forward login is not the supported access path. Publication is pending provider, DNS, TLS and end-to-end access checks.
