@@ -58,13 +58,17 @@ haproxy:
   customConfig: |
     {{- $verify := "check check-ssl verify required verifyhost" -}}
     {{- $host := "redis-common-haproxy.redis.svc.cluster.local" -}}
-    {{- $ca := "ca-file /trust/ca.crt inter 1s fall 2 rise 1" -}}
+    {{- $ca := "ca-file /trust/ca.crt inter 3s fall 2 rise 1" -}}
     {{- $check := printf "%s %s %s" $verify $host $ca -}}
     defaults
       mode tcp
-      timeout connect 2s
-      timeout client 5m
-      timeout server 5m
+      timeout connect 3s
+      # Redis subscriptions can legitimately stay silent indefinitely. Use TCP
+      # keepalives for dead peers, not application inactivity as a liveness test.
+      option clitcpka
+      option srvtcpka
+      timeout client 0
+      timeout server 0
       timeout check 2s
     listen health
       bind :8888
