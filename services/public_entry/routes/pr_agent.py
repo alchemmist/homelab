@@ -15,6 +15,16 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
         raise ValueError("Malformed PR Agent owner inputs") from exc
     if not accepted:
         raise ValueError("Unreviewed PR Agent owner inputs")
+    # Only the redelivery ConfigMap inherits the verified release destination.
+    # A moved job is not the reviewed job excluded from the Service selector.
+    for obj in objects:
+        meta = obj["metadata"]
+        if (
+            "deletionTimestamp" in meta
+            or meta.get("namespace", "pr-agent" if obj["kind"] == "ConfigMap" else None)
+            != "pr-agent"
+        ):
+            raise ValueError("Unreviewed PR Agent owner identity")
     host = ROOTS["pr-agent"][2]
     rule = f"Host(`{host}`) && PathPrefix(`/`)"
     return {

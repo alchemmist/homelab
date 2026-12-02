@@ -44,3 +44,17 @@ def test_owner_render_and_drift():
             }
         with pytest.raises(ValueError):
             compile_route(drift, catalog)
+
+
+def test_redelivery_objects_remain_bound_to_owner_and_not_deleting():
+    objects = owner_render(owner="pr-agent")
+    catalog = yaml.safe_load(CATALOG.read_text())
+    for kind in ("CronJob", "ConfigMap"):
+        for change in (
+            {"namespace": "elsewhere"},
+            {"deletionTimestamp": "2030-01-01T00:00:00Z"},
+        ):
+            drift = deepcopy(objects)
+            next(obj for obj in drift if obj["kind"] == kind)["metadata"].update(change)
+            with pytest.raises(ValueError, match="owner identity"):
+                compile_route(drift, catalog)
