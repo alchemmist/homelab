@@ -1114,3 +1114,14 @@ natural issuance. At baseline the current revision was 1; HOME and Moscow presen
 the validated leaf, but the workstation could not connect to NL. Compare the next
 Certificate revision and CertificateRequest as well as the live leaf: a scheduled
 time or another match of revision 1 is not renewal. Do not trigger issuance.
+
+**Moscow VPN gate update (2 December):** The installed external probe on
+`socrat-4` returned 0 before any handoff. This satisfies the old public TCP
+baseline only; it is not evidence for the private listener or a UDP transport.
+For a non-mutating test destination, the HOME authority (`109.173.40.247:53`)
+answered nonrecursive `alchemmist.xyz. SOA` from `socrat-2` over TCP and UDP
+with AA, NOERROR and matching serial `1796252344`. This direct control checks
+only the destination. Repeat through the authenticated private candidate with
+no direct fallback; distinguish UDP payload inside a TCP tunnel from an actual
+UDP VPN transport. Do not copy real user profiles or weaken private-IP filters.
+Keep the legacy relay serving until the private-path gates pass.
