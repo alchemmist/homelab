@@ -70,6 +70,8 @@ containers/volumes, tests negative readiness and failed/repeated migrations, the
 removes only its own disposable resources. Cleanup attempts every owned resource
 even after a removal times out or cannot start, reports failures by resource name
 without raw command diagnostics, and preserves any original smoke exception.
+Initial database startup and recreation both wait for the database health check
+with a 90-second budget before proceeding to migrations or HTTP readiness.
 It never uses kubectl, real corporate
 endpoints, production data or the operator's default Docker login. It is not run
 inside credential-free offline PR tests; record its result separately.

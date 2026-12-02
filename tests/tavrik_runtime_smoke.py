@@ -236,6 +236,28 @@ class Smoke:
                 assert not request.get("httpHeaders")
                 assert self.response(origin, request["path"])[0] == HTTPStatus.OK
 
+    def wait_database_ready(self) -> None:
+        """Allow the same bounded database recovery before initial use and reuse."""
+        deadline = time.monotonic() + 90
+        while time.monotonic() < deadline:
+            ready = command(
+                [
+                    *self.docker,
+                    "exec",
+                    self.prefix + "-database",
+                    "healthcheck.sh",
+                    "--connect",
+                    "--innodb_initialized",
+                ],
+                check=False,
+            )
+            if ready.returncode == 0:
+                break
+            time.sleep(0.5)
+        else:
+            message = "Database did not initialize"
+            raise AssertionError(message)
+
     def prepare(self) -> None:
         """Prepare isolated images, volumes, database and repeatable migrations."""
         for image in {
@@ -256,25 +278,7 @@ class Smoke:
         assert (
             self.launch(self.prefix + "-database", self.database, self.db_container).returncode == 0
         )
-        deadline = time.monotonic() + 90
-        while time.monotonic() < deadline:
-            ready = command(
-                [
-                    *self.docker,
-                    "exec",
-                    self.prefix + "-database",
-                    "healthcheck.sh",
-                    "--connect",
-                    "--innodb_initialized",
-                ],
-                check=False,
-            )
-            if ready.returncode == 0:
-                break
-            time.sleep(0.5)
-        else:
-            message = "Database did not initialize"
-            raise AssertionError(message)
+        self.wait_database_ready()
         assert (
             self.launch(
                 self.prefix + "-migrate", self.web, self.migration, foreground=True
@@ -332,6 +336,7 @@ class Smoke:
         assert (
             self.launch(self.prefix + "-database", self.database, self.db_container).returncode == 0
         )
+        self.wait_database_ready()
         self.wait_status(origin, 200)
         self.remove_web()
         origin = self.start_web(readonly_photos=True)
