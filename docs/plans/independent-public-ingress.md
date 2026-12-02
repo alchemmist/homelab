@@ -1073,3 +1073,17 @@ Chart по умолчанию выдаёт пустой ingress именно в 
 даже при prune=false. Для отката снять параметр `allowNlFlannelPeer` в релизе
 или задать false. Базовые Pod/namespace selectors и egress к Authentik прежние.
 Это восстанавливает текущий путь, но не независимость Москвы от NL.
+
+### Read-only check for the first Moscow marker reconciliation
+
+After the marker source is accepted on `main`, run
+`python -m ci.quality.moscow_marker_adoption <reviewed-full-main-sha>`.
+The observer reads the named child and, only after its source, revision,
+health and five synced resource identities match, the named private route.
+`off-control-plane-observed` means the contradictory matcher was present at
+observation time; it does not attest traffic, backend readiness, rollback,
+public reachability or a surviving site. Still check Ready backend placement
+and UID and test the private controller, not the backend Service. A 404 alone
+cannot distinguish a deliberately withdrawn route from an absent controller
+configuration. A read failure is inconclusive, not evidence of absence.
+This command neither syncs the child nor grants permission to activate it.
