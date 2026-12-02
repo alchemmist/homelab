@@ -5,14 +5,21 @@ import yaml
 from services.public_entry import route_cli
 
 
-def test_four_owner_bundle(capsys):
+def test_native_owner_bundle(capsys):
     assert (
         route_cli.main([part for o in route_cli.OWNERS for part in ("--owner", o)]) == 0
     )
     http = yaml.safe_load(capsys.readouterr().out)["http"]
     assert set(http) == {"routers", "services"}
     routes = http["routers"]
-    assert len(routes) == 4
+    assert set(routes) == {
+        "monori-frontend",
+        "blog-www",
+        "lms-native",
+        "wishlist-native",
+        "status-closedStatus",
+        "status-closedStatusRedirect",
+    }
     for router in routes.values():
         assert router["entryPoints"] == ["websecure"] and router["tls"] == {}
         assert router["priority"] == len(router["rule"].encode())
@@ -153,6 +160,20 @@ def test_owner_deployment_must_match_the_service_namespace():
 
     catalog = yaml.safe_load(route_cli.CATALOG.read_text())
     for owner in route_cli.OWNERS:
+        if owner == "status":
+            from services.public_entry.routes.status import compile_route
+
+            objects = route_cli.status_objects()
+            proxy = next(
+                d
+                for d in objects
+                if d["kind"] == "Deployment"
+                and d["metadata"]["name"] == "public-web-kuma-proxy"
+            )
+            proxy["metadata"]["namespace"] = "unreviewed"
+            with pytest.raises(ValueError):
+                compile_route(objects, catalog)
+            continue
         objects = route_cli.owner_render(owner=owner)
         (frontend,) = [
             obj

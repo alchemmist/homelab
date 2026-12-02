@@ -17,6 +17,7 @@
       "tests/test_entry_route_bundle.py",
       "tests/test_entry_route_lms.py",
       "tests/test_entry_route_monori.py",
+      "tests/test_entry_route_status.py",
       "tests/test_entry_route_wishlist.py",
       "tests/test_public_entry_route_cli.py",
       "tests/test_coredns_placement_recovery.py",
