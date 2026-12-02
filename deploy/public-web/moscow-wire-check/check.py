@@ -14,7 +14,7 @@ DEFAULT_404 = b"404 page not found\n"
 TITLE = b"<title>Personal blog of Anton Grishin</title>"
 
 
-def sample(host, path, tls, limit):
+def sample(host, path, tls, limit, method="GET"):
     with socket.create_connection((PEER, 443 if tls else 80), timeout=5) as raw:
         with (
             ssl.create_default_context().wrap_socket(raw, server_hostname=host)
@@ -22,7 +22,7 @@ def sample(host, path, tls, limit):
             else raw as conn
         ):
             conn.sendall(
-                f"GET {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode(
+                f"{method} {path} HTTP/1.1\r\nHost: {host}\r\nAccept-Encoding: identity\r\nConnection: close\r\n\r\n".encode(
                     "ascii"
                 )
             )
@@ -40,6 +40,11 @@ def sample(host, path, tls, limit):
                     )
                 ):
                     raise ValueError("unconfirmed marker framing")
+                if host == MARKER and response.status == 200 and (
+                    response.headers.get_all("Cache-Control") != ["no-store"]
+                    or response.headers.get_all("Content-Length") != [str(len(body))]
+                ):
+                    raise ValueError("unconfirmed marker headers")
                 return response.status, body
 
 
@@ -56,6 +61,25 @@ def observe(request=sample):
                 if request(MARKER, path, False, 64) != (404, DEFAULT_404):
                     off = False
     return "private-off-responses-observed" if off else "off-response-unconfirmed"
+
+
+def active():
+    for phase in range(2):
+        status, body = sample(BLOG, "/", True, 262144)
+        if status != 200 or TITLE not in body:
+            return "blog-control-unconfirmed"
+        if phase == 0:
+            if sample(MARKER, "/ingress-check", False, 64) != (200, b"moscow-ingress-canary-v1\n"):
+                return "private-active-unconfirmed"
+            for host, path, method in (
+                (MARKER, "/ingress-check/", "GET"),
+                (MARKER, "/ingress-check", "POST"),
+                ("not-marker.invalid", "/ingress-check", "GET"),
+                (MARKER, "/.well-known/acme-challenge/absent", "GET"),
+            ):
+                if sample(host, path, False, 64, method) != (404, DEFAULT_404):
+                    return "negative-control-unconfirmed"
+    return "private-active-responses-observed"
 
 
 def timed_observe(check=observe, seconds=24):
@@ -75,8 +99,8 @@ def timed_observe(check=observe, seconds=24):
 
 if __name__ == "__main__":
     try:
-        result = timed_observe()
+        result = timed_observe(active if sys.argv[1:] == ["active"] else observe)
     except (OSError, ValueError, http.client.HTTPException):
         result = "private-wire-incomplete"
     print(result)
-    sys.exit(int(result != "private-off-responses-observed"))
+    sys.exit(int(result not in ("private-off-responses-observed", "private-active-responses-observed")))
