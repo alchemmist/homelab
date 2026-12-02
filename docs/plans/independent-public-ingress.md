@@ -1125,3 +1125,8 @@ response. Stop rather than changing the image, CA bundle or probe permissions.
 The off rule requires both `Host(marker)` and `!Host(marker)` in one conjunction.
 Do not replace it with `!Host(marker)` alone: that would match other hosts, not
 withdraw the route. The observer requires the reviewed complete rule.
+
+For marker 404s the wire witness requires one `Content-Length: 19`, no
+`Transfer-Encoding`, and the exact body. A differently framed 404 is
+unconfirmed, not evidence that the route is active or the controller is down.
+The blog control does not require the marker's framing.

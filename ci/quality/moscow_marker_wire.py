@@ -10,6 +10,7 @@ import sys
 PEER = "10.43.141.219"
 BLOG = "www.alchemmist.xyz"
 MARKER = "ingress-canary-moscow.alchemmist.xyz"
+DEFAULT_404 = b"404 page not found\n"
 TITLE = b"<title>Personal blog of Anton Grishin</title>"
 
 
@@ -30,6 +31,15 @@ def sample(host, path, tls, limit):
                 body = response.read(limit + 1)
                 if len(body) > limit or response.length not in (0, None):
                     raise ValueError("incomplete or oversized response")
+                if (
+                    host == MARKER
+                    and response.status == 404
+                    and (
+                        response.headers.get_all("Transfer-Encoding") is not None
+                        or response.headers.get_all("Content-Length") != [str(len(DEFAULT_404))]
+                    )
+                ):
+                    raise ValueError("unconfirmed marker framing")
                 return response.status, body
 
 
@@ -41,7 +51,7 @@ def observe(request=sample):
             return "blog-control-unconfirmed"
         if index == 0:
             for path in ("/ingress-check", "/ingress-check/"):
-                if request(MARKER, path, False, 64) != (404, b"404 page not found\n"):
+                if request(MARKER, path, False, 64) != (404, DEFAULT_404):
                     off = False
     return "private-off-responses-observed" if off else "off-response-unconfirmed"
 

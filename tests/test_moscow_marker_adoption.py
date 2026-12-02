@@ -297,8 +297,48 @@ def test_oversized_close_delimited_http_reply_rejected(monkeypatch):
 
     local, remote = socket.socketpair()
     with remote:
-        remote.sendall(b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n" + b"x" * 65)
+        remote.sendall(
+            b"HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n" + b"x" * 65
+        )
         remote.shutdown(socket.SHUT_WR)
-        monkeypatch.setattr(wire.socket, "create_connection", lambda *args, **kwargs: local)
+        monkeypatch.setattr(
+            wire.socket, "create_connection", lambda *args, **kwargs: local
+        )
         with pytest.raises(ValueError, match="oversized"):
             wire.sample(wire.MARKER, "/ingress-check", False, 64)
+
+
+def test_marker_wire_requires_unambiguous_complete_framing(monkeypatch):
+    import socket
+
+    import pytest
+
+    from ci.quality import moscow_marker_wire as wire
+
+    for headers, payload, accepted in [
+        (b"Content-Length: 19", wire.DEFAULT_404, True),
+        (b"Content-Length: 19\r\nContent-Length: 19", wire.DEFAULT_404, False),
+        (b"Connection: close", wire.DEFAULT_404, False),
+        (
+            b"Transfer-Encoding: chunked",
+            b"13\r\n" + wire.DEFAULT_404 + b"\r\n0\r\n",
+            False,
+        ),
+    ]:
+        local, remote = socket.socketpair()
+        with remote:
+            remote.sendall(
+                b"HTTP/1.1 404 Not Found\r\n" + headers + b"\r\n\r\n" + payload
+            )
+            remote.shutdown(socket.SHUT_WR)
+            monkeypatch.setattr(
+                wire.socket, "create_connection", lambda *args, **kwargs: local
+            )
+            if accepted:
+                assert wire.sample(wire.MARKER, "/ingress-check", False, 64) == (
+                    404,
+                    wire.DEFAULT_404,
+                )
+            else:
+                with pytest.raises(ValueError, match="framing"):
+                    wire.sample(wire.MARKER, "/ingress-check", False, 64)
