@@ -241,6 +241,34 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     assert "session.save_path=/app/runtime/sessions" in config["sessions.ini"]
 
 
+@pytest.mark.parametrize("public_ingress", [False, True])
+def test_web_ingress_allows_only_cluster_traefik(*, public_ingress: bool) -> None:
+    objects = render(
+        f"ingress.enabled={str(public_ingress).lower()}",
+        "publicWebHost=tavrik.antropophag.ru",
+    )
+    assert [obj["metadata"]["name"] for obj in objects if obj["kind"] == "NetworkPolicy"] == [
+        "tavrik-web"
+    ]
+    policy = object_named(objects, "NetworkPolicy", "tavrik-web")["spec"]
+    assert policy["policyTypes"] == ["Ingress"]
+    # Both selectors in one peer are ANDed; two separate peers would admit
+    # arbitrary kube-system pods or matching pods in unrelated namespaces.
+    assert policy["ingress"] == [
+        {
+            "from": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
+                    },
+                    "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
+                }
+            ],
+            "ports": [{"protocol": "TCP", "port": 8080}],
+        }
+    ]
+
+
 def test_https_route_requires_exact_explicit_host() -> None:
     objects = render("ingress.enabled=true", "publicWebHost=tavrik.antropophag.ru")
     ingress = object_named(objects, "Ingress", "tavrik")

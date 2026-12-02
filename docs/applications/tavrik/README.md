@@ -34,6 +34,11 @@ certify live VPN access, backup/restore or user acceptance.
   the exact host opt-in and trusted HTTPS; secure cookies, upload limits, assets,
   deep links and response security headers remain unchanged. Forwarded-for is
   cleared: login rate limiting initially shares the ingress peer IP.
+- The web NetworkPolicy admits TCP 8080 only from Traefik pods
+  (`app.kubernetes.io/name=traefik`) in namespace `kube-system`, with both selectors
+  in the same peer. This remains true with public ingress disabled. For initial
+  private checks, use an operator-authorized port-forward; arbitrary probe pods
+  and unrelated namespaces are not admitted by this policy.
 
 ## Tenant resources and merge effect
 
