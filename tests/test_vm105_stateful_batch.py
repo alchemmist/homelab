@@ -458,6 +458,12 @@ class StatefulBoundaries(unittest.TestCase):
                         ):
                             expected.pop(key, None)
                     if chart == "deploy/wiki-runtime/chart":
+                        # f9daa140 removes only the issuer's historical Service-IP pin.
+                        deployment = expected["Deployment", "wiki-runtime-wiki"]
+                        pod = _mapping(_mapping(_mapping(deployment["spec"])["template"])["spec"])
+                        assert pod.pop("hostAliases") == [
+                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+                        ]
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
                         assert wiki["spec"]["rules"][0]["host"] == "wiki.socrat.alchemmist.xyz"
                         wiki["metadata"].setdefault("labels", {})[
