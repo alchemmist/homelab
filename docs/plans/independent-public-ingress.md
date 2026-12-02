@@ -1121,3 +1121,7 @@ kubectl --context=Socrat --request-timeout=10s -n traefik-moscow exec "$PROBE" \
 
 A failed preflight or missing verdict line is **not sampled**, not a controller
 response. Stop rather than changing the image, CA bundle or probe permissions.
+
+The off rule requires both `Host(marker)` and `!Host(marker)` in one conjunction.
+Do not replace it with `!Host(marker)` alone: that would match other hosts, not
+withdraw the route. The observer requires the reviewed complete rule.
