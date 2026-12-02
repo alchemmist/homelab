@@ -127,7 +127,8 @@
       "tests/test_webui_tool_guard.py",
       "tests/test_wg_peer15_relay.py",
       "tests/test_wishlist_images.py",
-      "tests/test_wishlist_observability.py"
+      "tests/test_wishlist_observability.py",
+      "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
       "tests/openhands/test_oidc.py",

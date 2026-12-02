@@ -654,14 +654,6 @@
       "comments-indentation": {
         "level": "error"
       },
-      "document-start": {
-        "level": "error",
-        "present": true
-      },
-      "document-end": {
-        "level": "error",
-        "present": true
-      },
       "octal-values": {
         "forbid-implicit-octal": true,
         "forbid-explicit-octal": false
@@ -687,7 +679,9 @@
       }
     },
     "disabled": {
-      "key-ordering": "Unsatisfiable beside ansible-lint key-order. Task mappings use that semantic order, not Unicode alphabetical order, so both rules cannot pass on the same mapping."
+      "key-ordering": "Unsatisfiable beside ansible-lint key-order. Task mappings use that semantic order, not Unicode alphabetical order, so both rules cannot pass on the same mapping.",
+      "document-start": "A leading marker is optional. Lint does not infer intended document boundaries from an otherwise valid mapping.",
+      "document-end": "Explicit document ends are optional. Both marked and unmarked documents are accepted."
     }
   },
   "generatedWorkflows": {
