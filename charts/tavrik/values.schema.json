@@ -209,5 +209,32 @@
     "publicWebHost": {
       "type": "string"
     }
+  },
+  "if": {
+    "properties": {
+      "ingress": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      }
+    },
+    "required": [
+      "ingress"
+    ]
+  },
+  "then": {
+    "required": [
+      "publicWebHost"
+    ],
+    "properties": {
+      "publicWebHost": {
+        "const": "tavrik.antropophag.ru"
+      }
+    }
   }
 }

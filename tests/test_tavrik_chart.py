@@ -290,7 +290,7 @@ def test_invalid_or_unapproved_configuration_is_rejected(override: str) -> None:
     render()
     with pytest.raises(subprocess.CalledProcessError) as failure:
         render(override)
-    assert "schema" in failure.value.stderr or "publicWebHost must match" in failure.value.stderr
+    assert "schema" in failure.value.stderr
 
 
 def test_application_is_registered_without_activating_or_pruning() -> None:

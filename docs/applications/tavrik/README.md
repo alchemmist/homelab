@@ -41,7 +41,8 @@ duplicate Application or use live image overrides.
 - Readiness verifies DB/schema/photo storage; liveness verifies processes without
   depending on LDAP, BI or the database. Resource requests/limits and temporary
   storage limits are explicit. Logs go to stdout/stderr without request bodies.
-- Ingress activation requires an exact owner host opt-in and trusted HTTPS.
+- Ingress activation requires an exact owner host opt-in validated by the values
+  schema before template rendering, and trusted HTTPS.
   nginx preserves secure transport to PHP, existing upload/body limits, assets,
   deep links and the special SAMEORIGIN policy of the success SVG. Other pages
   retain DENY, nosniff and no-referrer. Incoming forwarded headers do not override
