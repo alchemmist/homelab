@@ -58,3 +58,12 @@ def test_redelivery_objects_remain_bound_to_owner_and_not_deleting():
             next(obj for obj in drift if obj["kind"] == kind)["metadata"].update(change)
             with pytest.raises(ValueError, match="owner identity"):
                 compile_route(drift, catalog)
+
+
+def test_invalid_identity_is_a_value_error_even_after_admission(monkeypatch):
+    from services.public_entry.routes import pr_agent
+
+    monkeypatch.setattr(pr_agent, "eligible", lambda *a, **kw: True)
+    for obj in ({}, {"metadata": None}, {"kind": "ConfigMap", "metadata": []}):
+        with pytest.raises(ValueError, match="Malformed PR Agent owner inputs"):
+            compile_route([obj], {})
