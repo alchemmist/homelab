@@ -19,6 +19,7 @@ ADAPTERS = {
     "format-quorum": "format_quorum",
     "wiki-runtime": "wiki",
     "status": "status",
+    "remark42": "remark42",
 }
 OWNERS = tuple(ADAPTERS)
 
