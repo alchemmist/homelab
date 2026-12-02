@@ -47,10 +47,24 @@ def fetch(ip, path, tls):
                 return json.loads(body, object_pairs_hook=unique)
 
 
+def checked_endpoints(config):
+    # The pinned backend follows these metadata URLs. A matching issuer alone
+    # does not bind the destination of its client-authenticated token exchange.
+    expected = {
+        "issuer": ISSUER,
+        "authorization_endpoint": "https://" + HOST + "/application/o/authorize/",
+        "token_endpoint": "https://" + HOST + "/application/o/token/",
+        "jwks_uri": ISSUER + "jwks/",
+    }
+    if not isinstance(config, dict) or any(
+        config.get(k) != v for k, v in expected.items()
+    ):
+        raise ValueError("unexpected-oidc-endpoints")
+
+
 def sample(ip, tls):
     config = fetch(ip, BASE + ".well-known/openid-configuration", tls)
-    if config.get("issuer") != ISSUER or config.get("jwks_uri") != ISSUER + "jwks/":
-        raise ValueError("unexpected-issuer-or-jwks-uri")
+    checked_endpoints(config)
     jwks = fetch(ip, BASE + "jwks/", tls)
     if not isinstance(jwks.get("keys"), list) or not jwks["keys"]:
         raise ValueError("empty-key-set")
