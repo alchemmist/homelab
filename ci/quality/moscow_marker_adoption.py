@@ -179,7 +179,9 @@ def main():
                 query(NS, "pods", "-l", f"app={NAME}"),
             )
             result = "backend-unconfirmed" if not uid else "off-control-plane-ready-backend " + uid
-    except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+    except (ValueError, KeyError, TypeError, AttributeError):
+        result = "observation-contract-invalid"
+    except (OSError, subprocess.SubprocessError):
         result = "observation-incomplete"
     print(result)
     return int(

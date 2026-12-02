@@ -227,3 +227,20 @@ def test_blog_control_reads_real_tls_response(monkeypatch, tmp_path):
         reply = pool.submit(respond)
         assert wire.sample(wire.BLOG, "/", True, 262144) == (200, wire.TITLE)
         reply.result(timeout=5)
+
+
+def test_cli_distinguishes_invalid_shape_from_failed_read(monkeypatch, capsys):
+    import sys
+
+    monkeypatch.setattr(sys, "argv", ["observer", "a" * 40])
+    for exception, verdict in [
+        (KeyError("sync"), "observation-contract-invalid"),
+        (TimeoutError(), "observation-incomplete"),
+    ]:
+
+        def fail(_revision):
+            raise exception
+
+        monkeypatch.setattr(m, "observe", fail)
+        assert m.main() == 1
+        assert capsys.readouterr().out.strip() == verdict
