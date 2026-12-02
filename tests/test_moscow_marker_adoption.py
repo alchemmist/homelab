@@ -244,3 +244,18 @@ def test_cli_distinguishes_invalid_shape_from_failed_read(monkeypatch, capsys):
         monkeypatch.setattr(m, "observe", fail)
         assert m.main() == 1
         assert capsys.readouterr().out.strip() == verdict
+
+
+def test_probe_total_deadline_interrupts_slow_progress():
+    import time
+
+    import pytest
+
+    from ci.quality import moscow_marker_wire as wire
+
+    def slow():
+        for _ in range(50):
+            time.sleep(0.01)
+
+    with pytest.raises(TimeoutError):
+        wire.timed_observe(slow, 0.05)

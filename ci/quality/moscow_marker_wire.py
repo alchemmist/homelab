@@ -1,6 +1,7 @@
 """Private HTTP off-state sample with a trusted blog control before and after."""
 
 import http.client
+import signal
 import socket
 import ssl
 import sys
@@ -41,9 +42,24 @@ def observe(request=sample):
     return "private-off-responses-observed"
 
 
+def timed_observe(check=observe, seconds=24):
+    # Standalone POSIX probe runs in its own main thread. A periodic sender
+    # cannot reset this deadline, including during TLS and header parsing.
+    def expired(_signum, _frame):
+        raise TimeoutError("private controller deadline")
+
+    handler = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.setitimer(signal.ITIMER_REAL, seconds)
+        return check()
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, handler)
+
+
 if __name__ == "__main__":
     try:
-        result = observe()
+        result = timed_observe()
     except (OSError, ValueError, http.client.HTTPException):
         result = "private-wire-incomplete"
     print(result)
