@@ -376,3 +376,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # like the psycopg exception names above, so the rule is silenced for the one file
 # that declares those parameters.
 "ci/quality/stubs/botocore/client/__init__.pyi" = ["N803"]
+# The Pillow image stub restates the pinned library's own parameter names, `filter`
+# and `format`, which callers must pass by that exact spelling because Pillow reads
+# them by name: the WebP writer selects its encoder from `format`, and Pillow's own
+# method is named `filter`. A002 would rename them away from the spelling the library
+# accepts, exactly like the psycopg and botocore precedents above, so the rule is
+# silenced for the one file that declares those parameters.
+"ci/quality/stubs/PIL/Image/__init__.pyi" = ["A002"]

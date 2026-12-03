@@ -499,6 +499,9 @@
       ],
       "ci/quality/stubs/botocore/client/__init__.pyi": [
         "N803"
+      ],
+      "ci/quality/stubs/PIL/Image/__init__.pyi": [
+        "A002"
       ]
     },
     "ignoreReasons": {
