@@ -105,3 +105,20 @@ These are local worker queues in one process, not Kubernetes relay deployments,
 not separate WAN paths and not a migration of the existing eight socket owners.
 They support changing the internal path behind a stable owner, **not** transferring
 public hostPorts or promising this bound in production. No production action.
+
+## First public socket replacement: hostNetwork-to-hostNetwork control
+
+Disposable single-node k3s v1.36.5, inputs `f1d8515e6`. Rendered the eight
+protocol/port pairs and substituted a documentation-range fixture address.
+Both echo Pods bound the exact same IP directly, without CNI hostPort rules.
+Deleted the old Pod before creating the next. A separate network namespace
+sent nonces; all eight fresh probes returned the expected new owner's label
+and nonce after every transition. All eight on the adjacent IP stayed closed.
+Rebinding the same three UDP client ports before and after each transition
+returned the new owner's response without conntrack intervention. Elapsed
+before/after fixed-probe brackets (seconds), three forward/return pairs:
+3.44/3.57, 3.56/3.65, 3.73/3.73. These include client invocation and Pod
+replacement; they are not persistent encrypted TCP stream gaps. This is a
+potential stable frontend bootstrap, not the existing hostPort chart or an
+approved production revision. Namespace deletion timed out; removed the
+witness network namespace and stopped the isolated VM. No production changes.
