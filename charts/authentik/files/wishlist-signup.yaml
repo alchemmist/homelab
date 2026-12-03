@@ -16,7 +16,6 @@ entries:
     attrs:
       field_key: username
       label: Username
-      sub_text: Start with a lowercase letter (a-z). Use only lowercase letters, digits, underscores, or hyphens.
       type: username
       required: true
       order: 0
