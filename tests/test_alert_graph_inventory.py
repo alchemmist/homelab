@@ -54,9 +54,9 @@ class AlertGraphInventoryTests(unittest.TestCase):
         }
         assert [r["owner"] for r in rows if r["alert"] == "LMSWebUnavailable"] == ["lms"]
         assert any(r["alert"] == "ThanosWarmWorkshopDiskLow" for r in rows)
-        assert [r["group"] for r in rows if r["alert"] == "SocratScheduledJobStale"] == [
-            "homelab-job-failures"
-        ]
+        assert [
+            (r["owner"], r["group"]) for r in rows if r["alert"] == "SocratScheduledJobStale"
+        ] == [("prometheus", "homelab-job-failures")]
         assert len(rows) == expected_source_rule_count
         expected_graph_spec_version = 1
         for row in rows:
