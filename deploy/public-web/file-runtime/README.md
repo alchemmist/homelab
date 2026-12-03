@@ -149,3 +149,13 @@ followed). All 32 managed host checks plus Schoolbot passed in the same private
 run with disposable frontend trust. Removed the isolated namespace, TLS files
 and exact temporary grants including the gateway's TCP/8080 grant. No actual
 evidence was retrieved, no public keys deployed and no public cutover.
+
+`--portal-prefix-mode literal` combines the socrat-home root with only the
+tracked `/public/` reader on `socrat.alchemmist.xyz` (priority 155). Both owner
+renders and the split catalog ownership must match. This does not import the
+unmanaged priority-160 HOME route to RustFS port 9000. In the Moscow fixture
+`GET /` returned 200 and the portal title, and the known public PNG returned
+the expected 206 range, Content-Range and prefix bytes. The entire graph passed
+33 managed host contracts plus Schoolbot with disposable trust. Removed the
+isolated namespace, local key, port-forward and temporary backend ingress grants.
+No change to the actual portal, bucket policy, public TLS key or relay.

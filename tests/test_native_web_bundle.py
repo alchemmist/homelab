@@ -124,3 +124,26 @@ def test_combined_blog_names_share_only_the_reviewed_backend() -> None:
     ]:
         assert routers[key]["rule"] == f"Host(`{host}`) && PathPrefix(`/`)"
         assert routers[key]["service"] == "blog-native"
+
+
+def test_portal_and_public_reader_cannot_fall_back_to_direct_object_store(
+    monkeypatch,
+) -> None:
+    owner = bundle.socrat_home_fixture
+    http = owner.render()["http"]
+    portal, reader = (
+        http["routers"][f"socrat-home-{name}"] for name in ("portal", "reader")
+    )
+    assert portal["rule"] == f"Host(`{owner.HOST}`) && PathPrefix(`/`)"
+    assert reader["rule"] == f"Host(`{owner.HOST}`) && PathPrefix(`/public/`)"
+    assert reader["priority"] == 155 > portal["priority"]
+    assert http["services"][reader["service"]]["loadBalancer"]["servers"] == [
+        {"url": "http://rustfs-public-reader.identity.svc.cluster.local:80"}
+    ]
+
+    def reject() -> None:
+        raise ValueError("reader drift")
+
+    monkeypatch.setattr(owner, "verify_rustfs_owner", reject)
+    with pytest.raises(ValueError, match="reader drift"):
+        owner.render()

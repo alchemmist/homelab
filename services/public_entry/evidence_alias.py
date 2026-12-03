@@ -22,6 +22,37 @@ def render(catalog: dict) -> dict:
         pins[h].get("dns") != "managed" for h in (HOST, CANONICAL)
     ):
         raise ValueError(DRIFT)
+    verify_rustfs_owner()
+    rule = f"Host(`{HOST}`) && PathPrefix(`/`)"
+    return {
+        "http": {
+            "routers": {
+                "spi-evidence-alias": {
+                    "entryPoints": ["websecure"],
+                    "tls": {},
+                    "priority": 150,
+                    "rule": rule,
+                    "service": "spi-evidence-gateway",
+                }
+            },
+            "services": {
+                "spi-evidence-gateway": {
+                    "loadBalancer": {
+                        "passHostHeader": True,
+                        "servers": [
+                            {
+                                "url": "http://rustfs-gateway.identity.svc.cluster.local:8080"
+                            }
+                        ],
+                    }
+                }
+            },
+        }
+    }
+
+
+def verify_rustfs_owner() -> None:
+    """Verify the complete reviewed release, including protected and public readers."""
     spec = yaml.safe_load((ROOT / "deploy/argocd/apps/rustfs.yaml").read_text())["spec"]
     if (
         "sources" in spec
@@ -63,29 +94,3 @@ def render(catalog: dict) -> dict:
         != "488f0c5ce5f550bf354a70ea84a8180213b95535b302b6180fa7b7ffcfcde17f"
     ):
         raise ValueError(DRIFT)
-    rule = f"Host(`{HOST}`) && PathPrefix(`/`)"
-    return {
-        "http": {
-            "routers": {
-                "spi-evidence-alias": {
-                    "entryPoints": ["websecure"],
-                    "tls": {},
-                    "priority": 150,
-                    "rule": rule,
-                    "service": "spi-evidence-gateway",
-                }
-            },
-            "services": {
-                "spi-evidence-gateway": {
-                    "loadBalancer": {
-                        "passHostHeader": True,
-                        "servers": [
-                            {
-                                "url": "http://rustfs-gateway.identity.svc.cluster.local:8080"
-                            }
-                        ],
-                    }
-                }
-            },
-        }
-    }
