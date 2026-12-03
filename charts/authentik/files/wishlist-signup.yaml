@@ -16,6 +16,7 @@ entries:
     attrs:
       field_key: username
       label: Username
+      sub_text: Start with a lowercase letter (a-z). Use only lowercase letters, digits, underscores, or hyphens.
       type: username
       required: true
       order: 0
@@ -46,10 +47,22 @@ entries:
       type: password
       required: true
       order: 3
+  - model: authentik_policies_expression.expressionpolicy
+    id: username-format
+    identifiers: {name: socrat-signup-username-format}
+    attrs:
+      expression: |
+        username = request.context["prompt_data"].get("username", "")
+        letters = "abcdefghijklmnopqrstuvwxyz"
+        if username and username[0] in letters and not username.strip(letters + "0123456789_-"):
+            return True
+        ak_message("Start with a lowercase letter (a-z). Use only lowercase letters, digits, underscores, or hyphens.")
+        return False
   - model: authentik_stages_prompt.promptstage
     id: prompt
     identifiers: {name: socrat-signup-details}
     attrs:
+      validation_policies: [!KeyOf username-format]
       fields: [!KeyOf username, !KeyOf email, !KeyOf password, !KeyOf password_repeat]
   - model: authentik_stages_user_write.userwritestage
     id: write
