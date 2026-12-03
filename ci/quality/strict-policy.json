@@ -310,6 +310,15 @@
         "TRY301",
         "EM101"
       ],
+      "services/spi/tests/fixtures/pre_snapshot_integrations.py": [
+        "S310",
+        "PLC0415",
+        "C901",
+        "PLR0912",
+        "PLR0913",
+        "PLR0915",
+        "TRY301"
+      ],
       "charts/spi-triage/files/telemetry.py": [
         "PLC0415",
         "C901",
