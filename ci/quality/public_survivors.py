@@ -52,8 +52,11 @@ def endpoint_coverage(
     records = {}
     duplicates = set()
     for record in survivor_evidence or []:
-        if not isinstance(record, dict) or not all(isinstance(record.get(k), str) and record[k] for k in ("namespace","host","site")):
-            raise ValueError("invalid survivor identity")
+        if not isinstance(record, dict) or not all(
+            isinstance(record.get(k), str) and record[k] for k in ("namespace", "host", "site")
+        ):
+            message = "invalid survivor identity"
+            raise ValueError(message)
         key = (record.get("namespace"), record.get("host"), record.get("site"))
         if key in records:
             duplicates.add(key)
