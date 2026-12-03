@@ -16,7 +16,7 @@ import ssl
 import subprocess
 import time
 from pathlib import Path
-from typing import Final, TypedDict, cast
+from typing import IO, Final, Protocol, TypedDict, cast
 
 CONFIG_PATH: Final = "/etc/homelab-vpn-failover/config.json"
 STATE_DIR: Final = "/var/lib/homelab-vpn-failover"
@@ -70,6 +70,58 @@ class WatchdogConfig(TypedDict, total=False):
     databases: list[str]
     tcp_endpoints: list[tuple[str, int]]
     websocket: WebSocketProbe
+
+
+class FailureCounters(TypedDict, total=False):
+    """Boot-scoped failure counters persisted under the state directory."""
+
+    boot_id: str
+    failures: int
+    grace_until: int
+
+
+class RehearsalBackend(Protocol):
+    """Lab-only cluster backend driven by the staged failback rehearsal."""
+
+    def hold_cluster_vpn_and_ingress(self) -> None:
+        """Hold the cluster VPN and ingress open."""
+        ...
+
+    def start_cluster(self) -> None:
+        """Start the cluster path."""
+        ...
+
+    def verify_cluster_ready_and_native_path(self) -> None:
+        """Verify cluster readiness and the native path."""
+        ...
+
+    def prepare_images_and_verify_holds(self) -> None:
+        """Prepare images and confirm holds still hold."""
+        ...
+
+    def stop_native(self) -> None:
+        """Stop the native units."""
+        ...
+
+    def verify_native_released(self) -> None:
+        """Verify the native path released its ports."""
+        ...
+
+    def release_cluster_workloads(self) -> None:
+        """Release the held cluster workloads."""
+        ...
+
+    def verify_external_cluster_tunnel(self) -> None:
+        """Verify the external cluster tunnel came up."""
+        ...
+
+    def fence_cluster_and_verify_release(self) -> None:
+        """Re-fence the cluster and confirm release."""
+        ...
+
+    def ensure_native_running(self) -> None:
+        """Ensure the native VPN is running again."""
+        ...
 
 
 class Watchdog:
@@ -242,7 +294,7 @@ class Watchdog:
 
     def health(self) -> dict[str, object]:
         """Probe configured TCP endpoints and collect per-host failures."""
-        errors = []
+        errors: list[str] = []
         for host, port in self.config["tcp_endpoints"]:
             try:
                 with socket.create_connection((host, port), self.timeout):
@@ -251,7 +303,7 @@ class Watchdog:
                 errors.append("TCP listener unavailable: " + str(port))
         ws = self.config["websocket"]
         stage = "tcp_connect"
-        diagnostics = {}
+        diagnostics: dict[str, object] = {}
         try:
             key = base64.b64encode(os.urandom(16)).decode()
             context = ssl.create_default_context()
@@ -315,12 +367,12 @@ class Watchdog:
             Path("/proc/uptime").read_text().split()[0]
         )
 
-    def counters(self, boot: str) -> dict[str, object]:
+    def counters(self, boot: str) -> FailureCounters:
         """Load accumulated failure counters if they belong to this boot."""
         try:
-            saved = json.loads((self.state / "failures.json").read_text())
+            saved = cast("FailureCounters", json.loads((self.state / "failures.json").read_text()))
         except (FileNotFoundError, ValueError):
-            saved = {}
+            saved = cast("FailureCounters", {})
         return (
             saved
             if saved.get("boot_id") == boot
@@ -333,7 +385,7 @@ class Watchdog:
 
     def fencing_evidence(self, health: dict[str, object]) -> bool:
         """Require loss of the workload, its traffic path and local self-repair."""
-        errors = health.get("errors", [])
+        errors = cast("list[str]", health.get("errors", []))
         port = self.config.get("vpn_workload_port", 32087)
         if health["healthy"] or not {
             f"TCP listener unavailable: {port}",
@@ -367,11 +419,12 @@ class Watchdog:
         if record.get("generation") != generation:
             record = {"generation": generation, "due": uptime + 1800}
             self.write("return-window.json", record)
-        return max(0, record["due"] - uptime)
+        return max(0, cast("int", record["due"]) - uptime)
 
     def confirm_failure(self, *, fencing: bool = False) -> tuple[bool, dict[str, object]]:
         # Independent samples, under the existing lock, before destructive action.
         """Re-check health independently before any destructive action."""
+        health: dict[str, object] = {"healthy": False, "errors": []}
         for _ in range(max(1, int(self.config.get("confirmation_checks", 2)))):
             time.sleep(max(0, self.config.get("confirmation_interval_seconds", 1)))
             health = self.health()
@@ -508,10 +561,10 @@ class Watchdog:
             relevant = [
                 pod for pod in pods if any(c["name"] == name for c in pod["spec"]["containers"])
             ]
+            pod = relevant[0]
             if running:
                 if len(relevant) != 1 or relevant[0]["metadata"].get("deletionTimestamp"):
                     return False
-                pod = relevant[0]
                 spec = pod["spec"]
             else:
                 # Recreate waits for kubelet to acknowledge old deletions. A
@@ -608,26 +661,25 @@ class Watchdog:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
         ) as lock:
+            stdout = cast("IO[bytes]", lock.stdout)
+            stdin = cast("IO[bytes]", lock.stdin)
             try:
-                if (
-                    not select.select([lock.stdout], [], [], 5)[0]
-                    or lock.stdout.readline() != b"LOCKED\n"
-                ):
+                if not select.select([stdout], [], [], 5)[0] or stdout.readline() != b"LOCKED\n":
                     return {"mode": "fallback", "return_deferred": True}
                 result = self.warm_return(lock)
                 completed = result.get("mode") == "kubernetes"
                 if self.config.get("persistent_witness"):
-                    lock.stdin.write(b"COMMIT\n" if completed else b"ABORT\n")
-                    lock.stdin.flush()
-                    if lock.wait(timeout=4) != 0 or lock.stdout.read(9) != b"RELEASED\n":
+                    stdin.write(b"COMMIT\n" if completed else b"ABORT\n")
+                    stdin.flush()
+                    if lock.wait(timeout=4) != 0 or stdout.read(9) != b"RELEASED\n":
                         msg = "Unconfirmed witness release; inspect ownership before retry"
                         raise RuntimeError(msg)
                 return result
             finally:
-                lock.stdin.close()
+                stdin.close()
                 lock.terminate()
 
-    def warm_return(self, lock: subprocess.Popen | None = None) -> dict[str, object]:
+    def warm_return(self, lock: subprocess.Popen[bytes] | None = None) -> dict[str, object]:
         """Re-activate Kubernetes when the cluster path is verified healthy."""
         # Preflight must not remove a fence. The external probe is a provisioned,
         # root-owned executable that makes a fresh authenticated VPN request.
@@ -715,7 +767,7 @@ class Watchdog:
             return self.activate()
         return {"mode": "kubernetes", "failures": saved["failures"], **health}
 
-    def rehearse_warm_failback(self, backend: object) -> dict[str, object]:
+    def rehearse_warm_failback(self, backend: RehearsalBackend) -> dict[str, object]:
         """Exercise the staged protocol with an injected lab backend, never from tick."""
         # Holding workloads must survive kubelet restarts, not just prevent scheduling.
         backend.hold_cluster_vpn_and_ingress()
