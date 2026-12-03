@@ -152,7 +152,7 @@ class Image:
         # `save(buf, WEBP_FORMAT, lossless=True, ...)`, which is valid Pillow.
         ...
 
-def open(  # noqa: A001 - mirrors Pillow's own name, which shadows the builtin
+def open(
     fp: Destination,
     mode: str = ...,
     formats: list[str] | tuple[str, ...] | None = ...,
