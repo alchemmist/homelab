@@ -16,29 +16,79 @@ import ssl
 import subprocess
 import time
 from pathlib import Path
+from typing import Final, TypedDict, cast
 
-CONFIG_PATH = "/etc/homelab-vpn-failover/config.json"
-STATE_DIR = "/var/lib/homelab-vpn-failover"
-NATIVE_UNITS = ["homelab-vpn-primary.service", "homelab-vpn-caddy.service"]
+CONFIG_PATH: Final = "/etc/homelab-vpn-failover/config.json"
+STATE_DIR: Final = "/var/lib/homelab-vpn-failover"
+NATIVE_UNITS: Final = (
+    "homelab-vpn-primary.service",
+    "homelab-vpn-caddy.service",
+)
+DEFAULT_AGENT_UNIT: Final = "k3s.service"
+DEFAULT_FENCED_UNITS: Final = ("k3s-agent.service", "k3s.service")
+
+
+class ListenPort(TypedDict):
+    """A protocol/port pair the watchdog expects to bind or observe."""
+
+    protocol: str
+    port: int | str
+
+
+class WebSocketProbe(TypedDict, total=False):
+    """Connection parameters for the public WebSocket health probe."""
+
+    address: str
+    port: int
+    host: str
+    path: str
+
+
+class WatchdogConfig(TypedDict, total=False):
+    """Shape of the failover config document parsed from JSON."""
+
+    state_dir: str
+    agent_unit: str
+    fenced_units: list[str]
+    native_units: list[str]
+    timeout_seconds: int
+    kubernetes_start_timeout_seconds: int
+    fence_timeout_seconds: int
+    boot_grace_seconds: int
+    native_start_grace_seconds: int
+    confirmation_checks: int
+    confirmation_interval_seconds: int
+    failure_threshold: int
+    vpn_workload_port: int
+    warm_return_enabled: bool
+    coordinated_return: bool
+    persistent_witness: bool
+    return_api: str
+    listen_ports: list[ListenPort]
+    native_unit_ports: dict[str, list[ListenPort]]
+    preflight_files: list[str]
+    databases: list[str]
+    tcp_endpoints: list[tuple[str, int]]
+    websocket: WebSocketProbe
 
 
 class Watchdog:
     """Watchdog that monitors link health and triggers VPN failover."""
 
-    def __init__(self, config: dict[str, object]) -> None:
+    def __init__(self, config: WatchdogConfig) -> None:
         """Initialize the failover watchdog."""
-        self.config = config
+        self.config: WatchdogConfig = config
         self.state = Path(config.get("state_dir", STATE_DIR))
-        self.agent = config.get("agent_unit", "k3s.service")
+        self.agent = config.get("agent_unit", DEFAULT_AGENT_UNIT)
         self.fenced_units = list(
             dict.fromkeys(
                 [
-                    *config.get("fenced_units", ["k3s-agent.service", "k3s.service"]),
+                    *config.get("fenced_units", list(DEFAULT_FENCED_UNITS)),
                     self.agent,
                 ]
             )
         )
-        self.units = config.get("native_units", NATIVE_UNITS)
+        self.units = config.get("native_units", list(NATIVE_UNITS))
         self.timeout = config.get("timeout_seconds", 4)
 
     def write(self, name: str, data: object) -> None:
@@ -743,7 +793,8 @@ def main() -> int | None:
     parser.add_argument("--config", default=CONFIG_PATH)
     args = parser.parse_args()
     try:
-        watchdog = Watchdog(json.loads(Path(args.config).read_text()))
+        config = cast("WatchdogConfig", json.loads(Path(args.config).read_text()))
+        watchdog = Watchdog(config)
         if args.action in ("tick", "failback"):
             watchdog.state.mkdir(mode=0o700, parents=True, exist_ok=True)
             with (watchdog.state / "lock").open("w") as lock:
