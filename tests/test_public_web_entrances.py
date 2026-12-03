@@ -69,13 +69,17 @@ def test_catalog_scope() -> None:
             assert policy["dns"] in {"static", "managed", "external"}
     assert CAT["traefik-edge"]["vpn.alchemmist.xyz"]["route"] == "vpn-transit"
     assert CAT["schoolbot"]["bot.sch1357.ru"]["dns"] == "external"
-    assert not WATCH.intersection({"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"})
+    assert not WATCH.intersection(
+        {"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"}
+    )
 
 
 def test_effective_nl_discovery_scope() -> None:
     """Check production Helm overrides cannot widen the watch or namespace RBAC."""
     targets, _ = argocd_targets()
-    nl_targets = [target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"]
+    nl_targets = [
+        target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"
+    ]
     assert nl_targets
     for target in nl_targets:
         docs = render(target)
@@ -89,7 +93,9 @@ def test_effective_nl_discovery_scope() -> None:
                 if d["kind"] == kind and d["metadata"]["name"] == release
             } == approved
         (deployment,) = [
-            d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == release
+            d
+            for d in docs
+            if d["kind"] == "Deployment" and d["metadata"]["name"] == release
         ]
         (controller,) = [
             c
@@ -98,14 +104,18 @@ def test_effective_nl_discovery_scope() -> None:
         ]
         prefix = "--providers.kubernetesingress.namespaces="
         (scope,) = [
-            arg.removeprefix(prefix) for arg in controller["args"] if arg.startswith(prefix)
+            arg.removeprefix(prefix)
+            for arg in controller["args"]
+            if arg.startswith(prefix)
         ]
         assert set(scope.split(",")) == approved
 
 
 def _manifest_files(path: Path, *, recurse: bool) -> list[Path]:
     files = path.rglob("*") if recurse else path.iterdir()
-    return sorted(f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"})
+    return sorted(
+        f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"}
+    )
 
 
 def test_recursive_ingress_scope(tmp_path: Path) -> None:
@@ -145,7 +155,9 @@ def production_documents():
             if (path / "Chart.yaml").exists():
                 continue
             if (path / "kustomization.yaml").is_file():
-                rendered = subprocess.check_output(["kubectl", "kustomize", str(path)], text=True)
+                rendered = subprocess.check_output(
+                    ["kubectl", "kustomize", str(path)], text=True
+                )
                 for doc in yaml.safe_load_all(rendered):
                     assert doc["apiVersion"] and doc["kind"]
                     yield doc, spec["destination"]["namespace"]
@@ -199,7 +211,11 @@ def test_rendered_issuer_dns() -> None:
 
 @pytest.mark.parametrize("kind", POD_SPEC_PATH)
 def test_issuer_alias_rejected_in_pod_templates(kind: str) -> None:
-    spec = {"hostAliases": [{"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}]}
+    spec = {
+        "hostAliases": [
+            {"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}
+        ]
+    }
     for key in reversed(POD_SPEC_PATH[kind]):
         spec = {key: spec}
     doc = {"kind": kind, "metadata": {"name": "fixture"}, "spec": spec}
@@ -228,6 +244,36 @@ def test_public_https() -> None:
             continue
         spec = doc["spec"]
         annotations = doc["metadata"].get("annotations", {})
+        # ACME presentation is intentionally plain HTTP. It is not HTTPS coverage;
+        # admit only this complete path, owner, backend and entrypoint contract.
+        if doc["metadata"].get("name") == "entrance-monori-challenge":
+            assert doc["metadata"]["namespace"] == "monori"
+            assert annotations == {
+                "traefik.ingress.kubernetes.io/router.entrypoints": "web"
+            }
+            assert spec == {
+                "ingressClassName": "traefik",
+                "rules": [
+                    {
+                        "host": "monori.alchemmist.xyz",
+                        "http": {
+                            "paths": [
+                                {
+                                    "path": "/.well-known/acme-challenge/",
+                                    "pathType": "Prefix",
+                                    "backend": {
+                                        "service": {
+                                            "name": "entrance-monori-challenge",
+                                            "port": {"number": 8080},
+                                        }
+                                    },
+                                }
+                            ]
+                        },
+                    }
+                ],
+            }
+            continue
         secured = {
             host
             for tls in spec.get("tls", [])
@@ -237,7 +283,8 @@ def test_public_https() -> None:
         certificates.update(secured)
         shared_tls = (
             annotations.get("traefik.ingress.kubernetes.io/router.tls") == "true"
-            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints") == "websecure"
+            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints")
+            == "websecure"
         )
         for rule in spec.get("rules", []):
             host = rule.get("host")
@@ -251,9 +298,9 @@ def test_public_https() -> None:
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
     source = next(s for s in app["spec"]["sources"] if s.get("chart") == "argo-cd")
     (path,) = source["helm"]["valueFiles"]
-    ingress = yaml.safe_load((ROOT / path.removeprefix("$values/")).read_text())["server"][
-        "ingress"
-    ]
+    ingress = yaml.safe_load((ROOT / path.removeprefix("$values/")).read_text())[
+        "server"
+    ]["ingress"]
     if ingress["enabled"] and ingress.get("tls") is True:
         routes.add(ingress["hostname"])
         certificates.add(ingress["hostname"])
