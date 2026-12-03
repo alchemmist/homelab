@@ -205,3 +205,7 @@ not paste subscription URLs, QR codes, cookies or config contents. On expiry
 or abort, remove only those two named clients in the panel and destroy files;
 record revocation separately from a successful payload test. A DNS response
 outside the tunnel, or directly from the NL backend, does not pass the gate.
+
+Use the [interface-bound payload witness](../../../deploy/public-web/vpn-payload-check/README.md)
+for the isolated client's HOME DNS checks. A successful ordinary `dig` from the
+host is not a substitute; creating the authenticated tunnel is a separate step.
