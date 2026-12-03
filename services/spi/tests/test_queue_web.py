@@ -5,6 +5,7 @@ from __future__ import annotations
 import http.client
 import importlib.util
 import json
+import shutil
 import subprocess
 import sys
 import threading
@@ -246,7 +247,10 @@ class QueueWebTests(unittest.TestCase):
             patch.object(web.Handler, "authorization", return_value=401),
             patch.object(web.http.client, "HTTPConnection") as upstream,
         ):
-            assert self.request("POST", "/api/cancel-batch", body, headers)[0] == UNAUTHORIZED_STATUS
+            assert (
+                self.request("POST", "/api/cancel-batch", body, headers)[0]
+                == UNAUTHORIZED_STATUS
+            )
             upstream.assert_not_called()
         with patch.object(web.http.client, "HTTPConnection") as upstream:
             assert (
@@ -379,8 +383,12 @@ const logout=source.slice(source.indexOf("$('logout').onclick"));
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
         )
+        node = shutil.which("node")
+        assert node is not None, "node is required for this offline logout-script test"
         subprocess.run(
-            ["node", "-e", program, str(ROOT / "frontend/app.js")], check=True, timeout=10
+            [node, "-e", program, str(ROOT / "frontend/app.js")],
+            check=True,
+            timeout=10,
         )
 
 
