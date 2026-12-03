@@ -209,3 +209,15 @@ outside the tunnel, or directly from the NL backend, does not pass the gate.
 Use the [interface-bound payload witness](../../../deploy/public-web/vpn-payload-check/README.md)
 for the isolated client's HOME DNS checks. A successful ordinary `dig` from the
 host is not a substitute; creating the authenticated tunnel is a separate step.
+
+**Do not request an administrator bearer just for two profiles.** In the
+[verified version's scope middleware](https://github.com/MHSanaei/3x-ui/blob/c621ba9014a6aa21fd7c9ecf45655e44e24ebf13/internal/web/controller/api.go),
+monitor cannot create/delete clients. The node-sync allowlist includes individual
+client creation and deletion, but not individual client link retrieval; it also
+permits unrelated inbound changes and Xray restart. Node-admin is no narrower.
+None of those scopes is a two-peer, two-inbound grant. Token lifetime limits time,
+not accessible resources. Prefer an operator exporting just the two synthetic
+profiles via the already authorized UI and retaining responsibility for revocation.
+Do not work around the missing link permission with a full inbound/client export,
+node credentials or a database read. No panel call is required to verify these
+upstream scope definitions.
