@@ -457,6 +457,15 @@
         "RUF001",
         "S608"
       ],
+      "scripts/n8n/lms_certify/lms_reviewed_batch.py": [
+        "RUF001"
+      ],
+      "scripts/n8n/lms_certify/seed_lms_certify_batch.py": [
+        "RUF001"
+      ],
+      "scripts/n8n/lms_certify/seed_lms_certify_queue.py": [
+        "RUF001"
+      ],
       "deploy/storage/thanos-warm-drill/inventory.py": [
         "E501"
       ],
@@ -487,6 +496,13 @@
       ],
       "ci/quality/stubs/psycopg/errors/__init__.pyi": [
         "N818"
+      ],
+      "ci/quality/stubs/botocore/client/__init__.pyi": [
+        "N803"
+      ],
+      "ci/quality/stubs/PIL/Image/__init__.pyi": [
+        "A001",
+        "A002"
       ]
     },
     "ignoreReasons": {

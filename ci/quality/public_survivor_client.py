@@ -12,6 +12,8 @@ from ci.quality.public_advertised_routes import PATHS, check
 from ci.quality.public_dns_snapshot import EXPECTED_SITES, questions
 from ci.quality.public_web_catalog import CATALOG
 
+__all__ = ["check", "sample", "socket"]
+
 
 def exclusive(host: str, expected: str) -> str:
     """Reject mixed, missing and IPv6 answers before opening any HTTPS connection."""
@@ -24,6 +26,7 @@ def exclusive(host: str, expected: str) -> str:
 
 
 def sample(host: str, expected: str) -> str:
+    """Probe a survivor's HTTPS contract before and after DNS re-resolution."""
     before = exclusive(host, expected)
     if before != "exclusive":
         return before

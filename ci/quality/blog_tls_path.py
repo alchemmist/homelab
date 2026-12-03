@@ -18,7 +18,7 @@ import yaml
 
 from ci.quality.closed_root_backend import entries, plain, view
 from ci.quality.common import command, spawn
-from ci.quality.public_web import CATALOG
+from ci.quality.public_web_catalog import CATALOG
 
 HOST = "www.alchemmist.xyz"
 HTTP_OK = 200

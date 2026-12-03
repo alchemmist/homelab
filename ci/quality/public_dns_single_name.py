@@ -20,6 +20,10 @@ from ci.quality.public_dns_snapshot import EXPECTED_SITES
 from ci.quality.public_web import CATALOG, ROOT
 from services.public_entry.tls_issuance import _mapping
 
+# Re-exported for this module's own importers, see the note in
+# ci/quality/public_web.py.
+__all__ = ["CATALOG", "ROOT"]
+
 OWNER = "www"
 HOST = "www.alchemmist.xyz"
 REVIEWED_BLOG_ENTRY = {"dns": "managed", "tlsSourceName": "blog-tls"}

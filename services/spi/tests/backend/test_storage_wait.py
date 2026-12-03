@@ -1,20 +1,43 @@
 """Immutable S3 publication can wait; unsafe writes/auth/conflicts cannot."""
 
+from __future__ import annotations
+
 import copy
 import socket
 import unittest
-from unittest.mock import patch
+from typing import TYPE_CHECKING, cast, override
+from unittest.mock import Mock, patch
 
 import pytest
 import test_s3_engine as fixture
-from core import Failure
+from core import Failure, Store
 from s3_evidence import S3Evidence, StorageConflict, StoragePermanent, StorageTransient
+
+if TYPE_CHECKING:
+    from service import Engine
 
 
 class StorageWaitTests(unittest.TestCase):
     verify = fixture.EngineStorageTests.verify
 
-    def setUp(self):
+    # This class only *borrows* the fixture's setUp
+    # (`fixture.EngineStorageTests.setUp(self)`), so it never sees the attributes that
+    # setUp actually builds and mypy reports `attr-defined` at every use.  `now` is
+    # worse: it is rebound inside a test body, which scopes it to that method and
+    # breaks its siblings.  Declaring them once, with the types the implementations
+    # really use (Store/WaitOwners/Engine), replaces ~29 errors with 11 lines.
+    now: float
+    store: Store
+    key: str
+    s: Mock
+    g: Mock
+    engine: Engine
+    r: dict[str, object]
+    data: dict[str, object]
+    deadline: object
+
+    @override
+    def setUp(self) -> None:
         self.now = 1000
         clock = patch("time.time", lambda: self.now)
         clock.start()
@@ -26,10 +49,12 @@ class StorageWaitTests(unittest.TestCase):
         self.data = self.store.owners.envelope(row)
         self.deadline = row["deadline"]
 
-    def test_partial_upload_wait_reuses_binding_and_report_without_model_or_new_claim(self):
-        calls = []
+    def test_partial_upload_wait_reuses_binding_and_report_without_model_or_new_claim(
+        self,
+    ) -> None:
+        calls: list[str] = []
 
-        def upload(k, raw):
+        def upload(k: str, raw: bytes) -> dict[str, object]:
             calls.append(k)
             if len(calls) == 2:
                 raise StorageTransient(120, reason="DNS_RESOLUTION")
@@ -44,34 +69,35 @@ class StorageWaitTests(unittest.TestCase):
         )
         assert waiting["deadline"] == self.deadline
         assert waiting["execution_id"] == "1234"
-        retained = copy.deepcopy(self.store.get(self.key)["result"])
-        assert len(retained["storage_publication"]["verified"]) == 1
+        retained = cast("dict[str, object]", copy.deepcopy(self.store.get(self.key)["result"]))
+        publication = cast("dict[str, object]", retained["storage_publication"])
+        assert len(cast("list[object]", publication["verified"])) == 1
         assert retained["report"] == self.r["report"]
         self.g.request.assert_not_called()
         assert self.engine.run_v1("publish", self.data) == waiting
         assert len(calls) == 2
-        self.now = waiting["due_at"]
+        self.now = cast("float", waiting["due_at"])
         done = self.engine.run_v1("publish", waiting)
         assert done["status"] == "complete"
         assert calls.count(calls[0]) == 1
-        self.engine.model.analyze.assert_not_called()
+        cast("Mock", self.engine.model).analyze.assert_not_called()
         assert self.store.get(self.key)["attempts"] == 1
 
-    def test_permanent_and_conflict_storage_errors_stay_fatal(self):
+    def test_permanent_and_conflict_storage_errors_stay_fatal(self) -> None:
         self.s.ensure_object.side_effect = StoragePermanent()
         with pytest.raises(Failure, match="STORAGE_PERMANENT"):
             self.engine.run_v1("publish", self.data)
-        self.engine.model.analyze.assert_not_called()
+        cast("Mock", self.engine.model).analyze.assert_not_called()
 
-    def test_conflicting_bytes_stay_fatal(self):
+    def test_conflicting_bytes_stay_fatal(self) -> None:
         self.s.ensure_object.side_effect = StorageConflict()
         with pytest.raises(Failure, match="STORAGE_CONFLICT"):
             self.engine.run_v1("publish", self.data)
-        self.engine.model.analyze.assert_not_called()
+        cast("Mock", self.engine.model).analyze.assert_not_called()
 
-    def test_storage_wait_does_not_extend_absolute_deadline(self):
+    def test_storage_wait_does_not_extend_absolute_deadline(self) -> None:
         self.s.ensure_object.side_effect = StorageTransient()
-        self.now = self.deadline - 200
+        self.now = cast("float", self.deadline) - 200
         with self.store.db() as c:
             c.execute(
                 "update workflow_wait_owner set expires=? where job_id=?",
@@ -80,15 +106,21 @@ class StorageWaitTests(unittest.TestCase):
         with pytest.raises(Failure, match="WAIT_DEADLINE_EXCEEDED"):
             self.engine.run_v1("publish", self.data)
 
-    def test_backend_rejects_storage_defer_outside_publish(self):
-        row = {"stage": "analyze"}
+    def test_backend_rejects_storage_defer_outside_publish(self) -> None:
+        row: dict[str, object] = {"stage": "analyze"}
         with pytest.raises(Failure, match="UNSAFE_WAIT_ERROR"):
             self.store.owners.finish(row, True, self.now, code="STORAGE_TRANSIENT")
 
 
 class StorageReasonTests(unittest.TestCase):
-    def test_dns_exception_is_typed_not_raw_message(self):
-        def wire(*a):
+    def test_dns_exception_is_typed_not_raw_message(self) -> None:
+        def wire(
+            method: str,
+            url: str,
+            headers: dict[str, str],
+            body: bytes,
+            timeout: float,
+        ) -> tuple[int, dict[str, str], bytes]:
             msg = "credential-must-not-leak"
             raise socket.gaierror(msg)
 
@@ -98,7 +130,7 @@ class StorageReasonTests(unittest.TestCase):
         assert cm.value.reason == "DNS_RESOLUTION"
         assert "credential" not in str(cm.value)
 
-    def test_http_503_temporary_but_403_not(self):
+    def test_http_503_temporary_but_403_not(self) -> None:
         key = "spi/v1/" + "a" * 64 + "/" + "b" * 64 + "/manifest.json"
         for status in (503, 403):
             s = S3Evidence("access", "secret", transport=lambda *a: (status, {}, b""))
