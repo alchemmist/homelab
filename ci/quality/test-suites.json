@@ -61,6 +61,7 @@
       "tests/test_observer_membership.py",
       "tests/test_official_mcp.py",
       "tests/test_openhands_source_boundary.py",
+      "tests/test_one_shot_job_ttl.py",
       "tests/test_operational_entrypoints.py",
       "tests/test_otel_agent_logging.py",
       "tests/test_otel_application_credentials.py",
