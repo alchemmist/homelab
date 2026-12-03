@@ -2,8 +2,12 @@
 name: External Monori HTTPS witness
 on: workflow_dispatch
 permissions: {}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   public-wire:
+    name: External public wire
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:

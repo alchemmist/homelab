@@ -3,8 +3,12 @@ name: External advertised routes witness
 on: workflow_dispatch
 permissions:
   contents: read
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   public-wire:
+    name: External public wire
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -31,3 +35,6 @@ jobs:
             advertised:(.cases|map_values(to_entries|group_by(.value)
               |map({key:.[0].value,value:length})|from_entries))}' "${report}"
           exit "${rc}"
+      - name: Check authoritative self-IP for the complete managed catalog
+        if: ${{ !cancelled() }}
+        run: /usr/bin/python3 -m ci.quality.public_dns_snapshot

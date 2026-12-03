@@ -1163,3 +1163,8 @@ matched only 2/38 HOME and 0/38 each NL and Moscow. The run therefore failed
 its intended target gate. The [ordinary DNS Monori sample](https://github.com/alchemmist/homelab/actions/runs/47003776904)
 connected to Moscow. Neither run identifies the TLS terminator or removes a relay;
 no DNS publication, certificate issuance, VPN switch or isolated outage was attempted.
+
+At `4a73c962b` the [external TLS sweep](https://github.com/alchemmist/homelab/actions/runs/47005650857)
+verified 108/108 certificate chains and hostname checks: all 36 managed names on
+three fixed addresses, with one observed leaf fingerprint per name across sites.
+This covers TLS, not HTTP behavior for the additional 17 names or local issuance.
