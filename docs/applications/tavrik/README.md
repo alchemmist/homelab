@@ -71,7 +71,9 @@ Before activating Tavrik, prepare namespace-scoped configuration:
 | Secret `tavrik-db` | runtime account password only |
 | Secret `tavrik-db-migration` | migration account password only, never in web Pod |
 | ConfigMap `tavrik-db-ca` | key `ca.crt`: only the public CA from `mariadb-common-ca-bundle` |
-| Secret `tavrik-app` | `APP_SECRET`, `LDAP_URL`, `LDAP_UPN_SUFFIX`, `BI_DSN`, `BI_USER`, `BI_PASSWORD` |
+| Secret `tavrik-app-vpn` (active), `tavrik-app` (pre-VPN rollback) | `APP_SECRET`, `LDAP_URL`, `LDAP_UPN_SUFFIX`, `BI_DSN`, `BI_USER`, `BI_PASSWORD` |
+
+The web Pod also uses `tavrik-vpn` for the corporate sidecar. See the [VPN runbook: rollout, known failures and live checks](vpn.md#release-and-incident-checklist).
 
 Keep APP_SECRET at least 32 bytes and stable. Antropophag owns robot expiry and
 rotation. Do not publish exports, kubeconfigs, passwords or rendered Secrets.
