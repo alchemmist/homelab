@@ -59,7 +59,7 @@ def render() -> dict:
         hashlib.sha256(
             json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        != "d6a88c960058fcd662beef96b08470ec542aa090972d2d2e2dd2b3c22fb7ae1b"
+        != "3e7a5cddffaff877176cdaf635e46a122672434cb1c017723e01bab83b8954e7"
     ):
         raise ValueError(DRIFT)
     routers = {}

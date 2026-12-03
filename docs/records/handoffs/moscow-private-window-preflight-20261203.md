@@ -82,3 +82,67 @@ Conclusion: fresh-port reachability does not satisfy the 60 s requirement for
 existing encrypted clients. No public trial on this evidence. Destroyed fixture
 peers/processes, namespace, test files and stopped the VM. No panel write or
 production change. No change to the private web TLS result above.
+
+## Fixed UDP listener, alternating internal paths (isolated Lima)
+
+Source baseline `0e5dc2a6da7197f68d11bebdbde624731c176e35`. One loopback
+UDP frontend socket per trial remained bound for all six transitions. Two
+alternating relay workers each retained a distinct upstream UDP socket per
+client tuple, to one unchanged encrypted backend in another network namespace.
+Synthetic keys only. One numbered inner TCP echo stream never reconnected;
+its peer kept the same outer port. Each transition also introduced a previously
+unused peer with a distinct key, port and inner address. Plain and obfuscated
+modes used the pinned userspace implementation. Echo interval 80 ms.
+
+| Mode | Maximum inter-response gaps, forward/return repeated three times (s) | Fresh process start to first inner echo and exit (s) |
+|---|---|---|
+| WG | .086/.086, .089/.086, .090/.087 | .065–.066 |
+| AWG | .086/.087, .086/.087, .086/.086 | .032–.066 |
+
+Initial fixture failures (UAPI directory, namespace setup, fresh-client exit)
+excluded. Removed fixture namespaces, processes and VM files and stopped the VM.
+These are local worker queues in one process, not Kubernetes relay deployments,
+not separate WAN paths and not a migration of the existing eight socket owners.
+They support changing the internal path behind a stable owner, **not** transferring
+public hostPorts or promising this bound in production. No production action.
+
+## First public socket replacement: hostNetwork-to-hostNetwork control
+
+Disposable single-node k3s v1.36.5, inputs `f1d8515e6`. Rendered the eight
+protocol/port pairs and substituted a documentation-range fixture address.
+Both echo Pods bound the exact same IP directly, without CNI hostPort rules.
+Deleted the old Pod before creating the next. A separate network namespace
+sent nonces; all eight fresh probes returned the expected new owner's label
+and nonce after every transition. All eight on the adjacent IP stayed closed.
+Rebinding the same three UDP client ports before and after each transition
+returned the new owner's response without conntrack intervention. Elapsed
+before/after fixed-probe brackets (seconds), three forward/return pairs:
+3.44/3.57, 3.56/3.65, 3.73/3.73. These include client invocation and Pod
+replacement; they are not persistent encrypted TCP stream gaps. This is a
+potential stable frontend bootstrap, not the existing hostPort chart or an
+approved production revision. Namespace deletion timed out; removed the
+witness network namespace and stopped the isolated VM. No production changes.
+
+## Encrypted first replacement on k3s
+
+Single-node Lima k3s, no production routes. Two separately created hostNetwork
+Pod identities bound the same documentation-range IP and protocol-specific UDP
+port in turn (32085 WG, 32086 AWG). Both ran the same synthetic per-peer UDP
+forwarder; each replacement lost its forwarding sockets. Encrypted backend and
+clients used synthetic keys. One continuously numbered TCP echo stream kept
+its original connection and client port throughout each protocol trial. Each
+transition also used an independent new peer/port for a fresh inner connection.
+No flow edits, reconnect logic or simultaneous public owners.
+
+| Mode | Largest inter-echo gaps in three forward/return pairs (seconds) | Start of handoff through successful fresh peer echo and exit |
+|---|---|---|
+| WG | 0.493/1.746, 1.738/0.937, 1.746/1.751 | 7.375–8.046 s |
+| AWG | 0.921/0.910, 1.761/1.765, 1.756/1.753 | 7.828–8.085 s |
+
+Fresh measurement includes old Pod deletion, replacement creation, and a new
+client process; not just handshake latency. Both persistent processes were
+still running after their last measured echo. Broken pipe at teardown occurred
+after their observers exited. Fixture namespace deleted, temporary peers and
+VM files removed, VM stopped. This tests real Pod replacement and encrypted
+payload, not the production Xray image, cross-site WAN, TCP/443, Argo order,
+or an approved rollout/rollback revision.
