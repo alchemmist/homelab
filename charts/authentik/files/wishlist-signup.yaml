@@ -57,8 +57,8 @@ entries:
         if username and username[0] in letters and not username.strip(letters + "0123456789_-"):
             return True
         ak_message(
-            "Start with a lowercase letter (a-z). Use only lowercase letters, digits, "
-            "underscores, or hyphens."
+            "Start with a lowercase letter (a-z). "
+            "Use only lowercase letters, digits, underscores, or hyphens."
         )
         return False
   - model: authentik_stages_prompt.promptstage

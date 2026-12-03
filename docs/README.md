@@ -31,6 +31,7 @@ The [public wiki](../wiki/README.md) has a separate audience and publication pro
 | Check which services enforce Authentik, native sign-in or public access | [Browser authentication audit](records/handoffs/browser-auth-audit.md) |
 | Authentication, access and routine administration | [Authentication and access](auth/README.md), [operations](auth/authentik/operations/identity-operations.md) |
 | B2C app groups, automatic provisioning and native roles | [Access contract](auth/applications/application-access.md), [technical runbook](auth/applications/app-access-groups.md) |
+| Public External registration, Wishlist membership and username validation | [Public signup](auth/authentik/operations/public-signup.md) |
 | External users changing passwords without internal dashboard access | [Password self-service](auth/authentik/operations/password-self-service.md) |
 | OIDC, native app roles and gateway exceptions | [Architecture](auth/architecture/identity-architecture.md), [integrations](auth/authentik/integrations/identity-integrations.md), [troubleshooting](auth/authentik/integrations/identity-gateway-troubleshooting.md) |
 | Optional SSH-key integration (disabled) | [UUID and key assignments](auth/host-access/identity-ssh-keys.md) |

@@ -11,6 +11,7 @@ oidc:
   secret: rustfs-oidc
   issuer: https://auth.socrat.alchemmist.xyz/application/o/spi-rustfs-native/
 gateway:
+  allowNlReaderPeer: false
   # Only reviewed placements; activate identity separately after secret/image preparation.
   namespace: rustfs
   enabled: false

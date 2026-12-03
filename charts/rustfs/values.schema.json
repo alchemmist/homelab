@@ -1,7 +1,9 @@
 {
   "$schema": "https://json-schema.org/draft-07/schema#",
   "type": "object",
-  "required": ["browserRoutes"],
+  "required": [
+    "browserRoutes"
+  ],
   "properties": {
     "browserRoutes": {
       "type": "object",
@@ -17,12 +19,25 @@
         "unifiedOrigin": {
           "type": "boolean"
         },
-        "socratPublicReader": {"type": "boolean"},
+        "socratPublicReader": {
+          "type": "boolean"
+        },
         "allowPublicEntryReaderPeer": {
           "type": "boolean"
         }
       },
       "additionalProperties": false
+    },
+    "gateway": {
+      "type": "object",
+      "required": [
+        "allowNlReaderPeer"
+      ],
+      "properties": {
+        "allowNlReaderPeer": {
+          "type": "boolean"
+        }
+      }
     }
   }
 }
