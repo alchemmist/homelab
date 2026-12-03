@@ -493,9 +493,10 @@ def _check_rancher_node_dashboards(host: str, node_addresses: dict[str, str]) ->
         )
         for name, address in node_addresses.items():
             resolved = query(host, expression.replace("$instance", address + ":9796"))
+            require(len(resolved) == 1, f"{uid} resolves Rancher instance for {name}")
             first = cast("_JSON", resolved[0])
             require(
-                len(resolved) == 1 and _get(first, "metric").get("nodename") == name,
+                _get(first, "metric").get("nodename") == name,
                 f"{uid} resolves Rancher instance for {name}",
             )
             actual = cast("str", _get(first, "metric")["instance"])

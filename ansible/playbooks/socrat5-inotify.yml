@@ -18,5 +18,5 @@
       changed_when: false
     - name: Apply only the inotify instance limit
       ansible.builtin.command: /usr/sbin/sysctl -p /etc/sysctl.d/99-socrat-inotify.conf
-      changed_when: instance_limit.stdout != '1024'
+      changed_when: true
       when: instance_limit.stdout != '1024'

@@ -53,6 +53,16 @@ def strings(value: object) -> list[str]:
     return cast("list[str]", value)
 
 
+def audited_sources(audit: _JSON) -> list[str]:
+    """Validate the audited CIDRs before either reporting or rendering."""
+    try:
+        sources = strings(audit.get("port_forward_cidrs"))
+    except TypeError as exc:
+        msg = "port-forward sources required: expected an array of strings"
+        raise ValueError(msg) from exc
+    return nb.port_forward_sources(sources)
+
+
 def rows(value: object) -> list[_JSON]:
     """Return a JSON array as a list of objects, refusing a value of another shape."""
     if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
@@ -175,7 +185,7 @@ def report(
         internal_blockers.append(message)
         edge_blockers.append(message)
     try:
-        nb.port_forward_sources(strings(audit.get("port_forward_cidrs")))
+        audited_sources(audit)
     except ValueError as exc:
         internal_blockers.append(str(exc))
     udp_listening = audit.get("udp_3478_listening") is True
@@ -316,7 +326,7 @@ def render_publication(inputs: _JSON, out: Path, stage: str, audit: _JSON) -> No
     """Render and validate the control plane into the requested publication stage."""
     if stage == "internal":
         nb.render_control_plane(
-            inputs, out, nb.port_forward_sources(strings(audit.get("port_forward_cidrs")))
+            inputs, out, audited_sources(audit)
         )
         return
     nb.validate_control_plane(inputs)

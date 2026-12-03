@@ -132,10 +132,7 @@ def require_healthy_baseline(
         raise ValueError(msg)
     if (
         cast("int", cast("_JSON", deployment["spec"]).get("replicas", 1)) != 1
-        or cast("_JSON", cast("_JSON", deployment["spec"]).get("status", {})).get(
-            "availableReplicas"
-        )
-        != 1
+        or cast("_JSON", deployment.get("status", {})).get("availableReplicas") != 1
     ):
         msg = "Expected one healthy original GPU replica"
         raise ValueError(msg)

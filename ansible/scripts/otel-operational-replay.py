@@ -131,7 +131,7 @@ def check_metrics(document: _JSON, expected: object) -> bool:
     data = cast("_JSON", document.get("data", {}))
     if data.get("resultType") != "matrix":
         return False
-    result = cast("list[_JSON]", data["result"])
+    result = cast("list[_JSON]", data.get("result", []))
     return len(result) == 1 and result[0]["values"] == expected
 
 
@@ -439,12 +439,12 @@ def replay_recovered(
     metric_document = replay_request(context, 29090, metrics_query)
     log_document = replay_request(context, 3100, logs_query)
     metric_series = cast(
-        "list[_JSON]", cast("_JSON", metric_document.get("data", {}))["result"]
+        "list[_JSON]", cast("_JSON", metric_document.get("data", {})).get("result", [])
     )
     values = [
         entry[1]
         for stream in cast(
-            "list[_JSON]", cast("_JSON", log_document.get("data", {}))["result"]
+            "list[_JSON]", cast("_JSON", log_document.get("data", {})).get("result", [])
         )
         for entry in cast("list[list[object]]", stream["values"])
     ]

@@ -23,7 +23,7 @@ from graph_contract import GraphError, canonical, parse_annotation, resolve, val
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from graph_client import GrafanaRenderer
+    from graph_client import GraphClient
 
 ARTIFACT_ROOT = Path("/data/graphs")
 MIN_FREE_BYTES = 256 * 1024 * 1024
@@ -117,7 +117,7 @@ def read_artifact(ref: object) -> bytes:
 
 def collect(
     event: dict[str, Any],
-    client: GrafanaRenderer,
+    client: GraphClient,
     *,
     deadline: float | None = None,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
