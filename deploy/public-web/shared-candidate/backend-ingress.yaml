@@ -1,0 +1,161 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-spi-queue-ui
+  namespace: automation
+spec:
+  podSelector:
+    matchLabels:
+      app: spi-queue-ui
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-rustfs-gateway
+  namespace: identity
+spec:
+  podSelector:
+    matchLabels:
+      app: rustfs-gateway
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-rustfs-public-reader
+  namespace: identity
+spec:
+  podSelector:
+    matchLabels:
+      app: rustfs-public-reader
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-rustfs-console-http
+  namespace: identity
+spec:
+  podSelector:
+    matchLabels:
+      app: rustfs-console-http
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-openhands-oidc
+  namespace: identity
+spec:
+  podSelector:
+    matchLabels:
+      app: openhands-oidc
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 4180
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-netbird-relay-home
+  namespace: identity
+spec:
+  podSelector:
+    matchLabels:
+      app: netbird-relay-home
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 33080
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: shared-entry-to-password-self-service
+  namespace: identity
+spec:
+  podSelector:
+    matchLabels:
+      app: password-self-service
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              app: shared-entry-moscow
+      ports:
+        - protocol: TCP
+          port: 8080

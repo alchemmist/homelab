@@ -1,7 +1,7 @@
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: closed-entry}
+metadata: {name: closed-entry, namespace: public-entry-private}
 spec:
   podSelector: {}
   policyTypes: [Ingress, Egress]
@@ -10,7 +10,7 @@ spec:
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: shared-entry-moscow}
+metadata: {name: shared-entry-moscow, namespace: public-entry-private}
 spec:
   # Keep the existing object/immutable selector; site is placement, not routing policy.
   replicas: 3

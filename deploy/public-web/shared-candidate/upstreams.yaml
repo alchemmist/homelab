@@ -2,6 +2,7 @@
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  namespace: public-entry-private
   name: shared-entry-upstreams
 spec:
   podSelector:
