@@ -92,3 +92,11 @@ class OperationalReplayTests(unittest.TestCase):
             assert helper.trace_records(
                 {"traceId": identity, "spanId": "34" * 8, "name": "fixture"}
             ) == [(trace, "fixture")]
+
+
+def test_incomplete_recovery_responses_retry() -> None:
+    helper = module()
+    helper.replay_request = lambda *_: {"status": "success", "data": {"resultType": "matrix"}}
+    report = {}
+    assert not helper.replay_recovered(None, report, "metrics", "logs", [], set())
+    assert report["lastRecoveryCounts"]["logRecords"] == 0

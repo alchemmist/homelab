@@ -45,8 +45,4 @@ resources:
 extraEnv:
   - name: SSL_CERT_FILE
     value: /var/lib/ca-certificates/ca-bundle.pem
-
-hostAliases:
-  - ip: 10.43.218.222
-    hostnames: [auth.socrat.alchemmist.xyz]
 ...

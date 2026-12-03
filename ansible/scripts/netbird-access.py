@@ -17,13 +17,17 @@ import sys
 import urllib.parse
 import urllib.request
 import uuid
+from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import NamedTuple, cast
+from typing import NamedTuple, cast, override
 
 ADMIN = "netbird-internal-admins"
 LEGACY_LOGIN = "netbird-pilot-login"
 APP = "netbird-pilot"  # Stable issuer/connector identifier, not a topology label.
 PROFILE_MAPPING = "homelab-netbird-profile-groups"
+PROFILE_MAPPING_DESCRIPTION = (
+    "Genuine user groups for NetBird embedded IdP, which requests profile but not groups"
+)
 EXPRESSION = 'return {"groups": [group.name for group in request.user.ak_groups.all()]}'
 
 
@@ -33,11 +37,38 @@ def require(value: object, message: str) -> None:
         raise ValueError(message)
 
 
-def unique(items: list[object], key: str, value: object) -> dict[str, object]:
+def unique(items: Sequence[object], key: str, value: object) -> dict[str, object]:
     """Return the single reviewed object matching the given key and value."""
     matches = [x for x in items if cast("dict[str, object]", x).get(key) == value]
     require(len(matches) == 1, "Missing or ambiguous reviewed object")
     return cast("dict[str, object]", matches[0])
+
+
+def read(entity: dict[str, object], key: str) -> str:
+    """Read one reviewed identifier as text, because a JSON document value is object."""
+    value = entity[key]
+    require(isinstance(value, str), "Reviewed identifier must be text")
+    return cast("str", value)
+
+
+def rows_of(value: object) -> list[dict[str, object]]:
+    """Return a JSON list as reviewed objects, rejecting a shape that is not a list."""
+    require(isinstance(value, list), "Reviewed collection must be a list")
+    return [cast("dict[str, object]", row) for row in cast("list[object]", value)]
+
+
+def texts(value: object) -> list[object]:
+    """Return a JSON list of scalars, tolerating an absent collection."""
+    if value is None:
+        return []
+    require(isinstance(value, list), "Reviewed scalar list must be a list")
+    return list(cast("list[object]", value))
+
+
+def as_mapping(value: object) -> dict[str, object]:
+    """Return a JSON object, rejecting a shape that is not an object."""
+    require(isinstance(value, Mapping), "Reviewed object must be a JSON object")
+    return {str(key): item for key, item in cast("Mapping[object, object]", value).items()}
 
 
 def safe_group(group: object) -> None:
@@ -59,8 +90,8 @@ class _ReviewedAccount(NamedTuple):
 class _ReviewedProvider(NamedTuple):
     """The reviewed OAuth application and its provider identity."""
 
-    app: object
-    provider: object
+    app: dict[str, object]
+    provider: dict[str, object]
 
 
 def _require_account_settings(s: object) -> _ReviewedAccount:
@@ -85,15 +116,15 @@ def _require_provider_flows(s: object) -> _ReviewedProvider:
     snapshot = cast("dict[str, object]", s)
     app = unique(cast("list[object]", snapshot["ak_apps"]), "slug", APP)
     require(
-        cast("dict[str, object]", app).get("policy_engine_mode") == "any",
+        app.get("policy_engine_mode") == "any",
         "Application policy mode drift",
     )
     provider = unique(
         cast("list[object]", snapshot["ak_providers"]),
         "pk",
-        cast("dict[str, object]", app)["provider"],
+        app["provider"],
     )
-    raw_provider = cast("dict[str, object]", provider)
+    raw_provider = provider
     require(
         raw_provider.get("sub_mode") == "user_uuid"
         and raw_provider.get("authentication_flow")
@@ -114,16 +145,13 @@ def _require_provider_flows(s: object) -> _ReviewedProvider:
     ]
     require(
         validators
-        and all(
-            cast("dict[str, object]", stage).get("not_configured_action") == "configure"
-            for stage in validators
-        ),
+        and all(stage.get("not_configured_action") == "configure" for stage in validators),
         "Provider authentication flow must bind MFA validation with enrollment, not skip",
     )
     return _ReviewedProvider(app=app, provider=provider)
 
 
-def _reviewed_profile_scope(s: object) -> object:
+def _reviewed_profile_scope(s: object) -> dict[str, object] | None:
     """Require the optional profile mapping to match the reviewed expression."""
     scopes = [
         scope
@@ -131,9 +159,9 @@ def _reviewed_profile_scope(s: object) -> object:
         if cast("dict[str, object]", scope).get("name") == PROFILE_MAPPING
     ]
     require(len(scopes) <= 1, "Ambiguous NetBird-specific profile mapping")
-    scope = scopes[0] if scopes else None
+    scope = cast("dict[str, object]", scopes[0]) if scopes else None
     if scope:
-        raw = cast("dict[str, object]", scope)
+        raw = scope
         require(
             raw.get("scope_name") == "profile" and raw.get("expression") == EXPRESSION,
             "Reviewed profile-scoped genuine groups mapping required",
@@ -170,7 +198,9 @@ def _effective_admin_rule(s: object, jwt_id: object, all_id: object) -> bool:
 
 
 def _profile_mapping_operations(
-    s: object, provider: object, scope: object
+    s: object,
+    provider: dict[str, object],
+    scope: dict[str, object] | None,
 ) -> list[dict[str, object]]:
     """Plan reviewed profile-mapping creation and provider claim changes."""
     operations: list[dict[str, object]] = []
@@ -184,13 +214,13 @@ def _profile_mapping_operations(
                     "name": PROFILE_MAPPING,
                     "scope_name": "profile",
                     "expression": EXPRESSION,
-                    "description": "Genuine user groups for NetBird embedded IdP, which requests profile but not groups",
+                    "description": PROFILE_MAPPING_DESCRIPTION,
                 },
                 "purpose": "create-profile-groups-mapping",
                 "result_ref": "profile_mapping",
             }
         )
-    raw_provider = cast("dict[str, object]", provider)
+    raw_provider = provider
     mappings = cast("list[object]", raw_provider.get("property_mappings") or [])
     unused = {
         cast("dict[str, object]", p)["pk"]
@@ -199,7 +229,8 @@ def _profile_mapping_operations(
         and cast("dict[str, object]", p).get("scope_name") == "groups"
     }
     wanted = [key for key in mappings if key not in unused]
-    scope_id = cast("dict[str, object]", scope)["pk"] if scope else "$profile_mapping"
+    provider_pk = str(provider["pk"])
+    scope_id = scope["pk"] if scope else "$profile_mapping"
     if scope_id not in wanted:
         wanted.append(scope_id)
     if wanted != mappings:
@@ -207,7 +238,7 @@ def _profile_mapping_operations(
             {
                 "system": "ak",
                 "method": "PATCH",
-                "path": "providers/oauth2/" + str(raw_provider["pk"]) + "/",
+                "path": "providers/oauth2/" + provider_pk + "/",
                 "body": {"property_mappings": wanted},
                 "purpose": "profile-groups-claim",
             }
@@ -218,10 +249,11 @@ def _profile_mapping_operations(
 def _require_valid_bindings(s: object, allowed_ids: object) -> list[object]:
     """Application admission bindings must be enabled group rules only."""
     bindings = cast("list[object]", cast("dict[str, object]", s)["ak_bindings"])
+    identities = cast("set[str]", allowed_ids)
     for binding in bindings:
         raw = cast("dict[str, object]", binding)
         require(
-            raw.get("group") in allowed_ids
+            raw.get("group") in identities
             and not raw.get("user")
             and not raw.get("policy")
             and raw.get("enabled") is True
@@ -238,7 +270,7 @@ def _admin_admission_operations(
     """Plan the missing admin-group application admission binding, if any."""
     raw_group = cast("dict[str, object]", group)
     raw_app = cast("dict[str, object]", app)
-    orders = [cast("dict[str, object]", b).get("order", 0) for b in bindings]
+    orders = [cast("int", cast("dict[str, object]", b).get("order", 0)) for b in bindings]
     for binding in bindings:
         if cast("dict[str, object]", binding).get("group") == raw_group["pk"]:
             return []
@@ -293,7 +325,7 @@ def _trusted_admission_updates(account: object, settings: object) -> list[dict[s
     return operations
 
 
-def reconcile_plan(s):
+def reconcile_plan(s: object) -> list[dict[str, object]]:
     """Compute the audited infrastructure updates from the reviewed state snapshot."""
     snapshot = cast("dict[str, object]", s)
     reviewed = _require_account_settings(s)
@@ -303,7 +335,7 @@ def reconcile_plan(s):
     safe_group(group)
     jwt_group = unique(cast("list[object]", snapshot["nb_groups"]), "name", ADMIN)
     require(
-        cast("dict[str, object]", jwt_group).get("issued") == "jwt",
+        jwt_group.get("issued") == "jwt",
         "Never synthesize an API-issued human source group",
     )
     all_group = unique(cast("list[object]", snapshot["nb_groups"]), "name", "All")
@@ -311,8 +343,8 @@ def reconcile_plan(s):
     require(
         _effective_admin_rule(
             s,
-            cast("dict[str, object]", jwt_group)["id"],
-            cast("dict[str, object]", all_group)["id"],
+            jwt_group["id"],
+            all_group["id"],
         ),
         "No effective policy uses the genuine administrator JWT source",
     )
@@ -327,7 +359,7 @@ def reconcile_plan(s):
     operations.extend(_admin_admission_operations(bindings, group, flows.app))
     operations.extend(_trusted_admission_updates(reviewed.account, reviewed.settings))
     disabled = cast("dict[str, object]", snapshot["nb_dns"]).get("disabled_management_groups") or []
-    if cast("dict[str, object]", all_group)["id"] not in cast("list[object]", disabled):
+    if all_group["id"] not in cast("list[object]", disabled):
         operations.append(
             {
                 "system": "nb",
@@ -337,7 +369,7 @@ def reconcile_plan(s):
                     cast("dict[str, object]", snapshot["nb_dns"]),
                     disabled_management_groups=[
                         *cast("list[object]", disabled),
-                        cast("dict[str, object]", all_group)["id"],
+                        all_group["id"],
                     ],
                 ),
                 "purpose": "server-side-dns-management-off",
@@ -346,13 +378,16 @@ def reconcile_plan(s):
     return operations
 
 
-def membership_plan(s, username, expected_uuid, revoke=False):
+def membership_plan(
+    s: object, username: str, expected_uuid: str, revoke: bool = False
+) -> list[dict[str, object]]:
     """Compute grant or revoke operations for one user against a reviewed UUID."""
     require(
         username and expected_uuid,
         "Explicit username and independently reviewed Authentik UUID required",
     )
-    user = unique(s["ak_users"], "username", username)
+    snapshot = cast("dict[str, object]", s)
+    user = unique(cast("list[object]", snapshot["ak_users"]), "username", username)
     require(
         user.get("uuid") == expected_uuid
         and (user.get("is_active") is True or (revoke and user.get("is_active") is False)),
@@ -366,9 +401,9 @@ def membership_plan(s, username, expected_uuid, revoke=False):
         user.get("type") in ("internal", "external"),
         "Service identities are not human admission targets",
     )
-    group = unique(s["ak_groups"], "name", ADMIN)
+    group = unique(cast("list[object]", snapshot["ak_groups"]), "name", ADMIN)
     safe_group(group)
-    present = user["pk"] in group.get("users", [])
+    present = user["pk"] in texts(group.get("users"))
     if present != revoke:
         return []
     action = "remove_user" if revoke else "add_user"
@@ -376,18 +411,18 @@ def membership_plan(s, username, expected_uuid, revoke=False):
         {
             "system": "ak",
             "method": "POST",
-            "path": "core/groups/" + group["pk"] + "/" + action + "/",
+            "path": "core/groups/" + read(group, "pk") + "/" + action + "/",
             "body": {"pk": user["pk"]},
             "purpose": "revoke-human-admission" if revoke else "grant-human-admission",
         }
     ]
 
 
-def subject_identity(value):
+def subject_identity(value: str) -> tuple[str, str]:
     """Decode Dex's exact protobuf (subject, connector); never match by email."""
     raw = base64.b64decode(value + "=" * (-len(value) % 4), validate=True)
     offset = 0
-    fields = []
+    fields: list[str] = []
     for expected_tag in (10, 18):
         require(
             offset < len(raw) and raw[offset] == expected_tag,
@@ -408,18 +443,20 @@ def subject_identity(value):
         fields.append(raw[offset : offset + size].decode())
         offset += size
     require(offset == len(raw), "Unexpected subject suffix")
-    return tuple(fields)
+    first, second = fields
+    return first, second
 
 
-def offboard_plan(s, username, expected_uuid):
+def offboard_plan(s: object, username: str, expected_uuid: str) -> list[dict[str, object]]:
     """Compute revocation of every reviewed membership for the named user."""
     membership = membership_plan(s, username, expected_uuid, True)
-    app = unique(s["ak_apps"], "slug", APP)
-    provider = unique(s["ak_providers"], "pk", app["provider"])
+    snapshot = cast("dict[str, object]", s)
+    app = unique(cast("list[object]", snapshot["ak_apps"]), "slug", APP)
+    provider = unique(rows_of(snapshot["ak_providers"]), "pk", app["provider"])
     idp = unique(
         [
             p
-            for p in s["nb_idps"]
+            for p in rows_of(snapshot["nb_idps"])
             if p.get("type") == "authentik"
             and p.get("issuer") == "https://auth.socrat.alchemmist.xyz/application/o/" + APP + "/"
             and p.get("client_id") == provider.get("client_id")
@@ -427,20 +464,20 @@ def offboard_plan(s, username, expected_uuid):
         "type",
         "authentik",
     )
-    connector = idp["id"]
+    connector = read(idp, "id")
     require(
         connector.startswith("authentik-"),
         "Unexpected native Authentik connector identifier",
     )
-    matches = []
-    for user in s["nb_users"]:
+    matches: list[dict[str, object]] = []
+    for user in rows_of(snapshot["nb_users"]):
         if user.get("is_service_user") or user.get("idp_id") != connector:
             continue
         require(
-            subject_identity(user["id"])[1] == connector,
+            subject_identity(read(user, "id"))[1] == connector,
             "NetBird connector provenance mismatch",
         )
-        if subject_identity(user["id"])[0] == expected_uuid:
+        if subject_identity(read(user, "id"))[0] == expected_uuid:
             matches.append(user)
     require(len(matches) <= 1, "Ambiguous human NetBird subject")
     if not matches:
@@ -450,8 +487,8 @@ def offboard_plan(s, username, expected_uuid):
         user.get("role") == "user",
         "Owner/admin NetBird account needs explicit owner review",
     )
-    path = "users/" + urllib.parse.quote(user["id"], safe="")
-    plan = []
+    path = "users/" + urllib.parse.quote(read(user, "id"), safe="")
+    plan: list[dict[str, object]] = []
     if not user.get("is_blocked"):
         plan.append(
             {
@@ -466,13 +503,13 @@ def offboard_plan(s, username, expected_uuid):
                 "purpose": "block-human-netbird-login",
             }
         )
-    for peer in s["nb_peers"]:
+    for peer in rows_of(snapshot["nb_peers"]):
         if peer.get("user_id") == user["id"]:
             plan.append(
                 {
                     "system": "nb",
                     "method": "DELETE",
-                    "path": "peers/" + urllib.parse.quote(peer["id"], safe=""),
+                    "path": "peers/" + urllib.parse.quote(read(peer, "id"), safe=""),
                     "body": None,
                     "purpose": "retire-offboarded-human-device",
                 }
@@ -483,18 +520,19 @@ def offboard_plan(s, username, expected_uuid):
 class API:
     """NetBird and Authentik API client for access checks."""
 
-    def __init__(self, nb_credentials, ak_credentials) -> None:
+    def __init__(self, nb_credentials: Path, ak_credentials: Path) -> None:
         """Initialize API credentials."""
         self.nb = json.loads(Path(nb_credentials).read_text())["token"]
         self.ak = json.loads(Path(ak_credentials).read_text())["AUTHENTIK_BOOTSTRAP_TOKEN"]
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
-            def redirect_request(self, *_args, **_kwargs) -> None:
+            @override
+            def redirect_request(self, *_args: object, **_kwargs: object) -> None:
                 return None
 
         self.opener = urllib.request.build_opener(NoRedirect)
 
-    def call(self, system, method, path, body=None):
+    def call(self, system: str, method: str, path: str, body: object | None = None) -> object:
         """Call the Authentik or NetBird API with path validation."""
         require(
             system in ("ak", "nb") and not path.startswith("/") and "://" not in path,
@@ -519,7 +557,7 @@ class API:
             content = response.read()
             return json.loads(content) if content else None
 
-    def rows(self, path):
+    def rows(self, path: str) -> list[dict[str, object]]:
         """Collect every paginated row of an API path."""
         result = []
         for page in range(1, 1001):
@@ -528,15 +566,15 @@ class API:
                 "GET",
                 path + ("&" if "?" in path else "?") + "page_size=100&page=" + str(page),
             )
-            result.extend(data["results"])
-            if not data.get("pagination", {}).get("next"):
+            result.extend(rows_of(cast("dict[str, object]", data)["results"]))
+            if not as_mapping(as_mapping(data).get("pagination")).get("next"):
                 return result
         msg = "Pagination limit exceeded"
         raise ValueError(msg)
 
-    def snapshot(self):
+    def snapshot(self) -> dict[str, object]:
         """Read the pinned NetBird collections into an inventory snapshot."""
-        state = {
+        state: dict[str, object] = {
             "nb_" + name: self.call("nb", "GET", name)
             for name in ["accounts", "groups", "users", "peers", "policies"]
         }
@@ -550,17 +588,17 @@ class API:
             ("users", "core/users/"),
         ]:
             state["ak_" + name] = self.rows(endpoint)
-        app = unique(state["ak_apps"], "slug", APP)
-        provider = unique(state["ak_providers"], "pk", app["provider"])
+        app = unique(rows_of(state["ak_apps"]), "slug", APP)
+        provider = unique(rows_of(state["ak_providers"]), "pk", app["provider"])
         state["ak_mfa"] = self.rows("stages/authenticator/validate/")
         state["ak_flow_bindings"] = self.rows(
-            "flows/bindings/?target=" + provider["authentication_flow"]
+            "flows/bindings/?target=" + read(provider, "authentication_flow")
         )
-        state["ak_bindings"] = self.rows("policies/bindings/?target=" + app["pk"])
+        state["ak_bindings"] = self.rows("policies/bindings/?target=" + read(app, "pk"))
         return state
 
 
-def atomic(path, value) -> None:
+def atomic(path: Path, value: object) -> None:
     """Durably write a JSON value to disk via a temporary file and rename."""
     temp = path.with_suffix(".tmp")
     fd = os.open(temp, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
@@ -568,10 +606,10 @@ def atomic(path, value) -> None:
         json.dump(value, f)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(temp, path)
+    temp.replace(path)
 
 
-def check_state_folder(folder) -> None:
+def check_state_folder(folder: Path) -> None:
     """Require a caller-owned private state directory with no unfinished receipts."""
     require(
         folder.is_absolute() and not folder.is_symlink(),
@@ -590,16 +628,27 @@ def check_state_folder(folder) -> None:
             )
 
 
-def build_plan(state, action, username=None, expected_uuid=None):
+def build_plan(
+    state: object,
+    action: str,
+    username: str | None = None,
+    expected_uuid: str | None = None,
+) -> list[dict[str, object]]:
     """Select and compute the operation plan for the requested action."""
     infrastructure = reconcile_plan(state)
     if action == "reconcile":
         return infrastructure
     require(not infrastructure, "Reconcile admission infrastructure first")
+    require(
+        username is not None and expected_uuid is not None,
+        "Identity actions need --username and --expected-user-uuid",
+    )
+    identity = username if username is not None else ""
+    reviewed_uuid = expected_uuid if expected_uuid is not None else ""
     return (
-        offboard_plan(state, username, expected_uuid)
+        offboard_plan(state, identity, reviewed_uuid)
         if action == "offboard"
-        else membership_plan(state, username, expected_uuid, action == "revoke")
+        else membership_plan(state, identity, reviewed_uuid, action == "revoke")
     )
 
 
@@ -655,7 +704,7 @@ def main() -> None:
     receipt = {"state": "applying", "plan_sha256": digest, "completed": 0, "plan": plan}
     atomic(folder / "receipt.json", receipt)
     try:
-        references = {}
+        references: dict[str, object] = {}
         for operation in plan:
             body = json.loads(json.dumps(operation["body"]))
             if body is not None and "property_mappings" in body:
@@ -666,10 +715,17 @@ def main() -> None:
                     "$profile_mapping" not in body["property_mappings"],
                     "Mapping creation not confirmed",
                 )
-            result = api.call(operation["system"], operation["method"], operation["path"], body)
+            result = as_mapping(
+                api.call(
+                    read(operation, "system"),
+                    read(operation, "method"),
+                    read(operation, "path"),
+                    body,
+                )
+            )
             if operation.get("result_ref"):
-                references["$" + operation["result_ref"]] = result["pk"]
-            receipt["completed"] += 1
+                references["$" + read(operation, "result_ref")] = result["pk"]
+            receipt["completed"] = cast("int", receipt["completed"]) + 1
             atomic(folder / "receipt.json", receipt)
         after = api.snapshot()
         remaining = build_plan(after, args.action, args.username, args.expected_user_uuid)

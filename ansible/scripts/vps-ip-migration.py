@@ -21,6 +21,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Never
 
+MAX_WIREGUARD_PORT = 65536
 HOSTS = ("socrat-0", "socrat-1", "socrat-2", "socrat-3")
 SOURCE_FILES = (
     "ansible/inventory/direct.yml",
@@ -95,9 +96,10 @@ class MigrationError(Exception):
     """Exception raised when the VPS IP migration fails."""
 
 
-def addresses(old: str, new: str):
+def addresses(old: str, new: str) -> tuple[ipaddress.IPv4Address, ipaddress.IPv4Address]:
+    """Validate the two literals as distinct canonical public unicast addresses."""
     try:
-        parsed = tuple(ipaddress.IPv4Address(v) for v in (old, new))
+        parsed = (ipaddress.IPv4Address(old), ipaddress.IPv4Address(new))
     except ipaddress.AddressValueError:
         msg = "Both addresses must be canonical IPv4 literals"
         raise MigrationError(msg) from None
@@ -110,12 +112,14 @@ def addresses(old: str, new: str):
     return parsed
 
 
-def replace_address(text: str, old: str, new: str):
+def replace_address(text: str, old: str, new: str) -> str:
+    """Rewrite bare old literals, never a prefix of a longer number."""
     return re.sub(r"(?<![0-9.])" + re.escape(old) + r"(?![0-9.])", new, text)
 
 
-def run(argv: Sequence[str]):
-    result = subprocess.run(argv, capture_output=True, text=True, timeout=120)
+def run(argv: Sequence[str]) -> str:
+    """Run a command and return stdout; a failure never echoes the stderr."""
+    result = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
     if result.returncode:
         # stderr may contain credentials/configuration; never echo it.
         raise MigrationError("Command failed: " + Path(argv[0]).name)
@@ -126,7 +130,7 @@ class Preimages:
     """Store of preimage artifacts keyed by label under a root."""
 
     def __init__(self, root: str | Path, label: str) -> None:
-
+        """Create the private preimage directory for one run."""
         raw = Path(root).expanduser()
         if not raw.is_absolute() or raw.is_symlink():
             msg = "Backup root must be an absolute non-symlink directory"
@@ -141,7 +145,7 @@ class Preimages:
         self.path = root / (label + "-" + stamp + "-" + uuid.uuid4().hex[:8])
         self.path.mkdir(mode=0o700)
 
-    def target(self, relative: str | Path):
+    def target(self, relative: str | Path) -> Path:
         """Resolve a relative path inside the artifact directory, or fail."""
         relative = Path(relative)
         if relative.is_absolute() or ".." in relative.parts:
@@ -151,7 +155,7 @@ class Preimages:
         dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         return dest
 
-    def save(self, path: Path, relative: str | Path):
+    def save(self, path: Path, relative: str | Path) -> Path:
         """Copy the produced file to a fresh name inside the directory."""
         dest = self.target(relative)
         with dest.open("xb") as stream:
@@ -167,6 +171,7 @@ class Preimages:
 
 
 def refuse_unfinished(root: str | Path | None, label: str) -> None:
+    """Stop when an earlier run left an unfinished preimage directory behind."""
     if not root:
         return
     directory = Path(root).expanduser()
@@ -189,8 +194,9 @@ def refuse_unfinished(root: str | Path | None, label: str) -> None:
                 raise MigrationError(msg)
 
 
-def file_plan(paths: Sequence[Path], old: str, new: str):
-    changes = []
+def file_plan(paths: Sequence[Path], old: str, new: str) -> list[Change]:
+    """Plan the literal replacement for every existing owned configuration file."""
+    changes: list[Change] = []
     for path in paths:
         if path.is_symlink():
             msg = "Refusing a symlink configuration file"
@@ -212,6 +218,7 @@ def write_changes(
     preimages: Preimages,
     relative: Callable[[Path], str | Path],
 ) -> None:
+    """Rewrite planned files in place, saving a private preimage for each first."""
     for path, before, after in changes:
         if path.is_symlink() or path.read_text() != before:
             msg = "Configuration drift after planning; stop and re-audit"
@@ -226,7 +233,8 @@ def write_changes(
 
 
 def validate_dns_anchor(text: str, old: str, new: str) -> None:
-    values = {}
+    """Confirm the DNS owner still anchors HOME and VPS where the plan expects."""
+    values: dict[str, str] = {}
     for name in ("HOME", "VPS"):
         match = re.search(r"^" + name + r' = [\'"]([^\'"]+)[\'"]$', text, re.MULTILINE)
         if not match:
@@ -247,7 +255,8 @@ def repository(
     new: str,
     apply: Apply = False,
     backup_root: str | Path | None = None,
-):
+) -> dict[str, object]:
+    """Plan, and on approval apply, the repository-side source phase of the migration."""
     refuse_unfinished(backup_root, old + "-to-" + new)
     root = Path(root).resolve()
     required = (
@@ -309,7 +318,8 @@ def repository(
     return report
 
 
-def db_plan(path: Path, old: str):
+def db_plan(path: Path, old: str) -> int:
+    """Count hosts whose address equals the old IP, opening the database read-only."""
     if path.is_symlink():
         msg = "Refusing a symlink database"
         raise MigrationError(msg)
@@ -332,28 +342,35 @@ def db_plan(path: Path, old: str):
         if partial:
             msg = "Non-literal host address contains old IP; do not rewrite automatically"
             raise MigrationError(msg)
-    return count
+    return int(count)
 
 
-def backup_database(path: Path, store: Preimages):
+def backup_database(path: Path, store: Preimages) -> Path:
     """Consistent private preimage only; production connection is read-only."""
     target = store.target("sqlite/" + str(path).lstrip("/"))
     target.touch(mode=0o600, exist_ok=False)
-    with sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=20) as source:
-        with sqlite3.connect(target) as backup:
-            source.backup(backup)
-            if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                msg = "Database preimage failed integrity; stop"
-                raise MigrationError(msg)
+    with (
+        sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=20) as source,
+        sqlite3.connect(target) as backup,
+    ):
+        source.backup(backup)
+        if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            msg = "Database preimage failed integrity; stop"
+            raise MigrationError(msg)
     return target
 
 
 def migrate_database(path: Path, old: str, new: str, store: Preimages) -> Never:
+    """Refuse the host migration: panel writes must go through the native API."""
     msg = "Production panel writes require native API; SQL migration prohibited"
     raise MigrationError(msg)
 
 
-def service_plan(services: Sequence[str], reviewed: Mapping[str, str] | None = None):
+def service_plan(
+    services: Sequence[str],
+    reviewed: Mapping[str, str] | None = None,
+) -> tuple[list[str], list[str]]:
+    """Split reviewed units into restartable and dormant from their live state."""
     reviewed = reviewed or {}
     restart, dormant = [], []
     for service in services:
@@ -381,8 +398,9 @@ def service_plan(services: Sequence[str], reviewed: Mapping[str, str] | None = N
     return restart, dormant
 
 
-def wg_endpoint_changes(text: str, old: str, new: str):
-    result = []
+def wg_endpoint_changes(text: str, old: str, new: str) -> list[tuple[str, str]]:
+    """List reviewed peer key/endpoint retargets found in a WireGuard config body."""
+    result: list[tuple[str, str]] = []
     for block in text.split("[Peer]")[1:]:
         key = re.search(r"^PublicKey\s*=\s*([A-Za-z0-9+/]{43}=)\s*$", block, re.MULTILINE)
         endpoint = re.search(r"^Endpoint\s*=\s*([^\s#]+)", block, re.MULTILINE)
@@ -395,14 +413,15 @@ def wg_endpoint_changes(text: str, old: str, new: str):
                 msg = "Old endpoint belongs to a different peer; do not retarget it"
                 raise MigrationError(msg)
             port = endpoint[1].split(":")[1]
-            if not port.isdigit() or not 0 < int(port) < 65536:
+            if not port.isdigit() or not 0 < int(port) < MAX_WIREGUARD_PORT:
                 msg = "Invalid WireGuard peer port"
                 raise MigrationError(msg)
             result.append((key[1], new + ":" + port))
     return result
 
 
-def required_services(changes: Sequence[Change]):
+def required_services(changes: Sequence[Change]) -> list[str]:
+    """Return the systemd units affected by the planned configuration changes."""
     paths = {str(p) for p, _, _ in changes}
     return [
         unit
@@ -422,6 +441,7 @@ def required_services(changes: Sequence[Change]):
 
 
 def refresh_guard(old_text: str, new: str) -> None:
+    """Move the owned WireGuard TCP guard rule from the old to the new address."""
     match = re.search(
         r"wireguard-tcp-transport-guard.py\s+([A-Za-z0-9_.:-]{1,15})\s+([0-9.]+)\s+([0-9]+)",
         old_text,
@@ -459,7 +479,10 @@ def refresh_guard(old_text: str, new: str) -> None:
         "DROP",
     ]
     check = subprocess.run(
-        ["iptables", "-w", "10", "-C", "INPUT", *rule], capture_output=True, timeout=30
+        ["iptables", "-w", "10", "-C", "INPUT", *rule],
+        capture_output=True,
+        timeout=30,
+        check=False,
     )
     if check.returncode == 0:
         run(["iptables", "-w", "10", "-D", "INPUT", *rule])
@@ -478,7 +501,8 @@ def host(
     allow_service_restarts: bool = False,
     require_assigned: bool = False,
     reviewed_service_states: Mapping[str, str] | None = None,
-):
+) -> dict[str, object]:
+    """Plan, and on approval apply, the host-side phase of the migration."""
     if hostname not in HOSTS or socket.gethostname().split(".")[0] != hostname:
         msg = "Unexpected host identity"
         raise MigrationError(msg)
@@ -500,7 +524,7 @@ def host(
     if dns_owner.is_file():
         validate_dns_anchor(dns_owner.read_text(), old, new)
     changes = file_plan(paths, old, new)
-    peers = []
+    peers: list[tuple[str, str]] = []
     for path, before, _ in changes:
         if str(path) == "/etc/wireguard/wg-socrat.conf":
             peers += wg_endpoint_changes(before, old, new)
@@ -510,7 +534,7 @@ def host(
         ):
             msg = "Unknown guard unit format"
             raise MigrationError(msg)
-    databases = {}
+    databases: dict[str, int] = {}
     if hostname == "socrat-2":
         if not Path(DATABASES[0]).is_file():
             msg = "Primary 3x-ui database missing"
@@ -542,9 +566,9 @@ def host(
         try:
             write_changes(changes, store, lambda p: str(p).lstrip("/"))
             report["database_address_rows_updated"] = {}
-            for path, count in databases.items():
+            for db_path, count in databases.items():
                 if count:
-                    backup_database(Path(path), store)
+                    backup_database(Path(db_path), store)
             for key, endpoint in peers:
                 run(["wg", "set", "wg-socrat", "peer", key, "endpoint", endpoint])
             if "wireguard-tcp-transport-guard.service" in services:
@@ -573,6 +597,7 @@ def host(
 
 
 def main() -> int:
+    """Run one component of the migration and print a single-line JSON report."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("component", choices=["repository", "host"])
     parser.add_argument("--old-ip", required=True)

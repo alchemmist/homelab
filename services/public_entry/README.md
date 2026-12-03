@@ -67,3 +67,66 @@ This returns an in-memory batch, not persistent revocation, a freshness lease,
 a global cross-source transaction, or a listener acknowledgment. A runtime
 would still need bounded reads, an independently trusted approval source and
 consumer-visible fencing. No production grant or runtime wiring is included.
+
+`route_install.RouteInstaller` is a local, single-writer staging rehearsal on a
+trusted private parent directory. It creates a new dedicated directory, runs
+this checkout's route compiler and atomically replaces `routes.yaml`. Withdraw
+one owner by staging the explicit remaining nonempty set. No caller-supplied
+route bytes, empty-set withdrawal, restart adoption, shared directory, keys,
+cluster writes or provider acknowledgement. If directory fsync fails after
+rename, the new file may already be visible: do not infer rollback. This does
+not change the projected ConfigMap in the disposable runtime chart.
+
+After writer process loss, do not clean or adopt the old directory. A process
+exit just before rename can leave the prior complete `routes.yaml` and an
+unpublished `.candidate-*`; just after rename the new snapshot can already be
+visible. A new writer can rebuild the intended owner set in a different fresh
+directory without touching either outcome. No consumer is switched to it.
+These process-exit observations are not power-loss durability guarantees.
+
+Run the staging library from a complete trusted homelab checkout, not a copied
+package or wheel: the compiler resolves its chart and catalog from that same
+checkout. Relative staging paths bind to the caller's working directory when
+the writer is created and do not follow later working-directory changes.
+The parent must remain under exclusive trusted control: mkdir and the first
+identity observation are separate operations. The later device/inode check
+can reject a different opened directory, not prove the absence of an intervening
+rename. This is not a shared-directory writer or a security boundary against a
+process that can replace the parent or its entries.
+
+### Withdrawal observed at the listener (3 December 2026)
+
+A disposable internal container network ran the cached Traefik image
+(`7dba2e86053d` local image ID), two distinct HTTP marker backends and a
+client verifying the fixture certificate and each real SNI. No production
+keys, listener, webhook or published host port. The same listener stayed up
+through each individual trial. Generated route bytes came from `RouteInstaller`.
+
+| Provider layout | Fresh HTTPS GET after withdrawing PR Agent |
+| --- | --- |
+| Host bind mount; nested `routes/routes.yaml` under watched root | Still PR Agent 200 after 40 s; blog 200. |
+| Linux named volume; same nested layout, atomic in-volume rename | Still PR Agent 200 after 40 s; blog 200. |
+| Linux named volume; atomic rename directly to watched root `routes.yaml` | PR Agent 404 and blog marker 200 after 0.7 s; both distinct markers 200 again after restoration (1.8 s). |
+
+These are sampled outcomes, not a reload deadline. Being loaded on startup is
+not evidence that nested replacements are watched. The successful fixture
+copied the complete staged bytes to a temporary file on the destination volume
+and renamed it there; it did **not** make the staging directory a shared TLS
+writer. Before considering a different runtime or projected ConfigMap layout,
+require verified HTTPS withdrawal **and** a surviving neighbor on that layout.
+
+In a subsequent isolated k3s v1.36.5 trial, the rendered `file-runtime`
+Deployment used its actual two-ConfigMap projected `/dynamic` volume and
+separate disposable certificate mount. Only the placement selector was adapted
+to the single lab node. Synthetic PR Agent and blog marker Services used the
+compiled backend names; no production API, webhook, credentials or ports.
+Two initial attempts lacked a valid HTTP baseline: the lab API was bound only
+to loopback and CoreDNS was not ready. They are not withdrawal evidence.
+After restoring lab API reachability and waiting for CoreDNS readiness, fresh
+verified HTTPS requests through a loopback port-forward observed both markers
+(200), then PR Agent 404 with blog still 200 **80.1 s** after the ConfigMap
+update, then both original markers 200 **79.9 s** after restoring the route set.
+The runtime Pod UID and restart count stayed unchanged. This measures end-to-end
+sampled convergence, not a kubelet projection SLA or immediate revocation. A
+successful API write does not complete rollback. All three fixture namespaces
+were removed and the lab VM stopped. No public entrance was switched.

@@ -12,12 +12,16 @@ from pathlib import Path
 spec = importlib.util.spec_from_file_location(
     "ri", Path(__file__).with_name("provision-socrat-bot-oidc.py")
 )
+if spec is None or spec.loader is None:
+    message = "Missing OIDC helper"
+    raise RuntimeError(message)
 ri = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ri)
 o = ri.oidc
 
 
 def main() -> None:
+    """Approve the Socrat bot admin-group claim."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--credentials", required=True, type=Path)
     parser.add_argument("--approve-plan-hash")

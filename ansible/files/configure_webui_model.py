@@ -232,7 +232,7 @@ def configure(args: argparse.Namespace) -> dict[str, object]:
 
 
 def main() -> int:
-    """Main."""
+    """Resolve the target Open WebUI model and pin its sampling parameters."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", required=True)
     parser.add_argument("--max-output-tokens", type=int, default=16384)

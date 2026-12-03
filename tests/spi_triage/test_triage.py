@@ -5,7 +5,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import TypedDict, cast
+from typing import cast
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,36 +25,20 @@ from integrations import Evidence, GitHub, Model, metric_summary
 from service import Engine
 
 
-class Event(TypedDict):
-    """Normalized alert event produced by core.normalize in tests."""
-
-    source: str
-    status: str
-    labels: dict[str, str]
-    annotations: dict[str, str]
-    startsAt: str
-    endsAt: str | None
-    generatorURL: str
-    episode: str
-    event_key: str
-
-
-def event(status="firing", start="2026-11-03T13:00:00Z") -> Event:
-    return cast(
-        "Event",
-        normalize(
-            {
-                "source": "test",
-                "alert": {
-                    "status": status,
-                    "startsAt": start,
-                    "endsAt": "2026-11-03T13:01:00Z" if status == "resolved" else "",
-                    "fingerprint": "abc",
-                    "labels": {"alertname": "TestAlert", "namespace": "test"},
-                    "annotations": {"summary": "Test alert"},
-                },
-            }
-        ),
+def event(status: str = "firing", start: str = "2026-11-03T13:00:00Z") -> dict[str, object]:
+    """Build one normalized webhook event, exactly as core.normalize produces it."""
+    return normalize(
+        {
+            "source": "test",
+            "alert": {
+                "status": status,
+                "startsAt": start,
+                "endsAt": "2026-11-03T13:01:00Z" if status == "resolved" else "",
+                "fingerprint": "abc",
+                "labels": {"alertname": "TestAlert", "namespace": "test"},
+                "annotations": {"summary": "Test alert"},
+            },
+        }
     )
 
 

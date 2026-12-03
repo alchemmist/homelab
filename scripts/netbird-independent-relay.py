@@ -6,6 +6,7 @@ TLS is terminated by existing trusted edge on socrat-2. No TURN/STUN/UDP listene
 no host network/capabilities, cluster token, local accounts or management API.
 """
 
+import copy
 import json
 from pathlib import Path
 from typing import cast
@@ -197,8 +198,6 @@ def home_manifests() -> list[dict[str, object]]:
     Reuses the existing exact-host TLS certificate, never modifies its owner.
     Both existing home and VPS ingress controllers can reach this backend.
     """
-    import copy
-
     docs = copy.deepcopy(manifests())
     name = "netbird-relay-home"
     labels = {"app": name}

@@ -1,0 +1,64 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: moscow-solver-wire}
+spec:
+  podSelector: {matchLabels: {app: moscow-solver-wire}}
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
+      ports: [{protocol: TCP, port: 8089}]
+---
+apiVersion: v1
+kind: Pod
+metadata: {name: moscow-solver-wire, labels: {app: moscow-solver-wire}}
+spec:
+  activeDeadlineSeconds: 240
+  automountServiceAccountToken: false
+  enableServiceLinks: false
+  restartPolicy: Never
+  nodeSelector: {kubernetes.io/hostname: socrat-4}
+  tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
+  securityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    seccompProfile: {type: RuntimeDefault}
+  containers:
+    - name: solver
+      image: "quay.io/jetstack/cert-manager-acmesolver@sha256:c8c1225bb2fe8ab37a330b77f0d8c2\
+        ee6a41210fcb54fc07ca606ab9a022b8b7"
+      args:
+        - --listen-port=8089
+        - --domain=ingress-canary-moscow.alchemmist.xyz
+        - --token=fixture-only-moscow-wire
+        - --key=fixture-only-moscow-wire.not-an-acme-account
+      readinessProbe: {tcpSocket: {port: 8089}, periodSeconds: 2}
+      resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 100m, memory: 48Mi}}
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities: {drop: [ALL]}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: moscow-solver-wire}
+spec:
+  type: ClusterIP
+  selector: {app: moscow-solver-wire}
+  ports: [{name: http, port: 8089, targetPort: 8089}]
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: moscow-solver-wire
+  annotations: {kubernetes.io/ingress.class: traefik-moscow}
+  labels: {homelab.alchemmist.xyz/moscow-rehearsal: "true"}
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: Host(`ingress-canary-moscow.alchemmist.xyz`) &&
+        Path(`/.well-known/acme-challenge/fixture-only-moscow-wire`) && Method(`GET`)
+      services: [{name: moscow-solver-wire, port: 8089}]

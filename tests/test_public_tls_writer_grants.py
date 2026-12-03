@@ -6,7 +6,11 @@ from typing import cast
 import pytest
 
 from ci.quality.public_tls_writer_grants import grants
-from ci.quality.public_tls_writer_triage import _SubjectObservation, requester_for, summarize
+from ci.quality.public_tls_writer_triage import (
+    _SubjectObservation,
+    requester_for,
+    summarize,
+)
 
 
 def obj(kind: str, name: str, ns: str | None = None, **fields: object) -> dict[str, object]:

@@ -3,7 +3,7 @@
 {{- if not (kindIs "bool" $spread) }}{{ fail "spreadAcrossEntrances must be boolean" }}{{ end }}
 {{- $moscow := .Values.publicEntry.kumaPolicyProxy.includeMoscowInSpread }}
 {{- if not (kindIs "bool" $moscow) }}{{ fail "includeMoscowInSpread must be boolean" }}{{ end }}
-{{- if and $moscow (not $spread) }}{{ fail "Moscow requires spreadAcrossEntrances" }}{{ end }}
+{{- if and $moscow (not $spread) }}{{ fail "includeMoscowInSpread requires spreadAcrossEntrances" }}{{ end }}
 {{- if not (regexMatch "^docker.io/library/nginx:.+@sha256:[a-f0-9]{64}$" .Values.publicEntry.kumaPolicyProxy.image) }}
 {{- fail "Kuma policy proxy requires a verified immutable stock nginx image" }}
 {{- end }}
@@ -55,7 +55,7 @@ spec:
           requiredDuringSchedulingIgnoredDuringExecution:
             nodeSelectorTerms:
               - matchExpressions:
-                  - {key: kubernetes.io/hostname, operator: In, values: {{ ternary "[socrat-0, socrat-2, socrat-4]" "[socrat-0, socrat-2]" $moscow }}}
+                  - {key: kubernetes.io/hostname, operator: In, values: {{ ternary (list "socrat-0" "socrat-2" "socrat-4") (list "socrat-0" "socrat-2") $moscow | toJson }}}
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - topologyKey: kubernetes.io/hostname

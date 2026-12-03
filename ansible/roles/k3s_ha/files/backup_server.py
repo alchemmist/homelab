@@ -42,7 +42,7 @@ def backup() -> None:
     print(json.dumps({"backup": str(destination)}))
 
 
-def restore(directory) -> None:
+def restore(directory: Path | str) -> None:
     """Document the restore operation."""
     directory = Path(directory).resolve()
     if (

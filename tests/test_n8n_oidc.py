@@ -1,4 +1,4 @@
-"""Offline n8n OIDC identity: catalog, chart hostAlias pin, provisioning rails."""
+"""Offline n8n OIDC identity: catalog, ordinary issuer DNS, provisioning rails."""
 
 import importlib.util
 import json
@@ -49,13 +49,13 @@ class N8nOidcCatalogTests(unittest.TestCase):
 
 
 class N8nOidcChartTests(unittest.TestCase):
-    """The chart pins the Authentik hostAlias and carries no dead OIDC env."""
+    """The chart uses ordinary issuer DNS and carries no dead OIDC env."""
 
-    def test_host_alias_pins_public_ip(self) -> None:
+    def test_issuer_uses_system_dns(self) -> None:
         pod = render()["Deployment", "n8n"]["spec"]["template"]
-        assert {"ip": "109.173.40.247", "hostnames": ["auth.socrat.alchemmist.xyz"]} == (
-            pod["spec"]["hostAliases"][0]
-        )
+        assert "hostAliases" not in pod["spec"]
+        assert "dnsConfig" not in pod["spec"]
+        assert pod["spec"].get("dnsPolicy", "ClusterFirst") == "ClusterFirst"
 
     def test_no_dead_oidc_env(self) -> None:
         env = render()["Deployment", "n8n"]["spec"]["template"]["spec"]["containers"][0]["env"]
@@ -107,9 +107,9 @@ def test_activation_is_single_shot_and_private() -> None:
     assert "private(" in text
 
 
-def test_docs_explain_the_vip_block() -> None:
+def test_docs_require_ordinary_verified_issuer_dns() -> None:
     doc = (ROOT / "docs/auth/authentik/integrations/n8n-oidc.md").read_text()
-    assert "192.168.0.250" in doc
+    assert "ordinary DNS and verified TLS" in doc
     assert "features.oidc" in doc
     assert "N8N_SSO_OIDC_" in doc
 
@@ -117,3 +117,26 @@ def test_docs_explain_the_vip_block() -> None:
 def test_provisioner_module_uses_shared_iam() -> None:
     assert hasattr(iam_n8n, "API")
     assert iam_n8n.FLOWS["authentication_flow"] == "default-authentication-flow"
+
+
+def test_password_handler_guard_does_not_depend_on_edge_crd_discovery() -> None:
+    """The native guard must be installed even where the edge cannot watch this CRD."""
+    docs = render()
+    spec = docs["Deployment", "n8n"]["spec"]["template"]["spec"]
+    (init,) = [c for c in spec["initContainers"] if c["name"] == "oidc-only-login"]
+    (main,) = [c for c in spec["containers"] if c["name"] == "n8n"]
+    assert init["image"] == main["image"]
+    assert "throw new forbidden_error_1.ForbiddenError('Use Authentik OIDC')" in init["args"][0]
+    assert {"name": "login-guard", "mountPath": "/guard"} in init["volumeMounts"]
+    assert {
+        "name": "login-guard",
+        "mountPath": "/usr/local/lib/node_modules/n8n/dist/controllers/auth.controller.js",
+        "subPath": "auth.controller.js",
+        "readOnly": True,
+    } in main["volumeMounts"]
+    (deny,) = docs["IngressRoute", "n8n-deny-password-login"]["spec"]["routes"]
+    assert (
+        deny["match"]
+        == "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)"
+    )
+    assert deny["services"] == [{"kind": "TraefikService", "name": "noop@internal"}]

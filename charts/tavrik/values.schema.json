@@ -1,0 +1,499 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": [
+    "image",
+    "frontend",
+    "database",
+    "imagePullSecrets",
+    "appSecretName",
+    "storage",
+    "ingress",
+    "nodeName",
+    "replicaCount",
+    "resources",
+    "app",
+    "vpn"
+  ],
+  "properties": {
+    "replicaCount": {
+      "enum": [
+        0,
+        1
+      ]
+    },
+    "nodeName": {
+      "const": "socrat-5"
+    },
+    "image": {
+      "type": "object",
+      "required": [
+        "repository",
+        "tag",
+        "digest",
+        "pullPolicy"
+      ],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "minLength": 1
+        },
+        "tag": {
+          "type": "string",
+          "minLength": 1
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^(sha256:[a-f0-9]{64})?$"
+        },
+        "pullPolicy": {
+          "enum": [
+            "IfNotPresent",
+            "Always"
+          ]
+        }
+      }
+    },
+    "frontend": {
+      "type": "object",
+      "required": [
+        "image"
+      ],
+      "properties": {
+        "image": {
+          "type": "object",
+          "required": [
+            "repository",
+            "tag",
+            "digest",
+            "pullPolicy"
+          ],
+          "properties": {
+            "repository": {
+              "type": "string",
+              "minLength": 1
+            },
+            "tag": {
+              "type": "string",
+              "minLength": 1
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^(sha256:[a-f0-9]{64})?$"
+            },
+            "pullPolicy": {
+              "enum": [
+                "IfNotPresent",
+                "Always"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "database": {
+      "type": "object",
+      "required": [
+        "host",
+        "port",
+        "name",
+        "username",
+        "secretName",
+        "migrationUsername",
+        "migrationSecretName",
+        "caConfigMapName"
+      ],
+      "properties": {
+        "host": {
+          "const": "mariadb-common-primary.mariadb.svc.cluster.local"
+        },
+        "port": {
+          "const": 3306
+        },
+        "name": {
+          "const": "tavrik"
+        },
+        "username": {
+          "const": "tavrik_app"
+        },
+        "migrationUsername": {
+          "const": "tavrik_migrator"
+        },
+        "secretName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "migrationSecretName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "caConfigMapName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
+      }
+    },
+    "appSecretName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+      }
+    },
+    "storage": {
+      "type": "object",
+      "required": [
+        "className",
+        "photos",
+        "runtime"
+      ],
+      "properties": {
+        "className": {
+          "const": "local-hdd"
+        },
+        "photos": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "runtime": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "required": [
+        "host",
+        "enabled",
+        "tlsSecretName",
+        "clusterIssuer",
+        "className"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "host": {
+          "type": "string",
+          "pattern": "^[a-z0-9]+([.-][a-z0-9]+)*$",
+          "const": "tavrik.antropophag.ru"
+        },
+        "tlsSecretName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "clusterIssuer": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        }
+      }
+    },
+    "publicWebHost": {
+      "type": "string"
+    },
+    "resources": {
+      "type": "object",
+      "required": [
+        "backend",
+        "frontend",
+        "migration"
+      ],
+      "properties": {
+        "backend": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "frontend": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "migration": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "vpn": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "vpnInit": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "app": {
+      "type": "object",
+      "required": [
+        "allowPlainLdapOverVpn",
+        "minimumFreePhotoBytes"
+      ],
+      "properties": {
+        "allowPlainLdapOverVpn": {
+          "type": "boolean"
+        },
+        "minimumFreePhotoBytes": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9]+$"
+            },
+            {
+              "type": "integer",
+              "minimum": 0
+            }
+          ]
+        }
+      }
+    },
+    "vpn": {
+      "type": "object",
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "secretName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 253
+        },
+        "image": {
+          "type": "object",
+          "required": [
+            "repository",
+            "tag",
+            "digest",
+            "pullPolicy"
+          ],
+          "properties": {
+            "repository": {
+              "const": "harbor.socrat.alchemmist.xyz/tavrik/vpn"
+            },
+            "tag": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "pullPolicy": {
+              "enum": [
+                "IfNotPresent",
+                "Always"
+              ]
+            }
+          }
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "ingress": {
+        "properties": {
+          "enabled": {
+            "const": true
+          }
+        },
+        "required": [
+          "enabled"
+        ]
+      }
+    },
+    "required": [
+      "ingress"
+    ]
+  },
+  "then": {
+    "required": [
+      "publicWebHost"
+    ],
+    "properties": {
+      "publicWebHost": {
+        "const": "tavrik.antropophag.ru"
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "vpn": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "vpn"
+        ]
+      },
+      "then": {
+        "properties": {
+          "vpn": {
+            "required": [
+              "secretName",
+              "image"
+            ]
+          },
+          "resources": {
+            "required": [
+              "vpn",
+              "vpnInit"
+            ]
+          },
+          "app": {
+            "properties": {
+              "allowPlainLdapOverVpn": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "app": {
+            "properties": {
+              "allowPlainLdapOverVpn": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}

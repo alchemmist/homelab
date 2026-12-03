@@ -18,7 +18,7 @@ import yaml
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-from ci.quality.public_web import CATALOG, ROOT
+from ci.quality.public_web_catalog import CATALOG, ROOT
 
 NS = "socrat-bot"
 HOST = "bot.socrat.alchemmist.xyz"

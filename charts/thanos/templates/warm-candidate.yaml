@@ -19,6 +19,10 @@ metadata:
 spec:
   backoffLimit: 1
   activeDeadlineSeconds: 300
+  # One-shot volume rehearsal: the bounded result is read from the Job and its Pods.
+  # Keep it for one hour for diagnosis, then let the control plane collect it so a
+  # candidate check cannot keep occupying cluster objects indefinitely.
+  ttlSecondsAfterFinished: 3600
   template:
     metadata:
       labels: {app: thanos-warm-s1-volume-check}
