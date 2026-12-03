@@ -7,7 +7,7 @@ entries:
     identifiers: {slug: socrat-signup}
     attrs:
       name: Socrat signup
-      title: Create your Socrat account
+      title: Sign up
       designation: enrollment
       authentication: require_unauthenticated
   - model: authentik_stages_prompt.prompt
