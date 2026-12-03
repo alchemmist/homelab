@@ -26,6 +26,14 @@ def test_exact_owner_and_alias_set(owner: str) -> None:
         assert route["rule"] == f"Host(`{host}`) && {path}"
         if owner in {"grafana", "rancher"}:
             assert route["service"] == f"public-web-{owner}-proxy"
+        if owner in {"spi-triage", "openhands"}:
+            assert route["observability"] == {"accessLogs": False, "tracing": False}
+            assert route["service"] == (
+                "spi-queue-ui" if owner == "spi-triage" else "openhands-oidc"
+            )
+            assert route["priority"] == (
+                160 if owner == "spi-triage" else len(route["rule"].encode())
+            )
         if owner == "syncthing":
             assert route["service"] == "public-web-syncthing-" + host.split(".")[0]
     drift = deepcopy(docs)
@@ -45,3 +53,12 @@ def test_invalid_optional_archive_never_emits_partial_bundle(tmp_path, capsys) -
     with pytest.raises(ValueError, match="unreviewed Argo chart archive"):
         bundle.main(["--harbor-prefix-mode", "literal", "--argo-archive", str(archive)])
     assert capsys.readouterr().out == ""
+
+
+def test_bot_root_does_not_absorb_other_paths() -> None:
+    routes = bundle.bot_routes()["http"]["routers"]
+    assert len(routes) == len(bundle.bot_owner.PATHS)
+    assert routes["bot-root"]["rule"].endswith("Path(`/`)")
+    assert all(
+        r["tls"] == {} and r["entryPoints"] == ["websecure"] for r in routes.values()
+    )

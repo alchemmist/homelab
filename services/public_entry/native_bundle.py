@@ -9,6 +9,7 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality import closed_socrat_bot_paths as bot_owner
 from ci.quality.closed_root_owners import CATALOG, owner_render
 from ci.quality.closed_status_owner import owner_objects
 from ci.quality.common import command
@@ -24,6 +25,8 @@ MULTI = {
     "rancher": "72eaaeb81fa7b57f90b5357d63618de5ddf03edf16b70ece01108e6967d37633",
 }
 PINS = {
+    "openhands": "7c52b731f016af2478b8975168630e2b1be2890c3781fbd079e19739974c222d",
+    "spi-triage": "e073ecff868b0dc9a3efddd76c2447c9e720e917e39894fa0a09a91f7faab779",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "dbcb408150d62d0a7e8b13d27ce8bddfb6b50384168906dff542e6a947726427",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
@@ -34,6 +37,12 @@ PINS = {
     "schoolbot": "fc42741cac6e9f8773baca15ceb9f053148570330ab09ee8227d85ef0c6c5acc",
 }
 TARGETS = {
+    "openhands": (
+        "identity",
+        4180,
+        {"openhands.socrat.alchemmist.xyz": "openhands-oidc-tls"},
+    ),
+    "spi-triage": ("automation", 8080, {"spi.socrat.alchemmist.xyz": "spi-queue-tls"}),
     "grafana": (
         "identity",
         80,
@@ -71,13 +80,15 @@ DRIFT = "unreviewed native HTTP owner"
 
 def manifests(owner: str) -> list[dict]:
     """Use only the exact independently specified Application inputs."""
-    namespace = TARGETS[owner][0]
+    namespace = "openhands" if owner == "openhands" else TARGETS[owner][0]
     path = f"charts/{owner}"
     app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())[
         "spec"
     ]
     files = (
-        [f"../../deploy/{owner}/values.yaml"] if owner in {"cats", "schoolbot"} else []
+        [f"../../deploy/{owner}/values.yaml"]
+        if owner in {"cats", "schoolbot", "spi-triage", "openhands"}
+        else []
     )
     expected = {
         "repoURL": "https://github.com/alchemmist/homelab.git",
@@ -130,7 +141,9 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
         if catalog["hosts"][ns].get(host) != {"dns": dns, "tlsSourceName": pin}:
             raise ValueError(DRIFT)
         rule = f"Host(`{host}`) && PathPrefix(`/`)"
-        service = owner
+        service = {"openhands": "openhands-oidc", "spi-triage": "spi-queue-ui"}.get(
+            owner, owner
+        )
         if owner in MULTI:
             service = f"public-web-{owner}-proxy"
         if owner == "syncthing":
@@ -147,9 +160,14 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
             "entryPoints": ["websecure"],
             "tls": {},
             "rule": rule,
-            "priority": len(rule.encode()),
+            "priority": 160 if owner == "spi-triage" else len(rule.encode()),
             "service": service,
         }
+        if owner in {"openhands", "spi-triage"}:
+            routers[host.replace(".", "-")]["observability"] = {
+                "accessLogs": False,
+                "tracing": False,
+            }
     return {"http": {"routers": routers, "services": services}}
 
 
@@ -164,13 +182,30 @@ def render() -> dict:
     return compose(pieces)
 
 
+def bot_routes() -> dict:
+    """Rebind only the reviewed literal-prefix bot graph, never a catch-all root."""
+    docs = bot_owner.render()
+    digest = hashlib.sha256(
+        json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    if digest != "a0e07c8a36a9155348c774577b1db6c779461010122d3a96b92853fd8565001f":
+        raise ValueError(DRIFT)
+    graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
+    for router in graph["http"]["routers"].values():
+        router.update(entryPoints=["websecure"], tls={})
+    return graph
+
+
 def main(argv: list[str] | None = None) -> int:
     """Keep the split-provider rehearsal explicit; never fetch an archive or publish."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--argo-archive", type=Path)
     parser.add_argument("--harbor-prefix-mode", choices=["literal"])
+    parser.add_argument("--bot-prefix-mode", choices=["literal"])
     args = parser.parse_args(argv)
     fragments = [render()]
+    if args.bot_prefix_mode == "literal":
+        fragments.append(bot_routes())
     if args.argo_archive is not None:
         fragments.append(argocd_archive.render(args.argo_archive))
     if args.harbor_prefix_mode == "literal":

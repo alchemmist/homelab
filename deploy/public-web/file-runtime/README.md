@@ -99,3 +99,17 @@ CLI render matched the exercised graph byte-for-byte. Removed the namespace,
 local temporary certificate/key and port-forward. This isolated file-only
 listener does not establish route priority against other providers or install
 publicly trusted certificates on the permanent controller.
+
+The SPI UI and OpenHands additions preserve the native OIDC-facing Services
+(not the worker or backend), SPI priority 160, and access-log/tracing opt-outs.
+`--bot-prefix-mode literal` adds the pinned Socrat Bot graph: exact root and
+callback, three prefix routes; never a root catch-all. On socrat-4 the combined
+graph passed all 27 managed host contracts plus external Schoolbot using a
+fresh disposable frontend certificate. Only anonymous requests: OpenHands
+fresh login challenges and unauthenticated auth check, SPI login challenge,
+Bot anonymous root; no callback, webhook, token request or real login. Two
+temporary ingress policies admitted only the dedicated fixture namespace and
+runtime Pod label to `identity/openhands-oidc:4180` and
+`automation/spi-queue-ui:8080`. Removed both policies, the namespace, local
+key and port-forward. This does not grant the permanent controller those paths
+or install trusted public keys. Nine managed names are still outside this graph.
