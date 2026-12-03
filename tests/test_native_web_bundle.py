@@ -80,3 +80,21 @@ def test_litellm_keeps_branding_exclusive_to_primary(monkeypatch) -> None:
     monkeypatch.setitem(owner.APPS, "litellm-infra", "0" * 64)
     with pytest.raises(ValueError, match=owner.DRIFT):
         owner.render()
+
+
+def test_n8n_internal_deny_is_not_general_provider_access() -> None:
+    graph = bundle.n8n_fixture.render()
+    bundle.compose([graph])
+    routers = graph["http"]["routers"]
+    deny = routers["n8n-password-deny"]
+    assert deny["priority"] == 300 and deny["service"] == "noop@internal"
+    assert sum(r["priority"] == 200 for r in routers.values()) == 9
+    for key, value in [
+        ("priority", 301),
+        ("rule", "PathPrefix(`/`)"),
+        ("service", "api@internal"),
+    ]:
+        changed = deepcopy(graph)
+        changed["http"]["routers"]["n8n-password-deny"][key] = value
+        with pytest.raises(ValueError, match="invalid or unresolved"):
+            bundle.compose([changed])

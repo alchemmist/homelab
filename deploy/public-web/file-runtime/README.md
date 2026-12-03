@@ -125,3 +125,14 @@ bytes starting with the PNG signature. No inference, token or model list.
 Combined fixture coverage: 29/36 managed hosts plus external Schoolbot;
 not permanent listener or public CA acceptance. Removed the disposable grants,
 namespace and port-forward after both runs.
+
+`--n8n-prefix-mode literal` adds all the owner's n8n routes together: root,
+nine machine paths (including original equal-priority literal prefix overlaps
+with the same backend), and the priority-300 password POST deny. Only that
+exact router may reference `noop@internal`; no general internal providers are
+admitted. In a combined socrat-4 rehearsal GET `/rest/login` returned 401;
+empty POSTs to `/rest/login` and `/ReSt/LoGiN/` both returned the internal 418.
+Native health and workflow denial matched. No credentials, workflow execution,
+webhook, OAuth callback or MCP request. All 30 managed names plus Schoolbot
+passed their anonymous contracts with a disposable leaf. Removed the fixture
+and temporary backend grants. No public controller, key or listener was changed.
