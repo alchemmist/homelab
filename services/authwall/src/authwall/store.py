@@ -135,17 +135,12 @@ class S3Store(Store):
             if exc.response["ResponseMetadata"]["HTTPStatusCode"] == NOT_FOUND_STATUS:
                 return False
             raise
-        return (
-            head["ContentLength"] > 0
-            and head["ContentType"].split(";")[0] == "image/webp"
-        )
+        return head["ContentLength"] > 0 and head["ContentType"].split(";")[0] == "image/webp"
 
     @override
     def put(self, key: str, body: bytes, content_type: str) -> None:
         """Upload one object body."""
-        self.client.put_object(
-            Bucket=self.bucket, Key=key, Body=body, ContentType=content_type
-        )
+        self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
 
     @override
     def get(self, key: str) -> bytes:

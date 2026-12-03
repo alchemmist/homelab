@@ -63,16 +63,10 @@ class WallpaperTests(unittest.TestCase):
                 method="POST",
             )
         ).read()
-        css = (
-            urllib.request.urlopen(self.base + "/wallpapers/scene.css?seed=login")
-            .read()
-            .decode()
-        )
+        css = urllib.request.urlopen(self.base + "/wallpapers/scene.css?seed=login").read().decode()
         assert wallpaper_id in css
         assert "data:image/webp;base64," in css
-        full = urllib.request.urlopen(
-            self.base + f"/wallpapers/media/{wallpaper_id}.webp"
-        ).read()
+        full = urllib.request.urlopen(self.base + f"/wallpapers/media/{wallpaper_id}.webp").read()
         assert full.startswith(b"RIFF")
 
     def test_gallery_delegation(self) -> None:
@@ -88,9 +82,7 @@ class WallpaperTests(unittest.TestCase):
                 patch("authwall.server.groups_from_authentik", return_value={group}),
             ):
                 try:
-                    with urllib.request.urlopen(
-                        self.base + "/wallpapers/api/items"
-                    ) as response:
+                    with urllib.request.urlopen(self.base + "/wallpapers/api/items") as response:
                         actual = response.status
                 except urllib.error.HTTPError as exc:
                     actual = exc.code

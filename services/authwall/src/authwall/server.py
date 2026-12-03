@@ -81,9 +81,7 @@ class App:
         self.store.put(source_key(wallpaper_id), raw, "application/octet-stream")
         self.db.insert(wallpaper_id, filename or "wallpaper")
         self.db.set_status(wallpaper_id, "processing", None, None, None)
-        target = (
-            self.optimize_remote if os.environ.get("N8N_WEBHOOK_URL") else self.optimize
-        )
+        target = self.optimize_remote if os.environ.get("N8N_WEBHOOK_URL") else self.optimize
         threading.Thread(target=target, args=(wallpaper_id,), daemon=True).start()
         return wallpaper_id
 
@@ -161,10 +159,7 @@ class App:
 def _files(body: bytes, content_type: str) -> list[tuple[str, bytes]]:
     """Return the (filename, bytes) of every nonempty part of an upload body."""
     message = email.message_from_bytes(
-        b"Content-Type: "
-        + content_type.encode()
-        + b"\r\nMIME-Version: 1.0\r\n\r\n"
-        + body,
+        b"Content-Type: " + content_type.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + body,
         policy=policy.default,
     )
     found: list[tuple[str, bytes]] = []
@@ -284,15 +279,9 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
                 self._json(503, {"error": "auth unavailable"})
                 return False
             if not (groups & GALLERY_GROUPS):
-                if (
-                    not groups
-                    and self.command == "GET"
-                    and path in {PREFIX, PREFIX + "/"}
-                ):
+                if not groups and self.command == "GET" and path in {PREFIX, PREFIX + "/"}:
                     target = (
-                        origin
-                        + "/if/flow/default-authentication-flow/?next="
-                        + quote(PREFIX + "/")
+                        origin + "/if/flow/default-authentication-flow/?next=" + quote(PREFIX + "/")
                     )
                     self._send(302, b"", "text/plain", {"Location": target})
                     return False
@@ -311,19 +300,13 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             if not self._gate(path):
                 return
             if path in {PREFIX, PREFIX + "/"}:
-                self._send(
-                    200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8"
-                )
+                self._send(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8")
                 return
             if path == PREFIX + "/app.js":
-                self._send(
-                    200, (UI / "app.js").read_bytes(), "text/javascript; charset=utf-8"
-                )
+                self._send(200, (UI / "app.js").read_bytes(), "text/javascript; charset=utf-8")
                 return
             if path == PREFIX + "/style.css":
-                self._send(
-                    200, (UI / "style.css").read_bytes(), "text/css; charset=utf-8"
-                )
+                self._send(200, (UI / "style.css").read_bytes(), "text/css; charset=utf-8")
                 return
             if path == PREFIX + "/favicon.svg":
                 self._send(200, (UI / "favicon.svg").read_bytes(), "image/svg+xml")

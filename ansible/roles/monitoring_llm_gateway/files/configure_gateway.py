@@ -191,16 +191,14 @@ def _require_argocd_source(app: ClusterObject, release: str, namespace: str) -> 
     matching = [
         s
         for s in sources
-        if s.get("repoURL") ==
-        "https://github.com/alchemmist/homelab.git"
+        if s.get("repoURL") == "https://github.com/alchemmist/homelab.git"
         and s.get("path") == "charts/litellm"
     ]
     destination = cast("dict[str, object]", spec["destination"])
     if (
         len(matching) != 1
         or destination["namespace"] != namespace
-        or destination.get("server") !=
-        "https://kubernetes.default.svc"
+        or destination.get("server") != "https://kubernetes.default.svc"
     ):
         msg = "Expected Git-owned LiteLLM source/destination missing"
         raise RuntimeError(msg)

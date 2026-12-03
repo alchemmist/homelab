@@ -101,18 +101,14 @@ class SQLiteDB(Database):
     def list_all(self) -> list[Mapping[str, object]]:
         """Return every wallpaper row, newest first."""
         with self._conn() as conn:
-            rows = conn.execute(
-                "SELECT * FROM wallpaper ORDER BY created_at DESC"
-            ).fetchall()
+            rows = conn.execute("SELECT * FROM wallpaper ORDER BY created_at DESC").fetchall()
         return [_row(dict(row)) for row in rows]
 
     @override
     def get(self, wallpaper_id: str) -> Mapping[str, object] | None:
         """Return one wallpaper row, or None when the id is unknown."""
         with self._conn() as conn:
-            row = conn.execute(
-                "SELECT * FROM wallpaper WHERE id = ?", (wallpaper_id,)
-            ).fetchone()
+            row = conn.execute("SELECT * FROM wallpaper WHERE id = ?", (wallpaper_id,)).fetchone()
         return _row(dict(row)) if row else None
 
     @override
@@ -135,9 +131,7 @@ class SQLiteDB(Database):
     def set_active(self, wallpaper_id: str, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         with self._conn() as conn:
-            conn.execute(
-                "UPDATE wallpaper SET active=? WHERE id=?", (int(active), wallpaper_id)
-            )
+            conn.execute("UPDATE wallpaper SET active=? WHERE id=?", (int(active), wallpaper_id))
 
     @override
     def delete(self, wallpaper_id: str) -> None:
@@ -149,9 +143,7 @@ class SQLiteDB(Database):
     def set_execution(self, wallpaper_id: str, url: str) -> None:
         """Store the remote execution URL reported back for a wallpaper."""
         with self._conn() as conn:
-            conn.execute(
-                "UPDATE wallpaper SET execution_url=? WHERE id=?", (url, wallpaper_id)
-            )
+            conn.execute("UPDATE wallpaper SET execution_url=? WHERE id=?", (url, wallpaper_id))
 
     @override
     def active_ready(self) -> list[str]:
@@ -185,9 +177,7 @@ class PostgresDB(Database):
                 )
                 """
             )
-            conn.execute(
-                "ALTER TABLE wallpaper ADD COLUMN IF NOT EXISTS execution_url TEXT"
-            )
+            conn.execute("ALTER TABLE wallpaper ADD COLUMN IF NOT EXISTS execution_url TEXT")
 
     def _conn(self) -> psycopg.Connection[tuple[object, ...]]:
         """Open a fresh autocommit connection to the Postgres database."""
@@ -273,9 +263,7 @@ class PostgresDB(Database):
     def set_active(self, wallpaper_id: str, active: bool) -> None:
         """Mark one wallpaper as the active (or inactive) selection."""
         with self._conn() as conn:
-            conn.execute(
-                "UPDATE wallpaper SET active=%s WHERE id=%s", (active, wallpaper_id)
-            )
+            conn.execute("UPDATE wallpaper SET active=%s WHERE id=%s", (active, wallpaper_id))
 
     @override
     def delete(self, wallpaper_id: str) -> None:
@@ -287,9 +275,7 @@ class PostgresDB(Database):
     def set_execution(self, wallpaper_id: str, url: str) -> None:
         """Store the remote execution URL reported back for a wallpaper."""
         with self._conn() as conn:
-            conn.execute(
-                "UPDATE wallpaper SET execution_url=%s WHERE id=%s", (url, wallpaper_id)
-            )
+            conn.execute("UPDATE wallpaper SET execution_url=%s WHERE id=%s", (url, wallpaper_id))
 
     @override
     def active_ready(self) -> list[str]:
