@@ -20,6 +20,10 @@ from ci.quality.public_dns_snapshot import EXPECTED_SITES
 from ci.quality.public_web import CATALOG, ROOT
 from services.public_entry.tls_issuance import _mapping
 
+# Re-exported for this module's own importers, see the note in
+# ci/quality/public_web.py.
+__all__ = ["CATALOG", "ROOT"]
+
 OWNER = "www"
 HOST = "www.alchemmist.xyz"
 REVIEWED_BLOG_ENTRY = {"dns": "managed", "tlsSourceName": "blog-tls"}
@@ -43,7 +47,6 @@ MSG_EXPECTED_REPLICA_ADDRESS = "expected a textual or numeric replica address"
 
 def delta(old: str, new: str, ip: str, serial: int, *, record: str = OWNER) -> dict[str, object]:
     """Permit only a change in the complete reviewed A RRset between these renderings."""
-
     if record not in REVIEWED:
         raise ValueError(MSG_UNREVIEWED_ORDINARY_NAME)
 

@@ -62,9 +62,7 @@ class WishlistMove(unittest.TestCase):
             == "wishlist-socrat5"
         )
         assert s["containers"][0]["image"] == s["initContainers"][0]["image"]
-        assert s["hostAliases"] == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
+        assert "hostAliases" not in s
         (init,) = s["initContainers"]
         assert init["name"] == "require-imported-wishlist"
         assert init["command"] == ["python", "-c"]
@@ -160,7 +158,7 @@ class Cursor:
             "existingClaim": "wishlist-data",
             "requireExistingData": False,
         }
-        assert v["hostAliases"] == []
+        assert "hostAliases" not in v
 
 
 if __name__ == "__main__":

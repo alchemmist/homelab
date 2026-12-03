@@ -10,6 +10,7 @@ HOME = "109.173.40.247"
 VPS = "109.120.141.60"
 MOSCOW = "91.189.82.238"
 TTL = 60
+MOSCOW_CANARY = "ingress-canary-moscow"
 
 # Names that currently publish both public entrances and can follow health.
 FAILOVER = [
@@ -57,6 +58,7 @@ FAILOVER = [
 # Names that have a single published address and must not move.
 STATIC_A = {
     "pg.socrat": [HOME],
+    "mariadb.socrat": [HOME],
     "redis.socrat": [HOME],
     "vpn": ["91.189.82.238"],
     "netbird-relay-vps.socrat": [VPS],
@@ -126,7 +128,15 @@ def monori_https(address, port, timeout):
     return result.returncode == 0 and result.stdout == "200"
 
 
-def render(serial, home_up, vps_up, *, monori_health=None, web_answers=None):
+def render(
+    serial,
+    home_up,
+    vps_up,
+    *,
+    monori_health=None,
+    web_answers=None,
+    moscow_canary=False,
+):
     """Execute render."""
     addresses = healthy_addresses(home_up, vps_up)
     lines = [
@@ -162,6 +172,12 @@ def render(serial, home_up, vps_up, *, monori_health=None, web_answers=None):
             msg = "Web record conflicts with fixed infrastructure record"
             raise ValueError(msg)
         lines.append(f"{name} IN A {address}")
+    if moscow_canary:
+        # A disposable HTTP-01 owner, never a member of the health-driven set.
+        if any(row.split()[0].lower() == MOSCOW_CANARY for row in lines):
+            msg = "Canary owner already exists"
+            raise ValueError(msg)
+        lines.append(f"{MOSCOW_CANARY} IN A {MOSCOW}")
     lines.append("")
     return "\n".join(lines)
 
@@ -191,6 +207,11 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=3)
     parser.add_argument("--assume-home", choices=("probe", "up", "down"), default="probe")
     parser.add_argument("--assume-vps", choices=("probe", "up", "down"), default="probe")
+    parser.add_argument(
+        "--moscow-canary",
+        action="store_true",
+        help="Include only the fixed disposable Moscow HTTP-01 canary A record",
+    )
     args = parser.parse_args()
     home_up = (
         True
@@ -215,7 +236,13 @@ def main() -> None:
         checked(args.assume_home, home_up, args.home_target),
         checked(args.assume_moscow, args.assume_moscow != "down", MOSCOW),
     )
-    text = render(args.serial, home_up, vps_up, monori_health=monori_health)
+    text = render(
+        args.serial,
+        home_up,
+        vps_up,
+        monori_health=monori_health,
+        moscow_canary=args.moscow_canary,
+    )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     previous = args.output.read_text() if args.output.exists() else ""
     if previous != text:

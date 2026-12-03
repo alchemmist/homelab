@@ -330,15 +330,13 @@ class FourAppMigrationTests(unittest.TestCase):
         )
         assert all(selector.get(key) == value for key, value in peer.items())
 
-    def test_idp_internal_tls_route_is_scoped_to_webui_pod(self) -> None:
-        """Route the Authentik TLS name only inside the open-webui pod."""
+    def test_idp_uses_ordinary_dns_without_gateway_or_webui_aliases(self) -> None:
+        """Preserve native Authentik TLS and leave both Pod resolvers unmodified."""
         docs = render("open-webui")
         spec = cast("DeploymentDoc", obj(docs, "Deployment", "open-webui"))["spec"]["template"][
             "spec"
         ]
-        assert spec["hostAliases"] == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
+        assert "hostAliases" not in spec
         assert (
             "hostAliases"
             not in cast("DeploymentDoc", obj(docs, "Deployment", "open-webui-gateway"))["spec"][

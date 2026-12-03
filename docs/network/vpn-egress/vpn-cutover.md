@@ -4,7 +4,7 @@ The chart runs the primary VPN configuration in one Kubernetes Deployment, Helm 
 
 | Container | Application version | Active database directory | Runtime assets |
 | --- | --- | --- | --- |
-| `primary` | 3.10.2, pinned image digest | `/srv/x-ui-lab/db` | Container image |
+| `primary` | 3.11.0, runtime verified 3 December 2026 UTC; pinned image digest | `/srv/x-ui-lab/db` | Container image |
 
 The deployment uses `hostNetwork`, `dnsPolicy: Default`, a single replica, and `Recreate`. The primary container uses the `/srv/x-ui-lab` database and runtime. Its database directory must already exist, and its panel and Trojan listeners are checked at startup. The former compatibility database is not mounted by the normal workload.
 
@@ -154,8 +154,91 @@ The watchdog resumes after maintenance. Failures restore the previous Helm
 revision and recovery runtime; database backups are never restored over live
 writers. A future schema-changing upgrade needs its own database rollback review.
 
-The live application reports 3.10.2, both containers are Ready, the authenticated
+At that upgrade checkpoint the application reported 3.10.2, both containers are Ready, the authenticated
 public Trojan TLS/WebSocket probe passed, and native recovery validation passed.
 Backups and the previous dormant runtime are retained on the VPS at
 `/var/backups/homelab-vpn/upgrade-8ocf8AuD`. Chart rendering and VPN verifier/failover
 tests passed (33 tests), along with Helm lint and Ansible syntax validation.
+
+### Disposable userspace client preflight (2026-12-03 UTC)
+
+Upstream amnezia-vpn/amneziawg-go tag v3.1.20261116 resolved to
+`08fe3d33bbb116be09a6183d02609311b8b0c9e8`. Using Go 1.27.4,
+`go mod verify` passed. The Linux arm64 device test binary passed both
+TestTwoDevicePing and TestAWGDevicePing (both directions) inside an offline,
+read-only Alpine container with all capabilities dropped. These are upstream
+fixture peers, not x-ui profiles. The separate manual handshake test is skipped
+by upstream and is not counted. No TUN, kernel module or node install was used.
+
+Moscow reports x86_64. A static Linux amd64 executable cross-built from the
+same checkout (CGO_ENABLED=0, go build -mod=readonly -trimpath) hashes to
+`985ef484974e97949c969f0e26858d577485e7dc6e2a139d9a8156dd258cbaaf`. Build success is not a Moscow execution test or proof of
+compatibility with the actual listener. Do not copy a personal profile. The
+remaining gate is an authorized disposable peer per protocol, a private-only
+client route, verified payload plus revocation before any public port change.
+
+At 00:42 UTC the amd64 daemon digest also matched on socrat-4 and its version
+command ran. An amd64 test binary from that checkout passed TestTwoDevicePing
+and TestAWGDevicePing on the node inside an unprivileged user/network namespace
+with only loopback up. The tests used real UDP sockets and channel TUN fixtures;
+neither contacted the candidate Service. Both executables and their temporary
+node directory were removed. The host network, x-ui and relay were unchanged.
+
+### Handoff for the two disposable panel peers
+
+On 3 December the running primary returned `3.11.0` from `/app/x-ui -v` and
+its Deployment image matched the primary digest in `charts/x-ui/values.yaml`.
+Do not use the historical 3.10.2 checkpoint as the current UI contract. Upstream
+[v3.11.0 client controller](https://github.com/MHSanaei/3x-ui/blob/c621ba9014a6aa21fd7c9ecf45655e44e24ebf13/internal/web/controller/client.go)
+has individual create and delete operations. Its client UI supports per-peer
+configuration; a full database or all-clients export is not needed. Source
+inspection and a version read do not authenticate an operator to the panel.
+
+Use the native panel's authorized operator session to create two distinct,
+uniquely named disposable clients, each attached **only** to its intended
+existing inbound (WireGuard 32085 or AmneziaWG 32086). Do not edit the inbound
+listener, attach a real subscriber, or use an existing client's keys. Let the
+panel allocate peer addresses. Transfer only the two per-client configurations
+privately to a disposable witness directory (0700; individual files 0600).
+Record only node, file paths and nonsecret fixture labels in the handoff; do
+not paste subscription URLs, QR codes, cookies or config contents. On expiry
+or abort, remove only those two named clients in the panel and destroy files;
+record revocation separately from a successful payload test. A DNS response
+outside the tunnel, or directly from the NL backend, does not pass the gate.
+
+Use the [interface-bound payload witness](../../../deploy/public-web/vpn-payload-check/README.md)
+for the isolated client's HOME DNS checks. A successful ordinary `dig` from the
+host is not a substitute; creating the authenticated tunnel is a separate step.
+
+**Do not request an administrator bearer just for two profiles.** In the
+[verified version's scope middleware](https://github.com/MHSanaei/3x-ui/blob/c621ba9014a6aa21fd7c9ecf45655e44e24ebf13/internal/web/controller/api.go),
+monitor cannot create/delete clients. The node-sync allowlist includes individual
+client creation and deletion, but not individual client link retrieval; it also
+permits unrelated inbound changes and Xray restart. Node-admin is no narrower.
+None of those scopes is a two-peer, two-inbound grant. Token lifetime limits time,
+not accessible resources. Prefer an operator exporting just the two synthetic
+profiles via the already authorized UI and retaining responsibility for revocation.
+Do not work around the missing link permission with a full inbound/client export,
+node credentials or a database read. No panel call is required to verify these
+upstream scope definitions.
+
+### Private Moscow authenticated payload and revocation — 3 December 2026 UTC
+
+Created two temporary clients through the primary UI, each attached only to
+its designated inbound. The ready `traefik-moscow` Service endpoint was on
+socrat-4. On that node, a disposable unprivileged user/network namespace ran
+the pinned userspace client. An inherited connected UDP socket relayed only
+encrypted datagrams to 10.43.141.219:32085 or :32086. No default route in the
+namespace; the sole non-loopback route was HOME DNS /32 via the proof tunnel.
+Both peers produced a fresh handshake and the interface-bound witness verified
+HOME authoritative SOA over both UDP and TCP. WG: 7 outbound / 6 inbound outer
+datagrams, serial 1796290649 twice. AWG: 14 / 6, serials 1796290649 and
+1796290679. The initial AWG client setup rejected the UI's on/off boolean
+spelling; translated it to the equivalent UAPI boolean before testing.
+
+Removed both named clients in the UI. With fresh client processes and the same
+profiles neither peer received a response or established a handshake; neither
+DNS transport passed. Removed both witness directories. No public socket owner,
+DNS publication or host routing change. This proves private authenticated
+payload and fresh-handshake revocation, not existing-session termination,
+fixed-tuple public continuity, rollback, or sole-survivor acceptance.

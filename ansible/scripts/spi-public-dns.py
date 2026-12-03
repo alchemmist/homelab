@@ -10,21 +10,20 @@ import os
 import subprocess
 import types
 from pathlib import Path
-from typing import TYPE_CHECKING
-
-if TYPE_CHECKING:
-    import types
+from typing import cast
 
 CURRENT = Path("/usr/local/libexec/public_dns_zone.py")
 ROOT = Path("/var/lib/homelab-spi-public-dns")
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
+    """Stop unless the audited invariant holds."""
     if not ok:
         raise RuntimeError(message)
 
 
-def load(path, name) -> "types.ModuleType":
+def load(path: Path, name: str) -> types.ModuleType:
+    """Load a reviewed renderer module, refusing unsafe or malformed inputs."""
     require(path.is_file() and not path.is_symlink(), "Unsafe renderer")
     try:
         spec = importlib.util.spec_from_file_location(name, path)
@@ -32,14 +31,15 @@ def load(path, name) -> "types.ModuleType":
             message="Invalid renderer module",
             ok=spec is not None and spec.loader is not None,
         )
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        renderer = cast("importlib.machinery.ModuleSpec", spec)
+        module = importlib.util.module_from_spec(renderer)
+        cast("importlib.abc.Loader", renderer.loader).exec_module(module)
     except (OSError, ValueError, RuntimeError, ImportError, SyntaxError):
         raise RuntimeError("Invalid DNS renderer: " + path.name) from None
+    return module
 
 
-def stage_renderer(path, content) -> None:
+def stage_renderer(path: Path, content: bytes) -> None:
     """Create a new inode exclusively; never follow/overwrite an existing path."""
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -53,7 +53,8 @@ def stage_renderer(path, content) -> None:
         os.fsync(stream.fileno())
 
 
-def delta(old, new) -> None:
+def delta(old: types.ModuleType, new: types.ModuleType) -> None:
+    """Accept only a change that adds the spi.socrat A records and touches nothing else."""
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
         before = old.render(123, home_up=home, vps_up=vps).splitlines()
         after = new.render(123, home_up=home, vps_up=vps).splitlines()
@@ -70,6 +71,7 @@ def delta(old, new) -> None:
 
 
 def main() -> None:
+    """Add the reviewed spi.socrat records after a hash-approved, lock-guarded plan."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")

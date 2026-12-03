@@ -15,6 +15,12 @@ from integrations import HTTP, Model
 class DurableRetryTests(unittest.TestCase):
     """Tests for durable LLM retry behavior."""
 
+    # Declared here so that a rebind inside a test body stays an attribute
+    # assignment. Without this mypy scopes self.store to the method and every
+    # later read fails with 'Cannot determine type of store'.
+    tmp: object
+    store: "f.Store"
+
     setUp = f.CoreTests.setUp
     tearDown = f.CoreTests.tearDown
 
@@ -162,6 +168,15 @@ class ModelRetryTests(unittest.TestCase):
 
 class EngineCheckpointTests(unittest.TestCase):
     """Tests for engine retry checkpoints."""
+
+    # See DurableRetryTests: declaring these keeps a rebind inside a test body from
+    # being scoped to that method.
+    tmp: object
+    store: "f.Store"
+    engine: "f.Engine"
+    github: "f.GitHub"
+    model: "f.Model"
+    evidence: "f.Evidence"
 
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown

@@ -54,11 +54,16 @@ def verify(evidence: object) -> None:
         if not meta.get("uid") or not meta.get("resourceVersion"):
             raise ValueError("missing observation identity")
         automated = app.get("spec", {}).get("syncPolicy", {}).get("automated", {})
-        if not isinstance(automated, dict) or automated.get("enabled") is not False:
+        if identity == expected_parent:
+            if automated != parent["spec"]["syncPolicy"]["automated"] or app.get("status", {}).get("sync", {}).get("status") != "Synced":
+                raise ValueError("parent must remain reconciled with its tracked policy")
+        elif not isinstance(automated, dict) or automated.get("enabled") is not False:
             raise ValueError("automatic reconciliation is not explicitly disabled")
         if app.get("operation") is not None:
             raise ValueError("queued operation")
         state = app.get("status", {}).get("operationState")
+        if state is None and app.get("status", {}).get("sync", {}).get("status") == "Synced":
+            continue
         if not isinstance(state, dict) or state.get("phase") not in {
             "Succeeded", "Failed", "Error"
         } or not state.get("finishedAt"):

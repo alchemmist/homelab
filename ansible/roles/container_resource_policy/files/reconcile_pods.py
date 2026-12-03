@@ -400,6 +400,7 @@ class Client:
             capture_output=True,
             text=True,
             timeout=40,
+            check=False,
         )
 
 

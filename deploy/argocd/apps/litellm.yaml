@@ -9,7 +9,7 @@ metadata:
 spec:
   project: default
   sources:
-    # Same pinned upstream1.105.1, only scoped hostAliases/Job placement support.
+    # Same pinned upstream1.105.1, retain the migration Job placement guard.
     - repoURL: https://github.com/alchemmist/homelab.git
       path: charts/litellm
       targetRevision: main

@@ -13,7 +13,8 @@ from threading import Lock
 class SolverLease:
     """One slot per independently approved Host/path; never store response bodies."""
 
-    def __init__(self, window_ns: int):
+    def __init__(self, window_ns: int) -> None:
+        """Store the positive age budget and initialise empty lease slots."""
         if type(window_ns) is not int or window_ns <= 0:
             msg = "positive fixture age budget required"
             raise ValueError(msg)
@@ -46,7 +47,7 @@ class SolverLease:
             return True
 
     def abort(self, ticket: str) -> None:
-        """An interrupted read cannot grant, revoke or extend an existing lease."""
+        """Reject an interrupted read before it can grant, revoke or extend a lease."""
         with self._lock:
             if self._pending is not None and self._pending[0] == ticket:
                 self._pending = None

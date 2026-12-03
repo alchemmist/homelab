@@ -149,7 +149,8 @@ def main() -> int:
                 failures += 1
             else:
                 print(
-                    f"{label} {transport}: {len(names)} authoritative self-IP A and {len(names)} AAAA NODATA",
+                    f"{label} {transport}: {len(names)} authoritative self-IP A "
+                    f"and {len(names)} AAAA NODATA",
                     flush=True,
                 )
     return int(failures != 0)

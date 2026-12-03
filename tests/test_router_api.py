@@ -1,23 +1,90 @@
 """Tests for the router API endpoints."""
 
+from __future__ import annotations
+
 import copy
 import html
 import importlib.util
 import io
+import ipaddress
 import json
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast, override
 from unittest.mock import patch
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
+    from types import ModuleType
+
+    type Request = Callable[[str, Mapping[str, str] | None], str]
+    type Forward = dict[str, str]
+    type Forwards = list[Forward]
+
+    class RouterApiModule(Protocol):
+        """Typed view of the router client module loaded from disk."""
+
+        FIELDS: tuple[str, ...]
+        Router: Callable[[Mapping[str, str], str], RouterClient]
+        sys: ModuleType
+        time: ModuleType
+
+        def parse_forwards(self, page: str) -> Forwards: ...
+
+        def canonical(self, rows: Sequence[Mapping[str, str]]) -> list[tuple[str, ...]]: ...
+
+        def main(self) -> None: ...
+
+    # The checker reads this declared shape of the client; at runtime the stub
+    # subclasses the Router class imported from the module under test.
+    class RouterClient:
+        """Declared shape of the client class the stub subclasses at runtime.
+
+        Attributes reached through a dynamically loaded module are invisible to the
+        checker, so the overridden transport and the inherited reconcile behaviour are
+        declared here; the runtime base class stays the shipped `Router`.
+        """
+
+        base: str
+        cookie: str | None
+
+        def request(self, path: str, data: Mapping[str, str] | None = None) -> str:
+            """Send one authenticated router request."""
+            ...
+
+        def forwards(self) -> Forwards:
+            """Read the live forwarding table through the client transport."""
+            ...
+
+        def verify(self, expected: Sequence[Mapping[str, str]]) -> Forwards:
+            """Wait until the live table matches the expected state."""
+            ...
+
+        def replace(
+            self,
+            expected_rows: Sequence[Mapping[str, str]],
+            old: Mapping[str, str],
+            new: Mapping[str, str],
+        ) -> Forwards:
+            """Swap one forward, rolling back when the readback disagrees."""
+            ...
+
+
 import pytest
+
+# The router stores "any remote client" as the IPv4 wildcard address.
+ANY_REMOTE_IP = str(ipaddress.IPv4Address(0))
 
 MODULE_PATH = (
     Path(__file__).resolve().parents[1] / "ansible/roles/home_ingress_ha/files/router_api.py"
 )
 SPEC = importlib.util.spec_from_file_location("home_ingress_router_api", MODULE_PATH)
-ROUTER = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(ROUTER)
+assert SPEC is not None
+assert SPEC.loader is not None
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+ROUTER = cast("RouterApiModule", MODULE)
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -26,7 +93,24 @@ def _mapping(value: object) -> dict[str, object]:
     return value
 
 
-def forward(address, local_port, external_port, protocol, comment) -> dict[str, str]:
+def _forward_list(value: object) -> list[dict[str, str]]:
+    """Narrow the reported forwarding table of a decoded CLI response."""
+    assert isinstance(value, list)
+    rows: list[dict[str, str]] = []
+    for row in value:
+        assert isinstance(row, dict)
+        rows.append({str(key): str(item) for key, item in row.items()})
+    return rows
+
+
+def forward(
+    address: str,
+    local_port: int | str,
+    external_port: int | str,
+    protocol: str,
+    comment: str,
+) -> dict[str, str]:
+    """Build one router forwarding row."""
     return dict(
         zip(
             ROUTER.FIELDS,
@@ -34,7 +118,7 @@ def forward(address, local_port, external_port, protocol, comment) -> dict[str, 
                 address,
                 str(local_port),
                 protocol,
-                "0.0.0.0",
+                ANY_REMOTE_IP,
                 str(external_port),
                 "Wan2",
                 "Enabled",
@@ -46,6 +130,7 @@ def forward(address, local_port, external_port, protocol, comment) -> dict[str, 
 
 
 def existing_forwards() -> list[dict[str, str]]:
+    """Return the forwarding table the router starts with."""
     return [
         forward("192.168.0.23", 80, 80, "TCP", "socrat-http"),
         forward("192.168.0.23", 443, 443, "TCP", "socrat-https"),
@@ -59,76 +144,143 @@ def existing_forwards() -> list[dict[str, str]]:
     ]
 
 
-class SimulatedRouter(ROUTER.Router):
+if TYPE_CHECKING:
+    RouterBase = RouterClient
+else:
+    RouterBase = ROUTER.Router
+
+
+class SimulatedRouter(RouterBase):
     """Router stub with canned rows and injectable add-port failures."""
 
-    def __init__(self, rows=None, fail_add_port=None) -> None:
+    def __init__(
+        self,
+        rows: list[dict[str, str]] | None = None,
+        fail_add_port: str | None = None,
+    ) -> None:
+        """Start from the canned forwarding table with optional add failures."""
         self.rows = copy.deepcopy(existing_forwards() if rows is None else rows)
         self.mutations: list[dict[str, str]] = []
         self.fail_add_port = fail_add_port
         self.failed = False
 
-    def request(self, path, data=None) -> str:
-        """Send a fixture request to the router API."""
+    @override
+    def request(self, path: str, data: Mapping[str, str] | None = None) -> str:
+        """Serve the canned forwarding table, or apply one fixture mutation."""
         if data is None:
-            if path != "/portfw.htm":
-                raise AssertionError(path)
-            rows = []
-            for index, row in enumerate(self.rows, 1):
-                cells = "".join(
-                    '<td><font size="2">' + html.escape(row[field]) + "</td>"
-                    for field in ROUTER.FIELDS
-                )
-                rows.append(
-                    "<tr>" + cells + f'<td><input name="select{index}" value="ON"></td></tr>'
-                )
-            return "<table>" + "".join(rows) + "</table>"
+            return self._forwarding_table(path)
         if path != "/boafrm/formPortFw":
             raise AssertionError(path)
-        self.mutations.append(copy.deepcopy(data))
+        self.mutations.append(copy.deepcopy(dict(data)))
         if "deleteSelPortFw" in data:
-            selectors = [key for key in data if key.startswith("select")]
-            if len(selectors) != 1:
-                msg = "Deletion must target exactly one row"
-                raise AssertionError(msg)
-            self.rows.pop(int(selectors[0][6:]) - 1)
+            self._delete_selection(data)
         elif data.get("addPortFwFlag") == "1":
-            if (
-                data["externalFromPort"] == self.fail_add_port
-                and data["ip"] == "192.168.0.250"
-                and not self.failed
-            ):
-                self.failed = True
-                msg = "Simulated target add failure"
-                raise OSError(msg)
-            if data["WAN2"] != "ON" or data["protocol"] != "1":
-                msg = "Unexpected interface or protocol"
-                raise AssertionError(msg)
-            if (
-                data["fromPort"] != data["toPort"]
-                or data["externalFromPort"] != data["externalToPort"]
-            ):
-                msg = "Port range unexpectedly changed"
-                raise AssertionError(msg)
-            self.rows.append(
-                forward(
-                    data["ip"],
-                    data["fromPort"],
-                    data["externalFromPort"],
-                    "TCP",
-                    data["comment"],
-                )
-            )
+            self._add_forward(data)
         else:
             msg = "Unexpected mutation"
             raise AssertionError(msg)
         return "<html>Applied</html>"
 
+    def _forwarding_table(self, path: str) -> str:
+        """Render the canned rows as the router forwarding table page."""
+        if path != "/portfw.htm":
+            raise AssertionError(path)
+        rows: list[str] = []
+        for index, row in enumerate(self.rows, 1):
+            cells = "".join(
+                '<td><font size="2">' + html.escape(row[field]) + "</td>" for field in ROUTER.FIELDS
+            )
+            rows.append("<tr>" + cells + f'<td><input name="select{index}" value="ON"></td></tr>')
+        return "<table>" + "".join(rows) + "</table>"
+
+    def _delete_selection(self, data: Mapping[str, str]) -> None:
+        """Drop the single row the router selected, addressed by its fresh selector."""
+        selectors = [key for key in data if key.startswith("select")]
+        if len(selectors) != 1:
+            msg = "Deletion must target exactly one row"
+            raise AssertionError(msg)
+        self.rows.pop(int(selectors[0][len("select") :]) - 1)
+
+    def _add_forward(self, data: Mapping[str, str]) -> None:
+        """Add one single-port WAN2 forward, optionally failing the first attempt."""
+        if (
+            data["externalFromPort"] == self.fail_add_port
+            and data["ip"] == "192.168.0.250"
+            and not self.failed
+        ):
+            self.failed = True
+            msg = "Simulated target add failure"
+            raise OSError(msg)
+        if data["WAN2"] != "ON" or data["protocol"] != "1":
+            msg = "Unexpected interface or protocol"
+            raise AssertionError(msg)
+        if data["fromPort"] != data["toPort"] or data["externalFromPort"] != data["externalToPort"]:
+            msg = "Port range unexpectedly changed"
+            raise AssertionError(msg)
+        self.rows.append(
+            forward(
+                data["ip"],
+                data["fromPort"],
+                data["externalFromPort"],
+                "TCP",
+                data["comment"],
+            )
+        )
+
+
+def losing_delete(router: SimulatedRouter) -> Request:
+    """Wrap the stub so the first delete response is lost after it was applied."""
+    request = router.request
+    lost = False
+
+    def lose_delete_response(path: str, data: Mapping[str, str] | None = None) -> str:
+        nonlocal lost
+        response = request(path, data)
+        if data and "deleteSelPortFw" in data and not lost:
+            lost = True
+            msg = "Delete response lost after apply"
+            raise OSError(msg)
+        return response
+
+    return lose_delete_response
+
+
+def losing_add(router: SimulatedRouter) -> Request:
+    """Wrap the stub so the first add response is lost after it was applied."""
+    request = router.request
+    lost = False
+
+    def lose_add_response(path: str, data: Mapping[str, str] | None = None) -> str:
+        nonlocal lost
+        response = request(path, data)
+        if data and data.get("addPortFwFlag") == "1" and not lost:
+            lost = True
+            msg = "Add response lost after apply"
+            raise OSError(msg)
+        return response
+
+    return lose_add_response
+
+
+def changed_by_others_after_delete(router: SimulatedRouter) -> Request:
+    """Wrap the stub so an unrelated forward appears while a delete response is lost."""
+    request = router.request
+
+    def concurrent_change_after_delete(path: str, data: Mapping[str, str] | None = None) -> str:
+        response = request(path, data)
+        if data and "deleteSelPortFw" in data:
+            router.rows.append(forward("192.168.0.50", 9000, 9000, "TCP", "concurrent"))
+            msg = "Delete response lost with concurrent change"
+            raise OSError(msg)
+        return response
+
+    return concurrent_change_after_delete
+
 
 class RouterApiTests(unittest.TestCase):
     """Exercise the router API against the simulated router."""
 
-    def run_main(self, router, *arguments) -> dict[str, object]:
+    def run_main(self, router: SimulatedRouter, *arguments: str) -> dict[str, object]:
         """Run the CLI and return parsed JSON output."""
         output = io.StringIO()
         with (
@@ -141,7 +293,7 @@ class RouterApiTests(unittest.TestCase):
             ROUTER.main()
         return _mapping(json.loads(output.getvalue()))
 
-    def apply(self, router) -> dict[str, object]:
+    def apply(self, router: SimulatedRouter) -> dict[str, object]:
         """Run the apply flow for the router."""
         return self.run_main(
             router,
@@ -188,7 +340,7 @@ class RouterApiTests(unittest.TestCase):
         current = copy.deepcopy(router.rows)
         with (
             patch.object(ROUTER.time, "sleep"),
-            pytest.raises(RuntimeError, match="expected state"),
+            pytest.raises(RuntimeError, match="does not match expected state"),
         ):
             router.replace(expected, expected[0], dict(expected[0], ip="192.168.0.250"))
         assert router.mutations == []
@@ -234,27 +386,18 @@ class RouterApiTests(unittest.TestCase):
         """Read only default never mutates router."""
         router = SimulatedRouter()
         result = self.run_main(router)
-        assert ROUTER.canonical(result["forwards"]) == ROUTER.canonical(existing_forwards())
+        reported = _forward_list(result["forwards"])
+        assert ROUTER.canonical(reported) == ROUTER.canonical(existing_forwards())
         assert router.mutations == []
 
     def test_lost_delete_response_restores_original_after_readback(self) -> None:
         """Lost delete response restores original after readback."""
         router = SimulatedRouter()
-        request = router.request
-        lost = False
-
-        def lose_delete_response(path, data=None):
-            nonlocal lost
-            response = request(path, data)
-            if data and "deleteSelPortFw" in data and not lost:
-                lost = True
-                msg = "Delete response lost after apply"
-                raise OSError(msg)
-            return response
-
-        with patch.object(router, "request", side_effect=lose_delete_response):
-            with pytest.raises(OSError, match="Delete response lost after apply"):
-                self.apply(router)
+        with (
+            patch.object(router, "request", side_effect=losing_delete(router)),
+            pytest.raises(OSError, match="Delete response lost after apply"),
+        ):
+            self.apply(router)
         assert ROUTER.canonical(router.rows) == ROUTER.canonical(existing_forwards())
         expected_mutation_count = 2
         assert len(router.mutations) == expected_mutation_count
@@ -263,19 +406,7 @@ class RouterApiTests(unittest.TestCase):
     def test_lost_add_response_is_verified_without_duplicate_add(self) -> None:
         """Lost add response is verified without duplicate add."""
         router = SimulatedRouter()
-        request = router.request
-        lost = False
-
-        def lose_add_response(path, data=None):
-            nonlocal lost
-            response = request(path, data)
-            if data and data.get("addPortFwFlag") == "1" and not lost:
-                lost = True
-                msg = "Add response lost after apply"
-                raise OSError(msg)
-            return response
-
-        with patch.object(router, "request", side_effect=lose_add_response):
+        with patch.object(router, "request", side_effect=losing_add(router)):
             result = self.apply(router)
         assert result["changed"]
         expected_row_count = 9
@@ -290,20 +421,17 @@ class RouterApiTests(unittest.TestCase):
     ) -> None:
         """Lost delete response with unexpected state does not blindly restore."""
         router = SimulatedRouter()
-        request = router.request
-
-        def concurrent_change_after_delete(path, data=None):
-            response = request(path, data)
-            if data and "deleteSelPortFw" in data:
-                router.rows.append(forward("192.168.0.50", 9000, 9000, "TCP", "concurrent"))
-                msg = "Delete response lost with concurrent change"
-                raise OSError(msg)
-            return response
-
-        with patch.object(router, "request", side_effect=concurrent_change_after_delete):
-            with pytest.raises(OSError, match="Delete response lost with concurrent change"):
-                self.apply(router)
-        assert len(router.mutations) == 1
+        with (
+            patch.object(
+                router,
+                "request",
+                side_effect=changed_by_others_after_delete(router),
+            ),
+            pytest.raises(OSError, match="Delete response lost with concurrent change"),
+        ):
+            self.apply(router)
+        unexpected_mutation_count = 1
+        assert len(router.mutations) == unexpected_mutation_count
         assert any(row["comment"] == "concurrent" for row in router.rows)
         assert not any(row["external_port"] == "80" for row in router.rows)
 

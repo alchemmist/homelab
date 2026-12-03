@@ -8,8 +8,8 @@ import subprocess
 from pathlib import Path
 
 
-def sample():
-    """Document the sample operation."""
+def sample() -> dict[str, object]:
+    """Return the current GPU sample as a waybar JSON object."""
     tool = shutil.which("nvidia-smi")
     if tool:
         try:
@@ -33,7 +33,10 @@ def sample():
             return {
                 "text": f"GPU {percentage:.0f}%",
                 "percentage": round(percentage),
-                "tooltip": f"{name}\nLoad: {usage}%\nTemperature: {temperature} °C\nVRAM: {used} / {total} MiB",
+                "tooltip": (
+                    f"{name}\nLoad: {usage}%\nTemperature: {temperature} °C\n"
+                    f"VRAM: {used} / {total} MiB"
+                ),
                 "class": "active",
             }
         except (OSError, subprocess.SubprocessError, ValueError, StopIteration):
@@ -52,7 +55,10 @@ def sample():
             pass
     return {
         "text": "GPU n/a",
-        "tooltip": "GPU utilization is unavailable from the current driver. NVIDIA GPUs require a working NVIDIA driver and nvidia-smi.",
+        "tooltip": (
+            "GPU utilization is unavailable from the current driver. NVIDIA GPUs "
+            "require a working NVIDIA driver and nvidia-smi."
+        ),
         "class": "unavailable",
     }
 

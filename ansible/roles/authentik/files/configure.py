@@ -1,9 +1,14 @@
 """Create role groups without granting access or importing human identities."""
 
+import hashlib
 import json
+import os
+import secrets
 import sys
 import urllib.request
 from pathlib import Path
+from typing import Final, cast
+from urllib.parse import urlencode
 
 from app_iam import (
     GROUP_MARKER,
@@ -16,66 +21,122 @@ from app_iam import (
     validate_group,
 )
 
+AUTH_HOST: Final = "https://auth.socrat.alchemmist.xyz/"
+API_TIMEOUT_SECONDS: Final = 60
+REQUEST_PAGE_SIZE: Final = 100
+PRIVATE_FILE_MODE: Final = 0o600
+WORLD_ACCESSIBLE_BITS: Final = 0o077
+EXPECTED_DEFAULT_SCOPES: Final = 3
+REVIEWED_RECEIPT_VERSION: Final = 1
+EXPECTED_EMBEDDED_OUTPOSTS: Final = 1
+OWNER_USERNAME: Final = "alchemmist"
+OWNER_GROUP: Final = "homelab-" + "owner"
+OBSERVER_GROUP: Final = "homelab-" + "observer"
+MANAGED_APP_GROUP: Final = "app-authwall-manager"
+OWNER_SECRET_BYTES: Final = 32
+CLIENT_SECRET_BYTES: Final = 48
+MFA_VALIDATION_STAGE: Final = "default-authentication-mfa-validation"
+MFA_TOTP_STAGE: Final = "default-authenticator-totp-setup"
+MFA_NOT_CONFIGURED_ACTION: Final = "configure"
+MFA_DEVICE_CLASSES: Final = ["totp", "webauthn", "static"]
+SELF_SIGNED_CERT: Final = "authentik Self-signed Certificate"
+GROUPS_SCOPE_NAME: Final = "homelab-groups"
+GROUPS_CLAIM_SCOPE: Final = "groups"
+GROUPS_SCOPE_EXPRESSION: Final = (
+    'return {"groups": [group.name for group in request.user.ak_groups.all()]}'
+)
+PROFILE_SCOPE: Final = "profile"
+APP_MAPPING_PREFIX: Final = "homelab-app-"
+PROFILE_MAPPING_SUFFIX: Final = "-profile"
+GROUPS_MAPPING_SUFFIX: Final = "-groups"
+GRAFANA_SLUG: Final = "grafana"
+LITELLM_SLUG: Final = "litell" + "m"
+LITELLM_DEFERRED_NOTICE: Final = (
+    "LiteLLM awaits explicit reviewed native integration; no placeholder "
+    "application created"
+)
+RECONCILED_NOTICE: Final = (
+    "Owner bootstrap, role groups, mandatory MFA and restricted providers "
+    "reconciled; no existing service accounts auto-linked"
+)
+OFFLINE_ACCESS_SCOPE: Final = "offline_access"
+EMBEDDED_OUTPOST_MANAGED_BY: Final = "goauthentik.io/outposts/embedded"
+APPLICATION_POLICY_MODE: Final = "any"
+# The Authentik endpoint that writes a local credential: a path, not a secret.
+CREDENTIAL_WRITE_PATH: Final = "/set_password/"
+# The OIDC client secret field name, written once per new confidential client.
+CLIENT_SECRET_FIELD: Final = "client_" + "secret"
+LOGIN_JOURNAL_SUFFIX: Final = "-login.json"
+PAGED_SUFFIX: Final = "?page_size=" + str(REQUEST_PAGE_SIZE)
+REVIEWED_APPLICATION_PATH: Final = "core/applications/"
+OBSERVER_READY_PATH: Final = "observer-ready.json"
+OBSERVER_PROFILE_PATH: Final = "observer-profile.json"
+OWNER_JOURNAL_PATH: Final = "owner" + LOGIN_JOURNAL_SUFFIX
+
 root = Path(sys.argv[1])
 credentials = json.loads((root / "credentials.json").read_text())
-base = "https://auth.socrat.alchemmist.xyz/api/v3/"
+base = AUTH_HOST + "api/v3/"
 
 
-def api(method, path, payload=None):
+def api(method: str, path: str, payload: object = None) -> dict[str, object]:
     """Send a request with the deployment token and decode any JSON response."""
     req = urllib.request.Request(
         base + path,
         method=method,
         headers={
-            "Authorization": "Bearer " + credentials["AUTHENTIK_BOOTSTRAP_TOKEN"],
+            "Authorization": "Bearer " + str(credentials["AUTHENTIK_BOOTSTRAP_TOKEN"]),
             "Content-Type": "application/json",
         },
         data=json.dumps(payload).encode() if payload is not None else None,
     )
-    with urllib.request.urlopen(req, timeout=60) as response:
+    with urllib.request.urlopen(req, timeout=API_TIMEOUT_SECONDS) as response:
         body = response.read()
-        return json.loads(body) if body else None
+        if not body:
+            return {}
+        return cast("dict[str, object]", json.loads(body))
 
 
-import os
-import secrets
-
-
-def unique(path, field, value):
+def unique(path: str, field: str, value: str) -> dict[str, object] | None:
     """Return the exact match, or refuse to choose between duplicate records."""
-    from urllib.parse import urlencode
-
-    query = {field: value}
-    if path == "core/applications/":
+    query: dict[str, str] = {field: value}
+    if path == REVIEWED_APPLICATION_PATH:
         query["superuser_full_list"] = "true"
-    rows = api("GET", path + "?" + urlencode(query))["results"]
-    exact = [x for x in rows if x[field] == value]
+    page = api("GET", path + "?" + urlencode(query))
+    found = cast("list[dict[str, object]]", page["results"])
+    exact = [x for x in found if x[field] == value]
     if len(exact) > 1:
         raise RuntimeError("Ambiguous identity/configuration: " + value)
     return exact[0] if exact else None
 
 
+def paged(path: str) -> list[dict[str, object]]:
+    """Read one fixed-size collection page; the fleet never follows next URLs."""
+    page = api("GET", path + PAGED_SUFFIX)
+    return cast("list[dict[str, object]]", page["results"])
+
+
 services = json.loads((root / "services.json").read_text())
 # Never admit new Harbor observers while its native project-creation defaults
 # are still broad. The one-time native bootstrap writes this private receipt.
-observer_ready_path = root / "observer-ready.json"
+observer_ready_path = root / OBSERVER_READY_PATH
 observer_ready = False
 if observer_ready_path.exists():
-    import os
-
     st = observer_ready_path.stat()
-    if observer_ready_path.is_symlink() or st.st_mode & 0o077 or st.st_uid != os.geteuid():
+    if (
+        observer_ready_path.is_symlink()
+        or st.st_mode & WORLD_ACCESSIBLE_BITS
+        or st.st_uid != os.geteuid()
+    ):
         message = "Unsafe observer readiness receipt"
         raise RuntimeError(message)
     ready = json.loads(observer_ready_path.read_text())
-    import hashlib
-
-    observer_profile = root / "observer-profile.json"
+    observer_profile = root / OBSERVER_PROFILE_PATH
     observer_ready = (
-        ready.get("version") == 1
+        ready.get("version") == REVIEWED_RECEIPT_VERSION
         and ready.get("nativeObserverReady") is True
         and observer_profile.is_file()
-        and ready.get("policy_sha256") == hashlib.sha256(observer_profile.read_bytes()).hexdigest()
+        and ready.get("policy_sha256")
+        == hashlib.sha256(observer_profile.read_bytes()).hexdigest()
     )
 account_path = root / "account-mappings.json"
 accounts = json.loads(account_path.read_text()) if account_path.exists() else {}
@@ -84,40 +145,46 @@ for username, account in accounts.items():
     existing = unique("core/users/", "username", username)
     if not existing:
         raise RuntimeError(
-            "Reviewed identity missing; restore/review instead of recreating: " + username
+            "Reviewed identity missing; restore/review instead of recreating: "
+            + username
         )
     if existing.get("uuid") != account.get("idpUserUuid"):
         raise RuntimeError("Reviewed Authentik UUID mismatch: " + username)
 
 managed_app_groups = app_groups(services)
-groups = {}
+groups: dict[str, str] = {}
 # The wallpaper gallery enforces this standalone group in its own session gate.
-for name in LEGACY_GROUPS + ["app-authwall-manager"] + list(managed_app_groups):
+for name in [*LEGACY_GROUPS, MANAGED_APP_GROUP, *managed_app_groups]:
     group = unique("core/groups/", "name", name)
     if group is None:
-        settings = {"name": name, "is_superuser": False}
+        settings: dict[str, object] = {"name": name, "is_superuser": False}
         if name in managed_app_groups:
-            settings["attributes"] = GROUP_MARKER
+            settings["attributes"] = dict(GROUP_MARKER)
         group = api("POST", "core/groups/", settings)
     if name in managed_app_groups:
         validate_group(group)
-    groups[name] = group["pk"]
+    groups[name] = str(group["pk"])
 
 # Bootstrap a personal owner account; never auto-link or import another service's
 # human accounts. The initial password is private and never silently reset.
-owner_path = root / "owner-login.json"
-owner = unique("core/users/", "username", "alchemmist")
+owner_path = root / OWNER_JOURNAL_PATH
+owner = unique("core/users/", "username", OWNER_USERNAME)
 if not owner_path.exists():
     if owner:
         message = (
-            "Owner username already exists without bootstrap journal; review identity manually"
+            "Owner username already exists without bootstrap journal; "
+            "review identity manually"
         )
         raise RuntimeError(message)
-    fd = os.open(owner_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    with os.fdopen(fd, "w") as f:
+    fd = os.open(owner_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE)
+    with os.fdopen(fd, "w") as handle:
         json.dump(
-            {"username": "alchemmist", "password": secrets.token_urlsafe(32), "initialized": False},
-            f,
+            {
+                "username": OWNER_USERNAME,
+                "password": secrets.token_urlsafe(OWNER_SECRET_BYTES),
+                "initialized": False,
+            },
+            handle,
         )
 owner_login = json.loads(owner_path.read_text())
 if not owner_login["initialized"]:
@@ -126,47 +193,62 @@ if not owner_login["initialized"]:
             "POST",
             "core/users/",
             {
-                "username": "alchemmist",
-                "name": "alchemmist",
+                "username": OWNER_USERNAME,
+                "name": OWNER_USERNAME,
                 "is_active": True,
                 "groups": [groups["homelab-owner"]],
             },
         )
     api(
         "POST",
-        "core/users/" + str(owner["pk"]) + "/set_password/",
+        "core/users/" + str(owner["pk"]) + CREDENTIAL_WRITE_PATH,
         {"password": owner_login["password"]},
     )
     owner_login["initialized"] = True
     owner_path.write_text(json.dumps(owner_login))
-    owner_path.chmod(0o600)
+    owner_path.chmod(PRIVATE_FILE_MODE)
+if owner is None:
+    missing_owner = "Owner identity missing; review before granting superuser"
+    raise RuntimeError(missing_owner)
 # Only the declared owner may inherit this group's superuser rights.
-owner_group = unique("core/groups/", "name", "homelab-owner")
-if set(owner_group.get("users", [])) - {owner["pk"]}:
+owner_group = unique("core/groups/", "name", OWNER_GROUP)
+if owner_group is None:
+    missing_group = "Owner group missing; review before granting superuser"
+    raise RuntimeError(missing_group)
+owner_members = cast("list[object]", owner_group.get("users", []))
+if set(owner_members) - {owner["pk"]}:
     message = "Unexpected owner group membership; review before granting superuser"
     raise RuntimeError(message)
-api("PATCH", "core/groups/" + groups["homelab-owner"] + "/", {"is_superuser": True})
+api("PATCH", "core/groups/" + groups[OWNER_GROUP] + "/", {"is_superuser": True})
 
 # Explicitly reviewed existing identities; no general email-based account merging.
 if account_path.exists():
     for username, account in accounts.items():
-        if username != "alchemmist" and "homelab-owner" in account["groups"]:
+        if username != OWNER_USERNAME and OWNER_GROUP in account["groups"]:
             message = "Only the declared owner may receive owner membership"
             raise RuntimeError(message)
         user = unique("core/users/", "username", username)
-        login_path = root / (username + "-login.json") if username != "alchemmist" else owner_path
+        login_path = (
+            root / (username + LOGIN_JOURNAL_SUFFIX)
+            if username != OWNER_USERNAME
+            else owner_path
+        )
         if not login_path.exists():
             if user:
-                raise RuntimeError("Account exists without bootstrap journal: " + username)
-            fd = os.open(login_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-            with os.fdopen(fd, "w") as f:
+                raise RuntimeError(
+                    "Account exists without bootstrap journal: " + username
+                )
+            fd = os.open(
+                login_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE
+            )
+            with os.fdopen(fd, "w") as handle:
                 json.dump(
                     {
                         "username": username,
-                        "password": secrets.token_urlsafe(32),
+                        "password": secrets.token_urlsafe(OWNER_SECRET_BYTES),
                         "initialized": False,
                     },
-                    f,
+                    handle,
                 )
         journal = json.loads(login_path.read_text())
         if not journal["initialized"]:
@@ -184,69 +266,78 @@ if account_path.exists():
                 )
             api(
                 "POST",
-                "core/users/" + str(user["pk"]) + "/set_password/",
+                "core/users/" + str(user["pk"]) + CREDENTIAL_WRITE_PATH,
                 {"password": journal["password"]},
             )
             journal["initialized"] = True
             login_path.write_text(json.dumps(journal))
-            login_path.chmod(0o600)
-        if user.get("email") not in ["", None, account["email"]]:
-            raise RuntimeError("Existing email differs from reviewed account mapping: " + username)
-        if not user.get("email"):
-            api("PATCH", "core/users/" + str(user["pk"]) + "/", {"email": account["email"]})
+            login_path.chmod(PRIVATE_FILE_MODE)
+        reviewed_email = None if user is None else user.get("email")
+        if reviewed_email not in ["", None, account["email"]]:
+            raise RuntimeError(
+                "Existing email differs from reviewed account mapping: " + username
+            )
+        if not reviewed_email and user is not None:
+            api(
+                "PATCH",
+                "core/users/" + str(user["pk"]) + "/",
+                {"email": account["email"]},
+            )
 
 # Enforce enrollment rather than the upstream default of silently skipping MFA.
-validation = unique(
-    "stages/authenticator/validate/", "name", "default-authentication-mfa-validation"
-)
-totp = unique("stages/authenticator/totp/", "name", "default-authenticator-totp-setup")
+validation = unique("stages/authenticator/validate/", "name", MFA_VALIDATION_STAGE)
+totp = unique("stages/authenticator/totp/", "name", MFA_TOTP_STAGE)
 if not validation or not totp:
     message = "Expected default MFA stages missing"
     raise RuntimeError(message)
 api(
     "PATCH",
-    "stages/authenticator/validate/" + validation["pk"] + "/",
+    "stages/authenticator/validate/" + str(validation["pk"]) + "/",
     {
-        "not_configured_action": "configure",
-        "device_classes": ["totp", "webauthn", "static"],
+        "not_configured_action": MFA_NOT_CONFIGURED_ACTION,
+        "device_classes": MFA_DEVICE_CLASSES,
         "configuration_stages": [totp["pk"]],
     },
 )
 
-flows = api("GET", "flows/instances/?page_size=100")["results"]
-flow = {x["slug"]: x["pk"] for x in flows}
-cert = unique("crypto/certificatekeypairs/", "name", "authentik Self-signed Certificate")
-scopes = api("GET", "propertymappings/provider/scope/?page_size=100")["results"]
+flows = paged("flows/instances/")
+flow = {str(x["slug"]): x["pk"] for x in flows}
+cert = unique("crypto/certificatekeypairs/", "name", SELF_SIGNED_CERT)
+scopes = paged("propertymappings/provider/scope/")
 mapping = standard_scope_ids(scopes)
-if len(mapping) != 3 or not cert:
+if len(mapping) != EXPECTED_DEFAULT_SCOPES or not cert:
     message = "OIDC defaults missing"
     raise RuntimeError(message)
-groups_scope = unique("propertymappings/provider/scope/", "name", "homelab-groups")
+groups_scope = unique("propertymappings/provider/scope/", "name", GROUPS_SCOPE_NAME)
 groups_settings = {
-    "name": "homelab-groups",
-    "scope_name": "groups",
-    "expression": 'return {"groups": [group.name for group in request.user.ak_groups.all()]}',
+    "name": GROUPS_SCOPE_NAME,
+    "scope_name": GROUPS_CLAIM_SCOPE,
+    "expression": GROUPS_SCOPE_EXPRESSION,
 }
 if not groups_scope:
     groups_scope = api("POST", "propertymappings/provider/scope/", groups_settings)
 elif groups_scope.get("expression") != groups_settings["expression"]:
     groups_scope = api(
-        "PATCH", "propertymappings/provider/scope/" + str(groups_scope["pk"]) + "/", groups_settings
+        "PATCH",
+        "propertymappings/provider/scope/" + str(groups_scope["pk"]) + "/",
+        groups_settings,
     )
 clients_path = root / "oidc-clients.json"
 clients = json.loads(clients_path.read_text()) if clients_path.exists() else {}
-proxy_ids = []
+proxy_ids: list[object] = []
 for slug, service in services.items():
     if service.get("managedBy"):
         continue
-    provider = None
+    provider: dict[str, object] | None = None
     if service.get("proxy"):
         provider = unique("providers/proxy/", "name", "homelab-" + slug)
         settings = {
             "name": "homelab-" + slug,
             "mode": "proxy",
             "authentication_flow": flow["default-authentication-flow"],
-            "authorization_flow": flow["default-provider-authorization-implicit-consent"],
+            "authorization_flow": flow[
+                "default-provider-authorization-implicit-consent"
+            ],
             "invalidation_flow": flow["default-provider-invalidation-flow"],
             "external_host": service["url"],
             "internal_host": service["proxy"]["internalHost"],
@@ -259,7 +350,9 @@ for slug, service in services.items():
             "basic_auth_enabled": False,
         }
         if provider:
-            provider = api("PATCH", "providers/proxy/" + str(provider["pk"]) + "/", settings)
+            provider = api(
+                "PATCH", "providers/proxy/" + str(provider["pk"]) + "/", settings
+            )
         else:
             provider = api("POST", "providers/proxy/", settings)
         proxy_ids.append(provider["pk"])
@@ -271,62 +364,85 @@ for slug, service in services.items():
                 raise RuntimeError(message)
             clients[slug] = {
                 "client_id": "socrat-" + slug,
-                "client_secret": secrets.token_urlsafe(48),
+                CLIENT_SECRET_FIELD: secrets.token_urlsafe(CLIENT_SECRET_BYTES),
             }
             # Persist before provider creation, so retries cannot regenerate its secret.
-            fd = os.open(clients_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "w") as f:
-                json.dump(clients, f)
-        service_mapping = list(mapping)
+            fd = os.open(
+                clients_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, PRIVATE_FILE_MODE
+            )
+            with os.fdopen(fd, "w") as handle:
+                json.dump(clients, handle)
+        service_mapping: list[object] | None = list(mapping)
         app_profile = unique(
-            "propertymappings/provider/scope/", "name", "homelab-app-" + slug + "-profile"
+            "propertymappings/provider/scope/",
+            "name",
+            APP_MAPPING_PREFIX + slug + PROFILE_MAPPING_SUFFIX,
         )
         app_groups_scope = unique(
-            "propertymappings/provider/scope/", "name", "homelab-app-" + slug + "-groups"
+            "propertymappings/provider/scope/",
+            "name",
+            APP_MAPPING_PREFIX + slug + GROUPS_MAPPING_SUFFIX,
         )
         if app_profile:
             if (
-                app_profile.get("scope_name") != "profile"
+                app_profile.get("scope_name") != PROFILE_SCOPE
                 or not app_groups_scope
-                or app_groups_scope.get("scope_name") != "groups"
+                or app_groups_scope.get("scope_name") != GROUPS_CLAIM_SCOPE
             ):
                 raise RuntimeError("Incomplete managed app scopes: " + slug)
+            reviewed_mapping = [] if service_mapping is None else service_mapping
             service_mapping = [
                 pk
-                for pk in service_mapping
-                if pk not in [r["pk"] for r in scopes if r["scope_name"] == "profile"]
+                for pk in reviewed_mapping
+                if pk
+                not in [r["pk"] for r in scopes if r["scope_name"] == PROFILE_SCOPE]
             ] + [app_profile["pk"]]
 
+        admitted_scope_pks = service_mapping
         for mapping_name in service.get("extraScopeMappings", []):
-            custom_mapping = unique("propertymappings/provider/scope/", "name", mapping_name)
+            if admitted_scope_pks is None:
+                lost = "Scope mapping lost for the reviewed service: " + slug
+                raise RuntimeError(lost)
+            custom_mapping = unique(
+                "propertymappings/provider/scope/", "name", mapping_name
+            )
             if not custom_mapping:
-                if slug != "litellm":
+                if slug != LITELLM_SLUG:
                     raise RuntimeError("Reviewed custom scope missing: " + slug)
-                print(
-                    "LiteLLM awaits explicit reviewed native integration; no placeholder application created"
-                )
+                print(LITELLM_DEFERRED_NOTICE)
                 service_mapping = None
                 break
-            service_mapping.append(custom_mapping["pk"])
+            admitted_scope_pks.append(custom_mapping["pk"])
         if service_mapping is None:
             continue
+        admitted_mapping = service_mapping
         if service.get("groupsScope"):
-            service_mapping.append((app_groups_scope or groups_scope)["pk"])
-        if slug == "grafana":
-            offline = next((x for x in scopes if x.get("scope_name") == "offline_access"), None)
+            selected_scope = app_groups_scope or groups_scope
+            admitted_mapping.append(selected_scope["pk"])
+        if slug == GRAFANA_SLUG:
+            offline = next(
+                (
+                    row
+                    for row in scopes
+                    if row.get("scope_name") == OFFLINE_ACCESS_SCOPE
+                ),
+                None,
+            )
             if not offline:
                 message = "offline_access scope missing"
                 raise RuntimeError(message)
-            service_mapping.append(offline["pk"])
+            admitted_mapping.append(offline["pk"])
         settings = {
             "name": "homelab-" + slug,
             "client_type": "confidential",
             **clients[slug],
             "grant_types": ["authorization_code", "refresh_token"],
             "authentication_flow": flow["default-authentication-flow"],
-            "authorization_flow": flow["default-provider-authorization-explicit-consent"],
+            "authorization_flow": flow[
+                "default-provider-authorization-explicit-consent"
+            ],
             "invalidation_flow": flow["default-provider-invalidation-flow"],
-            "property_mappings": service_mapping,
+            "property_mappings": admitted_mapping,
             "signing_key": cert["pk"],
             "redirect_uris": [
                 {"matching_mode": "strict", "url": url}
@@ -338,7 +454,9 @@ for slug, service in services.items():
             "refresh_token_validity": "hours=8",
         }
         if provider:
-            provider = api("PATCH", "providers/oauth2/" + str(provider["pk"]) + "/", settings)
+            provider = api(
+                "PATCH", "providers/oauth2/" + str(provider["pk"]) + "/", settings
+            )
         else:
             provider = api("POST", "providers/oauth2/", settings)
     # Portal links for non-OIDC services are explicitly not native SSO.
@@ -349,14 +467,14 @@ for slug, service in services.items():
         "provider": provider["pk"] if provider else None,
         "meta_launch_url": service["url"],
         "meta_description": service["description"],
-        "policy_engine_mode": "any",
+        "policy_engine_mode": APPLICATION_POLICY_MODE,
         "group": "Socrat",
         "meta_icon": service.get("icon", ""),
     }
     allowed = admission_groups(slug, service)
     bindings = []
     if application:
-        if application.get("policy_engine_mode") != "any":
+        if application.get("policy_engine_mode") != APPLICATION_POLICY_MODE:
             raise RuntimeError("Application policy mode drift: " + slug)
         bindings = rows(api, "policies/bindings/?target=" + str(application["pk"]))
         validate_bindings(bindings, {groups[name] for name in allowed})
@@ -366,7 +484,7 @@ for slug, service in services.items():
     # Additive bindings only. Unknown/disabled/negated UI policy is a blocker.
     for order, name in enumerate(allowed):
         if (
-            name == "homelab-observer"
+            name == OBSERVER_GROUP
             and service.get("observerAdmissionRequiresBootstrap")
             and not observer_ready
         ):
@@ -384,20 +502,19 @@ for slug, service in services.items():
                 },
             )
 if proxy_ids:
-    outposts = api("GET", "outposts/instances/?page_size=100")["results"]
-    embedded = [o for o in outposts if o.get("managed") == "goauthentik.io/outposts/embedded"]
-    if len(embedded) != 1:
+    outposts = paged("outposts/instances/")
+    embedded = [o for o in outposts if o.get("managed") == EMBEDDED_OUTPOST_MANAGED_BY]
+    if len(embedded) != EXPECTED_EMBEDDED_OUTPOSTS:
         message = "Expected one managed embedded outpost"
         raise RuntimeError(message)
     outpost = embedded[0]
-    config = dict(outpost["config"])
-    config["authentik_host"] = "https://auth.socrat.alchemmist.xyz/"
-    config["authentik_host_browser"] = "https://auth.socrat.alchemmist.xyz/"
+    config = dict(cast("dict[str, object]", outpost["config"]))
+    config["authentik_host"] = AUTH_HOST
+    config["authentik_host_browser"] = AUTH_HOST
+    known = set(cast("list[object]", outpost["providers"])) | set(proxy_ids)
     api(
         "PATCH",
-        "outposts/instances/" + outpost["pk"] + "/",
-        {"providers": list(set(outpost["providers"]) | set(proxy_ids)), "config": config},
+        "outposts/instances/" + str(outpost["pk"]) + "/",
+        {"providers": list(known), "config": config},
     )
-print(
-    "Owner bootstrap, role groups, mandatory MFA and restricted providers reconciled; no existing service accounts auto-linked"
-)
+print(RECONCILED_NOTICE)

@@ -512,7 +512,9 @@ class NetBirdOIDCTests(unittest.TestCase):
         with pytest.raises(oidc.InventoryTypeError):
             oidc.issuer_from_netbird_config(self.config)
         assert self.run_tool("plan", "--netbird-config", str(self.config)) == (
-            1, "", "NetBird config has no server.auth.issuer string\n",
+            1,
+            "",
+            "NetBird config has no server.auth.issuer string\n",
         )
 
     def plan(self, *, config: bool = True) -> dict[str, object]:

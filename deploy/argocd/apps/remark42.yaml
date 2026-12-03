@@ -15,7 +15,7 @@ spec:
     helm:
       releaseName: remark42
       parameters:
-        - {name: publicWeb, value: 'true'}
+        - {name: publicWeb, value: "true"}
   destination:
     namespace: remark42
     server: https://kubernetes.default.svc

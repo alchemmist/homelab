@@ -579,8 +579,12 @@ class ReconcileTest(unittest.TestCase):
 def test_group_grant_excludes_resource_scoped_rules() -> None:
     """Group grants omit destinationResource; a host grant is not interchangeable."""
     rule: dict[str, object] = {
-        "enabled": True, "action": "accept", "protocol": "all", "bidirectional": False,
-        "sources": [{"id": "admin"}], "destinations": [{"id": "group"}],
+        "enabled": True,
+        "action": "accept",
+        "protocol": "all",
+        "bidirectional": False,
+        "sources": [{"id": "admin"}],
+        "destinations": [{"id": "group"}],
     }
     policy = {"enabled": True, "rules": [rule]}
     assert n.policy_ok(policy, "admin", group="group")

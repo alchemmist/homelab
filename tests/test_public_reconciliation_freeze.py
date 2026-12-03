@@ -16,7 +16,10 @@ def evidence():
             "spec": {"syncPolicy": {"automated": {"enabled": False}}},
             "status": {"operationState": {"phase": "Succeeded", "finishedAt": "now"}},
         }
-    return {"parent": app("root"), "children": [app("traefik-moscow"), app("vpn-transit")]}
+    root = app("root")
+    root["spec"]["syncPolicy"]["automated"] = {"prune":True,"selfHeal":True}
+    root["status"]["sync"] = {"status":"Synced"}
+    return {"parent": root, "children": [app("traefik-moscow"), app("vpn-transit")]}
 
 
 def test_complete_evidence():
@@ -38,7 +41,7 @@ def test_either_level_fails_closed(role, change):
     elif change == "enabled":
         app["spec"]["syncPolicy"]["automated"]["enabled"] = True
     elif change == "implicit":
-        del app["spec"]["syncPolicy"]["automated"]["enabled"]
+        app["spec"]["syncPolicy"]["automated"] = {}
     else:
         del app["status"]["operationState"]["finishedAt"]
     with pytest.raises(ValueError):

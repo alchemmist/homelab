@@ -40,6 +40,10 @@ def test_moscow_private_rehearsal() -> None:
     assert not pod["hostNetwork"]
     (container,) = pod["containers"]
     assert all("hostPort" not in p for p in container.get("ports", []))
+    health = next(p for p in container["ports"] if p["name"] == "health")
+    assert health["containerPort"] == 19090
+    assert container["readinessProbe"]["httpGet"]["port"] == "health"
+    assert container["livenessProbe"]["httpGet"]["port"] == "health"
     args = container["args"]
     assert not any(
         "http3" in a or "ingressendpoint" in a or "insecureskipverify" in a.lower() for a in args
@@ -112,3 +116,104 @@ def test_blog_ingress_uses_its_existing_tls_secret() -> None:
     assert hosts == {"alchemmist.xyz", "www.alchemmist.xyz"}
     (tls,) = spec["tls"]
     assert set(tls["hosts"]) == hosts and tls["secretName"] == "blog-tls"
+
+
+def test_candidate_public_bindings_are_the_only_render_change() -> None:
+    """The dormant handoff must publish exactly the data ports, never health."""
+    from pathlib import Path
+
+    import yaml
+
+    targets, _ = argocd_targets()
+    (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
+    baseline = render(target)
+    candidate = render({**target, "inline_values": {"rehearsal": True, "publicHostPorts": True}})
+    assert baseline and candidate
+    (dep,) = [o for o in candidate if o["kind"] == "Deployment"]
+    (container,) = dep["spec"]["template"]["spec"]["containers"]
+    ports = container["ports"]
+    public = [p for p in ports if "hostPort" in p]
+    catalog = Path(__file__).resolve().parents[1] / "deploy/public-web/entrances.yaml"
+    ip = yaml.safe_load(catalog.read_text())["replicas"]["moscow"]["publicIP"]
+    expected = {
+        ("TCP", 80, 8080),
+        ("TCP", 443, 8443),
+        ("UDP", 443, 8443),
+        ("TCP", 32053, 32053),
+        ("TCP", 32083, 32083),
+        ("TCP", 32084, 32084),
+        ("UDP", 32085, 32085),
+        ("UDP", 32086, 32086),
+    }
+    assert len(public) == len(expected)
+    assert all(p["hostIP"] == ip for p in public)
+    assert {(p["protocol"], p["hostPort"], p["containerPort"]) for p in public} == expected
+    ports[:] = [p for p in ports if "hostPort" not in p]
+    assert candidate == baseline
+
+
+def test_http_witness_only_adds_one_peer_and_one_port() -> None:
+    """The witness cannot implicitly expose health, HTTPS, or UDP."""
+    targets, _ = argocd_targets()
+    (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
+    flags = {"rehearsal": True, "publicHostPorts": True}
+    baseline = render({**target, "inline_values": flags})
+    candidate = render({**target, "inline_values": {**flags, "httpWitnessCIDR": "192.0.2.2/32"}})
+    assert baseline and candidate
+    (policy,) = [o for o in candidate if o["kind"] == "NetworkPolicy"]
+    assert policy["spec"]["ingress"].pop() == {
+        "from": [{"ipBlock": {"cidr": "192.0.2.2/32"}}],
+        "ports": [{"protocol": "TCP", "port": 8080}],
+    }
+    assert candidate == baseline
+
+
+def test_effective_application_handoff_and_return_preserve_private_workloads() -> None:
+    """The safe gap has neither public owner, not zero private relay replicas."""
+    targets, _ = argocd_targets()
+    (edge,) = [t for t in targets if t["release"] == "traefik-moscow"]
+    (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
+    baseline = render(edge) + render(relay)
+    previous = None
+    for parked, public in (
+        (False, False),
+        (True, False),
+        (True, True),
+        (True, False),
+        (False, False),
+    ):
+        docs = render(
+            {
+                **edge,
+                "inline_values": {
+                    **edge["inline_values"],
+                    "publicHostPorts": public,
+                    "httpWitnessCIDR": "",
+                },
+            }
+        ) + render(
+            {
+                **relay,
+                "inline_values": {
+                    **relay["inline_values"],
+                    "legacyPortOwner": "parked" if parked else "serving",
+                },
+            }
+        )
+        deployments = {d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "Deployment"}
+        old = deployments["vpn-transit"]
+        private = deployments["vpn-transit-rehearsal"]
+        candidate = deployments["traefik-moscow"]
+        assert old["template"]["spec"]["hostNetwork"] and old["replicas"] == int(not parked)
+        assert private["replicas"] == candidate["replicas"] == 1
+        assert not private["template"]["spec"].get("hostNetwork")
+        ports = candidate["template"]["spec"]["containers"][0]["ports"]
+        bindings = [p for p in ports if p.get("hostPort")]
+        assert len(bindings) == (8 if public else 0)
+        assert not (old["replicas"] and bindings)
+        if previous is not None:
+            assert len(docs) == len(previous)
+            delta = [a for a, b in zip(docs, previous, strict=True) if a != b]
+            assert len(delta) == 1 and delta[0]["kind"] == "Deployment"
+        previous = docs
+    assert previous == baseline

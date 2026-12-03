@@ -11,6 +11,9 @@ import time
 import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
+
+type _JSON = dict[str, object]
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY = ROOT / "deploy/monitoring/otel-migration-policy.json"
@@ -25,7 +28,7 @@ print(json.dumps({'hostname': socket.gethostname(), 'observedAt': time.time(),
 """
 
 
-def remote(host, arguments):
+def remote(host: str, arguments: list[str]) -> _JSON:
     result = subprocess.run(
         [
             "ssh",
@@ -44,14 +47,14 @@ def remote(host, arguments):
     if result.returncode:
         message = f"{host}: read-only probe failed (exit {result.returncode})"
         raise RuntimeError(message)
-    return json.loads(result.stdout)
+    return cast("_JSON", json.loads(result.stdout))
 
 
-def kube(host, namespace, *arguments):
+def kube(host: str, namespace: str, *arguments: str) -> _JSON:
     return remote(host, ["kubectl", "-n", namespace, *arguments])
 
 
-def prometheus(host, namespace, endpoint):
+def prometheus(host: str, namespace: str, endpoint: str) -> object:
     path = f"/api/v1/namespaces/{namespace}/services/http:kube-prometheus-stack-prometheus:9090/proxy/api/v1/{endpoint}"
     payload = kube(host, namespace, "get", "--raw", path)
     if payload.get("status") != "success":
@@ -60,17 +63,17 @@ def prometheus(host, namespace, endpoint):
     return payload["data"]
 
 
-def monitor_summary(document):
-    summaries = []
-    for item in document.get("items", []):
-        spec = item.get("spec", {})
-        endpoints = spec.get("endpoints", spec.get("podMetricsEndpoints", []))
-        metadata = item.get("metadata", {})
+def monitor_summary(document: _JSON) -> list[dict[str, object]]:
+    summaries: list[dict[str, object]] = []
+    for item in cast("list[_JSON]", document.get("items", [])):
+        spec = cast("_JSON", item.get("spec", {}))
+        endpoints = cast("list[_JSON]", spec.get("endpoints", spec.get("podMetricsEndpoints", [])))
+        metadata = cast("_JSON", item.get("metadata", {}))
         summaries.append(
             {
-                "kind": item["kind"],
-                "namespace": metadata["namespace"],
-                "name": metadata["name"],
+                "kind": cast("str", item["kind"]),
+                "namespace": cast("str", metadata["namespace"]),
+                "name": cast("str", metadata["name"]),
                 "endpointCount": len(endpoints),
                 "intervals": [endpoint.get("interval", "inherited") for endpoint in endpoints],
                 "requiresAuthentication": any(
@@ -91,7 +94,7 @@ def monitor_summary(document):
     return summaries
 
 
-def native_query(host, namespace, expression):
+def native_query(host: str, namespace: str, expression: str) -> _JSON:
     return remote(
         host,
         [
@@ -113,22 +116,28 @@ def native_query(host, namespace, expression):
     )
 
 
-def collect(policy, host):
-    namespace = policy["namespace"]
-    nodes = {}
-    for node in policy["nodes"]:
+def collect(policy: _JSON, host: str) -> dict[str, object]:
+    namespace = cast("str", policy["namespace"])
+    nodes: dict[str, _JSON] = {}
+    for node in cast("list[str]", policy["nodes"]):
         nodes[node] = remote(node, ["python3", "-c", NODE_PROBE])
-    resources = kube(host, namespace, "get", "prometheus", "-o", "json")["items"]
+    resources = cast(
+        "list[_JSON]", kube(host, namespace, "get", "prometheus", "-o", "json")["items"]
+    )
     native = any(
-        item["spec"].get("enableOTLPReceiver") and item["spec"].get("listenLocal")
+        cast("_JSON", item["spec"]).get("enableOTLPReceiver")
+        and cast("_JSON", item["spec"]).get("listenLocal")
         for item in resources
     )
     if native:
-        points = native_query(host, namespace, "up and (time()-timestamp(up)<20)")
+        points = cast(
+            "list[_JSON]",
+            native_query(host, namespace, "up and (time()-timestamp(up)<20)"),
+        )
         targets = [
             {
                 "labels": point["metric"],
-                "health": "up" if point["value"][1] == "1" else "down",
+                "health": "up" if cast("list[object]", point["value"])[1] == "1" else "down",
                 "scrapeInterval": "5s",
                 "scrapeTimeout": "4s",
             }
@@ -138,11 +147,12 @@ def collect(policy, host):
             message = "Native production has fewer than the contracted 78 fresh source targets"
             raise RuntimeError(message)
     else:
-        targets = prometheus(host, namespace, "targets")["activeTargets"]
+        targets_raw = prometheus(host, namespace, "targets")
+        targets = cast("list[_JSON]", cast("_JSON", targets_raw)["activeTargets"])
     target_summaries = [
         {
-            "job": target.get("labels", {}).get("job"),
-            "instance": target.get("labels", {}).get("instance"),
+            "job": cast("_JSON", target.get("labels", {})).get("job"),
+            "instance": cast("_JSON", target.get("labels", {})).get("instance"),
             "health": target.get("health"),
             "scrapeInterval": target.get("scrapeInterval"),
             "scrapeTimeout": target.get("scrapeTimeout"),
@@ -151,13 +161,13 @@ def collect(policy, host):
     ]
     prometheus_summaries = [
         {
-            "name": item["metadata"]["name"],
-            "version": item["spec"].get("version"),
-            "scrapeInterval": item["spec"].get("scrapeInterval"),
-            "evaluationInterval": item["spec"].get("evaluationInterval"),
-            "retention": item["spec"].get("retention"),
-            "enableAdminAPI": item["spec"].get("enableAdminAPI", False),
-            "enableOTLPReceiver": item["spec"].get("enableOTLPReceiver", False),
+            "name": cast("str", cast("_JSON", item["metadata"])["name"]),
+            "version": cast("_JSON", item["spec"]).get("version"),
+            "scrapeInterval": cast("_JSON", item["spec"]).get("scrapeInterval"),
+            "evaluationInterval": cast("_JSON", item["spec"]).get("evaluationInterval"),
+            "retention": cast("_JSON", item["spec"]).get("retention"),
+            "enableAdminAPI": cast("_JSON", item["spec"]).get("enableAdminAPI", False),
+            "enableOTLPReceiver": cast("_JSON", item["spec"]).get("enableOTLPReceiver", False),
         }
         for item in resources
     ]
@@ -172,15 +182,18 @@ def collect(policy, host):
     )
     disk_query = urllib.parse.urlencode({"query": "socrat_metrics_directory_bytes"})
     disk_result = (
-        native_query(host, namespace, "socrat_metrics_directory_bytes")
+        cast("list[_JSON]", native_query(host, namespace, "socrat_metrics_directory_bytes"))
         if native
-        else prometheus(host, namespace, "query?" + disk_query)["result"]
+        else cast(
+            "list[_JSON]",
+            cast("_JSON", prometheus(host, namespace, "query?" + disk_query))["result"],
+        )
     )
     directories = [
         {
-            "node": item["metric"].get("node"),
-            "role": item["metric"].get("role"),
-            "bytes": int(float(item["value"][1])),
+            "node": cast("_JSON", item["metric"]).get("node"),
+            "role": cast("_JSON", item["metric"]).get("role"),
+            "bytes": int(float(cast("float", cast("list[object]", item["value"])[1]))),
         }
         for item in disk_result
     ]
@@ -195,7 +208,7 @@ def collect(policy, host):
     }
 
 
-def nonnegative(value):
+def nonnegative(value: object) -> bool:
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
@@ -210,10 +223,19 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def node_errors(node, reservation, inventory, capacity, now, maximum_age, fraction):
+def node_errors(
+    node: str,
+    reservation: _JSON,
+    inventory: _JSON,
+    capacity: dict[str, dict[str, object]],
+    now: float,
+    maximum_age: object,
+    fraction: object,
+) -> list[str]:
     """Validate one node's observation and reservation; return error strings."""
-    errors = []
-    observed = inventory.get("nodes", {}).get(node)
+    errors: list[str] = []
+    nodes = cast("_JSON", inventory.get("nodes", {}))
+    observed = cast("_JSON | None", nodes.get(node))
     if observed is None:
         errors.append(f"{node}: missing capacity observation")
         return errors
@@ -228,10 +250,10 @@ def node_errors(node, reservation, inventory, capacity, now, maximum_age, fracti
         return errors
     if observed["hostname"] != node:
         errors.append(f"{node}: SSH alias resolved to a different hostname")
-    age = now - observed["observedAt"]
-    if age < -60 or age > maximum_age:
+    age = now - cast("float", observed["observedAt"])
+    if age < -60 or age > cast("float", maximum_age):
         errors.append(f"{node}: stale or future capacity observation")
-    components = reservation["components"]
+    components = cast("dict[str, object]", reservation["components"])
     values = [
         reservation[key]
         for key in (
@@ -244,32 +266,36 @@ def node_errors(node, reservation, inventory, capacity, now, maximum_age, fracti
         message = f"{node}: invalid resource reservation"
         raise ValueError(message)
     disk_floor = max(
-        reservation["minimumFreeBytes"],
-        math.ceil(observed["diskTotalBytes"] * fraction),
+        cast("float", reservation["minimumFreeBytes"]),
+        math.ceil(cast("float", observed["diskTotalBytes"]) * cast("float", fraction)),
     )
-    disk_after = observed["diskAvailableBytes"] - reservation["projectedAdditionalDiskBytes"]
-    required_memory = sum(components.values()) + reservation["minimumAvailableMemoryBytes"]
+    disk_after = cast("float", observed["diskAvailableBytes"]) - cast(
+        "float", reservation["projectedAdditionalDiskBytes"]
+    )
+    required_memory = sum(cast("list[float]", list(components.values()))) + cast(
+        "float", reservation["minimumAvailableMemoryBytes"]
+    )
     capacity_line = {
         "diskAfterPeakBytes": disk_after,
         "diskFloorBytes": disk_floor,
         "memoryAvailableBytes": observed["memoryAvailableBytes"],
         "memoryRequiredBytes": required_memory,
-        "additionalComponentMemoryBytes": sum(components.values()),
+        "additionalComponentMemoryBytes": sum(cast("list[float]", list(components.values()))),
     }
     capacity[node] = capacity_line
     if disk_after < disk_floor:
         errors.append(f"{node}: projected disk space violates the reserve")
-    if observed["memoryAvailableBytes"] < required_memory:
+    if cast("float", observed["memoryAvailableBytes"]) < required_memory:
         errors.append(
             f"{node}: insufficient available memory for bounded component budgets and reserve"
         )
     return errors
 
 
-def evaluate(policy, inventory, now=None):
-    now = time.time() if now is None else now
-    errors: list[object] = []
-    capacity: dict[object, object] = {}
+def evaluate(policy: _JSON, inventory: _JSON, now: float | None = None) -> dict[str, object]:
+    now_value = time.time() if now is None else now
+    errors: list[str] = []
+    capacity: dict[str, dict[str, object]] = {}
     require(
         all(
             [
@@ -280,20 +306,24 @@ def evaluate(policy, inventory, now=None):
         "Unsupported migration policy or inventory version",
     )
     fraction = policy["minimumFreeFraction"]
+    fraction_value = cast("float", fraction)
     require(
-        nonnegative(fraction) and fraction >= 0.2 and fraction < 1,
+        nonnegative(fraction) and fraction_value >= 0.2 and fraction_value < 1,
         "Free-space fraction must be at least 0.2 and less than 1",
     )
     maximum_age = policy["maximumObservationAgeSeconds"]
+    maximum_age_value = cast("float", maximum_age)
     require(
-        nonnegative(maximum_age) and 0 < maximum_age <= 900,
+        nonnegative(maximum_age) and 0 < maximum_age_value <= 900,
         "Observation lifetime must be at most 900 seconds",
     )
-    for node, reservation in policy["nodes"].items():
+    for node, reservation in cast("dict[str, _JSON]", policy["nodes"]).items():
         errors.extend(
-            node_errors(node, reservation, inventory, capacity, now, maximum_age, fraction)
+            node_errors(
+                node, reservation, inventory, capacity, now_value, maximum_age_value, fraction_value
+            )
         )
-    targets = inventory.get("targets", [])
+    targets = cast("list[_JSON]", inventory.get("targets", []))
     if not targets:
         errors.append("No live scrape targets were inventoried")
     elif any(target.get("health") != "up" for target in targets):
@@ -317,7 +347,7 @@ def evaluate(policy, inventory, now=None):
     }
 
 
-def save(path, document) -> None:
+def save(path: Path, document: object) -> None:
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as stream:
         json.dump(document, stream, indent=2, allow_nan=False)
