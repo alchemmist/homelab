@@ -174,7 +174,11 @@ def render(
         lines.append(f"{name} IN A {address}")
     if moscow_canary:
         # A disposable HTTP-01 owner, never a member of the health-driven set.
-        if any(row.split()[0].lower() == MOSCOW_CANARY for row in lines):
+        if any(
+            fields[0].lower() == MOSCOW_CANARY
+            for row in lines
+            if len(fields := row.split()) >= 3 and fields[1] == "IN"
+        ):
             msg = "Canary owner already exists"
             raise ValueError(msg)
         lines.append(f"{MOSCOW_CANARY} IN A {MOSCOW}")
