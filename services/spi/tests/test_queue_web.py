@@ -10,7 +10,7 @@ import sys
 import threading
 import unittest
 from pathlib import Path
-from typing import TYPE_CHECKING, Final, cast, override
+from typing import TYPE_CHECKING, override
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,9 +33,8 @@ else:
     BaseServer = web.Server
 
 if TYPE_CHECKING:
-    import http.server
     import socket
-
+    from http.server import BaseHTTPRequestHandler
     from unittest.mock import _patch
 
 
@@ -45,8 +44,8 @@ class CompletedRequestServer(BaseServer):
     @override
     def __init__(
         self,
-        server_address: "tuple[str | bytes | bytearray, int]",
-        RequestHandlerClass: "type[http.server.BaseHTTPRequestHandler]",
+        server_address: tuple[str | bytes | bytearray, int],
+        RequestHandlerClass: type[BaseHTTPRequestHandler],
         bind_and_activate: bool = True,
     ) -> None:
         """Arm the completion event the handler thread sets."""
@@ -57,7 +56,7 @@ class CompletedRequestServer(BaseServer):
 
     @override
     def process_request_thread(
-        self, request: "socket.socket | tuple[bytes, socket.socket]",
+        self, request: socket.socket | tuple[bytes, socket.socket],
         client_address: tuple[str, int]
     ) -> None:
         """Publish cleanup completion even when the handler thread raises."""
@@ -70,9 +69,9 @@ class CompletedRequestServer(BaseServer):
 class QueueWebTests(unittest.TestCase):
     """HTTP behaviour of the operator UI in front of the queue API."""
 
-    server: "CompletedRequestServer"
+    server: CompletedRequestServer
     thread: threading.Thread
-    auth_patch: "_patch[Mock]"
+    auth_patch: _patch[Mock]
 
     @classmethod
     @override
@@ -251,7 +250,7 @@ class QueueWebTests(unittest.TestCase):
         # A dedicated server avoids racing cleanup of the previous test's request.
         server = web.Server(("127.0.0.1", 0), web.Handler)
         for _ in range(8):
-            assert server.slots.acquire(False)
+            assert server.slots.acquire(blocking=False)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
@@ -343,7 +342,8 @@ class LogoutBrowserTests(unittest.TestCase):
 
     def test_safe_logout_failure_messages_and_redirects(self) -> None:
         """Logout failures show the HTTP status, never private details."""
-        program = r"""
+        program = (
+            r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(process.argv[1],'utf8');
 const logout=source.slice(source.indexOf("$('logout').onclick"));
@@ -353,7 +353,10 @@ const logout=source.slice(source.indexOf("$('logout').onclick"));
   const context={busy:false,stopLoading:()=>{},$:id=>id==='logout'?button:status,
     window:{location:{assign:path=>redirects.push(path)}},
     AbortSignal:{timeout:()=>({})},fetch:async()=>{
-     if(typeof scenario==='string')throw Object.assign(new Error('PRIVATE_DIAGNOSTIC'),{name:scenario});
+"""
+            "     if(typeof scenario==='string')throw Object.assign(new Error('PRIVATE_DIAG"
+            "NOSTIC'),{name:scenario});"
+            r"""
      return {ok:scenario===200,status:scenario};
     }};
   vm.runInNewContext(logout,context);await button.onclick();
@@ -367,6 +370,7 @@ const logout=source.slice(source.indexOf("$('logout').onclick"));
  }
 })().catch(e=>{console.error(e);process.exitCode=1});
 """
+        )
         subprocess.run(
             ["node", "-e", program, str(ROOT / "frontend/app.js")], check=True, timeout=10
         )
