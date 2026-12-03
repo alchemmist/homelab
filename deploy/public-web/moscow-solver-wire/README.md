@@ -130,3 +130,22 @@ removed. This was a **new Order**, not recovery of the invalid one or renewal.
 No external CA addresses were inferred: the fixture Pod selector is not a
 production allowlist and no public port was exposed. Removed fixture namespaces,
 chart/CRDs, RBAC, leader leases and temporary endpoint key; stopped the VM.
+
+### Scheduled private renewal and served leaf rotation — 3 December 2026 UTC
+
+Kept separate lab CA Pod and controller self-check permissions, solver backend
+policy and a native TLS Ingress referring to the fixture Certificate's Secret.
+Disabled Pebble authorization reuse and selected the 120-second default profile
+explicitly. An earlier unpinned-profile run only verified revision 1 during its
+210-second observation; Pebble may choose any configured profile when omitted.
+No renewal command, Certificate edit, deletion, clock change or Secret read.
+
+Same Certificate UID and generation: revision 1 validity 01:26:19–01:28:18 UTC,
+renewal scheduled 01:27:38; revision 2 validity began 01:27:56 UTC. Two distinct
+Challenge UIDs and paths returned their exact key authorizations. For each revision,
+a fresh Traefik TLS handshake verified the hostname and fixture root and its leaf
+SHA-256 matched the owned revision's CertificateRequest. The fingerprints differed.
+Both retired challenge paths returned 404 after revision 2. This was a private CA,
+not public trust, external DNS, a production renewal or isolated-site acceptance.
+Removed test resources, chart/CRDs, leader leases and temporary endpoint key and
+root file; stopped VM. No changes to production.
