@@ -10,8 +10,8 @@ import ipaddress
 import json
 import re
 import subprocess
-from urllib.parse import parse_qsl, urlsplit
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 

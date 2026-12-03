@@ -1229,3 +1229,15 @@ Challenge, ACME traffic, account read or externally validated token. Do not appl
 the entire k3s playbook or broaden the selector for a canary. The unlabelled
 fallback still applies to that name under the proposed configuration; a consumer
 requiring the public label will not discover its temporary Ingress via that label.
+
+At `69eb1f0b9` the tracked identity/rustfs-public-reader Ingress gained only
+`socrat.alchemmist.xyz` `/public/` at its existing priority 155. Applied the
+single Git-rendered rule with live spec/resourceVersion preconditions after
+server dry-run; did not sync the OutOfSync RustFS app. The unmanaged priority-160
+Ingress still wins where watched and was not edited. NL watches identity but
+not rustfs. No TLS pin, bucket policy, backend, root route or Secret changed.
+Rollback: revert the alias flag/catalog row and remove only the matching rule
+from that Ingress with fresh preconditions. Do not remove the legacy route.
+The [external sample](https://github.com/alchemmist/homelab/actions/runs/47017777271)
+matched the exact public PNG range on both names at all three IPs; 107/108
+route checks matched overall (Bot/NL did not). Self-IP DNS still failed.
