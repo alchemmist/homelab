@@ -52,6 +52,22 @@ IDP = "auth.socrat.alchemmist.xyz"
 DISCOVERY = "/application/o/monori/.well-known/openid-configuration"
 OIDC_BASE = "https://auth.socrat.alchemmist.xyz/application/o/"
 SEARCH = "search.socrat.alchemmist.xyz"
+PUBLIC_READERS = ("socrat.alchemmist.xyz", "rustfs.socrat.alchemmist.xyz")
+PUBLIC_PNG = "/public/wiki/rancher-secrets/type-fbebfdb07632.png"
+PREFIX_SHA = "0b7ae716303b389a097be093161e9a650776aac4cad6663ec1105258ca21029d"
+SYNC_HEALTH = "/rest/noauth/health"
+SYNC = "0.socrat.alchemmist.xyz"
+GATEWAY = "1.socrat.alchemmist.xyz"
+NETBIRD = "netbird.socrat.alchemmist.xyz"
+MODELS = ("llm.alchemmist.xyz", "litellm.socrat.alchemmist.xyz")
+MODEL_DENIAL = {
+    "error": {
+        "message": "Authentication Error, No api key passed in.",
+        "type": "auth_error",
+        "param": "None",
+        "code": "401",
+    }
+}
 ROOT_TITLES = {
     BLOG: b"<title>Personal blog of Anton Grishin</title>",
     "alchemmist.xyz": b"<title>Personal blog of Anton Grishin</title>",
@@ -60,6 +76,13 @@ ROOT_TITLES = {
 }
 # Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
 JSON_FIELDS = {
+    (SYNC, SYNC_HEALTH): (b"200", {"status": "OK"}),
+    (GATEWAY, SYNC_HEALTH): (
+        b"410",
+        {"error": "socrat-1 is gateway-only; no Syncthing device is enrolled here"},
+    ),
+    (NETBIRD, "/api/users"): (b"401", {"message": "no valid authentication provided", "code": 401}),
+    **{(h, "/v1/models"): (b"401", MODEL_DENIAL) for h in MODELS},
     (IDP, DISCOVERY): (
         b"200",
         {
@@ -83,6 +106,11 @@ JSON_FIELDS = {
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
 PATHS = {
+    **dict.fromkeys(PUBLIC_READERS, PUBLIC_PNG),
+    **dict.fromkeys(MODELS, "/v1/models"),
+    SYNC: SYNC_HEALTH,
+    GATEWAY: SYNC_HEALTH,
+    NETBIRD: "/api/users",
     N8N: "/healthz",
     IMG: "/healthz",
     RANCHER: "/ping",
@@ -170,7 +198,8 @@ def _path(host, ip, path):
         "--max-time",
         "7",
         "--max-filesize",
-        str(LIMIT),
+        str(512 if host in PUBLIC_READERS else LIMIT),
+        *(["--range", "0-31"] if host in PUBLIC_READERS else []),
         "--resolve",
         f"{host}:443:{ip}",
         "--header",
@@ -194,6 +223,12 @@ def _path(host, ip, path):
             63: "oversize",
         }.get(r.returncode, "transfer-failed")
     output = r.stdout
+    if host in PUBLIC_READERS:
+        output, sep, span = output.rpartition(b"\n")
+        if sep and output.endswith(b"\n404 text/plain; charset=utf-8"):
+            return "public-object-not-found"
+        if not sep or span != b"bytes 0-31/121274":
+            return "unexpected-public-range"
     if login:
         output, sep, location = output.rpartition(b"\n")
         if not sep or location != b"/auth/login?next=%2F":
@@ -211,6 +246,15 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if host in PUBLIC_READERS:
+        if (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
+            b"206",
+            b"image/png",
+            32,
+            PREFIX_SHA,
+        ):
+            return "matched"
+        return "unexpected-public-range"
     if host == IMG or (host == RANCHER and path == "/ping"):
         expected = (b"204", b"", b"") if host == IMG else (b"200", b"text/plain", b"pong")
         return "matched" if (code, mime, body) == expected else "unexpected-application-response"

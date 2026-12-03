@@ -879,3 +879,26 @@ def test_extra_public_read_contracts(monkeypatch, host, path, response, ok):
         lambda *args, **kwargs: SimpleNamespace(stdout=response, returncode=0),
     )
     assert (checks._path(host, "192.0.2.1", path) == "matched") is ok
+
+
+@pytest.mark.parametrize(
+    "suffix,matched",
+    [
+        (b"206 image/png\nbytes 0-31/121274", True),
+        (b"200 image/png\nbytes 0-31/121274", False),
+        (b"206 image/png\nbytes 1-32/121274", False),
+    ],
+)
+def test_reader_requires_exact_partial_content(monkeypatch, suffix, matched):
+    import hashlib
+
+    prefix = bytes(range(32))
+    monkeypatch.setattr(checks, "PREFIX_SHA", hashlib.sha256(prefix).hexdigest())
+
+    def run(args, **kwargs):
+        assert args[args.index("--range") + 1] == "0-31"
+        return SimpleNamespace(stdout=prefix + b"\n" + suffix, returncode=0)
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    for host in checks.PUBLIC_READERS:
+        assert (checks._path(host, "192.0.2.1", checks.PUBLIC_PNG) == "matched") is matched
