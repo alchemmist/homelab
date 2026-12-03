@@ -390,6 +390,7 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # responsive.py, and the name cannot instead live only on the Image class because the
 # PIL.Image package namespace wins over the re-exported class. A001 would rename that
 # declaration away from the vendor spelling, exactly like the three precedents above,
-# so the rule is silenced for this one file. The repository's own code has no A001
-# violation, so the exception cannot mask a first-party builtin shadow.
+# so it joins A002 in this per-file ignore rather than a `# noqa` suppression, which
+# strict_guard forbids. The repository's own code has no A001 violation, so the
+# exception cannot mask a first-party builtin shadow.
 "ci/quality/stubs/PIL/Image/__init__.pyi" = ["A001", "A002"]
