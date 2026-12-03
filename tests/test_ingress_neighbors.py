@@ -91,9 +91,7 @@ class IngressNeighborsTest(unittest.TestCase):
     def test_backup_announces_only_physical_address_to_both_neighbors(self) -> None:
         """Announce only the physical address while backup."""
         frames = NEIGHBORS.frames_for_interface(config(), state())
-        assert [socket.inet_ntoa(frame[28:32]) for frame in frames] == [
-            "192.168.0.24"
-        ] * 2
+        assert [socket.inet_ntoa(frame[28:32]) for frame in frames] == ["192.168.0.24"] * 2
         assert [socket.inet_ntoa(frame[38:42]) for frame in frames] == [
             "192.168.0.1",
             "192.168.0.23",
@@ -102,9 +100,9 @@ class IngressNeighborsTest(unittest.TestCase):
     def test_owner_also_announces_vip_to_both_neighbors(self) -> None:
         """Announce the VIP to both neighbors once the node owns it."""
         frames = NEIGHBORS.frames_for_interface(config(), state(vip=True))
-        assert [socket.inet_ntoa(frame[28:32]) for frame in frames] == [
-            "192.168.0.24"
-        ] * 2 + ["192.168.0.250"] * 2
+        assert [socket.inet_ntoa(frame[28:32]) for frame in frames] == ["192.168.0.24"] * 2 + [
+            "192.168.0.250"
+        ] * 2
 
     def test_physical_address_must_exist_before_any_socket_is_opened(self) -> None:
         """Refuse a missing physical address before opening any socket."""

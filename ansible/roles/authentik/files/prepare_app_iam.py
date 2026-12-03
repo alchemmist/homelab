@@ -119,9 +119,7 @@ def require(condition: object, message: str) -> None:
 
 def encoded(value: object) -> bytes:
     """Return canonical JSON bytes: key order and spacing never affect a digest."""
-    return json.dumps(
-        value, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
 def digest(value: object) -> str:
@@ -259,9 +257,7 @@ def unique(items: Rows, key: str) -> dict[Identity, Record]:
     for item in items:
         require(
             key in item
-            and (
-                type(item[key]) in (str, int) if key == "pk" else type(item[key]) is str
-            )
+            and (type(item[key]) in (str, int) if key == "pk" else type(item[key]) is str)
             and item[key] not in result,
             "Missing/ambiguous inventory identity",
         )
@@ -336,16 +332,12 @@ def evidence_input(path: Path | None) -> Evidence | None:
         set(evidence) == required
         and evidence["version"] == 1
         and evidence["writers_paused"] is True
-        and re.fullmatch(r"[0-9a-f]{40}", cast("str", evidence["reviewed_commit"]))
-        is not None
+        and re.fullmatch(r"[0-9a-f]{40}", cast("str", evidence["reviewed_commit"])) is not None
         and all(
             re.fullmatch(r"[0-9a-f]{64}", cast("str", evidence[k])) is not None
             for k in ("reviewed_tool_sha256", "backup_sha256", "restore_test_sha256")
         )
-        and all(
-            cast("str", evidence[k]).strip()
-            for k in ("recovery_owner", "change_window")
-        )
+        and all(cast("str", evidence[k]).strip() for k in ("recovery_owner", "change_window"))
         and evidence["reviewed_tool_sha256"] == tool_hash(),
         "Reviewed backup/recovery evidence invalid",
     )
@@ -389,28 +381,20 @@ def build_plan(
         for slug, s in services.items()
         if s.get("appRoles")
     }
-    require(
-        actual == {k: set(v) for k, v in ALLOWLIST.items()}, "Catalog allowlist changed"
-    )
+    require(actual == {k: set(v) for k, v in ALLOWLIST.items()}, "Catalog allowlist changed")
     require(
         all(reviewed.get(n, {}).get("idpUserUuid") == u for n, u in PINNED.items()),
         "Reviewed owner/Tim UUID mismatch",
     )
     state = snapshot(api)
-    groups: dict[Name, Record] = cast(
-        "dict[Name, Record]", unique(state["core/groups/"], "name")
-    )
-    users: dict[Name, Record] = cast(
-        "dict[Name, Record]", unique(state["core/users/"], "username")
-    )
+    groups: dict[Name, Record] = cast("dict[Name, Record]", unique(state["core/groups/"], "name"))
+    users: dict[Name, Record] = cast("dict[Name, Record]", unique(state["core/users/"], "username"))
     unique(state["core/users/"], "uuid")
     apps: dict[Name, Record] = cast(
         "dict[Name, Record]", unique(state["core/applications/"], "slug")
     )
     providers = unique(state["providers/all/"], "pk")
-    names: set[Name] = {
-        f"app-{slug}-{role}" for slug, roles in ALLOWLIST.items() for role in roles
-    }
+    names: set[Name] = {f"app-{slug}-{role}" for slug, roles in ALLOWLIST.items() for role in roles}
     require(
         # groups is indexed by "name", which unique() proved is always a str.
         not any(
@@ -483,9 +467,7 @@ def build_plan(
                 "Unexpected/duplicate/incomplete application binding",
             )
             seen.add(group)
-        require(
-            {groups[n]["pk"] for n in legacy_names} <= seen, "Legacy binding missing"
-        )
+        require({groups[n]["pk"] for n in legacy_names} <= seen, "Legacy binding missing")
         if stage == "groups+empty-bindings":
             operations.extend(
                 {
@@ -530,9 +512,7 @@ def build_plan(
 def locked(root: Path) -> Iterator[None]:
     """Hold the exclusive preparation lock without unlinking its inode."""
     private(root, directory=True)
-    fd = os.open(
-        root / ".app-iam-prepare.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600
-    )
+    fd = os.open(root / ".app-iam-prepare.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
         private(root / ".app-iam-prepare.lock")
         try:
@@ -601,8 +581,7 @@ def apply_plan(
         if status.exists():
             private(status)
         require(
-            status.exists()
-            and json.loads(status.read_text()).get("status") == "complete",
+            status.exists() and json.loads(status.read_text()).get("status") == "complete",
             "Unresolved prior journal; manual inventory/review required",
         )
     run = journals / str(uuid4())
@@ -626,8 +605,7 @@ def apply_plan(
             require(
                 "pk" in created
                 and all(
-                    created.get(k) == v
-                    for k, v in cast("Record", operation["payload"]).items()
+                    created.get(k) == v for k, v in cast("Record", operation["payload"]).items()
                 ),
                 "Create response mismatch; stop and inventory",
             )
@@ -640,8 +618,7 @@ def apply_plan(
                     "Create binding response incomplete",
                 )
             require(
-                created["pk"]
-                not in unique(state[cast("str", operation["path"])], "pk"),
+                created["pk"] not in unique(state[cast("str", operation["path"])], "pk"),
                 "Create returned pre-existing object; stop",
             )
             entry.update(status="created", pk=created["pk"])
@@ -675,9 +652,7 @@ def main() -> int:
     """Plan, check, or apply the requested preparation stage under the local lock."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
-    parser.add_argument(
-        "action", choices=("plan", "check", "apply"), default="plan", nargs="?"
-    )
+    parser.add_argument("action", choices=("plan", "check", "apply"), default="plan", nargs="?")
     parser.add_argument(
         "--stage",
         choices=("groups-only", "groups+empty-bindings"),
@@ -701,9 +676,7 @@ def main() -> int:
                 evidence,
                 args.approve_sha256,
             )
-            print(
-                f"PASS: {count} verified create requests; no assignments or native rollout"
-            )
+            print(f"PASS: {count} verified create requests; no assignments or native rollout")
             return 0
         plan, _ = build_plan(api, services, reviewed, args.stage, evidence)
         # Only the request allowlist and hashes, never an API response.

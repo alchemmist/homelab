@@ -80,9 +80,7 @@ if TYPE_CHECKING:
     class WikiCursor(Protocol):
         """The single query the guard runs against the linked-account table."""
 
-        def execute(
-            self, statement: str, parameters: tuple[object, ...]
-        ) -> WikiStatement:
+        def execute(self, statement: str, parameters: tuple[object, ...]) -> WikiStatement:
             """Run one statement; only the fixed SELECT below is ever passed."""
             ...
 
@@ -175,9 +173,7 @@ class MembershipReader:
                 headers={"Authorization": "Bearer " + token},
             )
             try:
-                with self.http.open(
-                    request, timeout=REQUEST_TIMEOUT_SECONDS
-                ) as response:
+                with self.http.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
                     raw = response.read(MAX_RESPONSE_BYTES + 1)
                     payload = json.loads(raw)
             except Exception:
@@ -222,9 +218,7 @@ class MembershipReader:
             ) != len(groups):
                 message = "Ambiguous membership snapshot"
                 raise RuntimeError(message)
-            self.groups = {
-                cast("GroupPk", g["pk"]): cast("GroupName", g["name"]) for g in groups
-            }
+            self.groups = {cast("GroupPk", g["pk"]): cast("GroupName", g["name"]) for g in groups}
             self.users = {cast("Subject", u["uuid"]): u for u in users}
             self.expires = time.monotonic() + self.ttl
 
@@ -295,9 +289,7 @@ def cached_items(
             return None, None
         message = "Native cache identity mismatch"
         raise RuntimeError(message)
-    if not isinstance(cache, dict) or not isinstance(
-        cache.get("Items"), (list, type(None))
-    ):
+    if not isinstance(cache, dict) or not isinstance(cache.get("Items"), (list, type(None))):
         message = "Malformed generic OIDC cache"
         raise RuntimeError(message)
     old = cast("list[Document]", cache["Items"]) or []
@@ -391,11 +383,7 @@ def install_wiki_guard(store: WikiStore) -> None:
         def checked(token: str) -> Document | None:
             auth = original(token)
             user = sub_document(auth, "user") if auth else {}
-            if (
-                not auth
-                or user.get("role") != "reader"
-                or user.get("id") in store.local_owners
-            ):
+            if not auth or user.get("role") != "reader" or user.get("id") in store.local_owners:
                 return auth
             with store.connect() as db:
                 statement = db.execute(
@@ -436,9 +424,7 @@ def reconcile_rancher() -> None:
         + os.getenv("KUBERNETES_SERVICE_PORT_HTTPS", "443")
     )
     ca = "/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
-    token = (
-        Path("/var/run/secrets/kubernetes.io/serviceaccount/token").read_text().strip()
-    )
+    token = Path("/var/run/secrets/kubernetes.io/serviceaccount/token").read_text().strip()
     http = opener(ssl.create_default_context(cafile=ca))
     prefix = "/apis/management.cattle.io/v3/"
 
@@ -468,9 +454,7 @@ def reconcile_rancher() -> None:
                 "GET",
                 path
                 + f"?limit={NATIVE_PAGE_SIZE}"
-                + (
-                    "&continue=" + urllib.parse.quote(cursor, safe="") if cursor else ""
-                ),
+                + ("&continue=" + urllib.parse.quote(cursor, safe="") if cursor else ""),
             )
             result.extend(cast("Rows", data["items"]))
             cursor = cast("str", sub_document(data, "metadata").get("continue", ""))
@@ -505,7 +489,5 @@ if __name__ == "__main__":
         # Reported as one fixed sentence on purpose: a provider or API detail must
         # never reach the CronJob log, and the cause is already written in full to
         # the standard error of the job that runs this script.
-        message = (
-            "Observer membership reconciliation failed safely; inspect native state"
-        )
+        message = "Observer membership reconciliation failed safely; inspect native state"
         raise SystemExit(message) from exc

@@ -115,9 +115,7 @@ def completed(args: Argv, stdout: bytes, stderr: bytes = b"") -> Completed:
     return subprocess.CompletedProcess(args, 0, stdout, stderr)
 
 
-def stub_process(
-    monkeypatch: pytest.MonkeyPatch, target: ModuleType, runner: Runner
-) -> None:
+def stub_process(monkeypatch: pytest.MonkeyPatch, target: ModuleType, runner: Runner) -> None:
     """Replace the module's process runner, keeping TimeoutExpired reachable."""
     monkeypatch.setattr(
         target,
@@ -234,9 +232,7 @@ def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(
 
     import yaml
 
-    ips = {
-        v["publicIP"] for v in yaml.safe_load(CATALOG.read_text())["replicas"].values()
-    }
+    ips = {v["publicIP"] for v in yaml.safe_load(CATALOG.read_text())["replicas"].values()}
     called: list[tuple[str, str]] = []
 
     def record(host: str, ip: str) -> str:
@@ -300,28 +296,20 @@ def test_selfip_requires_all_direct_routes(
     monkeypatch.setattr(
         checks,
         "check",
-        lambda host, _ip: (
-            "tls-handshake-failed" if broken and host == checks.WIKI else "matched"
-        ),
+        lambda host, _ip: "tls-handshake-failed" if broken and host == checks.WIKI else "matched",
     )
     monkeypatch.setattr(
         checks,
         "observe",
         lambda site, ip, hosts: (
             site,
-            {
-                h + "/" + p: {"A": [ip], "AAAA": []}
-                for h in hosts
-                for p in ("tcp", "udp")
-            },
+            {h + "/" + p: {"A": [ip], "AAAA": []} for h in hosts for p in ("tcp", "udp")},
         ),
     )
     assert checks.main() == int(broken)
 
 
-@pytest.mark.parametrize(
-    "fault", [None, "same", "cross", "ambiguous", "missing", "unknown"]
-)
+@pytest.mark.parametrize("fault", [None, "same", "cross", "ambiguous", "missing", "unknown"])
 def test_tls_domain_requires_positive_and_negative_controls(fault: str | None) -> None:
     from ci.quality.blog_tls_path import correlated
 
@@ -359,8 +347,7 @@ def test_native_auth_and_slash_boundaries_on_same_peer(
     monkeypatch: pytest.MonkeyPatch, fault: str | None
 ) -> None:
     results = {
-        "/v2/": b'{"errors":[{"code":"UNAUTHORIZED"}]}\n401 application/json\n'
-        + checks.CHALLENGE,
+        "/v2/": b'{"errors":[{"code":"UNAUTHORIZED"}]}\n401 application/json\n' + checks.CHALLENGE,
         "/v2": b"<title>Harbor</title>\n200 text/html",
         "/api/v2.0/ping": b"Pong\n200 text/plain",
         "/api/version": b'{"Version":"v3.2.1+abc"}\n200 application/json',
@@ -490,9 +477,7 @@ def test_openhands_public_auth_flow_never_follows_or_replays(
             return subprocess.CompletedProcess(
                 args,
                 0,
-                b"Unauthorized\n\n"
-                + (b"200" if fault == "open-auth" else b"401")
-                + b"\n",
+                b"Unauthorized\n\n" + (b"200" if fault == "open-auth" else b"401") + b"\n",
                 b"",
             )
         assert args[-1] == base + "/"
@@ -502,17 +487,12 @@ def test_openhands_public_auth_flow_never_follows_or_replays(
             "approval_prompt": "auto",
             "scope": "openid profile groups offline_access"
             + (" other" if fault == "extra-scope" else ""),
-            "redirect_uri": probe.CALLBACK
-            if fault != "wrong-callback"
-            else base + "/other",
+            "redirect_uri": probe.CALLBACK if fault != "wrong-callback" else base + "/other",
             "code_challenge_method": "plain" if fault == "plain" else "S256",
             "state": str(1 if fault == "reused-state" else n),
-            "code_challenge": ("A" if n == 1 or fault == "reused-challenge" else "B")
-            * 43,
+            "code_challenge": ("A" if n == 1 or fault == "reused-challenge" else "B") * 43,
         }
-        origin = (
-            "other.invalid" if fault == "wrong-origin" else "auth.socrat.alchemmist.xyz"
-        )
+        origin = "other.invalid" if fault == "wrong-origin" else "auth.socrat.alchemmist.xyz"
         url = (
             "https://"
             + origin
@@ -554,12 +534,8 @@ def test_monori_native_mode_and_denial_are_distinct(
     seen = []
 
     def run(args: Argv, **_process_options: object) -> Completed:
-        assert (
-            args[args.index("--resolve") + 1] == "monori.alchemmist.xyz:443:192.0.2.1"
-        )
-        assert not {"--location", "--insecure", "--cookie", "--data", "--user"} & set(
-            args
-        )
+        assert args[args.index("--resolve") + 1] == "monori.alchemmist.xyz:443:192.0.2.1"
+        assert not {"--location", "--insecure", "--cookie", "--data", "--user"} & set(args)
         frames = {
             f"https://{checks.MONORI}{checks.PATHS[checks.MONORI]}": (
                 b'{"detail":"Not authenticated"}\n401 application/json'
@@ -627,13 +603,9 @@ def test_lms_native_denial_then_relative_redirect(
         paths.append(path)
         assert args[-1] == "https://lms.alchemmist.xyz" + path
         assert args[args.index("--resolve") + 1] == "lms.alchemmist.xyz:443:192.0.2.1"
-        assert ("%header{location}" in args[args.index("--write-out") + 1]) == (
-            path == "/"
-        )
+        assert ("%header{location}" in args[args.index("--write-out") + 1]) == (path == "/")
         assert not {"--cookie", "--insecure", "--location"} & set(args)
-        return subprocess.CompletedProcess(
-            args, 0, denial if path == "/api/me" else redirect
-        )
+        return subprocess.CompletedProcess(args, 0, denial if path == "/api/me" else redirect)
 
     stub_process(monkeypatch, checks, run)
     assert host_verdict(checks.LMS) == want
@@ -722,18 +694,14 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(
     for sheet, missing_reply, expected in rounds:
         urls: Argv = []
 
-        def make_runner(
-            sheet: bytes, missing_reply: bytes | None, urls: Argv
-        ) -> Runner:
+        def make_runner(sheet: bytes, missing_reply: bytes | None, urls: Argv) -> Runner:
             """Build a runner bound to *this* round's replies, not the loop's next ones."""
 
             def run(args: Argv, **_process_options: object) -> Completed:
                 assert_anonymous_read(args, checks.WISHLIST)
                 urls.append(args[-1])
                 body = sheet + b"\n200 text/css" if len(urls) == 1 else missing_reply
-                assert body is not None, (
-                    "witness requested after an unreviewed stylesheet"
-                )
+                assert body is not None, "witness requested after an unreviewed stylesheet"
                 return completed(args, body)
 
             return run
@@ -741,9 +709,7 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(
         stub_process(monkeypatch, checks, make_runner(sheet, missing_reply, urls))
         assert host_verdict(checks.WISHLIST) == expected
         assert urls == [f"https://{checks.WISHLIST}{checks.PATHS[checks.WISHLIST]}"] + (
-            [f"https://{checks.WISHLIST}{checks.WISHLIST_MISSING}"]
-            if missing_reply
-            else []
+            [f"https://{checks.WISHLIST}{checks.WISHLIST_MISSING}"] if missing_reply else []
         )
 
 
@@ -778,16 +744,11 @@ def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
     monkeypatch: pytest.MonkeyPatch, suffix: bytes, want: str
 ) -> None:
     def run(args: Argv, **_process_options: object) -> Completed:
-        assert (
-            args[-1]
-            == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
-        )
+        assert args[-1] == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
         return subprocess.CompletedProcess(
             args,
             0,
-            b'{"detail":"Not Found"}'
-            + suffix
-            + b"\n404 application/json; charset=utf-8",
+            b'{"detail":"Not Found"}' + suffix + b"\n404 application/json; charset=utf-8",
         )
 
     stub_process(monkeypatch, checks, run)
@@ -824,9 +785,7 @@ def test_pr_agent_fixed_read_only_pair(
     ok: bool,
 ) -> None:
     paths = ["https://pr-agent.socrat.alchemmist.xyz/"] + (
-        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"]
-        if missing
-        else []
+        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"] if missing else []
     )
     seen: Argv = []
 
@@ -987,9 +946,7 @@ def test_real_curl_location_framing_with_and_without_header(
             SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
         )
         try:
-            assert [
-                path_verdict(checks.STATUS, "/status/socrat") for _ in range(2)
-            ] == [
+            assert [path_verdict(checks.STATUS, "/status/socrat") for _ in range(2)] == [
                 "matched",
                 "unexpected-status-location",
             ]
