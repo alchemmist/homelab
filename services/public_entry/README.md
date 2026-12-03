@@ -114,3 +114,19 @@ copied the complete staged bytes to a temporary file on the destination volume
 and renamed it there; it did **not** make the staging directory a shared TLS
 writer. Before considering a different runtime or projected ConfigMap layout,
 require verified HTTPS withdrawal **and** a surviving neighbor on that layout.
+
+In a subsequent isolated k3s v1.36.5 trial, the rendered `file-runtime`
+Deployment used its actual two-ConfigMap projected `/dynamic` volume and
+separate disposable certificate mount. Only the placement selector was adapted
+to the single lab node. Synthetic PR Agent and blog marker Services used the
+compiled backend names; no production API, webhook, credentials or ports.
+Two initial attempts lacked a valid HTTP baseline: the lab API was bound only
+to loopback and CoreDNS was not ready. They are not withdrawal evidence.
+After restoring lab API reachability and waiting for CoreDNS readiness, fresh
+verified HTTPS requests through a loopback port-forward observed both markers
+(200), then PR Agent 404 with blog still 200 **80.1 s** after the ConfigMap
+update, then both original markers 200 **79.9 s** after restoring the route set.
+The runtime Pod UID and restart count stayed unchanged. This measures end-to-end
+sampled convergence, not a kubelet projection SLA or immediate revocation. A
+successful API write does not complete rollback. All three fixture namespaces
+were removed and the lab VM stopped. No public entrance was switched.
