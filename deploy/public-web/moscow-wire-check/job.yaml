@@ -4,6 +4,7 @@ metadata: {name: moscow-private-off-check}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: 100
+  ttlSecondsAfterFinished: 3600
   template:
     metadata:
       labels: {app: moscow-private-off-check, homelab.alchemmist.xyz/moscow-probe: "true"}
