@@ -132,6 +132,14 @@ spec:
     - host: auth.socrat.alchemmist.xyz
       http:
         paths:
+          - path: /signup
+            pathType: Exact
+            backend:
+              service: {name: password-self-service, port: {number: 80}}
+          - path: /signup/
+            pathType: Exact
+            backend:
+              service: {name: password-self-service, port: {number: 80}}
           - path: /change-password
             pathType: Exact
             backend:
