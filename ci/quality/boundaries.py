@@ -17,6 +17,14 @@ import yaml
 from ci.quality.common import ROOT, owned, tracked
 
 
+class BlueprintLoader(yaml.SafeLoader):
+    """Inspect known Authentik references as inert YAML, never resolve them."""
+
+
+BlueprintLoader.add_constructor("!Find", yaml.SafeLoader.construct_sequence)
+BlueprintLoader.add_constructor("!KeyOf", yaml.SafeLoader.construct_scalar)
+
+
 def require(*, condition: bool, message: str) -> None:
     """Raise when a boundary predicate fails."""
     if not condition:
@@ -119,7 +127,12 @@ def unregistered_issuer_consumers(root: Path) -> list[str]:
     seen: Counter[tuple[str, tuple[str, ...]]] = Counter()
     for name in yaml_candidates(root):
         text = (root / name).read_text()
-        documents = list(yaml.safe_load_all(text))
+        loader = (
+            BlueprintLoader
+            if name == "charts/authentik/files/wishlist-signup.yaml"
+            else yaml.SafeLoader
+        )
+        documents = list(yaml.load_all(text, Loader=loader))
         for path, count in alias_sites(documents, hostname).items():
             seen[(name, path)] += count
     extra: list[str] = []

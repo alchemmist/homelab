@@ -50,7 +50,9 @@ def test_strict_report_cannot_exit_success_for_dirty_or_incomplete_audit(
 ) -> None:
     """Keep configuration completeness separate from actual source acceptance."""
     assert (
-        audit_exit_code(configuration_ready=configuration_ready, source_clean=source_clean)
+        audit_exit_code(
+            configuration_ready=configuration_ready, source_clean=source_clean
+        )
         == expected
     )
 
@@ -75,8 +77,12 @@ def test_rendered_budget_and_limit_schemas_are_strict_offline(
 
 
 def test_semantic_ids_survive_line_movement_and_do_not_store_source() -> None:
-    a = finding("RULE", "tests/test_quality_system.py", 1, "message", "same semantic context")
-    b = finding("RULE", "tests/test_quality_system.py", 2, "message", "same semantic context")
+    a = finding(
+        "RULE", "tests/test_quality_system.py", 1, "message", "same semantic context"
+    )
+    b = finding(
+        "RULE", "tests/test_quality_system.py", 2, "message", "same semantic context"
+    )
     assert a["id"] == b["id"]
     assert "same semantic context" not in json.dumps(a)
     assert len({f["id"] for f in unique([a, b])}) == DISTINCT_ID_COUNT
@@ -166,10 +172,14 @@ def test_native_command_preserves_checked_capture_and_explicit_test_directory(
     }
 
 
-def test_native_command_test_directory_does_not_accept_failed_processes(tmp_path: Path) -> None:
+def test_native_command_test_directory_does_not_accept_failed_processes(
+    tmp_path: Path,
+) -> None:
     """Nonzero native exits still fail without disclosing captured source output."""
     payload = "private-native-fixture-payload"
-    result = subprocess.CompletedProcess(["native-fixture"], 1, stdout=payload, stderr=payload)
+    result = subprocess.CompletedProcess(
+        ["native-fixture"], 1, stdout=payload, stderr=payload
+    )
     with (
         patch("ci.quality.common.subprocess.run", return_value=result) as run,
         pytest.raises(RuntimeError, match="no fallback") as error,
@@ -183,7 +193,9 @@ def test_new_findings_fail_and_resolved_debt_does_not_hide_them(tmp_path: Path) 
     f = finding("RULE", "tests/test_quality_system.py", 1, "message", "new context")
     with patch("ci.quality.common.ROOT", tmp_path):
         assert report("test", [f], 1, tmp_path / "out.json")
-        assert json.loads((tmp_path / "out.json").read_text())["failureKind"] == "quality"
+        assert (
+            json.loads((tmp_path / "out.json").read_text())["failureKind"] == "quality"
+        )
 
 
 def test_recorded_debt_identity_cannot_mark_a_finding_passed(tmp_path: Path) -> None:
@@ -329,7 +341,11 @@ def test_duplicate_rendered_keys_are_rejected() -> None:
     import yaml
 
     with pytest.raises(yaml.YAMLError):
-        next(yaml.load_all("metadata: {name: first, name: second}", Loader=charts.ManifestLoader))
+        next(
+            yaml.load_all(
+                "metadata: {name: first, name: second}", Loader=charts.ManifestLoader
+            )
+        )
 
 
 def test_scalar_equals_is_valid_kubernetes_yaml() -> None:
@@ -345,7 +361,9 @@ def test_installer_rejects_escaping_binary_name(tmp_path: Path) -> None:
         install_tools.install({"name": "../escape"}, tmp_path)
 
 
-def test_native_producer_payload_matches_released_quality_graph_schema(tmp_path: Path) -> None:
+def test_native_producer_payload_matches_released_quality_graph_schema(
+    tmp_path: Path,
+) -> None:
     from ci.quality.common import command
 
     output = tmp_path / "producer.json"
@@ -390,7 +408,9 @@ def _system_test_runner() -> ModuleType:
 
 
 def _record_subprocess(
-    calls: list[tuple[list[str], dict[str, object]]], argv: list[str], kw: dict[str, object]
+    calls: list[tuple[list[str], dict[str, object]]],
+    argv: list[str],
+    kw: dict[str, object],
 ) -> SimpleNamespace:
     calls.append((argv, kw))
     return SimpleNamespace(returncode=0)
@@ -429,7 +449,9 @@ def test_network_namespace_preserves_locked_tool_path(
     assert env["PYTHONDONTWRITEBYTECODE"] == "1"
     assert "SPI_SORT_FIXTURE" not in env
     assert "QUALITY_SYNTHETIC_SPI_SORT" not in env
-    assert ("QUALITY_SYNTHETIC_SPI_SORT=1" in argv) == (suite == "fast" and system == "Linux")
+    assert ("QUALITY_SYNTHETIC_SPI_SORT=1" in argv) == (
+        suite == "fast" and system == "Linux"
+    )
     if system == "Linux":
         assert argv[:4] == ["sudo", "-n", "unshare", "--net"]
         assert "PATH=/locked-venv/bin:/usr/bin" in argv
@@ -467,7 +489,9 @@ def test_dependency_audit_uses_installed_environment_and_deduplicates(
 
     def run(argv: list[str], **_kwargs: object) -> SimpleNamespace:
         calls.append(argv)
-        return SimpleNamespace(returncode=1, stdout=json.dumps({"dependencies": [item, item]}))
+        return SimpleNamespace(
+            returncode=1, stdout=json.dumps({"dependencies": [item, item]})
+        )
 
     monkeypatch.setattr(lint, "command", run)
     # This original unit exercises the installed environment; separate regressions
@@ -494,7 +518,9 @@ def test_nonsecret_tokenizer_exception_cannot_hide_other_values(
     item = {"code": "DL3064", "line": 1}
     assert lint.nonsecret_tokenizer_option("services/spi/tokenizer/Dockerfile", item)
     p.write_text("ENV TOKENIZERS_PARALLELISM=credential")
-    assert not lint.nonsecret_tokenizer_option("services/spi/tokenizer/Dockerfile", item)
+    assert not lint.nonsecret_tokenizer_option(
+        "services/spi/tokenizer/Dockerfile", item
+    )
 
 
 def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
@@ -530,7 +556,10 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
 
     def recipe(name: str) -> str:
         return " ".join(
-            makefile.split(f"\n{name}:\n", 1)[1].split("\n\n", 1)[0].replace("\\\n", " ").split()
+            makefile.split(f"\n{name}:\n", 1)[1]
+            .split("\n\n", 1)[0]
+            .replace("\\\n", " ")
+            .split()
         )
 
     policy = graph["graph"]["policy"]
@@ -542,7 +571,9 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         assert graph[name]["needs"] == prerequisites
         assert graph[name]["policy"] == policy
     assert "uv run python -m ci.quality.strict_guard" in recipe("graph")
-    assert recipe("python-scopes") == "uv run --locked python -m ci.quality.python_scopes"
+    assert (
+        recipe("python-scopes") == "uv run --locked python -m ci.quality.python_scopes"
+    )
     for target, roots, codes in (
         ("graph", "ci/quality/", "SIM300"),
         ("scripts-q000", "ansible/scripts/ ci/ scripts/ tests/", "Q000,D300"),
@@ -556,7 +587,10 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         with patch.object(module, "run", return_value=1) as run:
             assert module.main() == 1
         run.assert_called_once_with(codes, roots.split())
-    assert recipe("tests-medium") == "uv run python -m ci.quality.tests medium --isolate-network"
+    assert (
+        recipe("tests-medium")
+        == "uv run python -m ci.quality.tests medium --isolate-network"
+    )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
     assert set(local) == {"python", "tests-cluster", "tests-fast", "manifests"}
@@ -576,7 +610,9 @@ def test_shell_policy_finds_extensionless_scripts_and_inline_steps(
     (tmp_path / workflow).parent.mkdir(parents=True)
     (tmp_path / workflow).write_text("jobs: {ci: {steps: [{run: 'echo $HOME'}]}}\n")
 
-    def shellcheck(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def shellcheck(
+        argv: list[str], **_kwargs: object
+    ) -> subprocess.CompletedProcess[str]:
         assert argv[:3] == ["shellcheck", "--norc", "--enable=all"]
         sources = argv[argv.index("--format=json") + 1 :]
         if "--shell" in argv:
@@ -584,7 +620,10 @@ def test_shell_policy_finds_extensionless_scripts_and_inline_steps(
             assert [Path(source).read_text() for source in sources] == ["echo $HOME"]
         else:
             assert sources == shell_files
-        rows = [{"file": source, "code": 2086, "line": 1, "message": "quote"} for source in sources]
+        rows = [
+            {"file": source, "code": 2086, "line": 1, "message": "quote"}
+            for source in sources
+        ]
         return subprocess.CompletedProcess(argv, 1, stdout=json.dumps(rows))
 
     monkeypatch.setattr(lint, "command", shellcheck)
@@ -648,7 +687,9 @@ def test_new_issuer_alias_is_invisible_to_the_registered_list(tmp_path: Path) ->
 
     infra = _load_checker("check_infrastructure_contracts.py")
     _copy_rels(tmp_path, _infra_files())
-    contract = json.loads((tmp_path / "deploy/contracts/infrastructure.json").read_text())
+    contract = json.loads(
+        (tmp_path / "deploy/contracts/infrastructure.json").read_text()
+    )
     registered_issuer_count = len(contract["issuerTransport"]["consumers"])
     assert infra.check(tmp_path) == registered_issuer_count
     rogue = tmp_path / "deploy/new-issuer-consumer/values.yaml"
@@ -661,18 +702,37 @@ def test_new_issuer_alias_is_invisible_to_the_registered_list(tmp_path: Path) ->
         boundaries.check(tmp_path)
 
 
+def test_blueprint_reference_payload_is_still_scanned(tmp_path: Path) -> None:
+    """Inspect lookup payloads without executing references or ignoring the file."""
+    from ci.quality import boundaries
+
+    _copy_rels(tmp_path, _infra_files())
+    blueprint = tmp_path / "charts/authentik/files/wishlist-signup.yaml"
+    blueprint.parent.mkdir(parents=True, exist_ok=True)
+    blueprint.write_text("key: !KeyOf flow\nlookup: !Find [group, {name: demo}]\n")
+    boundaries.check(tmp_path)
+    blueprint.write_text(
+        "lookup: !Find [{ip: 192.0.2.1, hostnames: [auth.socrat.alchemmist.xyz]}]\n"
+    )
+    with pytest.raises(ValueError, match="Unregistered issuer transport consumer"):
+        boundaries.check(tmp_path)
+
+
 def test_mesh_address_drift_fails_the_inventory_contract(tmp_path: Path) -> None:
     """Changing a mesh address without the inventory is a boundary failure."""
     import yaml
 
     infra = _load_checker("check_infrastructure_contracts.py")
     _copy_rels(tmp_path, _infra_files())
-    contract = json.loads((tmp_path / "deploy/contracts/infrastructure.json").read_text())
+    contract = json.loads(
+        (tmp_path / "deploy/contracts/infrastructure.json").read_text()
+    )
     mesh_path = tmp_path / contract["meshRegistry"]
     text = mesh_path.read_text()
     mesh = yaml.safe_load(text)["wg_socrat_nodes"]
     reserved = set(contract["sshEndpointFromPublicPeer"]) | {
-        contract["relayContract"][key] for key in ("frontNode", "clientNode", "targetNode")
+        contract["relayContract"][key]
+        for key in ("frontNode", "clientNode", "targetNode")
     }
     name = next(
         node
@@ -691,7 +751,9 @@ def test_relay_lan_target_drift_fails(tmp_path: Path) -> None:
 
     infra = _load_checker("check_infrastructure_contracts.py")
     _copy_rels(tmp_path, _infra_files())
-    contract = json.loads((tmp_path / "deploy/contracts/infrastructure.json").read_text())
+    contract = json.loads(
+        (tmp_path / "deploy/contracts/infrastructure.json").read_text()
+    )
     path = tmp_path / contract["relayContract"]["targetHostVars"]
     text = path.read_text()
     old = str(yaml.safe_load(text)["homelab_ssh_private_host"])
@@ -768,7 +830,9 @@ def _pointer_fixture(tmp_path: Path, document: str) -> None:
         ],
     }
     (tmp_path / "deploy/contracts").mkdir()
-    (tmp_path / "deploy/contracts/source-pointers.json").write_text(json.dumps(contract))
+    (tmp_path / "deploy/contracts/source-pointers.json").write_text(
+        json.dumps(contract)
+    )
 
 
 def test_duplicate_application_owner_fails(tmp_path: Path) -> None:
@@ -804,7 +868,9 @@ def _retired_play() -> list[dict[str, object]]:
             "tasks": [
                 {
                     "name": "Stop",
-                    "ansible.builtin.fail": {"msg": "owned by deploy/argocd/apps/demo.yaml"},
+                    "ansible.builtin.fail": {
+                        "msg": "owned by deploy/argocd/apps/demo.yaml"
+                    },
                     "tags": ["always"],
                 }
             ],
@@ -833,7 +899,9 @@ def _entrypoint_fixture(tmp_path: Path) -> None:
         ],
     }
     (tmp_path / "deploy/contracts").mkdir(parents=True)
-    (tmp_path / "deploy/contracts/operational-entrypoints.json").write_text(json.dumps(contract))
+    (tmp_path / "deploy/contracts/operational-entrypoints.json").write_text(
+        json.dumps(contract)
+    )
 
 
 def test_unclassified_helm_provisioning_fails(tmp_path: Path) -> None:
@@ -899,7 +967,9 @@ def test_mypy_syntax_error_does_not_hide_another_file(
 
     common.use_project_tools()
     (tmp_path / "ci/quality").mkdir(parents=True)
-    (tmp_path / "ci/quality/mypy.ini").write_text((ROOT / "ci/quality/mypy.ini").read_text())
+    (tmp_path / "ci/quality/mypy.ini").write_text(
+        (ROOT / "ci/quality/mypy.ini").read_text()
+    )
     (tmp_path / "pkg_a").mkdir()
     (tmp_path / "pkg_b").mkdir()
     (tmp_path / "pkg_a/typed.py").write_text('value: int = "not-an-int"\n')
@@ -920,7 +990,9 @@ def test_generated_publisher_findings_are_not_waived(tmp_path: Path) -> None:
     from ci.quality.common import command, use_project_tools
 
     use_project_tools()
-    policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())["generatedWorkflows"]
+    policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())[
+        "generatedWorkflows"
+    ]
     assert policy["trusted"] is False
     assert policy["waiver"] is False
     # Reintroduce the unsafe surface in a fixture, not as a requirement on the real publisher.
@@ -982,8 +1054,14 @@ def _frozen_fixture(root: Path) -> Path:
     policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())
     record = policy["frozenCompatibility"]
     manifest = json.loads((ROOT / record["manifest"]).read_text())
-    names = ["ci/quality/strict-policy.json", "deploy/contracts/vendors.json", record["manifest"]]
-    names.extend(record["directory"] + "/" + name for name in manifest["backend_sha256"])
+    names = [
+        "ci/quality/strict-policy.json",
+        "deploy/contracts/vendors.json",
+        record["manifest"],
+    ]
+    names.extend(
+        record["directory"] + "/" + name for name in manifest["backend_sha256"]
+    )
     for name in names:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -991,7 +1069,9 @@ def _frozen_fixture(root: Path) -> Path:
     return root
 
 
-def test_frozen_scope_excludes_exact_existing_files_not_new_neighbours(tmp_path: Path) -> None:
+def test_frozen_scope_excludes_exact_existing_files_not_new_neighbours(
+    tmp_path: Path,
+) -> None:
     """A new neighbouring file remains owned; no whole-directory exemption exists."""
     from ci.quality import common
 
@@ -1007,7 +1087,9 @@ def test_frozen_scope_excludes_exact_existing_files_not_new_neighbours(tmp_path:
         ]
 
 
-@pytest.mark.parametrize("mutation", ["bytes", "missing", "symlink", "manifest", "new-entry"])
+@pytest.mark.parametrize(
+    "mutation", ["bytes", "missing", "symlink", "manifest", "new-entry"]
+)
 def test_frozen_provenance_mutations_fail_before_ownership_exclusion(
     tmp_path: Path, mutation: str
 ) -> None:
@@ -1015,7 +1097,9 @@ def test_frozen_provenance_mutations_fail_before_ownership_exclusion(
     from ci.quality import common
 
     root = _frozen_fixture(tmp_path)
-    record = json.loads((root / "ci/quality/strict-policy.json").read_text())["frozenCompatibility"]
+    record = json.loads((root / "ci/quality/strict-policy.json").read_text())[
+        "frozenCompatibility"
+    ]
     manifest_path = root / record["manifest"]
     manifest = json.loads(manifest_path.read_text())
     name = next(iter(manifest["backend_sha256"]))
@@ -1034,11 +1118,16 @@ def test_frozen_provenance_mutations_fail_before_ownership_exclusion(
     elif mutation == "new-entry":
         manifest["backend_sha256"]["new_owned.py"] = "a" * 64
         manifest_path.write_text(json.dumps(manifest))
-    with patch.object(common, "ROOT", root), pytest.raises(ValueError, match=r"[Ff]rozen"):
+    with (
+        patch.object(common, "ROOT", root),
+        pytest.raises(ValueError, match=r"[Ff]rozen"),
+    ):
         common.owned([record["directory"] + "/" + name])
 
 
-def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(tmp_path: Path) -> None:
+def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(
+    tmp_path: Path,
+) -> None:
     """A reviewed manifest digest is not permission to escape the owned tree."""
     from ci.quality import common
 
@@ -1053,7 +1142,10 @@ def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(tmp_path: 
     manifest_path.write_text(json.dumps(manifest))
     record["sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     policy_path.write_text(json.dumps(policy))
-    with patch.object(common, "ROOT", root), pytest.raises(ValueError, match="Unsafe frozen"):
+    with (
+        patch.object(common, "ROOT", root),
+        pytest.raises(ValueError, match="Unsafe frozen"),
+    ):
         common.owned(["charts/spi-triage/files/anything.py"])
 
 
@@ -1086,7 +1178,9 @@ def test_private_evidence_reruns_are_separate_and_restricted(tmp_path: Path) -> 
     assert not (second / "summary.json").exists()
     for directory in (base, base / "runs", first, second):
         assert stat.S_IMODE(directory.stat().st_mode) == stat.S_IRWXU
-    assert stat.S_IMODE((first / "summary.json").stat().st_mode) == (stat.S_IRUSR | stat.S_IWUSR)
+    assert stat.S_IMODE((first / "summary.json").stat().st_mode) == (
+        stat.S_IRUSR | stat.S_IWUSR
+    )
     write_private(first / "summary.json", "replacement within same run")
     assert (first / "summary.json").read_text() == "replacement within same run"
     assert list(first.iterdir()) == [first / "summary.json"]
@@ -1168,7 +1262,14 @@ def _audit_fake_collectors(
             raise ValueError(message)
         return names
 
-    return snapshots, fake_tool, fake_manifests, fake_failure, fake_configuration, fake_owned
+    return (
+        snapshots,
+        fake_tool,
+        fake_manifests,
+        fake_failure,
+        fake_configuration,
+        fake_owned,
+    )
 
 
 def _assert_interrupted_audit(module: "ModuleType", base: Path, head: str) -> None:
@@ -1182,10 +1283,14 @@ def _assert_interrupted_audit(module: "ModuleType", base: Path, head: str) -> No
 
 
 @pytest.mark.parametrize(
-    "fault", ["none", "suppressions", "configuration", "dirty", "head-change", "interrupt"]
+    "fault",
+    ["none", "suppressions", "configuration", "dirty", "head-change", "interrupt"],
 )
 def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Use isolated fake collectors, never actual hosts, credentials or lint runs."""
     module = sys.modules["ci.quality.strict_report"]
@@ -1194,7 +1299,9 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
     base = tmp_path / "private"
     head = "a" * 40
     calls: list[str] = []
-    snapshots, tool, manifests, failure, configuration, owned = _audit_fake_collectors(fault, calls)
+    snapshots, tool, manifests, failure, configuration, owned = _audit_fake_collectors(
+        fault, calls
+    )
     monkeypatch.setattr(module, "PRIVATE", base)
     monkeypatch.setattr(module, "ROOT", root)
     monkeypatch.setattr(module, "use_project_tools", lambda: None)
@@ -1203,7 +1310,9 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
         module, "source_snapshot", lambda: next(cast("Iterator[object]", snapshots))
     )
     monkeypatch.setattr(
-        module, "command", lambda argv: subprocess.CompletedProcess(argv, 0, "test\n", "")
+        module,
+        "command",
+        lambda argv: subprocess.CompletedProcess(argv, 0, "test\n", ""),
     )
     monkeypatch.setattr(module, "tracked", list)
     monkeypatch.setattr(module, "owned", owned)
@@ -1212,7 +1321,9 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
     monkeypatch.setattr(module, "run_manifests", manifests)
     monkeypatch.setattr(module, "failure", failure)
     base.mkdir(mode=0o700)
-    write_private(base / "summary.json", json.dumps({"head": "previous", "sourceClean": True}))
+    write_private(
+        base / "summary.json", json.dumps({"head": "previous", "sourceClean": True})
+    )
     if fault == "interrupt":
         _assert_interrupted_audit(module, base, head)
         return
@@ -1224,7 +1335,9 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
     assert summary["sourceClean"] is (fault == "none")
     assert calls == [*module.TOOLS, "manifests"]
     directory = Path(summary["evidenceDirectory"])
-    assert (directory / "summary.json").read_bytes() == (base / "summary.json").read_bytes()
+    assert (directory / "summary.json").read_bytes() == (
+        base / "summary.json"
+    ).read_bytes()
     if fault == "suppressions":
         assert summary["tools"]["suppressions"]["failureKind"] == "command"
         assert summary["tools"]["suppressions"]["blocking"] is None
@@ -1239,7 +1352,14 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
 
 def test_yaml_empty_and_quote_rules_do_not_confuse_maps_or_typed_values() -> None:
     """Check the real pinned tool, not the previous incorrect disable rationale."""
-    argv = ["yamllint", "--format", "parsable", "--config-file", "ci/quality/yamllint.yaml", "-"]
+    argv = [
+        "yamllint",
+        "--format",
+        "parsable",
+        "--config-file",
+        "ci/quality/yamllint.yaml",
+        "-",
+    ]
     valid = (
         "---\npermissions: {}\nflag: true\ncount: 1\n"
         'intentionalNull: null\nstringBoolean: "yes"\n...\n'
