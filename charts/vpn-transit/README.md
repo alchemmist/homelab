@@ -69,3 +69,22 @@ port translation and fresh wire return after deleting the candidate Pod. It
 does not test production scheduling, VPN payload/authentication, ongoing UDP
 flows, watchdog, Argo or outage duration. Removed Pods, fixture namespace and
 veth namespace; stopped the VM. No changes to Moscow or the operator network.
+
+**Rollback caveat for UDP clients that retain their source port.** Two local
+repetitions using the same marker setup kept the source and destination IPs,
+UDP ports and protocol fixed across samples (fresh nonce; socket rebound to
+the same source port). On 443/32085/32086 the legacy tuples reached the new
+candidate, but after deleting the candidate and restoring the legacy owner,
+all three candidate-used tuples failed five consecutive samples over >11 s
+while fresh tuples reached legacy. In the second run a different fixed source
+port succeeded immediately on all three. After 128 s without traffic on the
+affected tuples, both earlier source-port sets reached legacy on all three.
+VM UDP conntrack timeout/stream settings were 30/120 s; the observations are
+consistent with stale NAT state, not a measured expiry deadline or proof of
+production behavior. No conntrack table was flushed and no sysctl changed.
+
+For the real window, keep the same authorized synthetic client endpoint across
+rollback **as well as** a fresh-tuple control. Check actual tunnel payload, not
+socket presence or the fresh control alone. Record rebind/reconnect separately
+from transparent recovery; do not promise a 128 s bound or flush shared state.
+The local namespace, Pods and veth were removed and VM stopped after each run.
