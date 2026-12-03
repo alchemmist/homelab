@@ -18,6 +18,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # Tests load modules inside test functions to isolate runpy/importlib reloads
 # and invoke the real CLIs; the tree is intentionally not an importable package.
 "tests/**" = ["INP001", "PLC0415", "S603", "S607"]
+# Backend service tests drive the same audited subprocess and runpy-reload
+# patterns as the tests tree (node smoke checks, guarded importlib usage).
+"services/spi/tests/**" = ["INP001", "PLC0415", "S603", "S607"]
 # CI console tools print their machine-readable progress to stdout.
 "ci/**" = ["INP001", "T201"]
 # The audited subprocess dispatcher itself: this module is the single reviewed
