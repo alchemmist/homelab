@@ -1,0 +1,28 @@
+---
+name: External advertised routes witness
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  public-wire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Check public HTTPS and authoritative DNS without cluster access
+        shell: bash
+        run: |
+          set -eu
+          command -v dig >/dev/null
+          /usr/bin/python3 -c 'import yaml'
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          rc=0
+          /usr/bin/python3 -m ci.quality.public_advertised_routes > "$report" || rc=$?
+          # Keep only bounded decisions in the log, never headers, bodies or tokens.
+          jq -e '{direct:.allDirectMatched, target:.sampledTargetMatched,
+            https:.https, selfIP:(.selfIP|map_values({matched:(map(select(.==true))|length),total:length})),
+            advertised:(.cases|map_values(to_entries|group_by(.value)|map({key:.[0].value,value:length})|from_entries))}' "$report"
+          exit "$rc"
