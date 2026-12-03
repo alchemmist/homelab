@@ -20,6 +20,7 @@ from services.public_entry import (
     harbor_fixture,
     litellm_fixture,
     n8n_fixture,
+    netbird_fixture,
     socrat_home_fixture,
 )
 from services.public_entry.route_bundle import compose
@@ -226,10 +227,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--harbor-prefix-mode", choices=["literal"])
     parser.add_argument("--bot-prefix-mode", choices=["literal"])
     parser.add_argument("--n8n-prefix-mode", choices=["literal"])
+    parser.add_argument("--netbird-prefix-mode", choices=["literal"])
     parser.add_argument("--portal-prefix-mode", choices=["literal"])
     parser.add_argument("--litellm-prefix-mode", choices=["literal"])
     args = parser.parse_args(argv)
     fragments = [render()]
+    if args.netbird_prefix_mode == "literal":
+        fragments.append(netbird_fixture.render())
     if args.portal_prefix_mode == "literal":
         fragments.append(socrat_home_fixture.render())
     if args.n8n_prefix_mode == "literal":

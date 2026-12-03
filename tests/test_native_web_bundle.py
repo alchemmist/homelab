@@ -147,3 +147,24 @@ def test_portal_and_public_reader_cannot_fall_back_to_direct_object_store(
     monkeypatch.setattr(owner, "verify_rustfs_owner", reject)
     with pytest.raises(ValueError, match="reader drift"):
         owner.render()
+
+
+def test_netbird_preserves_h2c_and_exact_relay_priority() -> None:
+    owner = bundle.netbird_fixture
+    http = owner.render()["http"]
+    rs = http["routers"]
+    assert all(f"Host(`{owner.HOST}`)" in r["rule"] for r in rs.values())
+    for i in (0, 1):
+        grpc = rs[f"netbird-grpc-{i}"]
+        assert grpc["priority"] == 200
+        assert http["services"][grpc["service"]]["loadBalancer"]["servers"] == [
+            {"url": "h2c://netbird-edge-forwarder-grpc.identity.svc.cluster.local:8082"}
+        ]
+    exact, prefix = rs["netbird-relay-home-0"], rs["netbird-http-1"]
+    assert exact["rule"].endswith("Path(`/relay`)") and prefix["rule"].endswith(
+        "PathPrefix(`/relay`)"
+    )
+    assert (
+        exact["priority"] > prefix["priority"] and exact["service"] != prefix["service"]
+    )
+    assert "netbird-relay-vps" not in http["services"]

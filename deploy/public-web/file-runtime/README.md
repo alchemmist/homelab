@@ -159,3 +159,17 @@ the expected 206 range, Content-Range and prefix bytes. The entire graph passed
 33 managed host contracts plus Schoolbot with disposable trust. Removed the
 isolated namespace, local key, port-forward and temporary backend ingress grants.
 No change to the actual portal, bucket policy, public TLS key or relay.
+
+`--netbird-prefix-mode literal` includes the managed NetBird host only. The
+private graph sends Management and Signal over h2c to the dedicated gRPC
+forwarder, leaves ordinary HTTP on its own Service, and keeps exact `/relay`
+ahead of its lower-priority prefix. No route for the fixed VPS relay. On
+socrat-4 both fixture runs returned the expected anonymous REST denial,
+nonempty native GetServerKey response, and registration header from Signal
+ConnectStream while the request side remained open with no DATA. Canceled
+the ephemeral streams; no credentials, enrolled peer, real relay session or
+VPN traffic. First run: unrelated Socrat Bot root returned HTTP 503 rather
+than its login response. Bot Deployment subsequently 1/1; a separate full
+run matched all 34 managed hosts plus Schoolbot. Cause not established; not
+continuous availability evidence. Both namespaces and scoped grants removed.
+No change to the permanent listener or public key distribution.
