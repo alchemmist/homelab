@@ -104,11 +104,13 @@ metadata:
 spec:
   ingressClassName: traefik
   rules:
-    - host: rustfs.socrat.alchemmist.xyz
+    {{- range $host := concat (list "rustfs.socrat.alchemmist.xyz") (ternary (list "socrat.alchemmist.xyz") (list) .Values.browserRoutes.socratPublicReader) }}
+    - host: {{ $host }}
       http:
         paths:
           - path: /public/
             pathType: Prefix
             backend:
               service: {name: rustfs-public-reader, port: {number: 80}}
+    {{- end }}
 {{- end }}
