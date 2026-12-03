@@ -63,10 +63,14 @@ rows to `~/.config/homelab/n8n-oidc/activate/` and encrypts the client secret
 with `N8N_ENCRYPTION_KEY` (n8n Cipher/CryptoJS format). Both mains use ordinary DNS and verified TLS for
 `auth.socrat.alchemmist.xyz`; do not pin the issuer to a public or private IP.
 
-The stored secret is encrypted with `N8N_ENCRYPTION_KEY`. The password form
-stays available to the instance owner; non-owner users need SSO or the
-per-user allow-SSO-manual-login flag. Equivalently, an owner session can
-`POST /rest/sso/oidc/config` with `{discoveryEndpoint, clientId, clientSecret, loginEnabled: true}`.
+The stored SSO settings do not describe an operational password fallback.
+Both mains mount the chart's guarded native login controller: password login
+is denied at handler entry, including for the owner. The HOME Traefik also
+has an explicit `POST /rest/login` deny route; the NL controller watches
+Ingress in `automation` but only watches CRDs in `argocd`. Do not assume it
+loads that deny route, and do not widen its watch solely to emulate HOME.
+Preserve the application guard on every main and the native OIDC callback.
+`GET /rest/login` is a session lookup, not a password submission.
 
 ## Kubernetes wiring
 

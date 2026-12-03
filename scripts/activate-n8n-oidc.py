@@ -13,8 +13,8 @@ the operator equivalent for locked-down instances:
 - snapshots both touched rows to a private, reversible before-file;
 - refuses to run if OIDC is already configured (owner-owned area);
 - writes both rows in one transaction: features.oidc and
-  userManagement.authenticationMethod='oidc' (password login stays available
-  for the instance owner; non-owner users need SSO or the manual-login flag).
+  userManagement.authenticationMethod='oidc'. The chart independently disables
+  the native password login handler on both mains, including for the owner.
 
 Both n8n mains must reach the canonical Authentik discovery endpoint through ordinary DNS and verified TLS."""
 
