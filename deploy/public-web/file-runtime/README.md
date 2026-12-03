@@ -225,3 +225,22 @@ from the deployed Wishlist source `410fd598`; retained exact size, digest and
 negative path checks. No registration or production key access. Removed the
 fixture, scoped grants, port-forward, temporary kubeconfig and SSH tunnel.
 Disposable CA only; not permanent TLS, public local termination or site survival.
+
+### Private TLS generation selection and withdrawal
+
+Disposable socrat-4 run, chart baseline `3d573ed6f`, no production key reads.
+Mounted three separately named synthetic TLS Secrets: two generations for the
+same test SAN and a neighbor for a different SAN. Test-only rendered overlay;
+no API token, external upstream, public binding or permanent controller change.
+Two exact SNI routers, strict SNI and a projected file-provider ConfigMap selected
+the cert/key paths. An independent client used fresh TLS connections, explicit
+test trust, hostname verification and leaf fingerprints. With the Pod left in
+place, switching from generation A to B was seen after 80.5 s, removal from the
+served set produced a TLS unrecognized-name alert after 89.1 s, and restoring
+B took 60.7 s. Neighbor fingerprint stayed correct at sampled transitions.
+Times include projection, reload and polling, not a revocation deadline. This
+withdraws a served identity; it does not erase the still-mounted files or end
+existing sessions. Initial startup/empty-router trials did not establish the
+trusted baseline and were excluded. Deleted the namespace, port-forward, test
+keys, kubeconfig and SSH tunnel. This experiment neither approves a writer nor
+establishes production certificate provenance, delivery or renewal.
