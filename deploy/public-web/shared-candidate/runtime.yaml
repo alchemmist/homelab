@@ -45,6 +45,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
         sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "0"}]
       containers:
@@ -70,4 +71,12 @@ spec:
           volumeMounts: [{name: graph, mountPath: /dynamic, readOnly: true}]
       volumes:
         - name: graph
-          configMap: {name: shared-entry-config}
+          projected:
+            defaultMode: 0440
+            sources:
+              - configMap: {name: shared-entry-config}
+              - secret:
+                  name: entrance-monori-tls
+                  items:
+                    - {key: tls.crt, path: monori.crt}
+                    - {key: tls.key, path: monori.key}

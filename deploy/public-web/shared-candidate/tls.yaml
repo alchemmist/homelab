@@ -4,3 +4,6 @@ tls:
     default:
       minVersion: VersionTLS12
       sniStrict: true
+  certificates:
+    - certFile: /dynamic/monori.crt
+      keyFile: /dynamic/monori.key
