@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/tavrik"
 RELEASE = ROOT / "deploy/tavrik/values.yaml"
-NETWORK_POLICY_COUNT = 1
+NETWORK_POLICY_COUNT = 2
 PROJECTED_SECRET_MODE = 0o440
 PRIVATE_FILE_MODE = 0o600
 PRIVATE_DIRECTORY_MODE = 0o700
@@ -292,12 +292,51 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     assert [port["targetPort"] for port in web_service["spec"]["ports"]] == ["http"]
     policies = [obj for obj in objects if obj["kind"] == "NetworkPolicy"]
     assert len(policies) == NETWORK_POLICY_COUNT
-    policy = policies[0]
+    assert {obj["metadata"]["name"] for obj in policies} == {
+        "tavrik-web",
+        "tavrik-migration-egress",
+    }
+    policy = object_named(objects, "NetworkPolicy", "tavrik-web")
     web_labels = object_named(objects, "Deployment", "tavrik")["spec"]["template"][
         "metadata"
     ]["labels"]
     assert policy["spec"]["podSelector"]["matchLabels"].items() <= web_labels.items()
     assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8080}]
+    # The PreSync migration Job is egress-only: it must reach the shared MariaDB
+    # primary on 3306 and cluster DNS, and it selects the migration pod, not web.
+    migration_labels = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"][
+        "metadata"
+    ]["labels"]
+    egress = object_named(objects, "NetworkPolicy", "tavrik-migration-egress")["spec"]
+    assert egress["podSelector"]["matchLabels"].items() <= migration_labels.items()
+    assert egress["policyTypes"] == ["Egress"]
+    assert not egress.get("ingress")
+    # Assert each peer together with the ports attached to its own rule, so a
+    # port moved onto the wrong destination fails instead of passing silently.
+    db_peer = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "mariadb"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/instance": "mariadb-common"}},
+    }
+    dns_peer = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+        "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
+    }
+
+    def rule_for(peer: dict) -> dict:
+        matches = [
+            rule
+            for rule in egress["egress"]
+            if any(peer.items() <= peer_entry.items() for peer_entry in rule["to"])
+        ]
+        assert len(matches) == 1, f"expected exactly one rule for {peer}"
+        return matches[0]
+
+    assert rule_for(db_peer)["ports"] == [{"protocol": "TCP", "port": 3306}]
+    assert rule_for(dns_peer)["ports"] == [
+        {"protocol": "TCP", "port": 53},
+        {"protocol": "UDP", "port": 53},
+    ]
+    assert len(egress["egress"]) == 2
     config = object_named(objects, "ConfigMap", "tavrik-runtime")["data"]
     assert "listen = 127.0.0.1:9000" in config["fpm.conf"]
     nginx = config["nginx.conf"]
@@ -323,9 +362,11 @@ def test_web_ingress_allows_only_cluster_traefik(*, public_ingress: bool) -> Non
         f"ingress.enabled={str(public_ingress).lower()}",
         "publicWebHost=tavrik.antropophag.ru",
     )
-    assert [
-        obj["metadata"]["name"] for obj in objects if obj["kind"] == "NetworkPolicy"
-    ] == ["tavrik-web"]
+    assert {
+        obj["metadata"]["name"]
+        for obj in objects
+        if obj["kind"] == "NetworkPolicy"
+    } == {"tavrik-web", "tavrik-migration-egress"}
     policy = object_named(objects, "NetworkPolicy", "tavrik-web")["spec"]
     assert policy["policyTypes"] == ["Ingress"]
     # Both selectors in one peer are ANDed; two separate peers would admit
