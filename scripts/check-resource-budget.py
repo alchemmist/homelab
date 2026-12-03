@@ -5,17 +5,110 @@ import copy
 import json
 import re
 import sys
+from collections.abc import Iterator, Mapping, Sequence
 from decimal import Decimal
-from typing import cast
+from pathlib import Path
+from typing import Protocol, TypedDict, cast
 
-RESOURCES = ("cpu", "memory", "ephemeral-storage")
+RESOURCES: tuple[str, ...] = ("cpu", "memory", "ephemeral-storage")
 QUANTITY = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))([eE][+-]?\d+|[numkKMGTPE]|[KMGTPE]i)?$")
 
+# A Kubernetes resource quantity normalised into base units.
+type Quantity = Decimal
+# One quantity per tracked resource name.
+type Vector = dict[str, Quantity]
+# The object graph loaded from the reviewed inventory and profile documents.
+type Json = dict[str, object]
+# A Kubernetes collection document.
+type JsonList = list[object]
+# A JSON document or collection read from an inventory file.
+type JsonView = Json | JsonList | ListWrapper | Iterable
+# The same two shapes as sequences, so read-only iteration stays sound.
+type JsonSeq = Sequence[Json] | Sequence[JsonList]
+# Owner matcher for one budget profile, compiled only once proven textual.
+type Pattern = re.Pattern[str]
 
-def quantity(value):
+
+class ListWrapper(Protocol):
+    """A Kubernetes List document: this module only ever reads its items."""
+
+    def __getitem__(self, key: str) -> object:
+        """Return the value stored under one document key."""
+        ...
+
+
+class Iterable(Protocol):
+    """Any iterable, so a raw collection keeps its own identity when read back."""
+
+    def __iter__(self) -> Iterator[object]:
+        """Yield each entry of the collection."""
+        ...
+
+
+# Per-container budget contracts, keyed by container name.
+type ProfileContainers = dict[str, Json]
+
+
+# Budget scope disclaimer, reported verbatim: this is a current-placement view,
+# not a scheduler simulation, and requests are not actual usage.
+SCOPE_NOTE = (
+    "Current placement only; not a scheduler simulation or an N-1, rollout, "
+    "peak-use or memory-safety guarantee."
+    " Requests are not actual usage. Unassigned pods are not charged to any node."
+)
+
+# Reported unit for each tracked resource.
+UNITS: dict[str, str] = {
+    "cpu": "cores",
+    "memory": "bytes",
+    "ephemeral-storage": "bytes",
+}
+
+
+class NodeEntry(TypedDict):
+    """One node's allocatable capacity and the requests charged against it.
+
+    The remaining-capacity keys are computed once per report and are therefore
+    absent until ``_flag_overcommit`` has run.
+    """
+
+    allocatable: Vector
+    current_requests: Vector
+    proposed_requests: Vector
+    pods: int
+    current_remaining: Vector
+    proposed_remaining: Vector
+
+
+class Unassigned(TypedDict):
+    """A pod without a node: reported, but charged to no node."""
+
+    pod: str
+    current_requests: Vector
+    proposed_requests: Vector
+
+
+class Report(TypedDict):
+    """The complete budget verdict for one read-only comparison."""
+
+    scope: str
+    nodes: dict[str, NodeEntry]
+    unassigned: list[Unassigned]
+    errors: list[str]
+    ok: bool
+    units: dict[str, str]
+
+
+def quantity(value: object) -> Quantity:
+    """Convert one Kubernetes quantity spelling into base units.
+
+    Accepts decimal SI and binary suffixes; rejects anything the reviewed
+    grammar does not recognise, including negative values.
+    """
     match = QUANTITY.fullmatch(str(value))
     if not match:
-        raise ValueError("Invalid resource quantity: " + str(value))
+        msg = "Invalid resource quantity: " + str(value)
+        raise ValueError(msg)
     number = Decimal(match[1])
     suffix = match[2] or ""
     if suffix.startswith(("e", "E")) and len(suffix) > 1 and not suffix.endswith("i"):
@@ -41,108 +134,148 @@ def quantity(value):
             }[suffix]
         )
     if result < 0:
-        raise ValueError("Negative resource quantity: " + str(value))
+        msg = "Negative resource quantity: " + str(value)
+        raise ValueError(msg)
     return result
 
 
-def vector(values=None):
+def vector(values: Mapping[str, object] | None = None) -> Vector:
+    """Read the tracked resources from a request map, defaulting to zero."""
     return {name: quantity((values or {}).get(name, 0)) for name in RESOURCES}
 
 
-def add(left, right):
+def add(left: Vector, right: Vector) -> Vector:
+    """Sum two request vectors resource by resource."""
     return {name: left[name] + right[name] for name in RESOURCES}
 
 
-def maximum(left, right):
+def maximum(left: Vector, right: Vector) -> Vector:
+    """Take the per-resource maximum of two request vectors."""
     return {name: max(left[name], right[name]) for name in RESOURCES}
 
 
-def effective_requests(pod):
-    spec = pod.get("spec", {})
+def effective_requests(pod: Json) -> Vector:
+    """Charge sidecar peaks and pod-level overrides into one request vector."""
+    spec = cast("Json", pod.get("spec", {}))
     total, sidecars, init_peak = vector(), vector(), vector()
-    for container in spec.get("containers", []):
-        total = add(total, vector(container.get("resources", {}).get("requests")))
-    for container in spec.get("initContainers", []):
-        requested = vector(container.get("resources", {}).get("requests"))
-        if container.get("restartPolicy") == "Always":
+    for entry in cast("list[Json]", spec.get("containers", [])):
+        resources = cast("Json", entry.get("resources", {}))
+        total = add(total, vector(cast("Json", resources.get("requests"))))
+    for entry in cast("list[Json]", spec.get("initContainers", [])):
+        resources = cast("Json", entry.get("resources", {}))
+        requested = vector(cast("Json", resources.get("requests")))
+        if entry.get("restartPolicy") == "Always":
             sidecars = add(sidecars, requested)
             init_peak = maximum(init_peak, sidecars)
         else:
             init_peak = maximum(init_peak, add(sidecars, requested))
     total = maximum(add(total, sidecars), init_peak)
-    for name, value in spec.get("resources", {}).get("requests", {}).items():
+    pod_resources = cast("Json", spec.get("resources", {}))
+    for name, value in cast("Json", pod_resources.get("requests", {})).items():
         if name in RESOURCES:
             total[name] = quantity(value)
-    return add(total, vector(spec.get("overhead")))
+    return add(total, vector(cast("Json", spec.get("overhead"))))
 
 
-def proposed_pod(pod, profiles):
-    label = pod["metadata"].get("namespace", "default") + "/" + pod["metadata"]["name"]
-    owner = next(
-        (value for value in pod["metadata"].get("ownerReferences", []) if value.get("controller")),
-        {},
-    )
+def proposed_pod(pod: Json, profiles: JsonView | JsonSeq) -> Json:
+    """Apply the single matching budget profile to a deep copy of the pod."""
+    metadata = cast("Json", pod["metadata"])
+    namespace = cast("str", metadata.get("namespace", "default"))
+    label = namespace + "/" + cast("str", metadata["name"])
+    owners = cast("list[Json]", metadata.get("ownerReferences", []))
+    owner = next((candidate for candidate in owners if candidate.get("controller")), {})
+    ordered = [cast("Json", entry) for entry in items(profiles)]
     matches = [
         profile
-        for profile in profiles
-        if profile["namespace"] == pod["metadata"].get("namespace", "default")
+        for profile in ordered
+        if profile["namespace"] == namespace
         and profile["ownerKind"] == owner.get("kind")
-        and re.fullmatch(profile["ownerPattern"], owner.get("name", ""))
+        and re.fullmatch(
+            owner_pattern(profile),
+            cast("str", owner.get("name", "")),
+        )
     ]
     if len(matches) != 1:
-        raise ValueError(label + ": " + ("ambiguous profiles" if matches else "unmatched profile"))
-    expected = matches[0]["containers"]
+        reason = "ambiguous profiles" if matches else "unmatched profile"
+        msg = label + ": " + reason
+        raise ValueError(msg)
+    expected = cast("ProfileContainers", matches[0]["containers"])
     result = copy.deepcopy(pod)
-    present = set()
+    spec = cast("Json", result["spec"])
+    present: set[str] = set()
     for field in ("containers", "initContainers"):
-        for container in result.get("spec", {}).get(field, []):
-            name = container["name"]
+        for entry in cast("list[Json]", spec.get(field, [])):
+            name = cast("str", entry["name"])
             present.add(name)
             if name not in expected:
-                raise ValueError(label + "/" + name + ": unmatched container")
-            resources = container.setdefault("resources", {})
+                msg = label + "/" + name + ": unmatched container"
+                raise ValueError(msg)
+            resources = cast("Json", entry.setdefault("resources", {}))
             for mode in ("requests", "limits"):
-                resources.setdefault(mode, {}).update(expected[name].get(mode, {}))
+                cast("Json", resources.setdefault(mode, {})).update(
+                    cast("Json", expected[name].get(mode, {}))
+                )
             if expected[name].get("removeCpuLimit"):
-                resources["limits"].pop("cpu", None)
+                cast("Json", resources["limits"]).pop("cpu", None)
     if set(expected) - present:
-        raise ValueError(
+        msg = (
             label
             + ": profile contains absent containers "
             + ", ".join(sorted(set(expected) - present))
         )
+        raise ValueError(msg)
     return result
 
 
-def items(value):
-    return value["items"] if isinstance(value, dict) else value
+def items(value: JsonView | JsonSeq) -> JsonList:
+    """Read a Kubernetes collection, unwrapping a List wrapper if present.
+
+    A raw collection is handed back unchanged, exactly as before: this module
+    only ever iterates the result.
+    """
+    if isinstance(value, dict):
+        return cast("JsonList", value["items"])
+    return cast("JsonList", value)
 
 
-def _validate_container(resources: dict[str, dict[str, object]]) -> None:
+def _validate_container(resources: Json) -> None:
     """Require positive requests, ordered limits and boolean CPU-limit removal."""
-    requests = resources.get("requests", {})
+    requests = cast("Json", resources.get("requests", {}))
     for name in RESOURCES:
         if name not in requests or quantity(requests[name]) <= 0:
-            raise ValueError("Profile requires positive requests/" + name)
-    for name, limit in resources.get("limits", {}).items():
+            msg = "Profile requires positive requests/" + name
+            raise ValueError(msg)
+    for name, limit in cast("Json", resources.get("limits", {})).items():
         if name in RESOURCES and quantity(limit) < quantity(requests[name]):
-            raise ValueError("Profile limit below request: " + name)
+            msg = "Profile limit below request: " + name
+            raise ValueError(msg)
     remove = resources.get("removeCpuLimit", False)
     if not isinstance(remove, bool):
         msg = "removeCpuLimit must be boolean"
-        raise ValueError(msg)
-    if remove and "cpu" in resources.get("limits", {}):
+        raise TypeError(msg)
+    limits = cast("Json", resources.get("limits", {}))
+    if remove and "cpu" in limits:
         msg = "Profile cannot set and remove CPU limit"
         raise ValueError(msg)
 
 
-def _validate_profile(profile: dict[str, object]) -> None:
+def owner_pattern(profile: Json) -> Pattern:
+    """Compile a profile owner pattern once it is proven a non-empty string."""
+    raw = profile.get("ownerPattern")
+    if not isinstance(raw, str) or not raw:
+        msg = "Profile requires ownerPattern"
+        raise TypeError(msg)
+    return re.compile(raw)
+
+
+def _validate_profile(profile: Json) -> None:
     """Check one budget profile's identifying fields and container contracts."""
     for name in ("namespace", "ownerKind", "ownerPattern"):
         if not isinstance(profile.get(name), str) or not profile[name]:
-            raise ValueError("Profile requires " + name)
-    # The loop above established that ownerPattern is a non-empty string.
-    re.compile(cast("str", profile["ownerPattern"]))
+            msg = "Profile requires " + name
+            raise ValueError(msg)
+    # Compiling proves the reviewed owner pattern is actually usable.
+    owner_pattern(profile)
     containers = profile.get("containers")
     if not isinstance(containers, dict) or not containers:
         msg = "Profile requires containers"
@@ -151,60 +284,81 @@ def _validate_profile(profile: dict[str, object]) -> None:
         _validate_container(resources)
 
 
-def validate_profiles(profiles: object) -> None:
+def validate_profiles(profiles: JsonView | JsonSeq) -> None:
     """Validate the shape and content of every budget profile."""
     if not isinstance(profiles, list):
         msg = "Profiles must be a JSON list"
-        raise ValueError(msg)
-    for profile in profiles:
-        _validate_profile(profile)
+        raise TypeError(msg)
+    for entry in profiles:
+        _validate_profile(cast("Json", entry))
 
 
-def _node_table(nodes: object) -> dict[str, dict[str, object]]:
+def _node_table(nodes: JsonView | JsonSeq) -> dict[str, NodeEntry]:
     """Summarize each node's allocatable capacity keyed by its name."""
-    table: dict[str, dict[str, object]] = {}
-    for node in items(nodes):
-        table[node["metadata"]["name"]] = {
-            "allocatable": vector(node["status"]["allocatable"]),
+    table: dict[str, NodeEntry] = {}
+    for raw_node in items(nodes):
+        node = cast("Json", raw_node)
+        name = cast("str", cast("Json", node["metadata"])["name"])
+        status = cast("Json", node["status"])
+        table[name] = {
+            "allocatable": vector(cast("Json", status["allocatable"])),
             "current_requests": vector(),
             "proposed_requests": vector(),
             "pods": 0,
+            "current_remaining": {},
+            "proposed_remaining": {},
         }
     return table
 
 
-def _flag_overcommit(nodes: dict[str, dict[str, dict[str, Decimal]]], errors: list[object]) -> None:
+def _flag_overcommit(nodes: dict[str, NodeEntry], errors: list[str]) -> None:
     """Compute remaining capacity per node and record every deficit."""
     for name, node in nodes.items():
-        for mode in ("current", "proposed"):
-            node[mode + "_remaining"] = {
-                resource: node["allocatable"][resource] - node[mode + "_requests"][resource]
-                for resource in RESOURCES
-            }
+        allocatable = node["allocatable"]
+        current = node["current_requests"]
+        proposed = node["proposed_requests"]
+        node["current_remaining"] = {
+            resource: allocatable[resource] - current[resource] for resource in RESOURCES
+        }
+        node["proposed_remaining"] = {
+            resource: allocatable[resource] - proposed[resource] for resource in RESOURCES
+        }
         for resource, remaining in node["proposed_remaining"].items():
             if remaining < 0:
                 errors.append(name + ": proposed requests exceed allocatable " + resource)
 
 
-def budget(pods, nodes, profiles):
+def budget(
+    pods: JsonView | JsonSeq,
+    nodes: JsonView | JsonSeq,
+    profiles: JsonView | JsonSeq,
+) -> Report:
+    """Compare current against profile-proposed requests for every placed pod."""
     validate_profiles(profiles)
-    report = {
-        "scope": "Current placement only; not a scheduler simulation or an N-1, rollout, peak-use or memory-safety guarantee. Requests are not actual usage. Unassigned pods are not charged to any node.",
+    report: Report = {
+        "scope": SCOPE_NOTE,
         "nodes": _node_table(nodes),
         "unassigned": [],
         "errors": [],
+        "ok": False,
+        "units": dict(UNITS),
     }
-    for pod in items(pods):
-        if pod.get("status", {}).get("phase") in ("Succeeded", "Failed"):
+    for raw_pod in items(pods):
+        pod = cast("Json", raw_pod)
+        status = cast("Json", pod.get("status", {}))
+        if status.get("phase") in ("Succeeded", "Failed"):
             continue
-        label = pod["metadata"].get("namespace", "default") + "/" + pod["metadata"]["name"]
+        metadata = cast("Json", pod["metadata"])
+        namespace = cast("str", metadata.get("namespace", "default"))
+        label = namespace + "/" + cast("str", metadata["name"])
         try:
             proposed = proposed_pod(pod, profiles)
         except ValueError as error:
             report["errors"].append(str(error))
             proposed = pod
         current, future = effective_requests(pod), effective_requests(proposed)
-        node_name = pod.get("spec", {}).get("nodeName")
+        spec = cast("Json", pod.get("spec", {}))
+        node_name = cast("str", spec.get("nodeName", ""))
         if not node_name:
             report["unassigned"].append(
                 {"pod": label, "current_requests": current, "proposed_requests": future}
@@ -219,11 +373,12 @@ def budget(pods, nodes, profiles):
         entry["proposed_requests"] = add(entry["proposed_requests"], future)
     _flag_overcommit(report["nodes"], report["errors"])
     report["ok"] = not report["errors"]
-    report["units"] = {"cpu": "cores", "memory": "bytes", "ephemeral-storage": "bytes"}
+    report["units"] = dict(UNITS)
     return report
 
 
-def main() -> int | None:
+def main() -> int:
+    """Load three reviewed JSON documents and print the budget verdict."""
     parser = argparse.ArgumentParser(
         description="Read-only current-placement request budget comparison"
     )
@@ -231,11 +386,12 @@ def main() -> int | None:
         parser.add_argument("--" + name, required=True)
     args = parser.parse_args()
     try:
-        values = []
+        documents: list[Json | JsonList] = []
         for path in (args.pods, args.nodes, args.profiles):
-            with open(path) as source:
-                values.append(json.load(source))
-        report = budget(*values)
+            with Path(path).open(encoding="utf-8") as source:
+                documents.append(json.load(source))
+        pods, nodes, profiles = documents
+        report = budget(pods, nodes, cast("list[Json]", profiles))
         print(
             json.dumps(
                 report,
