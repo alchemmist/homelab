@@ -1,0 +1,62 @@
+{{- if not (and (kindIs "bool" .Values.enabled) (kindIs "bool" .Values.readerEnabled)) }}{{ fail "boolean gates required" }}{{ end }}
+{{- if and .Values.readerEnabled (not .Values.enabled) }}{{ fail "reader requires guard" }}{{ end }}
+{{- if .Values.enabled }}
+{{- $fixture := eq .Values.profile "fixture" }}
+{{- if not (or (and $fixture (eq .Release.Namespace "tls-source-fixture")) (and (eq .Values.profile "monori") (eq .Release.Namespace "monori"))) }}{{ fail "unknown source scope" }}{{ end }}
+{{- $ns := .Release.Namespace }}
+{{- $name := "monori-tls" }}
+{{- $guard := printf "%s-monori-tls-writer" $ns }}
+{{- $writer := ternary "system:serviceaccount:tls-source-fixture:issuer" "system:serviceaccount:cert-manager:cert-manager" $fixture }}
+{{- $dst := ternary $ns "traefik-moscow" $fixture }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: {{ $guard }}}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        resources: [secrets]
+        operations: [CREATE, UPDATE, DELETE]
+        scope: Namespaced
+  matchConditions:
+    - name: exact-source
+      expression: >-
+        request.namespace == '{{ $ns }}' &&
+        ((request.operation == 'DELETE' && request.name == '' && oldObject == null) ||
+        request.name == '{{ $name }}' || (object != null && object.metadata.name == '{{ $name }}') ||
+        (oldObject != null && oldObject.metadata.name == '{{ $name }}'))
+  validations:
+    - expression: request.userInfo.username == '{{ $writer }}'
+      message: Only the named certificate issuer may mutate this TLS source.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: {{ $guard }}}
+spec:
+  policyName: {{ $guard }}
+  validationActions: [Deny]
+{{- if .Values.readerEnabled }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: moscow-tls-delivery, namespace: {{ $dst }}}
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: moscow-tls-delivery, namespace: {{ $ns }}}
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [monori-tls]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: moscow-tls-delivery, namespace: {{ $ns }}}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: moscow-tls-delivery}
+subjects: [{kind: ServiceAccount, name: moscow-tls-delivery, namespace: {{ $dst }}}]
+{{- end }}
+{{- end }}

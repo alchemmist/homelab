@@ -1,0 +1,4 @@
+apiVersion: v2
+name: tls-source-guard
+version: 0.1.0
+description: Opt-in named TLS source write guard and separate exact-read identity

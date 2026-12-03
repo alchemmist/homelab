@@ -98,3 +98,19 @@ spec:
           podSelector: {matchLabels: {k8s-app: kube-dns}}
       ports: [{port: 53, protocol: UDP}, {port: 53, protocol: TCP}]
 {{- end }}
+{{- if and .Values.gateway.enabled .Values.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rustfs-gateway-nl-peer, namespace: {{ .Values.gateway.namespace }}}
+spec:
+  podSelector: {matchLabels: {app: rustfs-gateway}}
+  policyTypes: [Ingress]
+{{- if .Values.gateway.allowNlReaderPeer }}
+  ingress:
+    - from: [{ipBlock: {cidr: 10.42.0.0/32}}]
+      ports: [{port: 8080, protocol: TCP}]
+{{- else }}
+  ingress: []
+{{- end }}
+{{- end }}

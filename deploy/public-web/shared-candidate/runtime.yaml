@@ -1,0 +1,58 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: closed-entry}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress: []
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: shared-entry-moscow}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: shared-entry-moscow}
+  template:
+    metadata:
+      labels: {app: shared-entry-moscow}
+    spec:
+      nodeSelector: {kubernetes.io/hostname: socrat-4}
+      tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostAliases:
+        - ip: 127.0.0.1
+          hostnames: [rustfs.socrat.alchemmist.xyz]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+        sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "0"}]
+      containers:
+        - name: entry
+          image: >-
+            rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
+          args:
+            - --entrypoints.websecure.address=:443
+            - --entrypoints.websecure.http.tls=true
+            - --providers.file.directory=/dynamic
+            - --providers.file.watch=true
+            - --api.dashboard=false
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          ports: [{name: websecure, containerPort: 443}]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 500m, memory: 192Mi}
+          volumeMounts: [{name: graph, mountPath: /dynamic, readOnly: true}]
+      volumes:
+        - name: graph
+          configMap: {name: shared-entry-config}

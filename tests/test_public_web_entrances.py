@@ -1,6 +1,7 @@
 """Guard the NL watch/RBAC boundary against undeclared rendered Ingress hosts."""
 
 import re
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -142,6 +143,12 @@ def production_documents():
                 continue
             path = ROOT / src["path"]
             if (path / "Chart.yaml").exists():
+                continue
+            if (path / "kustomization.yaml").is_file():
+                rendered = subprocess.check_output(["kubectl", "kustomize", str(path)], text=True)
+                for doc in yaml.safe_load_all(rendered):
+                    assert doc["apiVersion"] and doc["kind"]
+                    yield doc, spec["destination"]["namespace"]
                 continue
             for file in _manifest_files(
                 path, recurse=src.get("directory", {}).get("recurse") is True

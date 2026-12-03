@@ -49,3 +49,33 @@ SAN on fresh connections while a neighbor remains healthy. Revoke binding,
 withdraw served identity, verify on wire, then destroy key-bearing runtime;
 RBAC revocation alone cannot revoke cached material. Expand only per reviewed
 source. Full-catalog private system trust and public port handoff remain blocked.
+
+## Monori pilot: authorized conditional review, source gate failed
+
+Operator approved the single-source pilot conditional on checking writers and
+permissions. No Secret request. On `Socrat`, the current Ready, generation-
+matched Certificate had exactly one owned Ready request at its revision with
+matching issuer; its requester was the cert-manager service account. This does
+not attribute writes to the Secret. Impersonated SubjectAccessReviews for the
+proposed delivery account including authenticated, serviceaccounts, and its
+namespace group: named GET denied before grant; LIST/WATCH in Monori, other-
+name GET there and named blog GET also denied. No Role or binding installed.
+
+Direct RBAC included update on the Monori key for the CNPG and monitoring
+operators as well as cert-manager; Fleet, Rancher and Helm component grants
+included mutation too. Create-only grants are not evidence of update rights.
+These are authorization paths, not evidence that any of them touched the key.
+For core Secret writes, explicit matching admission webhook rules included
+Rancher's secrets webhook; no validating admission policy with a matching rule
+was found. A webhook name does not prove it restricts those principals. No
+evidence established an exclusive or reviewed source writer boundary. No key
+was read, copied or mounted; no impersonated mutation, production policy change
+or ACME action. The prior 2/36 permanent listener observation is unchanged.
+
+Next control to review separately: restrict updates to this named source and
+protect the Certificate/request and RBAC/admission policy ownership chain,
+with an emergency recovery procedure; or isolate a separately issued entrance
+identity from application operators. Test any proposed policy with synthetic
+material first. Do not remove cluster-wide CNPG, monitoring, Fleet or Rancher
+permissions as a side effect of this pilot. Merely granting the courier a
+narrow GET would address the reader gate but not the failed writer gate.
