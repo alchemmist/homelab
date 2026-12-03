@@ -176,3 +176,10 @@ same checkout (CGO_ENABLED=0, go build -mod=readonly -trimpath) hashes to
 compatibility with the actual listener. Do not copy a personal profile. The
 remaining gate is an authorized disposable peer per protocol, a private-only
 client route, verified payload plus revocation before any public port change.
+
+At 00:42 UTC the amd64 daemon digest also matched on socrat-4 and its version
+command ran. An amd64 test binary from that checkout passed TestTwoDevicePing
+and TestAWGDevicePing on the node inside an unprivileged user/network namespace
+with only loopback up. The tests used real UDP sockets and channel TUN fixtures;
+neither contacted the candidate Service. Both executables and their temporary
+node directory were removed. The host network, x-ui and relay were unchanged.
