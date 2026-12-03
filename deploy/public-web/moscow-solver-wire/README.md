@@ -61,3 +61,18 @@ a pre-existing cluster role before baseline; it was not counted or overwritten.
 The successful run used uniquely named cluster RBAC, removed its resources and
 namespaces, and stopped the VM. No ACME, cert-manager-generated Ingress,
 production NetworkPolicy, public HTTP listener or certificate lifecycle tested.
+
+Policy follow-up, 2026-12-03 UTC: repeated the native Ingress rehearsal using
+Pod clients, the rendered `private-probes` policy and the fixture solver policy
+adapted only to the blog namespace and solver Pod selector. Authorized requests
+through Traefik observed 404 → exact 200 → 404; root neighbor stayed available,
+wrong host/adjacent path stayed 404, and the solver remained Ready. Direct probe
+Pod → solver:8089 and unlabelled control Pod → controller:8080 both failed to
+connect. On the *same* control Pod adding the probe label yielded the exact
+response, then removing it again prevented a fresh connection. This tests a
+label selector, not who may assign labels or how quickly existing sessions die.
+The first attempt expected curl timeout only; the local CNI rejected the
+connection instead (curl 7, no HTTP status). It did not complete the withdrawal
+sequence. The complete run checked no connection plus the positive control,
+removed temporary RBAC and namespaces and stopped the VM. No external traffic,
+real Order or change to production policy.
