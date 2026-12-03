@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 # uploader attempt the single injected transient raises.
 _VERIFY_BEFORE_PRIMARY_CALLS = 2
 _TRANSIENT_ATTEMPT = 2
+_WRITE_NEEDS_REVIEW_CYCLE = 2
 _VERIFY_AFTER_RESTART_CALLS = 3
 _MATCH_ANALYZE_CALLS = 3
 _COLLECT_CALLS = 3
@@ -414,7 +415,9 @@ class EngineStorageTests(unittest.TestCase):
             self.g.snapshot.return_value = [{"number": 3, "updated_at": str(cycle)}]
             with pytest.raises(
                 Failure,
-                match="WRITE_NEEDS_REVIEW" if cycle == _TRANSIENT_ATTEMPT else "OPEN_SPI_CHANGED",
+                match="WRITE_NEEDS_REVIEW"
+                if cycle == _WRITE_NEEDS_REVIEW_CYCLE
+                else "OPEN_SPI_CHANGED",
             ):
                 self.engine.run("publish", self.key)
         assert self.store.get(self.key)["state"] == "dead"
