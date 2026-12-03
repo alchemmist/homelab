@@ -9,6 +9,7 @@ reporting a misleading verdict.
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 from hashlib import sha256
 from types import ModuleType, SimpleNamespace
@@ -1035,13 +1036,13 @@ def test_extra_public_read_contracts(
         (b"206 image/png\nbytes 1-32/121274", False),
     ],
 )
-def test_reader_requires_exact_partial_content(monkeypatch, suffix, matched):
-    import hashlib
-
+def test_reader_requires_exact_partial_content(
+    monkeypatch: pytest.MonkeyPatch, suffix: bytes, matched: bool
+) -> None:
     prefix = bytes(range(32))
     monkeypatch.setattr(checks, "PREFIX_SHA", hashlib.sha256(prefix).hexdigest())
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         assert "%header{content-range}" in args[args.index("--write-out") + 1]
         assert args[args.index("--range") + 1] == "0-31"
         return SimpleNamespace(stdout=prefix + b"\n" + suffix, returncode=0)
@@ -1051,7 +1052,7 @@ def test_reader_requires_exact_partial_content(monkeypatch, suffix, matched):
         assert (checks.probe_path(host, "192.0.2.1", checks.PUBLIC_PNG) == "matched") is matched
 
 
-def test_native_login_validates_host_binding_and_pkce():
+def test_native_login_validates_host_binding_and_pkce() -> None:
     from urllib.parse import urlencode
 
     fields = {
@@ -1079,10 +1080,12 @@ def test_native_login_validates_host_binding_and_pkce():
         (b"malformed", "invalid-response"),
     ],
 )
-def test_login_diagnostic_never_echoes_redirect_or_body(monkeypatch, status, expected):
+def test_login_diagnostic_never_echoes_redirect_or_body(
+    monkeypatch: pytest.MonkeyPatch, status: bytes, expected: Verdict
+) -> None:
     frame = b"private fixture body\n" + status + b"\nhttps://wrong.invalid/?state=private"
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         assert "%header{location}" in args[args.index("--write-out") + 1]
         assert "--location" not in args and "-L" not in args
         return SimpleNamespace(stdout=frame, returncode=0)
@@ -1104,7 +1107,7 @@ def test_login_diagnostic_never_echoes_redirect_or_body(monkeypatch, status, exp
         (b"unexpected response data", "timeout"),
     ],
 )
-def test_timeout_milestones_never_emit_remote_text(frame, verdict):
+def test_timeout_milestones_never_emit_remote_text(frame: bytes, verdict: Verdict) -> None:
     assert checks.timeout_phase(b"wire-phase " + frame) == verdict
 
 
@@ -1117,14 +1120,27 @@ def test_timeout_milestones_never_emit_remote_text(frame, verdict):
         ([["192.0.2.1"], ["192.0.2.1"]], "client-contract-matched", 1),
     ],
 )
-def test_survivor_client_never_follows_mixed_or_stale_dns(monkeypatch, answers, expected, count):
+def test_survivor_client_never_follows_mixed_or_stale_dns(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[list[str]],
+    expected: str,
+    count: int,
+) -> None:
     from ci.quality import public_survivor_client as client
 
     it = iter(answers)
-    calls = []
-    monkeypatch.setattr(
-        client.socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", (ip, 443)) for ip in next(it)]
-    )
-    monkeypatch.setattr(client, "check", lambda h, ip: calls.append((h, ip)) or "matched")
+    calls: list[tuple[str, str]] = []
+
+    def fake_getaddrinfo(
+        *_args: object, **_kwargs: object
+    ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        return [(0, 0, 0, "", (ip, 443)) for ip in next(it)]
+
+    def fake_check(host: str, ip: str) -> str:
+        calls.append((host, ip))
+        return "matched"
+
+    monkeypatch.setattr(client.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(client, "check", fake_check)
     assert client.sample("example.invalid", "192.0.2.1") == expected
     assert calls == [("example.invalid", "192.0.2.1")] * count

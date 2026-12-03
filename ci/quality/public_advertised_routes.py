@@ -21,6 +21,9 @@ from ci.quality import openhands_public_auth
 from ci.quality.public_dns_snapshot import observe, questions
 from ci.quality.public_web_catalog import CATALOG
 
+__all__ = ["Verdict", "check", "native_login", "probe_path", "subprocess", "timeout_phase"]
+
+
 # The verdict vocabulary this observer reports. Every branch of ``probe_path`` and
 # ``verdict`` returns one of these strings; the caller only ever compares them.
 Verdict = str
@@ -225,10 +228,11 @@ def check(host: str, ip: str) -> Verdict:
     return "matched"
 
 
-def native_login(host, location):
+def native_login(host: str, location: bytes) -> bool:
+    """Return whether a login redirect is the reviewed native OIDC handshake."""
     try:
         raw = location.decode("ascii")
-        if len(raw) > 4096 or not raw.isprintable() or " " in raw:
+        if len(raw) > MAX_LOCATION_BYTES or not raw.isprintable() or " " in raw:
             return False
         u = urlsplit(raw)
         pairs = parse_qsl(u.query, strict_parsing=True, keep_blank_values=True, max_num_fields=8)
@@ -243,7 +247,7 @@ def native_login(host, location):
         return (
             (u.scheme, u.netloc, u.path, u.fragment)
             == ("https", IDP, "/application/o/authorize/", "")
-            and len(q) == len(pairs) == 8
+            and len(q) == len(pairs) == LOGIN_QUERY_FIELDS
             and all(q.get(k) == v for k, v in fixed.items())
             and all(q.get(k) for k in ("state", "nonce"))
             and bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", q.get("code_challenge", "")))
@@ -252,13 +256,18 @@ def native_login(host, location):
         return False
 
 
+MAX_LOCATION_BYTES = 4096
+LOGIN_QUERY_FIELDS = 8
+
+
 # Separate stream: application bodies and redirect headers stay in the original frame.
 CURL_PHASES = (
     "%{stderr}wire-phase %{time_connect} %{time_appconnect} %{time_starttransfer} %{size_download}"
 )
 
 
-def timeout_phase(frame):
+def timeout_phase(frame: object) -> str:
+    """Classify a curl timeout from its wire-phase timing frame."""
     if not isinstance(frame, bytes):
         return "timeout"
     m = re.fullmatch(
@@ -326,7 +335,7 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     if r.returncode:
         return {
             7: "connect-failed",
-            28: timeout_phase(getattr(r, "stderr", None)),
+            28: timeout_phase(r.stderr),
             35: "tls-handshake-failed",
             60: "tls-verification-failed",
             63: "oversize",
