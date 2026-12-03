@@ -8,10 +8,16 @@ produce it, and no finding is suppressed, waived, or claimed green.
 
 The rendered container is a single `umami` container (pinned image
 `ghcr.io/umami-software/umami@sha256:e69d1a79…`) that already carries HTTP
-readiness and liveness probes on `/api/heartbeat`, a read-only `pg-ca`
-ConfigMap mount, and an externally provisioned credential Secret referenced by
-`envFrom` (`secretName: umami-env`). The chart deliberately never renders that
-Secret (`charts/umami/templates/secret.yaml`), because Argo CD renders offline
+readiness and liveness probes on `/api/heartbeat` (verified against
+`helm template umami charts/umami --set publicWeb=true`: `httpGet` on path
+`/api/heartbeat`, port `http`, `periodSeconds: 5` and `10` respectively), a
+read-only `pg-ca` ConfigMap mount, and an externally provisioned credential
+Secret referenced by `envFrom` (`secretName: umami-env`). The probe path is
+therefore recorded as what the chart renders today, not as an assumption about
+the image: it is a rendered fact, and the closing check listed below only asks
+whether those probe *semantics* are still the right readiness contract. The
+chart deliberately never renders that Secret
+(`charts/umami/templates/secret.yaml`), because Argo CD renders offline
 and an empty desired Secret would erase real credentials. Those contracts are
 intentional and are not lint targets.
 
@@ -64,10 +70,15 @@ None is safely fixable by guessing a template value.
 
 - **`non-isolated-pod`:** there is no NetworkPolicy for this workload, so the
   Pod is treated as non-isolated. Do not add a default-deny or guessed-peer
-  policy. A reviewed policy needs the actual ingress caller (the `umami` Service
-  behind Traefik), the Postgres egress on the `pg-common` path, DNS, and any
-  telemetry-disabled egress expectations, plus positive/negative tests that
-  prove allowed traffic still flows and unrelated traffic is denied.
+  policy. A reviewed policy needs the actual ingress *source* as that Pod's
+  NetworkPolicy implementation observes it, which is not the `umami` Service:
+  the Service is the destination of the proxied request, so naming it (or
+  Traefik's Service) as a `from` peer would describe the wrong identity and can
+  deny legitimate traffic. Establish first which Pod or IP the CNI attributes
+  the request to, and whether the proxy path preserves or rewrites the source
+  address; then pair it with the Postgres egress on the `pg-common` path, DNS,
+  and any telemetry-disabled egress expectations, plus positive/negative tests
+  that prove allowed traffic still flows and unrelated traffic is denied.
 
 ## Required approval to close
 
