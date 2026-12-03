@@ -259,7 +259,10 @@ resources:
                   command:
                     - /bin/sh
                     - -c
-                    - kill -0 $(cat /tmp/turnserver.pid)
+                    - |
+                      pid=$(cat /tmp/turnserver.pid 2>/dev/null) || exit 1
+                      [ -n "$pid" ] || exit 1
+                      [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = turnserver ]
                 initialDelaySeconds: 10
                 periodSeconds: 30
                 timeoutSeconds: 2
@@ -269,7 +272,10 @@ resources:
                   command:
                     - /bin/sh
                     - -c
-                    - kill -0 $(cat /tmp/turnserver.pid)
+                    - |
+                      pid=$(cat /tmp/turnserver.pid 2>/dev/null) || exit 1
+                      [ -n "$pid" ] || exit 1
+                      [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = turnserver ]
                 initialDelaySeconds: 5
                 periodSeconds: 30
                 timeoutSeconds: 2
