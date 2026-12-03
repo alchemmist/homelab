@@ -110,7 +110,7 @@ spec:
         - name: bridge
           image: >-
             nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
-          command: [nginx, -g, "daemon off;"]
+          command: [nginx, -g, daemon off;]
           ports: [{containerPort: 8080}]
           readinessProbe: {tcpSocket: {port: 8080}}
           securityContext:
