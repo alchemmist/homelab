@@ -84,3 +84,18 @@ keys into this fixture. The running Moscow controller is still the blog-only
 private rehearsal: the test certificate and these staged routes are **not**
 an upgrade of that controller. Remaining multi-owner/middleware paths and the
 issuance-bound private runtime require separate implementation and wire tests.
+
+Follow-up: `--argo-archive /path/to/argo-cd-10.11.6.tgz --harbor-prefix-mode
+literal` adds the pinned archive-checked Argo HTTPS backend (verified upstream
+SNI) and Harbor's five reviewed file routes. The flags belong to
+`python -m services.public_entry.native_bundle`; no chart downloads or live
+changes are made by that command. One combined graph on socrat-4 served all
+25 tested names (24 managed plus Schoolbot) with the disposable frontend leaf.
+Argo anonymous applications denial and version, and Harbor `/v2/` challenge,
+`/v2` and API ping matched without a token request. The first client setup
+rejected a typo in the expected Harbor selector before namespace creation;
+not counted. The corrected run verified the exact selectors, and the explicit
+CLI render matched the exercised graph byte-for-byte. Removed the namespace,
+local temporary certificate/key and port-forward. This isolated file-only
+listener does not establish route priority against other providers or install
+publicly trusted certificates on the permanent controller.

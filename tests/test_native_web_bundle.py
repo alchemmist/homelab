@@ -37,3 +37,11 @@ def test_exact_owner_and_alias_set(owner: str) -> None:
     catalog["hosts"][ns][next(iter(hosts))]["tlsSourceName"] = "foreign"
     with pytest.raises(ValueError, match=bundle.DRIFT):
         bundle.fragment(owner, docs, catalog)
+
+
+def test_invalid_optional_archive_never_emits_partial_bundle(tmp_path, capsys) -> None:
+    archive = tmp_path / "foreign.tgz"
+    archive.write_bytes(b"not the pinned chart")
+    with pytest.raises(ValueError, match="unreviewed Argo chart archive"):
+        bundle.main(["--harbor-prefix-mode", "literal", "--argo-archive", str(archive)])
+    assert capsys.readouterr().out == ""

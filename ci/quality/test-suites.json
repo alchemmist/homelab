@@ -29,6 +29,7 @@
       "tests/test_entry_route_monori.py",
       "tests/test_entry_route_wishlist.py",
       "tests/test_public_entry_route_cli.py",
+      "tests/test_native_web_bundle.py",
       "tests/test_monori_issuer_endpoints.py",
       "tests/test_coredns_placement_recovery.py",
       "tests/test_dashboard_descriptions.py",

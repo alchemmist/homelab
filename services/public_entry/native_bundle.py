@@ -1,9 +1,11 @@
 """Compile reviewed native HTTP owners for private file-provider rehearsals only."""
 
+import argparse
 import hashlib
 import importlib
 import json
 import sys
+from pathlib import Path
 
 import yaml
 
@@ -11,6 +13,7 @@ from ci.quality.closed_root_owners import CATALOG, owner_render
 from ci.quality.closed_status_owner import owner_objects
 from ci.quality.common import command
 from ci.quality.public_web_catalog import ROOT
+from services.public_entry import argocd_archive, harbor_fixture
 from services.public_entry.route_bundle import compose
 from services.public_entry.route_cli import ADAPTERS
 
@@ -161,5 +164,20 @@ def render() -> dict:
     return compose(pieces)
 
 
+def main(argv: list[str] | None = None) -> int:
+    """Keep the split-provider rehearsal explicit; never fetch an archive or publish."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--argo-archive", type=Path)
+    parser.add_argument("--harbor-prefix-mode", choices=["literal"])
+    args = parser.parse_args(argv)
+    fragments = [render()]
+    if args.argo_archive is not None:
+        fragments.append(argocd_archive.render(args.argo_archive))
+    if args.harbor_prefix_mode == "literal":
+        fragments.append(harbor_fixture.render(source_strict=False))
+    sys.stdout.write(yaml.safe_dump(compose(fragments)))
+    return 0
+
+
 if __name__ == "__main__":
-    sys.stdout.write(yaml.safe_dump(render()))
+    raise SystemExit(main())
