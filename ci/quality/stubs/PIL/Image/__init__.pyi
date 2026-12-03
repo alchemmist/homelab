@@ -152,12 +152,14 @@ class Image:
         # `save(buf, WEBP_FORMAT, lossless=True, ...)`, which is valid Pillow.
         ...
 
-def open(  # noqa: A001 - mirrors Pillow's own name, which shadows the builtin
+def open(
     fp: Destination,
     mode: str = ...,
     formats: list[str] | tuple[str, ...] | None = ...,
 ) -> Image:
-    # Pillow's module-level factory, PIL.Image.open(). Declared alongside the identical
-    # Image.open classmethod because callers reach it through the PIL.Image package,
-    # whose own attribute table wins over the re-exported Image class.
+    # Pillow's module-level factory, PIL.Image.open(). Named exactly as Pillow names it
+    # even though it shadows the builtin: a stub that renamed it would stop matching the
+    # import the gallery writes. Declared alongside the identical Image.open classmethod
+    # because callers reach it through the PIL.Image package, whose own attribute table
+    # wins over the re-exported Image class.
     ...

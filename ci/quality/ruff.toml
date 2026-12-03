@@ -382,4 +382,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # method is named `filter`. A002 would rename them away from the spelling the library
 # accepts, exactly like the psycopg and botocore precedents above, so the rule is
 # silenced for the one file that declares those parameters.
-"ci/quality/stubs/PIL/Image/__init__.pyi" = ["A002"]
+#
+# The same stub must also expose Pillow's module-level factory under its real name,
+# `PIL.Image.open`, because the gallery writes `from PIL import Image` and mypy reads
+# the attribute off that module. Measured: without a module-level `open` the checked
+# tree gains three `Module has no attribute "open"` errors in optimize.py and
+# responsive.py, and the name cannot instead live only on the Image class because the
+# PIL.Image package namespace wins over the re-exported class. A001 would rename that
+# declaration away from the vendor spelling, exactly like the three precedents above,
+# so the rule is silenced for this one file. The repository's own code has no A001
+# violation, so the exception cannot mask a first-party builtin shadow.
+"ci/quality/stubs/PIL/Image/__init__.pyi" = ["A001", "A002"]

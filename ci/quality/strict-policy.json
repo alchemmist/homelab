@@ -501,6 +501,7 @@
         "N803"
       ],
       "ci/quality/stubs/PIL/Image/__init__.pyi": [
+        "A001",
         "A002"
       ]
     },
