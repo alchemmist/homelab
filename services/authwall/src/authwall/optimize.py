@@ -33,7 +33,9 @@ def full_webp(raw: bytes) -> bytes:
         image = ImageOps.exif_transpose(original)
         if image.mode not in {"RGB", "RGBA"}:
             image = image.convert(
-                "RGBA" if "transparency" in image.info or "A" in image.getbands() else "RGB"
+                "RGBA"
+                if "transparency" in image.info or "A" in image.getbands()
+                else "RGB"
             )
         output = io.BytesIO()
         image.save(

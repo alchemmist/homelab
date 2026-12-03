@@ -7,7 +7,6 @@ from typing import Literal
 from botocore import Config as Config
 from botocore.client import Client as Client
 
-
 def client(
     service_name: Literal["s3"],
     *,
@@ -17,5 +16,5 @@ def client(
     region_name: str,
     config: Config,
 ) -> Client:
-    """Build one S3-compatible client pointed at the configured endpoint."""
+    # Build one S3-compatible client pointed at the configured endpoint.
     ...

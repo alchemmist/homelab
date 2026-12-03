@@ -2,49 +2,64 @@
 
 import base64
 import email
-import io
-from PIL import Image
-import hmac
 import hashlib
+import hmac
+import io
 import json
 import os
-import urllib.error
-import urllib.request
+import re
 import threading
 import time
+import urllib.error
+import urllib.request
+from collections.abc import Mapping
 from email import policy
+from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from PIL import Image
 from urllib.parse import parse_qs, quote, urlparse
 
-from authwall.db import new_id, open_db
 from authwall import responsive
-import re
+from authwall.db import new_id, open_db
 from authwall.optimize import derivatives, full_webp
 from authwall.store import notify_n8n, open_store
 
 UI = Path(__file__).resolve().parents[2] / "ui"
 PREFIX = "/wallpapers"
+GATEWAY_ORIGIN = "https://auth.socrat.alchemmist.xyz"
+MAX_COOKIE_BYTES = 8192
+HTTP_OK = 200
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+MEDIA_CHUNK_BYTES = 65536
 
 
 def source_key(wallpaper_id: str) -> str:
+    """Return the stored object key holding one upload's original bytes."""
     return f"sources/{wallpaper_id}"
 
 
 def full_key(wallpaper_id: str) -> str:
+    """Return the object key holding one wallpaper's full-size WebP."""
     return f"optimized/{wallpaper_id}.webp"
 
 
 def thumb_key(wallpaper_id: str) -> str:
+    """Return the object key holding one wallpaper's blurred preview WebP."""
     return f"thumbs/{wallpaper_id}.webp"
 
 
 class App:
+    """Wallpaper gallery: one row store, one object store, and the scene CSS."""
+
     def __init__(self) -> None:
+        """Open the configured row and object backends."""
         self.db = open_db()
         self.store = open_store()
 
     def optimize(self, wallpaper_id: str) -> None:
+        """Rebuild every derivative locally, recording the outcome on the row."""
         row = self.db.get(wallpaper_id)
         if row is None:
             raise KeyError(wallpaper_id)
@@ -61,15 +76,19 @@ class App:
         self.db.set_status(wallpaper_id, "ready", width, height, None)
 
     def accept_upload(self, filename: str, raw: bytes) -> str:
+        """Store one upload and start its optimization off the request thread."""
         wallpaper_id = new_id()
         self.store.put(source_key(wallpaper_id), raw, "application/octet-stream")
         self.db.insert(wallpaper_id, filename or "wallpaper")
         self.db.set_status(wallpaper_id, "processing", None, None, None)
-        target = self.optimize_remote if os.environ.get("N8N_WEBHOOK_URL") else self.optimize
+        target = (
+            self.optimize_remote if os.environ.get("N8N_WEBHOOK_URL") else self.optimize
+        )
         threading.Thread(target=target, args=(wallpaper_id,), daemon=True).start()
         return wallpaper_id
 
     def optimize_remote(self, wallpaper_id: str) -> None:
+        """Hand one upload to the n8n workflow and wait for both WebPs."""
         source, full, thumb = (
             source_key(wallpaper_id),
             full_key(wallpaper_id),
@@ -85,7 +104,7 @@ class App:
                     raise ValueError(msg)
                 width, height = image.size
             reply = notify_n8n(wallpaper_id, self.store.job_urls(source, full, thumb))
-            url = reply.get("executionUrl", "")
+            url = str(reply.get("executionUrl", ""))
             if not url.startswith("https://"):
                 msg = "Missing workflow execution link"
                 raise ValueError(msg)
@@ -108,10 +127,15 @@ class App:
             )
 
     def remove(self, wallpaper_id: str) -> None:
+        """Delete every stored object and the row of one wallpaper."""
         for tag, _, _ in responsive.variants(self.store, wallpaper_id):
             self.store.delete(responsive.key(wallpaper_id, tag))
         self.store.delete(f"responsive/{wallpaper_id}/index.json")
-        for key in (source_key(wallpaper_id), full_key(wallpaper_id), thumb_key(wallpaper_id)):
+        for key in (
+            source_key(wallpaper_id),
+            full_key(wallpaper_id),
+            thumb_key(wallpaper_id),
+        ):
             try:
                 self.store.delete(key)
             except Exception:
@@ -119,6 +143,7 @@ class App:
         self.db.delete(wallpaper_id)
 
     def scene_css(self, seed: str) -> str:
+        """CSS that paints the active wallpaper, chosen deterministically by seed."""
         ids = self.db.active_ready()
         if not ids:
             return "body::before{background:#68776f}\n"
@@ -134,15 +159,19 @@ class App:
 
 
 def _files(body: bytes, content_type: str) -> list[tuple[str, bytes]]:
+    """Return the (filename, bytes) of every nonempty part of an upload body."""
     message = email.message_from_bytes(
-        b"Content-Type: " + content_type.encode() + b"\r\nMIME-Version: 1.0\r\n\r\n" + body,
+        b"Content-Type: "
+        + content_type.encode()
+        + b"\r\nMIME-Version: 1.0\r\n\r\n"
+        + body,
         policy=policy.default,
     )
-    found = []
+    found: list[tuple[str, bytes]] = []
     for part in message.iter_parts():
         name = part.get_filename() or "wallpaper"
-        payload = part.get_payload(decode=True) or b""
-        if payload:
+        payload = part.get_payload(decode=True)
+        if isinstance(payload, bytes) and payload:
             found.append((name, payload))
     return found
 
@@ -153,12 +182,16 @@ GALLERY_GROUPS = frozenset({"homelab-owner", "homelab-owners", "app-authwall-man
 
 
 def _public(path: str) -> bool:
+    """Report whether a path is readable without an Authentik session."""
     return path == "/healthz" or any(path.startswith(item) for item in PUBLIC_PREFIXES)
 
 
-def _group_names(payload: dict) -> set[str]:
+def _group_names(payload: Mapping[str, object]) -> set[str]:
+    """Collect Authentik group names out of one ``/users/me/`` document."""
     user = payload.get("user", payload)
-    names = set()
+    if not isinstance(user, Mapping):
+        return set()
+    names: set[str] = set()
     for group in user.get("groups") or []:
         if isinstance(group, str):
             names.add(group)
@@ -167,14 +200,18 @@ def _group_names(payload: dict) -> set[str]:
     return names
 
 
-def groups_from_authentik(headers, original_url: str) -> set[str] | None:
+def groups_from_authentik(headers: Message, original_url: str) -> set[str] | None:
     """Read the browser session from Authentik. None means the API is unreachable."""
     del original_url
     if os.environ.get("WALLPAPER_AUTH", "on") == "off":
         return set(GALLERY_GROUPS)
-    cookies = headers.get_all("Cookie") if hasattr(headers, "get_all") else [headers.get("Cookie")]
-    cookies = [item for item in (cookies or []) if item]
-    if len(cookies) != 1 or len(cookies[0]) > 8192 or "\r" in cookies[0] or "\n" in cookies[0]:
+    cookies = [item for item in headers.get_all("Cookie", []) if item]
+    if (
+        len(cookies) != 1
+        or len(cookies[0]) > MAX_COOKIE_BYTES
+        or "\r" in cookies[0]
+        or "\n" in cookies[0]
+    ):
         return set()
     token = hashlib.sha256(cookies[0].encode()).hexdigest()
     cached = _AUTH_CACHE.get(token)
@@ -187,11 +224,11 @@ def groups_from_authentik(headers, original_url: str) -> set[str] | None:
         ),
         headers={"Cookie": cookies[0], "Accept": "application/json"},
     )
-    last = None
+    last: Exception | None = None
     for _ in range(4):
         try:
             with urllib.request.urlopen(request, timeout=4) as response:
-                if response.status != 200:
+                if response.status != HTTP_OK:
                     return None
                 payload = json.loads(response.read().decode() or "{}")
             names = _group_names(payload if isinstance(payload, dict) else {})
@@ -199,22 +236,31 @@ def groups_from_authentik(headers, original_url: str) -> set[str] | None:
             return set(names)
         except urllib.error.HTTPError as exc:
             exc.close()
-            if exc.code in (401, 403):
+            if exc.code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
                 return set()
             last = exc
-        except (OSError, ValueError, urllib.error.URLError, json.JSONDecodeError) as exc:
+        except (
+            OSError,
+            ValueError,
+            urllib.error.URLError,
+            json.JSONDecodeError,
+        ) as exc:
             last = exc
     del last
     return None
 
 
-def make_handler(app: App):
+def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args) -> None:
+        def log_message(self, fmt: str, *args: object) -> None:
             return
 
         def _send(
-            self, code: int, body: bytes, content_type: str, extra: dict | None = None
+            self,
+            code: int,
+            body: bytes,
+            content_type: str,
+            extra: Mapping[str, str] | None = None,
         ) -> None:
             self.send_response(code)
             self.send_header("Content-Type", content_type)
@@ -226,26 +272,33 @@ def make_handler(app: App):
             self.end_headers()
             self.wfile.write(body)
 
-        def _json(self, code: int, payload) -> None:
+        def _json(self, code: int, payload: object) -> None:
             self._send(code, json.dumps(payload).encode(), "application/json")
 
         def _gate(self, path: str) -> bool:
             if _public(path):
                 return True
-            origin = os.environ.get("WALLPAPER_ORIGIN", "https://auth.socrat.alchemmist.xyz")
+            origin = os.environ.get("WALLPAPER_ORIGIN", GATEWAY_ORIGIN)
             groups = groups_from_authentik(self.headers, origin + self.path)
             if groups is None:
                 self._json(503, {"error": "auth unavailable"})
                 return False
             if not (groups & GALLERY_GROUPS):
-                if not groups and self.command == "GET" and path in {PREFIX, PREFIX + "/"}:
+                if (
+                    not groups
+                    and self.command == "GET"
+                    and path in {PREFIX, PREFIX + "/"}
+                ):
                     target = (
-                        origin + "/if/flow/default-authentication-flow/?next=" + quote(PREFIX + "/")
+                        origin
+                        + "/if/flow/default-authentication-flow/?next="
+                        + quote(PREFIX + "/")
                     )
                     self._send(302, b"", "text/plain", {"Location": target})
                     return False
                 self._json(
-                    403 if groups else 401, {"error": "forbidden" if groups else "unauthorized"}
+                    403 if groups else 401,
+                    {"error": "forbidden" if groups else "unauthorized"},
                 )
                 return False
             return True
@@ -258,13 +311,19 @@ def make_handler(app: App):
             if not self._gate(path):
                 return
             if path in {PREFIX, PREFIX + "/"}:
-                self._send(200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8")
+                self._send(
+                    200, (UI / "index.html").read_bytes(), "text/html; charset=utf-8"
+                )
                 return
             if path == PREFIX + "/app.js":
-                self._send(200, (UI / "app.js").read_bytes(), "text/javascript; charset=utf-8")
+                self._send(
+                    200, (UI / "app.js").read_bytes(), "text/javascript; charset=utf-8"
+                )
                 return
             if path == PREFIX + "/style.css":
-                self._send(200, (UI / "style.css").read_bytes(), "text/css; charset=utf-8")
+                self._send(
+                    200, (UI / "style.css").read_bytes(), "text/css; charset=utf-8"
+                )
                 return
             if path == PREFIX + "/favicon.svg":
                 self._send(200, (UI / "favicon.svg").read_bytes(), "image/svg+xml")
@@ -295,7 +354,7 @@ def make_handler(app: App):
                     self.send_header("Content-Length", str(size))
                     self.send_header("Cache-Control", "public, max-age=86400")
                     self.end_headers()
-                    while chunk := stream.read(65536):
+                    while chunk := stream.read(MEDIA_CHUNK_BYTES):
                         self.wfile.write(chunk)
                 except (BrokenPipeError, ConnectionResetError):
                     pass

@@ -21,7 +21,11 @@ def generate(store, i, raw):
     for square in (False, True):
         if square and original.width <= original.height:
             continue
-        base = ImageOps.fit(original, (original.height, original.height)) if square else original
+        base = (
+            ImageOps.fit(original, (original.height, original.height))
+            if square
+            else original
+        )
         widths = [w for w in WIDTHS if w < base.width]
         if square:
             widths.append(base.width)
@@ -30,10 +34,14 @@ def generate(store, i, raw):
             tag = ("s" if square else "w") + str(w)
             result = base.resize((w, h), Image.Resampling.LANCZOS)
             buf = io.BytesIO()
-            result.save(buf, "WEBP", lossless=True, exact=True, method=3, icc_profile=profile)
+            result.save(
+                buf, "WEBP", lossless=True, exact=True, method=3, icc_profile=profile
+            )
             store.put(key(i, tag), buf.getvalue(), "image/webp")
             manifest.append([tag, w, h])
-    store.put(f"responsive/{i}/index.json", json.dumps(manifest).encode(), "application/json")
+    store.put(
+        f"responsive/{i}/index.json", json.dumps(manifest).encode(), "application/json"
+    )
 
 
 def variants(store, i):
@@ -52,7 +60,14 @@ def rules(i, manifest):
     for tag, w, h in reversed(manifest):
         if tag.startswith("s"):
             out.append(
-                rule(i, tag, w, h, "(orientation: portrait) and ", native=(tag == manifest[-1][0]))
+                rule(
+                    i,
+                    tag,
+                    w,
+                    h,
+                    "(orientation: portrait) and ",
+                    native=(tag == manifest[-1][0]),
+                )
             )
     return "".join(out)
 

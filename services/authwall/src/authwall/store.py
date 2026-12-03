@@ -103,7 +103,9 @@ class S3Store(Store):
         """Presign the source read and both derivative writes of one job."""
         presigned = {
             name: self.client.generate_presigned_url(
-                method, Params={"Bucket": self.bucket, "Key": key}, ExpiresIn=URL_EXPIRY_SECONDS
+                method,
+                Params={"Bucket": self.bucket, "Key": key},
+                ExpiresIn=URL_EXPIRY_SECONDS,
             )
             for name, method, key in (
                 ("sourceUrl", "get_object", source),
@@ -133,12 +135,17 @@ class S3Store(Store):
             if exc.response["ResponseMetadata"]["HTTPStatusCode"] == NOT_FOUND_STATUS:
                 return False
             raise
-        return head["ContentLength"] > 0 and head["ContentType"].split(";")[0] == "image/webp"
+        return (
+            head["ContentLength"] > 0
+            and head["ContentType"].split(";")[0] == "image/webp"
+        )
 
     @override
     def put(self, key: str, body: bytes, content_type: str) -> None:
         """Upload one object body."""
-        self.client.put_object(Bucket=self.bucket, Key=key, Body=body, ContentType=content_type)
+        self.client.put_object(
+            Bucket=self.bucket, Key=key, Body=body, ContentType=content_type
+        )
 
     @override
     def get(self, key: str) -> bytes:

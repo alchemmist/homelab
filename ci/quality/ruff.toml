@@ -360,3 +360,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # N818 would rename them away from the vendor spelling the backend catches by SQLSTATE,
 # so the rule is silenced for the one file that declares those classes.
 "ci/quality/stubs/psycopg/errors/__init__.pyi" = ["N818"]
+# The botocore client stub restates the pinned driver's own keyword-only parameter
+# names (Bucket, Key, Body, ContentType, ClientMethod, Params, ExpiresIn), which the
+# wire protocol spells in CamelCase and callers must therefore pass by that exact
+# keyword. N803 would rename them away from the spelling the driver accepts, exactly
+# like the psycopg exception names above, so the rule is silenced for the one file
+# that declares those parameters.
+"ci/quality/stubs/botocore/client/__init__.pyi" = ["N803"]

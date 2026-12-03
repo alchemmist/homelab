@@ -4,49 +4,45 @@
 # the caller reads by name is its own TypedDict, because the driver documents a different
 # key set per verb and the gallery reads those keys directly.
 
-from typing import Mapping, TypedDict
+from collections.abc import Mapping
+from typing import TypedDict
 
 from botocore import Config as Config
 from botocore import StreamingBody as StreamingBody
 
-
 class GetObjectResponse(TypedDict):
-    """One object read: the readable body plus the length the bucket advertises."""
+    # One object read: the readable body plus the length the bucket advertises.
 
     Body: StreamingBody
     ContentLength: int
 
-
 class HeadObjectResponse(TypedDict):
-    """One metadata read, limited to the two fields the gallery inspects."""
+    # One metadata read, limited to the two fields the gallery inspects.
 
     ContentLength: int
     ContentType: str
 
-
 class Client:
-    """One S3-compatible client aimed at the path-addressed gallery bucket."""
+    # One S3-compatible client aimed at the path-addressed gallery bucket.
 
-    def __init__(self) -> None:
-        """Build the client through the package client() factory, never directly."""
-        ...
+    def __init__(self) -> None: ...
+
+    # The five verbs below are the driver's, so their keyword names are the driver's too.
 
     def get_object(self, *, Bucket: str, Key: str) -> GetObjectResponse:
-        """Open one object for reading."""
+        # Open one object for reading.
         ...
 
     def head_object(self, *, Bucket: str, Key: str) -> HeadObjectResponse:
-        """Read one object metadata without its body."""
+        # Read one object metadata without its body.
         ...
 
-    def put_object(
-        self, *, Bucket: str, Key: str, Body: bytes, ContentType: str
-    ) -> None:
-        """Upload one object body."""
+    def put_object(self, *, Bucket: str, Key: str, Body: bytes, ContentType: str) -> None:
+        # Upload one object body.
         ...
 
     def delete_object(self, *, Bucket: str, Key: str) -> None:
-        """Remove one object."""
+        # Remove one object.
         ...
 
     def generate_presigned_url(
@@ -55,5 +51,5 @@ class Client:
         Params: Mapping[str, object] | None = ...,
         ExpiresIn: int = 3600,
     ) -> str:
-        """Sign one verb for direct use by an external worker."""
+        # Sign one verb for direct use by an external worker.
         ...

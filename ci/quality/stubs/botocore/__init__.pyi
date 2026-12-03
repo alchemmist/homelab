@@ -10,29 +10,26 @@
 # the caller only walks generically stays a Mapping of object. Buckets, keys, and bodies
 # stay str/bytes.
 
-from typing import Mapping
-
+from collections.abc import Mapping
 
 class StreamingBody:
-    """One object body streamed out of the bucket."""
+    # One object body streamed out of the bucket.
 
     def read(self, size: int = -1) -> bytes:
-        """Read up to size bytes, or the remainder when size is negative."""
+        # Read up to size bytes, or the remainder when size is negative.
         ...
 
     def close(self) -> None:
-        """Release the connection the body streams over."""
+        # Release the connection the body streams over.
         ...
 
-
 class ClientError(Exception):
-    """One failed request, carrying the response document the driver built."""
+    # One failed request, carrying the response document the driver built.
 
     response: Mapping[str, Mapping[str, object]]
 
-
 class Config:
-    """Per-client signing and addressing options."""
+    # Per-client signing and addressing options.
 
     def __init__(
         self,
@@ -40,5 +37,5 @@ class Config:
         signature_version: str = ...,
         s3: Mapping[str, object] = ...,
     ) -> None:
-        """Record the two options the gallery client sets."""
+        # Record the two options the gallery client sets.
         ...
