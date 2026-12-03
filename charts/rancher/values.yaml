@@ -361,6 +361,3 @@ rancherNamespaces:
 # Additional annotaitons to be added to new namespaces. Will be appied along with the "cattle.io/managed-namespace" annotation.  
 # annotations:
 #   foo: bar
-
-# Scoped native issuer route; empty keeps upstream default rendering.
-hostAliases: []

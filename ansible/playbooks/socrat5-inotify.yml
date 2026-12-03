@@ -1,0 +1,21 @@
+---
+- name: Reserve inotify instance capacity for system services on socrat-5
+  hosts: socrat-5
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Persist the per-user inotify instance limit
+      ansible.builtin.copy:
+        dest: /etc/sysctl.d/99-socrat-inotify.conf
+        owner: root
+        group: root
+        mode: '0644'
+        content: |
+          fs.inotify.max_user_instances = 1024
+    - name: Read current instance limit
+      ansible.builtin.command: cat /proc/sys/fs/inotify/max_user_instances
+      register: instance_limit
+      changed_when: false
+    - name: Apply only the inotify instance limit
+      ansible.builtin.command: /usr/sbin/sysctl -p /etc/sysctl.d/99-socrat-inotify.conf
+      when: instance_limit.stdout != '1024'

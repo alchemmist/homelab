@@ -207,3 +207,16 @@ def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
     template = deployment["spec"]["template"]["metadata"]["labels"]
     assert template["app"] == "monitoring-service-probes"
     assert _matches(peer["podSelector"], template)
+
+
+def test_pgadmin_uses_ordinary_issuer_dns() -> None:
+    """The native OAuth client must not override its resolver or pin the issuer."""
+    (deployment,) = [
+        obj
+        for obj in _render()
+        if obj["kind"] == "Deployment" and obj["metadata"]["name"] == "pgadmin"
+    ]
+    pod = deployment["spec"]["template"]["spec"]
+    assert "hostAliases" not in pod
+    assert "dnsConfig" not in pod
+    assert pod.get("dnsPolicy", "ClusterFirst") == "ClusterFirst"

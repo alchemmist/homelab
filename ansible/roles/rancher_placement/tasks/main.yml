@@ -1,7 +1,5 @@
 ---
-# Git owns the vendored, exact2.15.3 chart and native issuer route. The former
-# imperative upstream --reuse-values upgrade ignores hostAliases and can break
-# login on socrat-5; it must not silently replace the Git-owned native route.
+# Git owns the Rancher chart and placement; never substitute an imperative Helm upgrade.
 - name: Require the existing Git-owned Rancher application
   ansible.builtin.command: >-
     /usr/local/bin/k3s kubectl --kubeconfig {{ rancher_kubeconfig }}

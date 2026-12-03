@@ -120,11 +120,6 @@ class MigrationTests(unittest.TestCase):
         manifest = json.loads((root / "upstream-file-sha256.json").read_text())
         for name, digest in manifest.items():
             s = (root / name).read_bytes()
-            if name == "templates/deployment.yaml":
-                s = s.replace(
-                    b"      {{- with .Values.hostAliases }}\n      hostAliases:\n        {{- toYaml . | nindent 8 }}\n      {{- end }}\n",
-                    b"",
-                )
             if name == "templates/migrations-job.yaml":
                 s = s[s.index(b"{{- if .Values.migrationJob.enabled }}") :]
             assert hashlib.sha256(s).hexdigest() == digest, name
@@ -153,9 +148,7 @@ class MigrationTests(unittest.TestCase):
         )
         s = d["spec"]["template"]["spec"]
         assert s["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
-        assert s["hostAliases"] == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
+        assert "hostAliases" not in s
         assert any(k[0] == "Job" for k in before)
         assert not any(k[0] == "Job" for k in after)
         broken = dict(v)
