@@ -96,3 +96,21 @@ required an independent fresh wire observation and obtained 404 on the old path.
 This was a private first issuance, not trusted public issuance or renewal. The
 fixture namespaces, RBAC, IngressClass, cert-manager installation and CRDs were
 removed; the lab CA stopped, temporary endpoint key removed, and VM stopped.
+
+### Self-check under the private listener policy — 3 December 2026 UTC
+
+Repeated private CA issuance with the chart's actual `private-probes` ingress
+policy and a blog solver policy selecting generated `acme.cert-manager.io/http01-solver=true`
+Pods (only Moscow controller to solver TCP/8089). The node could retrieve the
+exact presented response via the frontend ClusterIP while cert-manager reported
+self-check transport failure for more than 12 seconds. In the **lab only**, an
+additive rule admitted the cert-manager controller's namespace AND Pod selector
+to the Traefik Pods on TCP/8080. The same Challenge UID progressed to issuance;
+the Certificate became Ready. Confirmed Challenge, solver Ingress, Service and
+Pod gone and verified a fresh HTTP 404. One earlier trial sampled backend cleanup
+too soon; two earlier Issuer submissions failed before admission while webhook
+CA injection was pending. No TLS bypass. The CA ran on the VM node: this proves
+neither a public CA's reachability nor the packet source after external NAT.
+Do not apply the fixture rule to production based on this test. Removed fixture
+resources, cert-manager, its two leader leases and temporary endpoint key;
+stopped CA and VM. No changes to public DNS, ports, credentials or issuer.
