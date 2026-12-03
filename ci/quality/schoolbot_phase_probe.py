@@ -19,6 +19,14 @@ HTTP_OK = 200
 BODY_LIMIT = 8192
 
 
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    """Reject ambiguous backend JSON rather than reporting healthy evidence."""
+    doc = dict(pairs)
+    if len(doc) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return doc
+
+
 def sample(mode: str, vip: str) -> dict[str, object]:
     """Measure one bounded probe pass against the Schoolbot VIP."""
     address = ipaddress.IPv4Address(vip)
@@ -62,7 +70,13 @@ def sample(mode: str, vip: str) -> dict[str, object]:
                 phase = "body"
                 body = response.read(BODY_LIMIT + 1)
                 finish("body")
-                doc = json.loads(body) if len(body) <= BODY_LIMIT else None
+                try:
+                    doc = (
+                        json.loads(body, object_pairs_hook=_unique)
+                        if len(body) <= BODY_LIMIT else None
+                    )
+                except (ValueError, RecursionError):
+                    doc = None
                 valid = (
                     response.headers.get_all("Content-Length") == [str(len(body))]
                     and response.getheader("Transfer-Encoding") is None

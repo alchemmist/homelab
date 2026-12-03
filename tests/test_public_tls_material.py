@@ -632,3 +632,32 @@ def test_malformed_approved_name_never_triggers_sensitive_io() -> None:
     )
     assert result.withdrawn == {ref: "invalid-ownership"}
     assert not result.material
+
+
+@pytest.mark.parametrize("failure", [OSError, ValueError])
+def test_transient_issuance_failure_withdraws_without_reusing_previous_batch(failure) -> None:
+    case = _new_case()
+    _grant_reviewed(case)
+    assert ANOTHER_SOURCE in _refresh(case).material
+
+    def unavailable(ref: Ref) -> IssuedLeaf | None:
+        if ref == ANOTHER_SOURCE:
+            raise failure("fixture unavailable")
+        return case.anchors[ref]
+
+    _assert_only_neighbor(_refresh(case, unavailable), "no-current-issuance")
+    assert case.reads == [NEIGHBOR_SOURCE]
+    assert ANOTHER_SOURCE in _refresh(case).material
+
+
+def test_source_replacement_in_unapproved_namespace_never_triggers_io() -> None:
+    case = _new_case()
+    _grant_reviewed(case)
+    assert ANOTHER_SOURCE in _refresh(case).material
+    replacement = ("unapproved", ANOTHER_SOURCE[1])
+    case.pins[replacement] = case.pins.pop(ANOTHER_SOURCE)
+    result = _refresh(case)
+    assert set(result.material) == {NEIGHBOR_SOURCE}
+    assert result.withdrawn == {replacement: "no-writer-approval"}
+    assert case.reads == [NEIGHBOR_SOURCE]
+    assert case.observations == [NEIGHBOR_SOURCE, NEIGHBOR_SOURCE]

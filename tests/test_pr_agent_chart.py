@@ -208,3 +208,41 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     replaced = ingress(render(*mismatched, "host=unreviewed.invalid"))
     assert [r["host"] for r in replaced["spec"]["rules"]] == ["unreviewed.invalid"]
     assert "homelab.alchemmist.xyz/public-web" not in replaced["metadata"].get("labels", {})
+
+
+def _assert_server_only_service(docs: list[dict]) -> None:
+    """Evaluate the Service selector against pod labels, not CronJob metadata."""
+    service = next(d for d in docs if d and d["kind"] == "Service")
+    server = next(d for d in docs if d and d["kind"] == "Deployment")
+    job = next(d for d in docs if d and d["kind"] == "CronJob")
+    selector = service["spec"]["selector"]
+    assert selector  # An empty selector is not a server-only contract.
+
+    def selected(template: dict) -> bool:
+        labels = template.get("metadata", {}).get("labels", {})
+        return all(labels.get(key) == value for key, value in selector.items())
+
+    assert selected(server["spec"]["template"])
+    assert not selected(job["spec"]["jobTemplate"]["spec"]["template"])
+    assert service["spec"]["ports"] == [
+        {"name": "http", "port": 80, "targetPort": "http"}
+    ]
+    ports = server["spec"]["template"]["spec"]["containers"][0]["ports"]
+    assert {"name": "http", "containerPort": 3000} in ports
+
+
+def test_service_selects_server_not_redelivery_pods() -> None:
+    """Render locally; never execute the job or send webhook traffic."""
+    docs = list(yaml.safe_load_all(subprocess.check_output(
+        ["helm", "template", "pr-agent", str(CHART), "-n", "pr-agent"], text=True
+    )))
+    _assert_server_only_service(docs)
+    job = next(d for d in docs if d and d["kind"] == "CronJob")
+    # Top-level labels are harmless; only the nested pod labels affect routing.
+    job["metadata"]["labels"] = {"app": "pr-agent"}
+    _assert_server_only_service(docs)
+    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})[
+        "labels"
+    ] = {"app": "pr-agent"}
+    with pytest.raises(AssertionError):
+        _assert_server_only_service(docs)

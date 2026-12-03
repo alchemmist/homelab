@@ -66,7 +66,9 @@ def _text(value: object) -> str:
 
 def san_set(obj: x509.CertificateSigningRequest | x509.Certificate) -> list[str]:
     """Every extension name must be a reviewed DNS name, nothing else."""
-    names = list(obj.extensions.get_extension_for_class(x509.SubjectAlternativeName).value)
+    names = list(
+        obj.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    )
     require(
         ok=all(isinstance(n, x509.DNSName) for n in names),
         reason="non-dns-san",
@@ -113,7 +115,9 @@ def validated_anchor(
     raise NoEvidenceError(MSG_INCOMPLETE)
 
 
-def _anchor(scope: AnchorScope, certs: object, requests: object, now: datetime) -> IssuedLeaf:
+def _anchor(
+    scope: AnchorScope, certs: object, requests: object, now: datetime
+) -> IssuedLeaf:
     ref, sans, issuer_ref = scope.source, scope.hosts, scope.issuer_ref
     ns, pin = ref
     require(
@@ -129,7 +133,9 @@ def _anchor(scope: AnchorScope, certs: object, requests: object, now: datetime) 
         reason="invalid-issuance-scope",
     )
     matched = [
-        c for c in _items(certs) if _mapping(_mapping(c).get("spec", {})).get("secretName") == pin
+        c
+        for c in _items(certs)
+        if _mapping(_mapping(c).get("spec", {})).get("secretName") == pin
     ]
     require(ok=len(matched) == 1, reason="ambiguous-or-missing-certificate")
     cert = _mapping(matched[0])
@@ -152,7 +158,9 @@ def _anchor(scope: AnchorScope, certs: object, requests: object, now: datetime) 
         ),
         reason="certificate-binding-changed",
     )
-    ready = [_mapping(c) for c in _items(st["conditions"]) if _mapping(c)["type"] == "Ready"]
+    ready = [
+        _mapping(c) for c in _items(st["conditions"]) if _mapping(c)["type"] == "Ready"
+    ]
     require(
         ok=(
             type(gen) is int
@@ -202,21 +210,43 @@ def _anchor(scope: AnchorScope, certs: object, requests: object, now: datetime) 
             and req["apiVersion"] == "cert-manager.io/v1"
             and rm["namespace"] == ns
             and not rm.get("deletionTimestamp")
-            and _mapping(rm["annotations"]).get("cert-manager.io/certificate-name") == pin
+            and _mapping(rm["annotations"]).get("cert-manager.io/certificate-name")
+            == pin
             and _mapping(req["spec"]).get("issuerRef") == issuer_ref
         ),
         reason="request-binding-changed",
     )
     conditions = _mapping(req["status"])["conditions"]
+    # Older cert-manager observations omit observedGeneration. If supplied,
+    # never accept an approval/readiness assertion for an older request spec.
+    for condition in _items(conditions):
+        condition = _mapping(condition)
+        if (
+            condition.get("type") in {"Approved", "Ready"}
+            and "observedGeneration" in condition
+        ):
+            require(
+                ok=(
+                    type(rm.get("generation")) is int
+                    and type(condition["observedGeneration"]) is int
+                    and condition["observedGeneration"] == rm["generation"]
+                ),
+                reason="request-not-current",
+            )
     require(
         ok=(
             all(
-                [_mapping(c)["status"] for c in _items(conditions) if _mapping(c)["type"] == t]
+                [
+                    _mapping(c)["status"]
+                    for c in _items(conditions)
+                    if _mapping(c)["type"] == t
+                ]
                 == ["True"]
                 for t in ("Approved", "Ready")
             )
             and not any(
-                _mapping(c)["type"] in {"Denied", "InvalidRequest"} for c in _items(conditions)
+                _mapping(c)["type"] in {"Denied", "InvalidRequest"}
+                for c in _items(conditions)
             )
             and not _mapping(req["status"]).get("failureTime")
         ),
@@ -232,15 +262,19 @@ def _anchor(scope: AnchorScope, certs: object, requests: object, now: datetime) 
     request_uid = _text(witnesses[2])
     request_version = _text(witnesses[3])
     csr = x509.load_pem_x509_csr(decode(_mapping(req["spec"])["request"]))
-    leaf = x509.load_pem_x509_certificates(decode(_mapping(req["status"])["certificate"]))[0]
+    leaf = x509.load_pem_x509_certificates(
+        decode(_mapping(req["status"])["certificate"])
+    )[0]
     require(
         ok=(
             csr.is_signature_valid
             and csr.public_key().public_bytes(
-                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
             )
             == leaf.public_key().public_bytes(
-                serialization.Encoding.DER, serialization.PublicFormat.SubjectPublicKeyInfo
+                serialization.Encoding.DER,
+                serialization.PublicFormat.SubjectPublicKeyInfo,
             )
         ),
         reason="csr-key-mismatch",

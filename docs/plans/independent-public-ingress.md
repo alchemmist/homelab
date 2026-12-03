@@ -1269,6 +1269,81 @@ Separate runner/resolver samples are not a simultaneous view; the HOME 12 are
 not the number of HOME authority self-A matches. No DNS publication or listener
 withdrawal: none of these observations changes the 0/3 public acceptance count.
 
+### Read-only check for the first Moscow marker reconciliation
+
+After the marker source is accepted on `main`, run
+`python -m ci.quality.moscow_marker_adoption <reviewed-full-main-sha>`.
+The observer reads the named child and, only after its source, revision,
+health and five synced resource identities match, the named private route.
+`off-control-plane-observed` means the contradictory matcher was present at
+observation time; it does not attest traffic, backend readiness, rollback,
+public reachability or a surviving site. Still check Ready backend placement
+and UID and test the private controller, not the backend Service. A 404 alone
+cannot distinguish a deliberately withdrawn route from an absent controller
+configuration. A read failure is inconclusive, not evidence of absence.
+This command neither syncs the child nor grants permission to activate it.
+
+Use `--backend` on that same command to require one Ready endpoint on
+`socrat-4` for the marker Service. It binds the EndpointSlice controller
+reference to the live Service UID and the target reference, IP and node to the
+live Ready Pod before reporting its UID. A different UID on a later read is
+not evidence of an in-place rollback. Neither mode sends a marker request.
+
+After `--backend` reports the reviewed off state, use an **already authorized**
+private probe in `traefik-moscow` (label `homelab.alchemmist.xyz/moscow-probe=true`,
+Python 3 and a trusted CA bundle). Confirm the current `traefik-moscow` Service
+still owns `10.43.141.219`, TCP 80/443. Stop on mismatch or absent probe; do not
+relabel a workload, use the public relay or port-forward as a substitute.
+
+```sh
+kubectl --context=Socrat --request-timeout=30s -n traefik-moscow exec -i "$PROBE" \
+  -c "$CONTAINER" -- python3 - < ci/quality/moscow_marker_wire.py
+```
+
+This samples the exact HTTP marker path and trailing slash between two trusted
+HTTPS `www` title checks on the same numeric private Service. Require the exact
+Traefik default 404 body for both HTTP requests. Record the timestamps, probe
+UID, reviewed Git revision and backend UID separately; repeat the control-plane
+check afterwards. This is a sampled off-state data path, not active marker
+selection, proof of uninterrupted access, public traffic, or permission to sync.
+
+Before the wire sample, check the selected container without installing anything:
+
+```sh
+kubectl --context=Socrat --request-timeout=10s -n traefik-moscow exec "$PROBE" \
+  -c "$CONTAINER" -- python3 -c 'import http.client, signal, socket, ssl, sys; assert sys.version_info >= (3, 10) and hasattr(signal, "setitimer") and ssl.create_default_context().get_ca_certs()'
+```
+
+A failed preflight or missing verdict line is **not sampled**, not a controller
+response. Stop rather than changing the image, CA bundle or probe permissions.
+
+The off rule requires both `Host(marker)` and `!Host(marker)` in one conjunction.
+Do not replace it with `!Host(marker)` alone: that would match other hosts, not
+withdraw the route. The observer requires the reviewed complete rule.
+
+For marker 404s the wire witness requires one `Content-Length: 19`, no
+`Transfer-Encoding`, and the exact body. A differently framed 404 is
+unconfirmed, not evidence that the route is active or the controller is down.
+The blog control does not require the marker's framing.
+
+### Почему внутренний HTTPS NL не является резервным адресом OIDC
+
+На `socrat-2` роль `wireguard_private_web` направляет входящие с `wg-socrat`
+соединения к `10.250.0.2:443` на `10.250.0.2:18443`, кроме точного источника
+`10.250.0.40` (машинный ретранслятор Москвы). Локальные подключения NL к этому
+адресу перенаправляются без исключения. В наблюдении установленный скрипт
+содержал эти правила, служба завершилась успешно, слушателя `:18443` не было.
+Это не дамп активной таблицы и не трассировка конкретного отказавшего пакета.
+
+Две серии проверок с привязкой к mesh-адресу каждого из шести узлов: к
+`10.250.0.2:443` только Москва дважды получила доверенный ответ discovery
+Monori с ожидаемыми адресами. Остальные пять узлов, включая сам NL, получили
+10/10 отказов при установлении TCP. Через штатный HOME Service те же проверки
+прошли 12/12. Запросов к объявленным в discovery адресам не выполнялось.
+Это наблюдение с узлов, не из Pod, и не причина тайм-аутов между публичными IP.
+Не добавлять рабочие узлы в исключение ретранслятора ради SSO. Альтернативный
+маршрут к провайдеру входа требует отдельного владельца и проверки TLS.
+
 ### Status proxy: three-site placement rehearsal and acceptance boundary
 
 `publicEntry.kumaPolicyProxy.includeMoscowInSpread` is an offline placement
@@ -1290,21 +1365,3 @@ through the intended entrance without changing monitor configuration. Record
 which dependencies remained reachable. For rollback, revert desired placement,
 verify the two-site endpoints and repeat both status-name checks. Neither
 rollback nor a survivor test has been performed by the Helm rehearsal.
-
-### Почему внутренний HTTPS NL не является резервным адресом OIDC
-
-На `socrat-2` роль `wireguard_private_web` направляет входящие с `wg-socrat`
-соединения к `10.250.0.2:443` на `10.250.0.2:18443`, кроме точного источника
-`10.250.0.40` (машинный ретранслятор Москвы). Локальные подключения NL к этому
-адресу перенаправляются без исключения. В наблюдении установленный скрипт
-содержал эти правила, служба завершилась успешно, слушателя `:18443` не было.
-Это не дамп активной таблицы и не трассировка конкретного отказавшего пакета.
-
-Две серии проверок с привязкой к mesh-адресу каждого из шести узлов: к
-`10.250.0.2:443` только Москва дважды получила доверенный ответ discovery
-Monori с ожидаемыми адресами. Остальные пять узлов, включая сам NL, получили
-10/10 отказов при установлении TCP. Через штатный HOME Service те же проверки
-прошли 12/12. Запросов к объявленным в discovery адресам не выполнялось.
-Это наблюдение с узлов, не из Pod, и не причина тайм-аутов между публичными IP.
-Не добавлять рабочие узлы в исключение ретранслятора ради SSO. Альтернативный
-маршрут к провайдеру входа требует отдельного владельца и проверки TLS.

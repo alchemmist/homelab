@@ -1,8 +1,10 @@
 ---
+blueprints:
+  configMaps: [authentik-wishlist-signup]
 additionalObjects:
   - apiVersion: v1
     kind: ConfigMap
-    metadata: {name: authentik-ui-language-v1}
+    metadata: {name: authentik-ui-language-v2}
     immutable: true
     data:
       ui_language.py: |
@@ -16,6 +18,8 @@ additionalObjects:
 
         def english_ui(get_response):
             def middleware(request):
+                if request.method == "GET" and request.path_info in ("/signup", "/signup/"):
+                    return HttpResponseRedirect("/if/flow/socrat-signup/")
                 # The Lit UI gives ?locale precedence over sessionStorage and the browser.
                 # Only normalize document GETs, never provider callbacks or stage submissions.
                 if (request.method == "GET" and request.path_info.startswith("/if/")
@@ -71,7 +75,7 @@ server:
   # Server-only: leave background jobs and notification delivery untouched.
   volumes:
     - name: ui-language
-      configMap: {name: authentik-ui-language-v1}
+      configMap: {name: authentik-ui-language-v2}
   volumeMounts:
     - name: ui-language
       mountPath: /authentik/root/ui_language.py

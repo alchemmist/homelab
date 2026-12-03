@@ -494,3 +494,41 @@ def test_router_logging_and_tracing_suppression_is_not_confused_with_inheritance
         assert any("unsupported router observability" in e for e in report()["errors"])
         ann.clear()
         ann.update(before)
+
+
+def test_path_diff_preserves_source_priority_for_overlapping_exact_route() -> None:
+    """Expanding Prefix syntax must not outrank an overlapping Exact router."""
+    from ci.quality.public_path_diff import path_diff
+    from ci.quality.public_path_rule import source_priority
+
+    prefix = {
+        "host": "site.test", "path": "/api", "pathType": "Prefix",
+        "owner": "site/api", "service": "site/api", "priority": None,
+    }
+    exact = {
+        **prefix, "path": "/api/probe/x", "pathType": "Exact",
+        "owner": "site/login", "service": "site/login",
+    }
+    # The candidate's longer segment-aware expression would invert precedence
+    # if its length were accidentally used instead of the original priority.
+    old_prefix = source_priority("site.test", "/api", "Prefix", strict_prefix=False)
+    new_prefix = source_priority("site.test", "/api", "Prefix", strict_prefix=True)
+    exact_priority = source_priority("site.test", "/api/probe/x", "Exact", strict_prefix=False)
+    assert old_prefix < exact_priority < new_prefix
+    report = path_diff([prefix, exact], source_strict=False)
+    assert all(row["witness"] != "/api/probe/x" for row in report)
+    assert any(row["witness"] == "/api-probe" for row in report)
+    # An explicit tie must remain visible even when both policies agree.
+    exact["priority"] = str(old_prefix)
+    report = path_diff([prefix, exact], source_strict=False)
+    tie = next(row for row in report if row["witness"] == "/api/probe/x")
+    assert len(tie["original"]) == len(tie["candidate"]) == 2
+
+
+@pytest.mark.parametrize("serving,accepted", [(False, False), (True, True), (None, False)])
+def test_explicit_serving_condition_must_agree_with_readiness(serving, accepted) -> None:
+    catalog, objects = fixture()
+    objects[2]["endpoints"][0]["conditions"]["serving"] = serving
+    report = inventory(catalog, objects)
+    assert report["routes"][0]["readyEndpoint"] is accepted
+    assert bool(report["errors"]) is not accepted

@@ -116,7 +116,16 @@ def rehearse(
         matches += 1
     if result is None:
         raise ValueError(MSG_DIGEST_NO_MATCH)
-    return {**result, "host": host, "compatibleInputStates": matches}
+    # Keep the exact input witness with the summary: a serial alone cannot
+    # distinguish different legacy health states or identify the target site.
+    # This is offline provenance, not a freshness or publication assertion.
+    return {
+        **result,
+        "site": site,
+        "baselineSha256": digest,
+        "host": host,
+        "compatibleInputStates": matches,
+    }
 
 
 if __name__ == "__main__":

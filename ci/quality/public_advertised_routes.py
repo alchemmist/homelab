@@ -544,6 +544,9 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
                 and len(data["errors"]) == 1
                 and isinstance(data["errors"][0], dict)
                 and data["errors"][0].get("code") == "UNAUTHORIZED"
+                and set(data["errors"][0]) <= {"code", "message", "detail"}
+                and isinstance(data["errors"][0].get("message", ""), str)
+                and data["errors"][0].get("detail") is None
             ):
                 return "matched"
             if (

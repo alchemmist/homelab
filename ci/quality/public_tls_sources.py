@@ -145,6 +145,10 @@ def inventory(catalog: dict[str, object], objects: list[dict[str, object]]) -> d
             raise ValueError(reason)
         meta, spec = view(obj["metadata"]), view(obj["spec"])
         ns = plain(meta["namespace"])
+        # A terminating object can remain visible while its replacement is pending.
+        # Do not silently treat this stale snapshot as authority for named reads.
+        if meta.get("deletionTimestamp") is not None:
+            errors.add(f"{ns}/{meta.get('name', '<unnamed>')}: terminating TLS source object")
         if kind == "Certificate":
             _certificate_writer(obj, meta, spec, writers, errors)
         elif spec.get("ingressClassName") == "traefik":

@@ -756,6 +756,30 @@ def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
     assert path_verdict(checks.WISHLIST, checks.WISHLIST_MISSING) == want
 
 
+@pytest.mark.parametrize("error,ok", [
+    ({"code": "UNAUTHORIZED"}, True),
+    ({"code": "UNAUTHORIZED", "message": "authentication required", "detail": None}, True),
+    ({"code": "UNAUTHORIZED", "repositories": ["private"]}, False),
+    ({"code": "UNAUTHORIZED", "message": []}, False),
+    ({"code": "UNAUTHORIZED", "detail": {"token": "fixture"}}, False),
+])
+def test_registry_challenge_does_not_mask_unexpected_payload(monkeypatch, error, ok):
+    import json
+
+    def run(args, **kwargs):
+        assert args[-1] == "https://" + checks.HARBOR + "/v2/"
+        assert "--location" not in args
+        assert "--user" not in args
+        return subprocess.CompletedProcess(
+            args, 0,
+            json.dumps({"errors": [error]}).encode()
+            + b"\n401 application/json\n" + checks.CHALLENGE,
+        )
+
+    stub_process(monkeypatch, checks, run)
+    assert (path_verdict(checks.HARBOR, "/v2/") == "matched") is ok
+
+
 @pytest.mark.parametrize(
     ("root", "missing", "ok"),
     [

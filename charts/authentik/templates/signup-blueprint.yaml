@@ -1,0 +1,9 @@
+{{- if has "authentik-wishlist-signup" .Values.blueprints.configMaps }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-wishlist-signup
+data:
+  wishlist-signup.yaml: |
+{{ .Files.Get "files/wishlist-signup.yaml" | indent 4 }}
+{{- end }}
