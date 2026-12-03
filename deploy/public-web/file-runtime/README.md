@@ -50,3 +50,37 @@ only a disposable TLS Secret named `monori-disposable-tls` there. The default
 render is closed; `--allow-frontend` opens the exact rehearsal policy. Rendering
 again without the flag produces an in-place withdrawal, not a deletion. Do not
 redirect a failed command over a known-good manifest; stage and verify first.
+
+### Combined native owner rehearsal on Moscow (3 December 2026)
+
+`uv run python -m services.public_entry.native_bundle` emits only the supported
+private HTTP graph, not a certificate, policy, listener or Kubernetes manifest.
+It checks the Git/Helm inputs before emitting any router. Do not pipe this into
+a production listener. Includes the native Venice HTTP bridge, both Open WebUI
+names, Cats, Schoolbot, Search, the Grafana/Rancher **policy proxies**, the two
+separate Syncthing proxy ports, and the bearer-gated MCP path. Not the browser
+debug port, Grafana/Rancher upstreams, Syncthing GUIs, private WebUI cert or an
+MCP invocation. Preserve upstream authorization; a change to the pinned source
+or complete owner render requires review rather than automatic repinning.
+
+On socrat-4 we installed the file-runtime chart in disposable dedicated
+namespaces with a freshly generated one-day test leaf, no API credentials,
+ClusterIP only, ingress isolation and egress restricted to DNS and the exact
+Service target selectors/ports. Used a loopback port-forward with canonical
+SNI, trusting only that test certificate. Successive graphs for 13, 18 and 23
+names passed. On the final graph all 22 managed names matched their bounded
+anonymous native HTTP contracts (including Monori, OIDC/unauthorized responses
+and both Syncthing roles). External-DNS Schoolbot separately passed `/api/health`
+with its expected JSON contract. No callbacks, webhook posts, external actions,
+provider-wide discovery or public sockets. Deleted fixture namespaces,
+port-forwards, test keys and policy grants. No source owner was synced.
+
+Separate live, namespace-scoped Certificate/CertificateRequest observation:
+22/23 sources for the final graph had a current strict issuance anchor; the
+blog source (www plus apex SANs) lacked a current revision. No Secret GET or
+issuer change. An issuance anchor is not approval of namespace writers, local
+key delivery or proof of a publicly trusted endpoint. Do not move production
+keys into this fixture. The running Moscow controller is still the blog-only
+private rehearsal: the test certificate and these staged routes are **not**
+an upgrade of that controller. Remaining multi-owner/middleware paths and the
+issuance-bound private runtime require separate implementation and wire tests.

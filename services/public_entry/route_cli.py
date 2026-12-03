@@ -23,6 +23,7 @@ ADAPTERS = {
     "img-proxy": "img_proxy",
     "umami": "umami",
     "pr-agent": "pr_agent",
+    "venice-api": "venice",
 }
 OWNERS = tuple(ADAPTERS)
 
