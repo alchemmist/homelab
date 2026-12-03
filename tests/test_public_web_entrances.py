@@ -246,8 +246,15 @@ def test_public_https() -> None:
         annotations = doc["metadata"].get("annotations", {})
         # ACME presentation is intentionally plain HTTP. It is not HTTPS coverage;
         # admit only this complete path, owner, backend and entrypoint contract.
-        if doc["metadata"].get("name") == "entrance-monori-challenge":
-            assert doc["metadata"]["namespace"] == "monori"
+        challenges = {
+            "entrance-monori-challenge": ("monori", "monori.alchemmist.xyz"),
+            "entrance-blog-apex-challenge": ("blog", "alchemmist.xyz"),
+            "entrance-blog-www-challenge": ("blog", "www.alchemmist.xyz"),
+        }
+        bridge = doc["metadata"]["name"]
+        if bridge in challenges:
+            owner, challenge_host = challenges[bridge]
+            assert doc["metadata"]["namespace"] == owner
             assert annotations == {
                 "traefik.ingress.kubernetes.io/router.entrypoints": "web"
             }
@@ -255,7 +262,7 @@ def test_public_https() -> None:
                 "ingressClassName": "traefik",
                 "rules": [
                     {
-                        "host": "monori.alchemmist.xyz",
+                        "host": challenge_host,
                         "http": {
                             "paths": [
                                 {
@@ -263,7 +270,7 @@ def test_public_https() -> None:
                                     "pathType": "Prefix",
                                     "backend": {
                                         "service": {
-                                            "name": "entrance-monori-challenge",
+                                            "name": bridge,
                                             "port": {"number": 8080},
                                         }
                                     },
