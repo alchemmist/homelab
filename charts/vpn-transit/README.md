@@ -42,3 +42,16 @@ Rollback keeps the Pod-network relay available: first stop the new public
 listener, confirm its ports are free, then restore `legacyPortOwner: serving`
 with one replica. Verify old socket ownership and real client traffic before
 restoring reconciliation and watchdog policy. Never run two public owners at once.
+
+Server admission rehearsal (2026-12-03 UTC, chart inputs `fd0e17b1f`): the
+Socrat API accepted **dry-run only** patches for the old owner's replicas 1→0
+and the private controller's container port list. Each JSON patch tested both
+resourceVersion and the existing field; the pod-network relay was not a patch
+target. A separate server-side dry-run Pod CREATE from the admitted controller
+template retained exactly eight hostPort bindings on 91.189.82.238: TCP
+80/443/32053/32083/32084 and UDP 443/32085/32086. No witness CIDR was added.
+After each rehearsal, the live Deployment spec and resourceVersion were unchanged
+(vpn-transit generation 14, traefik-moscow generation 2; each desired/Ready 1).
+This only tests API admission, not Argo's apply method, scheduling, CNI forwarding,
+socket release, watchdog fencing, public clients, outage duration or rollback.
+It does not authorize applying the patches; the old owner remained serving.
