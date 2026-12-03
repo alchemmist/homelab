@@ -3,16 +3,19 @@
 import argparse
 import json
 import subprocess
+from typing import cast
 
 POLICY = "socrat-container-resource-defaults"
 PATTERNS = (r"^local\-path\-provisioner-[a-z0-9]+$", r"^metrics\-server-[a-z0-9]+$")
+_JSON = dict[str, object]
 
 
-def patch_for(obj):
-    """Execute the patch_for operation."""
-    variables = obj["spec"]["variables"]
+def patch_for(obj: _JSON) -> list[_JSON]:
+    """Build a JSON Patch that un-pins the two legacy admission profiles."""
+    spec = cast("_JSON", obj["spec"])
+    variables = cast("list[_JSON]", spec["variables"])
     (idx,) = [i for i, v in enumerate(variables) if v["name"] == "profiles"]
-    old = variables[idx]["expression"]
+    old = cast("str", variables[idx]["expression"])
     new = old
     for pattern in PATTERNS:
         prefix = "\n".join(
@@ -36,7 +39,7 @@ def patch_for(obj):
         {
             "op": "test",
             "path": "/metadata/resourceVersion",
-            "value": obj["metadata"]["resourceVersion"],
+            "value": cast("_JSON", obj["metadata"])["resourceVersion"],
         },
         {"op": "test", "path": path, "value": old},
         {"op": "replace", "path": path, "value": new},
@@ -47,8 +50,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    obj = json.loads(
-        subprocess.check_output(["kubectl", "get", "mutatingadmissionpolicy", POLICY, "-o", "json"])
+    obj = cast(
+        "_JSON",
+        json.loads(
+            subprocess.check_output(
+                ["kubectl", "get", "mutatingadmissionpolicy", POLICY, "-o", "json"]
+            )
+        ),
     )
     patch = patch_for(obj)
     if patch:

@@ -12,7 +12,7 @@ import subprocess
 from pathlib import Path
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
     """Execute require."""
     if not ok:
         raise RuntimeError(message)
@@ -29,6 +29,9 @@ def main() -> None:
         "web", "/usr/local/sbin/homelab-public-web-access"
     )
     spec = importlib.util.spec_from_loader("web", loader)
+    if spec is None:
+        msg = "public-web access module is unloadable"
+        raise RuntimeError(msg)
     m = importlib.util.module_from_spec(spec)
     loader.exec_module(m)
     api = m.API("/home/alchemmist/.cache/homelab-authentik/credentials.json")

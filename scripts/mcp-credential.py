@@ -15,7 +15,8 @@ FILES = {
 }
 
 
-def read_private(path) -> str:
+def read_private(path: Path) -> str:
+    """Read a current-user-owned mode-0600 secret file without symlink races."""
     # O_NOFOLLOW + fstat avoids a symlink/permission race for the secret file.
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd) as stream:
@@ -31,6 +32,7 @@ def read_private(path) -> str:
 
 
 def main() -> None:
+    """Print the selected MCP credential from the user's private config."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("name", choices=FILES)
     p.add_argument("--raw", action="store_true")

@@ -44,17 +44,16 @@ def sample(host, path, tls, limit):
 
 
 def observe(request=sample):
-    off = True
-    for index in range(2):
+    def blog_ok():
         status, body = request(BLOG, "/", True, 262144)
-        if status != 200 or len(body) > 262144 or TITLE not in body:
-            if not off:
-                return "off-response-and-blog-control-unconfirmed"
-            return "blog-control-unconfirmed"
-        if index == 0:
-            for path in ("/ingress-check", "/ingress-check/"):
-                if request(MARKER, path, False, 64) != (404, DEFAULT_404):
-                    off = False
+        return status == 200 and len(body) <= 262144 and TITLE in body
+
+    if not blog_ok():
+        return "blog-control-unconfirmed"
+    markers = [request(MARKER, path, False, 64) for path in ("/ingress-check", "/ingress-check/")]
+    off = all(reply == (404, DEFAULT_404) for reply in markers)
+    if not blog_ok():
+        return "blog-control-unconfirmed" if off else "off-response-and-blog-control-unconfirmed"
     return "private-off-responses-observed" if off else "off-response-unconfirmed"
 
 
@@ -64,6 +63,8 @@ def timed_observe(check=observe, seconds=24):
     def expired(_signum, _frame):
         raise TimeoutError("private controller deadline")
 
+    if signal.getitimer(signal.ITIMER_REAL) != (0.0, 0.0):
+        raise ValueError("standalone probe requires an unused process timer")
     handler = signal.signal(signal.SIGALRM, expired)
     try:
         signal.setitimer(signal.ITIMER_REAL, seconds)

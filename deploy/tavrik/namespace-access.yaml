@@ -1,0 +1,14 @@
+# Bootstrap separately from the workload: secrets must exist before its PreSync Job.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: tavrik
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: tavrik-maintainer, namespace: tavrik}
+subjects:
+  - {kind: User, apiGroup: rbac.authorization.k8s.io, name: u-authentik-tim-v2}
+roleRef: {kind: ClusterRole, apiGroup: rbac.authorization.k8s.io, name: admin}

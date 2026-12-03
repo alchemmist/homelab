@@ -12,11 +12,16 @@ import os
 import re
 import sys
 import urllib.request
+from collections.abc import Sequence
 from pathlib import Path
-from typing import Sequence, TypeGuard, cast
+from typing import Mapping, TypeGuard, cast
 
 import yaml
 
+# A decoded input document or rendered Kubernetes object. The pilot only ever
+# reads inputs and builds outputs; nothing here mutates a document in place.
+Document = dict[str, object]
+# Where the compiler writes its rendered manifests.
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "deploy/netbird/images.lock.json"
 REVIEWS = {
@@ -98,7 +103,7 @@ def existing_node_host(value: object) -> bool:
     return len(labels) > 1 and labels[0] in {"0", "1", "2", "3"} and labels[1] == "socrat"
 
 
-def validate(c: dict[str, object]) -> dict[str, object]:
+def validate(c: object) -> Document:
     """Validate the full pilot inputs document against the compiler schema."""
     expected = {
         "schema_version",
@@ -117,22 +122,28 @@ def validate(c: dict[str, object]) -> dict[str, object]:
         "review",
     }
     require(isinstance(c, dict) and set(c) == expected, "unexpected/missing input keys")
+    doc = cast("Document", c)
     require(
-        type(c["schema_version"]) is int and c["schema_version"] == 1,
+        type(doc["schema_version"]) is int and doc["schema_version"] == 1,
         "unsupported schema_version",
     )
-    require(hostname(c["management_fqdn"]), "management_fqdn: approved public FQDN required")
+    require(hostname(doc["management_fqdn"]), "management_fqdn: approved public FQDN required")
     for key in ["management_node", "tls_secret_name", "storage_class", "ingress_class"]:
-        require(identifier(c[key]), key + ": reviewed Kubernetes identifier required")
+        require(identifier(doc[key]), key + ": reviewed Kubernetes identifier required")
     require(
-        type(c["stun_node_port"]) is int and 30000 <= c["stun_node_port"] <= 32767,
+        type(doc["stun_node_port"]) is int and 30000 <= doc["stun_node_port"] <= 32767,
         "stun_node_port: reviewed free UDP NodePort required",
     )
-    overlay = ipaddress.ip_network(c["overlay_cidr"], strict=True)
+    # validate() bounds this to IPv4 before use; ip_network() itself returns
+    # either family, so the IPv4 narrowing is recorded for the type checker.
+    overlay = ipaddress.ip_network(cast("str", doc["overlay_cidr"]), strict=True)
     require(
         overlay.version == 4 and 16 <= overlay.prefixlen <= 24,
         "overlay_cidr: dedicated IPv4 /16 through /24 required",
     )
+    # `require()` is opaque to mypy, so the guard above cannot narrow the union that
+    # ipaddress.ip_network() returns; subnet_of() needs a concrete IPv4 receiver.
+    overlay_network = cast("ipaddress.IPv4Network", overlay)
     for protected in [
         "10.250.0.0/24",
         "10.42.0.0/16",
@@ -147,48 +158,51 @@ def validate(c: dict[str, object]) -> dict[str, object]:
         )
     require(
         any(
-            overlay.subnet_of(ipaddress.ip_network(x))
+            overlay_network.subnet_of(cast("ipaddress.IPv4Network", ipaddress.ip_network(x)))
             for x in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
         ),
         "overlay must use RFC1918 or CGNAT address space",
     )
-    issuer = c["authentik_issuer"]
+    issuer = doc["authentik_issuer"]
     require(
         text(issuer) and re.fullmatch(r"https://[a-z0-9.-]+/application/o/[a-z0-9-]+/", issuer),
         "authentik_issuer: exact HTTPS application issuer required",
     )
-    require(text(c["oidc_client_id"]), "oidc_client_id required (not a secret)")
+    require(text(doc["oidc_client_id"]), "oidc_client_id required (not a secret)")
     require(
-        text(c["login_group"]) and c["login_group"] != "All",
+        text(doc["login_group"]) and doc["login_group"] != "All",
         "dedicated login_group required",
     )
     require(
-        isinstance(c["review"], dict) and set(c["review"]) == REVIEWS,
+        isinstance(doc["review"], dict) and set(doc["review"]) == REVIEWS,
         "review gates must match the compiler schema",
     )
-    for key, value in c["review"].items():
+    review = cast("Document", doc["review"])
+    for key, value in review.items():
         if key == "existing_node_router_mode_reviewed":
             require(type(value) is bool, "existing-node router review must be explicit")
             continue
         require(value is True, "review gate must explicitly be true: " + key)
-    peers = c["routing_peers"]
+    peers = doc["routing_peers"]
     require(
         isinstance(peers, list) and len(peers) == 1,
         "exactly one SSH routing peer; a second peer would claim route HA",
     )
-    for p in peers:
+    peer_list = cast("list[Document]", peers)
+    for p in peer_list:
         require(
             set(p) == {"name", "host", "failure_domain", "metric"},
             "routing peer keys invalid",
         )
         require(identifier(p["name"]), "routing peer name required")
         require(
-            hostname(p["host"]) or re.fullmatch(r"socrat-[0-3]", p["host"]) is not None,
+            hostname(p["host"])
+            or re.fullmatch(r"socrat-[0-3]", cast("str", p["host"])) is not None,
             "routing peer host required",
         )
         if existing_node_host(p["host"]):
             require(
-                c["review"]["existing_node_router_mode_reviewed"] is True,
+                review["existing_node_router_mode_reviewed"] is True,
                 "existing-node router mode requires explicit review",
             )
         require(text(p["failure_domain"]), "routing peer failure_domain required")
@@ -196,28 +210,29 @@ def validate(c: dict[str, object]) -> dict[str, object]:
             type(p["metric"]) is int and 1 <= p["metric"] <= 9999,
             "router metric invalid",
         )
-    resources = c["resources"]
+    declared_resources = doc["resources"]
     require(
-        isinstance(resources, list) and bool(resources),
+        isinstance(declared_resources, list) and bool(declared_resources),
         "explicit resource allowlist required",
     )
+    resource_list = cast("list[Document]", declared_resources)
     require(
-        len({r["name"] for r in resources}) == len(resources),
+        len({r["name"] for r in resource_list}) == len(resource_list),
         "duplicate resource names",
     )
-    seen = set()
-    for r in resources:
+    seen: set[tuple[object, tuple[int, ...]]] = set()
+    for r in resource_list:
         require(
             set(r) == {"name", "kind", "address", "ports", "source_group", "dns_name"},
             "resource keys invalid",
         )
         require(identifier(r["name"]), "resource name invalid")
-        ip = ipaddress.ip_network(r["address"], strict=True)
+        ip = ipaddress.ip_network(cast("str", r["address"]), strict=True)
         require(
             ip.version == 4
             and ip.prefixlen == 32
             and any(
-                ip.subnet_of(ipaddress.ip_network(x))
+                ip.subnet_of(cast("ipaddress.IPv4Network", ipaddress.ip_network(x)))
                 for x in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
             )
             and not ip.overlaps(overlay),
@@ -255,9 +270,10 @@ def validate(c: dict[str, object]) -> dict[str, object]:
             r["kind"] != "ssh" or r["dns_name"] is None or hostname(r["dns_name"]),
             "SSH DNS invalid",
         )
-        require((r["address"], tuple(r["ports"])) not in seen, "duplicate IP/port resource")
-        seen.add((r["address"], tuple(r["ports"])))
-    return c
+        ports = cast("list[int]", r["ports"])
+        require((r["address"], tuple(ports)) not in seen, "duplicate IP/port resource")
+        seen.add((r["address"], tuple(ports)))
+    return doc
 
 
 def image(name: str) -> str:
@@ -291,8 +307,8 @@ def witness_ready(path: Path) -> None:
 
 
 def server_config(
-    c: dict[str, object], secrets: dict[str, str], auth_mode: str = "bootstrap"
-) -> dict[str, object]:
+    c: Document, secrets: dict[str, str], auth_mode: str = "bootstrap"
+) -> Document:
     """Build the runtime config for the v0.82.0 combined server.
 
     Simplified YAML only exposes `server`. Management.DisableDefaultPolicy is not
@@ -336,17 +352,19 @@ def server_config(
             "authStore": {"engine": "sqlite3", "file": "idp.db"},
         }
     }
+    server = config["server"]
     require(
-        "owner" not in config["server"]["auth"],
+        "owner" not in cast("Document", server["auth"]),
         "local owner credentials are not part of runtime config",
     )
-    return config
+    return cast("Document", config)
 
 
-def account_settings(c: dict[str, object]) -> dict[str, object]:
+def account_settings(c: Document) -> Document:
     """Return the pilot account settings merge document."""
+    review = cast("Document", c["review"])
     require(
-        c["review"].get("authentik_groups_claim_verified") is True,
+        review.get("authentik_groups_claim_verified") is True,
         "Authentik groups claim is not verified",
     )
     return {
@@ -375,8 +393,8 @@ def port_forward_sources(cidrs: Sequence[str] | None) -> list[str]:
         isinstance(cidrs, list) and 1 <= len(cidrs) <= 8,
         "port-forward sources required",
     )
-    cleaned = []
-    for cidr in cidrs:
+    cleaned: list[str] = []
+    for cidr in cast("Sequence[str]", cidrs):
         network = ipaddress.ip_network(cidr, strict=True)
         require(
             network.version == 4 and network.prefixlen == 32,
@@ -392,29 +410,32 @@ def port_forward_sources(cidrs: Sequence[str] | None) -> list[str]:
 
 
 def ingress_allowed(
-    policy: dict[str, object], source: str, port: int, protocol: str = "TCP"
+    policy: Document, source: str, port: int, protocol: str = "TCP"
 ) -> bool:
     """Return whether one ingress rule matches the source."""
     source_ip = ipaddress.ip_address(source)
-    for rule in policy["spec"].get("ingress") or []:
-        ports = rule.get("ports")
+    spec_section = cast("Document", policy["spec"])
+    ingress_rules = cast("list[Document]", spec_section.get("ingress") or [])
+    for rule in ingress_rules:
+        ports = cast("list[Document] | None", rule.get("ports"))
         if ports and not any(
-            item.get("port") == port and item.get("protocol", "TCP") == protocol for item in ports
+            item.get("port") == port and item.get("protocol", "TCP") == protocol
+            for item in ports
         ):
             continue
         peers = rule.get("from")
         if not peers:
             return True
-        for peer in peers:
-            block = peer.get("ipBlock") or {}
+        for peer in cast("list[Document]", peers):
+            block = cast("Document", peer.get("ipBlock") or {})
             if "cidr" not in block:
                 continue
-            network = ipaddress.ip_network(block["cidr"], strict=False)
+            network = ipaddress.ip_network(cast("str", block["cidr"]), strict=False)
             if source_ip not in network:
                 continue
             if any(
                 source_ip in ipaddress.ip_network(item, strict=False)
-                for item in block.get("except") or []
+                for item in cast("list[str]", block.get("except") or [])
             ):
                 continue
             return True
@@ -422,7 +443,7 @@ def ingress_allowed(
 
 
 def manifests(
-    c: dict[str, object],
+    c: Document,
     publication: str = "internal",
     port_forward_cidrs: Sequence[str] | None = None,
 ) -> list[dict[str, object]]:
@@ -469,7 +490,7 @@ def manifests(
             },
         )
     )
-    base = "https://" + c["management_fqdn"]
+    base = "https://" + cast("str", c["management_fqdn"])
     env = {
         "NETBIRD_MGMT_API_ENDPOINT": base,
         "NETBIRD_MGMT_GRPC_API_ENDPOINT": base,
@@ -525,7 +546,8 @@ def manifests(
                     "periodSeconds": 20,
                 },
             )
-            container["ports"] += [
+            container["ports"] = [
+                *cast("list[dict[str, object]]", container["ports"]),
                 {"name": "stun", "containerPort": STUN_PORT, "protocol": "UDP"},
                 {"name": "health", "containerPort": HEALTH_PORT},
                 {"name": "metrics", "containerPort": 9090},
@@ -620,7 +642,7 @@ def manifests(
     return result
 
 
-def forwarder_files(c: dict[str, object]) -> dict[str, str]:
+def forwarder_files(c: Document) -> dict[str, str]:
     """In-namespace proxy. ipAllowList uses the socket address, not X-Forwarded-For."""
     server = "server." + NS + ".svc.cluster.local:80"
     dashboard = "dashboard." + NS + ".svc.cluster.local:80"
@@ -741,7 +763,7 @@ def forwarder_files(c: dict[str, object]) -> dict[str, str]:
     }
 
 
-def edge_manifests(c: dict[str, object]) -> list[dict[str, object]]:
+def edge_manifests(c: Document) -> list[Document]:
     """Build the netbird-edge manifests: ConfigMap, Deployment, Services, and Ingresses."""
     files = forwarder_files(c)
     labels = {"app": "netbird-edge-forwarder"}
@@ -814,7 +836,7 @@ def edge_manifests(c: dict[str, object]) -> list[dict[str, object]]:
             "ports": [{"name": "h2c", "port": 8082, "targetPort": "h2c"}],
         },
     )
-    grpc_service["metadata"]["annotations"] = {
+    cast("Document", grpc_service["metadata"])["annotations"] = {
         "traefik.ingress.kubernetes.io/service.serversscheme": "h2c"
     }
     docs.append(grpc_service)
@@ -848,7 +870,7 @@ def obj_edge(kind: str, name: str, api: str = "v1", **fields: object) -> dict[st
 
 
 def ingress(
-    c: dict[str, object],
+    c: Document,
     name: str,
     paths: Sequence[str],
     port: int,
@@ -891,53 +913,49 @@ def ingress(
             ],
         },
     )
-    body["metadata"]["annotations"] = annotations
+    cast("Document", body["metadata"])["annotations"] = annotations
     return body
 
 
-def validate_internal(c: dict[str, object]) -> dict[str, object]:
+def validate_internal(c: Document) -> Document:
     """Validate first-stage inputs. DNS, STUN, and Ingress reviews belong to edge publication."""
+    require(c.get("schema_version") == 1, "unsupported schema_version")
     require(
-        isinstance(c, dict) and c.get("schema_version") == 1,
-        "unsupported schema_version",
-    )
-    require(
-        hostname(c.get("management_fqdn")),
+        hostname(c["management_fqdn"]),
         "management_fqdn: approved public FQDN required",
     )
     for key in ["management_node", "storage_class"]:
-        require(identifier(c.get(key)), key + ": reviewed Kubernetes identifier required")
-    reviews = c.get("review")
-    require(isinstance(reviews, dict), "review gates required")
+        require(identifier(c[key]), key + ": reviewed Kubernetes identifier required")
+    reviews_value = c.get("review")
+    require(isinstance(reviews_value, dict), "review gates required")
+    reviews = cast("Document", reviews_value)
     for key in INTERNAL_REVIEWS:
         require(reviews.get(key) is True, "internal review not explicitly true: " + key)
     return c
 
 
-def validate_control_plane(c: dict[str, object]) -> dict[str, object]:
+def validate_control_plane(c: Document) -> Document:
     """Validate edge publication inputs. Router placement and resource grants not required."""
+    require(c.get("schema_version") == 1, "unsupported schema_version")
     require(
-        isinstance(c, dict) and c.get("schema_version") == 1,
-        "unsupported schema_version",
-    )
-    require(
-        hostname(c.get("management_fqdn")),
+        hostname(c["management_fqdn"]),
         "management_fqdn: approved public FQDN required",
     )
     for key in ["management_node", "tls_secret_name", "storage_class", "ingress_class"]:
-        require(identifier(c.get(key)), key + ": reviewed Kubernetes identifier required")
+        require(identifier(c[key]), key + ": reviewed Kubernetes identifier required")
     require(
-        type(c.get("stun_node_port")) is int and 30000 <= c["stun_node_port"] <= 32767,
+        type(c["stun_node_port"]) is int and 30000 <= c["stun_node_port"] <= 32767,
         "stun_node_port: reviewed free UDP NodePort required",
     )
-    reviews = c.get("review")
-    require(isinstance(reviews, dict), "review gates required")
+    reviews_value = c.get("review")
+    require(isinstance(reviews_value, dict), "review gates required")
+    reviews = cast("Document", reviews_value)
     for key in CONTROL_REVIEWS:
         require(reviews.get(key) is True, "control-plane review not explicitly true: " + key)
     return c
 
 
-def router_compose(c: dict[str, object], peer: dict[str, object]) -> dict[str, object]:
+def router_compose(c: Document, peer: Document) -> Document:
     """Build the compose document for one SSH routing-peer NetBird router."""
     return {
         "services": {
@@ -948,7 +966,7 @@ def router_compose(c: dict[str, object], peer: dict[str, object]) -> dict[str, o
                 "cap_add": ["NET_ADMIN", "SYS_ADMIN", "SYS_RESOURCE"],
                 "devices": ["/dev/net/tun:/dev/net/tun"],
                 "environment": {
-                    "NB_MANAGEMENT_URL": "https://" + c["management_fqdn"],
+                    "NB_MANAGEMENT_URL": "https://" + cast("str", c["management_fqdn"]),
                     "NB_SETUP_KEY_FILE": "/run/secrets/setup_key",
                     "NB_HOSTNAME": peer["name"],
                     "NB_INTERFACE_NAME": "nb-pilot0",
@@ -975,8 +993,8 @@ def router_compose(c: dict[str, object], peer: dict[str, object]) -> dict[str, o
 
 
 def access_requests(
-    c: dict[str, object], bindings: dict[str, object], snapshot: dict[str, object]
-) -> list[dict[str, object]]:
+    c: Document, bindings: Document, snapshot: Document
+) -> list[Document]:
     """Compile only against reviewed IDs from an EMPTY, dedicated pilot account/network."""
     require(
         set(snapshot) == {"policies", "routes", "groups", "peers", "networks"},
@@ -990,23 +1008,29 @@ def access_requests(
         set(bindings) == {"network_id", "source_groups", "resource_groups", "peer_ids"},
         "binding keys invalid",
     )
-    groups = sorted({r["source_group"] for r in c["resources"]})
+    resource_items = cast("list[Document]", c["resources"])
+    peer_items = cast("list[Document]", c["routing_peers"])
+    bound_sources = cast("dict[str, str]", bindings["source_groups"])
+    bound_resources = cast("dict[str, str]", bindings["resource_groups"])
+    bound_peers = cast("dict[str, str]", bindings["peer_ids"])
+    groups = sorted({cast("str", r["source_group"]) for r in resource_items})
     require(
-        set(bindings["source_groups"]) == set(groups),
+        set(cast("Mapping[str, object]", bindings["source_groups"])) == set(groups),
         "exact source group bindings required",
     )
     require(
-        set(bindings["resource_groups"]) == {r["name"] for r in c["resources"]},
+        set(cast("Mapping[str, object]", bindings["resource_groups"]))
+        == {r["name"] for r in resource_items},
         "exact resource group bindings required",
     )
     require(
-        set(bindings["peer_ids"]) == {p["name"] for p in c["routing_peers"]},
+        set(cast("Mapping[str, object]", bindings["peer_ids"])) == {p["name"] for p in peer_items},
         "exact one SSH routing peer ID binding required",
     )
-    values = [bindings["network_id"]] + [
+    values: list[object] = [bindings["network_id"]] + [
         v
         for key in ["source_groups", "resource_groups", "peer_ids"]
-        for v in bindings[key].values()
+        for v in cast("Mapping[str, object]", bindings[key]).values()
     ]
     require(
         all(text(v) and re.fullmatch(r"[a-z0-9]{10,64}", v) for v in values),
@@ -1016,8 +1040,9 @@ def access_requests(
         len(values) == len(set(values)),
         "IDs must be distinct; never bind All/shared resource groups",
     )
-    require(len(snapshot["networks"]) == 1, "dedicated empty pilot Network required")
-    pilot = snapshot["networks"][0]
+    networks = cast("list[Document]", snapshot["networks"])
+    require(len(networks) == 1, "dedicated empty pilot Network required")
+    pilot = networks[0]
     require(
         pilot.get("id") == bindings["network_id"]
         and pilot.get("name") == "netbird-pilot"
@@ -1031,16 +1056,20 @@ def access_requests(
     )
     for key, names in [
         ("source_groups", groups),
-        ("resource_groups", [r["name"] for r in c["resources"]]),
+        ("resource_groups", [r["name"] for r in resource_items]),
     ]:
-        for name in names:
-            found = [g for g in snapshot["groups"] if g["id"] == bindings[key][name]]
+        bound_groups = (
+            bound_sources if key == "source_groups" else bound_resources
+        )
+        snapshot_groups = cast("list[Document]", snapshot["groups"])
+        for name in cast("list[str]", names):
+            found = [g for g in snapshot_groups if g["id"] == bound_groups[name]]
             expected = name if key == "source_groups" else "pilot-resource-" + name
             require(
                 len(found) == 1
                 and found[0]["name"] == expected
                 and expected != "All"
-                and len([g for g in snapshot["groups"] if g.get("name") == expected]) == 1,
+                and len([g for g in snapshot_groups if g.get("name") == expected]) == 1,
                 "group ID/name mismatch; All/shared groups forbidden",
             )
             if key == "source_groups":
@@ -1057,29 +1086,30 @@ def access_requests(
                     ),
                     "destination groups must be complete, API-issued empty dedicated resource groups",
                 )
-    for peer in c["routing_peers"]:
-        found = [p for p in snapshot["peers"] if p["id"] == bindings["peer_ids"][peer["name"]]]
+    snapshot_peers = cast("list[Document]", snapshot["peers"])
+    for peer in peer_items:
+        found = [p for p in snapshot_peers if p["id"] == bound_peers[cast("str", peer["name"])]]
         require(
             len(found) == 1 and found[0]["name"] == peer["name"],
             "routing peer ID/name mismatch",
         )
-    network = "/api/networks/" + bindings["network_id"]
-    requests = []
-    for p in c["routing_peers"]:
+    network = "/api/networks/" + cast("str", bindings["network_id"])
+    requests: list[Document] = []
+    for p in peer_items:
         requests.append(
             {
                 "method": "POST",
                 "path": network + "/routers",
                 "body": {
-                    "peer": bindings["peer_ids"][p["name"]],
+                    "peer": bound_peers[cast("str", p["name"])],
                     "metric": p["metric"],
                     "masquerade": True,
                     "enabled": True,
                 },
             }
         )
-    for r in c["resources"]:
-        group = bindings["resource_groups"][r["name"]]
+    for r in resource_items:
+        group = bound_resources[cast("str", r["name"])]
         requests.append(
             {
                 "method": "POST",
@@ -1097,7 +1127,7 @@ def access_requests(
                 "method": "POST",
                 "path": "/api/policies",
                 "body": {
-                    "name": "pilot-" + r["name"],
+                    "name": "pilot-" + cast("str", r["name"]),
                     "enabled": True,
                     "rules": [
                         {
@@ -1106,8 +1136,13 @@ def access_requests(
                             "action": "accept",
                             "bidirectional": False,
                             "protocol": "tcp",
-                            "ports": [str(p) for p in r["ports"]],
-                            "sources": [bindings["source_groups"][r["source_group"]]],
+                            "ports": [
+                                str(p)
+                                for p in cast("list[object]", r["ports"])
+                            ],
+                            "sources": [
+                                bound_sources[cast("str", r["source_group"])]
+                            ],
                             "destinations": [group],
                         }
                     ],
@@ -1131,7 +1166,7 @@ def dump(path: Path, value: object, yaml_format: bool = False, private: bool = F
 
 
 def render_control_plane(
-    c: dict[str, object], out: Path, port_forward_cidrs: Sequence[str]
+    c: Document, out: Path, port_forward_cidrs: Sequence[str]
 ) -> None:
     """Write the internal-only manifests. Does not write Services, Ingress, or routers."""
     validate_internal(c)
@@ -1140,11 +1175,11 @@ def render_control_plane(
         yaml.safe_dump_all(manifests(c, "internal", port_forward_cidrs), f, sort_keys=False)
 
 
-def render(c: dict[str, object], out: Path) -> None:
+def render(c: Document, out: Path) -> None:
     """Write the edge manifests and derived artifacts into a fresh output directory."""
     # Host-router generation is a separate artifact. router_compose stays the old interface.
     require(
-        not any(existing_node_host(p["host"]) for p in c["routing_peers"]),
+        not any(existing_node_host(p["host"]) for p in cast("list[Document]", c["routing_peers"])),
         "existing-node router artifacts are generated separately; this compiler does not write them",
     )
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -1168,8 +1203,9 @@ def render(c: dict[str, object], out: Path) -> None:
             "client_id": c["oidc_client_id"],
         },
     )
-    for p in c["routing_peers"]:
-        dump(out / (p["name"] + ".compose.yaml"), router_compose(c, p), yaml_format=True)
+    for p in cast("list[Document]", c["routing_peers"]):
+        name = cast("str", p["name"])
+        dump(out / (name + ".compose.yaml"), router_compose(c, p), yaml_format=True)
 
 
 def verify_images() -> None:

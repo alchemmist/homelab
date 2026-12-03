@@ -1,3 +1,5 @@
+from __future__ import annotations
+
 import copy
 import json
 import struct
@@ -15,7 +17,7 @@ from graph_contract import (
 )
 
 
-def graph(**changes):
+def graph(**changes: object) -> dict[str, object]:
     return {
         "id": "primary",
         "title": "Latency",
@@ -26,12 +28,12 @@ def graph(**changes):
     }
 
 
-def annotation(graphs=None, **changes):
+def annotation(graphs: list[dict[str, object]] | None = None, **changes: object) -> str:
     return json.dumps({"version": 1, "graphs": graphs or [graph()], **changes})
 
 
-def png(width=1200, height=600, pixels=None):
-    def chunk(kind, body):
+def png(width: int = 1200, height: int = 600, pixels: bytes | None = None) -> bytes:
+    def chunk(kind: bytes, body: bytes) -> bytes:
         return (
             struct.pack(">I", len(body))
             + kind
@@ -51,16 +53,16 @@ def png(width=1200, height=600, pixels=None):
 
 
 class GraphContractTests(unittest.TestCase):
-    def test_missing_is_compatible(self):
+    def test_missing_is_compatible(self) -> None:
         assert parse_annotation(None) == []
 
-    def test_order_and_defaults(self):
+    def test_order_and_defaults(self) -> None:
         specs = parse_annotation(annotation([graph(), graph(id="context", panel_id=18)]))
         assert [s["id"] for s in specs] == ["primary", "context"]
         assert specs[0]["before_seconds"] == 1800
         assert specs[0]["after_seconds"] == 300
 
-    def test_strict_contract(self):
+    def test_strict_contract(self) -> None:
         bad = ["", "{}", "[]", '{"version":1,"version":1,"graphs":[]}']
         bad += [annotation(version=True), annotation(version=2), annotation([graph(), graph()])]
         bad += [
@@ -76,12 +78,14 @@ class GraphContractTests(unittest.TestCase):
             with self.subTest(raw=raw[:80]), pytest.raises(GraphError):
                 parse_annotation(raw)
 
-    def request(self, **changes):
-        args = dict(starts_at="2026-11-08T12:00:00Z", observed_at="2026-11-08T12:02:00Z")
+    def request(self, **changes: object) -> dict[str, object]:
+        args: dict[str, object] = dict(
+            starts_at="2026-11-08T12:00:00Z", observed_at="2026-11-08T12:02:00Z"
+        )
         args.update(changes)
         return resolve(graph(), {"service": "api &worker/α"}, **args)
 
-    def test_time_and_variable_encoding(self):
+    def test_time_and_variable_encoding(self) -> None:
         req = self.request()
         assert req["to_ms"] - req["from_ms"] == 32 * 60000
         assert req["mode"] == "onset"
@@ -90,7 +94,7 @@ class GraphContractTests(unittest.TestCase):
         assert "var-service=api+%26worker%2F%CE%B1" in path
         assert "tz=UTC" in path
 
-    def test_ongoing_and_spi_onset(self):
+    def test_ongoing_and_spi_onset(self) -> None:
         req = self.request(observed_at="2026-11-08T13:00:00Z")
         spi = self.request(observed_at="2026-11-08T13:00:00Z", purpose="spi")
         assert req["mode"] == "ongoing"
@@ -98,13 +102,13 @@ class GraphContractTests(unittest.TestCase):
         assert spi["to_ms"] - spi["from_ms"] == 35 * 60000
         assert req["digest"] != spi["digest"]
 
-    def test_resolved(self):
+    def test_resolved(self) -> None:
         req = self.request(status="resolved", ends_at="2026-11-08T12:01:00Z")
         assert req["mode"] == "resolved"
         with pytest.raises(GraphError):
             self.request(status="resolved", ends_at="2026-11-08T12:03:00Z")
 
-    def test_missing_label_never_all(self):
+    def test_missing_label_never_all(self) -> None:
         for value in (None, "", " ", "All", "$__all", ".*", 123):
             with self.subTest(value=value), pytest.raises(GraphError):
                 resolve(
@@ -114,19 +118,19 @@ class GraphContractTests(unittest.TestCase):
                     observed_at="2026-11-08T12:02:00Z",
                 )
 
-    def test_digest_deterministic_and_isolated(self):
+    def test_digest_deterministic_and_isolated(self) -> None:
         assert self.request() == self.request()
         assert (
             self.request()["digest"] != self.request(observed_at="2026-11-08T12:03:00Z")["digest"]
         )
         assert canonical({"b": 1, "a": 2}) == canonical({"a": 2, "b": 1})
 
-    def test_timestamp_rejections(self):
+    def test_timestamp_rejections(self) -> None:
         for value in ("bad", "2026-11-08T12:00:00", "2026-11-08T11:00:00Z", None):
             with self.subTest(value=value), pytest.raises(GraphError):
                 self.request(observed_at=value)
 
-    def test_render_revalidates_untrusted_request(self):
+    def test_render_revalidates_untrusted_request(self) -> None:
         for key, value in [
             ("dashboard_uid", "http://evil"),
             ("width", 100000),
@@ -138,14 +142,14 @@ class GraphContractTests(unittest.TestCase):
             with self.subTest(key=key), pytest.raises(GraphError):
                 render_path(req)
 
-    def test_valid_png(self):
+    def test_valid_png(self) -> None:
         data = png()
         result = validate_png(data)
         assert (result["width"], result["height"]) == (1200, 600)
         assert result["size"] == len(data)
         assert len(result["sha256"]) == 64
 
-    def test_invalid_pngs(self):
+    def test_invalid_pngs(self) -> None:
         good = png()
         for data in (
             b"<html>Login</html>",

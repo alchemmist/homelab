@@ -1,0 +1,84 @@
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Database
+metadata:
+  name: tavrik
+  namespace: mariadb
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  name: tavrik
+  cleanupPolicy: Skip
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: tavrik-app
+  namespace: mariadb
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  name: tavrik_app
+  require: {ssl: true}
+  passwordSecretKeyRef: {name: tavrik-db, key: password}
+  cleanupPolicy: Skip
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata:
+  name: tavrik-migrator
+  namespace: mariadb
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  name: tavrik_migrator
+  require: {ssl: true}
+  passwordSecretKeyRef: {name: tavrik-db-migration, key: password}
+  cleanupPolicy: Skip
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: tavrik-app-dml
+  namespace: mariadb
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  username: tavrik_app
+  database: tavrik
+  table: "*"
+  privileges: [SELECT, INSERT, UPDATE, DELETE]
+  grantOption: false
+  cleanupPolicy: Skip
+---
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata:
+  name: tavrik-migrator-ddl
+  namespace: mariadb
+  annotations: {argocd.argoproj.io/sync-options: "Prune=false,Delete=false"}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  username: tavrik_migrator
+  database: tavrik
+  table: "*"
+  privileges: [SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES]
+  grantOption: false
+  cleanupPolicy: Skip
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: tavrik-client-access, namespace: mariadb}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/instance: mariadb-common}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels: {kubernetes.io/metadata.name: tavrik}
+          podSelector:
+            matchLabels: {app.kubernetes.io/instance: tavrik}
+            matchExpressions:
+              - {key: app.kubernetes.io/component, operator: In, values: [web, migration]}
+      ports: [{protocol: TCP, port: 3306}]
+...

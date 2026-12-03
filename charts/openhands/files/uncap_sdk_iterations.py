@@ -20,7 +20,8 @@ PATCHES = (
 )
 
 
-def prepare(root, out) -> None:
+def prepare(root: Path, out: Path) -> None:
+    """Verify each pinned SDK revision and emit iteration-uncapped overlay files."""
     for name, digest, condition, count in PATCHES:
         original = (root / name).read_bytes()
         if sha256(original).hexdigest() != digest or original.count(condition.encode()) != count:

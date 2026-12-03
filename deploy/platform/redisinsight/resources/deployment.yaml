@@ -11,9 +11,6 @@ spec:
     spec:
       nodeSelector: {kubernetes.io/hostname: socrat-5}
       automountServiceAccountToken: false
-      hostAliases:
-        - ip: 10.43.218.222
-          hostnames: [auth.socrat.alchemmist.xyz]
       securityContext: {fsGroup: 1000, runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
         - name: ui

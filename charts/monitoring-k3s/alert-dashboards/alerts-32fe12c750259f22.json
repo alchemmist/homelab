@@ -342,7 +342,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"})",
+          "expr": "time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -350,7 +350,7 @@
         },
         {
           "refId": "2",
-          "expr": "max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}))",
+          "expr": "max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -358,7 +358,7 @@
         },
         {
           "refId": "3",
-          "expr": "time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-hour-inventory\"})",
+          "expr": "time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-hour-inventory\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -366,7 +366,7 @@
         },
         {
           "refId": "4",
-          "expr": "max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-hour-inventory\"}))",
+          "expr": "max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-hour-inventory\"}))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -374,7 +374,7 @@
         },
         {
           "refId": "5",
-          "expr": "time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-cascade\"})",
+          "expr": "time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-cascade\"})",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -382,7 +382,7 @@
         },
         {
           "refId": "6",
-          "expr": "max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-cascade\"}))",
+          "expr": "max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-cascade\"}))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -448,7 +448,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}) > 900)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}))\nor\n(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-hour-inventory\"}) > 2100)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-hour-inventory\"}))\nor\n(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-cascade\"}) > 7800)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{job=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",cronjob=\"thanos-cascade\"}))\n",
+          "expr": "(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}) > 900)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"kube-system\",cronjob=\"descheduler\"}))\nor\n(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-hour-inventory\"}) > 2100)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-hour-inventory\"}))\nor\n(time() - max by(namespace, cronjob) (kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-cascade\"}) > 7800)\nor max by(namespace, cronjob) (absent(kube_cronjob_status_last_successful_time{\njob=\"kube-state-metrics\",namespace=\"cattle-monitoring-system\",\ncronjob=\"thanos-cascade\"}))\n",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"

@@ -31,10 +31,6 @@ spec:
         app: {{ template "rancher.fullname" . }}
         release: {{ .Release.Name }}
     spec:
-{{- with .Values.hostAliases }}
-      hostAliases:
-{{ toYaml . | indent 8 }}
-{{- end }}
       priorityClassName: {{ .Values.priorityClassName }}
       serviceAccountName: {{ template "rancher.fullname" . }}
 {{- if .Values.imagePullSecrets }}

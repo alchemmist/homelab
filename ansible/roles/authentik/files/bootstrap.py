@@ -24,7 +24,10 @@ if not path.exists():
         [*kube, "get", "pvc", "-o", "name"], capture_output=True, text=True, check=True
     )
     if claims.stdout.strip():
-        msg = "Identity PVCs already exist without credential file; restore credentials before deployment"
+        msg = (
+            "Identity PVCs already exist without credential file; "
+            "restore credentials before deployment"
+        )
         raise SystemExit(msg)
     values = {
         "AUTHENTIK_SECRET_KEY": secrets.token_urlsafe(64),

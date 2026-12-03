@@ -5,9 +5,9 @@ provider:
   configuration:
     default-branch: main
     runtime:
-      action: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
-      publication: scheduled
-      publisher-action: alchemmist/quality-graph@f5cef503eaf0734b9c9a0c6f88ee8206b2a6235d
+      action: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+      publication: workflow-run
+      publisher-action: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
       upload-artifact-action: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
 profiles:
   default:
@@ -105,7 +105,7 @@ profiles:
           set -euo pipefail
           read -r image < ci/quality/nginx-syntax-image.txt
           docker pull "${image}"
-# Temporarily unscheduled (PR #580): yaml, tests-fast, manifests.
+# Temporarily unscheduled (PR #580): tests-fast, manifests.
 # Their Make targets remain available for local diagnosis and restoration.
 nodes:
   graph:
@@ -118,6 +118,13 @@ nodes:
         findings: false
         files: false
         node: false
+  public-https:
+    title: Public HTTPS coverage
+    profile: quality-helm
+    needs:
+      - graph
+    policy: *id001
+    run: make public-https
   docs-language:
     title: Documentation language
     profile: default
@@ -127,6 +134,15 @@ nodes:
       - graph
     results:
       native: reports/docs-language.json
+  yaml:
+    title: YAML structure
+    profile: default
+    run: make yaml
+    policy: *id001
+    needs:
+      - graph
+    results:
+      native: reports/yaml.json
   python-scopes:
     title: Scoped Python rules
     profile: default

@@ -312,6 +312,7 @@ def policies(resource: Mapping[str, object]) -> list[tuple[str, str]]:
 RELEASE_PEERS = {
     "monitoring-k3s-0": ("grafana-mcp-0", "Deployment", "grafana-mcp"),
     "litellm-2": ("litellm-0", "Service", "litellm"),
+    "open-terminal-0": ("open-webui-0", "Deployment", "open-webui"),
     "rustfs-0": ("authentik-0", "Service", "authentik-server"),
 }
 

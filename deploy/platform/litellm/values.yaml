@@ -237,8 +237,4 @@ strategy:
   type: RollingUpdate
 terminationGracePeriodSeconds: 7260
 
-# Exact in-Pod IdP name only, with normal certificate/SNI verification.
-hostAliases:
-  - ip: 10.43.218.222
-    hostnames: [auth.socrat.alchemmist.xyz]
 ...

@@ -248,27 +248,30 @@ def test_current_issued_leaf(issued: Issue) -> None:
     )
 
 
-def test_monori_matches_only_its_pinned_single_name_issuance() -> None:
-    i = _issue("monori")
-    assert audit.OWNERS["monori"] == (
-        "monori",
-        "monori-tls",
-        "monori.alchemmist.xyz",
-        frozenset({"monori.alchemmist.xyz"}),
-    )
-    anchor = audit.issuance_anchor("monori", i.catalog, [i.cert], [i.request], i.now)
+@pytest.mark.parametrize(
+    ("owner", "host"),
+    [
+        ("monori", "monori.alchemmist.xyz"),
+        ("socrat-home", "socrat.alchemmist.xyz"),
+    ],
+)
+def test_single_name_owner_matches_only_its_pinned_issuance(owner: str, host: str) -> None:
+    i = _issue(owner)
+    pin = f"{owner}-tls"
+    assert audit.OWNERS[owner] == (owner, pin, host, frozenset({host}))
+    anchor = audit.issuance_anchor(owner, i.catalog, [i.cert], [i.request], i.now)
     assert anchor.sha256 == i.fingerprint
-    assert anchor.source == ("monori", "monori-tls")
+    assert anchor.source == (owner, pin)
     other = _issue("wiki")
     with pytest.raises(NoEvidenceError, match="^invalid-request-owner$"):
-        audit.issuance_anchor("monori", i.catalog, [i.cert], [other.request], i.now)
-    # Keep Monori metadata intact; the coherent foreign CSR/leaf pair must
+        audit.issuance_anchor(owner, i.catalog, [i.cert], [other.request], i.now)
+    # Keep owner metadata intact; the coherent foreign CSR/leaf pair must
     # reach the SAN comparison rather than failing on ownership or key pairing.
     wrong_san = deepcopy(i.request)
     wrong_san["spec"]["request"] = other.request["spec"]["request"]
     wrong_san["status"]["certificate"] = other.request["status"]["certificate"]
     with pytest.raises(NoEvidenceError, match="^issued-san-mismatch$"):
-        audit.issuance_anchor("monori", i.catalog, [i.cert], [wrong_san], i.now)
+        audit.issuance_anchor(owner, i.catalog, [i.cert], [wrong_san], i.now)
 
 
 def _one(issue: Issue) -> tuple[list[Certificate], list[CertificateRequest]]:
@@ -490,3 +493,45 @@ def test_blog_date_correlation_is_not_issuance_or_approval() -> None:
     ):
         with pytest.raises(ValueError, match="changed during samples"):
             measure(_supply(observations)[0], _supply(leaves)[1], "unused", t)
+
+
+def test_catalog_wire_failure_is_not_hidden_by_other_addresses(monkeypatch, capsys):
+    import json
+
+    from ci.quality import public_tls_wire as fleet
+
+    def sample(host, ip):
+        if host == "monori.alchemmist.xyz" and ip == "109.120.141.60":
+            return "untrusted"
+        return "a" * 64
+
+    monkeypatch.setattr(fleet, "wire", sample)
+    assert fleet.main() == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["trusted"] is False
+    assert report["leafByHost"]["monori.alchemmist.xyz"] == {
+        "home": "a" * 64,
+        "nl": "untrusted",
+        "moscow": "a" * 64,
+    }
+
+
+def test_system_lookup_uses_reported_order_without_fallback_or_unknown_dials(monkeypatch):
+    from ci.quality import public_system_tls as system
+
+    addresses = ["192.0.2.2", "192.0.2.1"]
+    peers = {"192.0.2.1": "home", "192.0.2.2": "nl"}
+    calls = []
+    monkeypatch.setattr(
+        system.socket,
+        "getaddrinfo",
+        lambda *a, **kw: [(0, 0, 0, "", (ip, 443)) for ip in addresses],
+    )
+    monkeypatch.setattr(system, "wire", lambda h, ip: calls.append((h, ip)) or "not-connected")
+    assert system.first_choice("fixture.invalid", peers) == {
+        "orderedSites": ["nl", "home"],
+        "result": "not-connected",
+    }
+    addresses.append("2001:db8::1")
+    assert system.first_choice("fixture.invalid", peers) == {"result": "empty-or-unreviewed-answer"}
+    assert calls == [("fixture.invalid", "192.0.2.2")]

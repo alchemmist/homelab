@@ -17,6 +17,7 @@ import sqlite3
 
 
 def main() -> None:
+    """Apply the Socrat status-page branding to kuma.db and print the resulting rows."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", default="/srv/uptime-kuma/kuma.db")
     parser.add_argument("--slug", default="socrat")
@@ -60,7 +61,8 @@ def main() -> None:
         )
         con.commit()
         row = con.execute(
-            "SELECT slug, title, length(icon), theme, show_powered_by, length(custom_css) FROM status_page WHERE slug = ?",
+            "SELECT slug, title, length(icon), theme, show_powered_by, length(custom_css) "
+            "FROM status_page WHERE slug = ?",
             (args.slug,),
         ).fetchone()
         cname = con.execute(
