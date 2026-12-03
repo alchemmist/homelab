@@ -21,6 +21,7 @@ from services.public_entry import (
     litellm_fixture,
     n8n_fixture,
     netbird_fixture,
+    rustfs_private,
     socrat_home_fixture,
 )
 from services.public_entry.route_bundle import compose
@@ -230,6 +231,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--netbird-prefix-mode", choices=["literal"])
     parser.add_argument("--portal-prefix-mode", choices=["literal"])
     parser.add_argument("--litellm-prefix-mode", choices=["literal"])
+    parser.add_argument(
+        "--fixture-local-rustfs",
+        action="store_true",
+        help="requires fixture-only loopback HTTPS/443 and disposable CA",
+    )
     args = parser.parse_args(argv)
     fragments = [render()]
     if args.netbird_prefix_mode == "literal":
@@ -246,7 +252,10 @@ def main(argv: list[str] | None = None) -> int:
         fragments.append(argocd_archive.render(args.argo_archive))
     if args.harbor_prefix_mode == "literal":
         fragments.append(harbor_fixture.render(source_strict=False))
-    sys.stdout.write(yaml.safe_dump(compose(fragments)))
+    graph = compose(fragments)
+    if args.fixture_local_rustfs:
+        graph = rustfs_private.extend(graph, yaml.safe_load(CATALOG.read_text()))
+    sys.stdout.write(yaml.safe_dump(graph))
     return 0
 
 

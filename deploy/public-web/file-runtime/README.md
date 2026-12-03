@@ -173,3 +173,24 @@ than its login response. Bot Deployment subsequently 1/1; a separate full
 run matched all 34 managed hosts plus Schoolbot. Cause not established; not
 continuous availability evidence. Both namespaces and scoped grants removed.
 No change to the permanent listener or public key distribution.
+
+`--fixture-local-rustfs` is an explicit **disposable-only** final extension,
+not general middleware support. It pins the whole RustFS owner and emits four
+canonical routes together: outpost 200, public reader 155, evidence gateway
+150 and console 100. Only the console uses the exact forward-auth self-call,
+without trusting the forwarded identity header and with `/fixture/tls.crt` as
+the test trust anchor. The generic bundle composer still rejects arbitrary
+middleware. Do not mount production keys or enable this on a public listener.
+
+For this rehearsal the disposable Pod mapped just the canonical RustFS name
+to 127.0.0.1 and bound HTTPS on **Pod** port 443 (no host socket, no public IP,
+no added capability; Pod-local unprivileged port threshold 0). The fixture
+Service targeted the named listener; client probes used loopback port-forward.
+An anonymous root GET redirected to the expected Authentik authorization URL;
+outpost ping returned 204 and the known public PNG matched its range contract.
+All 35 managed names plus Schoolbot passed in the same graph. In a separate
+fresh fixture, removing only the forward-auth test CA made the protected root
+return 500 while ping and the public PNG still passed. No redirect followed,
+user login, evidence object, console session or production ACL test. Removed
+both namespaces, grants, private material and port-forwards. This does not
+establish a public TLS source for the permanent controller.

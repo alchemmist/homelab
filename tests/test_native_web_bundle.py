@@ -168,3 +168,24 @@ def test_netbird_preserves_h2c_and_exact_relay_priority() -> None:
         exact["priority"] > prefix["priority"] and exact["service"] != prefix["service"]
     )
     assert "netbird-relay-vps" not in http["services"]
+
+
+def test_rustfs_fixture_is_an_indivisible_private_auth_graph() -> None:
+    owner = bundle.rustfs_private
+    catalog = yaml.safe_load(bundle.CATALOG.read_text())
+    graph = bundle.render()
+    http = owner.extend(graph, catalog)["http"]
+    root = http["routers"]["rustfs-canonical-console"]
+    assert root["middlewares"] == ["rustfs-local-auth@file"] and root["priority"] == 100
+    auth = http["middlewares"]["rustfs-local-auth"]["forwardAuth"]
+    assert auth == {
+        "address": f"https://{owner.CANONICAL}/outpost.goauthentik.io/auth/traefik",
+        "trustForwardHeader": False,
+        "tls": {"ca": "/fixture/tls.crt"},
+    }
+    assert "middlewares" not in graph["http"]
+    for key, priority in [("outpost", 200), ("evidence", 150), ("public", 155)]:
+        router = http["routers"]["rustfs-canonical-" + key]
+        assert router["priority"] == priority and "middlewares" not in router
+    with pytest.raises(ValueError, match="conflicting RustFS owner"):
+        owner.extend({"http": http}, catalog)
