@@ -10,6 +10,7 @@ import ipaddress
 import json
 import re
 import subprocess
+from urllib.parse import parse_qsl, urlsplit
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -52,6 +53,11 @@ IDP = "auth.socrat.alchemmist.xyz"
 DISCOVERY = "/application/o/monori/.well-known/openid-configuration"
 OIDC_BASE = "https://auth.socrat.alchemmist.xyz/application/o/"
 SEARCH = "search.socrat.alchemmist.xyz"
+SPI = "spi.socrat.alchemmist.xyz"
+BOT = "bot.socrat.alchemmist.xyz"
+MCP = "grafana-mcp.socrat.alchemmist.xyz"
+EVIDENCE = "spi-evidence.socrat.alchemmist.xyz"
+EVIDENCE_PATH = "/spi/v1/" + "a" * 64 + "/" + "b" * 64 + "/manifest.json"
 PUBLIC_READERS = ("socrat.alchemmist.xyz", "rustfs.socrat.alchemmist.xyz")
 PUBLIC_PNG = "/public/wiki/rancher-secrets/type-fbebfdb07632.png"
 PREFIX_SHA = "0b7ae716303b389a097be093161e9a650776aac4cad6663ec1105258ca21029d"
@@ -106,6 +112,10 @@ JSON_FIELDS = {
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
 PATHS = {
+    SPI: "/",
+    BOT: "/",
+    MCP: "/mcp",
+    EVIDENCE: EVIDENCE_PATH,
     **dict.fromkeys(PUBLIC_READERS, PUBLIC_PNG),
     **dict.fromkeys(MODELS, "/v1/models"),
     SYNC: SYNC_HEALTH,
@@ -136,6 +146,7 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    SPI: ("/login",),
     WEBUI_ALIAS: ("/api/models",),
     N8N: ("/rest/workflows",),
     RANCHER: ("/v3/clusters",),
@@ -180,6 +191,33 @@ def check(host, ip):
     return "matched"
 
 
+def native_login(host, location):
+    try:
+        raw = location.decode("ascii")
+        if len(raw) > 4096 or not raw.isprintable() or " " in raw:
+            return False
+        u = urlsplit(raw)
+        pairs = parse_qsl(u.query, strict_parsing=True, keep_blank_values=True, max_num_fields=8)
+        q = dict(pairs)
+        fixed = {
+            "client_id": {SPI: "socrat-spi-triage", BOT: "socrat-bot"}[host],
+            "redirect_uri": "https://" + host + "/oauth/callback",
+            "scope": "openid groups",
+            "response_type": "code",
+            "code_challenge_method": "S256",
+        }
+        return (
+            (u.scheme, u.netloc, u.path, u.fragment)
+            == ("https", IDP, "/application/o/authorize/", "")
+            and len(q) == len(pairs) == 8
+            and all(q.get(k) == v for k, v in fixed.items())
+            and all(q.get(k) for k in ("state", "nonce"))
+            and bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", q.get("code_challenge", "")))
+        )
+    except (UnicodeError, ValueError, KeyError):
+        return False
+
+
 def _path(host, ip, path):
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
@@ -207,8 +245,10 @@ def _path(host, ip, path):
         "--write-out",
         "\\n%{response_code} %{content_type}"
         + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
-        + ("\\n%header{www-authenticate}" if registry else "")
-        + ("\\n%header{location}" if status_policy or login else ""),
+        + ("\\n%header{www-authenticate}" if registry or host == MCP else "")
+        + (
+            "\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE) else ""
+        ),
         url,
     ]
     try:
@@ -224,6 +264,27 @@ def _path(host, ip, path):
             63: "oversize",
         }.get(r.returncode, "transfer-failed")
     output = r.stdout
+    if host in (SPI, BOT, EVIDENCE, MCP):
+        output, sep, header = output.rpartition(b"\n")
+        body, frame, meta = output.rpartition(b"\n")
+        if not sep or not frame:
+            return "invalid-response"
+        if host == MCP:
+            ok = (meta, header, body) == (
+                b"401 text/plain; charset=utf-8",
+                b"Bearer",
+                b"unauthorized: missing bearer token\n",
+            )
+        elif host == EVIDENCE:
+            ok = (
+                meta.startswith(b"308 ")
+                and header == ("https://rustfs.socrat.alchemmist.xyz" + EVIDENCE_PATH).encode()
+            )
+        elif host == SPI and path == "/":
+            ok = meta.startswith(b"302 ") and header == b"/login"
+        else:
+            ok = meta.startswith(b"302 ") and native_login(host, header)
+        return "matched" if ok else "unexpected-application-response"
     if host in PUBLIC_READERS:
         output, sep, span = output.rpartition(b"\n")
         if sep and output.rpartition(b"\n")[2].startswith(b"404 "):

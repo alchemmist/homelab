@@ -903,3 +903,23 @@ def test_reader_requires_exact_partial_content(monkeypatch, suffix, matched):
     monkeypatch.setattr(checks.subprocess, "run", run)
     for host in checks.PUBLIC_READERS:
         assert (checks._path(host, "192.0.2.1", checks.PUBLIC_PNG) == "matched") is matched
+
+
+def test_native_login_validates_host_binding_and_pkce():
+    from urllib.parse import urlencode
+
+    fields = {
+        "redirect_uri": "https://" + checks.BOT + "/oauth/callback",
+        "scope": "openid groups",
+        "state": "x",
+        "nonce": "n",
+        "code_challenge": "a" * 43,
+        "code_challenge_method": "S256",
+        "response_type": "code",
+        "client_id": "socrat-bot",
+    }
+    loc = (checks.OIDC_BASE + "authorize/?" + urlencode(fields)).encode()
+    assert checks.native_login(checks.BOT, loc)
+    assert not checks.native_login(checks.SPI, loc)
+    assert not checks.native_login(checks.BOT, loc.replace(b"S256", b"plain"))
+    assert not checks.native_login(checks.BOT, loc + b"&nonce=other")
