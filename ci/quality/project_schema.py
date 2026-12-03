@@ -33,7 +33,9 @@ def strict(schema: dict[str, object]) -> dict[str, object]:
             out[key] = strict(field)
     for key in ("oneOf", "allOf", "anyOf"):
         if out.get(key):
-            out[key] = [strict(_mapping(part)) for part in _mapping(out[key])]
+            # Union branches are a list, so narrow with _sequence; `_mapping`
+            # here rejected every CRD that declares an anyOf/oneOf union.
+            out[key] = [strict(_mapping(part)) for part in _sequence(out[key])]
     if out.get("properties") and not out.get("x-kubernetes-preserve-unknown-fields"):
         out.setdefault("additionalProperties", False)
     wrapped = _kubernetes_statements(out)
