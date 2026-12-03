@@ -493,3 +493,22 @@ def test_blog_date_correlation_is_not_issuance_or_approval() -> None:
     ):
         with pytest.raises(ValueError, match="changed during samples"):
             measure(_supply(observations)[0], _supply(leaves)[1], "unused", t)
+
+
+def test_catalog_wire_failure_is_not_hidden_by_other_addresses(monkeypatch, capsys):
+    import json
+
+    from ci.quality import public_tls_wire as fleet
+
+    def sample(host, ip):
+        if host == "monori.alchemmist.xyz" and ip == "109.120.141.60":
+            return "untrusted"
+        return "a" * 64
+
+    monkeypatch.setattr(fleet, "wire", sample)
+    assert fleet.main() == 1
+    report = json.loads(capsys.readouterr().out)
+    assert report["trusted"] is False
+    assert report["leafByHost"]["monori.alchemmist.xyz"] == {
+        "home": "a" * 64, "nl": "untrusted", "moscow": "a" * 64,
+    }

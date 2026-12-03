@@ -11,7 +11,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683  # v4.2.2
         with:
           persist-credentials: false
+      - name: Verify trusted TLS for the complete managed catalog
+        run: /usr/bin/python3 -m ci.quality.public_tls_wire
       - name: Check public HTTPS and authoritative DNS without cluster access
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           set -eu
