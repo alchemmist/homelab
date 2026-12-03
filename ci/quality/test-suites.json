@@ -194,6 +194,7 @@
       "tests/test_moscow_private_traefik.py",
       "tests/test_moscow_relay_rehearsal.py",
       "tests/test_public_web_entrances.py",
+      "tests/test_moscow_marker_adoption.py",
       "tests/openhands/test_upgrade.py",
       "tests/test_alert_graph_inventory.py",
       "tests/test_alert_graphs_chart.py",
