@@ -190,6 +190,12 @@ class ControlPlaneTests(unittest.TestCase):
         assert not status["edge_apply_allowed"]
         assert not status["udp_3478_preexisting"]
         assert not any("is not listening" in item for item in status["apply_blockers"])
+        for invalid in ({}, {"port_forward_cidrs": "not-an-array"}):
+            incomplete = {key: value for key, value in audit.items() if key != "port_forward_cidrs"}
+            incomplete.update(invalid)
+            result = deploy.report(control_inputs(), candidates, incomplete, chart, delta)
+            assert not result["internal_apply_allowed"]
+            assert any("port-forward sources required" in item for item in result["internal_blockers"])
         audit["udp_3478_listening"] = True
         blocked = deploy.report(control_inputs(), candidates, audit, chart, delta)
         assert blocked["internal_apply_allowed"]

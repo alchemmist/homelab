@@ -144,3 +144,47 @@ def test_reader_schema_rejects_misspelled_browser_switch() -> None:
         check=False,
     )
     assert result.returncode and "unifiedOrigins" in result.stderr
+
+
+def test_socrat_reader_adds_only_public_prefix_to_tracked_ingress():
+    import yaml
+
+    cmd = [
+        "helm",
+        "template",
+        "rustfs",
+        "charts/rustfs",
+        "-n",
+        "rustfs",
+        "-f",
+        "charts/rustfs/values-foundation-live.yaml",
+    ]
+
+    def docs(*args):
+        return {
+            (r["kind"], r["metadata"]["name"]): r
+            for r in yaml.safe_load_all(subprocess.check_output([*cmd, *args], cwd=ROOT, text=True))
+            if r
+        }
+
+    base, live = docs("--set", "browserRoutes.socratPublicReader=false"), docs()
+    entry = live["Ingress", "rustfs-public-reader"]
+    assert (
+        entry["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.priority"] == "155"
+    )
+    alias = entry["spec"]["rules"].pop()
+    assert alias == {
+        "host": "socrat.alchemmist.xyz",
+        "http": {
+            "paths": [
+                {
+                    "path": "/public/",
+                    "pathType": "Prefix",
+                    "backend": {
+                        "service": {"name": "rustfs-public-reader", "port": {"number": 80}}
+                    },
+                }
+            ]
+        },
+    }
+    assert live == base

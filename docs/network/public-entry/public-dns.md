@@ -138,3 +138,24 @@ no daemon/node/network restart. REG.RU delegation/glue unchanged. All three curr
 authoritative NS and Google/Cloudflare answer HOME+VPS; native HTTP-01 Certificate
 Ready, trusted TLS and SSO protection checked on both edges. This is an exact-name
 addition, not a wildcard or permission to expose other services. [App scope](../../applications/ai/openhands.md).
+
+### NL Monori answer provenance — 3 December 2026 UTC
+
+On socrat-2 the installed renderer was byte-identical to
+`214ff515c:ansible/scripts/public_dns_zone.py` (SHA-256
+`51f1a0e8e6bd35add90e73d7da28151d87d351f236c8812c6f34f8eadd267994`).
+The subsequent Git change adds an opt-in Moscow canary, not a Monori selection
+change. The active refresh wrapper runs with HOME's public address and a
+loopback VPS target; the latter does **not** make NL eligible for Monori.
+The Monori branch checks verified HTTPS `/` on HOME and Moscow, not OIDC status.
+Only HOME healthy yields HOME alone. HOME+Moscow is ambiguous: either both
+passed or both failed and the renderer used its nonempty fallback. DNS alone
+cannot distinguish these outcomes or date a historical probe failure.
+
+At SOA serial `1796258981`, the NL zone file contained HOME+Moscow for Monori;
+a direct TCP query to the NL authority agreed. In the independent
+[hosted-runner sample](https://github.com/alchemmist/homelab/actions/runs/47006046543)
+all three authorities gave that pair on both transports. None of the 432 A/AAAA
+queries for the complete 36-name inventory was unknown. Exact self-A and empty
+AAAA on both transports matched only Authentik and LMS at HOME, none at NL or
+Moscow. No reload, timer execution, zone write or canary publication was requested.

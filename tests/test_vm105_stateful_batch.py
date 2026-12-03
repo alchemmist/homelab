@@ -131,17 +131,23 @@ def render(
     }
 
 
+def expect_ordinary_issuer_dns(deployment: dict[str, object]) -> None:
+    """Remove only the retired issuer alias from the pinned render."""
+    pod = _mapping(_mapping(_mapping(deployment["spec"])["template"])["spec"])
+    assert pod.pop("hostAliases") == [
+        {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+    ]
+
+
 def expect_spi_cutover(
     expected: dict[tuple[str, str], dict[str, object]], *, postgres: bool
 ) -> None:
     """Extend the pinned SPI render by the committed storage cutover, not the live chart."""
-    # 855bd4c2 removes only the queue UI issuer Service-IP pin in both DB modes.
-    # Amend the historical expectation; keep the complete current render intact.
-    queue = expected["Deployment", "spi-queue-ui"]
-    queue_pod = _mapping(_mapping(_mapping(queue["spec"])["template"])["spec"])
-    assert queue_pod.pop("hostAliases") == [
-        {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-    ]
+    expect_ordinary_issuer_dns(expected["Deployment", "spi-queue-ui"])
+    policy = _mapping(expected["NetworkPolicy", "spi-queue-ui"]["spec"])
+    rule = _mapping(_sequence(policy["ingress"])[0])
+    assert rule["ports"] == [{"port": 8080, "protocol": "TCP"}]
+    rule["from"] = [*_sequence(rule["from"]), {"ipBlock": {"cidr": "10.42.0.0/32"}}]
     # The pinned render already includes the pg-common:5432 egress peer.
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])
@@ -465,12 +471,7 @@ class StatefulBoundaries(unittest.TestCase):
                         ):
                             expected.pop(key, None)
                     if chart == "deploy/wiki-runtime/chart":
-                        # f9daa140 removes only the issuer's historical Service-IP pin.
-                        deployment = expected["Deployment", "wiki-runtime-wiki"]
-                        pod = _mapping(_mapping(_mapping(deployment["spec"])["template"])["spec"])
-                        assert pod.pop("hostAliases") == [
-                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-                        ]
+                        expect_ordinary_issuer_dns(expected["Deployment", "wiki-runtime-wiki"])
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
                         assert wiki["spec"]["rules"][0]["host"] == "wiki.socrat.alchemmist.xyz"
                         wiki["metadata"].setdefault("labels", {})[

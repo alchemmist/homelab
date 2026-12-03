@@ -3,11 +3,13 @@ This module is never imported by the runtime; production never downloads assets.
 """
 
 import hashlib
+import http.client
 import json
 import sys
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import IO, override
 
 REVISION = "91bd022d5b49442a868bc35008f6c21e1860edfa"
 TOKENIZER = {
@@ -19,14 +21,23 @@ WHEEL_SHA = "38337540fbbddff8e999d59970f3c6f35a82de10053206a7562f1ea02d046fa5"
 
 
 class HTTPSOnly(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: http.client.HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         if urllib.parse.urlsplit(newurl).scheme != "https":
             msg_0 = "ASSET_REDIRECT_NOT_HTTPS"
             raise ValueError(msg_0)
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url, expected, destination):
+def fetch(url: str, expected: str, destination: Path) -> None:
     if urllib.parse.urlsplit(url).scheme != "https":
         msg = "ASSET_URL_NOT_HTTPS"
         raise ValueError(msg)
@@ -52,7 +63,7 @@ def fetch(url, expected, destination):
         raise
 
 
-def main(directory):
+def main(directory: str) -> None:
     root = Path(directory)
     root.mkdir(parents=True, exist_ok=True)
     for name, digest in TOKENIZER.items():

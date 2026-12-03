@@ -569,10 +569,7 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
         urls = []
 
         def run(args, **kwargs):
-            assert (
-                args[args.index("--resolve") + 1]
-                == "wishlist.alchemmist.xyz:443:192.0.2.1"
-            )
+            assert args[args.index("--resolve") + 1] == "wishlist.alchemmist.xyz:443:192.0.2.1"
             assert not {"--cookie", "--location", "--insecure"} & set(args)
             urls.append(args[-1])
             body = first + b"\n200 text/css" if len(urls) == 1 else last
@@ -585,9 +582,7 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
         )
         assert checks.check(checks.WISHLIST, "192.0.2.1") == expected
         assert urls == ["https://wishlist.alchemmist.xyz/static/style.css"] + (
-            ["https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"]
-            if last
-            else []
+            ["https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"] if last else []
         )
 
 
@@ -614,29 +609,17 @@ def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length, want):
         "subprocess",
         SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
     )
-    assert (
-        checks._path(checks.WISHLIST, "192.0.2.1", checks.PATHS[checks.WISHLIST])
-        == want
-    )
+    assert checks._path(checks.WISHLIST, "192.0.2.1", checks.PATHS[checks.WISHLIST]) == want
 
 
-@pytest.mark.parametrize(
-    "suffix,want", [(b"", "matched"), (b"\n", "unexpected-static-response")]
-)
-def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
-    monkeypatch, suffix, want
-):
+@pytest.mark.parametrize("suffix,want", [(b"", "matched"), (b"\n", "unexpected-static-response")])
+def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(monkeypatch, suffix, want):
     def run(args, **kwargs):
-        assert (
-            args[-1]
-            == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
-        )
+        assert args[-1] == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
         return subprocess.CompletedProcess(
             args,
             0,
-            b'{"detail":"Not Found"}'
-            + suffix
-            + b"\n404 application/json; charset=utf-8",
+            b'{"detail":"Not Found"}' + suffix + b"\n404 application/json; charset=utf-8",
         )
 
     monkeypatch.setattr(
@@ -673,17 +656,14 @@ def test_pr_agent_fixed_read_only_pair(monkeypatch, root, missing, want):
     from types import SimpleNamespace
 
     paths = ["https://pr-agent.socrat.alchemmist.xyz/"] + (
-        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"]
-        if missing
-        else []
+        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"] if missing else []
     )
     seen = []
 
     def run(args, **kwargs):
         assert (
             args[-1] == paths[len(seen)]
-            and args[args.index("--resolve") + 1]
-            == "pr-agent.socrat.alchemmist.xyz:443:192.0.2.1"
+            and args[args.index("--resolve") + 1] == "pr-agent.socrat.alchemmist.xyz:443:192.0.2.1"
         )
         assert not set(args) & {
             "--data",
@@ -755,7 +735,7 @@ def test_status_policy_peer(monkeypatch, host, path, wire, want):
     def run(args, **kwargs):
         assert (
             args[args.index("--write-out") + 1]
-            == r"\n%{response_code} %{content_type}\n%header{location}"
+            == r"\n%{response_code} %{content_type}\n%header{location}" + checks.CURL_PHASES
         )
         assert (
             args[-1] == "https://" + host + path
@@ -831,8 +811,7 @@ def test_real_curl_location_framing_with_and_without_header(monkeypatch):
         )
         try:
             assert [
-                checks._path(checks.STATUS, "192.0.2.1", "/status/socrat")
-                for _ in range(2)
+                checks._path(checks.STATUS, "192.0.2.1", "/status/socrat") for _ in range(2)
             ] == ["matched", "unexpected-status-location"]
         finally:
             server.shutdown()
@@ -853,3 +832,153 @@ def test_status_policy_paths_are_disjoint_and_fully_classified():
         for host in (checks.STATUS, checks.KUMA)
         for path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
     }
+
+
+@pytest.mark.parametrize(
+    "host,path,response,ok",
+    [
+        (
+            checks.N8N,
+            "/rest/workflows",
+            b'{"status":"error","message":"Unauthorized"}\n401 application/json',
+            True,
+        ),
+        (
+            checks.N8N,
+            "/rest/workflows",
+            b'{"status":"error","message":"Unauthorized"}\n404 application/json',
+            False,
+        ),
+        (checks.SEARCH, "/healthz", b"OK\n200 text/plain", True),
+        (checks.SEARCH, "/healthz", b"OK\n200 text/html", False),
+        ("fq.alchemmist.xyz", "/", b"<title>Funny cats</title>\n200 text/html", False),
+        (
+            checks.IDP,
+            checks.DISCOVERY,
+            b'{"issuer":"https://wrong.invalid/"}\n200 application/json',
+            False,
+        ),
+        (checks.WEBUI_ALIAS, "/health", b'{"status":false}\n200 application/json', False),
+        (checks.WEBUI, "/health", b'{"status":1}\n200 application/json', False),
+        (
+            checks.GRAFANA,
+            "/api/user",
+            b'{"messageId":"auth.unauthorized","statusCode":401}\n401 application/json',
+            True,
+        ),
+        (checks.RANCHER, "/ping", b"pong\n200 text/plain", True),
+        (checks.IMG, "/healthz", b"\n204 ", True),
+        (checks.IMG, "/healthz", b"wrong\n204 ", False),
+    ],
+)
+def test_extra_public_read_contracts(monkeypatch, host, path, response, ok):
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+    monkeypatch.setattr(
+        checks.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(stdout=response, returncode=0),
+    )
+    assert (checks._path(host, "192.0.2.1", path) == "matched") is ok
+
+
+@pytest.mark.parametrize(
+    "suffix,matched",
+    [
+        (b"206 image/png\nbytes 0-31/121274", True),
+        (b"200 image/png\nbytes 0-31/121274", False),
+        (b"206 image/png\nbytes 1-32/121274", False),
+    ],
+)
+def test_reader_requires_exact_partial_content(monkeypatch, suffix, matched):
+    import hashlib
+
+    prefix = bytes(range(32))
+    monkeypatch.setattr(checks, "PREFIX_SHA", hashlib.sha256(prefix).hexdigest())
+
+    def run(args, **kwargs):
+        assert "%header{content-range}" in args[args.index("--write-out") + 1]
+        assert args[args.index("--range") + 1] == "0-31"
+        return SimpleNamespace(stdout=prefix + b"\n" + suffix, returncode=0)
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    for host in checks.PUBLIC_READERS:
+        assert (checks._path(host, "192.0.2.1", checks.PUBLIC_PNG) == "matched") is matched
+
+
+def test_native_login_validates_host_binding_and_pkce():
+    from urllib.parse import urlencode
+
+    fields = {
+        "redirect_uri": "https://" + checks.BOT + "/oauth/callback",
+        "scope": "openid groups",
+        "state": "x",
+        "nonce": "n",
+        "code_challenge": "a" * 43,
+        "code_challenge_method": "S256",
+        "response_type": "code",
+        "client_id": "socrat-bot",
+    }
+    loc = (checks.OIDC_BASE + "authorize/?" + urlencode(fields)).encode()
+    assert checks.native_login(checks.BOT, loc)
+    assert not checks.native_login(checks.SPI, loc)
+    assert not checks.native_login(checks.BOT, loc.replace(b"S256", b"plain"))
+    assert not checks.native_login(checks.BOT, loc + b"&nonce=other")
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        (b"502 text/plain", "unexpected-login-http-502"),
+        (b"302 ", "unexpected-login-contract"),
+        (b"malformed", "invalid-response"),
+    ],
+)
+def test_login_diagnostic_never_echoes_redirect_or_body(monkeypatch, status, expected):
+    frame = b"private fixture body\n" + status + b"\nhttps://wrong.invalid/?state=private"
+
+    def run(args, **kwargs):
+        assert "%header{location}" in args[args.index("--write-out") + 1]
+        assert "--location" not in args and "-L" not in args
+        return SimpleNamespace(stdout=frame, returncode=0)
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    for host, path in [(checks.SPI, "/login"), (checks.BOT, "/")]:
+        assert checks._path(host, "192.0.2.1", path) == expected
+
+
+@pytest.mark.parametrize(
+    "frame,verdict",
+    [
+        (b"0.000000 0.000000 0.000000 0", "timeout-before-tcp"),
+        (b"0.100000 0.000000 0.000000 0", "timeout-before-tls"),
+        (b"0.100000 0.200000 0.000000 0", "timeout-before-response"),
+        (b"0.100000 0.200000 0.300000 0", "timeout-after-first-byte"),
+        (b"0.100000 0.200000 0.300000 120", "timeout-after-body-start"),
+        (b"0.000000 0.000000 0.000000 123", "timeout"),
+        (b"unexpected response data", "timeout"),
+    ],
+)
+def test_timeout_milestones_never_emit_remote_text(frame, verdict):
+    assert checks.timeout_phase(b"wire-phase " + frame) == verdict
+
+
+@pytest.mark.parametrize(
+    "answers,expected,count",
+    [
+        ([[]], "not-exclusive", 0),
+        ([["192.0.2.1", "::1"]], "not-exclusive", 0),
+        ([["192.0.2.1"], ["192.0.2.2"]], "dns-not-confirmed-after-https", 1),
+        ([["192.0.2.1"], ["192.0.2.1"]], "client-contract-matched", 1),
+    ],
+)
+def test_survivor_client_never_follows_mixed_or_stale_dns(monkeypatch, answers, expected, count):
+    from ci.quality import public_survivor_client as client
+
+    it = iter(answers)
+    calls = []
+    monkeypatch.setattr(
+        client.socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", (ip, 443)) for ip in next(it)]
+    )
+    monkeypatch.setattr(client, "check", lambda h, ip: calls.append((h, ip)) or "matched")
+    assert client.sample("example.invalid", "192.0.2.1") == expected
+    assert calls == [("example.invalid", "192.0.2.1")] * count

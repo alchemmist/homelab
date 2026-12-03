@@ -424,7 +424,8 @@ def _apply_brand(
         _revert_applied(headers, (current, flow, ident, password), created)
         raise
     print(
-        "Applied domain Brand, title and native combined identification/password form; protected rollback saved"
+        "Applied domain Brand, title and native combined identification/password form; "
+        "protected rollback saved"
     )
 
 

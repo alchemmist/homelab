@@ -114,7 +114,8 @@ socrat-0/2/4 по TCP проверены исходное состояние, е
 3. Веб TCP/80 и TCP/443 обрабатывают HTTP-маршруты Traefik (включая HTTP-01). Для отдельного имени VPN на общем TCP/443 — `IngressRouteTCP` с точным `HostSNI` и TLS passthrough на Service транзита. Если имя также обслуживает веб-панель или подписки, **весь этот hostname** остаётся на старом VPN-backend за Service: не пытаться делить зашифрованный поток по URL. Выделенные VPN-порты TCP 32053/32083/32084 и UDP 443/32085/32086 получают отдельные entryPoint и маршруты TCP/UDP на тот же Service. На UDP/443 не включать одновременно HTTP/3. На общем TCP/443 не ставить перехватывающий все подключения TCP-маршрут: у Traefik он имеет приоритет над веб-маршрутами. Для VPN-профиля без отличимого SNI на общем порту выпустить профиль на выделенном VPN-порту и перевести клиентов **до** переключения. Аналогично перенести несовместимый сырой TCP с общего порта 80. Не заявлять прозрачную совместимость без такого перехода.
 4. **До окна переключения:** оставить действующий вход без изменений. Для каждого поддерживаемого профиля зафиксировать успешное соединение через старый вход и реальный класс ClientHello: ожидаемое SNI, другое имя или отсутствие SNI. Снимать только метаданные согласованных тестовых подключений, без содержимого сессий и клиентских идентификаторов. Повторить тем же клиентом на непубличном входе нового Traefik; подтвердить выбор маршрута по наблюдению на backend и передачей данных, а не только TLS-рукопожатием. При несовпадении перевести профиль на выделенный порт и повторить обе проверки. Не отключать старый вход при непроверенном профиле или дефиците памяти.
 5. **Передача портов:** заранее сохранить проверенную ревизию старого Deployment (`hostNetwork: true`), ссылку на доступный образ, конфигурацию и порядок восстановления исходного режима watchdog. До первой проверки владельцев сокетов согласовать окно переподключения, приостановить автоматическую синхронизацию обеих Applications, исключить восстановление их настроек родительским приложением и запуск нативного fallback, дождаться окончания уже запущенных синхронизаций. Не снимать эту блокировку после успешного bind: она действует до завершения приёмки московского входа по PR 3 либо завершения отката. На успешном пути возобновить синхронизацию только с ревизии Git, где единственным публичным владельцем портов объявлен Traefik. Сверить владельцев сокетов с конфигурацией `vpn-tcp` и `vpn-udp` (последняя включает UDP/443); при расхождении устранить его до окна. Остановить прежнего владельца; через `ss -lnt` и `ss -lnu` убедиться, что освобождены **TCP 80, 443, 32053, 32083, 32084 и UDP 443, 32085, 32086**. Только затем передать весь набор московскому Traefik. При неполном bind не продолжать публикацию.
-6. **Откат:** до остановки зафиксировать в Git состояние отката: в чарте московской Application выключен публичный workload Traefik (он не рендерится), ни один из переданных публичных портов не объявлен для него через hostPort или Service, а транзит снова объявлен в прежнем режиме hostNetwork. Проверить это на рендере обеих Applications из той ревизии, которую реально отслеживает Argo. На время передачи не допускать автоматического применения обеих затронутых Applications (включая восстановление настроек родительским приложением) и запуска нативного watchdog. Убедиться, что нет активной синхронизации, затем остановить публичный экземпляр Traefik и подтвердить освобождение того же набора TCP/UDP-портов. Применить сохранённую ревизию hostNetwork Deployment вместо версии в сети Pod; ожидать готовности и убедиться, что все прежние сокеты принадлежат транзиту. Подтвердить рабочий TCP- и UDP-профиль, затем возобновить reconciliation на ревизии отката, проверить, что порты остались у транзита, и вернуть прежнюю политику watchdog. Если Kubernetes недоступен, использовать существующий регламент нативного fallback только после fencing конкурирующего владельца. Откат требует переподключения, а не одновременной привязки двух процессов к порту.
+6. **Откат при текущих настройках Argo:** вернуть не пустой чарт, а рабочую непубличную конфигурацию. Оставить `rehearsal: true`, `podRehearsal: true` и `warmReturnGate: true`. Сохраняя блокировку watchdog, родительского приложения и обеих дочерних синхронизаций, сначала вернуть `publicHostPorts: false` и пустой `httpWitnessCIDR`, пока `legacyPortOwner: parked`. Дождаться удаления Pod с публичными привязками и подтвердить снятие маршрутизации для восьми портов: отсутствие процесса в `ss` само по себе не проверяет правила CNI. Затем вернуть `legacyPortOwner: serving`; Pod-сетевой транзит и приватный контроллер при этом остаются в желаемом состоянии. Не заменять Deployment транзита, не выключать общий `replicas` и не применять prune. Сверить эффективные рендеры обеих Applications с сохранённой ревизией. На старом владельце проверить аутентифицированный TCP и оба UDP-туннеля, в том числе с прежними исходными портами и отдельно с новыми. Только после проверки полезной нагрузки вернуть reconciliation и прежнюю политику watchdog. При потере API использовать регламент нативного fallback только после исключения конкурирующего владельца. [Границы проверки и опыт отката UDP](../../charts/vpn-transit/README.md).
+
 
 ### Umami: публичные контрольные запросы
 
@@ -1151,3 +1152,119 @@ all 105 had zero desired replicas. Do not prune rollback history; check alias
 semantics before restoring an older revision. The rendered workload check
 covers local Argo sources in addition to the registered values check. Neither
 inventory proves dependency independence or closes the public VPN handoff.
+
+### External anonymous route baseline (2026-12-03 UTC)
+
+At `c9c12e4cc002bc0d8b10c1fd9cb8592990066ccf`, the credential-free
+[hosted runner](https://github.com/alchemmist/homelab/actions/runs/47004383848)
+matched all 57 fixed-IP HTTPS route contracts (19 names × 3 addresses).
+Authoritative DNS was sampled before and after the HTTPS reads on UDP and TCP:
+all advertised paths matched, but exact self-A with authoritative empty AAAA
+matched only 2/38 HOME and 0/38 each NL and Moscow. The run therefore failed
+its intended target gate. The [ordinary DNS Monori sample](https://github.com/alchemmist/homelab/actions/runs/47003776904)
+connected to Moscow. Neither run identifies the TLS terminator or removes a relay;
+no DNS publication, certificate issuance, VPN switch or isolated outage was attempted.
+
+At `4a73c962b` the [external TLS sweep](https://github.com/alchemmist/homelab/actions/runs/47005650857)
+verified 108/108 certificate chains and hostname checks: all 36 managed names on
+three fixed addresses, with one observed leaf fingerprint per name across sites.
+This covers TLS, not HTTP behavior for the additional 17 names or local issuance.
+
+### Fleet issuance-to-wire comparison (3 December 2026 UTC)
+
+Compared the [external 36-name leaf sample](https://github.com/alchemmist/homelab/actions/runs/47006046543)
+with subsequent namespace-scoped reads of Certificate and CertificateRequest for
+34 managed pins using `validated_anchor`. No TLS Secret reads or issuance actions.
+For **30 sources**, current revision, ownership, approval, CSR/key/SAN and issued
+leaf passed the strict validator, and all **90** corresponding public leaf hashes
+matched. Reads were not atomic or bracketed across the hosted run. This does not
+establish where keys reside, where TLS terminates, or whether renewal survives.
+
+Of the other four, automation/n8n-public-tls, blog/blog-tls and
+identity/rustfs-browser-tls lack a current revision. identity/netbird-pilot-tls
+has revision 1 and the expected SAN, but the live Certificate issuerRef contains
+kind and name only; the strict validator requires an explicit cert-manager.io
+group. This is a representation mismatch, not evidence that the served leaf is
+untrusted or that a different issuer signed it. Do not patch live certificates
+or force an Order to increase this count. Keep the four withheld.
+
+Follow-up at 00:52 UTC: both installed cert-manager v1 CRD schemas describe
+an omitted issuerRef.group as defaulting to `cert-manager.io`. NetBird's current
+Certificate **and its owned CertificateRequest** omit only this field. Adding
+that documented default to in-memory copies (not the objects or runtime
+validator) passed `validated_anchor`; the issued leaf matched all three earlier
+external fingerprints. Certificate and request resourceVersions were unchanged
+on re-read. Count this as a separate default-aware observation, not a change to
+the strict writer or key-reader policy: 30 strict sources plus one explained.
+
+For the remaining three, the current Certificate is Ready at current generation,
+its recorded leaf validity starts before that Certificate object was created,
+and there are zero CertificateRequests owned by its UID. None has a revision.
+There is no current-owner request to recover by choosing an older list entry.
+Revisit after these **scheduled**, not completed, renewals (UTC):
+
+| Source | Scheduled renewal |
+|---|---|
+| blog/blog-tls | 2026-12-11 08:05:53 |
+| automation/n8n-public-tls | 2026-12-29 13:27:31 |
+| identity/rustfs-browser-tls | 2027-01-05 09:32:37 |
+
+Require a new current revision, owned approved request, matching CSR and leaf,
+and fresh external fingerprints. A Ready condition or elapsed date is not enough.
+
+### HTTP-01 issuer admission rehearsal — 3 December 2026 UTC
+
+The production API admitted a **server dry-run only** JSON patch against
+`ClusterIssuer/letsencrypt-http01` generation 2. Rendered the actual Ansible
+issuer template from `4893ba886` with the catalog and existing account email
+(no account key read). Compared all ACME fields: the only difference was one
+new solver prepended; the class `traefik` fallback was unchanged. The new
+solver selects 37 exact DNS names and labels the temporary Ingress; the Moscow
+canary is not among those names. Preconditions tested the live resourceVersion
+and exact old solver list. The returned spec equaled the expected delta; a
+second GET showed unchanged resourceVersion and spec. The recorded field manager
+for the solver list was `kubectl-client-side-apply`.
+
+This separates API admission from rollout: there was no persistent patch, Order,
+Challenge, ACME traffic, account read or externally validated token. Do not apply
+the entire k3s playbook or broaden the selector for a canary. The unlabelled
+fallback still applies to that name under the proposed configuration; a consumer
+requiring the public label will not discover its temporary Ingress via that label.
+
+At `69eb1f0b9` the tracked identity/rustfs-public-reader Ingress gained only
+`socrat.alchemmist.xyz` `/public/` at its existing priority 155. Applied the
+single Git-rendered rule with live spec/resourceVersion preconditions after
+server dry-run; did not sync the OutOfSync RustFS app. The unmanaged priority-160
+Ingress still wins where watched and was not edited. NL watches identity but
+not rustfs. No TLS pin, bucket policy, backend, root route or Secret changed.
+Rollback: revert the alias flag/catalog row and remove only the matching rule
+from that Ingress with fresh preconditions. Do not remove the legacy route.
+The [external sample](https://github.com/alchemmist/homelab/actions/runs/47017777271)
+matched the exact public PNG range on both names at all three IPs; 107/108
+route checks matched overall (Bot/NL did not). Self-IP DNS still failed.
+
+At `541ee0c38` the external native HTTPS sample matched all 108 host/address
+contracts; the exact self-IP DNS gate remained red. The [live direct-backend
+matrix](../records/handoffs/public-ingress-backend-placement-20261203.md)
+separates that public wire result from node placement and whole-site survival.
+
+[Monori's current stateful dependencies](../../deploy/monori/README.md#placement-limits-for-ingress-acceptance-3-december-2026-utc)
+are a separate gate from its listener and TLS. Preserve the SSO-only policy on
+rollback; disabling OIDC is not an ingress recovery action.
+
+[Provider handoff for NL ↔ Moscow public TCP](../records/handoffs/public-nl-moscow-path-20261203.md):
+failures in both directions before TLS with successful interleaved HOME controls.
+Do not conflate this with external blog transfers timing out after body start.
+
+### External exclusive-address client controls (3 December 2026 UTC)
+
+Before any outage, ran the same read-only client gate on `50136c9ac` for each
+proposed survivor. [HOME](https://github.com/alchemmist/homelab/actions/runs/47026151425):
+12/36 matched exclusive ordinary DNS before and after the native HTTPS contract,
+including Monori, Authentik and LMS; 24 were nonexclusive and not dialed.
+[NL](https://github.com/alchemmist/homelab/actions/runs/47025980306) and
+[Moscow](https://github.com/alchemmist/homelab/actions/runs/47026240131):
+0/36 each; no HTTPS attempts. All three full-catalog gates correctly failed.
+Separate runner/resolver samples are not a simultaneous view; the HOME 12 are
+not the number of HOME authority self-A matches. No DNS publication or listener
+withdrawal: none of these observations changes the 0/3 public acceptance count.

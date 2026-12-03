@@ -117,3 +117,26 @@ def test_docs_require_ordinary_verified_issuer_dns() -> None:
 def test_provisioner_module_uses_shared_iam() -> None:
     assert hasattr(iam_n8n, "API")
     assert iam_n8n.FLOWS["authentication_flow"] == "default-authentication-flow"
+
+
+def test_password_handler_guard_does_not_depend_on_edge_crd_discovery() -> None:
+    """The native guard must be installed even where the edge cannot watch this CRD."""
+    docs = render()
+    spec = docs["Deployment", "n8n"]["spec"]["template"]["spec"]
+    (init,) = [c for c in spec["initContainers"] if c["name"] == "oidc-only-login"]
+    (main,) = [c for c in spec["containers"] if c["name"] == "n8n"]
+    assert init["image"] == main["image"]
+    assert "throw new forbidden_error_1.ForbiddenError('Use Authentik OIDC')" in init["args"][0]
+    assert {"name": "login-guard", "mountPath": "/guard"} in init["volumeMounts"]
+    assert {
+        "name": "login-guard",
+        "mountPath": "/usr/local/lib/node_modules/n8n/dist/controllers/auth.controller.js",
+        "subPath": "auth.controller.js",
+        "readOnly": True,
+    } in main["volumeMounts"]
+    (deny,) = docs["IngressRoute", "n8n-deny-password-login"]["spec"]["routes"]
+    assert (
+        deny["match"]
+        == "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)"
+    )
+    assert deny["services"] == [{"kind": "TraefikService", "name": "noop@internal"}]

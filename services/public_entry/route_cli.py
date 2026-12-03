@@ -22,6 +22,7 @@ ADAPTERS = {
     "remark42": "remark42",
     "img-proxy": "img_proxy",
     "umami": "umami",
+    "pr-agent": "pr_agent",
 }
 OWNERS = tuple(ADAPTERS)
 

@@ -13,11 +13,12 @@ import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import cast, override
 
 HOST = "harbor.socrat.alchemmist.xyz"
 
 
-def configure(repository):
+def configure(repository: str) -> None:
     if not re.fullmatch(r"homelab/[a-z0-9-]+", repository):
         msg = "INVALID_REPOSITORY"
         raise ValueError(msg)
@@ -36,7 +37,16 @@ def configure(repository):
     # Normal DNS, native robot auth and certificate verification. No redirects
     # should be involved in the native registry machine endpoint.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
+        @override
+        def redirect_request(
+            self,
+            req: urllib.request.Request,
+            fp: object,
+            code: int,
+            msg: str,
+            headers: object,
+            newurl: str,
+        ) -> None:
             return None
 
     with urllib.request.build_opener(NoRedirect()).open(request, timeout=15) as response:
@@ -44,7 +54,7 @@ def configure(repository):
         if len(body) > 65536:
             msg = "TOKEN_RESPONSE_TOO_LARGE"
             raise ValueError(msg)
-        result = json.loads(body)
+        result = cast("dict[str, object]", json.loads(body))
     token = result.get("token") or result.get("access_token")
     if not isinstance(token, str):
         msg = "TOKEN_RESPONSE_INVALID"
@@ -52,13 +62,16 @@ def configure(repository):
     # This is a grant sanity check of an HTTPS-authenticated issuer response;
     # registry signature validation remains the registry's responsibility.
     part = token.split(".")[1]
-    claims = json.loads(base64.urlsafe_b64decode(part + "=" * ((-len(part)) % 4)))
+    claims = cast(
+        "dict[str, object]",
+        json.loads(base64.urlsafe_b64decode(part + "=" * ((-len(part)) % 4))),
+    )
     grants = [
         x
-        for x in claims.get("access", [])
+        for x in cast("list[dict[str, object]]", claims.get("access", []))
         if x.get("type") == "repository" and x.get("name") == repository
     ]
-    if not any({"pull", "push"} <= set(x.get("actions", [])) for x in grants):
+    if not any({"pull", "push"} <= set(cast("list[str]", x.get("actions", []))) for x in grants):
         msg = "ROBOT_PUSH_GRANT_MISSING"
         raise ValueError(msg)
     directory = Path(tempfile.mkdtemp(prefix="harbor-ci-auth-", dir=os.environ["RUNNER_TEMP"]))
@@ -70,7 +83,7 @@ def configure(repository):
     with open(os.environ["GITHUB_ENV"], "a") as stream:
         stream.write("DOCKER_CONFIG=" + str(directory) + "\n")
     print(
-        "Verified existing scoped robot pull/push grant; configured private ephemeral Docker credentials."
+        "Verified scoped robot pull/push grant; configured private ephemeral Docker credentials."
     )
 
 

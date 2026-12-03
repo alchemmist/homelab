@@ -1,11 +1,17 @@
 """Generation-only bounds; historical REPORT_SCHEMA and stored evidence stay intact."""
 
+from __future__ import annotations
+
 import copy
 import json
 import logging
 import re
+from typing import TYPE_CHECKING
 
 from core import REPORT_SCHEMA, Failure, validate
+
+if TYPE_CHECKING:
+    from collections.abc import Collection
 
 # Printable ASCII excluding double quote/backslash: no mandatory JSON escaping.
 # A compact ASCII report fits the original2500-token allowance even without
@@ -28,7 +34,10 @@ ARRAY_LIMITS = {
 }
 
 
-def guided_report_schema(ids=None, issue_numbers=(0,)):
+def guided_report_schema(
+    ids: Collection[str] | None = None,
+    issue_numbers: Collection[int] = (0,),
+) -> dict[str, object]:
     result = copy.deepcopy(REPORT_SCHEMA)
     props = result["properties"]
     for key, limit in TEXT_LIMITS.items():
@@ -64,7 +73,11 @@ def guided_report_schema(ids=None, issue_numbers=(0,)):
     return result
 
 
-def validate_generated_report(value, schema, reference_ids=None):
+def validate_generated_report(
+    value: object,
+    schema: dict[str, object],
+    reference_ids: Collection[str] | None = None,
+) -> list[Failure]:
     """Reject field-cap fragments, never silently publish them as full findings."""
     validate(value, schema)
     allowed = set(reference_ids) if reference_ids is not None else set()

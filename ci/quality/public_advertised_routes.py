@@ -11,6 +11,7 @@ import json
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 
@@ -42,7 +43,89 @@ UMAMI = "umami.alchemmist.xyz"
 # Reviewed public asset bytes; version drift needs a fresh baseline.
 UMAMI_SCRIPT = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f"
 LMS = "lms.alchemmist.xyz"
+N8N = "n8n.socrat.alchemmist.xyz"
+IMG = "img.alchemmist.xyz"
+RANCHER = "rancher.socrat.alchemmist.xyz"
+GRAFANA = "grafana.socrat.alchemmist.xyz"
+WEBUI = "chat.alchemmist.xyz"
+WEBUI_ALIAS = "llm.socrat.alchemmist.xyz"
+IDP = "auth.socrat.alchemmist.xyz"
+DISCOVERY = "/application/o/monori/.well-known/openid-configuration"
+OIDC_BASE = "https://auth.socrat.alchemmist.xyz/application/o/"
+SEARCH = "search.socrat.alchemmist.xyz"
+SPI = "spi.socrat.alchemmist.xyz"
+BOT = "bot.socrat.alchemmist.xyz"
+MCP = "grafana-mcp.socrat.alchemmist.xyz"
+EVIDENCE = "spi-evidence.socrat.alchemmist.xyz"
+EVIDENCE_PATH = "/spi/v1/" + "a" * 64 + "/" + "b" * 64 + "/manifest.json"
+PUBLIC_READERS = ("socrat.alchemmist.xyz", "rustfs.socrat.alchemmist.xyz")
+PUBLIC_PNG = "/public/wiki/rancher-secrets/type-fbebfdb07632.png"
+PREFIX_SHA = "0b7ae716303b389a097be093161e9a650776aac4cad6663ec1105258ca21029d"
+SYNC_HEALTH = "/rest/noauth/health"
+SYNC = "0.socrat.alchemmist.xyz"
+GATEWAY = "1.socrat.alchemmist.xyz"
+NETBIRD = "netbird.socrat.alchemmist.xyz"
+MODELS = ("llm.alchemmist.xyz", "litellm.socrat.alchemmist.xyz")
+MODEL_DENIAL = {
+    "error": {
+        "message": "Authentication Error, No api key passed in.",
+        "type": "auth_error",
+        "param": "None",
+        "code": "401",
+    }
+}
+ROOT_TITLES = {
+    BLOG: b"<title>Personal blog of Anton Grishin</title>",
+    "alchemmist.xyz": b"<title>Personal blog of Anton Grishin</title>",
+    "cats.alchemmist.xyz": b"<title>Funny cats</title>",
+    "fq.alchemmist.xyz": b"<title>FQ</title>",
+}
+# Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
+JSON_FIELDS = {
+    (SYNC, SYNC_HEALTH): (b"200", {"status": "OK"}),
+    (GATEWAY, SYNC_HEALTH): (
+        b"410",
+        {"error": "socrat-1 is gateway-only; no Syncthing device is enrolled here"},
+    ),
+    (NETBIRD, "/api/users"): (b"401", {"message": "no valid authentication provided", "code": 401}),
+    **{(h, "/v1/models"): (b"401", MODEL_DENIAL) for h in MODELS},
+    (IDP, DISCOVERY): (
+        b"200",
+        {
+            "issuer": OIDC_BASE + "monori/",
+            "jwks_uri": OIDC_BASE + "monori/jwks/",
+            "authorization_endpoint": OIDC_BASE + "authorize/",
+            "token_endpoint": OIDC_BASE + "token/",
+        },
+    ),
+    (WEBUI_ALIAS, "/health"): (b"200", {"status": True}),
+    (WEBUI_ALIAS, "/api/models"): (b"401", {"detail": "Not authenticated"}),
+    (N8N, "/healthz"): (b"200", {"status": "ok"}),
+    (N8N, "/rest/workflows"): (b"401", {"status": "error", "message": "Unauthorized"}),
+    (RANCHER, "/v3/clusters"): (
+        b"401",
+        {"type": "error", "status": "401", "message": "Unauthorized 401: must authenticate"},
+    ),
+    (GRAFANA, "/api/health"): (b"200", {"database": "ok"}),
+    (GRAFANA, "/api/user"): (b"401", {"messageId": "auth.unauthorized", "statusCode": 401}),
+    (WEBUI, "/health"): (b"200", {"status": True}),
+    (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
+}
 PATHS = {
+    SPI: "/",
+    BOT: "/",
+    MCP: "/mcp",
+    EVIDENCE: EVIDENCE_PATH,
+    **dict.fromkeys(PUBLIC_READERS, PUBLIC_PNG),
+    **dict.fromkeys(MODELS, "/v1/models"),
+    SYNC: SYNC_HEALTH,
+    GATEWAY: SYNC_HEALTH,
+    NETBIRD: "/api/users",
+    N8N: "/healthz",
+    IMG: "/healthz",
+    RANCHER: "/ping",
+    GRAFANA: "/api/health",
+    WEBUI: "/health",
     LMS: "/api/me",
     UMAMI: "/api/websites",
     WISHLIST: "/static/style.css",
@@ -50,7 +133,10 @@ PATHS = {
     STATUS: "/api/v1/config",
     KUMA: "/",
     openhands_public_auth.HOST: "/",
-    BLOG: "/",
+    **dict.fromkeys(ROOT_TITLES, "/"),
+    SEARCH: "/healthz",
+    IDP: DISCOVERY,
+    WEBUI_ALIAS: "/health",
     VENICE: "/v1/models",
     REMARK: "/api/v1/user",
     MONORI: "/api/auth/me",
@@ -60,6 +146,12 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    SPI: ("/login",),
+    WEBUI_ALIAS: ("/api/models",),
+    N8N: ("/rest/workflows",),
+    RANCHER: ("/v3/clusters",),
+    GRAFANA: ("/api/user",),
+    WEBUI: ("/api/models",),
     UMAMI: ("/api/heartbeat", "/script.js"),
     LMS: ("/",),
     WISHLIST: (WISHLIST_MISSING,),
@@ -99,6 +191,61 @@ def check(host, ip):
     return "matched"
 
 
+def native_login(host, location):
+    try:
+        raw = location.decode("ascii")
+        if len(raw) > 4096 or not raw.isprintable() or " " in raw:
+            return False
+        u = urlsplit(raw)
+        pairs = parse_qsl(u.query, strict_parsing=True, keep_blank_values=True, max_num_fields=8)
+        q = dict(pairs)
+        fixed = {
+            "client_id": {SPI: "socrat-spi-triage", BOT: "socrat-bot"}[host],
+            "redirect_uri": "https://" + host + "/oauth/callback",
+            "scope": "openid groups",
+            "response_type": "code",
+            "code_challenge_method": "S256",
+        }
+        return (
+            (u.scheme, u.netloc, u.path, u.fragment)
+            == ("https", IDP, "/application/o/authorize/", "")
+            and len(q) == len(pairs) == 8
+            and all(q.get(k) == v for k, v in fixed.items())
+            and all(q.get(k) for k in ("state", "nonce"))
+            and bool(re.fullmatch(r"[A-Za-z0-9_-]{43}", q.get("code_challenge", "")))
+        )
+    except (UnicodeError, ValueError, KeyError):
+        return False
+
+
+# Separate stream: application bodies and redirect headers stay in the original frame.
+CURL_PHASES = (
+    "%{stderr}wire-phase %{time_connect} %{time_appconnect} %{time_starttransfer} %{size_download}"
+)
+
+
+def timeout_phase(frame):
+    if not isinstance(frame, bytes):
+        return "timeout"
+    m = re.fullmatch(
+        rb"wire-phase ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,12})",
+        frame,
+    )
+    if not m:
+        return "timeout"
+    tcp, tls, first = map(float, m.groups()[:3])
+    count = int(m[4])
+    if not (tcp and tls and first) and count:
+        return "timeout"
+    if not tcp:
+        return "timeout-before-tcp" if not tls and not first else "timeout"
+    if not tls:
+        return "timeout-before-tls" if not first else "timeout"
+    if not first:
+        return "timeout-before-response"
+    return "timeout-after-body-start" if count else "timeout-after-first-byte"
+
+
 def _path(host, ip, path):
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
@@ -117,15 +264,18 @@ def _path(host, ip, path):
         "--max-time",
         "7",
         "--max-filesize",
-        str(LIMIT),
+        str(512 if host in PUBLIC_READERS else LIMIT),
+        *(["--range", "0-31"] if host in PUBLIC_READERS else []),
         "--resolve",
         f"{host}:443:{ip}",
         "--header",
         "Accept-Encoding: identity",
         "--write-out",
         "\\n%{response_code} %{content_type}"
-        + ("\\n%header{www-authenticate}" if registry else "")
-        + ("\\n%header{location}" if status_policy or login else ""),
+        + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
+        + ("\\n%header{www-authenticate}" if registry or host == MCP else "")
+        + ("\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE) else "")
+        + CURL_PHASES,
         url,
     ]
     try:
@@ -135,12 +285,46 @@ def _path(host, ip, path):
     if r.returncode:
         return {
             7: "connect-failed",
-            28: "timeout",
+            28: timeout_phase(getattr(r, "stderr", None)),
             35: "tls-handshake-failed",
             60: "tls-verification-failed",
             63: "oversize",
         }.get(r.returncode, "transfer-failed")
     output = r.stdout
+    if host in (SPI, BOT, EVIDENCE, MCP):
+        output, sep, header = output.rpartition(b"\n")
+        body, frame, meta = output.rpartition(b"\n")
+        if not sep or not frame:
+            return "invalid-response"
+        if host == MCP:
+            ok = (meta, header, body) == (
+                b"401 text/plain; charset=utf-8",
+                b"Bearer",
+                b"unauthorized: missing bearer token\n",
+            )
+        elif host == EVIDENCE:
+            ok = (
+                meta.startswith(b"308 ")
+                and header == ("https://rustfs.socrat.alchemmist.xyz" + EVIDENCE_PATH).encode()
+            )
+        elif host == SPI and path == "/":
+            ok = meta.startswith(b"302 ") and header == b"/login"
+        else:
+            # An HTTP failure and an invalid OIDC response require different follow-ups.
+            # Never emit Location, cookies, state, nonce, client data or response bytes.
+            status, space, _mime = meta.partition(b" ")
+            if not space or not re.fullmatch(rb"[1-5][0-9]{2}", status):
+                return "invalid-response"
+            if status != b"302":
+                return "unexpected-login-http-" + status.decode("ascii")
+            return "matched" if native_login(host, header) else "unexpected-login-contract"
+        return "matched" if ok else "unexpected-application-response"
+    if host in PUBLIC_READERS:
+        output, sep, span = output.rpartition(b"\n")
+        if sep and output.rpartition(b"\n")[2].startswith(b"404 "):
+            return "public-object-not-found"
+        if not sep or span != b"bytes 0-31/121274":
+            return "unexpected-public-range"
     if login:
         output, sep, location = output.rpartition(b"\n")
         if not sep or location != b"/auth/login?next=%2F":
@@ -158,8 +342,38 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if host in PUBLIC_READERS:
+        if (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
+            b"206",
+            b"image/png",
+            32,
+            PREFIX_SHA,
+        ):
+            return "matched"
+        return "unexpected-public-range"
+    if host == IMG or (host == RANCHER and path == "/ping"):
+        expected = (b"204", b"", b"") if host == IMG else (b"200", b"text/plain", b"pong")
+        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
+    if (host, path) in JSON_FIELDS:
+        expected_code, fields = JSON_FIELDS[host, path]
+        if code == expected_code and mime == b"application/json":
+            try:
+                data = json.loads(body, object_pairs_hook=unique_fields)
+                if isinstance(data, dict) and all(
+                    type(data.get(k)) is type(v) and data[k] == v for k, v in fields.items()
+                ):
+                    return "matched"
+            except (ValueError, RecursionError):
+                pass
+        return "unexpected-application-response"
     if login:
         return "matched" if code == b"303" else "unexpected-login-status"
+    if host == SEARCH:
+        return (
+            "matched"
+            if (code, mime, body) == (b"200", b"text/plain", b"OK")
+            else "unexpected-application-response"
+        )
     if host == WISHLIST:
         if path == PATHS[WISHLIST] and (
             code,
@@ -194,10 +408,10 @@ def _path(host, ip, path):
             return "matched"
         return "unexpected-application-response"
     if (
-        host == BLOG
+        host in ROOT_TITLES
         and code == b"200"
         and mime == b"text/html"
-        and b"<title>Personal blog of Anton Grishin</title>" in body
+        and ROOT_TITLES[host] in body
     ):
         return "matched"
     if (
@@ -213,7 +427,9 @@ def _path(host, ip, path):
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT, STATUS)):
+    if mime == b"application/json" and (
+        host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT, STATUS)
+    ):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
             if (

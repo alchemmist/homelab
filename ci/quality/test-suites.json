@@ -22,6 +22,8 @@
       "tests/test_entry_route_remark42.py",
       "tests/test_entry_route_img_proxy.py",
       "tests/test_entry_route_umami.py",
+      "tests/test_entry_route_pr_agent.py",
+      "tests/test_route_install.py",
       "tests/test_entry_route_bundle.py",
       "tests/test_entry_route_lms.py",
       "tests/test_entry_route_monori.py",

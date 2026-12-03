@@ -1,5 +1,12 @@
 # Activating native Monori SSO
 
+**Current Socrat policy is SSO-only.** For an ingress rollback, restore the
+previous listener, route or DNS state; do not change Monori authentication.
+The mixed-mode activation steps below are historical and must not be replayed
+against production to test failover. Use anonymous status reads, not a login.
+
+## Historical mixed-mode activation
+
 Use Monori front **and** back images from `2c9d0dd` or later. Its publisher
 updates the Harbor digest pins; do not substitute a mutable tag. Password login
 stays enabled. No ingress auth proxy, PVC modification or sync-service change.
@@ -26,8 +33,8 @@ stays enabled. No ingress auth proxy, PVC modification or sync-service change.
    transactions; verify an unassigned user is denied. Do not link by email or
    edit the production database. Never post tokens or authorization codes.
 
-Rollback: set `oidc.enabled: false` in the production values and reconcile.
-This preserves password access, identity associations, budgets and secrets.
+The original mixed-mode rollback assumed the absence of `oidc.onlyUserIds`.
+It is not a fallback for the current SSO-only deployment.
 
 ## Socrat closed admission
 
@@ -35,6 +42,24 @@ With the SSO-only-capable backend and `oidc.onlyUserIds: [1, 3]`, only the two
 prelinked budgets are admitted. Password sign-in, registration and self-linking
 are unavailable. Removing the key restores mixed authentication; setting it to
 an empty list blocks everyone. Disabling OIDC alone does not enable passwords.
+
+### Placement limits for ingress acceptance (3 December 2026 UTC)
+
+Read-only production snapshot: frontend, backend and sync were each 1/1 Ready,
+all node-selected to socrat-5. Backend and sync used separate `ReadWriteOnce`
+local PVs, both `Retain` with required hostname affinity to socrat-5. `Retain`
+protects against automatic reclamation; it does not replicate the data or
+make it mountable at NL or Moscow. The backend startup guard also requires
+existing application key files and the expected Postgres schema. Do not copy
+keys, run a migrator, or start a second writer to test an entrance.
+
+CNPG `postgres/pg-common` reported two ready instances: primary `pg-common-2`
+on socrat-5 (the only Ready `pg-common-rw` endpoint) and `pg-common-1` on
+socrat-0. No automatic failover was exercised. A database replica alone would
+not move the frontend, local application state or Authentik. If the test removes
+only the other public listeners, keep these dependencies reachable and record
+that fact. If it removes their sites, do not claim independent Monori service
+without a separate recovery design and data-preserving acceptance.
 
 ### Schema 0022 rollout prerequisite
 
