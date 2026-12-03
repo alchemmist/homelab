@@ -960,3 +960,25 @@ def test_login_diagnostic_never_echoes_redirect_or_body(monkeypatch, status, exp
 )
 def test_timeout_milestones_never_emit_remote_text(frame, verdict):
     assert checks.timeout_phase(b"wire-phase " + frame) == verdict
+
+
+@pytest.mark.parametrize(
+    "answers,expected,count",
+    [
+        ([[]], "not-exclusive", 0),
+        ([["192.0.2.1", "::1"]], "not-exclusive", 0),
+        ([["192.0.2.1"], ["192.0.2.2"]], "dns-not-confirmed-after-https", 1),
+        ([["192.0.2.1"], ["192.0.2.1"]], "client-contract-matched", 1),
+    ],
+)
+def test_survivor_client_never_follows_mixed_or_stale_dns(monkeypatch, answers, expected, count):
+    from ci.quality import public_survivor_client as client
+
+    it = iter(answers)
+    calls = []
+    monkeypatch.setattr(
+        client.socket, "getaddrinfo", lambda *a, **kw: [(0, 0, 0, "", (ip, 443)) for ip in next(it)]
+    )
+    monkeypatch.setattr(client, "check", lambda h, ip: calls.append((h, ip)) or "matched")
+    assert client.sample("example.invalid", "192.0.2.1") == expected
+    assert calls == [("example.invalid", "192.0.2.1")] * count
