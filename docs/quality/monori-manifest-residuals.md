@@ -1,12 +1,17 @@
 # Monori manifest findings: residual decisions
 
-The offline manifest audit reports forty-five blocking findings across the four
+The offline manifest audit reports forty-five blocking findings across the five
 rendered workloads of the `monori` release (`deploy/argocd/apps/monori.yaml`,
 source `charts/monori`): the `monori` front Deployment, the `monori-back` and
-`monori-sync` Deployments, and the `monori-schema` PreSync Job. This note is a
-source/render review only. No workload contract, credential transport, data
-mount, or sync-gate behavior was changed to produce it, and no finding is
-suppressed, waived, or claimed green.
+`monori-sync` Deployments, the `monori-schema` PreSync Job, and the
+`monori-sync-image-cache` Job. This note is a source/render review only. No
+workload contract, credential transport, data mount, or sync-gate behavior was
+changed to produce it, and no finding is suppressed, waived, or claimed green.
+
+Per-workload counts, from the gate report for
+`deploy/argocd/apps/monori.yaml`: `monori` 8, `monori-back` 12, `monori-sync` 12,
+`monori-schema` 9, `monori-sync-image-cache` 4 — 45 total, which is what the
+breakdown below sums to.
 
 ## Findings by rule
 
@@ -28,10 +33,19 @@ None is safely fixed by guessing a template value.
   `secretKeyRef`. The chart's Secret template never renders placeholder data
   over an existing Secret. This transport stays until file-based delivery is
   proven for the application.
-- **Sync image-cache Job.** It already sets a read-only root filesystem, a
-  non-escalating security context, and explicit small resource requests/limits.
-  It is the model for what a hardened monori workload looks like once the
-  evidence for the others exists; no change is needed there.
+- **Sync image-cache Job.** Its `cache` container already sets a read-only root
+  filesystem, a non-escalating security context, and explicit small resource
+  requests/limits, so it carries no root-fs, identity-assertion or resource
+  finding. It is the model for what a hardened monori workload looks like once
+  the evidence for the others exists. Its remaining four findings are not a
+  contract to change: `run-as-non-root` shares the image-identity blocker below,
+  because the rendered Pod sets no `runAsUser`/`runAsNonRoot` and asserts no
+  numeric UID (verified: its `cache` container securityContext contains only
+  `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true` and
+  `capabilities.drop: [ALL]`), and `no-liveness-probe`, `no-readiness-probe` and
+  `non-isolated-pod` are expected for a Job that runs to completion and for a
+  workload with no reviewed NetworkPolicy. No change is needed there, and no
+  finding is claimed green.
 - **Schema Job.** It runs as an Argo PreSync hook with
   `hook-delete-policy: BeforeHookCreation,HookSucceeded`, disables ServiceAccount
   token automount, and pins a 240-second deadline. Its remaining findings share
@@ -39,7 +53,7 @@ None is safely fixed by guessing a template value.
 
 ## Residual decisions — not approved by this change
 
-- **`run-as-non-root` and `no-read-only-root-fs` (all four workloads).** The
+- **`run-as-non-root` and `no-read-only-root-fs` (all five workloads).** The
   three app images render from repository-or-digest values with no numeric UID
   asserted by this chart, and the workloads write `/app/data` (hostPath or PVC
   handoff volumes; `monori-back` also runs the ledger check against it). Before
