@@ -264,7 +264,7 @@
     {
       "application": "tavrik",
       "decision": "own-app-no-new-wrapper",
-      "reason": "Native photo-capture pilot; no management MCP is introduced. Bootstrap is inactive pending storage, secrets, VPN and backup acceptance."
+      "reason": "Native photo-capture pilot with application-scoped corporate VPN; no management MCP is introduced. Live VPN, user and backup acceptance remain separate from automatic deployment."
     },
     {
       "application": "traefik-edge",

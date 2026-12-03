@@ -71,7 +71,9 @@ Before activating Tavrik, prepare namespace-scoped configuration:
 | Secret `tavrik-db` | runtime account password only |
 | Secret `tavrik-db-migration` | migration account password only, never in web Pod |
 | ConfigMap `tavrik-db-ca` | key `ca.crt`: only the public CA from `mariadb-common-ca-bundle` |
-| Secret `tavrik-app` | `APP_SECRET`, `LDAP_URL`, `LDAP_UPN_SUFFIX`, `BI_DSN`, `BI_USER`, `BI_PASSWORD` |
+| Secret `tavrik-app-vpn` (active), `tavrik-app` (pre-VPN rollback) | `APP_SECRET`, `LDAP_URL`, `LDAP_UPN_SUFFIX`, `BI_DSN`, `BI_USER`, `BI_PASSWORD` |
+
+The web Pod also uses `tavrik-vpn` for the corporate sidecar. See the [VPN runbook: rollout, known failures and live checks](vpn.md#release-and-incident-checklist).
 
 Keep APP_SECRET at least 32 bytes and stable. Antropophag owns robot expiry and
 rotation. Do not publish exports, kubeconfigs, passwords or rendered Secrets.
@@ -90,7 +92,9 @@ uv run python -m tests.tavrik_runtime_smoke --docker-config /private/isolated-pu
 ```
 
 The manual smoke uses disposable local Docker resources and synthetic credentials,
-not the common server or corporate endpoints. Its standalone TLS MariaDB is only
+not the common server or corporate endpoints. It explicitly renders VPN disabled,
+plain LDAP disabled and the synthetic `tavrik-app` Secret; production VPN acceptance
+is separate (see [the VPN pilot](vpn.md)). Its standalone TLS MariaDB is only
 a test fixture, never a deployment. It tests actual rendered web/migration clients,
 valid CA/hostname, wrong CA/hostname rejection, DML versus DDL/foreign-database
 denial, repeated and failed migrations, assets/401, readiness/liveness failures,

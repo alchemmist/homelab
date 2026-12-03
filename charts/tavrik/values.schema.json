@@ -12,7 +12,8 @@
     "nodeName",
     "replicaCount",
     "resources",
-    "app"
+    "app",
+    "vpn"
   ],
   "properties": {
     "replicaCount": {
@@ -290,6 +291,56 @@
               ]
             }
           }
+        },
+        "vpn": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
+        },
+        "vpnInit": {
+          "type": "object",
+          "required": [
+            "requests",
+            "limits"
+          ],
+          "properties": {
+            "requests": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            },
+            "limits": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "ephemeral-storage"
+              ]
+            }
+          }
         }
       }
     },
@@ -314,6 +365,51 @@
               "minimum": 0
             }
           ]
+        }
+      }
+    },
+    "vpn": {
+      "type": "object",
+      "required": [
+        "enabled"
+      ],
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "secretName": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 253
+        },
+        "image": {
+          "type": "object",
+          "required": [
+            "repository",
+            "tag",
+            "digest",
+            "pullPolicy"
+          ],
+          "properties": {
+            "repository": {
+              "const": "harbor.socrat.alchemmist.xyz/tavrik/vpn"
+            },
+            "tag": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{40}$"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            },
+            "pullPolicy": {
+              "enum": [
+                "IfNotPresent",
+                "Always"
+              ]
+            }
+          }
         }
       }
     }
@@ -344,5 +440,60 @@
         "const": "tavrik.antropophag.ru"
       }
     }
-  }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "vpn": {
+            "properties": {
+              "enabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "enabled"
+            ]
+          }
+        },
+        "required": [
+          "vpn"
+        ]
+      },
+      "then": {
+        "properties": {
+          "vpn": {
+            "required": [
+              "secretName",
+              "image"
+            ]
+          },
+          "resources": {
+            "required": [
+              "vpn",
+              "vpnInit"
+            ]
+          },
+          "app": {
+            "properties": {
+              "allowPlainLdapOverVpn": {
+                "const": true
+              }
+            }
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "app": {
+            "properties": {
+              "allowPlainLdapOverVpn": {
+                "const": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
 }

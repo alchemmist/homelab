@@ -28,6 +28,36 @@ spec:
         {{- range .Values.imagePullSecrets }}
         - name: {{ . }}
         {{- end }}
+      {{- if .Values.vpn.enabled }}
+      initContainers:
+        - name: vpn-prepare
+          image: {{ include "tavrik.image" .Values.vpn.image | quote }}
+          imagePullPolicy: {{ .Values.vpn.image.pullPolicy }}
+          command: [sh, -ec]
+          args:
+            - |
+              umask 077
+              mkdir -p /vpn-runtime/session-root/identity
+              # fsGroup volumes propagate setgid; numeric chmod may preserve it.
+              chmod g-s /vpn-runtime/session-root /vpn-runtime/session-root/identity
+              chmod 0700 /vpn-runtime/session-root /vpn-runtime/session-root/identity
+              for name in username password client-cert.pem client-key.pem verified-server.pem; do
+                cp "/vpn-source/$name" "/vpn-runtime/session-root/identity/$name.tmp"
+                chmod 0600 "/vpn-runtime/session-root/identity/$name.tmp"
+                mv -f "/vpn-runtime/session-root/identity/$name.tmp" "/vpn-runtime/session-root/identity/$name"
+              done
+              cp /vpn-source/config.json /vpn-runtime/session-root/config.json.tmp
+              chmod 0600 /vpn-runtime/session-root/config.json.tmp
+              mv -f /vpn-runtime/session-root/config.json.tmp /vpn-runtime/session-root/config.json
+              exec python3 /opt/tavrik-vpn/client.py check --config /vpn-runtime/session-root/config.json --secrets /vpn-runtime/session-root/identity
+          securityContext:
+            {{- include "tavrik.security" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.vpnInit | nindent 12 }}
+          volumeMounts:
+            - {name: vpn-identity, mountPath: /vpn-source, readOnly: true}
+            - {name: vpn-runtime, mountPath: /vpn-runtime}
+      {{- end }}
       containers:
         - name: backend
           image: {{ include "tavrik.image" .Values.image | quote }}
@@ -98,6 +128,26 @@ spec:
           volumeMounts:
             - {name: frontend-tmp, mountPath: /tmp}
             - {name: configuration, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+        {{- if .Values.vpn.enabled }}
+        - name: corporate-vpn
+          image: {{ include "tavrik.image" .Values.vpn.image | quote }}
+          imagePullPolicy: {{ .Values.vpn.image.pullPolicy }}
+          args:
+            - serve
+            - --config
+            - /vpn-runtime/session-root/config.json
+            - --secrets
+            - /vpn-runtime/session-root/identity
+            - --runtime
+            - /vpn-runtime/session-root
+          securityContext:
+            {{- include "tavrik.security" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.vpn | nindent 12 }}
+          volumeMounts:
+            - {name: vpn-runtime, mountPath: /vpn-runtime}
+            - {name: vpn-tmp, mountPath: /tmp}
+        {{- end }}
       volumes:
         - {name: database-ca, configMap: {name: {{ .Values.database.caConfigMapName }}}}
         - {name: photos, persistentVolumeClaim: {claimName: {{ .Release.Name }}-photos}}
@@ -105,3 +155,15 @@ spec:
         - {name: backend-tmp, emptyDir: {sizeLimit: 256Mi}}
         - {name: frontend-tmp, emptyDir: {sizeLimit: 256Mi}}
         - {name: configuration, configMap: {name: {{ .Release.Name }}-runtime}}
+        {{- if .Values.vpn.enabled }}
+        - name: vpn-identity
+          secret:
+            secretName: {{ .Values.vpn.secretName }}
+            defaultMode: 0440
+            items:
+              {{- range $key := list "config.json" "username" "password" "client-cert.pem" "client-key.pem" "verified-server.pem" }}
+              - {key: {{ $key }}, path: {{ $key }}}
+              {{- end }}
+        - {name: vpn-runtime, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+        - {name: vpn-tmp, emptyDir: {medium: Memory, sizeLimit: 16Mi}}
+        {{- end }}

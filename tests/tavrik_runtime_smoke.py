@@ -71,6 +71,12 @@ class Smoke:
                 "tavrik",
                 "-f",
                 str(ROOT / "deploy/tavrik/values.yaml"),
+                "--set",
+                "vpn.enabled=false",
+                "--set",
+                "app.allowPlainLdapOverVpn=false",
+                "--set-string",
+                "appSecretName=tavrik-app",
             ]
         ).stdout
         self.objects = [cast("Node", item) for item in yaml.safe_load_all(rendered) if item]

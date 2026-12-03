@@ -22,9 +22,17 @@ database:
   migrationSecretName: tavrik-db-migration
   caConfigMapName: tavrik-db-ca
 imagePullSecrets: [tavrik-harbor-pull]
-appSecretName: tavrik-app
+appSecretName: tavrik-app-vpn
+vpn:
+  enabled: true
+  secretName: tavrik-vpn
+  image:
+    repository: harbor.socrat.alchemmist.xyz/tavrik/vpn
+    tag: e9c119cbcbf92de23c06ac5df101b92f70e7d068
+    digest: sha256:ea96d6efd2b757dbce812413794d18acefdf83cacfe2179c894d9f2b492ccb21
+    pullPolicy: IfNotPresent
 app:
-  allowPlainLdapOverVpn: false
+  allowPlainLdapOverVpn: true
   minimumFreePhotoBytes: "1073741824"
 storage:
   className: local-hdd
@@ -44,6 +52,12 @@ resources:
   frontend:
     requests: {cpu: 25m, memory: 32Mi, ephemeral-storage: 256Mi}
     limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 512Mi}
+  vpn:
+    requests: {cpu: 25m, memory: 64Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 128Mi}
+  vpnInit:
+    requests: {cpu: 25m, memory: 32Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 200m, memory: 128Mi, ephemeral-storage: 128Mi}
   migration:
     requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
     limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
