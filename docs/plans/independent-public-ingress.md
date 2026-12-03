@@ -1255,3 +1255,16 @@ rollback; disabling OIDC is not an ingress recovery action.
 [Provider handoff for NL ↔ Moscow public TCP](../records/handoffs/public-nl-moscow-path-20261203.md):
 failures in both directions before TLS with successful interleaved HOME controls.
 Do not conflate this with external blog transfers timing out after body start.
+
+### External exclusive-address client controls (3 December 2026 UTC)
+
+Before any outage, ran the same read-only client gate on `50136c9ac` for each
+proposed survivor. [HOME](https://github.com/alchemmist/homelab/actions/runs/47026151425):
+12/36 matched exclusive ordinary DNS before and after the native HTTPS contract,
+including Monori, Authentik and LMS; 24 were nonexclusive and not dialed.
+[NL](https://github.com/alchemmist/homelab/actions/runs/47025980306) and
+[Moscow](https://github.com/alchemmist/homelab/actions/runs/47026240131):
+0/36 each; no HTTPS attempts. All three full-catalog gates correctly failed.
+Separate runner/resolver samples are not a simultaneous view; the HOME 12 are
+not the number of HOME authority self-A matches. No DNS publication or listener
+withdrawal: none of these observations changes the 0/3 public acceptance count.
