@@ -32,9 +32,6 @@ HELM_CHART_PREFIX: Final = "litellm-helm-"
 API_KEY_FIELD: Final = "api-key"
 METRICS_ROUTE: Final = "/metrics"
 MODELS_PATH: Final = "/v1/models"
-GIT_REPO_URL: Final = "https://github.com/alchemmist/homelab.git"
-GIT_CHART_PATH: Final = "charts/litellm"
-IN_CLUSTER_SERVER: Final = "https://kubernetes.default.svc"
 OVERSIZED_KEY_INFO: Final = "Oversized key metadata"
 
 
@@ -192,15 +189,18 @@ def _require_argocd_source(app: ClusterObject, release: str, namespace: str) -> 
     spec = app["spec"]
     sources = cast("list[dict[str, object]]", spec.get("sources", [spec.get("source", {})]))
     matching = [
-        source
-        for source in sources
-        if source.get("repoURL") == GIT_REPO_URL and source.get("path") == GIT_CHART_PATH
+        s
+        for s in sources
+        if s.get("repoURL") ==
+        "https://github.com/alchemmist/homelab.git"
+        and s.get("path") == "charts/litellm"
     ]
     destination = cast("dict[str, object]", spec["destination"])
     if (
         len(matching) != 1
         or destination["namespace"] != namespace
-        or destination.get("server") != IN_CLUSTER_SERVER
+        or destination.get("server") !=
+        "https://kubernetes.default.svc"
     ):
         msg = "Expected Git-owned LiteLLM source/destination missing"
         raise RuntimeError(msg)
