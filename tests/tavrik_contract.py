@@ -58,6 +58,10 @@ class Node(TypedDict, total=False):
     persistentVolumeClaim: Node
     claimName: str
     configMap: Node
+    secret: Node
+    secretName: str
+    defaultMode: int
+    medium: str
     emptyDir: Node
     sizeLimit: str
     mountPath: str
@@ -75,6 +79,7 @@ class Node(TypedDict, total=False):
     automountServiceAccountToken: bool
     hostNetwork: bool
     hostPID: bool
+    shareProcessNamespace: bool
     ports: list[Node]
     targetPort: str
     port: str | int
