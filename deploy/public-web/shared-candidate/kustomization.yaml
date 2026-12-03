@@ -2,7 +2,7 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 namespace: public-entry-private
-resources: [runtime.yaml]
+resources: [runtime.yaml, upstreams.yaml]
 configMapGenerator:
   - name: shared-entry-config
     files: [routes.yaml=routes.json, tls.yaml]
