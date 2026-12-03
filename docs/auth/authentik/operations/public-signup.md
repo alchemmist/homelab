@@ -1,6 +1,6 @@
-# Public Wishlist signup
+# Public signup: Wishlist and Open WebUI
 
-Link to `https://auth.socrat.alchemmist.xyz/signup`. This is a public enrollment endpoint, not an invitation. Do not bind it to the login page. The worker imports `files/wishlist-signup.yaml` from the Helm chart. The existing Wishlist authorization group must be named `app-wishlist-user`; enrollment does not create the group or change its application policy.
+Link to `https://auth.socrat.alchemmist.xyz/signup`. This is a public enrollment endpoint, not an invitation. Do not bind it to the login page. The worker imports `files/wishlist-signup.yaml` from the Helm chart. The User Write stage assigns `app-wishlist-user`; its stage-binding policy supplies `app-open-webui-user` via the flow plan’s `groups` context before creation. Both groups must already exist. These defaults apply only to new registrations: there is no backfill, global observer role, or direct LiteLLM API grant. Open WebUI access is the ordinary user role and can consume model capacity.
 
 The flow collects an email address but does not verify ownership. Never use that address as proof of identity or automatically link existing app accounts by email. Enrollment creates a new External user; it does not log the user in. Sign in through Wishlist using the normal authentication and MFA flow.
 

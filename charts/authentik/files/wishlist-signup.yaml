@@ -80,7 +80,30 @@ entries:
       stage: !KeyOf prompt
       order: 10
   - model: authentik_flows.flowstagebinding
+    id: write-binding
     identifiers:
       target: !KeyOf flow
       stage: !KeyOf write
       order: 20
+    attrs:
+      evaluate_on_plan: false
+      re_evaluate_policies: true
+  - model: authentik_policies_expression.expressionpolicy
+    id: additional-signup-groups
+    identifiers: {name: socrat-signup-additional-groups}
+    attrs:
+      expression: |
+        from authentik.core.models import Group
+
+        # User Write adds these alongside create_users_group on new accounts only.
+        group = Group.objects.get(name="app-open-webui-user")
+        request.context["flow_plan"].context["groups"] = [group]
+        return True
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf write-binding
+      policy: !KeyOf additional-signup-groups
+      order: 0
+    attrs:
+      timeout: 5
+      failure_result: false
