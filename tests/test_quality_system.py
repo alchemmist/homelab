@@ -661,6 +661,22 @@ def test_new_issuer_alias_is_invisible_to_the_registered_list(tmp_path: Path) ->
         boundaries.check(tmp_path)
 
 
+def test_blueprint_reference_payload_is_still_scanned(tmp_path: Path) -> None:
+    """Inspect lookup payloads without executing references or ignoring the file."""
+    from ci.quality import boundaries
+
+    _copy_rels(tmp_path, _infra_files())
+    blueprint = tmp_path / "charts/authentik/files/wishlist-signup.yaml"
+    blueprint.parent.mkdir(parents=True, exist_ok=True)
+    blueprint.write_text("key: !KeyOf flow\nlookup: !Find [group, {name: demo}]\n")
+    boundaries.check(tmp_path)
+    blueprint.write_text(
+        "lookup: !Find [{ip: 192.0.2.1, hostnames: [auth.socrat.alchemmist.xyz]}]\n"
+    )
+    with pytest.raises(ValueError, match="Unregistered issuer transport consumer"):
+        boundaries.check(tmp_path)
+
+
 def test_mesh_address_drift_fails_the_inventory_contract(tmp_path: Path) -> None:
     """Changing a mesh address without the inventory is a boundary failure."""
     import yaml
