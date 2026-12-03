@@ -76,3 +76,23 @@ connection instead (curl 7, no HTTP status). It did not complete the withdrawal
 sequence. The complete run checked no connection plus the positive control,
 removed temporary RBAC and namespaces and stopped the VM. No external traffic,
 real Order or change to production policy.
+
+### Controller-generated HTTP-01 lifecycle — private CA, 3 December 2026 UTC
+
+Installed the repository's cert-manager v1.21.3 chart in the disposable k3s VM.
+Used a namespaced fixture Issuer with a verified CA bundle, local Pebble v2.10.3
+(commit `5caaab384f267491d407b1ecaf2286cb69078fc4`), a ClusterIP frontend name,
+and the Moscow native provider only. No public ACME directory, public name,
+production account, real profile, or production Secret involved. Unlike the Pod
+policy rehearsal above, the lab CA and cert-manager self-check were not fenced
+by the Moscow production NetworkPolicy. Do not combine these as one result.
+
+cert-manager created the Challenge-owned class-traefik Ingress; its controller
+owner UID matched the live Challenge. A fresh request returned the exact key
+authorization without logging it. The Certificate became Ready, and Challenge,
+Ingress, solver Pod and Service disappeared automatically. In the first trial
+API cleanup did not immediately imply the expected HTTP 404. The second trial
+required an independent fresh wire observation and obtained 404 on the old path.
+This was a private first issuance, not trusted public issuance or renewal. The
+fixture namespaces, RBAC, IngressClass, cert-manager installation and CRDs were
+removed; the lab CA stopped, temporary endpoint key removed, and VM stopped.
