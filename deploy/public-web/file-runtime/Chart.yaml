@@ -1,0 +1,4 @@
+apiVersion: v2
+name: public-web-file-runtime
+version: 0.1.0
+description: Disabled private tokenless file-provider fixture runtime

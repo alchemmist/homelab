@@ -19,6 +19,8 @@ spec:
       app: n8n-worker
   template:
     metadata:
+      annotations:
+        checksum/yandex-extension: {{ include (print $.Template.BasePath "/yandex-extension.yaml") . | sha256sum }}
       labels:
         app: n8n-worker
     spec:

@@ -20,29 +20,42 @@ from ci.quality.public_dns_snapshot import EXPECTED_SITES
 from ci.quality.public_web import CATALOG, ROOT
 from services.public_entry.tls_issuance import _mapping
 
+# Re-exported for this module's own importers, see the note in
+# ci/quality/public_web.py.
+__all__ = ["CATALOG", "ROOT"]
+
 OWNER = "www"
 HOST = "www.alchemmist.xyz"
 REVIEWED_BLOG_ENTRY = {"dns": "managed", "tlsSourceName": "blog-tls"}
-WWW_ADDRESS_COLUMNS = 4
+REVIEWED = {
+    "www": ("blog", HOST, REVIEWED_BLOG_ENTRY),
+    "monori": (
+        "monori",
+        "monori.alchemmist.xyz",
+        {"dns": "managed", "tlsSourceName": "monori-tls"},
+    ),
+}
+ADDRESS_COLUMNS = 4
 MAX_SERIAL = 2**32
 MSG_UNEXPECTED_ZONE_DELTA = "unexpected zone delta"
 MSG_INVALID_SERIAL_OR_DIGEST = "invalid serial or digest"
 MSG_UNREVIEWED_ORDINARY_NAME = "unreviewed ordinary name"
-MSG_BLOG_RELEASE_CHANGED = "current blog release no longer admits the reviewed www route"
 MSG_AMBIGUOUS_CANDIDATE = "ambiguous candidate"
 MSG_DIGEST_NO_MATCH = "zone digest does not match any legacy rendering; do not assume a baseline"
 MSG_EXPECTED_REPLICA_ADDRESS = "expected a textual or numeric replica address"
 
 
-def delta(old: str, new: str, ip: str, serial: int) -> dict[str, object]:
-    """Permit only a change in the complete www A RRset between these renderings."""
+def delta(old: str, new: str, ip: str, serial: int, *, record: str = OWNER) -> dict[str, object]:
+    """Permit only a change in the complete reviewed A RRset between these renderings."""
+    if record not in REVIEWED:
+        raise ValueError(MSG_UNREVIEWED_ORDINARY_NAME)
 
     def split(zone: str) -> tuple[list[str], list[str]]:
         rows: list[str] = []
         addresses: list[str] = []
         for row in zone.splitlines(keepends=True):
             parts = row.split()
-            if parts[:3] == [OWNER, "IN", "A"] and len(parts) == WWW_ADDRESS_COLUMNS:
+            if parts[:3] == [record, "IN", "A"] and len(parts) == ADDRESS_COLUMNS:
                 addresses.append(parts[3])
             else:
                 rows.append(row)
@@ -60,7 +73,9 @@ def delta(old: str, new: str, ip: str, serial: int) -> dict[str, object]:
     }
 
 
-def rehearse(catalog: dict[str, object], site: str, serial: int, digest: str) -> dict[str, object]:
+def rehearse(
+    catalog: dict[str, object], site: str, serial: int, digest: str, *, record: str = OWNER
+) -> dict[str, object]:
     """Rehearse the offline one-name delta and return its matched legacy render states."""
     if (
         type(serial) is not int
@@ -69,11 +84,14 @@ def rehearse(catalog: dict[str, object], site: str, serial: int, digest: str) ->
     ):
         raise ValueError(MSG_INVALID_SERIAL_OR_DIGEST)
     hosts = _mapping(catalog["hosts"])
-    blog = _mapping(hosts["blog"])
-    if site not in EXPECTED_SITES or blog.get(HOST) != REVIEWED_BLOG_ENTRY:
+    if record not in REVIEWED or site not in EXPECTED_SITES:
         raise ValueError(MSG_UNREVIEWED_ORDINARY_NAME)
-    if not eligible(owner_render(owner="blog"), catalog, owner="blog"):
-        raise ValueError(MSG_BLOG_RELEASE_CHANGED)
+    release, host, entry = REVIEWED[record]
+    if _mapping(hosts[release]).get(host) != entry:
+        raise ValueError(MSG_UNREVIEWED_ORDINARY_NAME)
+    if not eligible(owner_render(owner=release), catalog, owner=release):
+        reason = f"current {release} release no longer admits the reviewed {record} route"
+        raise ValueError(reason)
     replicas = _mapping(catalog["replicas"])
     replica = _mapping(replicas[site])
     address_value = replica["publicIP"]
@@ -82,21 +100,23 @@ def rehearse(catalog: dict[str, object], site: str, serial: int, digest: str) ->
     ip = str(ipaddress.IPv4Address(address_value))
     render = runpy.run_path(str(ROOT / "ansible/scripts/public_dns_zone.py"))["render"]
     result: dict[str, object] | None = None
+    matched_candidate: str | None = None
     matches = 0
     for home, nl, mhome, mmoscow in itertools.product((False, True), repeat=4):
         kwargs = {"monori_health": (mhome, mmoscow)}
         old = render(serial, home, nl, **kwargs)
         if hashlib.sha256(old.encode()).hexdigest() != digest:
             continue
-        candidate = render(serial, home, nl, **kwargs, web_answers={OWNER: ip})
-        d = delta(old, candidate, ip, serial)
-        if result is not None and result != d:
+        candidate = render(serial, home, nl, **kwargs, web_answers={record: ip})
+        d = delta(old, candidate, ip, serial, record=record)
+        if matched_candidate is not None and matched_candidate != candidate:
             raise ValueError(MSG_AMBIGUOUS_CANDIDATE)
+        matched_candidate = candidate
         result = d
         matches += 1
     if result is None:
         raise ValueError(MSG_DIGEST_NO_MATCH)
-    return {**result, "host": HOST, "compatibleInputStates": matches}
+    return {**result, "host": host, "compatibleInputStates": matches}
 
 
 if __name__ == "__main__":
@@ -104,9 +124,16 @@ if __name__ == "__main__":
     parser.add_argument("site", choices=("home", "nl", "moscow"))
     parser.add_argument("serial", type=int)
     parser.add_argument("digest")
+    parser.add_argument("--record", choices=sorted(REVIEWED), default=OWNER)
     args = parser.parse_args()
     print(
         json.dumps(
-            rehearse(yaml.safe_load(CATALOG.read_text()), args.site, args.serial, args.digest)
+            rehearse(
+                yaml.safe_load(CATALOG.read_text()),
+                args.site,
+                args.serial,
+                args.digest,
+                record=args.record,
+            )
         )
     )

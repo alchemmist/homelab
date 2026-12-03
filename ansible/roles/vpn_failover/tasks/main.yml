@@ -39,7 +39,7 @@
     dest: /usr/local/sbin/homelab-vpn-external-probe
     owner: root
     group: root
-    mode: '0700'
+    mode: "0700"
 
 - name: Inspect existing monitoring timer
   homelab_systemd_probe:

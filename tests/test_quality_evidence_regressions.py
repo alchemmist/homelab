@@ -16,7 +16,7 @@ common = importlib.import_module("ci.quality.common")
 strict_report = importlib.import_module("ci.quality.strict_report")
 
 _FROZEN_FILE_COUNT = 17
-_REVIEWED_NONSECRET_COUNT = 65
+_REVIEWED_NONSECRET_COUNT = 66
 _GIT_SHA1_LENGTH = 40
 _GIT_SHA256_LENGTH = 64
 _PRIVATE_DIRECTORY_MODE = 0o700
@@ -67,6 +67,7 @@ def test_report_stdout_notes_and_failure_record_stay_exact(
     assert common.report("fixture", [item], 3, output) is True
     captured = capsys.readouterr()
     assert captured.out == (
+        "tests/test_quality_evidence_regressions.py:1: [RULE] message\n"
         "fixture: 3 targets, 1 blocking findings, 0 reviewed non-secrets, "
         "0 historical entries ignored\n"
     )

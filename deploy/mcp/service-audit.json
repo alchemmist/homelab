@@ -31,6 +31,11 @@
       "reason": "Our own application; no existing maintained native management MCP identified. Do not manufacture REST/OpenAPI wrappers or let infrastructure diagnostics read application databases."
     },
     {
+      "application": "closed-health",
+      "decision": "infrastructure-covered",
+      "reason": "Private entrance health listeners, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per listener deployment."
+    },
+    {
       "application": "cert-manager",
       "decision": "infrastructure-covered",
       "reason": "Controller/exporter/instrumentation/gateway, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per YAML/controller sidecar."
@@ -255,6 +260,11 @@
       "application": "traefik-moscow",
       "decision": "infrastructure-covered",
       "reason": "Private ingress rehearsal, not a separate business API. Inspect desired state and telemetry through the existing platform tools; no new agent connector or credentials."
+    },
+    {
+      "application": "tavrik",
+      "decision": "own-app-no-new-wrapper",
+      "reason": "Native photo-capture pilot with application-scoped corporate VPN; no management MCP is introduced. Live VPN, user and backup acceptance remain separate from automatic deployment."
     },
     {
       "application": "traefik-edge",

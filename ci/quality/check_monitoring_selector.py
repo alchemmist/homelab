@@ -1,6 +1,12 @@
 """Offline negative control for the monitoring health Service (requires manifest tools)."""
 
-from ci.quality.charts import RenderTarget, authentik_accounts, kube_lint, render, targets
+from ci.quality.charts import (
+    RenderTarget,
+    authentik_accounts,
+    kube_lint,
+    render,
+    targets,
+)
 from ci.quality.closed_root_backend import entries, plain, view
 
 HEALTH_SERVICE = "monitoring-grafana-mcp-health"
@@ -49,6 +55,7 @@ def dangling(
 
 def main() -> None:
     """Check that the actual peer satisfies the Service, but not an incorrect selector."""
+    require(kube_lint({}, [], []) == [], "empty render should produce no lint findings")
     releases = {plain(t["id"]): t for t in targets()}
     target = releases["monitoring-k3s-0"]
     peer = releases["grafana-mcp-0"]
@@ -109,7 +116,7 @@ def main() -> None:
             )
             require(
                 view(view(route)["port"])["number"]
-                in {view(view(p)["port"]) for p in entries(view(service["spec"])["ports"])},
+                in {view(p)["port"] for p in entries(view(service["spec"])["ports"])},
                 "every route port must exist on the Service",
             )
         require(

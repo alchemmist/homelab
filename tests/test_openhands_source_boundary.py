@@ -158,6 +158,7 @@ def _assert_owner_inventory(documents: list[dict[str, object]]) -> None:
         ("NetworkPolicy", "openhands", "monori-publisher-canvas-in"),
         ("NetworkPolicy", "identity", "openhands-oidc"),
         ("NetworkPolicy", "identity", "openhands-oidc-sessions"),
+        ("NetworkPolicy", "identity", "openhands-oidc-public-entry"),
         ("NetworkPolicy", "openhands", "openhands-backup-pre142"),
         ("ConfigMap", "openhands", "openhands-cold-backup-20261119"),
         ("ConfigMap", "openhands", "monori-publisher-code"),
@@ -448,7 +449,14 @@ def _assert_owner_backup_declarations(documents: list[dict[str, object]]) -> Non
 def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> None:
     """Check the explicit owner policy declarations without executing its source."""
     # Compare static policy declarations independently of Helm, not frozen hashes.
-    # Only these exact framing directives occur outside the literal policy YAML.
+    # The literal policy YAML is wrapped by reviewed framing directives only:
+    # a release-scope guard, a backup-retirement guard, and one conditional on the
+    # public-entry policy. We resolve only the exact reviewed deny-all conditional
+    # (and the metadata header) below, so every policy body stays literal and is
+    # still compared field for field against the rendered documents.
+    release_guard = (
+        '{{- if and (eq .Release.Name "openhands") (eq .Release.Namespace "openhands") }}'
+    )
     for relative in (
         "templates/scoped-publisher.yaml",
         "templates/socrat-oidc.yaml",
@@ -458,15 +466,49 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
         for fragment in (ROOT / "charts/openhands" / relative).read_text().split("\n---\n"):
             if "\nkind: NetworkPolicy\n" not in fragment:
                 continue
-            literal = fragment.rstrip()
-            for suffix in ("{{- end }}", "{{- if not .Values.retireFailedBackup }}"):
-                literal = literal.removesuffix(suffix).rstrip()
-            # Resolve only the reviewed metadata header; policy bodies must remain literal.
+            literal = fragment.rstrip() + "\n"
+            # Resolve the single reviewed conditional to the branch the deployed
+            # values select (deny-all unless the peer grant is reviewed on), then
+            # strip the reviewed framing directives and resolve the metadata
+            # header. Every remaining line is literal YAML compared below.
+            deployed_values = _mapping(
+                yaml.safe_load((ROOT / "deploy/openhands/values.yaml").read_text())
+            )
+            grant_peer = bool(_mapping(deployed_values["oidc"]).get("allowPublicEntryPeer", False))
+            deny_block = (
+                "{{- if and .Values.oidc .Values.oidc.enabled "
+                ".Values.oidc.allowPublicEntryPeer }}\n"
+                "  ingress:\n"
+                "    - from:\n"
+                "        - namespaceSelector: {matchLabels: "
+                "{kubernetes.io/metadata.name: public-entry}}\n"
+                "          podSelector: {matchLabels: "
+                "{homelab.alchemmist.xyz/public-entry-controller: 'true'}}\n"
+                "      ports: [{port: 4180, protocol: TCP}]\n"
+                "{{- else }}\n"
+                "  ingress: []\n"
+                "{{- end }}\n"
+            )
+            if deny_block in literal:
+                assert not grant_peer, (
+                    "public-entry peer grant is enabled; extend the reviewed "
+                    "declaration before accepting a non-deny ingress"
+                )
+                literal = literal.replace(deny_block, "  ingress: []\n", 1)
+            # Each reviewed guard begins with a chomped {{- if }} directive, so the
+            # directive and its trailing newline are always a single replaceable
+            # unit; a bare directive with no following line cannot be reached here.
+            for opening in (release_guard, "{{- if not .Values.retireFailedBackup }}"):
+                literal = literal.replace(opening + "\n", "", 1)
+            while "{{- end }}" in literal:
+                literal = literal.replace("{{- end }}", "", 1)
+            # Resolve only the reviewed metadata header; policy bodies stay literal.
             literal = literal.replace(
                 "\nmetadata: {namespace: {{ $.Release.Namespace | quote }}, name:",
                 "\nmetadata: {namespace: openhands, name:",
                 1,
             )
+            literal = literal.rstrip()
             assert "{{" not in literal, "Policy template requires explicit review"
             declaration = _mapping(yaml.safe_load(literal))
             name = _get(declaration, "metadata", "name")

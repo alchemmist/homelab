@@ -25,7 +25,7 @@ SELECTOR = {"app.kubernetes.io/name": "argocd-server", "app.kubernetes.io/instan
 VALUES = ROOT / "deploy/platform/argo-cd/values.yaml"
 # Together with the existing immutable chart digest, captures the exact inputs
 # verified with --archive; an offline CI run cannot re-fetch the external chart.
-VALUES_SHA256 = "54cd7c8e157592de729cc5568f6bf39fa00d8915be9b27667134fe131c9c40b9"
+VALUES_SHA256 = "a3aec903521c2bd41d4969e4db23ce824f624a9997ac4779186269694381e802"
 TRANSPORT_SPEC = {"serverName": HOST, "insecureSkipVerify": False}
 
 

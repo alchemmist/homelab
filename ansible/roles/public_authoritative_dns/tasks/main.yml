@@ -2,6 +2,7 @@
 - name: Require a known authoritative listener
   ansible.builtin.assert:
     that:
+      - public_dns_moscow_canary is boolean
       - inventory_hostname in public_dns_listen
       - inventory_hostname in public_dns_local_probe or inventory_hostname == 'socrat-2'
 

@@ -1,5 +1,9 @@
 """Model-only metric projection; immutable collection/artifact data is untouched."""
 
+from __future__ import annotations
+
+from typing import cast
+
 from core import SECRET_KEY, digest
 
 METRIC_SOURCES = frozenset(
@@ -7,7 +11,7 @@ METRIC_SOURCES = frozenset(
 )
 
 
-def project_metric_series(data, limit):
+def project_metric_series(data: dict[str, object], limit: int) -> dict[str, object]:
     """Bound high-cardinality summaries with explicit, deterministic omissions.
 
     This is NOT metric aggregation or relevance ranking. Never truncate artifact
@@ -18,13 +22,14 @@ def project_metric_series(data, limit):
     if type(limit) is not int or not 1 <= limit <= 16:
         msg = "Invalid model metric series projection limit"
         raise ValueError(msg)
-    evidence = data.get("evidence", {})
+    evidence = cast("dict[str, object]", data.get("evidence", {}))
     context = evidence.get("artifact_context")
     if not isinstance(context, dict) or not context.get("index"):
         return data
     queries = []
     changed = False
-    for query in evidence.get("queries", []):
+    for raw_query in cast("list[object]", evidence.get("queries", [])):
+        query = cast("dict[str, object]", raw_query)
         result = query.get("result", {})
         rows = result.get("series") if isinstance(result, dict) else None
         if (
@@ -60,7 +65,7 @@ def project_metric_series(data, limit):
     return {**data, "evidence": {**evidence, "queries": queries}}
 
 
-def compact_metric_table(result, dictionary=False):
+def compact_metric_table(result: object, dictionary: bool = False) -> object:
     """Lossless second-stage compaction of already aggregated metric samples.
 
     Factor repeated label keys/values and shared first/last timestamps, rather
@@ -161,11 +166,13 @@ def compact_metric_table(result, dictionary=False):
     }
 
 
-def compact_analysis_context(data, dictionary=False):
+def compact_analysis_context(
+    data: dict[str, object], dictionary: bool = False
+) -> dict[str, object]:
     """Named pre-analysis stage; originals and artifact allowlists stay intact."""
-    evidence = data.get("evidence", {})
-    queries = []
-    for q in evidence.get("queries", []):
+    evidence = cast("dict[str, object]", data.get("evidence", {}))
+    queries: list[object] = []
+    for q in cast("list[object]", evidence.get("queries", [])):
         if isinstance(q, dict) and q.get("source") in METRIC_SOURCES:
             result = compact_metric_table(q.get("result"), dictionary)
             queries.append({**q, "result": result} if result is not q.get("result") else q)

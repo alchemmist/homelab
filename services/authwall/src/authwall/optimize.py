@@ -23,6 +23,7 @@ def _webp(image: Image.Image, quality: int) -> bytes:
 
 
 def full_webp(raw: bytes) -> bytes:
+    """Re-encode a single-frame upload as lossless WebP, preserving color profile."""
     with Image.open(io.BytesIO(raw)) as original:
         if getattr(original, "n_frames", 1) != 1:
             msg = "animated images are not allowed"

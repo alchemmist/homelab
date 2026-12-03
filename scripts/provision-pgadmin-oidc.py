@@ -156,11 +156,16 @@ def pgadmin_reader_binding(api, app):
     if not reader:
         return {}
     check(
-        reader["is_superuser"] is False and all(not reader[k] for k in ("roles", "parents", "children")),
+        reader["is_superuser"] is False
+        and all(not reader[k] for k in ("roles", "parents", "children")),
         "Unexpected privileged pgAdmin reader group",
     )
     bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
-    return {"pgadmin-reader": reader["pk"]} if any(b.get("group") == reader["pk"] for b in bindings) else {}
+    return (
+        {"pgadmin-reader": reader["pk"]}
+        if any(b.get("group") == reader["pk"] for b in bindings)
+        else {}
+    )
 
 
 def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:

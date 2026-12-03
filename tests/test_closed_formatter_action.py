@@ -105,3 +105,54 @@ def test_only_fixed_loopback_actions(monkeypatch: pytest.MonkeyPatch) -> None:
     for invalid in (-1, 0, 65536, True):
         with pytest.raises(ValueError, match=r"invalid loopback port$"):
             probe(invalid)
+
+
+def test_public_formatter_requires_two_distinct_results_and_fixed_https_peer(
+    monkeypatch,
+):
+    from types import SimpleNamespace
+
+    from ci.quality import fq_public_action as witness
+
+    cases = iter(witness.CASES)
+
+    def run(args, *, input, **kwargs):
+        code, expected = next(cases)
+        assert json.loads(input) == {
+            "code": code + "\n",
+            "formatter": "clang-format",
+            "config": "BasedOnStyle: LLVM\n",
+        }
+        assert args[-1] == "https://fq.alchemmist.xyz/api/format"
+        assert args[args.index("--resolve") + 1] == "fq.alchemmist.xyz:443:192.0.2.1"
+        assert not {"--location", "--insecure", "--cookie"} & set(args)
+        return SimpleNamespace(
+            returncode=0,
+            stdout=json.dumps({"formatted": expected + "\n"}).encode() + b"\n200 application/json",
+        )
+
+    monkeypatch.setattr(witness, "subprocess", SimpleNamespace(run=run))
+    assert witness.sample("192.0.2.1") == "matched"
+
+
+def test_public_response_failure_verdicts(monkeypatch):
+    from types import SimpleNamespace
+
+    from ci.quality import fq_public_action as witness
+
+    for data, verdict in [
+        (b"\xff\n200 application/json", "unexpected-response"),
+        (b'{"formatted":"\xff"}\n200 application/json', "unexpected-response"),
+        (b'{"formatted":}\n200 application/json', "unexpected-result"),
+        (b"{}\n302 application/json", "unexpected-response"),
+        (
+            b'{"formatted":"bad","formatted":"int value = 1;\\n"}\n200 application/json',
+            "unexpected-result",
+        ),
+    ]:
+        monkeypatch.setattr(
+            witness,
+            "subprocess",
+            SimpleNamespace(run=lambda *_a, **_k: SimpleNamespace(returncode=0, stdout=data)),
+        )
+        assert witness.sample("192.0.2.1") == verdict

@@ -1,0 +1,61 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .Release.Name }}-migrate
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: migration}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: {{ .Values.nodeName }}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile: {type: RuntimeDefault}
+      imagePullSecrets:
+        {{- range .Values.imagePullSecrets }}
+        - name: {{ . }}
+        {{- end }}
+      containers:
+        - name: migrate
+          image: {{ include "tavrik.image" .Values.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # A new pod can start before its network path is usable. Retry only
+          # the authenticated TLS preflight, never a partially executed DDL job.
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              php -r '
+                for ($i = 0; $i < 25; $i++) {
+                  try {
+                    $db = new PDO(getenv("DB_DSN"), getenv("DB_USER"), getenv("DB_PASSWORD"), [PDO::ATTR_TIMEOUT => 3, Pdo\Mysql::ATTR_SSL_CA => getenv("DB_SSL_CA"), Pdo\Mysql::ATTR_SSL_VERIFY_SERVER_CERT => true]);
+                    exit(0);
+                  } catch (PDOException $e) { sleep(2); }
+                }
+                fwrite(STDERR, "Database TLS preflight timed out\n"); exit(1);'
+              exec php yii migrate --interactive=0
+          env:
+            {{- include "tavrik.dbEnv" (dict "root" . "username" .Values.database.migrationUsername "secretName" .Values.database.migrationSecretName) | nindent 12 }}
+          securityContext:
+            {{- include "tavrik.security" . | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources.migration | nindent 12 }}
+          volumeMounts:
+            - {name: database-ca, mountPath: /etc/tavrik-db-ca, readOnly: true}
+            - {name: runtime, mountPath: /app/runtime}
+            - {name: temporary, mountPath: /tmp}
+      volumes:
+        - {name: database-ca, configMap: {name: {{ .Values.database.caConfigMapName }}}}
+        - {name: runtime, emptyDir: {sizeLimit: 64Mi}}
+        - {name: temporary, emptyDir: {sizeLimit: 64Mi}}

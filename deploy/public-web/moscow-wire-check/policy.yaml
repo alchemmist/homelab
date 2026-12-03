@@ -1,0 +1,12 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: moscow-private-off-check}
+spec:
+  podSelector: {matchLabels: {app: moscow-private-off-check}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
+      ports: [{protocol: TCP, port: 8080}, {protocol: TCP, port: 8443}]

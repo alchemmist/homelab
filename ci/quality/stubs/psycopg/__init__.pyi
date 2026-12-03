@@ -158,7 +158,6 @@ def connect(
     row_factory: None = None,
     **kwargs: object,
 ) -> Connection[tuple[Column, ...]]: ...
-
 @overload
 def connect[R](
     conninfo: str = "",

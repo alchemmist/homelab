@@ -279,7 +279,10 @@ def build_plan(
     return {
         "sha256": digest,
         "operations": operations,
-        "limits": "IdP state and app groups only; native sessions, tokens and legacy grants require separate revocation",
+        "limits": (
+            "IdP state and app groups only; native sessions, tokens and legacy grants "
+            "require separate revocation"
+        ),
     }
 
 

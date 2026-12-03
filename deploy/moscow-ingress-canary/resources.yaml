@@ -1,0 +1,118 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: moscow-ingress-canary
+  namespace: vpn-transit
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
+spec:
+  podSelector: {matchLabels: {app: moscow-ingress-canary}}
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
+      ports: [{port: 18081, protocol: TCP}]
+...
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: moscow-ingress-canary-v1, namespace: vpn-transit}
+immutable: true
+data:
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr crit;
+    events { worker_connections 64; }
+    http {
+      access_log off;
+      server_tokens off;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server { listen 18081 default_server; server_name _; return 404; }
+      server {
+        listen 18081;
+        server_name ingress-canary-moscow.alchemmist.xyz;
+        location = /ingress-check {
+          if ($request_method != GET) { return 405; }
+          default_type text/plain;
+          add_header Cache-Control no-store always;
+          return 200 'moscow-ingress-canary-v1\n';
+        }
+        location / { return 404; }
+      }
+    }
+...
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: moscow-ingress-canary, namespace: vpn-transit}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: moscow-ingress-canary}}
+  template:
+    metadata: {labels: {app: moscow-ingress-canary}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      nodeSelector: {kubernetes.io/hostname: socrat-4}
+      tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: response
+          image: >-
+            nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [nginx, -c, /config/nginx.conf, -g, daemon off;]
+          ports: [{name: http, containerPort: 18081}]
+          readinessProbe:
+            httpGet:
+              path: /ingress-check
+              port: http
+              httpHeaders: [{name: Host, value: ingress-canary-moscow.alchemmist.xyz}]
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 32Mi}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - {name: config, configMap: {name: moscow-ingress-canary-v1}}
+        - {name: tmp, emptyDir: {medium: Memory, sizeLimit: 4Mi}}
+...
+---
+apiVersion: v1
+kind: Service
+metadata: {name: moscow-ingress-canary, namespace: vpn-transit}
+spec:
+  type: ClusterIP
+  selector: {app: moscow-ingress-canary}
+  ports: [{name: http, port: 80, targetPort: http, protocol: TCP}]
+...
+---
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: moscow-ingress-canary
+  namespace: vpn-transit
+  annotations: {kubernetes.io/ingress.class: traefik-moscow, argocd.argoproj.io/sync-wave: "1"}
+  labels: {homelab.alchemmist.xyz/moscow-rehearsal: "true"}
+spec:
+  entryPoints: [web]
+  routes:
+    - kind: Rule
+      match: Host(`ingress-canary-moscow.alchemmist.xyz`) && Path(`/ingress-check`) && Method(`GET`)
+      services: [{name: moscow-ingress-canary, port: 80}]
+...

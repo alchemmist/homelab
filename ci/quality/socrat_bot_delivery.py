@@ -18,7 +18,7 @@ import yaml
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-from ci.quality.public_web import CATALOG, ROOT
+from ci.quality.public_web_catalog import CATALOG, ROOT
 
 NS = "socrat-bot"
 HOST = "bot.socrat.alchemmist.xyz"
@@ -146,11 +146,11 @@ def snapshot() -> tuple[tuple[str, ...], tuple[str, ...]]:
     pod = fields(
         "pods",
         (
-            '{range .items[*]}{.metadata.uid}|{.metadata.deletionTimestamp}'
+            "{range .items[*]}{.metadata.uid}|{.metadata.deletionTimestamp}"
             '|{.status.conditions[?(@.type=="Ready")].status}'
-            '|{.metadata.ownerReferences[?(@.controller==true)].kind}'
-            '|{.metadata.ownerReferences[?(@.controller==true)].name}'
-            '|{.metadata.ownerReferences[?(@.controller==true)].uid}'
+            "|{.metadata.ownerReferences[?(@.controller==true)].kind}"
+            "|{.metadata.ownerReferences[?(@.controller==true)].name}"
+            "|{.metadata.ownerReferences[?(@.controller==true)].uid}"
         )
         + settings(".spec")
         + '{"\\n"}{end}',
@@ -173,10 +173,9 @@ def snapshot() -> tuple[tuple[str, ...], tuple[str, ...]]:
     return tuple(dep), tuple(p)
 
 
-def pin(
-    site_ips: Mapping[str, str], values: Mapping[str, object], settings: Sequence[str]
-) -> str:
+def pin(site_ips: Mapping[str, str], values: Mapping[str, object], settings: Sequence[str]) -> str:
     """Return the single site whose advertised address the webhook is pinned to."""
+
     def text(key: str) -> str:
         """Return one non-secret Telegram string, or an empty string when absent."""
         entry = values.get("telegram")

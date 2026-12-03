@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import struct
+import tempfile
 import unittest
 from pathlib import Path
 from types import ModuleType
@@ -30,12 +31,15 @@ class LaunchGuard(unittest.TestCase):
     """Exercise the sway desktop launch guard behaviour."""
 
     def setUp(self) -> None:
-        self.runtime = Path(self.id().replace(".", "_"))
-        self.runtime.mkdir(exist_ok=True)
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.runtime = Path(self.tempdir.name)
         app.RUNTIME = self.runtime
         app.pid_alive = lambda pid: False
         app.pids_named = lambda executable: []
         self.spawned: list[str] = []
+
+    def tearDown(self) -> None:
+        self.tempdir.cleanup()
 
     def spawn(self, command) -> object:
         self.spawned.append(command)
@@ -76,10 +80,13 @@ class GraphicsWake(unittest.TestCase):
     """Check the graphics wake guard's file-based state handling."""
 
     def setUp(self) -> None:
-        self.directory = Path(self.id().replace(".", "_"))
-        self.directory.mkdir(exist_ok=True)
+        self.tempdir = tempfile.TemporaryDirectory()
+        self.directory = Path(self.tempdir.name)
         graphics.runtime_dir = lambda: self.directory
         os.environ.pop("SWAYSOCK", None)
+
+    def tearDown(self) -> None:
+        self.tempdir.cleanup()
 
     def test_space_event_is_recognized_only_on_press(self) -> None:
         press = struct.pack("llHHi", 1, 0, graphics.EV_KEY, graphics.KEY_SPACE, 1)

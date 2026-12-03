@@ -13,18 +13,39 @@ NS = "uptime-kuma"
 NAME = "uptime-kuma-db"
 TRACK = "uptime-kuma:/Secret:uptime-kuma/uptime-kuma-db"
 
+type _JSON = dict[str, object]
 
-def require(ok, message) -> None:
+
+def require(ok: object, message: str) -> None:
     """Raise an error when a required condition is not met."""
     if not ok:
         raise RuntimeError(message)
 
 
-def get(kind, name, ns=NS):
-    """Retrieve the requested value."""
-    return json.loads(
+def child(doc: _JSON, key: str) -> _JSON:
+    """Return one nested JSON object, refusing a value of another shape."""
+    value = doc[key]
+    if not isinstance(value, dict):
+        msg = f"{key} is not a JSON object"
+        raise TypeError(msg)
+    return {str(k): v for k, v in value.items()}
+
+
+def rows(doc: _JSON, key: str) -> list[_JSON]:
+    """Return one JSON array of objects, refusing a value of another shape."""
+    value = doc[key]
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        msg = f"{key} is not a JSON array of objects"
+        raise TypeError(msg)
+    return [{str(k): v for k, v in row.items()} for row in value if isinstance(row, dict)]
+
+
+def get(kind: str, name: str, ns: str = NS) -> _JSON:
+    """Read one Kubernetes object from the API as JSON."""
+    document: _JSON = json.loads(
         subprocess.check_output(["kubectl", "-n", ns, "get", kind, name, "-o", "json"])
     )
+    return document
 
 
 def main() -> None:
@@ -45,15 +66,16 @@ def main() -> None:
         fcntl.flock(lock, fcntl.LOCK_EX)
         require(not (root / "uncertain.json").exists(), "Uncertain prior write")
         before = get("secret", NAME)
-        meta = before["metadata"]
-        ann = meta.get("annotations", {})
+        meta = child(before, "metadata")
+        ann = child(meta, "annotations")
         require(
             ann.get("meta.helm.sh/release-name") == "uptime-kuma"
             and ann.get("meta.helm.sh/release-namespace") == NS,
             "Foreign secret",
         )
+        data = child(before, "data")
         require(
-            set(before["data"]) == {"password", "root-password"} and all(before["data"].values()),
+            set(data) == {"password", "root-password"} and all(data.values()),
             "Incomplete existing credentials",
         )
         if (
@@ -65,11 +87,12 @@ def main() -> None:
         require(ann.get("argocd.argoproj.io/tracking-id") == TRACK, "Foreign tracking owner")
         app = get("applications.argoproj.io", "uptime-kuma", "argocd")
         require(
-            app["spec"]["syncPolicy"]["automated"]["prune"] is False,
+            child(child(child(app, "spec"), "syncPolicy"), "automated")["prune"] is False,
             "Never prune credentials",
         )
+        status = child(app, "status")
         resource = next(
-            r for r in app["status"]["resources"] if r["kind"] == "Secret" and r["name"] == NAME
+            r for r in rows(status, "resources") if r["kind"] == "Secret" and r["name"] == NAME
         )
         require(
             resource.get("requiresPruning") is True,
@@ -78,9 +101,9 @@ def main() -> None:
         context = {
             "uid": meta["uid"],
             "resourceVersion": meta["resourceVersion"],
-            "source_revision": app["status"]["sync"]["revision"],
+            "source_revision": child(status, "sync")["revision"],
             "credential_hash": hashlib.sha256(
-                json.dumps(before["data"], sort_keys=True).encode()
+                json.dumps(data, sort_keys=True).encode()
             ).hexdigest(),
         }
         digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
@@ -123,12 +146,14 @@ def main() -> None:
             )
             after = get("secret", NAME)
             require(
-                after["metadata"]["uid"] == meta["uid"] and after["data"] == before["data"],
+                child(after, "metadata")["uid"] == meta["uid"]
+                and child(after, "data") == data,
                 "Credential data changed; stop",
             )
+            after_ann = child(child(after, "metadata"), "annotations")
             require(
-                after["metadata"]["annotations"].get("argocd.argoproj.io/tracking-id") is None
-                and after["metadata"]["annotations"].get("helm.sh/resource-policy") == "keep",
+                after_ann.get("argocd.argoproj.io/tracking-id") is None
+                and after_ann.get("helm.sh/resource-policy") == "keep",
                 "Ownership update not confirmed",
             )
             (root / "after.json").write_text(json.dumps(after))

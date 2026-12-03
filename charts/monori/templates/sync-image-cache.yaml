@@ -11,6 +11,10 @@ metadata:
 spec:
   activeDeadlineSeconds: 1800
   backoffLimit: 1
+  # Argo CD removes the hook Job on the next successful sync; this TTL also expires it
+  # after one hour so a finished image-cache warm-up cannot keep accumulating Pods.
+  # A failed warm-up run is therefore diagnosable for up to an hour before it is collected.
+  ttlSecondsAfterFinished: 3600
   template:
     spec:
       nodeSelector: {kubernetes.io/hostname: {{ .Values.statefulNodeName | quote }}}

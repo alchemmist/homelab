@@ -1,4 +1,4 @@
-"""Read-only issued-leaf witness for two reviewed public routes (never reads Secrets).
+"""Read-only issued-leaf witness for reviewed public routes (never reads Secrets).
 
 An Approved CertificateRequest is issuance evidence, NOT approval of writers or
 permission to provision a listener. A trusted TLS match alone is not HTTP, local
@@ -6,11 +6,8 @@ socket ownership, or a continuous/atomic observation across entrances.
 """
 
 import argparse
-import hashlib
 import ipaddress
 import json
-import socket
-import ssl
 import subprocess
 from collections.abc import Mapping
 from datetime import UTC, datetime
@@ -20,6 +17,7 @@ from cryptography import x509
 from cryptography.exceptions import UnsupportedAlgorithm
 
 from ci.quality import common
+from ci.quality.public_tls_wire import wire
 from ci.quality.public_web import CATALOG
 from services.public_entry.tls_issuance import (
     AnchorScope,
@@ -38,6 +36,18 @@ OWNERS: dict[str, tuple[str, str, str, frozenset[str]]] = {
         "blog-tls",
         "www.alchemmist.xyz",
         frozenset({"www.alchemmist.xyz", "alchemmist.xyz"}),
+    ),
+    "monori": (
+        "monori",
+        "monori-tls",
+        "monori.alchemmist.xyz",
+        frozenset({"monori.alchemmist.xyz"}),
+    ),
+    "socrat-home": (
+        "socrat-home",
+        "socrat-home-tls",
+        "socrat.alchemmist.xyz",
+        frozenset({"socrat.alchemmist.xyz"}),
     ),
     "wiki": (
         "wiki",
@@ -120,27 +130,8 @@ def observe(owner: str) -> tuple[str, str, str, str, str]:
     )
 
 
-def wire(host: str, ip: str) -> str:
-    """One TLS handshake against the reviewed frontend; never trust it further."""
-    try:
-        with (
-            socket.create_connection((ip, 443), timeout=4) as raw,
-            ssl.create_default_context().wrap_socket(raw, server_hostname=host) as conn,
-        ):
-            presented = conn.getpeercert(binary_form=True)
-            if presented is None:
-                return "tls-failed"
-            return hashlib.sha256(presented).hexdigest()
-    except ssl.SSLCertVerificationError:
-        return "untrusted"
-    except ssl.SSLError:
-        return "tls-failed"
-    except OSError:
-        return "not-connected"
-
-
 def main() -> int:
-    """Witness both reviewed routes; narrate wire matches without ever granting writers."""
+    """Witness the selected reviewed route; narrate wire matches without ever granting writers."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("owner", choices=OWNERS)
     owner = parser.parse_args().owner

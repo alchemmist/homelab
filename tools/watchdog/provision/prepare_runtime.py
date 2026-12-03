@@ -9,7 +9,8 @@ import tempfile
 from pathlib import Path
 
 
-def prepare(image, destination) -> bool:
+def prepare(image: str, destination: os.PathLike[str]) -> bool:
+    """Materialize the recovery image into ``destination`` unless it is already current."""
     destination = Path(destination)
     marker = destination / ".homelab-image"
     if marker.exists() and marker.read_text().strip() == image:

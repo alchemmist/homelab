@@ -65,7 +65,6 @@ class PlacementTests(unittest.TestCase):
         new = values("spi-triage")
         old = copy.deepcopy(new)
         old["queueUI"]["nodeName"] = "socrat-3"
-        old["queueUI"]["hostAliases"] = []
         a, b = (
             render("spi-triage", old, "automation"),
             render("spi-triage", new, "automation"),
@@ -73,9 +72,7 @@ class PlacementTests(unittest.TestCase):
         assert [k for k in a if a[k] != b[k]] == [("Deployment", "spi-queue-ui")]
         pod = b["Deployment", "spi-queue-ui"]["spec"]["template"]["spec"]
         assert pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
-        assert pod["hostAliases"] == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
+        assert "hostAliases" not in pod
         assert not pod["automountServiceAccountToken"]
 
     def test_worker_single_recreate_no_pvc_auth_and_write_modes_preserved(self) -> None:

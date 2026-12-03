@@ -1,5 +1,7 @@
 """Tests for the VPN-accessible monitoring setup."""
 
+from __future__ import annotations
+
 import importlib.util
 import io
 import json
@@ -8,21 +10,81 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from typing import override
+from typing import TYPE_CHECKING, cast, override
 from unittest.mock import patch
 from urllib.error import URLError
 
 import pytest
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from types import ModuleType
+
+    type CounterStateFixture = dict[str, dict[str, float]]
+
+    class CollectVpnModule:
+        """Typed view of the collector module loaded from disk.
+
+        The tests patch the module's own `subprocess` and `urllib.request` handles,
+        so those namespaces are part of the declared shape as well.
+        """
+
+        subprocess: ModuleType
+        urllib: ModuleType
+
+        def peer_host(self, line: str) -> str | None: ...
+
+        def is_private(self, host: str) -> bool: ...
+
+        def observe_streams(self, ports: Sequence[int]) -> int: ...
+
+        def read_xray_user_counters(self, url: str, timeout: float) -> dict[str, int]: ...
+
+        def read_registered_clients(self, db_path: str) -> int | None: ...
+
+        def active_users(
+            self,
+            counters: Mapping[str, int],
+            state: dict[str, dict[str, float]],
+            now: float,
+            window: float,
+        ) -> list[str]: ...
+
+        # Signature mirrors ansible/roles/monitoring_vpn/files/collect_vpn.py.
+        def write_metrics(self, *args: object, **kwargs: object) -> None: ...
+
+        # Signature mirrors the collector; call sites in this module use keywords.
+        def collect(self, **kwargs: object) -> int: ...
+
+
 SOURCE = Path(__file__).resolve().parents[1] / "ansible/roles/monitoring_vpn/files/collect_vpn.py"
 SPEC = importlib.util.spec_from_file_location("collect_vpn", SOURCE)
-MODULE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(MODULE)
+assert SPEC is not None
+assert SPEC.loader is not None
+LOADED = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(LOADED)
+MODULE = cast("CollectVpnModule", LOADED)
 
-HTTP_TIMEOUT = object()
+HTTP_TIMEOUT = 5.0
+# Clock reading the activity-window tests pin the collector to.
+ACTIVITY_NOW = 1000.0
+# Streams the four fixture ss lines describe.
+ESTABLISHED_STREAMS = 5
+# Registered client accounts the fixture database defines.
+REGISTERED_CLIENTS = 3
+# World-readable file mode, as decimal, for the published metric file.
+PUBLIC_READABLE_MODE = 0o644
+# VPN entrypoint ports the fixture collector is configured with.
+VPN_ENTRYPOINT_PORTS = [32087, 32053, 32083, 32063]
+# xray expvar endpoint the fixture collector reads.
+XRAY_METRICS_URL = "http://127.0.0.1:11112/debug/vars"
+# Seconds the fixture collector waits for xray before failing the collection.
+COLLECTION_TIMEOUT = 5.0
+# Silence seconds after which a client stops counting as active.
+ACTIVITY_WINDOW = 60.0
 
 
-def counters_payload(users) -> io.BytesIO:
+def counters_payload(users: Mapping[str, Mapping[str, int]]) -> io.BytesIO:
     """Build an xray expvar debug payload for the given per-user counters."""
     body = json.dumps(
         {
@@ -81,7 +143,7 @@ class StreamCountTests(unittest.TestCase):
         )
         result = subprocess.CompletedProcess([], 0, stdout=stdout)
         with patch.object(MODULE.subprocess, "run", return_value=result):
-            assert MODULE.observe_streams([32087, 32053, 32083, 32063]) == 5
+            assert MODULE.observe_streams([32087, 32053, 32083, 32063]) == ESTABLISHED_STREAMS
 
     def test_no_streams_is_zero(self) -> None:
         """No matching streams yields a zero count."""
@@ -129,12 +191,16 @@ class XrayCountersTests(unittest.TestCase):
     def test_malformed_payload_raises(self) -> None:
         """Malformed payload bodies raise an error."""
         for body in (b'{"memstats": {}}', b"[]", b"not json"):
-            with patch.object(MODULE.urllib.request, "urlopen", return_value=io.BytesIO(body)):
-                with pytest.raises((KeyError, TypeError, ValueError)):
-                    MODULE.read_xray_user_counters("http://x", HTTP_TIMEOUT)
+            with (
+                patch.object(MODULE.urllib.request, "urlopen", return_value=io.BytesIO(body)),
+                pytest.raises((KeyError, TypeError, ValueError)),
+            ):
+                MODULE.read_xray_user_counters("http://x", HTTP_TIMEOUT)
 
 
 class ActiveUsersTests(unittest.TestCase):
+    """Track per-account activity from xray counter growth."""
+
     def test_growth_marks_user_active_within_window(self) -> None:
         """Counter growth marks a user active within the window."""
         state: dict[str, dict[str, float]] = {
@@ -142,15 +208,15 @@ class ActiveUsersTests(unittest.TestCase):
             "last_active": {"mom": 10.0, "tim": 900.0},
         }
         counters = {"mom": 100, "tim": 75}
-        users = MODULE.active_users(counters, state, now=1000.0, window=60)
+        users = MODULE.active_users(counters, state, now=ACTIVITY_NOW, window=60)
         assert users == ["tim"]
-        assert state["last_active"]["tim"] == 1000.0
+        assert state["last_active"]["tim"] == ACTIVITY_NOW
         assert state["counters"] == counters
 
     def test_silent_user_expires_after_window(self) -> None:
         """A silent user expires after the window."""
-        state = {"counters": {"mom": 100}, "last_active": {"mom": 100.0}}
-        users = MODULE.active_users({"mom": 100}, state, now=1000.0, window=60)
+        state: CounterStateFixture = {"counters": {"mom": 100}, "last_active": {"mom": 100.0}}
+        users = MODULE.active_users({"mom": 100}, state, now=ACTIVITY_NOW, window=60)
         assert users == []
 
     def test_removed_accounts_are_pruned(self) -> None:
@@ -159,15 +225,15 @@ class ActiveUsersTests(unittest.TestCase):
             "counters": {"mom": 100, "gone": 5},
             "last_active": {"mom": 900.0, "gone": 900.0},
         }
-        users = MODULE.active_users({"mom": 130}, state, now=1000.0, window=60)
+        users = MODULE.active_users({"mom": 130}, state, now=ACTIVITY_NOW, window=60)
         assert users == ["mom"]
         assert "gone" not in state["last_active"]
         assert "gone" not in state["counters"]
 
     def test_counter_reset_after_xray_restart_is_not_activity(self) -> None:
         """A counter reset after restart is not activity."""
-        state = {"counters": {"mom": 500}, "last_active": {}}
-        users = MODULE.active_users({"mom": 10}, state, now=1000.0, window=60)
+        state: CounterStateFixture = {"counters": {"mom": 500}, "last_active": {}}
+        users = MODULE.active_users({"mom": 10}, state, now=ACTIVITY_NOW, window=60)
         assert users == []
 
 
@@ -176,15 +242,14 @@ class CollectorTests(unittest.TestCase):
 
     def collect_run(self) -> int:
         """Run the collector once against the per-test output paths."""
-        exit_code: int = MODULE.collect(
-            ports=[32087, 32053, 32083, 32063],
-            metrics_url="http://127.0.0.1:11112/debug/vars",
-            metrics_timeout=5,
-            window=60,
+        return MODULE.collect(
+            ports=VPN_ENTRYPOINT_PORTS,
+            metrics_url=XRAY_METRICS_URL,
+            metrics_timeout=COLLECTION_TIMEOUT,
+            window=ACTIVITY_WINDOW,
             output=str(self.output),
             state_path=str(self.state),
         )
-        return exit_code
 
     @override
     def setUp(self) -> None:
@@ -227,14 +292,15 @@ class CollectorTests(unittest.TestCase):
             connection.execute("insert into inbounds values (?)", (doc,))
         connection.commit()
         connection.close()
-        assert MODULE.read_registered_clients(str(path)) == 3
+        assert MODULE.read_registered_clients(str(path)) == REGISTERED_CLIENTS
         assert MODULE.read_registered_clients("/nonexistent/nope.db") is None
 
     def test_registered_clients_metric_exported(self) -> None:
         """The registered clients metric is exported."""
         output = self.directory.name + "/metrics.prom"
-        MODULE.write_metrics(output, 3, ["a@x", "b@x"], True, registered=7)
-        assert "socrat_vpn_registered_clients 7" in open(output).read()
+        MODULE.write_metrics(output, 3, ["a@x", "b@x"], success=True, registered=7)
+        text = Path(output).read_text()
+        assert "socrat_vpn_registered_clients 7" in text
 
     def test_full_success_cycle_across_runs(self) -> None:
         """A full success cycle baselines counters before reporting activity."""
@@ -311,7 +377,7 @@ class CollectorTests(unittest.TestCase):
         assert "socrat_vpn_trojan_connections 0" in text
         assert "socrat_vpn_active_clients 0" in text
         assert "socrat_vpn_collection_timestamp_seconds 0" in text
-        assert self.output.stat().st_mode & 511 == 420
+        assert self.output.stat().st_mode & 0o777 == PUBLIC_READABLE_MODE
         leftovers = [p.name for p in Path(self.directory.name).iterdir() if p.name.startswith(".")]
         assert sorted(leftovers) == []
 
@@ -366,5 +432,5 @@ class FallbackMetricTests(unittest.TestCase):
             for active in (False, True):
                 if active:
                     marker.touch()
-                MODULE.write_metrics(str(output), 0, [], False, fallback_marker=str(marker))
+                MODULE.write_metrics(str(output), 0, [], success=False, fallback_marker=str(marker))
                 assert f"socrat_vpn_fallback_active {int(active)}\n" in output.read_text()

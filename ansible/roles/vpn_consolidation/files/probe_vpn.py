@@ -109,6 +109,7 @@ def main() -> None:
                 capture_output=True,
                 text=True,
                 timeout=30,
+                check=False,
             )
             if result.returncode != 0 or result.stdout != "200":
                 msg = "Authenticated public Trojan HTTPS probe failed"

@@ -145,7 +145,9 @@ result = {
     "observedAtUnix": metadata["observedAtUnix"],
     "lokiLogBodiesFetched": False,
     "logBodiesPersistedOrOutput": False,
-    "sourceEvidence": "aligned stdout counts (transient process memory only), unprivileged journal metadata"
+    "sourceEvidence": (
+        "aligned stdout counts (transient process memory only), unprivileged journal metadata"
+    )
     if a.source_counts
     else "journal metadata only",
     "evaluationTimeFixed": metadata.get("evaluationTimeFixed", False),

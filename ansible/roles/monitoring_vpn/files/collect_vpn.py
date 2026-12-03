@@ -17,7 +17,6 @@ Prometheus textfile metrics:
 """
 
 import argparse
-import contextlib
 import json
 import os
 import sqlite3
@@ -25,38 +24,56 @@ import subprocess
 import tempfile
 import time
 import urllib.request
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import cast
+
+# Fourth-octet bounds of the 172.16.0.0/12 private block.
+PRIVATE_172_LOW = 16
+PRIVATE_172_HIGH = 31
+# Peer prefixes the collector never counts: loopback, the 0.0.0.0/8 corner, and
+# the private ranges not covered by the 172.16.0.0/12 check below.
+IGNORED_PEER_PREFIXES = ("10.", "127.", "192.168.", "0.")
+# ss shows an IPv4 peer reached over an IPv6 socket with this prefix.
+IPV4_MAPPED_PREFIX = "::ffff:"
+# The state and metric files are world-readable: node_exporter runs as another user.
+PUBLIC_READABLE_MODE = 0o644
+# Latched by the failover role while the VPS serves traffic through the fallback path.
+FALLBACK_MARKER = "/var/lib/homelab-vpn-failover/active"
+# xray expvar endpoint and the 3x-ui database, both local to this host.
+DEFAULT_METRICS_URL = "http://127.0.0.1:11112/debug/vars"
+DEFAULT_XUI_DB = "/etc/x-ui/x-ui.db"
+
+type Counters = dict[str, int]
+type CounterState = dict[str, dict[str, float]]
 
 
-def peer_host(line):
+def peer_host(line: str) -> str | None:
     """Extract the peer host from an ss line, mapping IPv4-in-IPv6 to dotted form."""
-    tokens = [t for t in line.split() if ":" in t]
+    tokens = [token for token in line.split() if ":" in token]
     if not tokens:
         return None
     token = tokens[-1]
-    if token.startswith("["):
-        host = token.split("]", 1)[0].lstrip("[")
-    else:
-        host = token.rsplit(":", 1)[0]
-    host = host.removeprefix("::ffff:")
-    return host
+    host = token.split("]", 1)[0].lstrip("[") if token.startswith("[") else token.rsplit(":", 1)[0]
+    return host.removeprefix(IPV4_MAPPED_PREFIX)
 
 
-def is_private(host):
-    """Return whether the collector ignores loopback, link-local, RFC1918, IPv6, or 0.0.0.0/8 hosts."""
+def is_private(host: str) -> bool:
+    """Return whether the collector ignores this peer as loopback, local, or private."""
     if ":" in host:
         return True
-    if host.startswith(("10.", "127.", "192.168.", "0.")):
+    if host.startswith(IGNORED_PEER_PREFIXES):
         return True
     if host.startswith("172."):
         try:
             second = int(host.split(".")[1])
         except (IndexError, ValueError):
             return False
-        return 16 <= second <= 31
+        return PRIVATE_172_LOW <= second <= PRIVATE_172_HIGH
     return False
 
 
-def observe_streams(ports):
+def observe_streams(ports: Sequence[int]) -> int:
     """Return established TCP stream count on the given local ports."""
     filters = " or ".join(f"sport = :{port}" for port in ports)
     result = subprocess.run(
@@ -69,18 +86,18 @@ def observe_streams(ports):
     return len([line for line in result.stdout.splitlines() if line.strip()])
 
 
-def read_xray_user_counters(url, timeout):
+def read_xray_user_counters(url: str, timeout: float) -> Counters:
     """Read cumulative per-user traffic counters from the xray expvar endpoint."""
     with urllib.request.urlopen(url, timeout=timeout) as response:
         payload = json.load(response)
-    users = payload["stats"]["user"]
-    counters = {}
-    for email, usage in users.items():
-        counters[email] = int(usage.get("downlink", 0)) + int(usage.get("uplink", 0))
-    return counters
+    users = cast("Mapping[str, Mapping[str, object]]", payload["stats"]["user"])
+    return {
+        email: int(str(usage.get("downlink", 0))) + int(str(usage.get("uplink", 0)))
+        for email, usage in users.items()
+    }
 
 
-def read_registered_clients(db_path):
+def read_registered_clients(db_path: str) -> int | None:
     """Count unique enabled client emails across all 3x-ui inbounds."""
     try:
         connection = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=5)
@@ -104,9 +121,12 @@ def read_registered_clients(db_path):
         connection.close()
 
 
-def active_users(counters, state, now, window):
-    """Merge new counters into the state, refresh per-user last-activity
-    timestamps, and return accounts that transferred traffic within the window.
+def active_users(counters: Counters, state: CounterState, now: float, window: float) -> list[str]:
+    """Merge new counters into the state and return accounts active in the window.
+
+    Refreshes each account's last-activity timestamp when its cumulative counter
+    grew, drops accounts xray no longer reports, and returns the accounts that
+    transferred traffic within `window` seconds of `now`.
     """
     last_active = state.setdefault("last_active", {})
     previous = state.setdefault("counters", {})
@@ -121,29 +141,31 @@ def active_users(counters, state, now, window):
     return sorted(email for email, when in last_active.items() if now - when <= window)
 
 
-def write_state(path, state) -> None:
-    """Execute the write_state operation."""
-    handle, name = tempfile.mkstemp(dir=os.path.dirname(path) or ".", prefix=".vpn-state-")
+def write_state(path: str, state: CounterState) -> None:
+    """Persist the counter snapshot atomically through a temporary file."""
+    destination = Path(path)
+    handle, name = tempfile.mkstemp(dir=str(destination.parent), prefix=".vpn-state-")
+    temporary = Path(name)
     try:
         with os.fdopen(handle, "w") as stream:
             json.dump(state, stream)
-        os.chmod(name, 0o644)
-        os.replace(name, path)
+        temporary.chmod(PUBLIC_READABLE_MODE)
+        temporary.replace(destination)
     except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(name)
+        temporary.unlink(missing_ok=True)
         raise
 
 
 def write_metrics(
-    path,
-    streams,
-    users,
-    success,
-    registered=0,
-    fallback_marker="/var/lib/homelab-vpn-failover/active",
+    path: str,
+    streams: int,
+    users: Sequence[str],
+    *,
+    success: bool,
+    registered: int = 0,
+    fallback_marker: str = FALLBACK_MARKER,
 ) -> None:
-    """Execute the write_metrics operation."""
+    """Publish the gauge set atomically, clearing stale values on failure."""
     timestamp = time.time()
     lines = [
         (
@@ -151,7 +173,7 @@ def write_metrics(
             "latched on this VPS."
         ),
         "# TYPE socrat_vpn_fallback_active gauge",
-        f"socrat_vpn_fallback_active {int(os.path.exists(fallback_marker))}",
+        f"socrat_vpn_fallback_active {int(Path(fallback_marker).exists())}",
         (
             "# HELP socrat_vpn_trojan_connections Established TCP streams on the "
             "local VPN entrypoint ports."
@@ -176,8 +198,7 @@ def write_metrics(
         ),
         "# TYPE socrat_vpn_client_active gauge",
     ]
-    for email in sorted(users):
-        lines.append(f'socrat_vpn_client_active{{email="{email}"}} 1')
+    lines.extend(f'socrat_vpn_client_active{{email="{email}"}} 1' for email in sorted(users))
     lines.extend(
         [
             (
@@ -195,34 +216,41 @@ def write_metrics(
             "",
         ]
     )
-    handle, name = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".vpn-prom-")
+    destination = Path(path)
+    handle, name = tempfile.mkstemp(dir=str(destination.parent), prefix=".vpn-prom-")
+    temporary = Path(name)
     try:
         with os.fdopen(handle, "w") as stream:
             stream.write("\n".join(lines))
-        os.chmod(name, 0o644)
-        os.replace(name, path)
+        temporary.chmod(PUBLIC_READABLE_MODE)
+        temporary.replace(destination)
     except BaseException:
-        with contextlib.suppress(FileNotFoundError):
-            os.unlink(name)
+        temporary.unlink(missing_ok=True)
         raise
 
 
-def try_load_state(path):
-    """Execute the try_load_state operation."""
+def try_load_state(path: str) -> CounterState:
+    """Load the previous counter snapshot, treating any damage as a clean slate."""
     try:
-        with open(path) as stream:
+        with Path(path).open() as stream:
             data = json.load(stream)
         if isinstance(data, dict):
-            return data
+            return cast("CounterState", data)
     except (OSError, ValueError):
         pass
     return {}
 
 
 def collect(
-    ports, metrics_url, metrics_timeout, window, output, state_path, xui_db="/etc/x-ui/x-ui.db"
+    ports: Sequence[int],
+    metrics_url: str,
+    metrics_timeout: float,
+    window: float,
+    output: str,
+    state_path: str,
+    xui_db: str = DEFAULT_XUI_DB,
 ) -> int:
-    """Execute the collect operation."""
+    """Collect one VPN snapshot and publish it, reporting failure as exit code 1."""
     try:
         streams = observe_streams(ports)
         counters = read_xray_user_counters(metrics_url, metrics_timeout)
@@ -230,19 +258,20 @@ def collect(
         users = active_users(counters, state, time.time(), window)
         write_state(state_path, state)
     except (subprocess.SubprocessError, OSError, ValueError, KeyError):
-        write_metrics(output, 0, [], False)
+        write_metrics(output, 0, [], success=False)
         return 1
     registered = read_registered_clients(xui_db)
     if registered is None:
         registered = len(counters)
-    write_metrics(output, streams, users, True, registered=registered)
+    write_metrics(output, streams, users, success=True, registered=registered)
     return 0
 
 
-def _ports(raw) -> list[int]:
+def _ports(raw: str) -> list[int]:
+    """Parse the comma-separated entrypoint port list the operator configured."""
     ports: list[int] = []
-    for item in raw.split(","):
-        item = item.strip()
+    for entry in raw.split(","):
+        item = entry.strip()
         if item:
             ports.append(int(item))
     if not ports:
@@ -251,15 +280,15 @@ def _ports(raw) -> list[int]:
     return ports
 
 
-def main():
-    """Execute the main operation."""
+def main() -> int:
+    """Run one collection cycle from the command-line configuration."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--ports", type=_ports, required=True, help="comma-separated local VPN entrypoint TCP ports"
     )
     parser.add_argument(
         "--xray-metrics-url",
-        default="http://127.0.0.1:11112/debug/vars",
+        default=DEFAULT_METRICS_URL,
         help="xray expvar endpoint exposing per-user counters",
     )
     parser.add_argument(
@@ -276,7 +305,7 @@ def main():
     )
     parser.add_argument(
         "--xui-db",
-        default="/etc/x-ui/x-ui.db",
+        default=DEFAULT_XUI_DB,
         help="3x-ui sqlite database with the registered client list",
     )
     parser.add_argument(

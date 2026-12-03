@@ -14,25 +14,49 @@ import urllib.request
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from subprocess import Popen
+from typing import IO, Final, cast
 
-NAMESPACE = "cattle-monitoring-system"
-PROMETHEUS = "kube-prometheus-stack-prometheus"
-CERT_ROOT = "/etc/prometheus/certs/"
+NAMESPACE: Final = "cattle-monitoring-system"
+PROMETHEUS: Final = "kube-prometheus-stack-prometheus"
+CERT_ROOT: Final = "/etc/prometheus/certs/"
+# Root-owned parent for the private canary workspaces; cleanup only ever
+# removes a labelled child of this exact directory.
+WORKSPACE_ROOT: Final = "/var/tmp/otel-real-source-canary"
+# One reviewed canary identity: "otel-canary-" plus a 12 hex character suffix.
+CANARY_NAME_LENGTH: Final = 24
+# kubectl budget for one canary API call.
+KUBECTL_TIMEOUT_SECONDS: Final = 45
+# Bundle freshness and canary convergence budgets, in seconds.
+INVENTORY_MAX_AGE_SECONDS: Final = 900
+COLLECTION_DEADLINE_SECONDS: Final = 150
+TARGET_MAX_AGE_SECONDS: Final = 15
+STABLE_CONSECUTIVE_ROUNDS: Final = 3
+# Grace and force budget for one canary child process.
+CHILD_TERMINATE_SECONDS: Final = 10
+CHILD_KILL_SECONDS: Final = 5
+
+# A decoded Prometheus or Kubernetes document; the canary only ever reads.
+Document = dict[str, object]
+# Reviewed source mount path -> private staging file that replaces it.
+PathMap = dict[str, str]
 
 
-def fingerprint(value):
+def fingerprint(value: object) -> str:
+    """Hash a JSON document so label sets and bundles can be compared safely."""
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
-def kube(*arguments, document=None):
+def kube(*arguments: str, document: object = None) -> str:
+    """Run one kubectl call; only the exit status is ever reported."""
     result = subprocess.run(
         ["kubectl", "-n", NAMESPACE, *arguments],
         input=json.dumps(document) if document is not None else None,
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=KUBECTL_TIMEOUT_SECONDS,
     )
     if result.returncode:
         msg = "Canary Kubernetes operation failed; response bodies are not logged"
@@ -40,7 +64,8 @@ def kube(*arguments, document=None):
     return result.stdout
 
 
-def prometheus(endpoint):
+def prometheus(endpoint: str) -> Document:
+    """Read one production Prometheus API payload through the API proxy."""
     path = (
         "/api/v1/namespaces/"
         + NAMESPACE
@@ -49,23 +74,30 @@ def prometheus(endpoint):
         + ":9090/proxy/api/v1/"
         + endpoint
     )
-    data = json.loads(kube("get", "--raw", path))
+    data = cast("Document", json.loads(kube("get", "--raw", path)))
     if data.get("status") != "success":
         msg = "Production read-only Prometheus inventory failed"
         raise ValueError(msg)
-    return data["data"]
+    return cast("Document", data["data"])
 
 
-def free_port():
+def free_port() -> int:
+    """Reserve an ephemeral loopback port for the private canary listener."""
     with socket.socket() as handle:
         handle.bind(("127.0.0.1", 0))
-        return handle.getsockname()[1]
+        return int(handle.getsockname()[1])
 
 
-def rewrite_assets(value, paths, kubeconfig):
+def rewrite_assets(value: object, paths: PathMap, kubeconfig: Path) -> object:
+    """Swap every reviewed source asset for its private staging copy.
+
+    Discovery sections that already carry their own authentication are refused
+    rather than rewritten, because silently replacing them would move live
+    credentials into a path the canary owns.
+    """
     if isinstance(value, dict):
         result = {key: rewrite_assets(item, paths, kubeconfig) for key, item in value.items()}
-        for discovery in result.get("kubernetes_sd_configs", []):
+        for discovery in cast("list[Document]", result.get("kubernetes_sd_configs", [])):
             if (
                 discovery.get("api_server")
                 or discovery.get("kubeconfig_file")
@@ -80,12 +112,16 @@ def rewrite_assets(value, paths, kubeconfig):
     return paths.get(value, value) if isinstance(value, str) else value
 
 
-def expected_targets(targets, pools):
-    selected = [target for target in targets["activeTargets"] if target["scrapePool"] in pools]
+def expected_targets(targets: Document, pools: set[str]) -> set[str]:
+    """Fingerprint the healthy targets the canary must reproduce exactly."""
+    active = cast("list[Document]", targets["activeTargets"])
+    selected = [target for target in active if target["scrapePool"] in pools]
     if not selected or any(target["health"] != "up" for target in selected):
         msg = "Selected sources must be healthy before canary collection"
         raise ValueError(msg)
-    identities = [fingerprint({**target["labels"], "__name__": "up"}) for target in selected]
+    identities = [
+        fingerprint({**cast("Document", target["labels"]), "__name__": "up"}) for target in selected
+    ]
     if len(set(identities)) != len(identities):
         msg = "Duplicate source target label sets"
         raise ValueError(msg)
@@ -103,13 +139,14 @@ def fail(message: str) -> None:
     raise RuntimeError(message)
 
 
-def cleanup_workspace(workspace) -> None:
+def cleanup_workspace(workspace: Path) -> None:
+    """Delete a labelled canary workspace, refusing anything not owned by it."""
     require(
         all(
             [
                 os.geteuid() == 0,
                 not workspace.is_symlink(),
-                workspace.resolve().parent == Path("/var/tmp/otel-real-source-canary"),
+                workspace.resolve().parent == Path(WORKSPACE_ROOT),
             ]
         ),
         "Cleanup requires an owned private canary workspace",
@@ -117,12 +154,12 @@ def cleanup_workspace(workspace) -> None:
     manifest = workspace / "cleanup.json"
     if not manifest.exists():
         return
-    name = json.loads(manifest.read_text())["name"]
+    name = str(cast("Document", json.loads(manifest.read_text()))["name"])
     require(
         all(
             [
                 name.startswith("otel-canary-"),
-                len(name) == 24,
+                len(name) == CANARY_NAME_LENGTH,
                 all(c in "0123456789abcdef" for c in name[12:]),
             ]
         ),
@@ -132,24 +169,29 @@ def cleanup_workspace(workspace) -> None:
     try:
         for kind in ["clusterrolebinding", "clusterrole", "serviceaccount"]:
             try:
-                objects = json.loads(
-                    kube(
-                        "get",
-                        kind,
-                        "-l",
-                        "homelab.alchemmist.xyz/canary=" + name,
-                        "-o",
-                        "json",
-                    )
-                )["items"]
+                listed = cast(
+                    "Document",
+                    json.loads(
+                        kube(
+                            "get",
+                            kind,
+                            "-l",
+                            "homelab.alchemmist.xyz/canary=" + name,
+                            "-o",
+                            "json",
+                        )
+                    ),
+                )
+                objects = cast("list[Document]", listed["items"])
                 for obj in objects:
+                    metadata = cast("Document", obj["metadata"])
                     require(
                         all(
                             [
-                                obj["metadata"]["name"] == name,
-                                obj["metadata"]
-                                .get("labels", {})
-                                .get("homelab.alchemmist.xyz/canary")
+                                metadata["name"] == name,
+                                cast("Document", metadata.get("labels", {})).get(
+                                    "homelab.alchemmist.xyz/canary"
+                                )
                                 == name,
                             ]
                         ),
@@ -176,16 +218,22 @@ def cleanup_workspace(workspace) -> None:
         raise RuntimeError(msg)
 
 
-def teardown_canary(children, logs, created, name, credentials):
+def teardown_canary(
+    children: list[Popen[bytes]],
+    logs: list[IO[bytes]],
+    created: list[str],
+    name: str,
+    credentials: Path,
+) -> bool:
     """Stop the canary processes, drop the RBAC objects and clear credentials."""
     for child in reversed(children):
         if child.poll() is None:
             child.terminate()
             try:
-                child.wait(timeout=10)
+                child.wait(timeout=CHILD_TERMINATE_SECONDS)
             except subprocess.TimeoutExpired:
                 child.kill()
-                child.wait(timeout=5)
+                child.wait(timeout=CHILD_KILL_SECONDS)
     for log in logs:
         log.close()
     cleanup_succeeded = True
@@ -199,18 +247,21 @@ def teardown_canary(children, logs, created, name, credentials):
     return cleanup_succeeded
 
 
-def materialize_source_credentials(contract, credentials, kubeconfig):
+def materialize_source_credentials(
+    contract: Document, credentials: Path, kubeconfig: Path
+) -> PathMap:
     """Write every reviewed secret and TLS asset into the private canary workspace."""
-    paths = {}
-    for index, reference in enumerate(contract["requiredSecretKeys"]):
+    paths: PathMap = {}
+    secret_keys = cast("list[Document]", contract["requiredSecretKeys"])
+    for index, reference in enumerate(secret_keys):
         response = subprocess.run(
             [
                 "kubectl",
                 "-n",
-                reference["namespace"],
+                str(reference["namespace"]),
                 "get",
                 "secret",
-                reference["secret"],
+                str(reference["secret"]),
                 "-o",
                 "json",
             ],
@@ -219,10 +270,11 @@ def materialize_source_credentials(contract, credentials, kubeconfig):
             timeout=30,
             check=True,
         )
-        secret = json.loads(response.stdout)["data"]
+        secret = cast("dict[str, str]", cast("Document", json.loads(response.stdout))["data"])
         path = credentials / ("source-" + str(index))
-        path.write_bytes(base64.b64decode(secret[reference["key"]], validate=True))
-        paths[reference["mountPath"]] = str(path)
+        encoded = secret[str(reference["key"])]
+        path.write_bytes(base64.b64decode(encoded, validate=True))
+        paths[str(reference["mountPath"])] = str(path)
     pods = json.loads(kube("get", "pods", "-l", "app.kubernetes.io/name=prometheus", "-o", "json"))[
         "items"
     ]
@@ -230,20 +282,33 @@ def materialize_source_credentials(contract, credentials, kubeconfig):
         len(pods) == 1,
         "Exactly one existing production Prometheus pod is required",
     )
-    volume = next(v for v in pods[0]["spec"]["volumes"] if v["name"] == "tls-assets")
-    certs = {}
-    for source in volume["projected"]["sources"]:
+    pod_spec = cast("Document", pods[0]["spec"])
+    volumes = cast("list[Document]", pod_spec["volumes"])
+    volume = next(v for v in volumes if v["name"] == "tls-assets")
+    certs: dict[str, str] = {}
+    projected = cast("list[Document]", cast("Document", volume["projected"])["sources"])
+    for source in projected:
         require(
-            all([set(source) == {"secret"}, not source["secret"].get("items")]),
+            all([set(source) == {"secret"}, not cast("Document", source["secret"]).get("items")]),
             "Unsupported TLS asset projection",
         )
-        secret = json.loads(kube("get", "secret", source["secret"]["name"], "-o", "json"))["data"]
+        secret_name = cast("Document", source["secret"])["name"]
+        secret = cast(
+            "dict[str, str]",
+            cast(
+                "Document",
+                json.loads(
+                    kube("get", "secret", str(secret_name), "-o", "json"),
+                ),
+            )["data"],
+        )
         require(
             not (set(certs) & set(secret)),
             "Ambiguous TLS asset projection",
         )
         certs.update(secret)
-    for index, asset in enumerate(contract["requiredFileMounts"]):
+    file_mounts = cast("list[str]", contract["requiredFileMounts"])
+    for index, asset in enumerate(file_mounts):
         if asset in paths:
             continue
         require(
@@ -256,13 +321,15 @@ def materialize_source_credentials(contract, credentials, kubeconfig):
     return paths
 
 
-def await_stable_targets(context, port, children, expected):
+def await_stable_targets(
+    context: ssl.SSLContext, port: int, children: list[Popen[bytes]], expected: set[str]
+) -> tuple[dict[str, str], list[float], int]:
     """Poll the canary until its targets match the expected inventory for three rounds."""
     started = time.monotonic()
     consecutive = 0
     observed = {}
     ages = []
-    while time.monotonic() - started < 150:
+    while time.monotonic() - started < COLLECTION_DEADLINE_SECONDS:
         if any(process.poll() is not None for process in children):
             fail("Canary native service stopped; inspect private logs")
         try:
@@ -285,10 +352,10 @@ def await_stable_targets(context, port, children, expected):
                 set(observed) == expected
                 and all(value == "1" for value in observed.values())
                 and len(ages) == len(expected)
-                and all(0 <= age < 15 for age in ages)
+                and all(0 <= age < TARGET_MAX_AGE_SECONDS for age in ages)
             )
             consecutive = consecutive + 1 if healthy else 0
-            if consecutive >= 3:
+            if consecutive >= STABLE_CONSECUTIVE_ROUNDS:
                 break
         except (OSError, ValueError, KeyError):
             consecutive = 0
@@ -296,21 +363,25 @@ def await_stable_targets(context, port, children, expected):
     return observed, ages, consecutive
 
 
-def run(args):
+def run(args: argparse.Namespace) -> Document:
+    """Stage, run and verify one private real-source canary attempt."""
     require(
         os.geteuid() == 0,
         "Private host canary staging requires the authorized root controller",
     )
-    contract = json.loads((args.bundle / "contract.json").read_text())
-    collected = datetime.fromisoformat(contract["collectedAt"])
+    contract = cast("Document", json.loads((args.bundle / "contract.json").read_text()))
+    collected = datetime.fromisoformat(str(contract["collectedAt"]))
     age = (datetime.now(UTC) - collected).total_seconds()
-    require(0 <= age <= 900, "Scrape inventory is stale or future-dated")
-    scrape = json.loads((args.bundle / "cluster.json").read_text())
     require(
-        fingerprint(scrape) == contract["outputSHA256"]["cluster"],
+        0 <= age <= INVENTORY_MAX_AGE_SECONDS,
+        "Scrape inventory is stale or future-dated",
+    )
+    scrape = cast("Document", json.loads((args.bundle / "cluster.json").read_text()))
+    require(
+        fingerprint(scrape) == cast("Document", contract["outputSHA256"])["cluster"],
         "Scrape bundle fingerprint differs",
     )
-    current = prometheus("status/config")["yaml"]
+    current = str(prometheus("status/config")["yaml"])
     require(
         hashlib.sha256(current.encode()).hexdigest() == contract["sourceYAMLTextSHA256"],
         "Production source configuration changed after translation",
@@ -326,7 +397,8 @@ def run(args):
         ),
         "Canary resource reserve is insufficient",
     )
-    pools = {job["job_name"] for job in scrape["scrape_configs"]}
+    scrape_jobs = cast("list[Document]", scrape["scrape_configs"])
+    pools = {str(job["job_name"]) for job in scrape_jobs}
     expected = expected_targets(prometheus("targets"), pools)
     args.workspace.mkdir(mode=0o700, exist_ok=False)
     credentials = args.workspace / "credentials"
@@ -375,7 +447,7 @@ def run(args):
     try:
         for resource in [sa, role, binding]:
             kube("create", "-f", "-", document=resource)
-            created.append(resource["kind"])
+            created.append(str(cast("Document", resource)["kind"]))
         token = kube("create", "token", name, "--duration=10m").strip()
         ca = json.loads(kube("get", "configmap", "kube-root-ca.crt", "-o", "json"))["data"][
             "ca.crt"
@@ -499,7 +571,7 @@ def run(args):
         context.load_cert_chain(str(args.tls / "client.crt"), str(args.tls / "client.key"))
         started = time.monotonic()
         observed, ages, consecutive = await_stable_targets(context, port, children, expected)
-        if consecutive < 3:
+        if consecutive < STABLE_CONSECUTIVE_ROUNDS:
             (args.workspace / "failure-summary.json").write_text(
                 json.dumps(
                     {
@@ -548,7 +620,9 @@ def run(args):
             "expectedTargetCount": len(expected),
             "healthyTargetCount": len(observed),
             "upTargetLabelSetsEquivalent": True,
-            "authFileReferenceCountVerified": len(contract["requiredSecretKeys"]),
+            "authFileReferenceCountVerified": len(
+                cast("list[object]", contract["requiredSecretKeys"])
+            ),
             "discoveryUsesDedicatedShortLivedServiceAccount": True,
             "elapsedSeconds": round(time.monotonic() - started, 3),
             "privateLoopbackAuthenticatedTLS": True,
@@ -557,7 +631,10 @@ def run(args):
             "maximumUpAgeSeconds": round(max(ages), 3),
             "aggregateCgroupMemoryPeakBytes": memory_peak,
             "aggregateCgroupMemoryLimitBytes": memory_max,
-            "pipeline": "native prometheusreceiver -> native OTLP exporter -> native Prometheus OTLP receiver",
+            "pipeline": (
+                "native prometheusreceiver -> native OTLP exporter -> native "
+                "Prometheus OTLP receiver"
+            ),
             "credentialValuesIncludedInReport": False,
             "allMetricFamiliesAndRulesVerified": False,
             "readyForCutover": False,
@@ -575,6 +652,7 @@ def run(args):
 
 
 def main() -> None:
+    """Parse the explicit artifact paths and print one redacted summary."""
     parser = argparse.ArgumentParser()
     names = ["binary", "prometheus", "config", "bundle", "tls", "workspace"]
     for name in names:
@@ -591,7 +669,10 @@ def main() -> None:
             raise ValueError(msg)
         print(json.dumps(run(args), indent=2))
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
-        msg_0 = "Real-source canary failed; sensitive responses are not printed. Inspect the private root-owned run artifacts."
+        msg_0 = (
+            "Real-source canary failed; sensitive responses are not printed. "
+            "Inspect the private root-owned run artifacts."
+        )
         raise SystemExit(msg_0) from None
 
 

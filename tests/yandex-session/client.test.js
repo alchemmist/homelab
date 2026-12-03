@@ -10,7 +10,7 @@ function fixture(config={}){
   if(u.pathname==='/auth/session/')return new Response('',{status:302,headers:{'set-cookie':'Session_id=test-session; Domain=.yandex.ru; Path=/; Secure'}});
   if(u.search==='?storage=1')return Response.json({storage:{user:{uid:'test-user'}}});
   if(u.pathname==='/iot')return new Response('"csrfToken2":"test-csrf"');
-  if(opts.method==='PUT'){puts++;if(config.forbidden&&puts===1)return Response.json({status:'error'},{status:403});return Response.json({status:'ok'});}
+  if(opts.method==='PUT'){puts++;if(config.lostUpdate&&puts===1)throw new Error("lost response");if(config.forbidden&&puts===1)return Response.json({status:'error'},{status:403});return Response.json({status:'ok'});}
   if(u.pathname.endsWith('/actions')){if(config.lost)throw new Error('sensitive transport detail');return Response.json({status:'ok'});}
   throw new Error('Unexpected test request');
  };
@@ -48,4 +48,9 @@ test('overlapping polls do not replay an acknowledged dedup key',async()=>{
 
 test('healthy maintenance checks do not create a new web session every 15 minutes',async()=>{
  const f=fixture();await operation(f.credentials,{check:true,transport:f.transport});await operation(f.credentials,{check:true,transport:f.transport});assert.equal(f.calls.filter(c=>new URL(c.url).hostname==='mobileproxy.passport.yandex.net').length,1);assert.equal(f.calls.filter(c=>c.opts.method==='PUT').length,2);
+});
+
+test('maintenance retries a lost update once without playing speech',async()=>{
+ const f=fixture({lostUpdate:true});await operation(f.credentials,{check:true,transport:f.transport});
+ assert.deepEqual(f.calls.slice(4).map(c=>c.opts.method),['PUT','PUT']);
 });

@@ -30,6 +30,7 @@ hosts:
     netbird.socrat.alchemmist.xyz: {dns: managed, tlsSourceName: netbird-pilot-tls}
     openhands.socrat.alchemmist.xyz: {dns: managed, tlsSourceName: openhands-oidc-tls}
     rustfs.socrat.alchemmist.xyz: {dns: managed, tlsSourceName: rustfs-browser-tls}
+    socrat.alchemmist.xyz: {dns: managed}  # /public/ reader only; TLS remains in socrat-home.
     spi-evidence.socrat.alchemmist.xyz: {dns: managed, tlsSourceName: rustfs-browser-tls}
   img-proxy:
     img.alchemmist.xyz: {dns: managed, tlsSourceName: img-proxy-tls}

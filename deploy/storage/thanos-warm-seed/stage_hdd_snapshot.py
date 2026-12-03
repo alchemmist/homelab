@@ -8,7 +8,9 @@ import tempfile
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import BinaryIO
+from typing import BinaryIO, TypeVar
+
+_T = TypeVar("_T")
 
 
 class LimitedWriter:
@@ -23,7 +25,7 @@ class LimitedWriter:
         time.sleep(max(0, self.started + self.size / (12 * 2**20) - time.monotonic()))
 
 
-def retry_connection(call: Callable[[], tuple[int, str] | None]) -> tuple[int, str] | None:
+def retry_connection(call: Callable[[], _T]) -> _T | None:
     for attempt in range(6):
         try:
             return call()

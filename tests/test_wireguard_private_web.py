@@ -80,8 +80,8 @@ class WireGuardPrivateWebTests(unittest.TestCase):
             # Start with no owned table. Capture only the syntax-check call;
             # deliberately reject it, and fail the test if an apply is attempted.
             binary.write_text(
-                '#!/bin/sh\nprintf "%s\\n" "$1" >> "$CAPTURE.calls"\n'
-                'case "$1" in\nlist) exit 1;;\n-c) cat "$3" > "$CAPTURE"; exit 1;;'
+                '#!/bin/sh\nset -eu\n: "${CAPTURE:?}"\nprintf "%s\\n" "$1" >> "$CAPTURE.calls"\n'
+                'case "$1" in\nlist) exit 1;;\n-c) [ "$#" = 3 ] && [ "$2" = -f ] || exit 2; cat "$3" > "$CAPTURE"; exit 1;;'
                 '\n*) touch "$CAPTURE.unexpected"; exit 1;;\nesac\n'
             )
             binary.chmod(0o755)

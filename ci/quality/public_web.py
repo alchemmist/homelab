@@ -4,16 +4,18 @@ import argparse
 import ipaddress
 import json
 import runpy
-from pathlib import Path
 
 import yaml
 
+from ci.quality.public_web_catalog import CATALOG, ROOT, ZONE
 from services.public_entry.tls_issuance import _mapping
 
-ROOT = Path(__file__).resolve().parents[2]
-CATALOG = ROOT / "deploy/public-web/entrances.yaml"
+# The fleet checks read the reviewed catalog, zone and repository root through this
+# module, so they are part of its import surface. Listed here to satisfy strict
+# --no-implicit-reexport without an alias that PLC0414 rejects.
+__all__ = ["CATALOG", "ROOT", "ZONE"]
+
 VALUES = ROOT / "charts/traefik-edge/values.yaml"  # Legacy controller migration checks only.
-ZONE = "alchemmist.xyz"
 REPLICA_FIELDS = {"node", "publicIP"}
 MAX_SERIAL = 2**32
 MSG_REPLICA_INVENTORY_FIELDS = "Replica inventory may specify only node and publicIP"

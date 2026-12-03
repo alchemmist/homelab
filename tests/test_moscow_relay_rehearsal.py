@@ -227,9 +227,7 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
         {"tag": "deny", "protocol": "blackhole"},
         {"tag": "echo", "protocol": "freedom"},
     ]
-    assert all(
-        c["inbounds"][0]["listen"] == "127.0.0.1" for c in (server, right, wrong)
-    )
+    assert all(c["inbounds"][0]["listen"] == "127.0.0.1" for c in (server, right, wrong))
     assert server["inbounds"][0]["settings"] == {"clients": [{"password": a}]}
     for client, credential in [(right, a), (wrong, b)]:
         out = client["outbounds"][0]
@@ -240,9 +238,7 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
         assert s["wsSettings"] == {"path": PATH} and s["tlsSettings"] == {
             "serverName": "vpn.alchemmist.xyz",
             "disableSystemRoot": True,
-            "certificates": [
-                {"usage": "verify", "certificateFile": "/client/fixture-ca.crt"}
-            ],
+            "certificates": [{"usage": "verify", "certificateFile": "/client/fixture-ca.crt"}],
         }
     for first, second, peer in [
         (a, a, "10.42.1.1"),
@@ -251,3 +247,70 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
     ]:
         with pytest.raises(ValueError):
             configs(first, second, peer)
+
+
+def test_monori_relay_requires_the_native_denial_frame():
+    from ci.quality.moscow_blog_relay import Route, verified_response
+
+    assert Route.MONORI.value == ("monori.alchemmist.xyz", "/api/auth/me")
+    ok = b'HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 30\r\n\r\n{"detail":"Not authenticated"}'
+    assert verified_response(Route.MONORI, ok)
+    assert not verified_response(Route.BLOG, ok)
+    for old, new in [
+        (b"401", b"200"),
+        (b"application/json", b"text/plain"),
+        (b"30", b"29"),
+        (b"30", b"30\r\nContent-Length: 30"),
+        (b"30", b"30\r\nTransfer-Encoding: chunked"),
+        (b"Not authenticated", b"Not authorized"),
+    ]:
+        assert not verified_response(Route.MONORI, ok.replace(old, new))
+
+
+def test_relay_owner_reads_container_status_list_without_weakening_binding(monkeypatch):
+    from types import SimpleNamespace
+
+    from ci.quality import moscow_blog_relay as probe
+
+    cid = "a" * 64
+    status = {"ready": True, "name": "relay", "containerID": "containerd://" + cid}
+    container = {
+        "name": "relay",
+        "args": ["run", "-config", "/etc/relay/user.json"],
+        "volumeMounts": [
+            {
+                "name": "user-config",
+                "mountPath": "/etc/relay/user.json",
+                "readOnly": True,
+            }
+        ],
+    }
+    pod = {
+        "metadata": {},
+        "status": {"containerStatuses": [status]},
+        "spec": {
+            "nodeName": "socrat-4",
+            "hostNetwork": True,
+            "containers": [container],
+            "volumes": [
+                {
+                    "name": "user-config",
+                    "hostPath": {"path": probe.FILE, "type": "File"},
+                }
+            ],
+        },
+    }
+
+    def command(args, **kwargs):
+        assert args[:2] == ["kubectl", "--context=Socrat"]
+        return SimpleNamespace(stdout=json.dumps({"items": [pod]}))
+
+    monkeypatch.setattr(probe, "command", command)
+    assert probe.pod_owner() == "cri-containerd-" + cid + ".scope"
+    status["ready"] = False
+    with pytest.raises(ValueError):
+        probe.pod_owner()
+    status["ready"] = True
+    pod["status"]["containerStatuses"] = status
+    with pytest.raises(TypeError, match="observation is not a list"):
+        probe.pod_owner()
