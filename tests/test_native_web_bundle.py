@@ -189,3 +189,24 @@ def test_rustfs_fixture_is_an_indivisible_private_auth_graph() -> None:
         assert router["priority"] == priority and "middlewares" not in router
     with pytest.raises(ValueError, match="conflicting RustFS owner"):
         owner.extend({"http": http}, catalog)
+
+
+def test_observed_idp_does_not_promote_pending_wall_or_shadow_password_owner() -> None:
+    owner = bundle.authentik_fixture
+    http = owner.render()["http"]
+    routers = http["routers"]
+    assert len(routers) == 5
+    assert routers["idp-wall"]["rule"].endswith("PathPrefix(`/authwall`)")
+    assert routers["idp-theme"]["rule"].endswith("PathPrefix(`/-/quiet-mono/v1/`)")
+    assert routers["idp-root"]["service"] == "idp-authentik-server"
+    for key, path in [
+        ("password", "/change-password"),
+        ("password-slash", "/change-password/"),
+    ]:
+        router = routers["idp-" + key]
+        assert router["rule"] == f"Host(`{owner.HOST}`) && Path(`{path}`)"
+        assert (
+            router["priority"] == 160
+            and router["service"] == "idp-password-self-service"
+        )
+    assert all("middlewares" not in router for router in routers.values())

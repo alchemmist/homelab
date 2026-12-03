@@ -16,6 +16,7 @@ from ci.quality.common import command
 from ci.quality.public_web_catalog import ROOT
 from services.public_entry import (
     argocd_archive,
+    authentik_fixture,
     evidence_alias,
     harbor_fixture,
     litellm_fixture,
@@ -236,8 +237,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="requires fixture-only loopback HTTPS/443 and disposable CA",
     )
+    parser.add_argument("--fixture-observed-authentik", action="store_true")
     args = parser.parse_args(argv)
     fragments = [render()]
+    if args.fixture_observed_authentik:
+        fragments.append(authentik_fixture.render())
     if args.netbird_prefix_mode == "literal":
         fragments.append(netbird_fixture.render())
     if args.portal_prefix_mode == "literal":

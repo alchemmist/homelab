@@ -194,3 +194,20 @@ return 500 while ping and the public PNG still passed. No redirect followed,
 user login, evidence object, console session or production ACL test. Removed
 both namespaces, grants, private material and port-forwards. This does not
 establish a public TLS source for the permanent controller.
+
+`--fixture-observed-authentik` adds the **observed** Authentik surface: server
+root, quiet-mono prefix (120), Authwall prefix (160), and the two exact password
+paths (160). Live password routes also include a shadowed priority-150 redirect;
+never install it as a fallback if the winning password Service is unavailable.
+The Git Authwall chart currently says `/wallpapers` while the serving Ingress
+uses `/authwall`. Do not migrate either the path or its application in this
+fixture. Review that drift before permanent deployment; source fingerprints
+alone do not detect a change to the live owner.
+
+One disposable Moscow run passed all 36 managed names plus external Schoolbot.
+On the IdP, Monori discovery matched; both exact password GETs returned 302
+with the expected distinct destinations, not followed. Both `/authwall/scene.css`
+and `/-/quiet-mono/v1/nature/scene.css` returned nonempty CSS with status 200.
+No sign-in, password change, authorization code, callback, or user session.
+Removed private resources and backend grants. No new permanent certificate,
+public site isolation or public ingress handoff is implied.
