@@ -1241,3 +1241,8 @@ from that Ingress with fresh preconditions. Do not remove the legacy route.
 The [external sample](https://github.com/alchemmist/homelab/actions/runs/47017777271)
 matched the exact public PNG range on both names at all three IPs; 107/108
 route checks matched overall (Bot/NL did not). Self-IP DNS still failed.
+
+At `541ee0c38` the external native HTTPS sample matched all 108 host/address
+contracts; the exact self-IP DNS gate remained red. The [live direct-backend
+matrix](../records/handoffs/public-ingress-backend-placement-20261203.md)
+separates that public wire result from node placement and whole-site survival.
