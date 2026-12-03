@@ -11,7 +11,7 @@ from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 import pytest
-from core import Failure, Store, digest
+from core import SNAPSHOT_REPLACEMENT_BUDGET, Failure, Store, digest
 from evidence_bundle import prepare_bundle, storage_markdown, storage_objects
 from s3_evidence import StorageTransient
 from service import Engine
@@ -39,7 +39,10 @@ if TYPE_CHECKING:
 # uploader attempt the single injected transient raises.
 _VERIFY_BEFORE_PRIMARY_CALLS = 2
 _TRANSIENT_ATTEMPT = 2
-_WRITE_NEEDS_REVIEW_CYCLE = 2
+# The cycle index at which the durable snapshot replacement budget is spent:
+# cycles 0 and 1 each burn one replacement, so the first exhausted cycle is
+# index SNAPSHOT_REPLACEMENT_BUDGET itself (0-based).
+_WRITE_NEEDS_REVIEW_CYCLE = SNAPSHOT_REPLACEMENT_BUDGET
 _VERIFY_AFTER_RESTART_CALLS = 3
 _MATCH_ANALYZE_CALLS = 3
 _COLLECT_CALLS = 3
