@@ -141,6 +141,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and JS bodies in folded single lines, and issues only literal reviewed SQL
 # texts with values bound through queryReplacement templates.
 "scripts/n8n/lms_certify/build_lms_certify.py" = ["E501", "RUF001", "S608"]
+# The two seeders and the reviewed batch catalog carry the same task content as
+# data rather than as prose: expected outputs ('ДА'/'НЕТ'), probe answers and
+# problem statements are authored in Russian and are compared byte-for-byte
+# against what the LMS echoes back, so a Latin homoglyph anywhere in them turns
+# a correct answer into a wrong one. RUF001 would "fix" those bytes into
+# incorrect ones, exactly as it would in the builder above.
+"scripts/n8n/lms_certify/lms_reviewed_batch.py" = ["RUF001"]
+"scripts/n8n/lms_certify/seed_lms_certify_batch.py" = ["RUF001"]
+"scripts/n8n/lms_certify/seed_lms_certify_queue.py" = ["RUF001"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.
