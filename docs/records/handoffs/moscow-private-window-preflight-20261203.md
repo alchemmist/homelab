@@ -82,3 +82,26 @@ Conclusion: fresh-port reachability does not satisfy the 60 s requirement for
 existing encrypted clients. No public trial on this evidence. Destroyed fixture
 peers/processes, namespace, test files and stopped the VM. No panel write or
 production change. No change to the private web TLS result above.
+
+## Fixed UDP listener, alternating internal paths (isolated Lima)
+
+Source baseline `0e5dc2a6da7197f68d11bebdbde624731c176e35`. One loopback
+UDP frontend socket per trial remained bound for all six transitions. Two
+alternating relay workers each retained a distinct upstream UDP socket per
+client tuple, to one unchanged encrypted backend in another network namespace.
+Synthetic keys only. One numbered inner TCP echo stream never reconnected;
+its peer kept the same outer port. Each transition also introduced a previously
+unused peer with a distinct key, port and inner address. Plain and obfuscated
+modes used the pinned userspace implementation. Echo interval 80 ms.
+
+| Mode | Maximum inter-response gaps, forward/return repeated three times (s) | Fresh process start to first inner echo and exit (s) |
+|---|---|---|
+| WG | .086/.086, .089/.086, .090/.087 | .065–.066 |
+| AWG | .086/.087, .086/.087, .086/.086 | .032–.066 |
+
+Initial fixture failures (UAPI directory, namespace setup, fresh-client exit)
+excluded. Removed fixture namespaces, processes and VM files and stopped the VM.
+These are local worker queues in one process, not Kubernetes relay deployments,
+not separate WAN paths and not a migration of the existing eight socket owners.
+They support changing the internal path behind a stable owner, **not** transferring
+public hostPorts or promising this bound in production. No production action.
