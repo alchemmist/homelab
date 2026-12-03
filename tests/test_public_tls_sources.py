@@ -336,3 +336,12 @@ def test_missing_writer_destination_is_localized_and_blocks_all_reads() -> None:
             "site/broken-writer: Certificate missing secretName",
         ],
     }
+
+
+@pytest.mark.parametrize("index", [0, 1, 2])
+def test_terminating_binding_withholds_named_reads(index: int) -> None:
+    items = copy.deepcopy([ING, PATH, CERT])
+    items[index]["metadata"]["deletionTimestamp"] = "2030-01-01T00:00:00Z"
+    report = inventory(CAT, items)
+    assert not report["namedGetRules"]
+    assert any("terminating TLS source object" in error for error in report["errors"])

@@ -766,3 +766,22 @@ def test_one_namespace_scan_cannot_resurrect_a_slot_from_an_older_inflight_round
             release.set()
         assert old.result(WAIT_SECONDS) is False
         assert [gate.witness(s) for s in slots] == after
+
+@pytest.mark.parametrize("remaining", [False, 0.0, -1, "0", None])
+def test_malformed_remaining_count_never_closes_snapshot(remaining: object) -> None:
+    """Even an empty terminal page needs valid completeness metadata."""
+    page = {
+        "apiVersion": "acme.cert-manager.io/v1",
+        "kind": "ChallengeList",
+        "metadata": {"resourceVersion": "42", "remainingItemCount": remaining},
+        "items": [],
+    }
+
+    def children(_: Doc) -> Children:
+        pytest.fail("invalid list must not read children")
+
+    with pytest.raises(IncompleteScanError, match="incomplete solver observations"):
+        scan_namespace(
+            "fixture", frozenset(), lambda _ns, _cursor: (200, page),
+            children, IPv4Network(POD_NETWORK),
+        )

@@ -55,8 +55,15 @@ class SolverLease:
     def witness(self, uid: str) -> str | None:
         """Check at admission; recheck the same witness immediately before writing."""
         with self._lock:
+            now = time.monotonic_ns()
+            # Observed expiry is terminal for outstanding scans as well as grants.
+            if self._pending is not None and now >= self._pending[1]:
+                self._pending = None
             if self._current is not None:
                 ticket, current_uid, deadline = self._current
-                if current_uid == uid and time.monotonic_ns() < deadline:
+                if now >= deadline:
+                    # Expiry is terminal, including after an offline interval.
+                    self._current = None
+                elif current_uid == uid:
                     return ticket
             return None

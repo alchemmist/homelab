@@ -196,6 +196,16 @@ def pin(site_ips: Mapping[str, str], values: Mapping[str, object], settings: Seq
     return sites[0]
 
 
+def evidence(routes: Mapping[str, str], site: str) -> dict[str, object]:
+    """Keep anonymous routing evidence separate from remote delivery claims."""
+    return {
+        "anonymousRoutes": dict(routes),
+        "configuredWebhookIPSite": site,
+        "telegramRegistrationVerified": False,
+        "eventDeliveryVerified": False,
+    }
+
+
 def main() -> int:
     """Print the anonymous route matrix for the site holding the configured webhook IP."""
     try:
@@ -215,12 +225,7 @@ def main() -> int:
         return 1
     print(
         json.dumps(
-            {
-                "anonymousRoutes": routes,
-                "configuredWebhookIPSite": site,
-                "telegramRegistrationVerified": False,
-                "eventDeliveryVerified": False,
-            },
+            evidence(routes, site),
             sort_keys=True,
         )
     )

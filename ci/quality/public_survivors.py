@@ -36,6 +36,71 @@ def cases(catalog: dict[str, object]) -> dict[tuple[str, str, str], str]:
     return rows
 
 
+def endpoint_coverage(
+    catalog: dict[str, object],
+    results: dict[tuple[str, str, str], bool],
+    survivor_evidence: list[dict[str, object]] | None = None,
+) -> dict[tuple[str, str], dict[str, object]]:
+    """Summarize supplied fixed-IP results offline, never infer outage evidence.
+
+    Results are exact namespace/name/entrance cases, not DNS or isolation proof.
+    Missing cases and truthy non-booleans cannot count as endpoint success.
+    References are opaque offline provenance, not authenticated observations.
+    No observations are collected and no catalog classification is changed.
+    """
+    matrix = cases(catalog)
+    records = {}
+    duplicates = set()
+    for record in survivor_evidence or []:
+        if not isinstance(record, dict) or not all(
+            isinstance(record.get(k), str) and record[k] for k in ("namespace", "host", "site")
+        ):
+            message = "invalid survivor identity"
+            raise ValueError(message)
+        key = (record.get("namespace"), record.get("host"), record.get("site"))
+        if key in records:
+            duplicates.add(key)
+        records[key] = record
+    output = {}
+    for ns, host in sorted({(ns, host) for ns, host, _ in matrix}):
+        eligible = all(
+            state == "unverified"
+            for (namespace, name, _), state in matrix.items()
+            if (namespace, name) == (ns, host)
+        )
+        entries = view(catalog["replicas"])
+
+        def proven(entry: str) -> bool:
+            key = (ns, host, entry)
+            record = records.get(key, {})
+            refs = [
+                record.get(name)
+                for name in ("endpoint_evidence", "isolation_evidence", "dns_evidence")
+            ]
+            return (
+                eligible
+                and key not in duplicates
+                and results.get(key) is True
+                and record.get("status") == "pass"
+                and all(isinstance(ref, str) and ref.strip() for ref in refs)
+                and len(set(refs)) == 3
+            )
+
+        output[ns, host] = {
+            "sole_survivor_acceptance": bool(entries) and all(proven(e) for e in entries),
+            "all_fixed_ip_endpoints_pass": eligible
+            and bool(entries)
+            and all(results.get((ns, host, entry)) is True for entry in entries),
+            "sole_survivor_evidence": {
+                entry: ("evidenced" if proven(entry) else "unverified")
+                if eligible
+                else matrix[ns, host, entry]
+                for entry in entries
+            },
+        }
+    return output
+
+
 def dns_view(host: str) -> set[str]:
     """Use the client's ordinary address selection inputs, including any IPv6 answers."""
     return {str(item[4][0]) for item in socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)}

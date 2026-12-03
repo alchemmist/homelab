@@ -180,8 +180,15 @@ def main() -> int:
     with ThreadPoolExecutor(len(EXPECTED_SITES)) as pool:
         report = dict(pool.map(lambda site: observe(site, ips[site], names), ips))
     print(json.dumps(report, sort_keys=True))
+    # Check coverage as well as values: an empty or partial sample is not success.
+    expected_keys = {host + "/" + proto for host in names for proto in ("udp", "tcp")}
     return int(
-        any(r != {"A": [ips[s]], "AAAA": []} for s, rows in report.items() for r in rows.values())
+        set(report) != set(ips)
+        or any(
+            set(report[site]) != expected_keys
+            or any(r != {"A": [ip], "AAAA": []} for r in report[site].values())
+            for site, ip in ips.items()
+        )
     )
 
 
