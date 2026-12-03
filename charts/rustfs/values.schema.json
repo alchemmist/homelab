@@ -17,6 +17,7 @@
         "unifiedOrigin": {
           "type": "boolean"
         },
+        "socratPublicReader": {"type": "boolean"},
         "allowPublicEntryReaderPeer": {
           "type": "boolean"
         }

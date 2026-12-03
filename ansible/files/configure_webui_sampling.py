@@ -51,7 +51,7 @@ def _desired_params(before: dict[str, object]) -> tuple[dict[str, object], dict[
     }
     params = desired.get("params")
     desired["params"] = {**(params if isinstance(params, dict) else {}), **sampling}
-    custom_params = desired["params"].get("custom_params")
+    custom_params = cast("dict[str, object]", desired["params"]).get("custom_params")
     if isinstance(custom_params, dict):
         for key in sampling:
             custom_params.pop(key, None)
@@ -80,12 +80,13 @@ def _verify_readback(
         raise RuntimeError(message)
 
 
-def configure():
-    """Configure."""
+def configure() -> dict[str, object]:
+    """Set the pinned workspace model's sampling parameters through its API."""
     token = _create_admin_token()
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def request(path, payload=None):
+    def request(path: str, payload: object | None = None) -> object:
+        """Call an Open WebUI API endpoint and return its decoded JSON body."""
         req = urllib.request.Request(
             "http://127.0.0.1:8080" + path,
             headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},

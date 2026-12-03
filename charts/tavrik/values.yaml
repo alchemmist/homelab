@@ -1,0 +1,64 @@
+---
+replicaCount: 1
+nodeName: socrat-5
+image:
+  repository: harbor.socrat.alchemmist.xyz/tavrik/backend
+  tag: 79283154a3fcc4c72c4a9e73ab1375841049635a
+  digest: sha256:46c47e9af0e06a69f3c198860f68cb42b2790a5bb20c76683184225a349b6133
+  pullPolicy: IfNotPresent
+frontend:
+  image:
+    repository: harbor.socrat.alchemmist.xyz/tavrik/frontend
+    tag: 79283154a3fcc4c72c4a9e73ab1375841049635a
+    digest: sha256:0645f876634beb1f32e94f569325328a2f8dfa1c6476ca326543d54474763d86
+    pullPolicy: IfNotPresent
+database:
+  host: mariadb-common-primary.mariadb.svc.cluster.local
+  port: 3306
+  name: tavrik
+  username: tavrik_app
+  secretName: tavrik-db
+  migrationUsername: tavrik_migrator
+  migrationSecretName: tavrik-db-migration
+  caConfigMapName: tavrik-db-ca
+imagePullSecrets: [tavrik-harbor-pull]
+appSecretName: tavrik-app
+vpn:
+  enabled: false
+  secretName: tavrik-vpn
+  image:
+    repository: harbor.socrat.alchemmist.xyz/tavrik/vpn
+    tag: e9c119cbcbf92de23c06ac5df101b92f70e7d068
+    digest: sha256:ea96d6efd2b757dbce812413794d18acefdf83cacfe2179c894d9f2b492ccb21
+    pullPolicy: IfNotPresent
+app:
+  allowPlainLdapOverVpn: false
+  minimumFreePhotoBytes: "1073741824"
+storage:
+  className: local-hdd
+  photos: 20Gi
+  runtime: 1Gi
+publicWebHost: ""
+ingress:
+  enabled: false
+  host: tavrik.antropophag.ru
+  className: traefik
+  clusterIssuer: letsencrypt-http01
+  tlsSecretName: tavrik-tls
+resources:
+  backend:
+    requests: {cpu: 100m, memory: 128Mi, ephemeral-storage: 256Mi}
+    limits: {cpu: "1", memory: 512Mi, ephemeral-storage: 512Mi}
+  frontend:
+    requests: {cpu: 25m, memory: 32Mi, ephemeral-storage: 256Mi}
+    limits: {cpu: 500m, memory: 128Mi, ephemeral-storage: 512Mi}
+  vpn:
+    requests: {cpu: 25m, memory: 64Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 128Mi}
+  vpnInit:
+    requests: {cpu: 25m, memory: 32Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 200m, memory: 128Mi, ephemeral-storage: 128Mi}
+  migration:
+    requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
+    limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
+...

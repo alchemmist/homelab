@@ -131,10 +131,23 @@ def render(
     }
 
 
+def expect_ordinary_issuer_dns(deployment: dict[str, object]) -> None:
+    """Remove only the retired issuer alias from the pinned render."""
+    pod = _mapping(_mapping(_mapping(deployment["spec"])["template"])["spec"])
+    assert pod.pop("hostAliases") == [
+        {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+    ]
+
+
 def expect_spi_cutover(
     expected: dict[tuple[str, str], dict[str, object]], *, postgres: bool
 ) -> None:
     """Extend the pinned SPI render by the committed storage cutover, not the live chart."""
+    expect_ordinary_issuer_dns(expected["Deployment", "spi-queue-ui"])
+    policy = _mapping(expected["NetworkPolicy", "spi-queue-ui"]["spec"])
+    rule = _mapping(_sequence(policy["ingress"])[0])
+    assert rule["ports"] == [{"port": 8080, "protocol": "TCP"}]
+    rule["from"] = [*_sequence(rule["from"]), {"ipBlock": {"cidr": "10.42.0.0/32"}}]
     # The pinned render already includes the pg-common:5432 egress peer.
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])
@@ -429,6 +442,10 @@ class StatefulBoundaries(unittest.TestCase):
                         backend = expected[("Deployment", "monori-back")]
                         template = _mapping(_mapping(backend["spec"])["template"])
                         pod = _mapping(template["spec"])
+                        # The issuer now uses ordinary DNS, not a pinned Service IP.
+                        assert pod.pop("hostAliases") == [
+                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+                        ]
                         init = _mapping(_sequence(pod["initContainers"])[0])
                         args = _sequence(init["args"])
                         args[0] = (
@@ -454,6 +471,7 @@ class StatefulBoundaries(unittest.TestCase):
                         ):
                             expected.pop(key, None)
                     if chart == "deploy/wiki-runtime/chart":
+                        expect_ordinary_issuer_dns(expected["Deployment", "wiki-runtime-wiki"])
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
                         assert wiki["spec"]["rules"][0]["host"] == "wiki.socrat.alchemmist.xyz"
                         wiki["metadata"].setdefault("labels", {})[

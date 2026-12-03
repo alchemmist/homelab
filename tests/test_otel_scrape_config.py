@@ -264,3 +264,20 @@ def test_native_scrape_cost_is_scoped_and_idempotent() -> None:
     assert kube["metric_relabel_configs"][0]["regex"].endswith("_count")
     assert grafana["scrape_interval"] == "15s"
     assert src["scrape_configs"][-1]["scrape_interval"] == "5s"
+
+
+def test_retire_frozen_switcher_only() -> None:
+    job = {
+        "job_name": "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/15",
+        "relabel_configs": [{"target_label": "service_id", "replacement": "model-switcher"}],
+        "params": {
+            "module": ["http_2xx"],
+            "target": ["http://llm-switcher.llm.svc.cluster.local:8000/health"],
+        },
+    }
+    other = {"job_name": "unrelated"}
+    source = {"scrape_configs": [job, other]}
+    assert SCRAPE.retire_switcher_probe(source) == {"scrape_configs": [other]}
+    job["params"]["target"] = ["http://different/"]
+    with pytest.raises(ValueError, match="Unreviewed model-switcher"):
+        SCRAPE.retire_switcher_probe(source)

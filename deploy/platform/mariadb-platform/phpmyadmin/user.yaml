@@ -1,0 +1,9 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: User
+metadata: {name: pma-alchemmist, namespace: mariadb}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  name: pma_alchemmist
+  passwordSecretKeyRef: {name: pma-alchemmist, key: password}
+  maxUserConnections: 5
+  require: {ssl: true}

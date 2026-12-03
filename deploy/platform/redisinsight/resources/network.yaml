@@ -1,7 +1,9 @@
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: redisinsight}
+metadata:
+  name: redisinsight
+  annotations: {argocd.argoproj.io/sync-wave: "-1"}
 spec:
   podSelector: {matchLabels: {app: redisinsight}}
   policyTypes: [Ingress, Egress]
@@ -11,6 +13,9 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
       ports: [{port: 4180, protocol: TCP}]
   egress:
+    # The canonical issuer currently resolves to the HOME public entrance.
+    - to: [{ipBlock: {cidr: 109.173.40.247/32}}]
+      ports: [{port: 443, protocol: TCP}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {k8s-app: kube-dns}}

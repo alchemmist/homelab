@@ -248,9 +248,7 @@ class TelemetryTests(unittest.TestCase):
             }
         return {"data": {"result": []}}
 
-    def collect(
-        self, labels: dict[str, str] | None = None
-    ) -> tuple[Mock, dict[str, object]]:
+    def collect(self, labels: dict[str, str] | None = None) -> tuple[Mock, dict[str, object]]:
         """Run the collector against the scripted double with a pinned clock."""
         h = Mock()
         h.request.side_effect = self.response

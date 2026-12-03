@@ -11,10 +11,13 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
+
+type _JSON = dict[str, object]
 spec = importlib.util.spec_from_file_location(
     "node_controller", ROOT / "ansible/scripts/netbird-node-reconcile.py"
 )
@@ -25,38 +28,69 @@ node = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(node)
 
 
-def desired(values, inventory, image) -> list[str]:
-    """Reconcile desired node resources for every Git-managed host in the inventory."""
-    hosts = set()
+def child(doc: object, key: str) -> _JSON:
+    """Return one nested JSON object as a typed view, refusing a value of another shape."""
+    value = cast("_JSON", doc)[key]
+    if not isinstance(value, dict):
+        msg = f"{key} is not a JSON object"
+        raise TypeError(msg)
+    return cast("_JSON", value)
 
-    def visit(group) -> None:
-        entry = inventory.get(group, {})
-        hosts.update(entry.get("hosts", []))
-        for child in entry.get("children", []):
-            visit(child)
+
+def field(doc: object, key: str) -> object:
+    """Return one nested value from a JSON object, refusing a non-object document."""
+    if not isinstance(doc, dict):
+        msg = f"{key} requires a JSON object"
+        raise TypeError(msg)
+    return cast("_JSON", doc)[key]
+
+
+def text(doc: object, key: str) -> str:
+    """Return one nested string value, refusing a value of another shape."""
+    value = field(doc, key)
+    if not isinstance(value, str):
+        msg = f"{key} is not a string"
+        raise TypeError(msg)
+    return value
+
+
+def desired(values: _JSON, inventory: _JSON, image: str) -> list[str]:
+    """Reconcile desired node resources for every Git-managed host in the inventory."""
+    hosts: set[str] = set()
+
+    def visit(group: str) -> None:
+        entry = child(inventory, group)
+        hosts.update(cast("list[str]", entry.get("hosts", [])))
+        for child_group in cast("list[str]", entry.get("children", [])):
+            visit(child_group)
 
     visit("Socrat")
-    hostvars = inventory["_meta"]["hostvars"]
+    hostvars = child(child(inventory, "_meta"), "hostvars")
     node.require(hosts, "explicit Socrat inventory required")
     addresses: dict[str, str] = {}
     reserved: set[str] = set()
     for host in sorted(hosts):
-        variables = hostvars[host]
-        reserved.update(v["address"] for v in variables["wg_socrat_admin_clients"].values())
+        variables = child(hostvars, host)
+        admin = child(variables, "wg_socrat_admin_clients")
+        reserved.update(text(client, "address") for client in admin.values())
         enabled = variables.get("netbird_node_enabled", True)
         node.require(
             isinstance(enabled, bool),
             "netbird_node_enabled must be an explicit YAML boolean",
         )
-        if enabled:
-            addresses[host] = variables["wg_socrat_nodes"][host]["address"]
+        if not enabled:
+            continue
+        nodes = child(variables, "wg_socrat_nodes")
+        node.require(host in nodes, "enabled node requires an explicit WG address")
+        addresses[host] = text(nodes[host], "address")
     node.validate_config(
         {"nodes": addresses, "reserved_addresses": sorted(reserved), "image": image}
     )
-    additions = []
-    resources = values["resources"]
+    additions: list[str] = []
+    resources = cast("list[_JSON]", values["resources"])
+    bound = child(values, "nodes")
     for host, address in sorted(addresses.items()):
-        old = values["nodes"].get(host)
+        old = bound.get(host)
         node.require(
             old is None or old == address,
             "bound node address change requires explicit retirement",
@@ -66,7 +100,8 @@ def desired(values, inventory, image) -> list[str]:
             ("Deployment", node.NS, "machine-" + host),
         }
         found = {
-            (r["kind"], r["metadata"].get("namespace"), r["metadata"]["name"]) for r in resources
+            (r["kind"], child(r, "metadata").get("namespace"), child(r, "metadata")["name"])
+            for r in resources
         } & expected_keys
         if old is not None:
             node.require(
@@ -75,16 +110,18 @@ def desired(values, inventory, image) -> list[str]:
             )
             continue
         node.require(not found, "unbound existing Git resources; explicit review required")
-        docs = node.manifests(
-            host,
-            image,
-            kernel_only=hostvars[host].get("netbird_kernel_wireguard_only", False),
+        kernel_only = cast(
+            "bool", child(hostvars, host).get("netbird_kernel_wireguard_only", False)
         )
-        docs[0]["metadata"]["annotations"] = {
+        docs = [
+            cast("_JSON", doc)
+            for doc in node.manifests(host, image, kernel_only=kernel_only)
+        ]
+        child(docs[0], "metadata")["annotations"] = {
             "argocd.argoproj.io/sync-options": "Prune=false,Delete=false"
         }
         resources.extend(docs)
-        values["nodes"][host] = address
+        bound[host] = address
         additions.append(host)
     return additions
 
@@ -99,6 +136,7 @@ def main() -> int:
         cwd=ROOT / "ansible",
         capture_output=True,
         timeout=30,
+        check=False,
     )
     node.require(
         run.returncode == 0,
@@ -108,14 +146,20 @@ def main() -> int:
     path = ROOT / "deploy/netbird/values.yaml"
     values = yaml.safe_load(path.read_text())
     im = json.loads((ROOT / "deploy/netbird/images.lock.json").read_text())["images"]["client"]
-    additions = desired(values, inventory, im["repository"] + ":" + im["tag"] + "@" + im["digest"])
+    image = cast("_JSON", im)
+    additions = desired(
+        cast("_JSON", values),
+        cast("_JSON", inventory),
+        f"{cast('str', image['repository'])}:{cast('str', image['tag'])}"
+        f"@{cast('str', image['digest'])}",
+    )
     if additions and args.check:
         print(json.dumps({"status": "git-values-update-required", "nodes": additions}))
         return 1
     if additions:
         path.write_text(
-            "# Adopted existing objects; no Secret values or PVC contents. Change through Git only.\n"
-            + yaml.safe_dump(values, sort_keys=False, width=110)
+            "# Adopted existing objects; no Secret values or PVC contents."
+            " Change through Git only.\n" + yaml.safe_dump(values, sort_keys=False, width=110)
         )
     print(
         json.dumps(

@@ -39,9 +39,6 @@ class AlertGraphInventoryTests(unittest.TestCase):
         )
         # Includes Service-path divergence and distinct absent/down API scrapes.
         expected_source_rule_count = 224
-        assert [
-            (r["owner"], r["group"]) for r in rows if r["alert"] == "SocratScheduledJobStale"
-        ] == [("prometheus", "homelab-job-failures")]
         assert {r["alert"] for r in rows if r["group"] == "socrat.worker.power"} == {
             "Socrat3OnBattery",
             "Socrat3BatteryLow",
@@ -57,6 +54,9 @@ class AlertGraphInventoryTests(unittest.TestCase):
         }
         assert [r["owner"] for r in rows if r["alert"] == "LMSWebUnavailable"] == ["lms"]
         assert any(r["alert"] == "ThanosWarmWorkshopDiskLow" for r in rows)
+        assert [
+            (r["owner"], r["group"]) for r in rows if r["alert"] == "SocratScheduledJobStale"
+        ] == [("prometheus", "homelab-job-failures")]
         assert len(rows) == expected_source_rule_count
         expected_graph_spec_version = 1
         for row in rows:

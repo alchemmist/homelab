@@ -45,12 +45,15 @@ for group_name, monitors in SERVICES.items():
         if row:
             monitor_id = row[0]
             cur.execute(
-                'update monitor set active=1,url=?,type="http",method="GET",accepted_statuscodes_json=? where id=?',
+                'update monitor set active=1,url=?,type="http",'
+                'method="GET",accepted_statuscodes_json=? where id=?',
                 (url, '["200"]', monitor_id),
             )
         else:
             cur.execute(
-                """insert into monitor(name,active,user_id,interval,retry_interval,maxretries,url,type,weight,maxredirects,accepted_statuscodes_json,method,timeout)
+                """insert into monitor(name,active,user_id,interval,retry_interval,
+                maxretries,url,type,weight,maxredirects,
+                accepted_statuscodes_json,method,timeout)
                 values(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     name,

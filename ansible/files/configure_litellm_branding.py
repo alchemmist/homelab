@@ -4,10 +4,11 @@ import base64
 import json
 import subprocess
 import urllib.request
+from typing import cast
 
 
-def kubectl(*args):
-    """Kubectl."""
+def kubectl(*args: str) -> str:
+    """Run kubectl in the llm namespace and return stdout."""
     return subprocess.check_output(["kubectl", "-n", "llm", *args], text=True)
 
 
@@ -23,8 +24,12 @@ urls = {
 }
 
 
-def request(path, payload=None, method=None):
-    """Request."""
+def request(
+    path: str,
+    payload: object | None = None,
+    method: str | None = None,
+) -> dict[str, object]:
+    """Call the LiteLLM admin API and return the decoded JSON object."""
     req = urllib.request.Request(
         base + path,
         headers=headers,
@@ -32,7 +37,7 @@ def request(path, payload=None, method=None):
         data=None if payload is None else json.dumps(payload).encode(),
     )
     with urllib.request.urlopen(req, timeout=30) as response:
-        return json.load(response)
+        return cast("dict[str, object]", json.load(response))
 
 
 for url in set(urls.values()):
@@ -42,14 +47,14 @@ for url in set(urls.values()):
         ):
             message = "Brand asset returned an unexpected content type"
             raise RuntimeError(message)
-current = request("/get/ui_theme_settings")["values"]
+current = cast("dict[str, dict[str, object]]", request("/get/ui_theme_settings"))["values"]
 if any(current.get(name) != url for name, url in urls.items()):
     request("/config/update", {"general_settings": {"store_model_in_db": True}}, method="POST")
     request("/update/ui_theme_settings", {**current, **urls})
     print("updated branding")
 else:
     print("branding unchanged")
-actual = request("/get/ui_theme_settings")["values"]
+actual = cast("dict[str, dict[str, object]]", request("/get/ui_theme_settings"))["values"]
 if any(actual.get(name) != url for name, url in urls.items()):
     message = "Branding readback failed"
     raise RuntimeError(message)

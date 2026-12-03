@@ -93,9 +93,7 @@ def test_all_sites_attempted_without_partial_success(
             message = "invalid batch"
             raise ValueError(message)
 
-    expected = [
-        (label, t) for label in ("home", "nl", "moscow") for t in ("udp", "tcp")
-    ]
+    expected = [(label, t) for label in ("home", "nl", "moscow") for t in ("udp", "tcp")]
     assert audit.KUBE == [
         "kubectl",
         "--context=Socrat",
@@ -152,12 +150,7 @@ def test_private_aaaa_refuses_incomplete_or_wrong_evidence(old, new):
 
 
 def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
-    wire = (
-        ";; Got answer:\n"
-        + NODATA
-        + "\n;; Got answer:\n"
-        + NODATA.replace(";monori.", ";cats.")
-    )
+    wire = ";; Got answer:\n" + NODATA + "\n;; Got answer:\n" + NODATA.replace(";monori.", ";cats.")
     names = ["monori.alchemmist.xyz", "cats.alchemmist.xyz"]
     audit.check_empty_aaaa(wire, names)
     with pytest.raises(ValueError, match="incomplete AAAA batch"):
@@ -172,8 +165,7 @@ def test_private_aaaa_does_not_discard_unaccounted_prefix(prefix):
 
 def test_aaaa_validator_accepts_each_committed_authority_soa():
     fleet = (
-        Path(__file__).resolve().parents[1]
-        / "deploy/public-web/private-dns-fleet/resources.yaml"
+        Path(__file__).resolve().parents[1] / "deploy/public-web/private-dns-fleet/resources.yaml"
     )
     seen = []
     for resource in yaml.safe_load_all(fleet.read_text(encoding="utf-8")):
@@ -183,18 +175,9 @@ def test_aaaa_validator_accepts_each_committed_authority_soa():
         (origin,) = [line.split()[1] for line in zone if line.startswith("$ORIGIN ")]
         (ttl,) = [line.split()[1] for line in zone if line.startswith("$TTL ")]
         (soa,) = [line for line in zone if line.startswith("@ IN SOA ")]
-        wire = (
-            origin
-            + " "
-            + ttl
-            + " "
-            + soa.removeprefix("@ ").replace("(", "").replace(")", "")
-        )
+        wire = origin + " " + ttl + " " + soa.removeprefix("@ ").replace("(", "").replace(")", "")
         audit.check_empty_aaaa(
-            NODATA.split(";; AUTHORITY SECTION:\n", 1)[0]
-            + ";; AUTHORITY SECTION:\n"
-            + wire
-            + "\n",
+            NODATA.split(";; AUTHORITY SECTION:\n", 1)[0] + ";; AUTHORITY SECTION:\n" + wire + "\n",
             ["monori.alchemmist.xyz"],
         )
         seen.append(resource["metadata"]["name"])

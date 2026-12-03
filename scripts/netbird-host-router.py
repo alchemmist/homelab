@@ -73,7 +73,7 @@ EXECUTABLE_MARKERS = (
 )
 
 
-def require(ok, message) -> None:
+def require(*, ok: bool, message: str) -> None:
     """Fail with the given message unless the constraint holds."""
     if not ok:
         raise ValueError(message)
@@ -130,7 +130,7 @@ def default_facts() -> dict[str, object]:
     }
 
 
-def parse_mib(value) -> int:
+def parse_mib(value: str | None) -> int:
     """Parse a Kubernetes-style memory limit such as "96m" into MiB."""
     match = re.fullmatch(r"([1-9][0-9]*)m", value or "")
     if match is None:
@@ -143,42 +143,44 @@ def client_image() -> str:
     """Return the verified, digest-pinned NetBird 0.82.0 client image reference."""
     item: dict[str, str] = json.loads(LOCK.read_text())["images"]["client"]
     require(
-        item["repository"] == "netbirdio/netbird" and item["tag"] == "0.82.0",
-        "client lock is not the pinned 0.82.0 image",
+        ok=item["repository"] == "netbirdio/netbird" and item["tag"] == "0.82.0",
+        message="client lock is not the pinned 0.82.0 image",
     )
     require(
-        re.fullmatch(r"sha256:[0-9a-f]{64}", item["digest"]) is not None,
-        "client digest invalid",
+        ok=re.fullmatch(r"sha256:[0-9a-f]{64}", item["digest"]) is not None,
+        message="client digest invalid",
     )
     return item["repository"] + ":" + item["tag"] + "@" + item["digest"]
 
 
-def _host_map(facts) -> dict[str, dict[str, object]]:
+def _host_map(facts: dict[str, object]) -> dict[str, dict[str, object]]:
     hosts = facts["hosts"]
     require(
-        isinstance(hosts, list) and [h.get("name") for h in hosts] == list(HOSTS),
-        "hosts must be exactly socrat-0 then socrat-2",
+        ok=isinstance(hosts, list) and [h.get("name") for h in hosts] == list(HOSTS),
+        message="hosts must be exactly socrat-0 then socrat-2",
     )
-    return {h["name"]: h for h in hosts}
+    hosts_list = cast("list[dict[str, object]]", hosts)
+    return {cast("str", h["name"]): h for h in hosts_list}
 
 
-def classify(host, address) -> str:
+def classify(host: dict[str, object], address: object) -> str:
     """Classify an address as input, forward, or unreachable for the host."""
-    ip = ipaddress.ip_address(address)
-    owned = {ipaddress.ip_address(item) for item in host["owned"]}
+    ip = ipaddress.ip_address(cast("str", address))
+    owned = {ipaddress.ip_address(item) for item in cast("list[str]", host["owned"])}
     if ip in owned:
         return "input"
-    for route in host["routes"]:
+    for route in cast("list[str]", host["routes"]):
         if ip in ipaddress.ip_network(route):
             return "forward"
     return "unreachable"
 
 
-def validate(facts) -> dict[str, object]:
+def validate(facts: dict[str, object]) -> dict[str, object]:
     """Enforce every reviewed invariant on the facts document after freezing."""
+    require(ok=isinstance(facts, dict), message="facts must be an object")
     require(
-        isinstance(facts, dict) and facts.get("schema_version") == 1,
-        "unsupported schema_version",
+        ok=facts.get("schema_version") == 1,
+        message="unsupported schema_version",
     )
     allowed = {
         "schema_version",
@@ -196,81 +198,91 @@ def validate(facts) -> dict[str, object]:
         "frontend_memory",
         "hosts",
     }
-    require(set(facts) == allowed, "unexpected or missing fact keys")
-    overlay = ipaddress.ip_network(facts["overlay_cidr"], strict=True)
+    require(ok=set(facts) == allowed, message="unexpected or missing fact keys")
+    overlay = ipaddress.ip_network(cast("str", facts["overlay_cidr"]), strict=True)
     require(
-        overlay.version == 4
+        ok=overlay.version == 4
         and overlay.subnet_of(ipaddress.IPv4Network("100.64.0.0/10"))
         and 16 <= overlay.prefixlen <= 24,
-        "overlay must be a CGNAT IPv4 /16 through /24",
+        message="overlay must be a CGNAT IPv4 /16 through /24",
     )
     for prefix in PROTECTED:
         require(
-            not overlay.overlaps(ipaddress.ip_network(prefix)),
-            "overlay overlaps " + prefix,
+            ok=not overlay.overlaps(ipaddress.ip_network(prefix)),
+            message="overlay overlaps " + prefix,
         )
-    iface = facts["interface"]
+    iface = cast("str", facts["interface"])
     require(
-        iface == IFACE and re.fullmatch(r"[a-z][a-z0-9-]{0,14}", iface) is not None,
-        "interface must be the dedicated nb-host name",
+        ok=iface == IFACE and re.fullmatch(r"[a-z][a-z0-9-]{0,14}", iface) is not None,
+        message="interface must be the dedicated nb-host name",
     )
     require(
-        iface not in FORBIDDEN_IFACES and not iface.startswith("wg"),
-        "interface collides with an existing device",
+        ok=iface not in FORBIDDEN_IFACES and not iface.startswith("wg"),
+        message="interface collides with an existing device",
     )
-    require(facts["frontend_port"] == FRONTEND_PORT, "frontend port must stay 8443")
-    require(facts["frontend_name"] == GRAFANA, "frontend name must be the Grafana hostname")
+    require(ok=facts["frontend_port"] == FRONTEND_PORT, message="frontend port must stay 8443")
     require(
-        facts["upstream_address"] == UPSTREAM_IP and facts["upstream_port"] == UPSTREAM_PORT,
-        "upstream must stay the verified Grafana listener 10.250.0.3:443",
-    )
-    require(
-        facts["ssh_address"] == SSH_ADDR,
-        "SSH target must stay the existing 10.250.0.2 address",
+        ok=facts["frontend_name"] == GRAFANA,
+        message="frontend name must be the Grafana hostname",
     )
     require(
-        type(facts["ssh_port"]) is int and facts["ssh_port"] in SSH_PORTS,
-        "SSH port must be exactly one of 22 or 2222",
+        ok=facts["upstream_address"] == UPSTREAM_IP and facts["upstream_port"] == UPSTREAM_PORT,
+        message="upstream must stay the verified Grafana listener 10.250.0.3:443",
     )
-    probe = facts["ssh_probe"]
+    require(
+        ok=facts["ssh_address"] == SSH_ADDR,
+        message="SSH target must stay the existing 10.250.0.2 address",
+    )
+    require(
+        ok=type(facts["ssh_port"]) is int and facts["ssh_port"] in SSH_PORTS,
+        message="SSH port must be exactly one of 22 or 2222",
+    )
+    probe = cast("dict[str, object] | None", facts["ssh_probe"])
     if probe is not None:
         require(
-            set(probe) == {"address", "accepted_port", "refused_ports", "method", "login"},
-            "ssh_probe keys invalid",
+            ok=set(probe) == {"address", "accepted_port", "refused_ports", "method", "login"},
+            message="ssh_probe keys invalid",
         )
         require(
-            probe["method"] == "tcp-connect" and probe["login"] is False,
-            "ssh_probe must be a non-login TCP connect",
+            ok=probe["method"] == "tcp-connect" and probe["login"] is False,
+            message="ssh_probe must be a non-login TCP connect",
         )
         require(
-            probe["address"] == SSH_ADDR and probe["accepted_port"] == facts["ssh_port"],
-            "ssh_port contradicts the TCP probe",
+            ok=probe["address"] == SSH_ADDR and probe["accepted_port"] == facts["ssh_port"],
+            message="ssh_port contradicts the TCP probe",
         )
         require(
-            isinstance(probe["refused_ports"], list)
-            and facts["ssh_port"] not in probe["refused_ports"],
-            "ssh_port was refused by the probe",
+            ok=isinstance(probe["refused_ports"], list)
+            and cast("int", facts["ssh_port"]) not in probe["refused_ports"],
+            message="ssh_port was refused by the probe",
         )
+        refused = cast("list[object]", probe["refused_ports"])
         require(
-            all(type(port) is int for port in probe["refused_ports"]),
-            "refused ports must be integers",
+            ok=all(type(port) is int for port in refused),
+            message="refused ports must be integers",
         )
-    url = facts["management_url"]
+    url = cast("str | None", facts["management_url"])
     if url is not None:
         require(
-            re.fullmatch(r"https://[a-z0-9.-]+(:443)?", url) is not None,
-            "management_url must be https://hostname",
+            ok=re.fullmatch(r"https://[a-z0-9.-]+(:443)?", url) is not None,
+            message="management_url must be https://hostname",
         )
-    require(parse_mib(facts["client_memory"]) >= 32, "client memory cap too small")
-    require(parse_mib(facts["frontend_memory"]) >= 16, "frontend memory cap too small")
+    require(
+        ok=parse_mib(cast("str", facts["client_memory"])) >= 32,
+        message="client memory cap too small",
+    )
+    require(
+        ok=parse_mib(cast("str", facts["frontend_memory"])) >= 16,
+        message="frontend memory cap too small",
+    )
     hosts = _host_map(facts)
     require(
-        len({hosts[name]["failure_domain"] for name in HOSTS}) == 2,
-        "failure domains must differ",
+        ok=len({hosts[name]["failure_domain"] for name in HOSTS}) == 2,
+        message="failure domains must differ",
     )
     for host in hosts.values():
         require(
-            set(host)
+            ok=set(host)
             == {
                 "name",
                 "failure_domain",
@@ -283,21 +295,21 @@ def validate(facts) -> dict[str, object]:
                 "sudo_nopass",
                 "runtime",
             },
-            "host keys invalid",
+            message="host keys invalid",
         )
         require(
-            host["egress_iface"] == "wg-socrat",
-            "egress interface is the existing mesh interface",
+            ok=host["egress_iface"] == "wg-socrat",
+            message="egress interface is the existing mesh interface",
         )
         require(
-            host["runtime"] in {None, "docker", "host"},
-            "runtime must be docker, host, or unknown",
+            ok=host["runtime"] in {None, "docker", "host"},
+            message="runtime must be docker, host, or unknown",
         )
         require(
-            type(host["sudo_nopass"]) is bool
+            ok=type(host["sudo_nopass"]) is bool
             and type(cast("int", host["mem_available_kib"])) is int
             and cast("int", host["mem_available_kib"]) > 0,
-            "host privilege or memory fact invalid",
+            message="host privilege or memory fact invalid",
         )
         owned = cast("list[str]", host["owned"])
         public = cast("list[str]", host["public_addresses"])
@@ -306,35 +318,35 @@ def validate(facts) -> dict[str, object]:
         for route in cast("list[str]", host["routes"]):
             ipaddress.ip_network(route, strict=False)
     require(
-        ipaddress.ip_address(SSH_ADDR)
+        ok=ipaddress.ip_address(SSH_ADDR)
         in {ipaddress.ip_address(item) for item in cast("list[str]", hosts["socrat-2"]["owned"])},
-        "socrat-2 must own 10.250.0.2; that is what makes SSH INPUT on that host",
+        message="socrat-2 must own 10.250.0.2; that is what makes SSH INPUT on that host",
     )
     require(
-        ipaddress.ip_address(SSH_ADDR)
+        ok=ipaddress.ip_address(SSH_ADDR)
         not in {
             ipaddress.ip_address(item) for item in cast("list[str]", hosts["socrat-0"]["owned"])
         },
-        "socrat-0 must not own the SSH target",
+        message="socrat-0 must not own the SSH target",
     )
     require(
-        classify(hosts["socrat-2"], SSH_ADDR) == "input",
-        "socrat-2 delivery must be INPUT",
+        ok=classify(hosts["socrat-2"], SSH_ADDR) == "input",
+        message="socrat-2 delivery must be INPUT",
     )
     require(
-        classify(hosts["socrat-0"], SSH_ADDR) == "forward",
-        "socrat-0 delivery must be FORWARD",
+        ok=classify(hosts["socrat-0"], SSH_ADDR) == "forward",
+        message="socrat-0 delivery must be FORWARD",
     )
     routers = [name for name in HOSTS if classify(hosts[name], SSH_ADDR) == "forward"]
     require(
-        routers == ["socrat-0"],
-        "SSH has one routing peer; socrat-2 cannot be a second router for its own address",
+        ok=routers == ["socrat-0"],
+        message="SSH has one routing peer; socrat-2 cannot be a second router for its own address",
     )
     validated: dict[str, object] = facts
     return validated
 
 
-def blockers_for(facts) -> tuple[list[str], list[str]]:
+def blockers_for(facts: dict[str, object]) -> tuple[list[str], list[str]]:
     """Return deployment blockers and operator notes derived from the validated facts."""
     facts = validate(facts)
     hosts = _host_map(facts)
@@ -352,7 +364,9 @@ def blockers_for(facts) -> tuple[list[str], list[str]]:
             )
     vps = hosts["socrat-2"]
     avail = cast("int", vps["mem_available_kib"]) / 1024
-    need = parse_mib(facts["client_memory"]) + parse_mib(facts["frontend_memory"])
+    client_mib = parse_mib(cast("str", facts["client_memory"]))
+    frontend_mib = parse_mib(cast("str", facts["frontend_memory"]))
+    need = client_mib + frontend_mib
     if vps["mem_available_kib"] == VPS_OBSERVED_KIB:
         notes.append("socrat-2 MemAvailable is 446 MiB (455948 KiB)")
     else:
@@ -370,7 +384,7 @@ def blockers_for(facts) -> tuple[list[str], list[str]]:
         )
     notes.append(
         "SSH %s:%d is INPUT on socrat-2 and FORWARD only on socrat-0; route HA is false"
-        % (SSH_ADDR, facts["ssh_port"])
+        % (SSH_ADDR, cast("int", facts["ssh_port"]))
     )
     notes.append(
         "Grafana listeners are separate overlay destinations on TCP %d, upstream %s:%d"
@@ -379,11 +393,11 @@ def blockers_for(facts) -> tuple[list[str], list[str]]:
     return blockers, notes
 
 
-def bind_allowed(address, overlay_cidr) -> bool:
+def bind_allowed(address: object, overlay_cidr: object) -> bool:
     """Return True only for a dedicated, non-loopback address inside the overlay."""
     try:
-        addr = ipaddress.ip_address(address)
-        overlay = ipaddress.ip_network(overlay_cidr, strict=True)
+        addr = ipaddress.ip_address(cast("str", address))
+        overlay = ipaddress.ip_network(cast("str", overlay_cidr), strict=True)
     except (TypeError, ValueError):
         return False
     if addr.is_unspecified or addr.is_loopback or addr.is_multicast or addr.is_link_local:
@@ -396,7 +410,7 @@ def bind_allowed(address, overlay_cidr) -> bool:
     return True
 
 
-def roles(facts) -> dict[str, dict[str, object]]:
+def roles(facts: dict[str, object]) -> dict[str, dict[str, object]]:
     """Summarize each host's SSH delivery and Grafana roles from validated facts."""
     facts = validate(facts)
     hosts = _host_map(facts)
@@ -411,9 +425,9 @@ def roles(facts) -> dict[str, dict[str, object]]:
     }
 
 
-def _nft(host, facts) -> str:
-    iface = facts["interface"]
-    port = facts["frontend_port"]
+def _nft(host: dict[str, object], facts: dict[str, object]) -> str:
+    iface = cast("str", facts["interface"])
+    port = cast("int", facts["frontend_port"])
     lines = [
         f"add table ip {TABLE}",
         f"add chain ip {TABLE} input {{ type filter hook input priority -50; policy accept; }}",
@@ -433,7 +447,7 @@ def _nft(host, facts) -> str:
                 iface,
                 host["egress_iface"],
                 facts["ssh_address"],
-                facts["ssh_port"],
+                cast("int", facts["ssh_port"]),
             )
         )
         lines.append(
@@ -446,7 +460,7 @@ def _nft(host, facts) -> str:
                 iface,
                 host["egress_iface"],
                 facts["ssh_address"],
-                facts["ssh_port"],
+                cast("int", facts["ssh_port"]),
                 host["snat_address"],
             )
         )
@@ -468,19 +482,19 @@ cat >"$tmp" <<'NFT'
 """
 
 
-def assign_overlay(script, address, overlay_cidr) -> str:
+def assign_overlay(script: str, address: object, overlay_cidr: object) -> str:
     """Substitute the concrete overlay IP into the verified firewall script."""
     require(
-        bind_allowed(address, overlay_cidr),
-        "overlay address is not a dedicated NetBird address",
+        ok=bind_allowed(address, overlay_cidr),
+        message="overlay address is not a dedicated NetBird address",
     )
-    require(script.count(OVERLAY_TOKEN) >= 1, "firewall script lost its overlay token")
-    concrete = str(ipaddress.ip_address(address))
+    require(ok=script.count(OVERLAY_TOKEN) >= 1, message="firewall script lost its overlay token")
+    concrete = str(ipaddress.ip_address(cast("str", address)))
     concrete_script: str = script.replace(OVERLAY_TOKEN, concrete)
     return concrete_script
 
 
-def firewall_rules(script, chain) -> list[str]:
+def firewall_rules(script: str, chain: str) -> list[str]:
     """Extract the rules declared for the given nftables chain from the script."""
     rules = []
     for line in script.splitlines():
@@ -489,7 +503,7 @@ def firewall_rules(script, chain) -> list[str]:
     return rules
 
 
-def _up_script(facts) -> str:
+def _up_script(facts: dict[str, object]) -> str:
     forbidden = "|".join(sorted(FORBIDDEN_IFACES | {"wg-*"}))
     return """#!/bin/sh
 set -eu
@@ -544,7 +558,7 @@ wait "$pid"
 """.format(facts["interface"], forbidden, URL_TOKEN)
 
 
-def _frontend_source(facts) -> str:
+def _frontend_source(facts: dict[str, object]) -> str:
     return """# Generated listener. Binds only to an enrolled NetBird overlay address.
 import os
 import select
@@ -692,15 +706,15 @@ if __name__ == "__main__":
     serve(os.environ.get("NB_OVERLAY_IP", ""))
 """ % (
         facts["frontend_name"],
-        facts["frontend_port"],
+        cast("int", facts["frontend_port"]),
         facts["upstream_address"],
-        facts["upstream_port"],
+        cast("int", facts["upstream_port"]),
         facts["overlay_cidr"],
         PROTECTED,
     )
 
 
-def _unit(host, facts, image, runtime) -> str:
+def _unit(host: dict[str, object], facts: dict[str, object], image: str, runtime: object) -> str:
     disable = "true" if host["name"] == "socrat-2" else "false"
     common = [
         "[Unit]",
@@ -711,7 +725,7 @@ def _unit(host, facts, image, runtime) -> str:
         f"Environment=NB_DISABLE_SERVER_ROUTES={disable}",
         "Restart=on-failure",
         "RestartSec=5",
-        "MemoryMax={}".format(facts["client_memory"].upper()),
+        "MemoryMax={}".format(cast("str", facts["client_memory"]).upper()),
     ]
     if runtime == "docker":
         common.append("NoNewPrivileges=true")
@@ -742,7 +756,7 @@ def _unit(host, facts, image, runtime) -> str:
     return "\n".join(common)
 
 
-def _frontend_unit(facts) -> str:
+def _frontend_unit(facts: dict[str, object]) -> str:
     return """[Unit]
 Description=Grafana-only NetBird frontend
 After=netbird-host-router.service
@@ -759,10 +773,10 @@ MemoryMax={}
 RestrictAddressFamilies=AF_INET
 [Install]
 WantedBy=multi-user.target
-""".format(facts["frontend_memory"].upper())
+""".format(cast("str", facts["frontend_memory"]).upper())
 
 
-def _playbook(host) -> str:
+def _playbook(host: dict[str, object]) -> str:
     tasks = """---
 - name: Install the reviewed NetBird host-router files for {}
   hosts: "{}"
@@ -797,12 +811,12 @@ def _playbook(host) -> str:
     return tasks
 
 
-def _client_env(facts) -> str:
+def _client_env(facts: dict[str, object]) -> str:
     url = facts["management_url"] or URL_TOKEN
     return f"NB_MANAGEMENT_URL={url}\n"
 
 
-def assert_clean(filename, content) -> None:
+def assert_clean(filename: str, content: str) -> None:
     """Require that a rendered file contains no forbidden privilege-escalation markers."""
     markers: tuple[str, ...] = EXECUTABLE_MARKERS
     if filename == "grafana-frontend.py":
@@ -822,12 +836,12 @@ def assert_clean(filename, content) -> None:
         )
     for marker in markers:
         require(
-            marker not in content,
-            f"{filename} contains forbidden marker {marker}",
+            ok=marker not in content,
+            message=f"{filename} contains forbidden marker {marker}",
         )
 
 
-def render_host(host, facts, image) -> dict[str, str]:
+def render_host(host: dict[str, object], facts: dict[str, object], image: str) -> dict[str, str]:
     """Render and host-verify every deployment file for one host."""
     runtime = host["runtime"] or "docker"
     files = {
@@ -844,48 +858,48 @@ def render_host(host, facts, image) -> dict[str, str]:
     for name, content in files.items():
         assert_clean(name, content)
         require(
-            "--allow-server-ssh=false" in files["netbird-up.sh"],
-            "NetBird SSH must be off",
+            ok="--allow-server-ssh=false" in files["netbird-up.sh"],
+            message="NetBird SSH must be off",
         )
     if host["name"] == "socrat-2":
         require(
-            "10.250.0.2" not in files["table.nft.sh"],
-            "socrat-2 firewall must not target its own SSH address",
+            ok="10.250.0.2" not in files["table.nft.sh"],
+            message="socrat-2 firewall must not target its own SSH address",
         )
         require(
-            "ip_forward" not in "\n".join(files.values()),
-            "socrat-2 plan must not enable forwarding",
+            ok="ip_forward" not in "\n".join(files.values()),
+            message="socrat-2 plan must not enable forwarding",
         )
         require(
-            "NB_DISABLE_SERVER_ROUTES=true" in files["netbird-host-router.service"],
-            "socrat-2 must disable NetBird server routes",
+            ok="NB_DISABLE_SERVER_ROUTES=true" in files["netbird-host-router.service"],
+            message="socrat-2 must disable NetBird server routes",
         )
     else:
         require(
-            "NB_DISABLE_SERVER_ROUTES=false" in files["netbird-host-router.service"],
-            "socrat-0 keeps server routes so the single SSH forward can be advertised",
+            ok="NB_DISABLE_SERVER_ROUTES=false" in files["netbird-host-router.service"],
+            message="socrat-0 keeps server routes so the single SSH forward can be advertised",
         )
         forward = firewall_rules(files["table.nft.sh"], "forward")
         require(
-            any(
-                facts["ssh_address"] in line
-                and "dport %d" % facts["ssh_port"] in line
+            ok=any(
+                cast("str", facts["ssh_address"]) in line
+                and "dport %d" % cast("int", facts["ssh_port"]) in line
                 and line.endswith("accept")
                 for line in forward
             ),
-            "socrat-0 forward rule missing",
+            message="socrat-0 forward rule missing",
         )
         require(
-            not any(
-                "dport %d" % facts["ssh_port"] in line
+            ok=not any(
+                "dport %d" % cast("int", facts["ssh_port"]) in line
                 for line in firewall_rules(files["table.nft.sh"], "input")
             ),
-            "socrat-0 must not accept SSH on INPUT",
+            message="socrat-0 must not accept SSH on INPUT",
         )
     return files
 
 
-def build(facts) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
+def build(facts: dict[str, object]) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
     """Build the full plan document and rendered file set from the validated facts."""
     facts = validate(facts)
     image = client_image()
@@ -919,7 +933,7 @@ def build(facts) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
             "mode": "separate-overlay-destinations",
             "port": facts["frontend_port"],
             "name": facts["frontend_name"],
-            "upstream": "%s:%d" % (facts["upstream_address"], facts["upstream_port"]),
+            "upstream": "%s:%d" % (facts["upstream_address"], cast("int", facts["upstream_port"])),
             "shared_vip_published": False,
             "policies": ["overlay-peer:socrat-0", "overlay-peer:socrat-2"],
         },
@@ -929,16 +943,16 @@ def build(facts) -> tuple[dict[str, object], dict[str, dict[str, str]]]:
     return plan, rendered
 
 
-def _outside_worktree(path) -> bool:
+def _outside_worktree(path: str) -> bool:
     resolved = Path(path).resolve()
     return not resolved.is_relative_to(ROOT.resolve())
 
 
-def write_plan(out, plan, rendered) -> None:
+def write_plan(out: str, plan: dict[str, object], rendered: dict[str, dict[str, str]]) -> None:
     """Materialize the digested plan and per-host rendered files into a new directory."""
-    require(_outside_worktree(out), "--out must be outside the Git worktree")
+    require(ok=_outside_worktree(out), message="--out must be outside the Git worktree")
     target = Path(out)
-    require(not target.exists(), "--out must be a new directory")
+    require(ok=not target.exists(), message="--out must be a new directory")
     target.mkdir(parents=True)
     (target / "plan.json").write_text(json.dumps(plan, indent=2, sort_keys=True) + "\n")
     for name, files in rendered.items():
@@ -951,12 +965,12 @@ def write_plan(out, plan, rendered) -> None:
                 path.chmod(0o755 if filename.endswith(".sh") else 0o644)
 
 
-def _safe_rel(rel) -> Path:
+def _safe_rel(rel: str) -> Path:
     path = Path(rel)
-    require(not path.is_absolute() and ".." not in path.parts, "owned path escapes")
+    require(ok=not path.is_absolute() and ".." not in path.parts, message="owned path escapes")
     require(
-        "wireguard" not in path.parts and "ssh" not in path.parts,
-        "owned path collides with existing config",
+        ok="wireguard" not in path.parts and "ssh" not in path.parts,
+        message="owned path collides with existing config",
     )
     return path
 
@@ -981,19 +995,21 @@ OWNED = {
 }
 
 
-def apply_tree(plan_dir, root, host, overlay_ip=None) -> list[str]:
+def apply_tree(
+    plan_dir: str | Path, root: str | Path, host: str, overlay_ip: str | None = None
+) -> list[str]:
     """Verify digests and write the reviewed files into the target root directory."""
     plan_dir = Path(plan_dir)
     root = Path(root)
     plan = json.loads((plan_dir / "plan.json").read_text())
-    require(plan.get("apply_allowed") is True, "apply refused: blockers remain")
-    require(host in HOSTS, "unknown host")
+    require(ok=plan.get("apply_allowed") is True, message="apply refused: blockers remain")
+    require(ok=host in HOSTS, message="unknown host")
     files = {}
     for filename, digest in plan["digests"][host].items():
         content = (plan_dir / host / filename).read_text()
         require(
-            hashlib.sha256(content.encode()).hexdigest() == digest,
-            "plan file digest mismatch: " + filename,
+            ok=hashlib.sha256(content.encode()).hexdigest() == digest,
+            message="plan file digest mismatch: " + filename,
         )
         assert_clean(filename, content)
         files[filename] = content
@@ -1012,8 +1028,8 @@ def apply_tree(plan_dir, root, host, overlay_ip=None) -> list[str]:
     for rel, (filename, mode) in mapping.items():
         rel_path = _safe_rel(rel)
         dest = (root / rel_path).resolve()
-        require(dest.is_relative_to(root.resolve()), "destination escapes --root")
-        require(not dest.is_symlink(), "refusing symlink destination")
+        require(ok=dest.is_relative_to(root.resolve()), message="destination escapes --root")
+        require(ok=not dest.is_symlink(), message="refusing symlink destination")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(files[filename])
         os.chmod(dest, mode)
@@ -1024,7 +1040,7 @@ def apply_tree(plan_dir, root, host, overlay_ip=None) -> list[str]:
     return written
 
 
-def main(argv) -> int:
+def main(argv: list[str]) -> int:
     """Dispatch the check, plan, or apply subcommand."""
     parser = argparse.ArgumentParser(
         description="Plan NetBird peers on existing socrat-0 and socrat-2 hosts"

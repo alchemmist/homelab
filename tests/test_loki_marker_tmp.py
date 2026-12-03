@@ -84,6 +84,7 @@ class LokiMarkerScratchTests(unittest.TestCase):
                     ],
                     text=True,
                     capture_output=True,
+                    check=False,
                 )
                 if phase == "typo":
                     assert result.returncode != 0

@@ -5,6 +5,13 @@ title: Как задеплоить сервис на кластере
 
 Штатная цепочка: **репозиторий сервиса → GitHub Actions → Harbor → коммит версии в homelab → Argo CD → Kubernetes**. Версия и конфигурация живут в Git; CI не делает `helm upgrade`, `kubectl set image` или `argocd app sync`.
 
+## Быстрый старт: что указывает автор, что проверяет платформа
+
+1. **Один onboarding PR.** Укажите владельца (активный Rancher ID), исходный репозиторий, Harbor image/digest, порт, readiness, лимиты и выбор: внутренний сервис или публичный HTTPS с точным доменом. Перечислите только **имена** нужных Secrets и ключей. База, миграция, диск и backup нужны не всем: описывайте только используемые зависимости. В PR подготовьте namespace и права владельца отдельно от первого запуска Pod.
+2. **До мержа** из checkout homelab запустите `python3 scripts/deploy-doctor.py <app>` (Helm 3 и PyYAML). Для стандартного локального chart с `deploy/<app>/values.yaml` команда покажет namespace, TLS-хосты, настройку auto-sync и внешние Secret/ConfigMap, используемые через env, volumes и imagePullSecrets. Сверьте результат с заявкой. Это проверка рендера, не доступа к кластеру.
+3. **После подготовки namespace** автор заполняет свои Secrets. `python3 scripts/deploy-doctor.py <app> --context <контекст-Socrat>` проверяет наличие перечисленных объектов и непустых явно указанных ключей без вывода значений. Нужен `get` на эти объекты; `BLOCKED` означает, что проверка не пройдена, в том числе из-за RBAC. Не выдавайте доступ на список всех Secrets ради проверки.
+4. **Приёмка первого и второго релиза:** отдельно проверьте фактический pull, готовность DB/Grants (если нужны), миграцию, DNS и HTTPS снаружи. После публикации следующей версии убедитесь, что коммит изменил нужные digest, Argo применил его и Deployment готов. Doctor не проверяет эти этапы и не создаёт ресурсы.
+
 ## 0. Получить доступ и согласовать границы
 
 Нужны личный Authentik/MFA, права на репозиторий сервиса и review изменений [homelab](https://github.com/alchemmist/homelab), project membership в [Harbor](https://harbor.socrat.alchemmist.xyz) и scoped доступ в [Argo CD](https://argocd.socrat.alchemmist.xyz). Вход через OIDC не выдаёт автоматически push/delete, cluster-admin или право менять чужие приложения.

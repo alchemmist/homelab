@@ -8,13 +8,13 @@
       ansible.builtin.copy:
         src: ../scripts/wg-peer15-relay.py
         dest: /usr/local/libexec/homelab-wg-peer35-relay.py
-        mode: '0755'
+        mode: "0755"
       notify: Restart peer35 relay
     - name: Install peer35 unit
       ansible.builtin.copy:
         src: wg-peer35-relay.service
         dest: /etc/systemd/system/homelab-wg-peer35-relay.service
-        mode: '0644'
+        mode: "0644"
       notify: Restart peer35 relay
     - name: Enable private relay
       ansible.builtin.systemd_service:
@@ -38,23 +38,25 @@
       ansible.builtin.file:
         path: /var/lib/node_exporter/textfile_collector
         state: directory
-        mode: '0755'
+        mode: "0755"
     - name: Install directed mesh probe
       ansible.builtin.copy:
         src: ../scripts/wg-mesh-probe.py
         dest: /usr/local/libexec/wg-mesh-probe.py
-        mode: '0755'
+        mode: "0755"
     - name: Install inventory-derived probe unit
       ansible.builtin.copy:
         dest: /etc/systemd/system/wg-mesh-probe.service
-        mode: '0644'
+        mode: "0644"
         content: |
           [Unit]
           Description=Check all remote peers through wg-socrat
           After=wg-quick@wg-socrat.service
           [Service]
           Type=oneshot
-          ExecStart=/usr/bin/python3 /usr/local/libexec/wg-mesh-probe.py {{ inventory_hostname }} {% for name, peer in wg_socrat_nodes | dictsort if name != inventory_hostname %} {{ name }}={{ peer.address }}{% endfor %}
+          ExecStart=/usr/bin/python3 /usr/local/libexec/wg-mesh-probe.py {{ inventory_hostname }}
+            {%- for name, peer in wg_socrat_nodes | dictsort
+            if name != inventory_hostname %} {{ name }}={{ peer.address }}{% endfor %}
 
           NoNewPrivileges=true
           CapabilityBoundingSet=CAP_NET_RAW
@@ -64,7 +66,7 @@
     - name: Install mesh probe timer
       ansible.builtin.copy:
         dest: /etc/systemd/system/wg-mesh-probe.timer
-        mode: '0644'
+        mode: "0644"
         content: |
           [Unit]
           Description=Measure mesh reachability every minute

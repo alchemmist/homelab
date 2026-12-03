@@ -73,7 +73,10 @@ server:
     - name: ui-language
       configMap: {name: authentik-ui-language-v1}
   volumeMounts:
-    - {name: ui-language, mountPath: /authentik/root/ui_language.py, subPath: ui_language.py, readOnly: true}
+    - name: ui-language
+      mountPath: /authentik/root/ui_language.py
+      subPath: ui_language.py
+      readOnly: true
   env:
     - {name: DJANGO_SETTINGS_MODULE, value: authentik.root.ui_language}
     - {name: AUTHENTIK_POSTGRESQL__CONN_OPTIONS, value: eyJvcHRpb25zIjoiLWMgaml0PW9mZiJ9}
