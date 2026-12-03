@@ -4,7 +4,7 @@ The chart runs the primary VPN configuration in one Kubernetes Deployment, Helm 
 
 | Container | Application version | Active database directory | Runtime assets |
 | --- | --- | --- | --- |
-| `primary` | 3.10.2, pinned image digest | `/srv/x-ui-lab/db` | Container image |
+| `primary` | 3.11.0, runtime verified 3 December 2026 UTC; pinned image digest | `/srv/x-ui-lab/db` | Container image |
 
 The deployment uses `hostNetwork`, `dnsPolicy: Default`, a single replica, and `Recreate`. The primary container uses the `/srv/x-ui-lab` database and runtime. Its database directory must already exist, and its panel and Trojan listeners are checked at startup. The former compatibility database is not mounted by the normal workload.
 
@@ -154,7 +154,7 @@ The watchdog resumes after maintenance. Failures restore the previous Helm
 revision and recovery runtime; database backups are never restored over live
 writers. A future schema-changing upgrade needs its own database rollback review.
 
-The live application reports 3.10.2, both containers are Ready, the authenticated
+At that upgrade checkpoint the application reported 3.10.2, both containers are Ready, the authenticated
 public Trojan TLS/WebSocket probe passed, and native recovery validation passed.
 Backups and the previous dormant runtime are retained on the VPS at
 `/var/backups/homelab-vpn/upgrade-8ocf8AuD`. Chart rendering and VPN verifier/failover
@@ -183,3 +183,41 @@ and TestAWGDevicePing on the node inside an unprivileged user/network namespace
 with only loopback up. The tests used real UDP sockets and channel TUN fixtures;
 neither contacted the candidate Service. Both executables and their temporary
 node directory were removed. The host network, x-ui and relay were unchanged.
+
+### Handoff for the two disposable panel peers
+
+On 3 December the running primary returned `3.11.0` from `/app/x-ui -v` and
+its Deployment image matched the primary digest in `charts/x-ui/values.yaml`.
+Do not use the historical 3.10.2 checkpoint as the current UI contract. Upstream
+[v3.11.0 client controller](https://github.com/MHSanaei/3x-ui/blob/c621ba9014a6aa21fd7c9ecf45655e44e24ebf13/internal/web/controller/client.go)
+has individual create and delete operations. Its client UI supports per-peer
+configuration; a full database or all-clients export is not needed. Source
+inspection and a version read do not authenticate an operator to the panel.
+
+Use the native panel's authorized operator session to create two distinct,
+uniquely named disposable clients, each attached **only** to its intended
+existing inbound (WireGuard 32085 or AmneziaWG 32086). Do not edit the inbound
+listener, attach a real subscriber, or use an existing client's keys. Let the
+panel allocate peer addresses. Transfer only the two per-client configurations
+privately to a disposable witness directory (0700; individual files 0600).
+Record only node, file paths and nonsecret fixture labels in the handoff; do
+not paste subscription URLs, QR codes, cookies or config contents. On expiry
+or abort, remove only those two named clients in the panel and destroy files;
+record revocation separately from a successful payload test. A DNS response
+outside the tunnel, or directly from the NL backend, does not pass the gate.
+
+Use the [interface-bound payload witness](../../../deploy/public-web/vpn-payload-check/README.md)
+for the isolated client's HOME DNS checks. A successful ordinary `dig` from the
+host is not a substitute; creating the authenticated tunnel is a separate step.
+
+**Do not request an administrator bearer just for two profiles.** In the
+[verified version's scope middleware](https://github.com/MHSanaei/3x-ui/blob/c621ba9014a6aa21fd7c9ecf45655e44e24ebf13/internal/web/controller/api.go),
+monitor cannot create/delete clients. The node-sync allowlist includes individual
+client creation and deletion, but not individual client link retrieval; it also
+permits unrelated inbound changes and Xray restart. Node-admin is no narrower.
+None of those scopes is a two-peer, two-inbound grant. Token lifetime limits time,
+not accessible resources. Prefer an operator exporting just the two synthetic
+profiles via the already authorized UI and retaining responsibility for revocation.
+Do not work around the missing link permission with a full inbound/client export,
+node credentials or a database read. No panel call is required to verify these
+upstream scope definitions.

@@ -25,3 +25,12 @@ nameservers and address. Existing Pods do not inherit a new resolver file:
 if a CoreDNS replica needs replacement, confirm the other is Ready first and
 verify both endpoints afterwards. Removing the hook with the old lease can
 reintroduce REFUSED. Do not restart the cluster or edit generated resolv.conf.
+
+3 December follow-up: socrat-5's actual `/etc/resolv.conf` still contained
+only `.13`, `.45` and `.47`. Both CoreDNS Pods were Ready (socrat-1 and
+socrat-0). Two direct metrics reads 60 seconds apart with unchanged process
+start times saw 39 NOERROR + 2 NXDOMAIN from 192.168.0.1 and 21 NOERROR +
+2 NXDOMAIN from 8.8.8.8. No forwarded REFUSED or SERVFAIL increment, no `.46`
+upstream series, no synthetic DNS queries, restarts or webhook replays. These
+counters do not name queried hosts or cover cache hits/client-side failures;
+they do not establish that the DHCP upstream was repaired.

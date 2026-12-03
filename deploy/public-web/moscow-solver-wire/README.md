@@ -61,3 +61,91 @@ a pre-existing cluster role before baseline; it was not counted or overwritten.
 The successful run used uniquely named cluster RBAC, removed its resources and
 namespaces, and stopped the VM. No ACME, cert-manager-generated Ingress,
 production NetworkPolicy, public HTTP listener or certificate lifecycle tested.
+
+Policy follow-up, 2026-12-03 UTC: repeated the native Ingress rehearsal using
+Pod clients, the rendered `private-probes` policy and the fixture solver policy
+adapted only to the blog namespace and solver Pod selector. Authorized requests
+through Traefik observed 404 → exact 200 → 404; root neighbor stayed available,
+wrong host/adjacent path stayed 404, and the solver remained Ready. Direct probe
+Pod → solver:8089 and unlabelled control Pod → controller:8080 both failed to
+connect. On the *same* control Pod adding the probe label yielded the exact
+response, then removing it again prevented a fresh connection. This tests a
+label selector, not who may assign labels or how quickly existing sessions die.
+The first attempt expected curl timeout only; the local CNI rejected the
+connection instead (curl 7, no HTTP status). It did not complete the withdrawal
+sequence. The complete run checked no connection plus the positive control,
+removed temporary RBAC and namespaces and stopped the VM. No external traffic,
+real Order or change to production policy.
+
+### Controller-generated HTTP-01 lifecycle — private CA, 3 December 2026 UTC
+
+Installed the repository's cert-manager v1.21.3 chart in the disposable k3s VM.
+Used a namespaced fixture Issuer with a verified CA bundle, local Pebble v2.10.3
+(commit `5caaab384f267491d407b1ecaf2286cb69078fc4`), a ClusterIP frontend name,
+and the Moscow native provider only. No public ACME directory, public name,
+production account, real profile, or production Secret involved. Unlike the Pod
+policy rehearsal above, the lab CA and cert-manager self-check were not fenced
+by the Moscow production NetworkPolicy. Do not combine these as one result.
+
+cert-manager created the Challenge-owned class-traefik Ingress; its controller
+owner UID matched the live Challenge. A fresh request returned the exact key
+authorization without logging it. The Certificate became Ready, and Challenge,
+Ingress, solver Pod and Service disappeared automatically. In the first trial
+API cleanup did not immediately imply the expected HTTP 404. The second trial
+required an independent fresh wire observation and obtained 404 on the old path.
+This was a private first issuance, not trusted public issuance or renewal. The
+fixture namespaces, RBAC, IngressClass, cert-manager installation and CRDs were
+removed; the lab CA stopped, temporary endpoint key removed, and VM stopped.
+
+### Self-check under the private listener policy — 3 December 2026 UTC
+
+Repeated private CA issuance with the chart's actual `private-probes` ingress
+policy and a blog solver policy selecting generated `acme.cert-manager.io/http01-solver=true`
+Pods (only Moscow controller to solver TCP/8089). The node could retrieve the
+exact presented response via the frontend ClusterIP while cert-manager reported
+self-check transport failure for more than 12 seconds. In the **lab only**, an
+additive rule admitted the cert-manager controller's namespace AND Pod selector
+to the Traefik Pods on TCP/8080. The same Challenge UID progressed to issuance;
+the Certificate became Ready. Confirmed Challenge, solver Ingress, Service and
+Pod gone and verified a fresh HTTP 404. One earlier trial sampled backend cleanup
+too soon; two earlier Issuer submissions failed before admission while webhook
+CA injection was pending. No TLS bypass. The CA ran on the VM node: this proves
+neither a public CA's reachability nor the packet source after external NAT.
+Do not apply the fixture rule to production based on this test. Removed fixture
+resources, cert-manager, its two leader leases and temporary endpoint key;
+stopped CA and VM. No changes to public DNS, ports, credentials or issuer.
+
+### CA validation is a separate network path — 3 December 2026 UTC
+
+Moved Pebble from the VM node into a separate fixture-ca namespace with a
+ClusterIP-only endpoint and verified TLS. Kept the cert-manager controller's
+self-check allowance and the solver backend policy. The node got the exact
+presented bytes, but a fresh request from the CA Pod could not connect and the
+actual ACME Order became **invalid**. Removed the failed fixture Certificate and
+waited for its Order and Challenge to disappear. An additive rule allowing only
+that CA namespace AND validator Pod selector to Traefik TCP/8080 let a fresh
+fixture Certificate for the same name become Ready. The generated solver route
+returned the exact response and was withdrawn (fresh 404); solver objects were
+removed. This was a **new Order**, not recovery of the invalid one or renewal.
+No external CA addresses were inferred: the fixture Pod selector is not a
+production allowlist and no public port was exposed. Removed fixture namespaces,
+chart/CRDs, RBAC, leader leases and temporary endpoint key; stopped the VM.
+
+### Scheduled private renewal and served leaf rotation — 3 December 2026 UTC
+
+Kept separate lab CA Pod and controller self-check permissions, solver backend
+policy and a native TLS Ingress referring to the fixture Certificate's Secret.
+Disabled Pebble authorization reuse and selected the 120-second default profile
+explicitly. An earlier unpinned-profile run only verified revision 1 during its
+210-second observation; Pebble may choose any configured profile when omitted.
+No renewal command, Certificate edit, deletion, clock change or Secret read.
+
+Same Certificate UID and generation: revision 1 validity 01:26:19–01:28:18 UTC,
+renewal scheduled 01:27:38; revision 2 validity began 01:27:56 UTC. Two distinct
+Challenge UIDs and paths returned their exact key authorizations. For each revision,
+a fresh Traefik TLS handshake verified the hostname and fixture root and its leaf
+SHA-256 matched the owned revision's CertificateRequest. The fingerprints differed.
+Both retired challenge paths returned 404 after revision 2. This was a private CA,
+not public trust, external DNS, a production renewal or isolated-site acceptance.
+Removed test resources, chart/CRDs, leader leases and temporary endpoint key and
+root file; stopped VM. No changes to production.

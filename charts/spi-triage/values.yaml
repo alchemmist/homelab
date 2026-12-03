@@ -21,6 +21,7 @@ s3Evidence:
 durableWaitEnabled: false
 llmMinuteTokens: 30000
 queueUI:
+  nlEdgeIngress: false
   enabled: false
   nodeName: socrat-3
   authEgressCIDRs: []

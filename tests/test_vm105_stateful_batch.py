@@ -144,6 +144,10 @@ def expect_spi_cutover(
 ) -> None:
     """Extend the pinned SPI render by the committed storage cutover, not the live chart."""
     expect_ordinary_issuer_dns(expected["Deployment", "spi-queue-ui"])
+    policy = _mapping(expected["NetworkPolicy", "spi-queue-ui"]["spec"])
+    rule = _mapping(_sequence(policy["ingress"])[0])
+    assert rule["ports"] == [{"port": 8080, "protocol": "TCP"}]
+    rule["from"] = [*_sequence(rule["from"]), {"ipBlock": {"cidr": "10.42.0.0/32"}}]
     # The pinned render already includes the pg-common:5432 egress peer.
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])

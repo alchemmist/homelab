@@ -12,6 +12,7 @@ s3Evidence:
   retainCredentials: true
   writerSecret: spi-evidence-writer
 queueUI:
+  nlEdgeIngress: true
   enabled: true
   nodeName: socrat-5
   oidc:
