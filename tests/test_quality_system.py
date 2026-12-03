@@ -250,6 +250,31 @@ def test_chart_registry_covers_all_local_roots_and_consumed_values() -> None:
         assert "kubectl" not in charts.arguments(value)
 
 
+def test_cross_release_lint_peers_resolve_to_exactly_one_object() -> None:
+    """Pin every RELEASE_PEERS link so a peer cannot stop resolving silently.
+
+    A link is the (peer target id, kind, object name) triple a consumer release
+    needs as lint-only context. If the provider release name, object name or
+    kind drifts, the consumer's cross-release NetworkPolicy peer stops resolving
+    and the dangling-podselector diagnostic reappears with no failing test. So
+    assert each link yields exactly one object of the requested kind and name.
+    """
+    targets = charts.targets()
+    renders: dict[str, list[dict[str, object]] | None] = {}
+    by_id = {target["id"]: target for target in targets}
+    assert charts.RELEASE_PEERS, "cross-release peer registry is expected to be used"
+    for consumer, (peer_id, kind, name) in charts.RELEASE_PEERS.items():
+        assert consumer in by_id, f"unknown consumer target {consumer}"
+        assert peer_id in by_id, f"unknown peer target {peer_id}"
+        peers = charts.context_peers(by_id[consumer], targets, renders)
+        matched = [
+            doc
+            for doc in peers
+            if doc["kind"] == kind and plain(view(doc["metadata"])["name"]) == name
+        ]
+        assert len(matched) == 1, (consumer, peer_id, kind, name)
+
+
 def test_unknown_helm_override_cannot_silently_disappear() -> None:
     with pytest.raises(ValueError, match="Missing or escaping chart/value path"):
         charts.local_path("../outside-repo")
