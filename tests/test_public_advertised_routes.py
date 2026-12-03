@@ -923,3 +923,24 @@ def test_native_login_validates_host_binding_and_pkce():
     assert not checks.native_login(checks.SPI, loc)
     assert not checks.native_login(checks.BOT, loc.replace(b"S256", b"plain"))
     assert not checks.native_login(checks.BOT, loc + b"&nonce=other")
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        (b"502 text/plain", "unexpected-login-http-502"),
+        (b"302 ", "unexpected-login-contract"),
+        (b"malformed", "invalid-response"),
+    ],
+)
+def test_login_diagnostic_never_echoes_redirect_or_body(monkeypatch, status, expected):
+    frame = b"private fixture body\n" + status + b"\nhttps://wrong.invalid/?state=private"
+
+    def run(args, **kwargs):
+        assert "%header{location}" in args[args.index("--write-out") + 1]
+        assert "--location" not in args and "-L" not in args
+        return SimpleNamespace(stdout=frame, returncode=0)
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    for host, path in [(checks.SPI, "/login"), (checks.BOT, "/")]:
+        assert checks._path(host, "192.0.2.1", path) == expected

@@ -283,7 +283,14 @@ def _path(host, ip, path):
         elif host == SPI and path == "/":
             ok = meta.startswith(b"302 ") and header == b"/login"
         else:
-            ok = meta.startswith(b"302 ") and native_login(host, header)
+            # An HTTP failure and an invalid OIDC response require different follow-ups.
+            # Never emit Location, cookies, state, nonce, client data or response bytes.
+            status, space, _mime = meta.partition(b" ")
+            if not space or not re.fullmatch(rb"[1-5][0-9]{2}", status):
+                return "invalid-response"
+            if status != b"302":
+                return "unexpected-login-http-" + status.decode("ascii")
+            return "matched" if native_login(host, header) else "unexpected-login-contract"
         return "matched" if ok else "unexpected-application-response"
     if host in PUBLIC_READERS:
         output, sep, span = output.rpartition(b"\n")
