@@ -30,3 +30,32 @@ hop/direction or suggest a coordinated capture window. Do not disable shared
 firewalls or change production DNS to run this check. After a reported repair,
 repeat both directions with fresh connections and unchanged controls; record
 TLS and HTTP separately from TCP. A single green probe is not outage acceptance.
+
+## DNS transport comparison — 02:57–02:58 UTC
+
+Same two public source addresses; identical 32-byte nonrecursive `alchemmist.xyz`
+SOA questions, no EDNS, no retries, UDP/53 and TCP/53. Each success returned
+an 83-byte authoritative answer. Times below are UTC; all target ports are 53.
+
+| Start | Source IP:port | Target IP | Transport | Observation |
+|---|---|---|---|---|
+| 02:57:56.887 | 91.189.82.238:58302 | 109.120.141.60 | UDP | no UDP reply in 3 s |
+| 02:57:57.094 | 109.120.141.60:53853 | 91.189.82.238 | UDP | no UDP reply in 3 s |
+| 02:57:59.888 | 91.189.82.238:36983 | 109.120.141.60 | TCP | no TCP connect in 3 s |
+| 02:58:00.096 | 109.120.141.60:43295 | 91.189.82.238 | TCP | AA SOA, 98 ms |
+| 02:58:00.195 | 109.120.141.60:53150 | 109.173.40.247 | UDP | AA SOA, 47 ms |
+| 02:58:00.243 | 109.120.141.60:35623 | 109.173.40.247 | TCP | AA SOA, 103 ms |
+| 02:58:00.346 | 109.120.141.60:46471 | 91.189.82.238 | UDP | no UDP reply in 3 s |
+| 02:58:02.890 | 91.189.82.238:51446 | 109.173.40.247 | UDP | AA SOA, 4 ms |
+| 02:58:02.894 | 91.189.82.238:46639 | 109.173.40.247 | TCP | AA SOA, 7 ms |
+| 02:58:02.902 | 91.189.82.238:58364 | 109.120.141.60 | UDP | no UDP reply in 3 s |
+| 02:58:03.349 | 109.120.141.60:49911 | 91.189.82.238 | TCP | no TCP connect in 3 s |
+| 02:58:05.904 | 91.189.82.238:41453 | 109.120.141.60 | TCP | no TCP connect in 3 s |
+
+All four inter-provider UDP questions timed out. Three of four TCP connections
+timed out before the DNS exchange; the other NL→Moscow TCP connection returned
+a valid answer. All four HOME controls succeeded. This also occurs with very
+small requests; it is not evidence that EDNS, DNS record selection or large
+responses caused the loss. No simultaneous packet capture or MTU change.
+Please correlate these tuples separately from TCP/443 and distinguish outbound
+query loss from return-path loss. No provider has yet attributed the fault.
