@@ -1,0 +1,70 @@
+version: 1
+metadata:
+  name: Socrat external Wishlist signup
+entries:
+  - model: authentik_flows.flow
+    id: flow
+    identifiers: {slug: socrat-signup}
+    attrs:
+      name: Socrat signup
+      title: Create your Socrat account
+      designation: enrollment
+      authentication: require_unauthenticated
+  - model: authentik_stages_prompt.prompt
+    id: username
+    identifiers: {name: socrat-signup-username}
+    attrs:
+      field_key: username
+      label: Username
+      type: username
+      required: true
+      order: 0
+  - model: authentik_stages_prompt.prompt
+    id: email
+    identifiers: {name: socrat-signup-email}
+    attrs:
+      field_key: email
+      label: Email
+      type: email
+      required: true
+      order: 1
+  - model: authentik_stages_prompt.prompt
+    id: password
+    identifiers: {name: socrat-signup-password}
+    attrs:
+      field_key: password
+      label: Password
+      type: password
+      required: true
+      order: 2
+  - model: authentik_stages_prompt.prompt
+    id: password_repeat
+    identifiers: {name: socrat-signup-password_repeat}
+    attrs:
+      field_key: password_repeat
+      label: Repeat password
+      type: password
+      required: true
+      order: 3
+  - model: authentik_stages_prompt.promptstage
+    id: prompt
+    identifiers: {name: socrat-signup-details}
+    attrs:
+      fields: [!KeyOf username, !KeyOf email, !KeyOf password, !KeyOf password_repeat]
+  - model: authentik_stages_user_write.userwritestage
+    id: write
+    identifiers: {name: socrat-signup-create-external}
+    attrs:
+      user_creation_mode: always_create
+      user_type: external
+      create_users_group: !Find [authentik_core.group, [name, app-wishlist-user]]
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf prompt
+      order: 10
+  - model: authentik_flows.flowstagebinding
+    identifiers:
+      target: !KeyOf flow
+      stage: !KeyOf write
+      order: 20
