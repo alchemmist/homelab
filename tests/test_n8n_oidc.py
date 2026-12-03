@@ -1,4 +1,4 @@
-"""Offline n8n OIDC identity: catalog, chart hostAlias pin, provisioning rails."""
+"""Offline n8n OIDC identity: catalog, ordinary issuer DNS, provisioning rails."""
 
 import importlib.util
 import json
@@ -49,13 +49,13 @@ class N8nOidcCatalogTests(unittest.TestCase):
 
 
 class N8nOidcChartTests(unittest.TestCase):
-    """The chart pins the Authentik hostAlias and carries no dead OIDC env."""
+    """The chart uses ordinary issuer DNS and carries no dead OIDC env."""
 
-    def test_host_alias_pins_public_ip(self) -> None:
+    def test_issuer_uses_system_dns(self) -> None:
         pod = render()["Deployment", "n8n"]["spec"]["template"]
-        assert {"ip": "109.173.40.247", "hostnames": ["auth.socrat.alchemmist.xyz"]} == (
-            pod["spec"]["hostAliases"][0]
-        )
+        assert "hostAliases" not in pod["spec"]
+        assert "dnsConfig" not in pod["spec"]
+        assert pod["spec"].get("dnsPolicy", "ClusterFirst") == "ClusterFirst"
 
     def test_no_dead_oidc_env(self) -> None:
         env = render()["Deployment", "n8n"]["spec"]["template"]["spec"]["containers"][0]["env"]
@@ -107,9 +107,9 @@ def test_activation_is_single_shot_and_private() -> None:
     assert "private(" in text
 
 
-def test_docs_explain_the_vip_block() -> None:
+def test_docs_require_ordinary_verified_issuer_dns() -> None:
     doc = (ROOT / "docs/auth/authentik/integrations/n8n-oidc.md").read_text()
-    assert "192.168.0.250" in doc
+    assert "ordinary DNS and verified TLS" in doc
     assert "features.oidc" in doc
     assert "N8N_SSO_OIDC_" in doc
 

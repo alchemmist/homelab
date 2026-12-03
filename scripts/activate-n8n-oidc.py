@@ -16,8 +16,7 @@ the operator equivalent for locked-down instances:
   userManagement.authenticationMethod='oidc' (password login stays available
   for the instance owner; non-owner users need SSO or the manual-login flag).
 
-Requires the chart's authentikPublicAlias hostAlias to be live (n8n must be
-able to reach the Authentik discovery endpoint)."""
+Both n8n mains must reach the canonical Authentik discovery endpoint through ordinary DNS and verified TLS."""
 
 import argparse
 import base64

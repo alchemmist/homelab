@@ -60,9 +60,8 @@ kubectl -n automation rollout restart deployment/n8n   # pick up loadOnStartup s
 `activate-n8n-oidc.py` refuses a second apply once `features.oidc` exists — the
 owner UI owns changes from there. It never prints secrets, snaps both touched
 rows to `~/.config/homelab/n8n-oidc/activate/` and encrypts the client secret
-with `N8N_ENCRYPTION_KEY` (n8n Cipher/CryptoJS format). It also requires the
-chart's `authentikPublicAlias` hostAlias (node socrat-5 cannot reach the
-split-horizon LAN VIP 192.168.0.250 for `auth.socrat.alchemmist.xyz`).
+with `N8N_ENCRYPTION_KEY` (n8n Cipher/CryptoJS format). Both mains use ordinary DNS and verified TLS for
+`auth.socrat.alchemmist.xyz`; do not pin the issuer to a public or private IP.
 
 The stored secret is encrypted with `N8N_ENCRYPTION_KEY`. The password form
 stays available to the instance owner; non-owner users need SSO or the

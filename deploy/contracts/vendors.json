@@ -55,7 +55,7 @@
         "values.yaml": "9963a85a7273b550eee235511b109d3e7dc10c91087647419c404fc0a1442c7a"
       },
       "path": "charts/rancher",
-      "provenanceNote": "Original package hashes are verified separately by test_vm105_management.py. This inventory also detects extra files not listed in the upstream manifest.",
+      "provenanceNote": "Original package hashes and remaining namespace fields verified separately by test_vm105_management.py. This inventory also detects extra files not listed in the upstream manifest.",
       "reviewedCommit": "279d6665901e3dcd4d5c174a0dc46342213bd4f8"
     },
     {
