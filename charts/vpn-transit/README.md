@@ -55,3 +55,17 @@ After each rehearsal, the live Deployment spec and resourceVersion were unchange
 This only tests API admission, not Argo's apply method, scheduling, CNI forwarding,
 socket release, watchdog fencing, public clients, outage duration or rollback.
 It does not authorize applying the patches; the old owner remained serving.
+
+Disposable k3s v1.36.5 CNI rollback rehearsal (2026-12-03 UTC): used separate
+hostNetwork and Pod-network marker processes in sequence, not production relay
+images. Read the eight hostPort/containerPort/protocol tuples from the Moscow
+chart; substituted the local test address `192.0.2.44` only. A separate Linux
+network namespace reached the VM through a veth (not node loopback or a
+port-forward). Each new TCP/UDP exchange required the correct owner and fresh
+nonce in the reply. All eight agreed in each phase: absent → legacy → absent →
+candidate → absent → legacy. The second local address `192.0.2.45` never
+answered on any of the eight. This covers CNI destination-address selection,
+port translation and fresh wire return after deleting the candidate Pod. It
+does not test production scheduling, VPN payload/authentication, ongoing UDP
+flows, watchdog, Argo or outage duration. Removed Pods, fixture namespace and
+veth namespace; stopped the VM. No changes to Moscow or the operator network.
