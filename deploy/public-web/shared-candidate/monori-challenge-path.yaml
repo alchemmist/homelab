@@ -13,7 +13,9 @@ kind: NetworkPolicy
 metadata: {name: entrance-monori-solver-bridge, namespace: public-entry-private}
 spec:
   podSelector:
-    matchLabels: {acme.cert-manager.io/http01-solver: "true", acme.cert-manager.io/http-domain: "1559496835"}
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+      acme.cert-manager.io/http-domain: "1559496835"
   policyTypes: [Ingress]
   ingress:
     - from:
