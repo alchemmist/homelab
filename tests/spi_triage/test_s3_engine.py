@@ -6,20 +6,55 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast, override
 from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 import pytest
-from core import Failure, Store, digest
+from core import SNAPSHOT_REPLACEMENT_BUDGET, Failure, Store, digest
 from evidence_bundle import prepare_bundle, storage_markdown, storage_objects
 from s3_evidence import StorageTransient
 from service import Engine
 from test_triage import event, report
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from importlib.abc import Loader
+    from importlib.machinery import ModuleSpec
+    from sqlite3 import Connection
+    from typing import TypedDict
+
+    class SaveKwargs(TypedDict, total=False):
+        """Keyword arguments the engine may pass to Store.save."""
+
+        on_save: Callable[[Connection], None]
+        state: object
+        issue: object
+        intent: object
+        error: object
+
+
+# Pinned expectations of the durable S3 publication contract: how many ensure
+# calls the verified-before-primary and restart paths make, and at which fake
+# uploader attempt the single injected transient raises.
+_VERIFY_BEFORE_PRIMARY_CALLS = 2
+_TRANSIENT_ATTEMPT = 2
+# The cycle index at which the durable snapshot replacement budget is spent:
+# cycles 0 and 1 each burn one replacement, so the first exhausted cycle is
+# index SNAPSHOT_REPLACEMENT_BUDGET itself (0-based).
+_WRITE_NEEDS_REVIEW_CYCLE = SNAPSHOT_REPLACEMENT_BUDGET
+_VERIFY_AFTER_RESTART_CALLS = 3
+_MATCH_ANALYZE_CALLS = 3
+_COLLECT_CALLS = 3
+_CHECKPOINT_STAGE = 3
+_SNAPSHOT_AUDIT_KEEP = 2
+_VERIFIED_OBJECTS_AT_PRIMARY = 2
+
 
 class EngineStorageTests(unittest.TestCase):
     """Tests for the S3-backed evidence engine."""
 
+    @override
     def setUp(self) -> None:
         """Set up the engine with a patched S3 origin."""
         origin = patch.dict(
@@ -31,7 +66,7 @@ class EngineStorageTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.store = Store(Path(self.tmp.name) / "db")
-        self.key = self.store.enqueue(event())["job_id"]
+        self.key = cast("str", self.store.enqueue(event())["job_id"])
         self.store.claim()
         self.bundle = prepare_bundle(
             event(), {}, [{"name": "logs.json", "content": "private diagnostic"}]
@@ -60,7 +95,10 @@ class EngineStorageTests(unittest.TestCase):
 
     def verify(self, key: str, raw: bytes) -> dict[str, object]:
         """Assert the published object content matches the raw bytes."""
-        assert self.store.get(self.key)["result"]["publication_backend"] == "s3"
+        assert (
+            cast("dict[str, object]", self.store.get(self.key)["result"])["publication_backend"]
+            == "s3"
+        )
         self.g.request.assert_not_called()
         return {
             "bucket": "spi-evidence",
@@ -76,8 +114,8 @@ class EngineStorageTests(unittest.TestCase):
             "public_link_gateway",
             Path(__file__).resolve().parents[2] / "services/rustfs_gateway/gateway.py",
         )
-        gateway = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(gateway)
+        gateway = importlib.util.module_from_spec(cast("ModuleSpec", spec))
+        cast("Loader", cast("ModuleSpec", spec).loader).exec_module(gateway)
         urls = re.findall(
             r"\]\((https://(?:rustfs|spi-evidence)\.socrat\.alchemmist\.xyz/[^\s)]+)\)",
             body,
@@ -120,7 +158,7 @@ class EngineStorageTests(unittest.TestCase):
     def test_verified_before_single_primary(self) -> None:
         """Verify objects are verified before the single primary comment."""
         self.engine.run("publish", self.key)
-        assert self.s.ensure_object.call_count == 2
+        assert self.s.ensure_object.call_count == _VERIFY_BEFORE_PRIMARY_CALLS
         assert self.g.request.call_count == 1
         body = self.g.request.call_args.args[2]["body"]
         assert "https://rustfs.socrat.alchemmist.xyz/spi/v1/" in body
@@ -131,9 +169,9 @@ class EngineStorageTests(unittest.TestCase):
         """Verify per-file checkpoints survive restart and toggles."""
         n = [0]
 
-        def upload(k, b) -> dict[str, object]:
+        def upload(k: str, b: bytes) -> dict[str, object]:
             n[0] += 1
-            if n[0] == 2:
+            if n[0] == _TRANSIENT_ATTEMPT:
                 raise StorageTransient(2)
             result: dict[str, object] = self.verify(k, b)
             return result
@@ -142,13 +180,24 @@ class EngineStorageTests(unittest.TestCase):
         with pytest.raises(Failure, match="STORAGE_TRANSIENT"):
             self.engine.run("publish", self.key)
         saved = self.store.get(self.key)
-        assert len(saved["result"]["storage_publication"]["verified"]) == 1
+        assert (
+            len(
+                cast(
+                    "list[object]",
+                    cast(
+                        "dict[str, object]",
+                        cast("dict[str, object]", saved["result"])["storage_publication"],
+                    )["verified"],
+                )
+            )
+            == 1
+        )
         self.g.request.assert_not_called()
-        self.store.save(self.key, 3, saved["result"], state="processing")
+        self.store.save(self.key, 3, cast("dict[str, object]", saved["result"]), state="processing")
         self.s.ensure_object.side_effect = self.verify
         engine = Engine(self.store, self.g, Mock(), Mock(), write=True, storage=self.s)
         engine.run("publish", self.key)
-        assert self.s.ensure_object.call_count == 3
+        assert self.s.ensure_object.call_count == _VERIFY_AFTER_RESTART_CALLS
         assert self.g.request.call_count == 1
 
     def test_patient_budgets_independent(self) -> None:
@@ -173,16 +222,24 @@ class EngineStorageTests(unittest.TestCase):
         original = copy.deepcopy(self.bundle)
         with pytest.raises(Failure, match="OPEN_SPI_CHANGED"):
             self.engine.run("publish", self.key)
-        result = self.store.get(self.key)["result"]
-        audit = copy.deepcopy(result["snapshot_audit"])
-        assert audit[0]["evidence"]["bundle"] == original
+        result = cast("dict[str, object]", self.store.get(self.key)["result"])
+        audit = copy.deepcopy(cast("list[object]", result["snapshot_audit"]))
+        assert (
+            cast("dict[str, object]", cast("dict[str, object]", audit[0])["evidence"])["bundle"]
+            == original
+        )
         for (key, raw), receipt in zip(
             storage_objects(original),
-            audit[0]["storage_publication"]["verified"],
+            cast(
+                "list[object]",
+                cast(
+                    "dict[str, object]", cast("dict[str, object]", audit[0])["storage_publication"]
+                )["verified"],
+            ),
             strict=True,
         ):
-            assert receipt["sha256"] == hashlib.sha256(raw).hexdigest()
-            assert receipt["key"] == key
+            assert cast("dict[str, object]", receipt)["sha256"] == hashlib.sha256(raw).hexdigest()
+            assert cast("dict[str, object]", receipt)["key"] == key
         replacement = prepare_bundle(
             event(), {}, [{"name": "new.json", "content": "different fake bytes"}]
         )
@@ -196,9 +253,14 @@ class EngineStorageTests(unittest.TestCase):
         self.g.snapshot.side_effect = None
         self.g.snapshot.return_value = []
         self.engine.run("publish", self.key)
-        final = self.store.get(self.key)["result"]
+        final = cast("dict[str, object]", self.store.get(self.key)["result"])
         assert final["snapshot_audit"] == audit
-        assert final["storage_publication"]["binding"] != audit[0]["storage_publication"]["binding"]
+        assert (
+            cast("dict[str, object]", final["storage_publication"])["binding"]
+            != cast(
+                "dict[str, object]", cast("dict[str, object]", audit[0])["storage_publication"]
+            )["binding"]
+        )
         assert self.bundle == original
         self.g.request.assert_called_once()
 
@@ -213,7 +275,7 @@ class EngineStorageTests(unittest.TestCase):
                 with pytest.raises(Failure):
                     self.engine.run("publish", self.key)
                 continue
-            r = current["result"]
+            r = cast("dict[str, object]", current["result"])
             if current["stage"] == 0:
                 r.update(
                     evidence={
@@ -235,30 +297,50 @@ class EngineStorageTests(unittest.TestCase):
         final = self.store.get(self.key)
         assert final["state"] == "dead"
         assert final["error"] == "WRITE_NEEDS_REVIEW"
-        assert len(final["result"]["snapshot_audit"]) == 2
-        assert final["result"]["snapshot_audit"][0]["evidence"]["bundle"] == original
-        assert "report" in final["result"]
         assert (
-            final["result"]["storage_publication"]["binding"]
-            == final["result"]["storage_publication"]["verified"]
+            len(cast("list[object]", cast("dict[str, object]", final["result"])["snapshot_audit"]))
+            == _SNAPSHOT_AUDIT_KEEP
         )
-        assert self.s.ensure_object.call_count == 6
+        assert (
+            cast(
+                "dict[str, object]",
+                cast(
+                    "dict[str, object]",
+                    cast(
+                        "list[object]", cast("dict[str, object]", final["result"])["snapshot_audit"]
+                    )[0],
+                )["evidence"],
+            )["bundle"]
+            == original
+        )
+        assert "report" in cast("dict[str, object]", final["result"])
+        assert (
+            cast(
+                "dict[str, object]",
+                cast("dict[str, object]", final["result"])["storage_publication"],
+            )["binding"]
+            == cast(
+                "dict[str, object]",
+                cast("dict[str, object]", final["result"])["storage_publication"],
+            )["verified"]
+        )
+        assert self.s.ensure_object.call_count == 2 * _MATCH_ANALYZE_CALLS
         self.g.request.assert_not_called()
 
     def test_real_stage_route_bounds_analysis_and_uploads(self) -> None:
         """Verify the real stage route bounds analysis and uploads."""
         self.store.save(self.key, 0, {}, state="processing")
-        self.engine.model.match.return_value = {"candidates": []}
-        self.engine.model.analyze.return_value = report()
+        cast("Mock", self.engine.model).match.return_value = {"candidates": []}
+        cast("Mock", self.engine.model).analyze.return_value = report()
         self.g.open_signature.return_value = digest([])
-        self.engine.evidence.collect.side_effect = lambda event: {
+        cast("Mock", self.engine.evidence).collect.side_effect = lambda event: {
             "bundle": prepare_bundle(
                 event,
                 {},
                 [
                     {
                         "name": "logs.json",
-                        "content": str(self.engine.evidence.collect.call_count),
+                        "content": str(cast("Mock", self.engine.evidence).collect.call_count),
                     }
                 ],
             )
@@ -268,7 +350,7 @@ class EngineStorageTests(unittest.TestCase):
                 with pytest.raises(Failure):
                     self.engine.run("match", self.key)
                 continue
-            r = self.store.get(self.key)["result"]
+            r = cast("dict[str, object]", self.store.get(self.key)["result"])
             self.store.save(self.key, 0, r, state="processing")
             self.g.snapshot.side_effect = None
             self.g.snapshot.return_value = []
@@ -280,10 +362,18 @@ class EngineStorageTests(unittest.TestCase):
             ]
             with pytest.raises(Failure):
                 self.engine.run("publish", self.key)
-        assert self.engine.model.analyze.call_count == 3
-        assert self.engine.evidence.collect.call_count == 3
-        assert self.s.ensure_object.call_count == 6
-        assert len(self.store.get(self.key)["result"]["snapshot_audit"]) == 2
+        assert cast("Mock", self.engine.model).analyze.call_count == _MATCH_ANALYZE_CALLS
+        assert cast("Mock", self.engine.evidence).collect.call_count == _COLLECT_CALLS
+        assert self.s.ensure_object.call_count == 2 * _MATCH_ANALYZE_CALLS
+        assert (
+            len(
+                cast(
+                    "list[object]",
+                    cast("dict[str, object]", self.store.get(self.key)["result"])["snapshot_audit"],
+                )
+            )
+            == _SNAPSHOT_AUDIT_KEEP
+        )
         self.g.request.assert_not_called()
 
     def test_replacement_transaction_rollback_and_stage_zero_replay(self) -> None:
@@ -291,7 +381,8 @@ class EngineStorageTests(unittest.TestCase):
         self.g.snapshot.return_value = [{"number": 3, "updated_at": "new"}]
         with self.store.db() as c:
             c.execute(
-                "CREATE TRIGGER abort_reset BEFORE UPDATE ON jobs WHEN NEW.stage=0 BEGIN SELECT RAISE(ABORT,'crash'); END"
+                "CREATE TRIGGER abort_reset BEFORE UPDATE ON jobs "
+                "WHEN NEW.stage=0 BEGIN SELECT RAISE(ABORT,'crash'); END"
             )
         with pytest.raises(Failure):
             self.engine.run("publish", self.key)
@@ -299,11 +390,15 @@ class EngineStorageTests(unittest.TestCase):
             assert c.execute("SELECT count(*) FROM snapshot_budget").fetchone()[0] == 0
             c.execute("DROP TRIGGER abort_reset")
         current = self.store.get(self.key)
-        self.store.save(self.key, 3, current["result"], state="processing")
+        self.store.save(
+            self.key, 3, cast("dict[str, object]", current["result"]), state="processing"
+        )
         with pytest.raises(Failure, match="OPEN_SPI_CHANGED"):
             self.engine.run("publish", self.key)
         saved = self.store.get(self.key)
-        self.store.replace_snapshot(self.key, saved, saved["result"], expensive=True)
+        self.store.replace_snapshot(
+            self.key, saved, cast("dict[str, object]", saved["result"]), expensive=True
+        )
         with self.store.db() as c:
             assert c.execute("SELECT replacements FROM snapshot_budget").fetchone()[0] == 1
 
@@ -312,7 +407,7 @@ class EngineStorageTests(unittest.TestCase):
         for cycle in range(3):
             self.store = Store(self.store.path)
             self.engine.store = self.store
-            r = self.store.get(self.key)["result"]
+            r = cast("dict[str, object]", self.store.get(self.key)["result"])
             r.update(
                 report=report(),
                 match={"candidates": []},
@@ -322,7 +417,10 @@ class EngineStorageTests(unittest.TestCase):
             self.store.save(self.key, 3, r, state="processing")
             self.g.snapshot.return_value = [{"number": 3, "updated_at": str(cycle)}]
             with pytest.raises(
-                Failure, match="WRITE_NEEDS_REVIEW" if cycle == 2 else "OPEN_SPI_CHANGED"
+                Failure,
+                match="WRITE_NEEDS_REVIEW"
+                if cycle == _WRITE_NEEDS_REVIEW_CYCLE
+                else "OPEN_SPI_CHANGED",
             ):
                 self.engine.run("publish", self.key)
         assert self.store.get(self.key)["state"] == "dead"
@@ -345,7 +443,7 @@ class EngineStorageTests(unittest.TestCase):
             ledger = c.execute("SELECT * FROM snapshot_budget").fetchone()
             assert json.loads(ledger["retained"]) == retained
             assert ledger["replacements"] == 1
-        self.engine.model.match.assert_not_called()
+        cast("Mock", self.engine.model).match.assert_not_called()
 
     def test_unknown_overbound_audit_retained(self) -> None:
         """Verify unknown overbound entries stay in the audit."""
@@ -362,15 +460,21 @@ class EngineStorageTests(unittest.TestCase):
         with pytest.raises(Failure, match="OPEN_SPI_CHANGED"):
             self.engine.run("publish", self.key)
         self.g.request.assert_not_called()
-        assert self.store.get(self.key)["result"]["publication_backend"] == "s3"
         assert (
-            self.store.get(self.key)["result"]["snapshot_audit"][0]["storage_publication"][
-                "binding"
-            ]
-            == self.store.get(self.key)["result"]["snapshot_audit"][0]["storage_publication"][
-                "verified"
-            ]
+            cast("dict[str, object]", self.store.get(self.key)["result"])["publication_backend"]
+            == "s3"
         )
+        publication = cast(
+            "dict[str, object]",
+            cast(
+                "dict[str, object]",
+                cast(
+                    "list[object]",
+                    cast("dict[str, object]", self.store.get(self.key)["result"])["snapshot_audit"],
+                )[0],
+            )["storage_publication"],
+        )
+        assert publication["binding"] == publication["verified"]
 
     def test_checkpoint_tampering_rejected(self) -> None:
         """Verify tampered checkpoints are rejected."""
@@ -398,8 +502,8 @@ class EngineStorageTests(unittest.TestCase):
         with pytest.raises(Failure):
             self.engine.run("publish", self.key)
         saved = self.store.get(self.key)
-        assert saved["result"]["publication_backend"] == "legacy"
-        self.store.save(self.key, 3, saved["result"], state="processing")
+        assert cast("dict[str, object]", saved["result"])["publication_backend"] == "legacy"
+        self.store.save(self.key, 3, cast("dict[str, object]", saved["result"]), state="processing")
         self.engine.storage_backend = "s3"
         self.g.request.side_effect = None
         self.engine.run("publish", self.key)
@@ -410,7 +514,7 @@ class EngineStorageTests(unittest.TestCase):
         import copy
 
         for progress in (
-            {"pending": self.bundle["parts"][0]["marker"]},
+            {"pending": cast("list[dict[str, object]]", self.bundle["parts"])[0]["marker"]},
             {"done": {"original": "url"}},
             {"index_pending": True},
             {"index_done": True},
@@ -424,7 +528,7 @@ class EngineStorageTests(unittest.TestCase):
                     self.engine.run("publish", self.key)
                 saved = self.store.get(self.key)["result"]
                 assert saved == {**r, "publication_backend": "legacy"}
-                assert self.store.get(self.key)["stage"] == 3
+                assert self.store.get(self.key)["stage"] == _CHECKPOINT_STAGE
         self.g.snapshot.assert_not_called()
         self.g.request.assert_not_called()
         self.s.ensure_object.assert_not_called()
@@ -448,12 +552,19 @@ class EngineStorageTests(unittest.TestCase):
         for field in ("pending", "done", "index_pending", "index_done"):
             with self.subTest(field=field):
                 progress = {
-                    "done": {p["marker"]: "url" for p in self.bundle["parts"]},
+                    "done": {
+                        p["marker"]: "url"
+                        for p in cast("list[dict[str, object]]", self.bundle["parts"])
+                    },
                     "index_done": True,
                 }
                 if field == "pending":
-                    progress["pending"] = self.bundle["parts"][0]["marker"]
-                    progress["done"].pop(progress["pending"])
+                    progress["pending"] = cast("list[dict[str, object]]", self.bundle["parts"])[0][
+                        "marker"
+                    ]
+                    cast("dict[str, object]", progress["done"]).pop(
+                        cast("str", progress["pending"])
+                    )
                 if field == "index_pending":
                     progress["index_pending"] = True
                     progress.pop("index_done")
@@ -473,14 +584,17 @@ class EngineStorageTests(unittest.TestCase):
                         "performed_via_github_app": {"id": 5569869},
                     }
                     for marker in [
-                        self.bundle["parts"][0]["marker"],
+                        cast("list[dict[str, object]]", self.bundle["parts"])[0]["marker"],
                         index_marker(self.bundle),
                     ]
                 ]
 
-                def checkpoint(*args, **kwargs) -> None:
-                    original_save(*args, **kwargs)
-                    if args[1] == 3:
+                def checkpoint(*args: object, **kwargs: object) -> None:
+                    original_save(
+                        *cast("tuple[str, int, dict[str, object]]", args),
+                        **cast("SaveKwargs", kwargs),
+                    )
+                    if args[1] == _CHECKPOINT_STAGE:
                         assert self.store.get(self.key)["intent"] is not None
 
                 with __import__("unittest").mock.patch.object(
@@ -488,15 +602,18 @@ class EngineStorageTests(unittest.TestCase):
                 ):
                     self.engine.run("publish", self.key)
                 assert self.store.get(self.key)["state"] == "complete"
-                assert self.store.get(self.key)["result"]["evidence"] == r["evidence"]
+                assert (
+                    cast("dict[str, object]", self.store.get(self.key)["result"])["evidence"]
+                    == r["evidence"]
+                )
         self.g.snapshot.assert_not_called()
         self.g.request.assert_not_called()
         self.s.ensure_object.assert_not_called()
 
     def resolved_job(self) -> str:
         """Enqueue a resolution event and return its job id."""
-        key: str = self.store.enqueue(event("resolved"))["job_id"]
-        r = {"resolved_issue": 9, "evidence": {"bundle": self.bundle}}
+        key = cast("str", self.store.enqueue(event("resolved"))["job_id"])
+        r: dict[str, object] = {"resolved_issue": 9, "evidence": {"bundle": self.bundle}}
         self.store.save(key, 3, r, state="processing")
         return key
 
@@ -505,7 +622,7 @@ class EngineStorageTests(unittest.TestCase):
         key = self.resolved_job()
         self.g.request.side_effect = [{"state": "open"}, {"state": "closed"}]
 
-        def upload(k, b) -> dict[str, object]:
+        def upload(k: str, b: bytes) -> dict[str, object]:
             return {
                 "bucket": "spi-evidence",
                 "key": k,
@@ -518,14 +635,14 @@ class EngineStorageTests(unittest.TestCase):
         result = self.engine.run("publish", key)
         assert result["status"] == "resolved_without_open_spi"
         assert [c.args[0] for c in self.g.request.call_args_list] == ["GET", "GET"]
-        assert self.s.ensure_object.call_count == 2
+        assert self.s.ensure_object.call_count == _VERIFY_BEFORE_PRIMARY_CALLS
 
     def test_resolved_intent_not_abandoned_when_closed(self) -> None:
         """Verify resolved intent is not abandoned when the issue is closed."""
         import json
 
         key = self.resolved_job()
-        r = self.store.get(key)["result"]
+        r = cast("dict[str, object]", self.store.get(key)["result"])
         r["publication_backend"] = "s3"
         self.store.save(key, 3, r, intent=json.dumps({"number": 9}))
         self.s.ensure_object.side_effect = lambda k, b: {
@@ -551,16 +668,19 @@ class EngineStorageTests(unittest.TestCase):
         assert self.s.ensure_object.call_count == 1
         self.g.request.assert_not_called()
         self.g.comments.assert_not_called()
-        assert self.store.get(self.key)["result"]["publication_backend"] == "s3"
+        assert (
+            cast("dict[str, object]", self.store.get(self.key)["result"])["publication_backend"]
+            == "s3"
+        )
 
     def test_ambiguous_storage_then_github_one_primary(self) -> None:
         # An accepted PUT can lose its response. The next ensure reconciles it;
         # an accepted primary can likewise lose its response, never POST twice.
         """Verify ambiguous storage still yields one primary."""
-        stored = {}
-        posts = []
+        stored: dict[str, bytes] = {}
+        posts: list[object] = []
 
-        def ensure(k, b) -> dict[str, object]:
+        def ensure(k: str, b: bytes) -> dict[str, object]:
             if k not in stored:
                 stored[k] = b
                 if len(stored) == 1:
@@ -572,10 +692,28 @@ class EngineStorageTests(unittest.TestCase):
         self.s.ensure_object.side_effect = ensure
         with pytest.raises(Failure, match="STORAGE_TRANSIENT"):
             self.engine.run("publish", self.key)
-        self.store.save(self.key, 3, self.store.get(self.key)["result"], state="processing")
+        self.store.save(
+            self.key,
+            3,
+            cast("dict[str, object]", self.store.get(self.key)["result"]),
+            state="processing",
+        )
 
-        def post(method, path, data) -> None:
-            assert len(self.store.get(self.key)["result"]["storage_publication"]["verified"]) == 2
+        def post(_method: str, _path: str, data: object) -> None:
+            assert (
+                len(
+                    cast(
+                        "list[object]",
+                        cast(
+                            "dict[str, object]",
+                            cast("dict[str, object]", self.store.get(self.key)["result"])[
+                                "storage_publication"
+                            ],
+                        )["verified"],
+                    )
+                )
+                == _VERIFIED_OBJECTS_AT_PRIMARY
+            )
             posts.append(data)
             msg = "HTTP_502"
             raise Failure(msg)
@@ -584,7 +722,7 @@ class EngineStorageTests(unittest.TestCase):
         with pytest.raises(Failure, match="HTTP_502"):
             self.engine.run("publish", self.key)
         saved = self.store.get(self.key)
-        self.store.save(self.key, 3, saved["result"], state="processing")
+        self.store.save(self.key, 3, cast("dict[str, object]", saved["result"]), state="processing")
         self.g.reconcile.return_value = 9
         self.engine.storage_backend = "legacy"
         self.engine.run("publish", self.key)
@@ -596,7 +734,9 @@ class EngineStorageTests(unittest.TestCase):
         values = list(stored.values())
         assert values[0] == encoded(self.bundle["manifest"]).encode("ascii")
         assert values[1] == "".join(
-            p["text"] for p in self.bundle["parts"] if p["id"] == "E001"
+            cast("str", p["text"])
+            for p in cast("list[dict[str, object]]", self.bundle["parts"])
+            if cast("str", p["id"]) == "E001"
         ).encode("ascii")
 
     def test_patient_engine_failures_then_github_recovery(self) -> None:
@@ -605,17 +745,32 @@ class EngineStorageTests(unittest.TestCase):
             self.store.fail(self.key, "LLM_HTTP_429", 1)
         self.s.ensure_object.side_effect = StorageTransient(1)
         for _ in range(12):
-            self.store.save(self.key, 3, self.store.get(self.key)["result"], state="processing")
+            self.store.save(
+                self.key,
+                3,
+                cast("dict[str, object]", self.store.get(self.key)["result"]),
+                state="processing",
+            )
             with pytest.raises(Failure, match="STORAGE_TRANSIENT"):
                 self.engine.run("publish", self.key)
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
         self.s.ensure_object.side_effect = self.verify
         self.g.request.side_effect = Failure("HTTP_429")
-        self.store.save(self.key, 3, self.store.get(self.key)["result"], state="processing")
+        self.store.save(
+            self.key,
+            3,
+            cast("dict[str, object]", self.store.get(self.key)["result"]),
+            state="processing",
+        )
         with pytest.raises(Failure, match="HTTP_429"):
             self.engine.run("publish", self.key)
-        self.store.save(self.key, 3, self.store.get(self.key)["result"], state="processing")
+        self.store.save(
+            self.key,
+            3,
+            cast("dict[str, object]", self.store.get(self.key)["result"]),
+            state="processing",
+        )
         self.g.request.side_effect = None
         self.engine.run("publish", self.key)
         assert self.store.get(self.key)["state"] == "complete"
