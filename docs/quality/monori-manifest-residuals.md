@@ -1,0 +1,88 @@
+# Monori manifest findings: residual decisions
+
+The offline manifest audit reports forty-five blocking findings across the four
+rendered workloads of the `monori` release (`deploy/argocd/apps/monori.yaml`,
+source `charts/monori`): the `monori` front Deployment, the `monori-back` and
+`monori-sync` Deployments, and the `monori-schema` PreSync Job. This note is a
+source/render review only. No workload contract, credential transport, data
+mount, or sync-gate behavior was changed to produce it, and no finding is
+suppressed, waived, or claimed green.
+
+## Findings by rule
+
+`run-as-non-root` ×7, `no-read-only-root-fs` ×6, `unset-cpu-requirements` ×6,
+`unset-memory-requirements` ×6, `no-liveness-probe` ×5, `non-isolated-pod` ×5,
+`no-readiness-probe` ×4, `default-service-account` ×3,
+`read-secret-from-env-var` ×2, `env-value-from` ×1.
+
+None is safely fixed by guessing a template value.
+
+## Contracts this review preserves
+
+- **Data handoff gates.** The `require-existing-sync`, `require-monori-ledger`,
+  and `require-existing-back` init containers assert a verified data restore or
+  an exact Alembic/SQLite ledger state before the app containers start. They are
+  deliberate; no finding justifies weakening or removing them.
+- **Credential transport.** `monori-back` consumes `{{ .Values.secretName }}`
+  and `monori-postgres` through `envFrom`, and OIDC client secret through a
+  `secretKeyRef`. The chart's Secret template never renders placeholder data
+  over an existing Secret. This transport stays until file-based delivery is
+  proven for the application.
+- **Sync image-cache Job.** It already sets a read-only root filesystem, a
+  non-escalating security context, and explicit small resource requests/limits.
+  It is the model for what a hardened monori workload looks like once the
+  evidence for the others exists; no change is needed there.
+- **Schema Job.** It runs as an Argo PreSync hook with
+  `hook-delete-policy: BeforeHookCreation,HookSucceeded`, disables ServiceAccount
+  token automount, and pins a 240-second deadline. Its remaining findings share
+  the image-identity blocker below.
+
+## Residual decisions — not approved by this change
+
+- **`run-as-non-root` and `no-read-only-root-fs` (all four workloads).** The
+  three app images render from repository-or-digest values with no numeric UID
+  asserted by this chart, and the workloads write `/app/data` (hostPath or PVC
+  handoff volumes; `monori-back` also runs the ledger check against it). Before
+  sealing a root filesystem or asserting an identity, identify each pinned
+  image's effective UID and every path its process writes at runtime, then add
+  explicit writable volumes and a candidate render plus disposable
+  positive/negative write and restart check per image. No mount or identity is
+  added speculatively.
+- **`unset-cpu-requirements` and `unset-memory-requirements`.** Requests and
+  limits change scheduling and OOM/CPU-throttle behavior on the single pinned
+  stateful node. Obtain measured floors from representative sync, ledger-check,
+  and page-load runs before setting values; the image-cache Job's small bounds
+  are not evidence for the app containers. A change needs a candidate render
+  checked against the node's allocatable resources.
+- **`no-liveness-probe` and `no-readiness-probe`.** Only `monori-back` carries a
+  readiness probe, and only under `postgresEnabled`. Before adding probes to
+  `monori` (front) or `monori-sync`, or a liveness probe anywhere, verify each
+  image actually serves a meaningful HTTP path on its declared port and define
+  failure semantics that do not restart a workload merely because its upstream
+  (database or sync peer) is briefly unavailable. A TCP probe on a port that the
+  init gate protects would restart pods that are correctly blocked.
+- **`default-service-account` (`monori`, `monori-back`, `monori-sync`).** The
+  chart declares no ServiceAccount and no `automountServiceAccountToken` for
+  these three Deployments (the two Jobs already disable automount). Replace the
+  implicit default ServiceAccount and disable automount only after confirming
+  the monori front/back/sync processes make no in-cluster API calls; a candidate
+  render plus a disposable boot-and-serve check must prove it.
+- **`non-isolated-pod`.** The release ships no NetworkPolicy, so every pod is
+  non-isolated. Do not add a default-deny or guessed-peer policy. A reviewed
+  policy needs the real peer matrix — Traefik ingress to the Services, back→sync
+  on 8010, sync/back→Postgres on the `pg-common` path, OIDC issuer egress, and
+  DNS — plus positive/negative tests in a disposable environment.
+- **`read-secret-from-env-var` and `env-value-from`.** Covered by the credential
+  transport contract above: keep the `envFrom`/`secretKeyRef` behavior until the
+  application and secret owners demonstrate supported file delivery, rotation,
+  and restart. No secret values belong in this repository.
+
+## Required approval to close
+
+Every item above is a residual technical decision, not an exception or a strict
+green claim. Closing any one needs an offline positive/negative render test plus
+a disposable runtime check scoped to that change (image UID and writable paths,
+probe endpoints and failure semantics, measured resource floors, ServiceAccount
+non-use, or network allow/deny). The data handoff and ledger init gates must
+pass in every such check. No production rollout or cluster operation is part of
+this review.
