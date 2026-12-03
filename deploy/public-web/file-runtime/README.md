@@ -197,7 +197,11 @@ establish a public TLS source for the permanent controller.
 
 `--fixture-observed-authentik` adds the **observed** Authentik surface: server
 root, quiet-mono prefix (120), Authwall prefix (160), and the two exact password
-paths (160). Live password routes also include a shadowed priority-150 redirect;
+paths (160). The updated fixture also keeps the four exact signup paths at
+priority 160 on `password-self-service`, including its validation script and
+flow path. Their presence and backend were checked on the live identity Ingress;
+no signup, flow submission, account creation or user login was attempted.
+Live password routes also include a shadowed priority-150 redirect;
 never install it as a fallback if the winning password Service is unavailable.
 The Git Authwall chart currently says `/wallpapers` while the serving Ingress
 uses `/authwall`. Do not migrate either the path or its application in this

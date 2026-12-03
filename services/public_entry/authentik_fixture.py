@@ -33,6 +33,10 @@ def render() -> dict:
         ("root", "authentik-server", "PathPrefix", "/", None),
         ("theme", "socrat-authentik-theme", "PathPrefix", "/-/quiet-mono/v1/", 120),
         ("wall", "authwall", "PathPrefix", "/authwall", 160),
+        ("signup", "password-self-service", "Path", "/signup", 160),
+        ("signup-slash", "password-self-service", "Path", "/signup/", 160),
+        ("signup-flow", "password-self-service", "Path", "/if/flow/socrat-signup/", 160),
+        ("signup-script", "password-self-service", "Path", "/signup-validation.js", 160),
         ("password", "password-self-service", "Path", "/change-password", 160),
         ("password-slash", "password-self-service", "Path", "/change-password/", 160),
     ]:

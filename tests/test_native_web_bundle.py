@@ -195,11 +195,15 @@ def test_observed_idp_does_not_promote_pending_wall_or_shadow_password_owner() -
     owner = bundle.authentik_fixture
     http = owner.render()["http"]
     routers = http["routers"]
-    assert len(routers) == 5
+    assert len(routers) == 9
     assert routers["idp-wall"]["rule"].endswith("PathPrefix(`/authwall`)")
     assert routers["idp-theme"]["rule"].endswith("PathPrefix(`/-/quiet-mono/v1/`)")
     assert routers["idp-root"]["service"] == "idp-authentik-server"
     for key, path in [
+        ("signup", "/signup"),
+        ("signup-slash", "/signup/"),
+        ("signup-flow", "/if/flow/socrat-signup/"),
+        ("signup-script", "/signup-validation.js"),
         ("password", "/change-password"),
         ("password-slash", "/change-password/"),
     ]:
