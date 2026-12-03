@@ -34,9 +34,9 @@ per workload, with zeros printed so no cell is inferred:
 | `monori-schema` | 9 | `env-value-from` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
 | `monori-sync-image-cache` | 4 | `no-liveness-probe` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 1 |
 
-Both totals are re-derivable from the matrix without assuming that an unprinted
-count means 1, which is the only way the earlier prose form could be read one
-short. The same 45 findings, tallied per rule and per workload:
+The matrix is re-derivable without assuming that an unprinted count means 1,
+which is the only way the earlier prose form could be read one short. The same 45
+findings, tallied per rule and per workload:
 
 | rule | monori | monori-back | monori-sync | monori-schema | monori-sync-image-cache | total |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -57,7 +57,6 @@ Column sums give the rule breakdown verbatim, `7 + 6 + 6 + 6 + 5 + 5 + 4 + 3 + 2
 so no cell is ambiguous. The gate reports 47 findings for this release; the two
 not in this table are `job-ttl-seconds-after-finished` on `monori-schema` and on
 `monori-sync-image-cache`, tracked in the residual section below.
-
 
 ## Findings by rule
 
@@ -81,11 +80,12 @@ None is safely fixed by guessing a template value.
   proven for the application.
 - **Sync image-cache Job.** Its `cache` container already sets a read-only root
   filesystem, a non-escalating security context, and explicit small resource
-  requests/limits, so it carries no root-fs, identity-assertion or resource
-  finding. It is the model for what a hardened monori workload looks like once
-  the evidence for the others exists. Its remaining four findings are not a
-  contract to change: `run-as-non-root` shares the image-identity blocker below,
-  because the rendered Pod sets no `runAsUser`/`runAsNonRoot` and asserts no
+  requests/limits, so it carries no root-fs or resource finding; the identity
+  assertion is the exception and is listed below. It is the model for what a
+  hardened monori workload looks like once the evidence for the others exists.
+  Its remaining four findings are not a contract to change: `run-as-non-root`
+  shares the image-identity blocker below, because the rendered Pod sets no
+  `runAsUser`/`runAsNonRoot` and asserts no
   numeric UID (verified: its `cache` container securityContext contains only
   `allowPrivilegeEscalation: false`, `readOnlyRootFilesystem: true` and
   `capabilities.drop: [ALL]`), and `no-liveness-probe`, `no-readiness-probe` and
@@ -119,8 +119,14 @@ None is safely fixed by guessing a template value.
   `monori` (front) or `monori-sync`, or a liveness probe anywhere, verify each
   image actually serves a meaningful HTTP path on its declared port and define
   failure semantics that do not restart a workload merely because its upstream
-  (database or sync peer) is briefly unavailable. A TCP probe on a port that the
-  init gate protects would restart pods that are correctly blocked.
+  (database or sync peer) is briefly unavailable. Note the probe semantics that
+  apply here: the kubelet does not start app-container probes until every init
+  container has completed, so while the init gate blocks a Pod no probe runs at
+  all and nothing restarts; once the app container is running, a failing
+  readiness probe only removes its Pod from Service endpoints, and only a
+  failing liveness probe restarts the container. A liveness probe aimed at an
+  upstream-dependent path is therefore the risky change, because it can restart
+  a Pod whose upstream is briefly unavailable.
 - **`default-service-account` (`monori`, `monori-back`, `monori-sync`).** The
   chart declares no ServiceAccount and no `automountServiceAccountToken` for
   these three Deployments (the two Jobs already disable automount). Replace the
@@ -138,12 +144,17 @@ None is safely fixed by guessing a template value.
   and restart. No secret values belong in this repository.
 - **`job-ttl-seconds-after-finished` (`monori-schema`,
   `monori-sync-image-cache`).** Neither standalone Job sets
-  `ttlSecondsAfterFinished`, so finished Job objects persist. These are the only
+  `ttlSecondsAfterFinished`. Both are Argo `PreSync` hooks with
+  `BeforeHookCreation,HookSucceeded` deletion policies, so a successful run of
+  either is deleted by the hook policy and no TTL is needed for it; what a TTL
+  still governs is a finished Job whose hook policy did not delete it, chiefly a
+  failed run, which would otherwise persist indefinitely. These are the only
   two findings on this release that a mechanical template edit does resolve, and
-  they are resolved in the dedicated one-shot Job TTL PR rather than here: this
-  note stays docs-only, that PR owns the template change and its test, and
-  counting one finding in two PRs would overstate the resolved total. Both Jobs
-  still render without a TTL on this branch, so the gate flags both here.
+  they are tracked for resolution in the dedicated one-shot Job TTL PR rather
+  than here: this note stays docs-only, that PR owns the template change and its
+  test, and counting one finding in two PRs would overstate the resolved total.
+  Both findings remain open and both Jobs still render without a TTL on this
+  branch, so the gate flags both here.
 
 ## Required approval to close
 
