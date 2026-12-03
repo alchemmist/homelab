@@ -25,4 +25,6 @@ jobs:
       - name: Require exclusive system DNS before and after native route checks
         env:
           EXPECTED_SITE: ${{ inputs.site }}
-        run: /usr/bin/python3 -m ci.quality.public_survivor_client "${EXPECTED_SITE}"
+        run: |
+          : "${EXPECTED_SITE:?missing survivor site}"
+          exec /usr/bin/python3 -m ci.quality.public_survivor_client "${EXPECTED_SITE}"
