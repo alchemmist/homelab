@@ -221,3 +221,24 @@ profiles via the already authorized UI and retaining responsibility for revocati
 Do not work around the missing link permission with a full inbound/client export,
 node credentials or a database read. No panel call is required to verify these
 upstream scope definitions.
+
+### Private Moscow authenticated payload and revocation — 3 December 2026 UTC
+
+Created two temporary clients through the primary UI, each attached only to
+its designated inbound. The ready `traefik-moscow` Service endpoint was on
+socrat-4. On that node, a disposable unprivileged user/network namespace ran
+the pinned userspace client. An inherited connected UDP socket relayed only
+encrypted datagrams to 10.43.141.219:32085 or :32086. No default route in the
+namespace; the sole non-loopback route was HOME DNS /32 via the proof tunnel.
+Both peers produced a fresh handshake and the interface-bound witness verified
+HOME authoritative SOA over both UDP and TCP. WG: 7 outbound / 6 inbound outer
+datagrams, serial 1796290649 twice. AWG: 14 / 6, serials 1796290649 and
+1796290679. The initial AWG client setup rejected the UI's on/off boolean
+spelling; translated it to the equivalent UAPI boolean before testing.
+
+Removed both named clients in the UI. With fresh client processes and the same
+profiles neither peer received a response or established a handshake; neither
+DNS transport passed. Removed both witness directories. No public socket owner,
+DNS publication or host routing change. This proves private authenticated
+payload and fresh-handshake revocation, not existing-session termination,
+fixed-tuple public continuity, rollback, or sole-survivor acceptance.
