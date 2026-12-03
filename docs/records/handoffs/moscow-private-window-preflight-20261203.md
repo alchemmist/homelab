@@ -146,3 +146,18 @@ after their observers exited. Fixture namespace deleted, temporary peers and
 VM files removed, VM stopped. This tests real Pod replacement and encrypted
 payload, not the production Xray image, cross-site WAN, TCP/443, Argo order,
 or an approved rollout/rollback revision.
+
+### New TCP admission without stopping the old process: rejected trial
+
+In two isolated Lima Linux network namespaces connected by a veth, the old TCP
+and UDP listeners stayed on 443, with a second TCP listener on 8443. Numbered
+payloads identified the backend without relying on process readiness. Redirecting
+incoming TCP/443 to the candidate with a PREROUTING REDIRECT produced a reset
+on the first old connection probe after insertion. A repeated trial with a SYN-
+only rule kept the old TCP stream, fixed UDP socket and new candidate TCP probes
+working for ten rounds, but an independently retained candidate TCP connection
+reset on the first round after rule removal (round 21). Kernel 6.12.115, iptables
+1.8.11 nf_tables; no production firewall change, no global conntrack flush.
+This does not identify the kernel cause or test encrypted peers. Do not prescribe
+rule insertion/removal as a hitless handoff or rollback. The fixture namespaces
+were removed and the Lima VM stopped.
