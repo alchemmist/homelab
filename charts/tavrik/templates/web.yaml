@@ -38,6 +38,8 @@ spec:
             - |
               umask 077
               mkdir -p /vpn-runtime/session-root/identity
+              # fsGroup volumes propagate setgid; numeric chmod may preserve it.
+              chmod g-s /vpn-runtime/session-root /vpn-runtime/session-root/identity
               chmod 0700 /vpn-runtime/session-root /vpn-runtime/session-root/identity
               for name in username password client-cert.pem client-key.pem verified-server.pem; do
                 cp "/vpn-source/$name" "/vpn-runtime/session-root/identity/$name.tmp"

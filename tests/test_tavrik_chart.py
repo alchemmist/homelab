@@ -666,6 +666,8 @@ def test_vpn_init_copies_private_files_idempotently_without_resetting_attempt(
     )
     for directory in (source, runtime, binaries):
         directory.mkdir()
+    # Model the setgid parent created by kubelet for an fsGroup emptyDir.
+    runtime.chmod(stat.S_ISGID | PRIVATE_DIRECTORY_MODE)
     names = [
         "config.json",
         "username",
