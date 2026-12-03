@@ -1251,3 +1251,7 @@ separates that public wire result from node placement and whole-site survival.
 [Monori's current stateful dependencies](../../deploy/monori/README.md#placement-limits-for-ingress-acceptance-3-december-2026-utc)
 are a separate gate from its listener and TLS. Preserve the SSO-only policy on
 rollback; disabling OIDC is not an ingress recovery action.
+
+[Provider handoff for NL ↔ Moscow public TCP](../records/handoffs/public-nl-moscow-path-20261203.md):
+failures in both directions before TLS with successful interleaved HOME controls.
+Do not conflate this with external blog transfers timing out after body start.
