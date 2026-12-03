@@ -33,4 +33,6 @@ spec:
   ingress:
     - from:
         - podSelector: {matchLabels: {app: private-tls-client}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
       ports: [{protocol: TCP, port: 443}]

@@ -1,3 +1,4 @@
+{{- if not (kindIs "bool" .Values.localMonoriPassthrough) }}{{ fail "localMonoriPassthrough requires a boolean" }}{{ end }}
 {{- if not (kindIs "bool" .Values.publicHostPorts) }}{{ fail "publicHostPorts requires a boolean" }}{{ end }}
 {{- if and .Values.publicHostPorts (not .Values.rehearsal) }}{{ fail "publicHostPorts requires the controller" }}{{ end }}
 {{- $witness := .Values.httpWitnessCIDR }}
@@ -30,6 +31,10 @@ spec:
         - name: traefik
           image: {{ .Values.image | quote }}
           args:
+{{- if .Values.localMonoriPassthrough }}
+            - --providers.file.filename=/entry/monori.yaml
+            - --providers.file.watch=true
+{{- end }}
             - --providers.kubernetesingress=true
             - --providers.kubernetesingress.ingressclass=traefik
             - --providers.kubernetesingress.namespaces={{ join "," .Values.watchNamespaces }}
@@ -66,6 +71,29 @@ spec:
           livenessProbe: {httpGet: {path: /ping, port: health}, initialDelaySeconds: 10}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 192Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+{{- if .Values.localMonoriPassthrough }}
+          volumeMounts: [{name: local-sni, mountPath: /entry, readOnly: true}]
+      volumes:
+        - name: local-sni
+          configMap: {name: moscow-local-sni}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: moscow-local-sni, namespace: traefik-moscow}
+data:
+  monori.yaml: |
+    tcp:
+      routers:
+        local-monori:
+          rule: HostSNI(`monori.alchemmist.xyz`)
+          entryPoints: [websecure]
+          tls: {passthrough: true}
+          service: local-monori
+      services:
+        local-monori:
+          loadBalancer:
+            servers: [{address: 'local-entrance.public-entry-private.svc.cluster.local:443'}]
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
