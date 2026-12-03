@@ -1151,3 +1151,15 @@ all 105 had zero desired replicas. Do not prune rollback history; check alias
 semantics before restoring an older revision. The rendered workload check
 covers local Argo sources in addition to the registered values check. Neither
 inventory proves dependency independence or closes the public VPN handoff.
+
+### External anonymous route baseline (2026-12-03 UTC)
+
+At `c9c12e4cc002bc0d8b10c1fd9cb8592990066ccf`, the credential-free
+[hosted runner](https://github.com/alchemmist/homelab/actions/runs/47004383848)
+matched all 57 fixed-IP HTTPS route contracts (19 names × 3 addresses).
+Authoritative DNS was sampled before and after the HTTPS reads on UDP and TCP:
+all advertised paths matched, but exact self-A with authoritative empty AAAA
+matched only 2/38 HOME and 0/38 each NL and Moscow. The run therefore failed
+its intended target gate. The [ordinary DNS Monori sample](https://github.com/alchemmist/homelab/actions/runs/47003776904)
+connected to Moscow. Neither run identifies the TLS terminator or removes a relay;
+no DNS publication, certificate issuance, VPN switch or isolated outage was attempted.

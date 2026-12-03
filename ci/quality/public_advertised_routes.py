@@ -51,14 +51,21 @@ WEBUI = "chat.alchemmist.xyz"
 JSON_FIELDS = {
     (N8N, "/healthz"): (b"200", {"status": "ok"}),
     (N8N, "/rest/workflows"): (b"401", {"status": "error", "message": "Unauthorized"}),
-    (RANCHER, "/v3/clusters"): (b"401", {"type": "error", "status": "401", "message": "Unauthorized 401: must authenticate"}),
+    (RANCHER, "/v3/clusters"): (
+        b"401",
+        {"type": "error", "status": "401", "message": "Unauthorized 401: must authenticate"},
+    ),
     (GRAFANA, "/api/health"): (b"200", {"database": "ok"}),
     (GRAFANA, "/api/user"): (b"401", {"messageId": "auth.unauthorized", "statusCode": 401}),
     (WEBUI, "/health"): (b"200", {"status": True}),
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
 PATHS = {
-    N8N: "/healthz", IMG: "/healthz", RANCHER: "/ping", GRAFANA: "/api/health", WEBUI: "/health",
+    N8N: "/healthz",
+    IMG: "/healthz",
+    RANCHER: "/ping",
+    GRAFANA: "/api/health",
+    WEBUI: "/health",
     LMS: "/api/me",
     UMAMI: "/api/websites",
     WISHLIST: "/static/style.css",
@@ -76,7 +83,10 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
-    N8N: ("/rest/workflows",), RANCHER: ("/v3/clusters",), GRAFANA: ("/api/user",), WEBUI: ("/api/models",),
+    N8N: ("/rest/workflows",),
+    RANCHER: ("/v3/clusters",),
+    GRAFANA: ("/api/user",),
+    WEBUI: ("/api/models",),
     UMAMI: ("/api/heartbeat", "/script.js"),
     LMS: ("/",),
     WISHLIST: (WISHLIST_MISSING,),
@@ -183,7 +193,9 @@ def _path(host, ip, path):
         if code == expected_code and mime == b"application/json":
             try:
                 data = json.loads(body, object_pairs_hook=unique_fields)
-                if isinstance(data, dict) and all(type(data.get(k)) is type(v) and data[k] == v for k, v in fields.items()):
+                if isinstance(data, dict) and all(
+                    type(data.get(k)) is type(v) and data[k] == v for k, v in fields.items()
+                ):
                     return "matched"
             except (ValueError, RecursionError):
                 pass
@@ -243,7 +255,9 @@ def _path(host, ip, path):
             return "matched"
         if path == "/api/v2.0/ping" and mime == b"text/plain" and body == b"Pong":
             return "matched"
-    if mime == b"application/json" and (host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT, STATUS)):
+    if mime == b"application/json" and (
+        host in DENIALS or host in (WIKI, ARGO, HARBOR, UMAMI, PR_AGENT, STATUS)
+    ):
         try:
             data = json.loads(body, object_pairs_hook=unique_fields)
             if (
