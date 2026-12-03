@@ -215,3 +215,13 @@ and `/-/quiet-mono/v1/nature/scene.css` returned nonempty CSS with status 200.
 No sign-in, password change, authorization code, callback, or user session.
 Removed private resources and backend grants. No new permanent certificate,
 public site isolation or public ingress handoff is implied.
+
+Post-rebase repeat on published `4e5e2841b9e871a48df7bed4f93ce3920defaa8d`:
+all 36 managed names matched their bounded anonymous HTTPS contracts on one
+disposable Moscow listener, plus the separate external Schoolbot health check.
+Preceding run on `436f16622` matched 35/36: the Wishlist stylesheet had changed.
+The 21800-byte served CSS matched blob `a6d89c7884d57cdd29e228c0c35e34e23da9eab7`
+from the deployed Wishlist source `410fd598`; retained exact size, digest and
+negative path checks. No registration or production key access. Removed the
+fixture, scoped grants, port-forward, temporary kubeconfig and SSH tunnel.
+Disposable CA only; not permanent TLS, public local termination or site survival.
