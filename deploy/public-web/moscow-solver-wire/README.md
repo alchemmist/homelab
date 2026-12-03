@@ -45,3 +45,19 @@ can place a real Order. A private native discovery rehearsal needs isolated
 controller/backend/Ingress scope, then exact HTTP bytes and withdrawal. The
 existing vpn-transit CRD test proves neither native discovery nor CA reachability.
 No Challenge, Ingress, ServiceAccount, Role or network policy was changed.
+
+### Native Ingress withdrawal rehearsal — local k3s, 2026-12-03 UTC
+
+On the isolated single-node v1.36.5 cluster, rendered the Moscow controller
+and its native `traefik` class/blog watch, with the CRD provider removed, VM
+placement, no host ports, and without production network policies. Used a real
+v1.16.2 acmesolver with synthetic values and one unlabelled exact-path
+`networking.k8s.io/v1` Ingress. Fresh HTTP requests to the controller Pod IP
+observed 404 before creation, 200 with the exact fixture response after creation,
+and 404 after deleting only the Ingress. In all three phases a neighboring
+path and foreign host returned 404 and the separate root route served its nginx
+page. The solver Pod remained Ready after withdrawal. The initial attempt hit
+a pre-existing cluster role before baseline; it was not counted or overwritten.
+The successful run used uniquely named cluster RBAC, removed its resources and
+namespaces, and stopped the VM. No ACME, cert-manager-generated Ingress,
+production NetworkPolicy, public HTTP listener or certificate lifecycle tested.
