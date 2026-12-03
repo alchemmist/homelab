@@ -12,16 +12,18 @@ from pathlib import Path
 
 ROLES = {"syncthing-web-admins": "syncthing", "uptime-kuma-web-admins": "uptime-kuma"}
 
+type _JSON = dict[str, object]
 
-def require(ok, message) -> None:
-    """Execute require."""
+
+def require(ok: object, message: str) -> None:
+    """Stop unless the audited invariant holds."""
     if not ok:
         raise RuntimeError(message)
 
 
-def plan(groups):
-    """Execute plan."""
-    ops = []
+def plan(groups: list[_JSON]) -> list[_JSON]:
+    """Return the create operations for missing role groups, rejecting foreign ones."""
+    ops: list[_JSON] = []
     for name, service in ROLES.items():
         rows = [g for g in groups if g["name"] == name]
         require(len(rows) <= 1, "Ambiguous role group")
@@ -53,7 +55,7 @@ def plan(groups):
 
 
 def main() -> None:
-    """Execute main."""
+    """Create the two reviewed web-admission role groups after explicit plan approval."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
@@ -63,6 +65,9 @@ def main() -> None:
         "web", "/usr/local/sbin/homelab-public-web-access"
     )
     spec = importlib.util.spec_from_loader("web", loader)
+    if spec is None:
+        msg = "public web access module missing or unloadable"
+        raise RuntimeError(msg)
     m = importlib.util.module_from_spec(spec)
     loader.exec_module(m)
     api = m.API("/home/alchemmist/.cache/homelab-authentik/credentials.json")

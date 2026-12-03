@@ -29,9 +29,7 @@ from types import ModuleType
 from typing import IO, NoReturn, Protocol, Self, cast, override
 
 JWT: ModuleType | None = None
-if (
-    importlib.util.find_spec("jwt") is not None
-):  # PyJWT ships in the pinned release image.
+if importlib.util.find_spec("jwt") is not None:  # PyJWT ships in the pinned release image.
     import jwt
 
     JWT = jwt
@@ -63,9 +61,7 @@ ISSUER = AUTH_ORIGIN + "/application/o/spi-triage/"
 CALLBACK = ORIGIN + "/oauth/callback"
 SESSION_COOKIE = "__Host-spi-session"
 STATE_COOKIE = "__Host-spi-state"
-GROUPS = frozenset(
-    ("homelab-owner", "homelab-platform-operator", "app-spi-triage-operator")
-)
+GROUPS = frozenset(("homelab-owner", "homelab-platform-operator", "app-spi-triage-operator"))
 MAX_SESSIONS = 128
 
 CREDENTIAL_PATH = Path("/oidc-client/credentials.json")
@@ -159,8 +155,7 @@ def cookie_value(headers: Message, name: str) -> str | None:
         return None
     # Reject duplicate security cookies, rather than letting a parser choose one.
     pairs = [
-        part.strip().split(COOKIE_SEPARATOR, NAME_VALUE_PARTS)
-        for part in values[0].split(";")
+        part.strip().split(COOKIE_SEPARATOR, NAME_VALUE_PARTS) for part in values[0].split(";")
     ]
     present = [pair[0] for pair in pairs]
     if present.count(name) != SINGLE_VALUE:
@@ -228,9 +223,7 @@ class OIDC:
         self.sessions: dict[str, Record] = {}
         self.metadata: dict[str, str] | None = None
         self.metadata_until = 0.0
-        self.http = urllib.request.build_opener(
-            urllib.request.ProxyHandler({}), NoRedirect()
-        )
+        self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
     @classmethod
     def from_file(cls) -> Self:
@@ -295,12 +288,8 @@ class OIDC:
         if any(data.get(key) != value for key, value in required.items()):
             raise Unavailable
         methods = cast("list[str]", data.get("code_challenge_methods_supported", []))
-        signing = cast(
-            "list[str]", data.get("id_token_signing_alg_values_supported", [])
-        )
-        auth_methods = cast(
-            "list[str]", data.get("token_endpoint_auth_methods_supported", [])
-        )
+        signing = cast("list[str]", data.get("id_token_signing_alg_values_supported", []))
+        auth_methods = cast("list[str]", data.get("token_endpoint_auth_methods_supported", []))
         if (
             CODE_CHALLENGE_METHOD not in methods
             or ALGORITHM not in signing
@@ -320,12 +309,8 @@ class OIDC:
             """Report whether one record is still unexpired."""
             return cast("float", entry["until"]) > now
 
-        self.pending = {
-            key: value for key, value in self.pending.items() if live(value)
-        }
-        self.sessions = {
-            key: value for key, value in self.sessions.items() if live(value)
-        }
+        self.pending = {key: value for key, value in self.pending.items() if live(value)}
+        self.sessions = {key: value for key, value in self.sessions.items() if live(value)}
 
     def begin(self) -> tuple[str, str]:
         """Start one PKCE flow and return its target plus the state cookie."""
@@ -335,9 +320,7 @@ class OIDC:
             metadata = self.discovery()
         finally:
             self.slots.release()
-        state, binding, nonce, verifier = (
-            secrets.token_urlsafe(32) for _ in range(PKCE_TOKENS)
-        )
+        state, binding, nonce, verifier = (secrets.token_urlsafe(32) for _ in range(PKCE_TOKENS))
         challenge = (
             base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
             .rstrip(b"=")
@@ -388,10 +371,7 @@ class OIDC:
         ):
             raise Rejected
         code, state = params["code"][0], params["state"][0]
-        if (
-            not CODE_RANGE[0] <= len(code) <= CODE_RANGE[1]
-            or len(state) != OPAQUE_LENGTH
-        ):
+        if not CODE_RANGE[0] <= len(code) <= CODE_RANGE[1] or len(state) != OPAQUE_LENGTH:
             raise Rejected
         binding = cookie_value(headers, STATE_COOKIE)
         with self.lock:
@@ -430,9 +410,7 @@ class OIDC:
         identity = secrets.token_urlsafe(32)
         expiry = cast("float", claims["exp"])
         session_expiry = min(expiry, self.clock() + SESSION_TTL_SECONDS)
-        remaining = max(
-            SESSION_TTL_FLOOR, int(min(expiry - self.clock(), SESSION_TTL_SECONDS))
-        )
+        remaining = max(SESSION_TTL_FLOOR, int(min(expiry - self.clock(), SESSION_TTL_SECONDS)))
         with self.lock:
             self._prune()
             if len(self.sessions) >= MAX_SESSIONS:
@@ -493,9 +471,7 @@ class OIDC:
                     and claims.get("azp") != self.client_id
                 )
                 or str(uuid.UUID(cast("str", claims["sub"]))) != claims["sub"]
-                or not LIFETIME_MINIMUM
-                < expires_at - declared_at
-                <= TOKEN_LIFETIME_SECONDS
+                or not LIFETIME_MINIMUM < expires_at - declared_at <= TOKEN_LIFETIME_SECONDS
                 or not isinstance(groups, list)
                 or not all(isinstance(group, str) for group in groups)
                 or not GROUPS.intersection(groups)

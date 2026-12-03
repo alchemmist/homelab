@@ -1,0 +1,267 @@
+"""Compile reviewed native HTTP owners for private file-provider rehearsals only."""
+
+import argparse
+import hashlib
+import importlib
+import json
+import sys
+from pathlib import Path
+
+import yaml
+
+from ci.quality import closed_socrat_bot_paths as bot_owner
+from ci.quality.closed_root_owners import CATALOG, owner_render
+from ci.quality.closed_status_owner import owner_objects
+from ci.quality.common import command
+from ci.quality.public_web_catalog import ROOT
+from services.public_entry import (
+    argocd_archive,
+    authentik_fixture,
+    evidence_alias,
+    harbor_fixture,
+    litellm_fixture,
+    n8n_fixture,
+    netbird_fixture,
+    rustfs_private,
+    socrat_home_fixture,
+)
+from services.public_entry.route_bundle import compose
+from services.public_entry.route_cli import ADAPTERS
+
+# Full deterministic Git/Helm render digests, including workloads, auth configuration,
+# Services and Ingresses. Never derive new pins from cluster discovery.
+MULTI = {
+    "grafana": "25c014d8c55018f5bf1153a1f463f9d02a3c12cade790cd6f1e4bcb119b98cba",
+    "rancher": "72eaaeb81fa7b57f90b5357d63618de5ddf03edf16b70ece01108e6967d37633",
+}
+PINS = {
+    "openhands": "7c52b731f016af2478b8975168630e2b1be2890c3781fbd079e19739974c222d",
+    "spi-triage": "e073ecff868b0dc9a3efddd76c2447c9e720e917e39894fa0a09a91f7faab779",
+    "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
+    "rancher": "dbcb408150d62d0a7e8b13d27ce8bddfb6b50384168906dff542e6a947726427",
+    "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
+    "syncthing": "c65b91cbe2b1414b46439f6b837afc5135e7568a284de51197f907903cf56bc4",
+    "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
+    "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
+    "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
+    "schoolbot": "fc42741cac6e9f8773baca15ceb9f053148570330ab09ee8227d85ef0c6c5acc",
+}
+TARGETS = {
+    "openhands": (
+        "identity",
+        4180,
+        {"openhands.socrat.alchemmist.xyz": "openhands-oidc-tls"},
+    ),
+    "spi-triage": ("automation", 8080, {"spi.socrat.alchemmist.xyz": "spi-queue-tls"}),
+    "grafana": (
+        "identity",
+        80,
+        {"grafana.socrat.alchemmist.xyz": "public-web-grafana-tls"},
+    ),
+    "rancher": (
+        "cattle-system",
+        80,
+        {"rancher.socrat.alchemmist.xyz": "public-web-rancher-tls"},
+    ),
+    "grafana-mcp": (
+        "cattle-monitoring-system",
+        8000,
+        {"grafana-mcp.socrat.alchemmist.xyz": "public-web-grafana-mcp-tls"},
+    ),
+    "syncthing": (
+        "syncthing",
+        80,
+        {f"{n}.socrat.alchemmist.xyz": f"public-web-syncthing-{n}-tls" for n in (0, 1)},
+    ),
+    "cats": ("cats", 80, {"cats.alchemmist.xyz": "cats-tls"}),
+    "open-webui": (
+        "llm",
+        8080,
+        {
+            "chat.alchemmist.xyz": "open-webui-tls",
+            "llm.socrat.alchemmist.xyz": "public-web-webui-alias-tls",
+        },
+    ),
+    "searxng": ("llm", 8080, {"search.socrat.alchemmist.xyz": "public-web-search-tls"}),
+    "schoolbot": ("schoolbot", 80, {"inform.sch1357.ru": "schoolbot-tls"}),
+}
+DRIFT = "unreviewed native HTTP owner"
+
+
+def manifests(owner: str) -> list[dict]:
+    """Use only the exact independently specified Application inputs."""
+    namespace = "openhands" if owner == "openhands" else TARGETS[owner][0]
+    path = f"charts/{owner}"
+    app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())[
+        "spec"
+    ]
+    files = (
+        [f"../../deploy/{owner}/values.yaml"]
+        if owner in {"cats", "schoolbot", "spi-triage", "openhands"}
+        else []
+    )
+    expected = {
+        "repoURL": "https://github.com/alchemmist/homelab.git",
+        "targetRevision": "main",
+        "path": path,
+        "helm": {
+            "releaseName": owner,
+            "parameters": [],
+            **({"valueFiles": files} if files else {}),
+        },
+    }
+    release = owner
+    valid_source = app.get("source") == expected and "sources" not in app
+    if owner in MULTI:
+        namespace = (
+            "cattle-monitoring-system" if owner == "grafana" else "cattle-system"
+        )
+        path = f"deploy/platform/{owner}/public-entry"
+        release = f"{owner}-public-entry"
+        files = ["alert-graphs.values.yaml"] if owner == "rancher" else []
+        sources = json.dumps(
+            app.get("sources"), sort_keys=True, separators=(",", ":")
+        ).encode()
+        valid_source = (
+            "source" not in app and hashlib.sha256(sources).hexdigest() == MULTI[owner]
+        )
+    if not valid_source or app.get("destination") != {
+        "server": "https://kubernetes.default.svc",
+        "namespace": namespace,
+    }:
+        raise ValueError(DRIFT)
+    args = ["helm", "template", release, str(ROOT / path), "-n", namespace]
+    for value in files:
+        args.extend(["-f", str(ROOT / path / value)])
+    return list(yaml.safe_load_all(command(args).stdout))
+
+
+def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
+    """Emit fixed root routes only; the private WebUI cert and gateway are not inputs."""
+    ns, port, hosts = TARGETS[owner]
+    digest = hashlib.sha256(
+        json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    if digest != PINS[owner]:
+        raise ValueError(DRIFT)
+    routers = {}
+    services = {}
+    for host, pin in hosts.items():
+        dns = "external" if owner == "schoolbot" else "managed"
+        if catalog["hosts"][ns].get(host) != {"dns": dns, "tlsSourceName": pin}:
+            raise ValueError(DRIFT)
+        rule = f"Host(`{host}`) && PathPrefix(`/`)"
+        service = {"openhands": "openhands-oidc", "spi-triage": "spi-queue-ui"}.get(
+            owner, owner
+        )
+        if owner in MULTI:
+            service = f"public-web-{owner}-proxy"
+        if owner == "syncthing":
+            service = "public-web-syncthing-" + host.split(".")[0]
+        if owner == "grafana-mcp":
+            rule = f"Host(`{host}`) && (Path(`/mcp`) || PathPrefix(`/mcp/`))"
+        services[service] = {
+            "loadBalancer": {
+                "passHostHeader": True,
+                "servers": [{"url": f"http://{service}.{ns}.svc.cluster.local:{port}"}],
+            }
+        }
+        routers[host.replace(".", "-")] = {
+            "entryPoints": ["websecure"],
+            "tls": {},
+            "rule": rule,
+            "priority": 160 if owner == "spi-triage" else len(rule.encode()),
+            "service": service,
+        }
+        if owner in {"openhands", "spi-triage"}:
+            routers[host.replace(".", "-")]["observability"] = {
+                "accessLogs": False,
+                "tracing": False,
+            }
+    return {"http": {"routers": routers, "services": services}}
+
+
+def render() -> dict:
+    """Build the complete supported set before writing anything."""
+    catalog = yaml.safe_load(CATALOG.read_text())
+    pieces = [fragment(owner, manifests(owner), catalog) for owner in PINS]
+    pieces.append(evidence_alias.render(catalog))
+    for owner, adapter in ADAPTERS.items():
+        module = importlib.import_module(f"services.public_entry.routes.{adapter}")
+        docs = owner_objects() if owner == "status" else owner_render(owner=owner)
+        compiled = module.compile_route(docs, catalog)
+        if owner == "blog":
+            # The www adapter validates both exact source Ingress paths. Only this
+            # combined private graph opts into apex; leave the standalone adapter narrow.
+            if catalog["hosts"]["blog"].get("alchemmist.xyz") != {
+                "dns": "managed",
+                "tlsSourceName": "blog-tls",
+            }:
+                raise ValueError(DRIFT)
+            rule = "Host(`alchemmist.xyz`) && PathPrefix(`/`)"
+            compiled["http"]["routers"]["blog-apex"] = {
+                **compiled["http"]["routers"]["blog-www"],
+                "rule": rule,
+                "priority": len(rule.encode()),
+            }
+        pieces.append(compiled)
+    return compose(pieces)
+
+
+def bot_routes() -> dict:
+    """Rebind only the reviewed literal-prefix bot graph, never a catch-all root."""
+    docs = bot_owner.render()
+    digest = hashlib.sha256(
+        json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    if digest != "a0e07c8a36a9155348c774577b1db6c779461010122d3a96b92853fd8565001f":
+        raise ValueError(DRIFT)
+    graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
+    for router in graph["http"]["routers"].values():
+        router.update(entryPoints=["websecure"], tls={})
+    return graph
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Keep the split-provider rehearsal explicit; never fetch an archive or publish."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--argo-archive", type=Path)
+    parser.add_argument("--harbor-prefix-mode", choices=["literal"])
+    parser.add_argument("--bot-prefix-mode", choices=["literal"])
+    parser.add_argument("--n8n-prefix-mode", choices=["literal"])
+    parser.add_argument("--netbird-prefix-mode", choices=["literal"])
+    parser.add_argument("--portal-prefix-mode", choices=["literal"])
+    parser.add_argument("--litellm-prefix-mode", choices=["literal"])
+    parser.add_argument(
+        "--fixture-local-rustfs",
+        action="store_true",
+        help="requires fixture-only loopback HTTPS/443 and disposable CA",
+    )
+    parser.add_argument("--fixture-observed-authentik", action="store_true")
+    args = parser.parse_args(argv)
+    fragments = [render()]
+    if args.fixture_observed_authentik:
+        fragments.append(authentik_fixture.render())
+    if args.netbird_prefix_mode == "literal":
+        fragments.append(netbird_fixture.render())
+    if args.portal_prefix_mode == "literal":
+        fragments.append(socrat_home_fixture.render())
+    if args.n8n_prefix_mode == "literal":
+        fragments.append(n8n_fixture.render())
+    if args.litellm_prefix_mode == "literal":
+        fragments.append(litellm_fixture.render())
+    if args.bot_prefix_mode == "literal":
+        fragments.append(bot_routes())
+    if args.argo_archive is not None:
+        fragments.append(argocd_archive.render(args.argo_archive))
+    if args.harbor_prefix_mode == "literal":
+        fragments.append(harbor_fixture.render(source_strict=False))
+    graph = compose(fragments)
+    if args.fixture_local_rustfs:
+        graph = rustfs_private.extend(graph, yaml.safe_load(CATALOG.read_text()))
+    sys.stdout.write(yaml.safe_dump(graph))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

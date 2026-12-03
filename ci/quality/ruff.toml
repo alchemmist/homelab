@@ -141,6 +141,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and JS bodies in folded single lines, and issues only literal reviewed SQL
 # texts with values bound through queryReplacement templates.
 "scripts/n8n/lms_certify/build_lms_certify.py" = ["E501", "RUF001", "S608"]
+# The two seeders and the reviewed batch catalog carry the same task content as
+# data rather than as prose: expected outputs ('ДА'/'НЕТ'), probe answers and
+# problem statements are authored in Russian and are compared byte-for-byte
+# against what the LMS echoes back, so a Latin homoglyph anywhere in them turns
+# a correct answer into a wrong one. RUF001 would "fix" those bytes into
+# incorrect ones, exactly as it would in the builder above.
+"scripts/n8n/lms_certify/lms_reviewed_batch.py" = ["RUF001"]
+"scripts/n8n/lms_certify/seed_lms_certify_batch.py" = ["RUF001"]
+"scripts/n8n/lms_certify/seed_lms_certify_queue.py" = ["RUF001"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.
@@ -360,3 +369,28 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # N818 would rename them away from the vendor spelling the backend catches by SQLSTATE,
 # so the rule is silenced for the one file that declares those classes.
 "ci/quality/stubs/psycopg/errors/__init__.pyi" = ["N818"]
+# The botocore client stub restates the pinned driver's own keyword-only parameter
+# names (Bucket, Key, Body, ContentType, ClientMethod, Params, ExpiresIn), which the
+# wire protocol spells in CamelCase and callers must therefore pass by that exact
+# keyword. N803 would rename them away from the spelling the driver accepts, exactly
+# like the psycopg exception names above, so the rule is silenced for the one file
+# that declares those parameters.
+"ci/quality/stubs/botocore/client/__init__.pyi" = ["N803"]
+# The Pillow image stub restates the pinned library's own parameter names, `filter`
+# and `format`, which callers must pass by that exact spelling because Pillow reads
+# them by name: the WebP writer selects its encoder from `format`, and Pillow's own
+# method is named `filter`. A002 would rename them away from the spelling the library
+# accepts, exactly like the psycopg and botocore precedents above, so the rule is
+# silenced for the one file that declares those parameters.
+#
+# The same stub must also expose Pillow's module-level factory under its real name,
+# `PIL.Image.open`, because the gallery writes `from PIL import Image` and mypy reads
+# the attribute off that module. Measured: without a module-level `open` the checked
+# tree gains three `Module has no attribute "open"` errors in optimize.py and
+# responsive.py, and the name cannot instead live only on the Image class because the
+# PIL.Image package namespace wins over the re-exported class. A001 would rename that
+# declaration away from the vendor spelling, exactly like the three precedents above,
+# so it joins A002 in this per-file ignore rather than a `# noqa` suppression, which
+# strict_guard forbids. The repository's own code has no A001 violation, so the
+# exception cannot mask a first-party builtin shadow.
+"ci/quality/stubs/PIL/Image/__init__.pyi" = ["A001", "A002"]

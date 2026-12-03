@@ -16,6 +16,19 @@ charts independently and verifies that the peer matches both the WebUI Deploymen
 pod-template labels and Deployment selector. Keep the narrow selector; do not
 broaden ingress to clear the per-release diagnostic.
 
+The gate no longer needs that diagnostic either: `open-webui`'s Deployment is
+supplied to this release as a lint-only cross-release peer, exactly as other
+consumers already supply a foreign Service or Deployment. The peer document is
+fed to kube-linter so the pod selector resolves, and its own findings stay
+attributed to the `open-webui` release. No manifest, selector or policy changed.
+
+That registration is a gate input, so it is pinned by a gate test:
+`test_cross_release_lint_peers_resolve_to_exactly_one_object` drives
+`charts.context_peers` for every `RELEASE_PEERS` entry and requires exactly one
+object of the requested kind and name. Renaming the provider release, the
+Deployment or the linked name fails there instead of silently reviving the
+dangling-peer diagnostic.
+
 ## Residual decisions
 
 The other diagnostics need runtime-specific evidence or owner approval; they are

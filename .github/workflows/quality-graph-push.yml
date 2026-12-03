@@ -29,7 +29,7 @@ jobs:
       - name: Collect Graph integrity result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: graph
@@ -37,7 +37,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -56,6 +56,57 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     timeout-minutes: 5
+  public-https:
+    name: Public HTTPS coverage
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          fetch-depth: "0"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: make public-https
+        name: Run Public HTTPS coverage
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Public HTTPS coverage result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: public-https
+          title: Public HTTPS coverage
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Public HTTPS coverage result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-public-https-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/public-https.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Public HTTPS coverage result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
+    timeout-minutes: 10
   docs-language:
     name: Documentation language
     runs-on: ubuntu-24.04
@@ -74,7 +125,7 @@ jobs:
       - name: Collect Documentation language result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: docs-language
@@ -82,7 +133,7 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -95,6 +146,53 @@ jobs:
           if-no-files-found: error
           retention-days: 7
       - name: Enforce Documentation language result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
+    timeout-minutes: 5
+  yaml:
+    name: YAML structure
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - run: make yaml
+        name: Run YAML structure
+        id: quality-command
+        continue-on-error: true
+      - name: Collect YAML structure result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: yaml
+          title: YAML structure
+          adapter: native
+          report-path: reports/yaml.json
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload YAML structure result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-yaml-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/yaml.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce YAML structure result
         if: always()
         shell: bash
         env:
@@ -121,7 +219,7 @@ jobs:
       - name: Collect Scoped Python rules result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: python-scopes
@@ -129,7 +227,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -168,7 +266,7 @@ jobs:
       - name: Collect Python CI, script and test quotes (Q000, D300) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: scripts-q000
@@ -176,7 +274,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -215,7 +313,7 @@ jobs:
       - name: Collect Python import order (I001) and unused CI/script/test imports (F401) result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: deploy-i001
@@ -223,7 +321,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -263,7 +361,7 @@ jobs:
       - name: Collect Credential hygiene result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: secrets
@@ -271,7 +369,7 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -313,7 +411,7 @@ jobs:
       - name: Collect JavaScript syntax result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: javascript
@@ -321,7 +419,7 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -364,7 +462,7 @@ jobs:
       - name: Collect Ownership contracts result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: ownership
@@ -372,7 +470,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -414,7 +512,7 @@ jobs:
       - name: Collect Container recipes result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: docker
@@ -422,7 +520,7 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -462,7 +560,7 @@ jobs:
       - name: Collect Deployed image vulnerabilities result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: image-cves
@@ -470,7 +568,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -512,7 +610,7 @@ jobs:
       - name: Collect Delivery security result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: workflow
@@ -520,7 +618,7 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -564,7 +662,7 @@ jobs:
       - name: Collect Shell safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: shell
@@ -572,7 +670,7 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -611,7 +709,7 @@ jobs:
       - name: Collect RustFS gateway public return types result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: rustfs-return-types
@@ -619,7 +717,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -662,7 +760,7 @@ jobs:
       - name: Collect Dependency audit result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: dependencies
@@ -670,7 +768,7 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -722,7 +820,7 @@ jobs:
       - name: Collect Integration tests result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: tests-medium
@@ -730,7 +828,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -773,7 +871,7 @@ jobs:
       - name: Collect Playbook safety result
         id: quality-result
         if: always()
-        uses: alchemmist/quality-graph@3b0cf7d8a33215d5a3bb5521b4e0e41c18e8cb7c
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
         with:
           operation: collect
           node-id: ansible
@@ -781,7 +879,7 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: 2bd72cabf753e5f787e6a0a9b19bd079dd0b74b3c4900efae6b321cf811ca305
+          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"

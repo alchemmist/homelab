@@ -48,7 +48,9 @@ def _verify_source_clean(src: sqlite3.Connection) -> None:
         raise RuntimeError(msg)
 
 
-def _verify_schema(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]) -> "list[str]":
+def _verify_schema(
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]
+) -> "list[str]":
     """Apply the reviewed schema and verify the exact reviewed table set."""
     if db.execute("select from pg_tables where schemaname='public'").fetchone():
         msg = "Target database must be empty before the import"
@@ -69,7 +71,9 @@ def _verify_schema(src: sqlite3.Connection, db: psycopg.Connection[tuple[object,
     return tabs
 
 
-def _verify_columns(src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], t: str) -> "list[str]":
+def _verify_columns(
+    src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], t: str
+) -> "list[str]":
     """Verify one table's column list matches the applied PostgreSQL schema."""
     cols = [str(r[1]) for r in src.execute("pragma table_info(" + t + ")")]
     if cols != [

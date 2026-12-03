@@ -46,6 +46,7 @@ The [public wiki](../wiki/README.md) has a separate audience and publication pro
 | OpenHands Canvas (installed; public sign-in and the full PR lifecycle not yet accepted) | [Verified behavior and blockers](applications/ai/openhands.md) |
 | Venice browser bridge, Google session and LiteLLM model | [Current state and limitations](applications/ai/venice-api.md) |
 | Dedicated DeepSeek web-session bridge, LiteLLM `o-deepseek` and rate limits to avoid a ban | [Status and limitations](applications/ai/deeperseeker.md) |
+| Request or operate MariaDB; phpMyAdmin OIDC access | [MariaDB common runbook](data/mariadb/common.md), [tenant guide](../wiki/content/platform/mariadb.md) |
 | Other subsystems | [RustFS](data/object-storage/rustfs-foundation.md), [smart home](applications/smart-home/smart-home-automation.md), [inference reliability](applications/ai/inference-client-reliability.md) |
 
 [Official MCP connections for agents](platform/agent-access/official-mcp.md): project settings, service inventory, read-only scope and known blockers.

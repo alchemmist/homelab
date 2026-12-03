@@ -1,36 +1,41 @@
 #!/usr/bin/env python3
 """Render SPI workflows. Active workflows require explicit operator deactivation."""
 
+from __future__ import annotations
+
 import copy
 import json
+from typing import cast
 from urllib.parse import urlencode
 
 from n8n_api import BASE, CONFIG, api
 
 
-def render(template, mapping):
+def render(template: dict[str, object], mapping: dict[str, object]) -> dict[str, object]:
     w = copy.deepcopy(template)
     aliases = {
         "SPI_WORKER_CREDENTIAL_ID": "worker",
         "ALERT_INGRESS_CREDENTIAL_ID": "ingress",
         "SOCRAT_BOT_CREDENTIAL_ID": "bot",
     }
-    for n in w["nodes"]:
-        for kind, c in list(n.get("credentials", {}).items()):
-            alias = aliases[c["id"]]
-            if not mapping.get(alias, {}).get("id"):
+    for n in cast("list[dict[str, object]]", w["nodes"]):
+        credentials = cast("dict[str, object]", n.get("credentials", {}))
+        for kind, c in credentials.items():
+            entry = cast("dict[str, object]", c)
+            alias = aliases[cast("str", entry["id"])]
+            if not cast("dict[str, object]", mapping.get(alias, {})).get("id"):
                 raise RuntimeError("Missing private SPI credential mapping: " + alias)
-            n["credentials"][kind] = mapping[alias]
+            credentials[kind] = mapping[alias]
     return w
 
 
-def sync(relative):
+def sync(relative: str) -> dict[str, object]:
     mapping = json.loads((CONFIG / "spi-credentials.json").read_text())
     template = json.loads((BASE / relative).read_text())
     w = render(template, mapping)
     # Search every page before resolving identity. SPI triage must never be
     # recreated when its original workflow is missing or renamed.
-    matches = []
+    matches: list[dict[str, object]] = []
     cursor = None
     seen = set()
     while True:
@@ -55,11 +60,11 @@ def sync(relative):
     if matches and matches[0]["active"]:
         msg = "Deactivate explicitly before syncing"
         raise RuntimeError(msg)
-    result = api(
+    result = cast("dict[str, object]", api(
         "PUT" if matches else "POST",
-        "workflows/" + matches[0]["id"] if matches else "workflows",
+        "workflows/" + cast("str", matches[0]["id"]) if matches else "workflows",
         {k: w[k] for k in ["name", "nodes", "connections", "settings"]},
-    )
+    ))
     print("Workflow synced inactive:", result["id"], result["name"])
     return result
 

@@ -7,19 +7,23 @@ import json
 import os
 import re
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
+
+type _Json = Mapping[str, object]
 
 
-def reconstruct(comments, event_key):
-    grouped = {}
+def reconstruct(comments: list[_Json], event_key: str) -> dict[str, bytes]:
+    grouped: dict[tuple[str, str, str, int], dict[int, str]] = {}
     for comment in comments:
-        actor = comment.get("user", {})
-        app = comment.get("performed_via_github_app") or {}
+        actor = cast("_Json", comment.get("user", {}))
+        app = cast("_Json", comment.get("performed_via_github_app") or {})
         if actor.get("type") != "Bot" or (
             app.get("id") != 5569869 if app.get("id") is not None else actor.get("id") != 351189559
         ):
             continue
-        body = comment.get("body") or ""
+        body = cast("str", comment.get("body") or "")
         if "<!-- socrat-spi-artifact:" + event_key + ":" not in body:
             continue
         header = re.match(
@@ -41,7 +45,7 @@ def reconstruct(comments, event_key):
             msg = "CONFLICTING_ARTIFACT_PART"
             raise ValueError(msg)
         pieces[number] = block["data"]
-    output = {}
+    output: dict[str, bytes] = {}
     for (aid, name, checksum, total), pieces in grouped.items():
         if set(pieces) != set(range(1, total + 1)):
             msg = "MISSING_ARTIFACT_PART"
@@ -58,18 +62,19 @@ def reconstruct(comments, event_key):
     if not manifest or manifest.get("event_key") != event_key:
         msg = "MISSING_OR_WRONG_MANIFEST"
         raise ValueError(msg)
-    for artifact in manifest["artifacts"]:
-        key = artifact["id"] + "-" + artifact["name"]
-        if artifact["stored_chars"] and key not in output:
+    manifest_rows = cast("list[dict[str, object]]", manifest["artifacts"])
+    for artifact in manifest_rows:
+        artifact_key = cast("str", artifact["id"]) + "-" + cast("str", artifact["name"])
+        if artifact["stored_chars"] and artifact_key not in output:
             msg = "MISSING_MANIFEST_ARTIFACT"
             raise ValueError(msg)
-        if key in output and hashlib.sha256(output[key]).hexdigest() != artifact["sha256"]:
+        if artifact_key in output and hashlib.sha256(output[artifact_key]).hexdigest() != artifact["sha256"]:
             msg = "MANIFEST_CHECKSUM_MISMATCH"
             raise ValueError(msg)
     return output
 
 
-def main():
+def main() -> int:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--issue", type=int, required=True)
     p.add_argument("--event", required=True)
@@ -102,6 +107,7 @@ def main():
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
     print("Verified and saved " + str(len(files)) + " evidence artifacts.")
+    return 0
 
 
 if __name__ == "__main__":

@@ -15,6 +15,7 @@ DEST = "/home/openhands/.openhands/tools/filesystem"
 
 
 def main() -> None:
+    """Stage the official filesystem MCP and register the the-loop agent profile."""
     files = {
         n: (ROOT / "deploy/openhands/integration/mcp" / n).read_text()
         for n in ["package.json", "package-lock.json"]

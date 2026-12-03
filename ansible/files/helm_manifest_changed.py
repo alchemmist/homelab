@@ -35,6 +35,7 @@ installed = subprocess.run(
     ["helm", "get", "manifest", arguments.release, *common],
     text=True,
     capture_output=True,
+    check=False,
 )
 if installed.returncode != 0 and installed.stderr.strip() != "Error: release: not found":
     installed.check_returncode()

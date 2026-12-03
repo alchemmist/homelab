@@ -17,6 +17,10 @@ administrative key, exiting directly through the mesh, or changing the whole
 node's default route. The existence of a working bypass does not mean
 compliance with the architecture.
 
+For a corporate VPN with fixed internal destinations rather than a foreign exit,
+see the [Tavrik Fortinet sidecar](../../applications/tavrik/vpn.md). It uses no
+3x-ui identity, node tunnel or shared proxy Service.
+
 ## The ordinary path
 
 ```text

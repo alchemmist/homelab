@@ -1,6 +1,12 @@
 """Offline negative control for the monitoring health Service (requires manifest tools)."""
 
-from ci.quality.charts import RenderTarget, authentik_accounts, kube_lint, render, targets
+from ci.quality.charts import (
+    RenderTarget,
+    authentik_accounts,
+    kube_lint,
+    render,
+    targets,
+)
 from ci.quality.closed_root_backend import entries, plain, view
 
 HEALTH_SERVICE = "monitoring-grafana-mcp-health"

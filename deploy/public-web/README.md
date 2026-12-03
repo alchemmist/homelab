@@ -435,3 +435,51 @@ serial advancement and authoritative answers at every site before proceeding.
 This disposable name is distinct from managed services' final per-authority
 self-IP answers. Do not publish it or create an ACME order until the fenced
 port handoff and approvals in the ingress plan. No Certificate is created here.
+
+### Private DNS: two peers absent (3 December 2026 UTC)
+
+Applied the generated private authority fleet from `6b49cfb0b` to disposable
+single-node k3s v1.36.5 with only its node selectors adapted. For each of HOME,
+NL and Moscow, scaled the other two fixture Deployments to zero, verified their
+Pods and Service endpoints were absent, and confirmed a Monori A query to each
+vacated ClusterIP got no DNS reply on either transport. From the same labelled,
+tokenless observer, the remaining authority passed all 144 checks (36 managed
+names × UDP/TCP × exact self-A/authoritative AAAA NODATA) with unchanged Pod
+UID. Restored peer replicas before testing the next survivor. Total 432/432.
+
+The initial observer did not become Ready and yielded no results. A replacement
+fixture used dig in a disposable Pod. Removed the namespace and stopped the VM.
+These are queries to private ClusterIPs on one test node, not a recursive cache,
+parent delegation, public Knot change, geographic outage, or HTTPS/VPN acceptance.
+
+### Recursive cache across private authority loss and return
+
+On 3 December 2026 UTC, configured one disposable Unbound iterator with a stub
+zone pointing at all three generated authority ClusterIPs, fallback disabled,
+no prefetch or serve-expired, and egress limited to the authority Pods on DNS.
+Primed Monori on HOME (TTL 60). Rotated the only live authority HOME → NL →
+Moscow → HOME, checking peer Pod removal and EndpointSlice counts. Immediately
+after each transition the same resolver over TCP still reported the **previous**
+Monori IP with respectively 57, 56 and 57 seconds remaining. Meanwhile a new
+name (Wiki, www, LMS respectively) returned the survivor IP over UDP. After the
+remaining TTL plus one second, Monori returned the survivor IP with TTL 60 in
+all three cases, without flushing or restarting the resolver.
+
+A first trial stopped before priming because an empty EndpointSlice encoded
+endpoints as null. No result from it was counted. Removed the test namespace
+and stopped the VM. This is a local stub-zone experiment, not public parent
+delegation, a production outage, a client reconnection, or an upper bound on
+public recovery. In a real survivor exercise record warm and cold names through
+the **same** external resolver; a cold success alone does not clear a warm name.
+
+The Knot refresh role supports a dedicated first HTTP-01 test owner,
+`ingress-canary-moscow.alchemmist.xyz`. `public_dns_moscow_canary` is a strict
+boolean, defaults to false, and is not enabled in inventory. If explicitly
+approved on the authority fleet, every refresh includes exactly one A pointing
+to Moscow for this owner, independently of web health. There is no generic
+name/address input. Returning the setting to false removes that owner on the
+next refresh; it does not purge positive or negative resolver caches. Verify
+serial advancement and authoritative answers at every site before proceeding.
+This disposable name is distinct from managed services' final per-authority
+self-IP answers. Do not publish it or create an ACME order until the fenced
+port handoff and approvals in the ingress plan. No Certificate is created here.

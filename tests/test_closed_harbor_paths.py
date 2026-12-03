@@ -99,9 +99,7 @@ def test_socrat_bot_exact_set_or_no_fixture(fault):
     docs = bot.render()
     catalog = yaml.safe_load(bot.CATALOG.read_text())
     (ing,) = [d for d in docs if d["kind"] == "Ingress"]
-    (svc,) = [
-        d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == bot.NS
-    ]
+    (svc,) = [d for d in docs if d["kind"] == "Service" and d["metadata"]["name"] == bot.NS]
     paths = ing["spec"]["rules"][0]["http"]["paths"]
     if fault == "broader-root":
         paths[1]["pathType"] = "Prefix"
@@ -116,9 +114,7 @@ def test_socrat_bot_exact_set_or_no_fixture(fault):
     elif fault == "backend":
         paths[0]["backend"]["service"]["name"] = "socrat-telegram-relay"
     elif fault == "annotation":
-        ing["metadata"]["annotations"][
-            "traefik.ingress.kubernetes.io/router.priority"
-        ] = "1"
+        ing["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.priority"] = "1"
     elif fault == "no-opt-in":
         ing["metadata"]["labels"]["homelab.alchemmist.xyz/public-web"] = "false"
     elif fault == "tls":
@@ -130,9 +126,5 @@ def test_socrat_bot_exact_set_or_no_fixture(fault):
     config = bot.fixture(docs, catalog, strict=False)["http"]
     assert len(config["routers"]) == 5 and set(config["services"]) == {"bot"}
     assert config["routers"]["bot-root"]["rule"].endswith(" && Path(`/`)")
-    assert config["routers"]["bot-telegram"]["rule"].endswith(
-        " && PathPrefix(`/telegram`)"
-    )
-    assert config["routers"]["bot-oauth-callback"]["rule"].endswith(
-        " && Path(`/oauth/callback`)"
-    )
+    assert config["routers"]["bot-telegram"]["rule"].endswith(" && PathPrefix(`/telegram`)")
+    assert config["routers"]["bot-oauth-callback"]["rule"].endswith(" && Path(`/oauth/callback`)")

@@ -70,8 +70,7 @@ def home_underlay(wanted):
     dev = "wlp1s0"
     gateway = "192.168.0.1"
     home = any(
-        r.get("dev") == dev and r.get("gateway") == gateway
-        for r in ip("route", "show", "default")
+        r.get("dev") == dev and r.get("gateway") == gateway for r in ip("route", "show", "default")
     ) and any(
         r.get("lladdr", "").lower() == "48:29:e4:83:22:f0" and r.get("dev") == dev
         for r in ip("neigh", "show", "to", gateway)
@@ -79,9 +78,7 @@ def home_underlay(wanted):
     if not home:
         return  # retain configured WAN endpoint; source route applies only to LAN UDP
     subnet = "192.168.0.23/32"
-    subprocess.run(
-        ["ip", "route", "replace", "table", "183", subnet, "dev", dev], check=True
-    )
+    subprocess.run(["ip", "route", "replace", "table", "183", subnet, "dev", dev], check=True)
     rules = ip("rule", "show")
     if not any(r.get("priority") == 30183 for r in rules):
         subprocess.run(

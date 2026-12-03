@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Opt-in real MCP reads; requires the official Python MCP SDK (mcp==1.30.0). No writes/data dumps."""
+"""Opt-in real MCP reads; requires the official Python MCP SDK (mcp==1.30.0).
+
+No writes/data dumps.
+"""
 
 import asyncio
 import sys

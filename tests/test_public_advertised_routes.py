@@ -1,13 +1,132 @@
+"""Contract tests for the advertised public routes of every hosted service.
+
+Each test replaces the process runner with a fixture that reproduces the exact
+wire frame the service sends, then asserts the verdict the checker derives from
+it. The fixtures are strict on purpose: a probe that asks for a different URL,
+follows a redirect, or drops ``--resolve`` fails inside the fixture instead of
+reporting a misleading verdict.
+"""
+
+from __future__ import annotations
+
+import hashlib
 import subprocess
-from types import SimpleNamespace
+from hashlib import sha256
+from types import ModuleType, SimpleNamespace
+from typing import Protocol, TypedDict, override
 
 import pytest
 
 from ci.quality import public_advertised_routes as checks
+from ci.quality.public_web_catalog import CATALOG
+
+# The checker builds argv as plain strings and reads curl's stdout as bytes.
+Argv = list[str]
+CurlStdout = bytes | str
+# A fixture replies with a completed process; one test substitutes a stub that
+# carries only stdout and returncode, which is all the checker reads.
+Completed = subprocess.CompletedProcess[CurlStdout] | SimpleNamespace
+
+
+class Runner(Protocol):
+    """The process runner the checker calls, in the shape the checker calls it.
+
+    The checker resolves ``subprocess.run`` and calls it with argv plus the
+    ``capture_output`` / ``timeout`` / ``check`` keywords. Those three are named
+    here with the types ``subprocess.run`` itself declares. The options are
+    spelled as keyword arguments rather than ``Callable[..., Completed]``
+    because the strict mypy config disallows explicit ``Any``, which ``...``
+    expands to for every unlisted parameter.
+    """
+
+    def __call__(
+        self,
+        args: Argv,
+        *,
+        capture_output: bool = ...,
+        timeout: float = ...,
+        check: bool = ...,
+    ) -> Completed: ...
+
+
+# Verdicts and DNS observations exchanged with the checker. These are the
+# checker's own spellings, so a fixture can never drift from what it reads.
+Verdict = checks.Verdict
+DnsAnswers = checks.DnsAnswers
+DnsObservation = checks.DnsObservation
+DnsRead = tuple[str, DnsObservation]
+
+# Every probe is pinned to this TEST-NET-1 entrance address, never to DNS.
+FIXED_PEER = "192.0.2.1"
+
+# Values the checker pins, spelled out here so a fixture says why it matches.
+CHECK_TIMEOUT_SECONDS = 9
+OPENHANDS_AUTHORIZE_CALL = 3
+STATUS_ROUTE_COUNT = 2
+REAL_CURL_TIMEOUT_SECONDS = 3.0
+SERVER_JOIN_TIMEOUT_SECONDS = 3
+WISHLIST_CSS_LENGTH = 17556
+
+
+class RunArgs(TypedDict, total=False):
+    """Keyword arguments the checker passes to the process runner."""
+
+    timeout: int
+    capture_output: bool
+    check: bool
+
+
+# The argv prefix every probe must start with: proxy bypass and no ambient
+# configuration, so a fixture reply is attributable to the pinned peer alone.
+CURL_BASE_ARGV = ["curl", "--disable", "--noproxy", "*"]
+# Flags that would turn an anonymous read into a stateful or write request.
+STATEFUL_FLAGS = frozenset(
+    {"--location", "--insecure", "--cookie", "--data", "--request", "--user"}
+)
+
+
+def assert_anonymous_read(args: Argv, host: str) -> None:
+    """Assert ``args`` is a pinned, anonymous, non-following HTTPS read of ``host``.
+
+    Split into separate assertions so a failure names the single property that
+    broke, rather than pointing at the whole conjunction as the old fixtures did.
+    """
+    assert args[:4] == CURL_BASE_ARGV
+    assert args[args.index("--resolve") + 1] == f"{host}:443:{FIXED_PEER}"
+    assert not set(args) & set(STATEFUL_FLAGS)
+
+
+def path_verdict(host: str, path: str) -> Verdict:
+    """Return the verdict the checker derives from one fixed-peer path probe.
+
+    :func:`check` sweeps a whole host; these contracts are per path, so they
+    drive the checker's single-path probe directly. The pinned peer and argument
+    order live here rather than being repeated at 70 call sites.
+    """
+    return checks.probe_path(host, FIXED_PEER, path)
+
+
+def host_verdict(host: str) -> Verdict:
+    """Return the verdict the checker derives from a whole-host sweep."""
+    return checks.check(host, FIXED_PEER)
+
+
+def completed(args: Argv, stdout: bytes, stderr: bytes = b"") -> Completed:
+    """Return a successful completed process for a fixture reply."""
+    return subprocess.CompletedProcess(args, 0, stdout, stderr)
+
+
+def stub_process(monkeypatch: pytest.MonkeyPatch, target: ModuleType, runner: Runner) -> None:
+    """Replace the module's process runner, keeping TimeoutExpired reachable."""
+    monkeypatch.setattr(
+        target,
+        "subprocess",
+        SimpleNamespace(run=runner, TimeoutExpired=subprocess.TimeoutExpired),
+    )
 
 
 @pytest.mark.parametrize(
-    "path,reply,ok",
+    ("path", "reply", "ok"),
     [
         ("/ping", b"pong\n200 text/plain", True),
         ("/ping", b"pong\n200 text/html", False),
@@ -21,26 +140,21 @@ from ci.quality import public_advertised_routes as checks
         ("/web/embed.js", b"fixture\n200 text/html", False),
     ],
 )
-def test_remark_public_response(monkeypatch, path, reply, ok):
-    from hashlib import sha256
-    from types import SimpleNamespace
-
+def test_remark_public_response(
+    monkeypatch: pytest.MonkeyPatch, path: str, reply: bytes, *, ok: bool
+) -> None:
     monkeypatch.setattr(checks, "REMARK_EMBED_SHA256", sha256(b"fixture").hexdigest())
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         assert args[-1] == "https://" + checks.REMARK + path
         return subprocess.CompletedProcess(args, 0, reply)
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert (checks._path(checks.REMARK, "192.0.2.1", path) == "matched") is ok
+    stub_process(monkeypatch, checks, run)
+    assert (path_verdict(checks.REMARK, path) == "matched") is ok
 
 
 @pytest.mark.parametrize(
-    "host,status,body,want",
+    ("host", "status", "body", "want"),
     [
         (
             checks.BLOG,
@@ -82,57 +196,56 @@ def test_remark_public_response(monkeypatch, path, reply, ok):
         (checks.VENICE, "401 text/html", b"<html/>", "unexpected-application-response"),
     ],
 )
-def test_fresh_anonymous_fixed_peer(monkeypatch, host, status, body, want):
-    def run(args, **kwargs):
-        assert (
-            args[:4] == ["curl", "--disable", "--noproxy", "*"]
-            and "-k" not in args
-            and "--location" not in args
-        )
-        assert (
-            args[args.index("--resolve") + 1] == host + ":443:192.0.2.1"
-            and args[-1] == "https://" + host + checks.PATHS[host]
-        )
-        return subprocess.CompletedProcess(args, 0, body + b"\n" + status.encode(), b"")
+def test_fresh_anonymous_fixed_peer(
+    monkeypatch: pytest.MonkeyPatch, host: str, status: str, body: bytes, want: str
+) -> None:
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert_anonymous_read(args, host)
+        assert args[-1] == "https://" + host + checks.PATHS[host]
+        return completed(args, body + b"\n" + status.encode())
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert checks._path(host, "192.0.2.1", checks.PATHS[host]) == want
+    assert path_verdict(host, checks.PATHS[host]) == want
 
 
-def test_no_dns_derived_connection_or_partial_acceptance():
-    routes = {"192.0.2.1": "matched", "192.0.2.2": "tls-handshake-failed"}
-    good = {"A": ["192.0.2.1"], "AAAA": []}
+def test_no_dns_derived_connection_or_partial_acceptance() -> None:
+    routes = {FIXED_PEER: "matched", "192.0.2.2": "tls-handshake-failed"}
+    good = {"A": [FIXED_PEER], "AAAA": []}
     bad = {"A": list(routes), "AAAA": []}
     assert checks.verdict(good, good, routes) == "advertised-paths-matched"
     assert checks.verdict(bad, bad, routes) == "advertised-path-not-verified"
     assert checks.verdict(bad, good, routes) == "dns-changed"
-    for d in (
+    incomplete: list[DnsAnswers] = [
         {"A": None, "AAAA": []},
         {"A": [], "AAAA": []},
-        {"A": ["192.0.2.1"], "AAAA": None},
-        {"A": ["192.0.2.1"], "AAAA": ["::1"]},
+        {"A": [FIXED_PEER], "AAAA": None},
+        {"A": [FIXED_PEER], "AAAA": ["::1"]},
         {"A": ["192.0.2.4"], "AAAA": []},
-    ):
-        assert checks.verdict(d, d, routes) != "advertised-paths-matched"
+    ]
+    for answers in incomplete:
+        assert checks.verdict(answers, answers, routes) != "advertised-paths-matched"
 
 
-def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(monkeypatch, capsys):
+def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     import json
 
     import yaml
 
-    ips = {
-        v["publicIP"]
-        for v in yaml.safe_load(checks.CATALOG.read_text())["replicas"].values()
-    }
-    called = []
-    monkeypatch.setattr(
-        checks, "check", lambda host, ip: called.append((host, ip)) or "matched"
-    )
+    ips = {v["publicIP"] for v in yaml.safe_load(CATALOG.read_text())["replicas"].values()}
+    called: list[tuple[str, str]] = []
+
+    def record(host: str, ip: str) -> str:
+        """Record the probe the checker attempted and report it as verified."""
+        called.append((host, ip))
+        return "matched"
+
+    monkeypatch.setattr(checks, "check", record)
     monkeypatch.setattr(
         checks,
         "observe",
-        lambda site, ip, hosts: (
+        lambda site, _ip, hosts: (
             site,
             {
                 h + "/" + p: {"A": ["109.173.40.247"], "AAAA": []}
@@ -147,7 +260,7 @@ def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(monkeypatch, ca
 
 
 @pytest.mark.parametrize(
-    "body,expected",
+    ("body", "expected"),
     [
         (b'{"user":null,"writable":false,"bootstrap_required":false}', "matched"),
         (
@@ -164,45 +277,41 @@ def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(monkeypatch, ca
         ),
     ],
 )
-def test_wiki_anonymous_contract(monkeypatch, body, expected):
+def test_wiki_anonymous_contract(
+    monkeypatch: pytest.MonkeyPatch, body: bytes, expected: str
+) -> None:
     monkeypatch.setattr(
         subprocess,
         "run",
-        lambda *a, **kw: subprocess.CompletedProcess(
+        lambda *_args, **_kwargs: subprocess.CompletedProcess(
             [], 0, body + b"\n200 application/json", b""
         ),
     )
-    assert checks.check(checks.WIKI, "192.0.2.1") == expected
+    assert host_verdict(checks.WIKI) == expected
 
 
 @pytest.mark.parametrize("broken", [False, True])
-def test_selfip_requires_all_direct_routes(monkeypatch, broken):
+def test_selfip_requires_all_direct_routes(
+    monkeypatch: pytest.MonkeyPatch, *, broken: bool
+) -> None:
     monkeypatch.setattr(
         checks,
         "check",
-        lambda host, ip: (
-            "tls-handshake-failed" if broken and host == checks.WIKI else "matched"
-        ),
+        lambda host, _ip: "tls-handshake-failed" if broken and host == checks.WIKI else "matched",
     )
     monkeypatch.setattr(
         checks,
         "observe",
         lambda site, ip, hosts: (
             site,
-            {
-                h + "/" + p: {"A": [ip], "AAAA": []}
-                for h in hosts
-                for p in ("tcp", "udp")
-            },
+            {h + "/" + p: {"A": [ip], "AAAA": []} for h in hosts for p in ("tcp", "udp")},
         ),
     )
     assert checks.main() == int(broken)
 
 
-@pytest.mark.parametrize(
-    "fault", [None, "same", "cross", "ambiguous", "missing", "unknown"]
-)
-def test_tls_domain_requires_positive_and_negative_controls(fault):
+@pytest.mark.parametrize("fault", [None, "same", "cross", "ambiguous", "missing", "unknown"])
+def test_tls_domain_requires_positive_and_negative_controls(fault: str | None) -> None:
     from ci.quality.blog_tls_path import correlated
 
     rows = {
@@ -235,14 +344,18 @@ def test_tls_domain_requires_positive_and_negative_controls(fault):
         "wrong-version",
     ],
 )
-def test_native_auth_and_slash_boundaries_on_same_peer(monkeypatch, fault):
+def test_native_auth_and_slash_boundaries_on_same_peer(
+    monkeypatch: pytest.MonkeyPatch, fault: str | None
+) -> None:
     results = {
-        "/v2/": b'{"errors":[{"code":"UNAUTHORIZED"}]}\n401 application/json\n'
-        + checks.CHALLENGE,
+        "/v2/": b'{"errors":[{"code":"UNAUTHORIZED"}]}\n401 application/json\n' + checks.CHALLENGE,
         "/v2": b"<title>Harbor</title>\n200 text/html",
         "/api/v2.0/ping": b"Pong\n200 text/plain",
         "/api/version": b'{"Version":"v3.2.1+abc"}\n200 application/json',
-        "/api/v1/applications": b'{"code":16,"error":"no session information","message":"no session information"}\n401 application/json',
+        "/api/v1/applications": (
+            b'{"code":16,"error":"no session information",'
+            b'"message":"no session information"}\n401 application/json'
+        ),
     }
     cases = {
         "wrong-realm": (
@@ -265,18 +378,19 @@ def test_native_auth_and_slash_boundaries_on_same_peer(monkeypatch, fault):
         p, value = cases[fault]
         results[p] = value
 
-    def run(args, **kw):
+    def run(args: Argv, **_process_options: object) -> Completed:
         from urllib.parse import urlsplit
 
         url = urlsplit(args[-1])
-        assert args[args.index("--resolve") + 1] == url.hostname + ":443:192.0.2.1"
+        assert url.hostname is not None
+        assert args[args.index("--resolve") + 1] == f"{url.hostname}:443:192.0.2.1"
         assert ("%header{www-authenticate}" in args[-2]) == (url.path == "/v2/")
         assert "--location" not in args
         return subprocess.CompletedProcess(args, 0, results[url.path], b"")
 
     monkeypatch.setattr(subprocess, "run", run)
-    h = checks.check(checks.HARBOR, "192.0.2.1")
-    a = checks.check(checks.ARGO, "192.0.2.1")
+    h = host_verdict(checks.HARBOR)
+    a = host_verdict(checks.ARGO)
     assert (h == "matched") == (
         fault not in ("wrong-realm", "registry-open", "slash-redirect", "ping-drift")
     )
@@ -286,17 +400,15 @@ def test_native_auth_and_slash_boundaries_on_same_peer(monkeypatch, fault):
 @pytest.mark.parametrize(
     "change", ["none", "wrong-origin", "relative", "adjacent", "accepted-health"]
 )
-def test_bot_read_probe_never_follows_oauth_or_sends_a_webhook(monkeypatch, change):
+def test_bot_read_probe_never_follows_oauth_or_sends_a_webhook(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
     from ci.quality import socrat_bot_delivery as bot
 
     seen = []
 
-    def run(args, **kw):
-        assert (
-            args[:4] == ["curl", "--disable", "--noproxy", "*"]
-            and "--location" not in args
-            and args[args.index("--resolve") + 1] == bot.HOST + ":443:192.0.2.1"
-        )
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert_anonymous_read(args, bot.HOST)
         seen.append(args[-1])
         loc = {
             "wrong-origin": "https://auth.socrat.alchemmist.xyz.other.invalid/application/o/authorize/?fixture=1",
@@ -316,18 +428,20 @@ def test_bot_read_probe_never_follows_oauth_or_sends_a_webhook(monkeypatch, chan
         return subprocess.CompletedProcess(args, 0, data, b"")
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert (bot.wire("192.0.2.1") == "matched") == (change == "none")
+    assert (bot.wire(FIXED_PEER) == "matched") == (change == "none")
     assert seen == ["https://" + bot.HOST + p for p in ("/", "/healthz")]
 
 
-def test_webhook_pin_is_separate_from_three_working_web_paths():
+def test_webhook_pin_is_separate_from_three_working_web_paths() -> None:
     from ci.quality import socrat_bot_delivery as bot
 
-    ips = {"home": "192.0.2.1", "nl": "192.0.2.2", "moscow": "192.0.2.3"}
+    ips = {"home": FIXED_PEER, "nl": "192.0.2.2", "moscow": "192.0.2.3"}
     values = {"telegram": {"webhookURL": bot.URL, "webhookIP": ips["nl"]}}
     assert bot.pin(ips, values, (bot.URL, ips["nl"])) == "nl"
+    # A webhook pointing elsewhere, or an address no single site owns, must not
+    # silently select a site.
     for settings in [(bot.URL, ips["home"]), ("https://other.invalid", ips["nl"])]:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="unverified bot configuration"):
             bot.pin(ips, values, settings)
 
 
@@ -345,32 +459,26 @@ def test_webhook_pin_is_separate_from_three_working_web_paths():
         "extra-scope",
     ],
 )
-def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch):
+def test_openhands_public_auth_flow_never_follows_or_replays(
+    fault: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
     from urllib.parse import urlencode
 
     from ci.quality import openhands_public_auth as probe
 
     calls = []
 
-    def run(args, **kwargs):
-        assert (
-            "--location" not in args
-            and "--insecure" not in args
-            and "--cookie" not in args
-            and args[:4] == ["curl", "--disable", "--noproxy", "*"]
-        )
-        assert args[args.index("--resolve") + 1] == probe.HOST + ":443:192.0.2.1"
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert_anonymous_read(args, probe.HOST)
         calls.append(args[-1])
         n = len(calls)
         base = "https://" + probe.HOST
-        if n == 3:
+        if n == OPENHANDS_AUTHORIZE_CALL:
             assert args[-1] == base + "/oauth2/auth"
             return subprocess.CompletedProcess(
                 args,
                 0,
-                b"Unauthorized\n\n"
-                + (b"200" if fault == "open-auth" else b"401")
-                + b"\n",
+                b"Unauthorized\n\n" + (b"200" if fault == "open-auth" else b"401") + b"\n",
                 b"",
             )
         assert args[-1] == base + "/"
@@ -380,17 +488,12 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
             "approval_prompt": "auto",
             "scope": "openid profile groups offline_access"
             + (" other" if fault == "extra-scope" else ""),
-            "redirect_uri": probe.CALLBACK
-            if fault != "wrong-callback"
-            else base + "/other",
+            "redirect_uri": probe.CALLBACK if fault != "wrong-callback" else base + "/other",
             "code_challenge_method": "plain" if fault == "plain" else "S256",
             "state": str(1 if fault == "reused-state" else n),
-            "code_challenge": ("A" if n == 1 or fault == "reused-challenge" else "B")
-            * 43,
+            "code_challenge": ("A" if n == 1 or fault == "reused-challenge" else "B") * 43,
         }
-        origin = (
-            "other.invalid" if fault == "wrong-origin" else "auth.socrat.alchemmist.xyz"
-        )
+        origin = "other.invalid" if fault == "wrong-origin" else "auth.socrat.alchemmist.xyz"
         url = (
             "https://"
             + origin
@@ -401,11 +504,11 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
         return subprocess.CompletedProcess(args, 0, b"\n302\n" + url.encode(), b"")
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert (probe.check("192.0.2.1") == "matched") == (fault is None)
+    assert (probe.check(FIXED_PEER) == "matched") == (fault is None)
 
 
 @pytest.mark.parametrize(
-    "frame,want",
+    ("frame", "want"),
     [
         (b'{"enabled":true,"ssoOnly":true}\n200 application/json', "matched"),
         (
@@ -426,31 +529,25 @@ def test_openhands_public_auth_flow_never_follows_or_replays(fault, monkeypatch)
         ),
     ],
 )
-def test_monori_native_mode_and_denial_are_distinct(monkeypatch, frame, want):
-    from types import SimpleNamespace
-
+def test_monori_native_mode_and_denial_are_distinct(
+    monkeypatch: pytest.MonkeyPatch, frame: bytes, want: str
+) -> None:
     seen = []
 
-    def run(args, **kwargs):
-        assert (
-            args[args.index("--resolve") + 1] == "monori.alchemmist.xyz:443:192.0.2.1"
-        )
-        assert not {"--location", "--insecure", "--cookie", "--data", "--user"} & set(
-            args
-        )
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert args[args.index("--resolve") + 1] == "monori.alchemmist.xyz:443:192.0.2.1"
+        assert not {"--location", "--insecure", "--cookie", "--data", "--user"} & set(args)
         frames = {
-            "https://monori.alchemmist.xyz/api/auth/me": b'{"detail":"Not authenticated"}\n401 application/json',
+            f"https://{checks.MONORI}{checks.PATHS[checks.MONORI]}": (
+                b'{"detail":"Not authenticated"}\n401 application/json'
+            ),
             "https://monori.alchemmist.xyz/api/auth/oidc/status": frame,
         }
         seen.append(args[-1])
         return subprocess.CompletedProcess(args, 0, frames[args[-1]])
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert checks.check(checks.MONORI, "192.0.2.1") == want
+    stub_process(monkeypatch, checks, run)
+    assert host_verdict(checks.MONORI) == want
     assert seen == [
         "https://monori.alchemmist.xyz/api/auth/me",
         "https://monori.alchemmist.xyz/api/auth/oidc/status",
@@ -492,12 +589,12 @@ def test_monori_native_mode_and_denial_are_distinct(monkeypatch, frame, want):
         ),
     ],
 )
-def test_lms_native_denial_then_relative_redirect(monkeypatch, denial, redirect, want):
-    from types import SimpleNamespace
-
+def test_lms_native_denial_then_relative_redirect(
+    monkeypatch: pytest.MonkeyPatch, denial: bytes, redirect: bytes, want: str
+) -> None:
     paths = []
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         fixed = {
             "https://lms.alchemmist.xyz/api/me": "/api/me",
             "https://lms.alchemmist.xyz/": "/",
@@ -507,53 +604,45 @@ def test_lms_native_denial_then_relative_redirect(monkeypatch, denial, redirect,
         paths.append(path)
         assert args[-1] == "https://lms.alchemmist.xyz" + path
         assert args[args.index("--resolve") + 1] == "lms.alchemmist.xyz:443:192.0.2.1"
-        assert ("%header{location}" in args[args.index("--write-out") + 1]) == (
-            path == "/"
-        )
+        assert ("%header{location}" in args[args.index("--write-out") + 1]) == (path == "/")
         assert not {"--cookie", "--insecure", "--location"} & set(args)
-        return subprocess.CompletedProcess(
-            args, 0, denial if path == "/api/me" else redirect
-        )
+        return subprocess.CompletedProcess(args, 0, denial if path == "/api/me" else redirect)
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert checks.check(checks.LMS, "192.0.2.1") == want
+    stub_process(monkeypatch, checks, run)
+    assert host_verdict(checks.LMS) == want
     assert paths == (["/api/me", "/"] if redirect else ["/api/me"])
 
 
-def test_lms_login_timeout_is_not_a_redirect_result(monkeypatch):
-    from types import SimpleNamespace
-
-    def run(args, *, timeout, capture_output, check):
-        assert timeout == 9 and capture_output and not check
+def test_lms_login_timeout_is_not_a_redirect_result(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(args: Argv, **_process_options: object) -> Completed:
+        # The checker's own timeout/anonymous flags are pinned by
+        # test_probe_argv_is_anonymous_and_pinned; this fixture grades the verdict
+        # a timeout return code produces, so only the URL matters here.
         assert args[-1] == "https://lms.alchemmist.xyz/"
         return subprocess.CompletedProcess(args, 28, b"\n303 \n/auth/login?next=%2F")
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert checks._path(checks.LMS, "192.0.2.1", "/") == "timeout"
+    stub_process(monkeypatch, checks, run)
+    assert path_verdict(checks.LMS, "/") == "timeout"
 
 
 @pytest.mark.parametrize(
-    "path,reply,ok",
+    ("path", "reply", "ok"),
     [
         ("/api/heartbeat", b'{"ok":true}\n200 application/json', True),
         ("/api/heartbeat", b'{"ok":1}\n200 application/json', False),
         ("/api/heartbeat", b'{"ok":false,"ok":true}\n200 application/json', False),
         (
             "/api/websites",
-            b'{"error":{"message":"Unauthorized","code":"unauthorized","status":401}}\n401 application/json',
+            b'{"error":{"message":"Unauthorized","code":"unauthorized","status":401}}'
+            b"\n401 application/json",
             True,
         ),
         (
             "/api/websites",
-            b'{"error":{"message":"Unauthorized","code":"unauthorized","status":401.0}}\n401 application/json',
+            b'{"error":{"message":"Unauthorized","code":"unauthorized","status":401.0}}'
+            b"\n401 application/json",
             False,
         ),
         ("/api/websites", b"[]\n200 application/json", False),
@@ -563,33 +652,37 @@ def test_lms_login_timeout_is_not_a_redirect_result(monkeypatch):
     ],
 )
 def test_umami_requires_native_denial_heartbeat_and_reviewed_bytes(
-    monkeypatch, path, reply, ok
-):
+    monkeypatch: pytest.MonkeyPatch, path: str, reply: bytes, *, ok: bool
+) -> None:
     import hashlib
 
     monkeypatch.setattr(checks, "UMAMI_SCRIPT", hashlib.sha256(b"fixture").hexdigest())
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         assert args[-1] == "https://" + checks.UMAMI + path
         assert args[args.index("--resolve") + 1] == checks.UMAMI + ":443:192.0.2.1"
         return subprocess.CompletedProcess(args, 0, reply)
 
     monkeypatch.setattr(subprocess, "run", run)
-    assert (checks._path(checks.UMAMI, "192.0.2.1", path) == "matched") is ok
+    assert (path_verdict(checks.UMAMI, path) == "matched") is ok
 
 
-def test_reviewed_umami_digest_has_sha256_shape():
+def test_reviewed_umami_digest_has_sha256_shape() -> None:
     import re
 
     assert re.fullmatch(r"[0-9a-f]{64}", checks.UMAMI_SCRIPT)
 
 
-def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
+def test_wishlist_static_controls_never_request_lists_or_metrics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import hashlib
 
-    css = b"x" * 17556
+    css = b"x" * WISHLIST_CSS_LENGTH
     monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
-    for first, last, expected in [
+    # (stylesheet bytes, second reply, expected verdict). A digest mismatch on the
+    # first request must stop the sweep before the witness file is ever requested.
+    rounds: list[tuple[bytes, bytes | None, str]] = [
         (css, b'{"detail":"Not Found"}\n404 application/json', "matched"),
         (css, b"{}\n404 application/json", "unexpected-static-response"),
         (
@@ -598,90 +691,73 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(monkeypatch):
             "unexpected-static-response",
         ),
         (css[:-1] + b"y", None, "unexpected-static-response"),
-    ]:
-        urls = []
+    ]
+    for sheet, missing_reply, expected in rounds:
+        urls: Argv = []
 
-        def run(args, **kwargs):
-            assert (
-                args[args.index("--resolve") + 1]
-                == "wishlist.alchemmist.xyz:443:192.0.2.1"
-            )
-            assert not {"--cookie", "--location", "--insecure"} & set(args)
-            urls.append(args[-1])
-            body = first + b"\n200 text/css" if len(urls) == 1 else last
-            return subprocess.CompletedProcess(args, 0, body)
+        def make_runner(sheet: bytes, missing_reply: bytes | None, urls: Argv) -> Runner:
+            """Build a runner bound to *this* round's replies, not the loop's next ones."""
 
-        monkeypatch.setattr(
-            checks,
-            "subprocess",
-            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-        )
-        assert checks.check(checks.WISHLIST, "192.0.2.1") == expected
-        assert urls == ["https://wishlist.alchemmist.xyz/static/style.css"] + (
-            ["https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"]
-            if last
-            else []
+            def run(args: Argv, **_process_options: object) -> Completed:
+                assert_anonymous_read(args, checks.WISHLIST)
+                urls.append(args[-1])
+                body = sheet + b"\n200 text/css" if len(urls) == 1 else missing_reply
+                assert body is not None, "witness requested after an unreviewed stylesheet"
+                return completed(args, body)
+
+            return run
+
+        stub_process(monkeypatch, checks, make_runner(sheet, missing_reply, urls))
+        assert host_verdict(checks.WISHLIST) == expected
+        assert urls == [f"https://{checks.WISHLIST}{checks.PATHS[checks.WISHLIST]}"] + (
+            [f"https://{checks.WISHLIST}{checks.WISHLIST_MISSING}"] if missing_reply else []
         )
 
 
 @pytest.mark.parametrize(
-    "length,want",
+    ("length", "want"),
     [
         (17555, "unexpected-static-response"),
         (17556, "matched"),
         (17557, "unexpected-static-response"),
     ],
 )
-def test_wishlist_size_pin_is_independent_of_digest(monkeypatch, length, want):
+def test_wishlist_size_pin_is_independent_of_digest(
+    monkeypatch: pytest.MonkeyPatch, length: int, want: str
+) -> None:
     import hashlib
 
     css = b"x" * length
     monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         assert args[-1] == "https://wishlist.alchemmist.xyz/static/style.css"
         return subprocess.CompletedProcess(args, 0, css + b"\n200 text/css")
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert (
-        checks._path(checks.WISHLIST, "192.0.2.1", checks.PATHS[checks.WISHLIST])
-        == want
-    )
+    stub_process(monkeypatch, checks, run)
+    assert path_verdict(checks.WISHLIST, checks.PATHS[checks.WISHLIST]) == want
 
 
 @pytest.mark.parametrize(
-    "suffix,want", [(b"", "matched"), (b"\n", "unexpected-static-response")]
+    ("suffix", "want"), [(b"", "matched"), (b"\n", "unexpected-static-response")]
 )
 def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
-    monkeypatch, suffix, want
-):
-    def run(args, **kwargs):
-        assert (
-            args[-1]
-            == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
-        )
+    monkeypatch: pytest.MonkeyPatch, suffix: bytes, want: str
+) -> None:
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert args[-1] == "https://wishlist.alchemmist.xyz/static/ingress-witness-absent.css"
         return subprocess.CompletedProcess(
             args,
             0,
-            b'{"detail":"Not Found"}'
-            + suffix
-            + b"\n404 application/json; charset=utf-8",
+            b'{"detail":"Not Found"}' + suffix + b"\n404 application/json; charset=utf-8",
         )
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert checks._path(checks.WISHLIST, "192.0.2.1", checks.WISHLIST_MISSING) == want
+    stub_process(monkeypatch, checks, run)
+    assert path_verdict(checks.WISHLIST, checks.WISHLIST_MISSING) == want
 
 
 @pytest.mark.parametrize(
-    "root,missing,want",
+    ("root", "missing", "ok"),
     [
         (
             b'{"status":"ok"}\n200 application/json',
@@ -702,22 +778,21 @@ def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
         ),
     ],
 )
-def test_pr_agent_fixed_read_only_pair(monkeypatch, root, missing, want):
-    from types import SimpleNamespace
-
+def test_pr_agent_fixed_read_only_pair(
+    monkeypatch: pytest.MonkeyPatch,
+    root: bytes,
+    missing: bytes | None,
+    *,
+    ok: bool,
+) -> None:
     paths = ["https://pr-agent.socrat.alchemmist.xyz/"] + (
-        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"]
-        if missing
-        else []
+        ["https://pr-agent.socrat.alchemmist.xyz/closed-probe-does-not-exist"] if missing else []
     )
-    seen = []
+    seen: Argv = []
 
-    def run(args, **kwargs):
-        assert (
-            args[-1] == paths[len(seen)]
-            and args[args.index("--resolve") + 1]
-            == "pr-agent.socrat.alchemmist.xyz:443:192.0.2.1"
-        )
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert_anonymous_read(args, checks.PR_AGENT)
+        assert args[-1] == paths[len(seen)]
         assert not set(args) & {
             "--data",
             "--request",
@@ -729,10 +804,343 @@ def test_pr_agent_fixed_read_only_pair(monkeypatch, root, missing, want):
         seen.append(args[-1])
         return subprocess.CompletedProcess(args, 0, root if len(seen) == 1 else missing)
 
-    monkeypatch.setattr(
-        checks,
-        "subprocess",
-        SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
-    )
-    assert (checks.check(checks.PR_AGENT, "192.0.2.1") == "matched") is want
+    stub_process(monkeypatch, checks, run)
+    assert (host_verdict(checks.PR_AGENT) == "matched") is ok
     assert seen == paths
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "wire", "ok"),
+    [
+        (
+            checks.KUMA,
+            "/",
+            b"{}\n302 application/json\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.STATUS, "/status/socrat", b"\n302 text/html\n/", True),
+        (checks.STATUS, "/status/socrat", b"{}\n302 application/json\n/", False),
+        (
+            checks.STATUS,
+            "/status/socrat",
+            b"\n302 text/html\nhttps://status.alchemmist.xyz/",
+            False,
+        ),
+        (checks.KUMA, "/", b"\n302 text/html\nhttps://status.alchemmist.xyz/", True),
+        (checks.KUMA, "/", b"\n301 text/html\nhttps://status.alchemmist.xyz/", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n", True),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/html\n/other", False),
+        (checks.STATUS, "/closed-policy-check", b"\n404 text/plain\n", False),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":true,"announcements":[],"oidc":false}\n200 application/json\n',
+            True,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":1,"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+        (
+            checks.STATUS,
+            "/api/v1/config",
+            b'{"authenticated":false,"authenticated":true,'
+            b'"announcements":[],"oidc":false}\n200 application/json\n',
+            False,
+        ),
+    ],
+)
+def test_status_policy_peer(
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    path: str,
+    wire: bytes,
+    *,
+    ok: bool,
+) -> None:
+    """Grade one status/kuma policy path against its reviewed wire frame."""
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert (
+            args[args.index("--write-out") + 1]
+            == r"\n%{response_code} %{content_type}\n%header{location}" + checks.CURL_PHASES
+        )
+        assert args[-1] == "https://" + host + path
+        assert args[args.index("--resolve") + 1] == f"{host}:443:{FIXED_PEER}"
+        assert not {
+            "--location",
+            "--insecure",
+            "--cookie",
+            "--data",
+            "--request",
+        } & set(args)
+        return subprocess.CompletedProcess(args, 0, wire)
+
+    stub_process(monkeypatch, checks, run)
+    assert (path_verdict(host, path) == "matched") is ok
+
+
+def test_real_curl_location_framing_with_and_without_header(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+
+    seen: list[str] = []
+
+    class Redirect(BaseHTTPRequestHandler):
+        # BaseHTTPRequestHandler dispatches "do_<METHOD>" by name at runtime, so
+        # typeshed has no do_GET to mark; the handler contract still holds.
+        def do_GET(self) -> None:
+            assert self.path == "/status/socrat"
+            seen.append(self.path)
+            self.send_response(302)
+            self.send_header("Content-Type", "text/html")
+            if len(seen) == 1:
+                self.send_header("Location", "/")
+            self.end_headers()
+            self.wfile.write(b"policy body\n302 text/html\n/\n")
+
+        @override
+        def log_message(self, *args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Redirect) as server:
+        t = Thread(target=server.serve_forever, daemon=True)
+        t.start()
+
+        def run(
+            args: Argv, *, timeout: int, capture_output: bool, check: bool
+        ) -> subprocess.CompletedProcess[bytes]:
+            # Spelled out, not absorbed: this fixture asserts what the checker asks for.
+            # Exercise curl's actual write-out expansion on loopback, not external TLS.
+            assert timeout == CHECK_TIMEOUT_SECONDS
+            assert capture_output
+            assert not check
+            fmt = args[args.index("--write-out") + 1]
+            return subprocess.run(
+                [
+                    "curl",
+                    "--disable",
+                    "--noproxy",
+                    "*",
+                    "--silent",
+                    "--proto",
+                    "=http",
+                    "--max-time",
+                    "3",
+                    "--write-out",
+                    fmt,
+                    f"http://127.0.0.1:{server.server_port}/status/socrat",
+                ],
+                capture_output=True,
+                timeout=REAL_CURL_TIMEOUT_SECONDS,
+                check=False,
+            )
+
+        monkeypatch.setattr(
+            checks,
+            "subprocess",
+            SimpleNamespace(run=run, TimeoutExpired=subprocess.TimeoutExpired),
+        )
+        try:
+            assert [path_verdict(checks.STATUS, "/status/socrat") for _ in range(2)] == [
+                "matched",
+                "unexpected-status-location",
+            ]
+        finally:
+            server.shutdown()
+            t.join(3)
+    assert seen == ["/status/socrat"] * 2
+
+
+def test_status_policy_paths_are_disjoint_and_fully_classified() -> None:
+    redirects = set(checks.STATUS_REDIRECTS)
+    nonredirects = {
+        (checks.STATUS, checks.PATHS[checks.STATUS]),
+        (checks.STATUS, checks.STATUS_DENIED),
+    }
+    assert redirects == {(checks.STATUS, "/status/socrat"), (checks.KUMA, "/")}
+    assert len(nonredirects) == STATUS_ROUTE_COUNT
+    assert redirects.isdisjoint(nonredirects)
+    assert redirects | nonredirects == {
+        (host, path)
+        for host in (checks.STATUS, checks.KUMA)
+        for path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+    }
+
+
+@pytest.mark.parametrize(
+    ("host", "path", "response", "ok"),
+    [
+        (
+            checks.N8N,
+            "/rest/workflows",
+            b'{"status":"error","message":"Unauthorized"}\n401 application/json',
+            True,
+        ),
+        (
+            checks.N8N,
+            "/rest/workflows",
+            b'{"status":"error","message":"Unauthorized"}\n404 application/json',
+            False,
+        ),
+        (checks.SEARCH, "/healthz", b"OK\n200 text/plain", True),
+        (checks.SEARCH, "/healthz", b"OK\n200 text/html", False),
+        ("fq.alchemmist.xyz", "/", b"<title>Funny cats</title>\n200 text/html", False),
+        (
+            checks.IDP,
+            checks.DISCOVERY,
+            b'{"issuer":"https://wrong.invalid/"}\n200 application/json',
+            False,
+        ),
+        (checks.WEBUI_ALIAS, "/health", b'{"status":false}\n200 application/json', False),
+        (checks.WEBUI, "/health", b'{"status":1}\n200 application/json', False),
+        (
+            checks.GRAFANA,
+            "/api/user",
+            b'{"messageId":"auth.unauthorized","statusCode":401}\n401 application/json',
+            True,
+        ),
+        (checks.RANCHER, "/ping", b"pong\n200 text/plain", True),
+        (checks.IMG, "/healthz", b"\n204 ", True),
+        (checks.IMG, "/healthz", b"wrong\n204 ", False),
+    ],
+)
+def test_extra_public_read_contracts(
+    monkeypatch: pytest.MonkeyPatch,
+    host: str,
+    path: str,
+    response: bytes,
+    *,
+    ok: bool,
+) -> None:
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+
+    def run(args: Argv, **_process_options: object) -> Completed:
+        """Reply with a fixed wire frame, ignoring the checker's process options."""
+        return subprocess.CompletedProcess(args, 0, response)
+
+    stub_process(monkeypatch, checks, run)
+    assert (path_verdict(host, path) == "matched") is ok
+
+
+@pytest.mark.parametrize(
+    "suffix,matched",
+    [
+        (b"206 image/png\nbytes 0-31/121274", True),
+        (b"200 image/png\nbytes 0-31/121274", False),
+        (b"206 image/png\nbytes 1-32/121274", False),
+    ],
+)
+def test_reader_requires_exact_partial_content(
+    monkeypatch: pytest.MonkeyPatch, suffix: bytes, matched: bool
+) -> None:
+    prefix = bytes(range(32))
+    monkeypatch.setattr(checks, "PREFIX_SHA", hashlib.sha256(prefix).hexdigest())
+
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert "%header{content-range}" in args[args.index("--write-out") + 1]
+        assert args[args.index("--range") + 1] == "0-31"
+        return SimpleNamespace(stdout=prefix + b"\n" + suffix, returncode=0)
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    for host in checks.PUBLIC_READERS:
+        assert (checks.probe_path(host, "192.0.2.1", checks.PUBLIC_PNG) == "matched") is matched
+
+
+def test_native_login_validates_host_binding_and_pkce() -> None:
+    from urllib.parse import urlencode
+
+    fields = {
+        "redirect_uri": "https://" + checks.BOT + "/oauth/callback",
+        "scope": "openid groups",
+        "state": "x",
+        "nonce": "n",
+        "code_challenge": "a" * 43,
+        "code_challenge_method": "S256",
+        "response_type": "code",
+        "client_id": "socrat-bot",
+    }
+    loc = (checks.OIDC_BASE + "authorize/?" + urlencode(fields)).encode()
+    assert checks.native_login(checks.BOT, loc)
+    assert not checks.native_login(checks.SPI, loc)
+    assert not checks.native_login(checks.BOT, loc.replace(b"S256", b"plain"))
+    assert not checks.native_login(checks.BOT, loc + b"&nonce=other")
+
+
+@pytest.mark.parametrize(
+    "status,expected",
+    [
+        (b"502 text/plain", "unexpected-login-http-502"),
+        (b"302 ", "unexpected-login-contract"),
+        (b"malformed", "invalid-response"),
+    ],
+)
+def test_login_diagnostic_never_echoes_redirect_or_body(
+    monkeypatch: pytest.MonkeyPatch, status: bytes, expected: Verdict
+) -> None:
+    frame = b"private fixture body\n" + status + b"\nhttps://wrong.invalid/?state=private"
+
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert "%header{location}" in args[args.index("--write-out") + 1]
+        assert "--location" not in args and "-L" not in args
+        return SimpleNamespace(stdout=frame, returncode=0)
+
+    monkeypatch.setattr(checks.subprocess, "run", run)
+    for host, path in [(checks.SPI, "/login"), (checks.BOT, "/")]:
+        assert checks.probe_path(host, "192.0.2.1", path) == expected
+
+
+@pytest.mark.parametrize(
+    "frame,verdict",
+    [
+        (b"0.000000 0.000000 0.000000 0", "timeout-before-tcp"),
+        (b"0.100000 0.000000 0.000000 0", "timeout-before-tls"),
+        (b"0.100000 0.200000 0.000000 0", "timeout-before-response"),
+        (b"0.100000 0.200000 0.300000 0", "timeout-after-first-byte"),
+        (b"0.100000 0.200000 0.300000 120", "timeout-after-body-start"),
+        (b"0.000000 0.000000 0.000000 123", "timeout"),
+        (b"unexpected response data", "timeout"),
+    ],
+)
+def test_timeout_milestones_never_emit_remote_text(frame: bytes, verdict: Verdict) -> None:
+    assert checks.timeout_phase(b"wire-phase " + frame) == verdict
+
+
+@pytest.mark.parametrize(
+    "answers,expected,count",
+    [
+        ([[]], "not-exclusive", 0),
+        ([["192.0.2.1", "::1"]], "not-exclusive", 0),
+        ([["192.0.2.1"], ["192.0.2.2"]], "dns-not-confirmed-after-https", 1),
+        ([["192.0.2.1"], ["192.0.2.1"]], "client-contract-matched", 1),
+    ],
+)
+def test_survivor_client_never_follows_mixed_or_stale_dns(
+    monkeypatch: pytest.MonkeyPatch,
+    answers: list[list[str]],
+    expected: str,
+    count: int,
+) -> None:
+    from ci.quality import public_survivor_client as client
+
+    it = iter(answers)
+    calls: list[tuple[str, str]] = []
+
+    def fake_getaddrinfo(
+        *_args: object, **_kwargs: object
+    ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        return [(0, 0, 0, "", (ip, 443)) for ip in next(it)]
+
+    def fake_check(host: str, ip: str) -> str:
+        calls.append((host, ip))
+        return "matched"
+
+    monkeypatch.setattr(client.socket, "getaddrinfo", fake_getaddrinfo)
+    monkeypatch.setattr(client, "check", fake_check)
+    assert client.sample("example.invalid", "192.0.2.1") == expected
+    assert calls == [("example.invalid", "192.0.2.1")] * count

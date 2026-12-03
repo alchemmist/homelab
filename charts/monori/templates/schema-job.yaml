@@ -10,6 +10,10 @@ metadata:
 spec:
   activeDeadlineSeconds: 240
   backoffLimit: 3
+  # Argo CD removes the hook Job on the next successful sync; this TTL also expires it
+  # after one hour so a finished one-shot schema check cannot keep accumulating Pods.
+  # A failed schema run is therefore diagnosable for up to an hour before it is collected.
+  ttlSecondsAfterFinished: 3600
   template:
     metadata:
       labels: {maintenance: monori-schema}

@@ -10,8 +10,8 @@ from datetime import timedelta
 from typing import cast
 
 
-def configure(terminal_id):
-    """Configure."""
+def configure(terminal_id: str) -> dict[str, object]:
+    """Enable filesystem chat uploads for one terminal server connection."""
     from open_webui.utils.auth import create_token
     from open_webui.utils.mfa import get_auth, get_mfa_config, is_mfa_required
 
@@ -38,7 +38,8 @@ def configure(terminal_id):
     )
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
-    def request(path, payload=None) -> dict[str, object]:
+    def request(path: str, payload: object | None = None) -> dict[str, object]:
+        """Call an Open WebUI admin endpoint and return its JSON object."""
         req = urllib.request.Request(
             "http://127.0.0.1:8080" + path,
             headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},

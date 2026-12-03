@@ -5,11 +5,13 @@ from ipaddress import IPv4Address, IPv4Network
 
 from ci.quality.moscow_www_split import VPN
 
+type _Config = dict[str, object]
+
 ECHO = 19222
 PATH = "/fixture-only"
 
 
-def configs(password, wrong, peer):
+def configs(password: str, wrong: str, peer: str) -> tuple[_Config, _Config, _Config]:
     """Return ephemeral configs only; caller must keep all credentials out of output."""
     if password == wrong or not all(re.fullmatch(r"[0-9a-f]{64}", s) for s in (password, wrong)):
         msg = "expected distinct fixture credentials"
@@ -19,7 +21,7 @@ def configs(password, wrong, peer):
         msg = "expected disposable Pod address"
         raise ValueError(msg)
     stream = {"network": "ws", "security": "tls", "wsSettings": {"path": PATH}}
-    server = {
+    server: _Config = {
         "inbounds": [
             {
                 "listen": "127.0.0.1",
@@ -53,7 +55,7 @@ def configs(password, wrong, peer):
         },
     }
 
-    def client(port, credential):
+    def client(port: int, credential: str) -> _Config:
         return {
             "inbounds": [
                 {
