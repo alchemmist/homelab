@@ -10,6 +10,11 @@ import yaml
 from ci.quality.public_web_catalog import CATALOG, ROOT, ZONE
 from services.public_entry.tls_issuance import _mapping
 
+# The fleet checks read the reviewed catalog, zone and repository root through this
+# module, so they are part of its import surface. Listed here to satisfy strict
+# --no-implicit-reexport without an alias that PLC0414 rejects.
+__all__ = ["CATALOG", "ROOT", "ZONE"]
+
 VALUES = ROOT / "charts/traefik-edge/values.yaml"  # Legacy controller migration checks only.
 REPLICA_FIELDS = {"node", "publicIP"}
 MAX_SERIAL = 2**32
