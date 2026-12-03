@@ -9,8 +9,8 @@ import urllib.request
 from pathlib import Path
 
 
-def get_secret(name):
-    """Get secret."""
+def get_secret(name: str) -> dict[str, str]:
+    """Return the base64 data map of a wiki Secret, or {} when it is absent."""
     result = subprocess.run(
         ["kubectl", "-n", "wiki", "get", "secret", name, "--ignore-not-found", "-o", "json"],
         text=True,
@@ -20,8 +20,8 @@ def get_secret(name):
     return json.loads(result.stdout).get("data", {}) if result.stdout.strip() else {}
 
 
-def apply(kind, namespace, name, data) -> None:
-    """Apply."""
+def apply(kind: str, namespace: str, name: str, data: dict[str, str]) -> None:
+    """Apply a Secret or ConfigMap via kubectl from a string data map."""
     payload = {
         "apiVersion": "v1",
         "kind": kind,

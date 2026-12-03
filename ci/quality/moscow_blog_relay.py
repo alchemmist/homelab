@@ -1,4 +1,7 @@
-"""Read-only Moscow TCP/443 blog and Monori path witness. Never capture traffic or export session bytes."""
+"""Read-only Moscow TCP/443 blog and Monori path witness.
+
+Never capture traffic or export session bytes.
+"""
 
 import argparse
 import hashlib

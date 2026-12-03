@@ -10,6 +10,7 @@ import re
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -17,6 +18,8 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "scrape_registry", ROOT / "scripts/otel-source-registry.py"
 )
+if SPEC is None or SPEC.loader is None:
+    raise RuntimeError("scrape registry module could not be loaded")
 REGISTRY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REGISTRY)
 NODES = ("socrat-0", "socrat-1", "socrat-2", "socrat-3")
@@ -27,16 +30,17 @@ ASSET_ROOTS = (
     "/etc/prometheus/certs/",
     "/etc/prometheus/secrets/",
 )
+type _JSON = dict[str, object]
 
 
-def fingerprint(value):
+def fingerprint(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
-def assets(value):
-    result = set()
+def assets(value: object) -> set[str]:
+    result: set[str] = set()
     if isinstance(value, dict):
         for key, item in value.items():
             if key in INLINE_CREDENTIALS and item:
@@ -57,32 +61,37 @@ def assets(value):
     return result
 
 
-def translate_authorization(job, monitors):
+def translate_authorization(job: _JSON, monitors: _JSON) -> tuple[_JSON, list[dict[str, object]]]:
     translated = copy.deepcopy(job)
-    references = []
-    authorization = translated.get("authorization", {})
+    references: list[dict[str, object]] = []
+    authorization = cast("_JSON", translated.get("authorization", {}))
     if not authorization.get("credentials"):
         return translated, references
-    parts = job["job_name"].split("/")
+    parts = cast("str", job["job_name"]).split("/")
     if len(parts) != 4 or not parts[-1].isdigit():
         msg = "Inline authorization has no attributable monitor endpoint"
         raise ValueError(msg)
-    monitor = monitors.get("/".join(parts[:-1]))
+    monitor = cast("_JSON | None", monitors.get("/".join(parts[:-1])))
     if monitor is None:
         msg = "Authorization monitor was not inventoried"
         raise ValueError(msg)
-    endpoints = monitor["spec"].get("endpoints", monitor["spec"].get("podMetricsEndpoints", []))
+    endpoints = cast(
+        "list[_JSON]",
+        cast("_JSON", monitor["spec"]).get(
+            "endpoints", cast("_JSON", monitor["spec"]).get("podMetricsEndpoints", [])
+        ),
+    )
     if int(parts[-1]) >= len(endpoints):
         msg = "Authorization endpoint was not inventoried"
         raise ValueError(msg)
     endpoint = endpoints[int(parts[-1])]
-    source = endpoint.get("authorization", {}).get("credentials") or endpoint.get(
+    source = cast("_JSON", endpoint.get("authorization", {})).get("credentials") or endpoint.get(
         "bearerTokenSecret"
     )
     if not isinstance(source, dict):
         msg = "Inline authorization requires an explicit SecretKeySelector"
         raise ValueError(msg)
-    namespace = monitor["metadata"]["namespace"]
+    namespace = cast("str", cast("_JSON", monitor["metadata"])["namespace"])
     name, key = source.get("name", ""), source.get("key", "")
     if (
         not re.fullmatch(r"[a-z0-9][a-z0-9.-]*", namespace)
@@ -93,7 +102,7 @@ def translate_authorization(job, monitors):
     ):
         msg = "Invalid or optional authorization secret reference"
         raise ValueError(msg)
-    expected_type = endpoint.get("authorization", {}).get("type", "Bearer")
+    expected_type = cast("_JSON", endpoint.get("authorization", {})).get("type", "Bearer")
     if authorization.get("type", "Bearer") != expected_type:
         msg = "Effective authorization type differs from monitor"
         raise ValueError(msg)
@@ -113,7 +122,7 @@ def translate_authorization(job, monitors):
     return translated, references
 
 
-def escape_literals(value):
+def escape_literals(value: object) -> object:
     if isinstance(value, dict):
         return {key: escape_literals(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -123,13 +132,13 @@ def escape_literals(value):
     return value
 
 
-def refresh_api_targets(scrape):
+def refresh_api_targets(scrape: _JSON) -> _JSON:
     """Update only the owned keep rule in frozen native Collector bundles."""
     desired = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())[
         "kube-prometheus-stack"
     ]["kubeApiServer"]["serviceMonitor"]["relabelings"][0]["regex"]
     result = copy.deepcopy(scrape)
-    for job in result.get("scrape_configs", []):
+    for job in cast("list[_JSON]", result.get("scrape_configs", [])):
         if (
             job.get("job_name")
             != "serviceMonitor/cattle-monitoring-system/kube-prometheus-stack-apiserver/0"
@@ -137,7 +146,7 @@ def refresh_api_targets(scrape):
             continue
         rules = [
             r
-            for r in job.get("relabel_configs", [])
+            for r in cast("list[_JSON]", job.get("relabel_configs", []))
             if r.get("action") == "keep" and r.get("source_labels") == ["__address__"]
         ]
         allowed_regexes = (r"10\.250\.0\.(1|3|5):6443", desired)
@@ -167,25 +176,28 @@ def retire_switcher_probe(scrape):
     return result
 
 
-def refresh_public_edge_probe(scrape):
+def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
     """Keep captured native scrape bundles aligned with the owned VPS probe."""
-    targets = yaml.safe_load((ROOT / "charts/monitoring-k3s/values.yaml").read_text())[
-        "serviceProbes"
-    ]["targets"]
-    tcp_targets = {
-        t["id"]: t["url"]
+    targets = cast(
+        "list[_JSON]",
+        yaml.safe_load((ROOT / "charts/monitoring-k3s/values.yaml").read_text())["serviceProbes"][
+            "targets"
+        ],
+    )
+    tcp_targets: dict[str, str] = {
+        t["id"]: cast("str", t["url"])
         for t in targets
         if isinstance(t["id"], str) and t["id"] in {"edge-vps", "litellm-db", "umami-db"}
     }
     result = retire_switcher_probe(scrape)
-    for job in result.get("scrape_configs", []):
-        if not job.get("job_name", "").startswith(
+    for job in cast("list[_JSON]", result.get("scrape_configs", [])):
+        if not cast("str", job.get("job_name", "")).startswith(
             "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/"
         ):
             continue
         identity = [
             rule.get("replacement")
-            for rule in job.get("relabel_configs", [])
+            for rule in cast("list[_JSON]", job.get("relabel_configs", []))
             if rule.get("target_label") == "service_id"
         ]
         if identity == ["lms"]:
@@ -201,33 +213,38 @@ def refresh_public_edge_probe(scrape):
                 raise ValueError(msg)
             job["params"] = desired
         if identity == ["status"]:
-            if job.get("params", {}).get("module") != ["http_2xx"]:
+            if cast("_JSON", job.get("params", {})).get("module") != ["http_2xx"]:
                 msg = "Unexpected status probe module"
                 raise ValueError(msg)
-            job["params"]["target"] = [next(t["url"] for t in targets if t["id"] == "status")]
+            cast("_JSON", job["params"])["target"] = [
+                next(t["url"] for t in targets if t["id"] == "status")
+            ]
         if len(identity) == 1 and identity[0] in tcp_targets:
-            if job.get("params", {}).get("module") != ["tcp_connect"]:
+            if cast("_JSON", job.get("params", {})).get("module") != ["tcp_connect"]:
                 msg = "Unexpected catalog TCP probe module"
                 raise ValueError(msg)
-            job["params"]["target"] = [tcp_targets[identity[0]]]
+            cast("_JSON", job["params"])["target"] = [tcp_targets[identity[0]]]
     return refresh_api_targets(add_moscow_edge_probe(result))
 
 
-def add_moscow_edge_probe(scrape):
+def add_moscow_edge_probe(scrape: _JSON) -> _JSON:
     """Persist new public Moscow probe in otherwise frozen native scrape bundles."""
     result = copy.deepcopy(scrape)
-    targets = yaml.safe_load((ROOT / "charts/monitoring-k3s/values.yaml").read_text())[
-        "serviceProbes"
-    ]["targets"]
+    targets = cast(
+        "list[_JSON]",
+        yaml.safe_load((ROOT / "charts/monitoring-k3s/values.yaml").read_text())["serviceProbes"][
+            "targets"
+        ],
+    )
     prefix = "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/"
 
-    def owns(job, identity) -> bool:
-        return job.get("job_name", "").startswith(prefix) and any(
+    def owns(job: _JSON, identity: str) -> bool:
+        return cast("str", job.get("job_name", "")).startswith(prefix) and any(
             r.get("target_label") == "service_id" and r.get("replacement") == identity
-            for r in job.get("relabel_configs", [])
+            for r in cast("list[_JSON]", job.get("relabel_configs", []))
         )
 
-    jobs = result.get("scrape_configs", [])
+    jobs = cast("list[_JSON]", result.get("scrape_configs", []))
     existing = [j for j in jobs if owns(j, "edge-moscow")]
     source = [j for j in jobs if owns(j, "edge-vps")]
     if not source:
@@ -251,7 +268,7 @@ def add_moscow_edge_probe(scrape):
         msg = "Moscow scrape endpoint index collision"
         raise ValueError(msg)
     job["params"] = {"module": ["tcp_connect"], "target": [target["url"]]}
-    for rule in job["relabel_configs"]:
+    for rule in cast("list[_JSON]", job["relabel_configs"]):
         label = rule.get("target_label")
         if isinstance(label, str) and label in {"service_id", "service_group"}:
             rule["replacement"] = "edge-moscow"
@@ -259,11 +276,11 @@ def add_moscow_edge_probe(scrape):
     return result
 
 
-def select_native_scrape_cost(scrape):
+def select_native_scrape_cost(scrape: _JSON) -> _JSON:
     """Limit only Grafana internal metrics and verified socrat-5 duplicate counters."""
     result = copy.deepcopy(scrape)
     prefix = "serviceMonitor/cattle-monitoring-system/kube-prometheus-stack-"
-    for job in result["scrape_configs"]:
+    for job in cast("list[_JSON]", result["scrape_configs"]):
         if job["job_name"] == prefix + "grafana/0":
             job["scrape_interval"] = "15s"
         if job["job_name"] == prefix + "kubelet/0":
@@ -272,13 +289,15 @@ def select_native_scrape_cost(scrape):
                 "regex": r"10\.250\.0\.41:10250;(apiserver|etcd)_request_duration_seconds_count",
                 "action": "drop",
             }
-            rules = job.setdefault("metric_relabel_configs", [])
-            if not any(all(existing.get(k) == v for k, v in rule.items()) for existing in rules):
-                rules.append(rule)
+            rules = cast("list[_JSON]", job.setdefault("metric_relabel_configs", []))
+            if not any(
+                all(existing.get(key) == val for key, val in rule.items()) for existing in rules
+            ):
+                rules.append(cast("_JSON", rule))
     return result
 
 
-def add_logging_self_monitoring(scrape):
+def add_logging_self_monitoring(scrape: _JSON) -> _JSON:
     """Add only the native owner's authenticated Loki target, idempotently."""
     result = copy.deepcopy(scrape)
     job = {
@@ -301,16 +320,20 @@ def add_logging_self_monitoring(scrape):
             }
         ],
     }
-    existing = [j for j in result["scrape_configs"] if j["job_name"] == job["job_name"]]
+    existing = [
+        j
+        for j in cast("list[_JSON]", result["scrape_configs"])
+        if cast("str", j["job_name"]) == cast("str", job["job_name"])
+    ]
     if existing and existing != [job]:
         msg = "Conflicting Loki self-monitoring target"
         raise ValueError(msg)
     if not existing:
-        result["scrape_configs"].append(job)
+        cast("list[_JSON]", result["scrape_configs"]).append(cast("_JSON", job))
     return result
 
 
-def add_service_path_scrape(scrape):
+def add_service_path_scrape(scrape: _JSON) -> _JSON:
     """One native static DNS target per source; headless Services avoid VIP indirection."""
     result = copy.deepcopy(scrape)
     job = {
@@ -325,16 +348,20 @@ def add_service_path_scrape(scrape):
             for node in ("socrat-3", "socrat-5")
         ],
     }
-    existing = [j for j in result["scrape_configs"] if j["job_name"] == job["job_name"]]
+    existing = [
+        j
+        for j in cast("list[_JSON]", result["scrape_configs"])
+        if cast("str", j["job_name"]) == cast("str", job["job_name"])
+    ]
     if existing and existing != [job]:
         msg = "Conflicting service path scrape owner"
         raise ValueError(msg)
     if not existing:
-        result["scrape_configs"].append(job)
+        cast("list[_JSON]", result["scrape_configs"]).append(cast("_JSON", job))
     return result
 
 
-def add_pg_platform_scrape(scrape):
+def add_pg_platform_scrape(scrape: _JSON) -> _JSON:
     result = copy.deepcopy(scrape)
     job = {
         "job_name": "postgres-platform",
@@ -355,12 +382,16 @@ def add_pg_platform_scrape(scrape):
             }
         ],
     }
-    existing = [x for x in result["scrape_configs"] if x["job_name"] == job["job_name"]]
+    existing = [
+        x
+        for x in cast("list[_JSON]", result["scrape_configs"])
+        if cast("str", x["job_name"]) == cast("str", job["job_name"])
+    ]
     if existing and existing != [job]:
         msg = "Conflicting postgres-platform scrape job"
         raise ValueError(msg)
     if not existing:
-        result["scrape_configs"].append(job)
+        cast("list[_JSON]", result["scrape_configs"]).append(cast("_JSON", job))
     return result
 
 
@@ -370,12 +401,19 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def append_local_translations(translated, group, outputs, nodes) -> None:
+def append_local_translations(
+    translated: _JSON,
+    group: list[_JSON],
+    outputs: dict[str, _JSON],
+    nodes: set[str],
+) -> None:
     """Bring one local job's targets onto the owning node's agent config."""
     for target in group:
-        discovered = target.get("discoveredLabels", {})
-        node = discovered.get("__meta_kubernetes_pod_node_name") or discovered.get(
-            "__meta_kubernetes_node_name"
+        discovered = cast("_JSON", target.get("discoveredLabels", {}))
+        node = cast(
+            "str",
+            discovered.get("__meta_kubernetes_pod_node_name")
+            or discovered.get("__meta_kubernetes_node_name"),
         )
         require(
             node in NODES and node not in nodes,
@@ -390,22 +428,29 @@ def append_local_translations(translated, group, outputs, nodes) -> None:
         local["static_configs"] = [
             {"targets": ["127.0.0.1:19100"], "labels": copy.deepcopy(target["labels"])}
         ]
-        outputs[node]["scrape_configs"].append(local)
+        cast("list[object]", outputs[node]["scrape_configs"]).append(local)
 
 
-def distribute_source_pools(source, pools, monitors, contract, outputs, mounts):
+def distribute_source_pools(
+    source: _JSON,
+    pools: dict[str, list[_JSON]],
+    monitors: _JSON,
+    contract: _JSON,
+    outputs: dict[str, _JSON],
+    mounts: set[str],
+) -> tuple[set[str], set[str]]:
     """Translate every source scrape config into the cutover-shaped outputs."""
-    seen: set[object] = set()
-    nodes: set[object] = set()
-    for original in source.get("scrape_configs", []):
-        pool = original["job_name"]
+    seen: set[str] = set()
+    nodes: set[str] = set()
+    for original in cast("list[_JSON]", source.get("scrape_configs", [])):
+        pool = cast("str", original["job_name"])
         require(pool not in seen, "Duplicate scrape pool")
         seen.add(pool)
         if pool not in pools:
-            contract["excludedEmptyPools"].append(pool)
+            cast("list[str]", contract["excludedEmptyPools"]).append(pool)
             continue
         group = pools[pool]
-        jobs = {target["labels"].get("job") for target in group}
+        jobs = {cast("_JSON", target["labels"]).get("job") for target in group}
         if jobs <= REGISTRY.CLUSTER_JOBS:
             owner = "cluster"
         elif jobs <= REGISTRY.LOCAL_JOBS:
@@ -415,10 +460,10 @@ def distribute_source_pools(source, pools, monitors, contract, outputs, mounts):
             raise ValueError(msg)
         translated, secret_keys = translate_authorization(original, monitors)
         for reference in secret_keys:
-            if reference not in contract["requiredSecretKeys"]:
-                contract["requiredSecretKeys"].append(reference)
+            if reference not in cast("list[object]", contract["requiredSecretKeys"]):
+                cast("list[object]", contract["requiredSecretKeys"]).append(reference)
         translated.update(scrape_interval="5s", scrape_timeout="4s")
-        references: list[object] = assets(translated)
+        references: set[str] = assets(translated)
         mounts.update(references)
         record = {
             "pool": pool,
@@ -429,7 +474,7 @@ def distribute_source_pools(source, pools, monitors, contract, outputs, mounts):
             "targetLabelSHA256": sorted(fingerprint(target["labels"]) for target in group),
         }
         if owner == "cluster":
-            outputs["cluster"]["scrape_configs"].append(translated)
+            cast("list[_JSON]", outputs["cluster"]["scrape_configs"]).append(translated)
         else:
             require(
                 all(
@@ -454,13 +499,17 @@ def distribute_source_pools(source, pools, monitors, contract, outputs, mounts):
                 "legacy target labels retained as explicit compatibility aliases,"
                 " not host-process runtime metadata"
             )
-        contract["pools"].append(record)
+        cast("list[object]", contract["pools"]).append(record)
     return nodes, seen
 
 
-def compile_config(source, targets, monitors=None):
+def compile_config(
+    source: _JSON,
+    targets: _JSON,
+    monitors: _JSON | None = None,
+) -> tuple[dict[str, _JSON], _JSON]:
     monitors = {} if monitors is None else monitors
-    active = targets["activeTargets"]
+    active = cast("list[_JSON]", targets["activeTargets"])
     require(
         all(
             [
@@ -470,25 +519,28 @@ def compile_config(source, targets, monitors=None):
         ),
         "A complete healthy target inventory is required",
     )
-    pools: dict[object, list[object]] = {}
+    pools: dict[str, list[_JSON]] = {}
     for target in active:
-        pools.setdefault(target["scrapePool"], []).append(target)
-    global_config = copy.deepcopy(source.get("global", {}))
+        pools.setdefault(cast("str", target["scrapePool"]), []).append(target)
+    global_config = cast("_JSON", copy.deepcopy(source.get("global", {})))
     global_config.pop("external_labels", None)
     global_config.pop("evaluation_interval", None)
     global_config.update(scrape_interval="5s", scrape_timeout="4s")
-    outputs = {
-        name: {"global": copy.deepcopy(global_config), "scrape_configs": []}
+    outputs: dict[str, _JSON] = {
+        name: cast(
+            "_JSON",
+            {"global": copy.deepcopy(global_config), "scrape_configs": []},
+        )
         for name in ("cluster", *NODES)
     }
-    contract = {
+    contract: _JSON = {
         "schemaVersion": 1,
         "collectedAt": datetime.now(UTC).isoformat(),
         "productionModified": False,
         "readyForCutover": False,
         "sourceConfigSHA256": fingerprint(source),
         "sourceExternalLabelsSHA256": fingerprint(
-            source.get("global", {}).get("external_labels", {})
+            cast("_JSON", source.get("global", {})).get("external_labels", {})
         ),
         "pools": [],
         "excludedEmptyPools": [],
@@ -499,7 +551,7 @@ def compile_config(source, targets, monitors=None):
         "secretAssetSynchronizationRuntimeVerified": False,
         "requiredSecretKeys": [],
     }
-    mounts: set[object] = set(assets(global_config))
+    mounts: set[str] = set(assets(global_config))
     nodes, seen = distribute_source_pools(source, pools, monitors, contract, outputs, mounts)
     require(
         not (set(pools) - seen),
@@ -527,7 +579,7 @@ def compile_config(source, targets, monitors=None):
         refresh_public_edge_probe(add_logging_self_monitoring(outputs["cluster"]))
     )
     outputs["cluster"] = select_native_scrape_cost(add_service_path_scrape(outputs["cluster"]))
-    outputs = escape_literals(outputs)
+    outputs = cast("dict[str, _JSON]", escape_literals(outputs))
     contract["dollarEscaping"] = (
         "literal Prometheus dollars escaped before Collector confmap resolution"
     )
@@ -535,9 +587,9 @@ def compile_config(source, targets, monitors=None):
     return outputs, contract
 
 
-def validation_config(value):
+def validation_config(value: object) -> object:
     if isinstance(value, dict):
-        result = {}
+        result: dict[str, object] = {}
         for key, item in value.items():
             if key.endswith("_file") and isinstance(item, str) and item:
                 name = {
@@ -602,8 +654,8 @@ def main() -> int | None:
                 {
                     "output": str(args.output),
                     "activeTargetCount": contract["activeTargetCount"],
-                    "poolCount": len(contract["pools"]),
-                    "fileMountCount": len(contract["requiredFileMounts"]),
+                    "poolCount": len(cast("list[object]", contract["pools"])),
+                    "fileMountCount": len(cast("list[object]", contract["requiredFileMounts"])),
                     "readyForCutover": False,
                 },
                 indent=2,

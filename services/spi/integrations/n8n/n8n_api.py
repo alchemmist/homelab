@@ -3,20 +3,32 @@ Run on its host or establish an authorized private SSH tunnel yourself.
 No automatic activation, credential creation, retries or public auth fallback.
 """
 
+from __future__ import annotations
+
 import json
 import urllib.request
 from pathlib import Path
+from typing import override
 
 BASE = Path(__file__).resolve().parents[2]
 CONFIG = Path.home() / ".config/n8n"
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    @override
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: object,
+        code: int,
+        msg: str,
+        headers: object,
+        newurl: str,
+    ) -> None:
         return None
 
 
-def api(method, path, body=None):
+def api(method: str, path: str, body: object = None) -> dict[str, object]:
     if path.startswith("/") or "://" in path or ".." in path:
         msg = "INVALID_N8N_API_PATH"
         raise ValueError(msg)
@@ -35,4 +47,5 @@ def api(method, path, body=None):
         if len(raw) > 4 * 1024 * 1024:
             msg = "N8N_RESPONSE_TOO_LARGE"
             raise ValueError(msg)
-        return json.loads(raw) if raw else {}
+        result: object = json.loads(raw) if raw else {}
+    return result if isinstance(result, dict) else {}

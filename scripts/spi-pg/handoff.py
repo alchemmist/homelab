@@ -111,13 +111,23 @@ def activate() -> None:
             msg = "public jobs table must exist before activation"
             raise RuntimeError(msg)
         d.execute(
-            """INSERT INTO public.jobs SELECT * FROM handoff.jobs ON CONFLICT(id) DO UPDATE SET deliveries=public.jobs.deliveries+excluded.deliveries,updated=greatest(public.jobs.updated,excluded.updated)"""
+            "INSERT INTO public.jobs SELECT * FROM handoff.jobs "
+            "ON CONFLICT(id) DO UPDATE SET "
+            "deliveries=public.jobs.deliveries+excluded.deliveries,"
+            "updated=greatest(public.jobs.updated,excluded.updated)"
         )
         d.execute(
-            """INSERT INTO public.telegram_receipt_events SELECT * FROM handoff.telegram_receipt_events ON CONFLICT(event_key) DO UPDATE SET observed=greatest(public.telegram_receipt_events.observed,excluded.observed),unknown=greatest(public.telegram_receipt_events.unknown,excluded.unknown)"""
+            "INSERT INTO public.telegram_receipt_events "
+            "SELECT * FROM handoff.telegram_receipt_events "
+            "ON CONFLICT(event_key) DO UPDATE SET "
+            "observed=greatest(public.telegram_receipt_events.observed,"
+            "excluded.observed),"
+            "unknown=greatest(public.telegram_receipt_events.unknown,"
+            "excluded.unknown)"
         )
         d.execute(
-            "INSERT INTO public.telegram_receipts SELECT * FROM handoff.telegram_receipts ON CONFLICT DO NOTHING"
+            "INSERT INTO public.telegram_receipts "
+            "SELECT * FROM handoff.telegram_receipts ON CONFLICT DO NOTHING"
         )
         for r in d.execute("SELECT episode,receipt FROM handoff.spi_card_receipts"):
             Links.record_card_receipt(

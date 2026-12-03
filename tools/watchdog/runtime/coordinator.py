@@ -5,9 +5,11 @@ import fcntl
 import os
 import sys
 from pathlib import Path
+from typing import BinaryIO
 
 
-def serve(directory: Path, owner: str, incoming, outgoing) -> int:
+def serve(directory: Path, owner: str, incoming: BinaryIO, outgoing: BinaryIO) -> int:
+    """Commit or abort a durable ownership hold, keeping it on any ambiguity."""
     if owner not in ("socrat-2", "socrat-4"):
         return 2
     with (directory / "transition.lock").open("a") as mutex:

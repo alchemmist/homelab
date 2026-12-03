@@ -9,7 +9,7 @@
         dest: /etc/sysctl.d/99-socrat-inotify.conf
         owner: root
         group: root
-        mode: '0644'
+        mode: "0644"
         content: |
           fs.inotify.max_user_instances = 1024
     - name: Read current instance limit
@@ -18,4 +18,5 @@
       changed_when: false
     - name: Apply only the inotify instance limit
       ansible.builtin.command: /usr/sbin/sysctl -p /etc/sysctl.d/99-socrat-inotify.conf
+      changed_when: true
       when: instance_limit.stdout != '1024'

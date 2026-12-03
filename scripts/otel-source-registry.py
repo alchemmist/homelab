@@ -9,15 +9,24 @@ import subprocess
 import sys
 import urllib.parse
 from collections import Counter
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
+
+type _JSON = dict[str, object]
+type _LIKE = dict[str, str]
+type _Query = tuple[int, str, str]
 
 ROOT = Path(__file__).resolve().parents[1]
-SPEC = importlib.util.spec_from_file_location(
+_SPEC = importlib.util.spec_from_file_location(
     "otel_preflight", ROOT / "scripts/otel-migration-preflight.py"
 )
-PREFLIGHT = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(PREFLIGHT)
+if _SPEC is None or _SPEC.loader is None:
+    msg = "Unable to load the migration preflight helper"
+    raise RuntimeError(msg)
+PREFLIGHT = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(PREFLIGHT)
 NAMESPACE = "cattle-monitoring-system"
 CLUSTER_JOBS = {
     "cattle-monitoring-system/thanos",
@@ -45,13 +54,13 @@ SENSITIVE = re.compile(
 )
 
 
-def digest(value):
+def digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
-def scrub(value, key=""):
+def scrub(value: object, key: str = "") -> object:
     if SENSITIVE.search(key):
         return "<redacted>"
     if isinstance(value, dict):
@@ -72,7 +81,7 @@ def scrub(value, key=""):
     return value
 
 
-def monitor_key(kind, namespace, name) -> str:
+def monitor_key(kind: str, namespace: str, name: str) -> str:
     kinds = {
         "ServiceMonitor": "serviceMonitor",
         "PodMonitor": "podMonitor",
@@ -82,12 +91,13 @@ def monitor_key(kind, namespace, name) -> str:
     return f"{kinds[kind]}/{namespace}/{name}"
 
 
-def selected(selector, attributes) -> bool:
-    if any(attributes.get(key) != value for key, value in selector.get("matchLabels", {}).items()):
+def selected(selector: _JSON, attributes: _LIKE) -> bool:
+    labels = cast("_JSON", selector.get("matchLabels", {}))
+    if any(attributes.get(key) != value for key, value in labels.items()):
         return False
-    for expression in selector.get("matchExpressions", []):
-        key, operation = expression["key"], expression["operator"]
-        values = expression.get("values", [])
+    for expression in cast("list[_JSON]", selector.get("matchExpressions", [])):
+        key, operation = cast("str", expression["key"]), expression["operator"]
+        values = cast("list[object]", expression.get("values", []))
         if operation == "In" and attributes.get(key) not in values:
             return False
         if operation == "NotIn" and key in attributes and attributes[key] in values:
@@ -107,27 +117,31 @@ def selected(selector, attributes) -> bool:
     return True
 
 
-def monitor_selected(item, prometheus, namespaces):
-    kind = item["kind"]
+def monitor_selected(item: _JSON, prometheus: _JSON, namespaces: dict[str, _LIKE]) -> bool:
     prefix = {
         "ServiceMonitor": "serviceMonitor",
         "PodMonitor": "podMonitor",
         "Probe": "probe",
         "ScrapeConfig": "scrapeConfig",
-    }[kind]
-    selector = prometheus["spec"].get(prefix + "Selector")
+    }[cast("str", item["kind"])]
+    spec = cast("_JSON", prometheus["spec"])
+    selector = spec.get(prefix + "Selector")
     if selector is None:
         return False
-    metadata = item["metadata"]
-    if not selected(selector, metadata.get("labels", {})):
+    metadata = cast("_JSON", item["metadata"])
+    if not selected(cast("_JSON", selector), cast("_LIKE", metadata.get("labels", {}))):
         return False
-    namespace_selector = prometheus["spec"].get(prefix + "NamespaceSelector")
+    namespace_selector = spec.get(prefix + "NamespaceSelector")
     if namespace_selector is None:
-        return metadata["namespace"] == prometheus["metadata"]["namespace"]
-    return selected(namespace_selector, namespaces.get(metadata["namespace"], {}))
+        prom_metadata = cast("_JSON", prometheus["metadata"])
+        return cast("str", metadata["namespace"]) == cast("str", prom_metadata["namespace"])
+    return selected(
+        cast("_JSON", namespace_selector),
+        namespaces.get(cast("str", metadata["namespace"]), {}),
+    )
 
 
-def identity(value):
+def identity(value: str) -> str:
     if "://" not in value:
         return value
     url = urllib.parse.urlsplit(value)
@@ -143,11 +157,11 @@ def identity(value):
     )
 
 
-def target_summary(target):
-    labels = target.get("labels", {})
-    url = urllib.parse.urlsplit(target["scrapeUrl"])
+def target_summary(target: _JSON) -> dict[str, object]:
+    labels = cast("_LIKE", target.get("labels", {}))
+    url = urllib.parse.urlsplit(cast("str", target["scrapeUrl"]))
     path = url.path if url.path in PUBLIC_METRICS_PATHS else "<redacted-path>"
-    pool = target["scrapePool"]
+    pool = cast("str", target["scrapePool"])
     parts = pool.split("/")
     if len(parts) < 4 or not parts[-1].isdigit():
         msg = "Unsupported scrape-pool identity"
@@ -176,20 +190,22 @@ def target_summary(target):
     }
 
 
-def expressions(document):
-    for panel in document.get("panels", []):
-        for index, target in enumerate(panel.get("targets", [])):
+def expressions(document: _JSON) -> Iterator[_Query]:
+    for panel in cast("list[_JSON]", document.get("panels", [])):
+        for index, target in enumerate(cast("list[_JSON]", panel.get("targets", []))):
             expression = target.get("expr")
             if isinstance(expression, str) and expression:
-                yield panel["id"], target.get("refId", str(index)), expression
-        if panel.get("panels"):
-            yield from expressions({"panels": panel["panels"]})
+                ref = cast("str", target.get("refId", str(index)))
+                yield cast("int", panel["id"]), ref, expression
+        nested = panel.get("panels")
+        if nested:
+            yield from expressions({"panels": nested})
 
 
-def consumers(rule_document, configmaps):
-    rules = []
-    for group in rule_document.get("groups", []):
-        for rule in group.get("rules", []):
+def consumers(rule_document: _JSON, configmaps: _JSON) -> dict[str, object]:
+    rules: list[dict[str, object]] = []
+    for group in cast("list[_JSON]", rule_document.get("groups", [])):
+        for rule in cast("list[_JSON]", group["rules"]):
             expression = rule.get("query")
             if not isinstance(expression, str) or not expression:
                 msg = "Rule without a PromQL expression"
@@ -203,13 +219,14 @@ def consumers(rule_document, configmaps):
                     "health": rule.get("health"),
                 }
             )
-    dashboards = []
-    uids = set()
-    for item in configmaps.get("items", []):
-        for filename, content in item.get("data", {}).items():
+    dashboards: list[dict[str, object]] = []
+    uids: set[object] = set()
+    for item in cast("list[_JSON]", configmaps.get("items", [])):
+        metadata = cast("_JSON", item["metadata"])
+        for filename, content in cast("dict[str, str]", item.get("data", {})).items():
             if not filename.endswith(".json"):
                 continue
-            document = json.loads(content)
+            document = cast("_JSON", json.loads(content))
             uid = document.get("uid")
             if not uid:
                 msg = "Dashboard has no stable UID"
@@ -232,26 +249,41 @@ def consumers(rule_document, configmaps):
                     "queryCount": len(queries),
                     "queries": queries,
                     "refresh": document.get("refresh"),
-                    "sourceConfigMap": item["metadata"]["namespace"]
+                    "sourceConfigMap": cast("str", metadata["namespace"])
                     + "/"
-                    + item["metadata"]["name"],
+                    + cast("str", metadata["name"]),
                 }
             )
     return {
         "rules": rules,
-        "dashboards": sorted(dashboards, key=lambda item: item["uid"]),
+        "dashboards": sorted(dashboards, key=lambda item: cast("str", item["uid"])),
     }
 
 
-def build(monitors, targets, prometheus, namespaces, rules, configmaps):
-    namespace_labels = {
-        item["metadata"]["name"]: item["metadata"].get("labels", {}) for item in namespaces["items"]
+def build(
+    monitors: _JSON,
+    targets: _JSON,
+    prometheus: _JSON,
+    namespaces: _JSON,
+    rules: _JSON,
+    configmaps: _JSON,
+) -> dict[str, object]:
+    namespace_labels: dict[str, _LIKE] = {
+        cast("str", cast("_JSON", item["metadata"])["name"]): cast(
+            "_LIKE", cast("_JSON", item["metadata"]).get("labels", {})
+        )
+        for item in cast("list[_JSON]", namespaces["items"])
     }
-    catalog = {}
-    for item in monitors["items"]:
-        metadata = item["metadata"]
-        key = monitor_key(item["kind"], metadata["namespace"], metadata["name"])
-        endpoints = item["spec"].get("endpoints", item["spec"].get("podMetricsEndpoints", []))
+    catalog: dict[str, dict[str, object]] = {}
+    for item in cast("list[_JSON]", monitors["items"]):
+        metadata = cast("_JSON", item["metadata"])
+        key = monitor_key(
+            cast("str", item["kind"]),
+            cast("str", metadata["namespace"]),
+            cast("str", metadata["name"]),
+        )
+        spec = cast("_JSON", item["spec"])
+        endpoints = cast("list[object]", spec.get("endpoints", spec.get("podMetricsEndpoints", [])))
         catalog[key] = {
             "kind": item["kind"],
             "namespace": metadata["namespace"],
@@ -263,25 +295,26 @@ def build(monitors, targets, prometheus, namespaces, rules, configmaps):
             "endpointCount": len(endpoints),
             "activeTargetCount": 0,
         }
-    active = [target_summary(target) for target in targets["activeTargets"]]
-    errors = []
-    intervals = Counter()
+    active = [target_summary(target) for target in cast("list[_JSON]", targets["activeTargets"])]
+    errors: list[str] = []
+    intervals: Counter[str] = Counter()
     for target in active:
-        key = target["monitor"]
+        key = cast("str", target["monitor"])
+        pool = cast("str", target["scrapePool"])
         if key not in catalog:
-            errors.append("Active target has no monitor: " + target["scrapePool"])
+            errors.append("Active target has no monitor: " + pool)
             continue
         entry = catalog[key]
-        entry["activeTargetCount"] += 1
+        entry["activeTargetCount"] = cast("int", entry["activeTargetCount"]) + 1
         if not entry["selectedByPrometheus"]:
             errors.append("Active target monitor is outside the inventoried selectors: " + key)
-        if target["endpointIndex"] >= entry["endpointCount"]:
-            errors.append("Active target endpoint is absent: " + target["scrapePool"])
+        if cast("int", target["endpointIndex"]) >= cast("int", entry["endpointCount"]):
+            errors.append("Active target endpoint is absent: " + pool)
         if target["futureOwner"] is None:
-            errors.append("Unknown scrape owner for job: " + target["job"])
+            errors.append("Unknown scrape owner for job: " + cast("str", target["job"]))
         if target["health"] != "up":
-            errors.append("Unhealthy target: " + target["scrapePool"])
-        intervals[target["scrapeInterval"]] += 1
+            errors.append("Unhealthy target: " + pool)
+        intervals[cast("str", target["scrapeInterval"])] += 1
     if not active:
         errors.append("No active targets")
     consumption = consumers(rules, configmaps)
@@ -296,7 +329,7 @@ def build(monitors, targets, prometheus, namespaces, rules, configmaps):
         "activeTargetCount": len(active),
         "activeIntervals": dict(intervals),
         "jobTargetCounts": dict(sorted(Counter(target["job"] for target in active).items())),
-        "droppedTargetCount": len(targets.get("droppedTargets", [])),
+        "droppedTargetCount": len(cast("list[object]", targets.get("droppedTargets", []))),
         "sources": catalog,
         "targets": active,
         "consumers": consumption,
@@ -345,65 +378,81 @@ print(json.dumps({'files':files,'timers':result.stdout}))
 """
 
 
-def host_producers(hosts):
-    result = {}
+def host_producers(hosts: list[str]) -> dict[str, dict[str, object]]:
+    result: dict[str, dict[str, object]] = {}
     for node in hosts:
-        observed = PREFLIGHT.remote(node, ["python3", "-c", HOST_PRODUCER_PROBE])
-        timers = {}
-        for block in observed.pop("timers").strip().split("\n\n"):
+        observed = dict(PREFLIGHT.remote(node, ["python3", "-c", HOST_PRODUCER_PROBE]))
+        timers: dict[str, dict[str, object]] = {}
+        payload = observed.pop("timers")
+        for block in payload.strip().split("\n\n"):
             fields = [line.split("=", 1) for line in block.splitlines() if "=" in line]
             properties = dict(fields)
             if properties.get("LoadState") != "loaded":
                 continue
             intervals = [value for name, value in fields if name == "TimersMonotonic"]
-            active_interval = next(
-                (
-                    re.search(r"OnUnitActiveUSec=([^ ;}]+)", value).group(1)
-                    for value in intervals
-                    if "OnUnitActiveUSec=" in value
-                ),
-                None,
-            )
+            matches = [
+                re.search(r"OnUnitActiveUSec=([^ ;}]+)", value)
+                for value in intervals
+                if "OnUnitActiveUSec=" in value
+            ]
+            found = next((match for match in matches if match is not None), None)
+            active_interval = found.group(1) if found else None
             timers[properties["Id"]] = {
                 "active": properties.get("ActiveState") == "active",
                 "refreshInterval": active_interval,
             }
         observed["timers"] = timers
-        for item in observed["files"]:
+        for item in cast("list[dict[str, object]]", observed["files"]):
             item["producer"] = {
                 "nvidia.prom": "monitoring_gpu",
                 "vpn.prom": "monitoring_vpn",
                 "socrat-metrics-disk.prom": "thanos-disk-daemonset",
-            }.get(item["file"])
+            }.get(cast("str", item["file"]))
         result[node] = observed
     return result
 
 
-def attach_producers(registry, producers, daemonsets):
-    errors = registry["errors"]
+def attach_producers(
+    registry: dict[str, object],
+    producers: dict[str, dict[str, object]],
+    daemonsets: _JSON,
+) -> dict[str, object]:
+    errors = cast("list[str]", registry["errors"])
     for node, observed in producers.items():
-        for item in observed["files"]:
+        files = cast("list[dict[str, object]]", observed["files"])
+        for item in files:
             if item["producer"] is None:
-                errors.append("Unregistered textfile producer on " + node + ": " + item["file"])
+                errors.append(
+                    "Unregistered textfile producer on " + node + ": " + cast("str", item["file"])
+                )
     required = [
         ("socrat-0", "nvidia.prom", "monitoring-gpu.timer"),
         ("socrat-2", "vpn.prom", "monitoring-vpn.timer"),
     ]
     for node, filename, timer in required:
         observed = producers.get(node, {})
-        if not any(item["file"] == filename for item in observed.get("files", [])):
+        files = cast("list[dict[str, object]]", observed.get("files", []))
+        if not any(item["file"] == filename for item in files):
             errors.append("Required producer file is missing: " + node + "/" + filename)
-        if not observed.get("timers", {}).get(timer, {}).get("active"):
+        timers = cast("dict[str, dict[str, object]]", observed.get("timers", {}))
+        if not timers.get(timer, {}).get("active"):
             errors.append("Required producer timer is not active: " + node + "/" + timer)
     disk = next(
-        (item for item in daemonsets["items"] if item["metadata"]["name"] == "thanos-disk"),
+        (
+            item
+            for item in cast("list[_JSON]", daemonsets["items"])
+            if cast("_JSON", item["metadata"])["name"] == "thanos-disk"
+        ),
         None,
     )
     if disk is None:
         errors.append("Thanos disk producer was not inventoried")
         disk_interval = None
     else:
-        env = disk["spec"]["template"]["spec"]["containers"][0].get("env", [])
+        template = cast("_JSON", cast("_JSON", disk["spec"])["template"])
+        pod = cast("_JSON", template["spec"])
+        container = cast("list[_JSON]", pod["containers"])[0]
+        env = cast("list[_JSON]", container.get("env", []))
         disk_interval = next(
             (item.get("value") for item in env if item["name"] == "INTERVAL_SECONDS"),
             None,

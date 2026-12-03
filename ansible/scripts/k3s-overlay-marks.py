@@ -9,20 +9,31 @@ import os
 import re
 import subprocess
 from pathlib import Path
+from typing import cast
 
 TABLE = "homelab_k3s_overlay_marks"
 OWNER = "homelab:k3s-overlay-marks:v1"
 
+type _JSON = dict[str, object]
 
-def run(*args, input=None, ok=(0,)):
+
+def _rows(doc: _JSON) -> list[_JSON]:
+    """Return the ``nftables`` list from an nft JSON document."""
+    return cast("list[_JSON]", doc.get("nftables", []))
+
+
+def run(
+    *args: str, stdin: str | None = None, ok: tuple[int, ...] = (0,)
+) -> subprocess.CompletedProcess[str]:
     """Run the requested subprocess operation."""
-    p = subprocess.run(args, input=input, text=True, capture_output=True, check=False)
+    p = subprocess.run(args, input=stdin, text=True, capture_output=True, check=False)
     if p.returncode not in ok:
-        raise RuntimeError(p.stderr.strip())
+        msg = p.stderr.strip()
+        raise RuntimeError(msg)
     return p
 
 
-def rules(interface, cidr, exists):
+def rules(interface: str, cidr: str, exists: bool) -> str:
     """Perform the rules operation."""
     net = ipaddress.ip_network(cidr, strict=True)
     if net.version != 4 or not net.is_private or net.prefixlen < 16:
@@ -45,11 +56,11 @@ def rules(interface, cidr, exists):
     )
 
 
-def desired(interface, cidr):
+def desired(interface: str, cidr: str) -> list[_JSON]:
     """Perform the desired operation."""
     net = ipaddress.ip_network(cidr)
 
-    def match(left, right, op="==") -> dict[str, object]:
+    def match(left: object, right: object, op: str = "==") -> _JSON:
         return {"match": {"op": op, "left": left, "right": right}}
 
     prefix = {"prefix": {"addr": str(net.network_address), "len": net.prefixlen}}
@@ -86,30 +97,32 @@ def desired(interface, cidr):
     ]
 
 
-def owned(doc, text=""):
+def owned(doc: _JSON, text: str = "") -> bool:
     """Perform the owned operation."""
-    table: dict[str, object] = next((x["table"] for x in doc["nftables"] if "table" in x), {})
+    table: dict[str, object] = next(
+        (cast("_JSON", x["table"]) for x in _rows(doc) if "table" in x), {}
+    )
     if "comment" in table:
-        return table["comment"] == OWNER
+        return bool(table["comment"] == OWNER)
     # nft 1.0.6 omits table comments from JSON, but preserves them in text.
     lines = text.splitlines()
     return len(lines) > 1 and lines[1].strip() == f'comment "{OWNER}"'
 
 
-def normalize(doc):
+def normalize(doc: _JSON) -> list[object]:
     """Perform the normalize operation."""
 
-    def clean(x) -> object:
+    def clean(x: object) -> object:
         if isinstance(x, list):
             return [clean(v) for v in x]
         if isinstance(x, dict):
             return {k: ({} if k == "counter" else clean(v)) for k, v in x.items() if k != "handle"}
         return x
 
-    result: list[object] = [clean(x) for x in doc.get("nftables", []) if "metainfo" not in x]
+    result: list[object] = [clean(x) for x in _rows(doc) if "metainfo" not in x]
     for item in result:
         if isinstance(item, dict) and "table" in item:
-            item["table"].pop("comment", None)  # ownership is verified separately
+            cast("dict[str, object]", item["table"]).pop("comment", None)  # verified separately
     return result
 
 
@@ -122,12 +135,13 @@ def main() -> None:
     args = p.parse_args()
     os.umask(0o077)
     # Do not infer absence from a failed privileged read.
-    tables = json.loads(run("nft", "-j", "list", "tables").stdout)["nftables"]
+    tables = _rows(json.loads(run("nft", "-j", "list", "tables").stdout))
     exists = any(
-        x.get("table", {}).get("name") == TABLE and x["table"].get("family") == "inet"
+        cast("_JSON", x.get("table", {})).get("name") == TABLE
+        and cast("_JSON", x["table"]).get("family") == "inet"
         for x in tables
     )
-    before = (
+    before: _JSON = (
         json.loads(run("nft", "-j", "list", "table", "inet", TABLE).stdout)
         if exists
         else {"nftables": []}
@@ -139,7 +153,7 @@ def main() -> None:
     batch = rules(args.interface, args.pod_cidr, exists)
     expected = normalize({"nftables": desired(args.interface, args.pod_cidr)})
     # Read-only kernel syntax/capability check, even when already converged.
-    run("nft", "--check", "-f", "-", input=batch)
+    run("nft", "--check", "-f", "-", stdin=batch)
     needed = normalize(before) != expected
     if needed and args.apply:
         directory = Path("/var/lib/homelab-k3s-overlay-marks") / datetime.datetime.now(
@@ -149,7 +163,7 @@ def main() -> None:
         (directory / "before.json").write_text(json.dumps(before, indent=2) + "\n")
         (directory / "before.nft").write_text(before_text)
         # Delete/recreate only the owned table in ONE atomic netlink transaction.
-        run("nft", "-f", "-", input=batch)
+        run("nft", "-f", "-", stdin=batch)
         after = json.loads(run("nft", "-j", "list", "table", "inet", TABLE).stdout)
         (directory / "after.json").write_text(json.dumps(after, indent=2) + "\n")
         if normalize(after) != expected:

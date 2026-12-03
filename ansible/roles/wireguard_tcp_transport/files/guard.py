@@ -8,6 +8,7 @@ import sys
 
 
 def main() -> None:
+    """Validate the transport peer and ensure the direct UDP DROP rule is installed."""
     interface, address, port = sys.argv[1:]
     if not re.fullmatch(r"[a-zA-Z0-9_.:-]{1,15}", interface):
         message = "Invalid interface"
@@ -38,7 +39,9 @@ def main() -> None:
         "-j",
         "DROP",
     ]
-    result = subprocess.run([binary, "-w", "10", "-C", "INPUT", *rule], capture_output=True)
+    result = subprocess.run(
+        [binary, "-w", "10", "-C", "INPUT", *rule], capture_output=True, check=False
+    )
     if result.returncode == 1:
         subprocess.run([binary, "-w", "10", "-I", "INPUT", "1", *rule], check=True)
     elif result.returncode != 0:

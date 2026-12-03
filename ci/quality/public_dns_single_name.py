@@ -43,7 +43,6 @@ MSG_EXPECTED_REPLICA_ADDRESS = "expected a textual or numeric replica address"
 
 def delta(old: str, new: str, ip: str, serial: int, *, record: str = OWNER) -> dict[str, object]:
     """Permit only a change in the complete reviewed A RRset between these renderings."""
-
     if record not in REVIEWED:
         raise ValueError(MSG_UNREVIEWED_ORDINARY_NAME)
 
