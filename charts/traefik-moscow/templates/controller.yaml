@@ -82,6 +82,17 @@ kind: ConfigMap
 metadata: {name: moscow-local-sni, namespace: traefik-moscow}
 data:
   monori.yaml: |
+    http:
+      routers:
+        monori-http01:
+          rule: Host(`monori.alchemmist.xyz`) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
+          entryPoints: [web]
+          service: monori-http01
+      services:
+        monori-http01:
+          loadBalancer:
+            passHostHeader: true
+            servers: [{url: 'http://entrance-monori-challenge.monori.svc.cluster.local:8080'}]
     tcp:
       routers:
         local-monori:
