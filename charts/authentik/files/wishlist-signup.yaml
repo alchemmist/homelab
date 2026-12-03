@@ -16,6 +16,7 @@ entries:
     attrs:
       field_key: username
       label: Username
+      sub_text: ""
       type: username
       required: true
       order: 0
