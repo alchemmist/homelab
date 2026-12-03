@@ -12,14 +12,29 @@ apiVersion: apps/v1
 kind: Deployment
 metadata: {name: shared-entry-moscow}
 spec:
-  replicas: 1
+  # Keep the existing object/immutable selector; site is placement, not routing policy.
+  replicas: 3
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
   selector:
     matchLabels: {app: shared-entry-moscow}
   template:
     metadata:
       labels: {app: shared-entry-moscow}
     spec:
-      nodeSelector: {kubernetes.io/hostname: socrat-4}
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [socrat-0, socrat-2, socrat-4]
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector: {matchLabels: {app: shared-entry-moscow}}
+              topologyKey: kubernetes.io/hostname
       tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
       automountServiceAccountToken: false
       enableServiceLinks: false
