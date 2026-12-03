@@ -1246,3 +1246,7 @@ At `541ee0c38` the external native HTTPS sample matched all 108 host/address
 contracts; the exact self-IP DNS gate remained red. The [live direct-backend
 matrix](../records/handoffs/public-ingress-backend-placement-20261203.md)
 separates that public wire result from node placement and whole-site survival.
+
+[Monori's current stateful dependencies](../../deploy/monori/README.md#placement-limits-for-ingress-acceptance-3-december-2026-utc)
+are a separate gate from its listener and TLS. Preserve the SSO-only policy on
+rollback; disabling OIDC is not an ingress recovery action.
