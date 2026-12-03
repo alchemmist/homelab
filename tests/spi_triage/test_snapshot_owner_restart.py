@@ -1,16 +1,47 @@
 """Snapshot refresh stays in one v1 execution; only local mock fixtures."""
 
+import tempfile
 import unittest
-from unittest.mock import patch
+from contextlib import AbstractContextManager as ContextManager
+from typing import Protocol
+from unittest.mock import Mock, patch
 
 import pytest
-import test_triage as f
 import test_wait_integration as integration_fixtures
-from core import Failure, Store
+from core import Failure, Store, digest
+from service import Engine
 
 
-class SnapshotOwnerRestartTests(unittest.TestCase):
+class WaitFixture(Protocol):
+    """The names the wait-integration setUp assigns on self."""
+
+    now: int
+    clock: ContextManager[object]
+    tmp: tempfile.TemporaryDirectory[str]
+    store: Store
+    github: Mock
+    model: Mock
+    evidence: Mock
+    engine: Engine
+    key: str
+    identity: dict[str, object]
+    data: dict[str, object]
+
+
+class SnapshotOwnerRestartTests(unittest.TestCase, WaitFixture):
     """Tests for snapshot ownership across restarts."""
+
+    now: int
+    clock: ContextManager[object]
+    tmp: tempfile.TemporaryDirectory[str]
+    store: Store
+    github: Mock
+    model: Mock
+    evidence: Mock
+    engine: Engine
+    key: str
+    identity: dict[str, object]
+    data: dict[str, object]
 
     setUp = integration_fixtures.IntegrationTests.setUp
     tearDown = integration_fixtures.IntegrationTests.tearDown
@@ -42,11 +73,11 @@ class SnapshotOwnerRestartTests(unittest.TestCase):
         assert self.store.get(self.key)["state"] == "processing"
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
-        self.store = Store(self.store.path)
-        self.engine.store = self.store
+        restarted = Store(self.store.path)
+        self.store = self.engine.store = restarted
         assert self.store.recover_on_start() == 0
         assert self.engine.claim(self.identity) == ready
-        self.github.open_signature.return_value = f.digest([])
+        self.github.open_signature.return_value = digest([])
         for stage in ("match", "collect", "analyze", "publish"):
             ready = self.engine.run_v1(stage, ready)
         assert ready["status"] == "complete"
@@ -56,14 +87,18 @@ class SnapshotOwnerRestartTests(unittest.TestCase):
         self,
     ) -> None:
         """Verify snapshot churn keeps the two-replacement limit."""
+        # The fence admits two replacements, so the third generation is the
+        # first one that must be refused.
+        churn_generations = 3
+        rejected_generation = churn_generations - 1
         data = self.data
         deadline = data["deadline"]
-        for generation in range(3):
-            self.github.open_signature.return_value = f.digest([])
+        for generation in range(churn_generations):
+            self.github.open_signature.return_value = digest([])
             for stage in ("match", "collect", "analyze"):
                 data = self.engine.run_v1(stage, data)
             self.github.snapshot.return_value = [{"number": 9, "updated_at": "changed"}]
-            if generation == 2:
+            if generation == rejected_generation:
                 with pytest.raises(Failure, match="WRITE_NEEDS_REVIEW"):
                     self.engine.run_v1("publish", data)
                 break
@@ -104,6 +139,7 @@ class SnapshotOwnerRestartTests(unittest.TestCase):
         from core import OWNER_CONTEXT
 
         _, owner = self.store.owners.begin("analyze", data, self.now)
+        assert owner is not None
         OWNER_CONTEXT.binding = (self.key, owner["fence"])
         try:
             job = self.store.get(self.key)
