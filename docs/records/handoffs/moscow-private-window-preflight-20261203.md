@@ -50,3 +50,35 @@ clients were provisioned in this preflight. Previously revoked private-test
 clients cannot be used as standing rollback controls. Prepare disposable control
 peers and test the actual encrypted fixed-tuple path in isolation before asking
 for a live window; creating production clients can itself trigger Xray restart.
+
+## Encrypted peer and persistent TCP follow-up (isolated VM)
+
+Used two fresh in-memory X25519 peer pairs and the pinned amneziawg-go build:
+plain WireGuard and AmneziaWG with junk, padding and header parameters. Both
+clients had a route to the fixture endpoint only plus their inner subnet. A
+separate persistent TCP connection in each tunnel exchanged numbered echoes;
+no reconnect code. A hostNetwork relay and a hostPort Pod forwarded encrypted
+UDP on 32085/32086 to the same unchanged local VPN server processes. This tests
+CNI ownership and transport, not production Traefik, Xray or the real WAN.
+
+Excluded initial trials: the simulated backend replied from the CNI bridge IP
+instead of the address chosen by the proxy's connected UDP socket. A direct
+candidate-first trial likewise lacked a successful baseline. Packet headers
+confirmed the mismatch. Used the bridge IP as the stable synthetic backend in
+the counted trial, without changing production or flushing any flow table.
+
+One run at 192.0.2.74: legacy to candidate retained each client outer port and
+TCP connection. Largest inter-response gaps: WG 0.98 s, AWG 1.81 s. Verified
+inner ping, changed each client to a fresh outer port on the candidate and
+verified inner ping again before rollback. Returning to legacy, those now-fixed
+ports had no TCP echo for 66.59 / 66.56 s, and inner ping failed on both. A
+deliberate move to previously unused client ports restored both inner pings.
+The original TCP connections eventually resumed without reconnect: full
+last-to-next echo gaps 106.98 / 106.94 s (includes waiting before intervention;
+not a predicted recovery deadline). An extra rebind back to previously used
+ports had no TCP echoes in the following 12 s; not counted as recovery.
+
+Conclusion: fresh-port reachability does not satisfy the 60 s requirement for
+existing encrypted clients. No public trial on this evidence. Destroyed fixture
+peers/processes, namespace, test files and stopped the VM. No panel write or
+production change. No change to the private web TLS result above.
