@@ -4,12 +4,13 @@ import json
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol
+from typing import Protocol, cast, override
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as fixture
-from core import Failure
+from core import Failure, Store, normalize
+from service import Engine
 from telegram_delivery import Delivery
 from telegram_links import Links
 
@@ -41,24 +42,42 @@ class DeliveryHandle(Protocol):
 SECOND_REVISION = 2
 COMPLETE_STAGE = 4
 
+# Per-copy Telegram link edits use a longer budget than the discovery loop.
+LINK_EDIT_TIMEOUT_SECONDS = 180
+DISCOVERY_TIMEOUT_SECONDS = 30
+
+
+def _link_row(links: Links, episode: str) -> dict[str, object]:
+    """Narrow the links snapshot to a row present by the surrounding assertion."""
+    return cast("dict[str, object]", links.snapshot(episode))
+
 
 class DeliveryIntegrationTests(unittest.TestCase):
     """Tests for end-to-end SPI delivery integration."""
 
+    # Attributes provided by the fixture.EngineTests.setUp delegation below.
+    store: Store
+    github: Mock
+    model: Mock
+    engine: Engine
+    links: Links
+
+    @override
     def setUp(self) -> None:
         """Prepare the shared engine fixture state."""
-        fixture.EngineTests.setUp(self)
+        fixture.EngineTests.setUp(cast("fixture.EngineTests", self))
         self.links = Links(self.store, Mock(), guarded_protocol=True)
         self.engine.delivery = SimpleNamespace(links=self.links, signal=Mock())
         self.engine.write = True
 
+    @override
     def tearDown(self) -> None:
         """Tear down the shared engine fixture state."""
-        fixture.EngineTests.tearDown(self)
+        fixture.EngineTests.tearDown(cast("fixture.EngineTests", self))
 
-    def process(self, *a: object, **kw: object) -> str:
+    def process(self, e: dict[str, object] | None = None, through: int = 4) -> str:
         """Advance the engine through its fixture stages and return the key."""
-        key: str = fixture.EngineTests.process(self, *a, **kw)
+        key: str = fixture.EngineTests.process(cast("fixture.EngineTests", self), e, through)
         return key
 
     def test_new_issue_is_durably_linked_before_artifacts(self) -> None:
@@ -70,9 +89,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
         }
         key = self.process()
         r = self.store.get(key)
-        assert r["result"]["primary_publication"]["kind"] == "issue"
+        result = cast("dict[str, object]", r["result"])
+        assert cast("dict[str, object]", result["primary_publication"])["kind"] == "issue"
         assert (
-            self.links.snapshot(r["episode"])["url"] == self.github.request.return_value["html_url"]
+            cast("dict[str, object]", self.links.snapshot(cast("str", r["episode"])))["url"]
+            == self.github.request.return_value["html_url"]
         )
 
     def test_matched_issue_points_to_exact_primary_comment_not_root(self) -> None:
@@ -82,7 +103,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         url = "https://github.com/alchemmist/homelab/issues/7#issuecomment-777"
         self.github.request.return_value = {"id": 777, "html_url": url}
         key = self.process()
-        assert self.links.snapshot(self.store.get(key)["episode"])["url"] == url
+        assert _link_row(self.links, cast("str", self.store.get(key)["episode"]))["url"] == url
         self.engine.run("publish", key)
         assert self.github.request.call_count == 1
 
@@ -106,17 +127,18 @@ class DeliveryIntegrationTests(unittest.TestCase):
         self.store.claim()
         self.engine.run("publish", key)
         assert self.github.request.call_count == 1
-        assert self.links.snapshot(self.store.get(key)["episode"])["url"] == url
+        assert _link_row(self.links, cast("str", self.store.get(key)["episode"]))["url"] == url
 
     def test_save_primary_rolls_back_state_when_outbox_write_fails(self) -> None:
         """Verify state rollback when the outbox write fails."""
         key = self.process(through=3)
         before = self.store.get(key)["result"]
-        self.links.record_primary_publication = Mock(side_effect=RuntimeError("db fault"))
+        mock_links = cast("Mock", self.links)
+        mock_links.record_primary_publication = Mock(side_effect=RuntimeError("db fault"))
         with pytest.raises(RuntimeError):
             self.engine.save_primary(
                 key,
-                dict(before),
+                dict(cast("dict[str, object]", before)),
                 fixture.event(),
                 {
                     "kind": "issue",
@@ -139,16 +161,17 @@ class DeliveryIntegrationTests(unittest.TestCase):
         }
         key = self.process(fixture.event("resolved"))
         self.model.analyze.assert_called_once()
-        assert self.links.snapshot(self.store.get(key)["episode"])["revision"] == SECOND_REVISION
+        row = _link_row(self.links, cast("str", self.store.get(key)["episode"]))
+        assert row["revision"] == SECOND_REVISION
 
     def test_lost_receipt_callback_recovers_by_immutable_episode(self) -> None:
         """Verify lost receipt callbacks recover via immutable episodes."""
         delivery = Delivery(self.store, "test", enabled=True)
         e = fixture.event()
-        episode = e["episode"]
+        episode = cast("str", e["episode"])
         key = "Test/spi/" + episode
         delivery.links.record_primary_publication(
-            e["event_key"],
+            cast("str", e["event_key"]),
             episode,
             1,
             {
@@ -161,7 +184,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         )
         # Ingress can attest the episode before Telegram reports its copies.
         delivery.receipt(e, {"key": key, "episode": episode, "immutable_key": True, "copies": []})
-        delivery.request = Mock(
+        cast("Mock", delivery).request = Mock(
             return_value=(
                 200,
                 {
@@ -190,16 +213,16 @@ class DeliveryIntegrationTests(unittest.TestCase):
             response = build.return_value.open.return_value.__enter__.return_value
             response.status, response.read.return_value = 200, b"{}"
             delivery.request("POST", "/v1/cards/links", json={})
-            assert build.return_value.open.call_args.kwargs["timeout"] == 180
+            assert build.return_value.open.call_args.kwargs["timeout"] == LINK_EDIT_TIMEOUT_SECONDS
             delivery.request("GET", "/v1/cards?status=all")
-            assert build.return_value.open.call_args.kwargs["timeout"] == 30
+            assert build.return_value.open.call_args.kwargs["timeout"] == DISCOVERY_TIMEOUT_SECONDS
 
     def test_new_recipient_receipt_requeues_applied_target(self) -> None:
         """Verify a new recipient receipt requeues the applied target."""
         e = fixture.event()
         self.links.record_primary_publication(
-            e["event_key"],
-            e["episode"],
+            cast("str", e["event_key"]),
+            cast("str", e["episode"]),
             1,
             {
                 "kind": "issue",
@@ -210,18 +233,18 @@ class DeliveryIntegrationTests(unittest.TestCase):
             },
         )
         base = {
-            "key": "Test/spi/" + e["episode"],
+            "key": "Test/spi/" + cast("str", e["episode"]),
             "episode": e["episode"],
             "immutable_key": True,
             "copies": [{"chat_id": 1, "message_id": 3}],
         }
-        self.links.record_card_receipt(e["episode"], base)
+        self.links.record_card_receipt(cast("str", e["episode"]), base)
         with self.store.db() as c:
             c.execute("UPDATE spi_links SET state='applied'")
         self.links.record_card_receipt(
-            e["episode"], {**base, "copies": [{"chat_id": 2, "message_id": 4}]}
+            cast("str", e["episode"]), {**base, "copies": [{"chat_id": 2, "message_id": 4}]}
         )
-        assert self.links.snapshot(e["episode"])["state"] == "pending"
+        assert _link_row(self.links, cast("str", e["episode"]))["state"] == "pending"
 
     def test_closed_issue_resolution_preserves_exact_existing_comment(self) -> None:
         """Verify resolutions on closed issues preserve existing comments exactly."""
@@ -237,7 +260,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
             "html_url": "https://github.com/alchemmist/homelab/issues/7",
         }
         self.process(fixture.event("resolved"))
-        row = self.links.snapshot(self.store.get(key)["episode"])
+        row = _link_row(self.links, cast("str", self.store.get(key)["episode"]))
         assert row["url"] == url
         assert row["revision"] == 1
 
@@ -254,8 +277,10 @@ class DeliveryIntegrationTests(unittest.TestCase):
             "html_url": "https://github.com/alchemmist/homelab/issues/7",
         }
         for event in [e, other]:
-            d.links.record_primary_publication(event["event_key"], event["episode"], 1, pub)
-        key = "Test/spi/" + other["episode"]
+            d.links.record_primary_publication(
+                cast("str", event["event_key"]), cast("str", event["episode"]), 1, pub
+            )
+        key = "Test/spi/" + cast("str", other["episode"])
         d.receipt(
             other,
             {
@@ -265,7 +290,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 "copies": [{"chat_id": 1, "message_id": 2}],
             },
         )
-        d.request = Mock(side_effect=TimeoutError("private-token"))
+        cast("Mock", d).request = Mock(side_effect=TimeoutError("private-token"))
         d.discover()
         d.links.request = Mock(
             return_value=(
@@ -280,7 +305,10 @@ class DeliveryIntegrationTests(unittest.TestCase):
         # Missing receipt backs off independently; ready episode is then eligible.
         for _ in range(2):
             d.links.once()
-        assert d.links.snapshot(other["episode"])["state"] == "applied"
+        assert (
+            cast("dict[str, object]", d.links.snapshot(cast("str", other["episode"])))["state"]
+            == "applied"
+        )
 
     def test_fallback_ingress_identity_matches_python_including_unicode_and_microseconds(
         self,
@@ -311,14 +339,17 @@ class DeliveryIntegrationTests(unittest.TestCase):
                     [
                         "node",
                         "-e",
-                        "const {identity}=require('./charts/n8n/extensions/SpiEventIdentity');const x=JSON.parse(process.argv[1]);console.log(JSON.stringify(identity('test',x)))",
+                        "const {identity}=require('"
+                        "./charts/n8n/extensions/SpiEventIdentity');"
+                        "const x=JSON.parse(process.argv[1]);"
+                        "console.log(JSON.stringify(identity('test',x)))",
                         json.dumps(raw),
                     ],
                     text=True,
                     cwd=Path(__file__).resolve().parents[2],
                 )
             )
-            event = fixture.normalize({"source": "test", "alert": raw})
+            event = normalize({"source": "test", "alert": raw})
             assert value == {
                 "event_key": event["event_key"],
                 "episode": event["episode"],
@@ -330,8 +361,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
         self.github.request.return_value = {"number": 7}
         key = self.process()
         d = Delivery(self.store, "test", enabled=True)
-        e = self.store.get(key)["event"]
-        episode = e["episode"]
+        e = cast("dict[str, object]", self.store.get(key)["event"])
+        episode = cast("str", e["episode"])
         d.receipt(
             e,
             {
@@ -352,23 +383,23 @@ class DeliveryIntegrationTests(unittest.TestCase):
         }
         assert d.backfill()
         d.github.request.assert_not_called()
-        assert d.links.snapshot(episode)["url"] == url
+        assert cast("dict[str, object]", d.links.snapshot(episode))["url"] == url
         assert self.store.get(key)["state"] == "complete"
         assert self.store.get(key)["stage"] == COMPLETE_STAGE
 
     def historical_pair(self) -> tuple[DeliveryHandle, dict[str, object]]:
         """Return a delivery and a historical firing event."""
-        d: DeliveryHandle = Delivery(self.store, "test", enabled=True)
+        d: DeliveryHandle = cast("DeliveryHandle", Delivery(self.store, "test", enabled=True))
         d.github = Mock()
         for status in ["firing", "resolved"]:
             e = fixture.event(status)
             self.store.enqueue(e)
-            self.store.save(e["event_key"], 4, {}, state="complete", issue=7)
+            self.store.save(cast("str", e["event_key"]), 4, {}, state="complete", issue=7)
         e = fixture.event()
         d.receipt(
             e,
             {
-                "key": "Test/spi/" + e["episode"],
+                "key": "Test/spi/" + cast("str", e["episode"]),
                 "episode": e["episode"],
                 "immutable_key": True,
                 "copies": [{"chat_id": 1, "message_id": 3}],
@@ -382,8 +413,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
         """Verify the resolved-failure-resolved sequence converges."""
         d, e = self.historical_pair()
 
-        def reference(marker, issue) -> "dict[str, object]":
-            if fixture.event("resolved")["event_key"] in marker:
+        def reference(marker: str, _issue: int) -> dict[str, object]:
+            if cast("str", fixture.event("resolved")["event_key"]) in marker:
                 msg = "UPSTREAM_NETWORK_ERROR"
                 raise Failure(msg)
             return {
@@ -458,8 +489,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 (fixture.event("resolved")["event_key"],),
             )
 
-        def reference(marker, issue) -> "dict[str, object]":
-            if fixture.event("resolved")["event_key"] in marker:
+        def reference(marker: str, _issue: int) -> dict[str, object]:
+            if cast("str", fixture.event("resolved")["event_key"]) in marker:
                 msg = "PRIMARY_PUBLICATION_MISSING"
                 raise Failure(msg)
             return {
