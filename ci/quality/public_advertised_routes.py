@@ -10,13 +10,24 @@ import ipaddress
 import json
 import re
 import subprocess
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from typing import cast
 
 import yaml
 
 from ci.quality import openhands_public_auth
 from ci.quality.public_dns_snapshot import observe, questions
 from ci.quality.public_web_catalog import CATALOG
+
+# The verdict vocabulary this observer reports. Every branch of ``probe_path`` and
+# ``verdict`` returns one of these strings; the caller only ever compares them.
+Verdict = str
+# Answers for one host: family to advertised addresses.
+DnsAnswers = dict[str, list[str] | None]
+DnsObservation = Mapping[str, DnsAnswers]
+# Verdict of every reviewed entrance address, keyed by address.
+RouteVerdicts = Mapping[str, Verdict]
 
 REMARK = "remark42.alchemmist.xyz"
 REMARK_EMBED_SHA256 = "dfe16bead0dfeff7b2cefb0a0ba874c2a51b995737aec0abd2eac4e844934581"
@@ -106,9 +117,27 @@ DENIALS = {
     MONORI: "Not authenticated",
 }
 LIMIT = 131072
+# curl exits 28 when ``--max-time`` elapses; the LMS login probe is expected to.
+CURL_TIMEOUT_STATUS = 28
+# The reviewed wishlist stylesheet size; drift needs a fresh baseline.
+WISHLIST_CSS_LENGTH = 17556
+# Every reviewed site is expected to advertise IPv4 only, with an empty AAAA set.
+EXPECTED_FAMILIES = ("A", "AAAA")
+# Every reviewed site is expected to differ per protocol, so each name is
+# observed over both UDP and TCP.
+DNS_PROTOCOLS = ("udp", "tcp")
+# The reviewed inventory is exactly these three entrance replicas.
+EXPECTED_SITES = {"home", "nl", "moscow"}
+# One worker per replica: the observer never parallelises beyond the entrances.
+ENTRANCE_WORKERS = 3
 
 
-def unique_fields(pairs):
+def unique_fields(pairs: Sequence[tuple[str, object]]) -> dict[str, object]:
+    """Return JSON object members, rejecting a body that repeats a field name.
+
+    A repeated key would let a peer put a matching value last and hide a
+    different one, so the shape itself is treated as ambiguous.
+    """
     data = dict(pairs)
     if len(data) != len(pairs):
         msg = "ambiguous JSON fields"
@@ -116,17 +145,29 @@ def unique_fields(pairs):
     return data
 
 
-def check(host, ip):
+def check(host: str, ip: str) -> Verdict:
+    """Probe every reviewed path of ``host`` through entrance ``ip``.
+
+    Returns the first non-matching verdict, so a host is only "matched" when
+    each of its paths answered exactly as reviewed.
+    """
     if host == openhands_public_auth.HOST:
         return openhands_public_auth.check(ip)
     for path in (PATHS[host], *ADDITIONAL.get(host, ())):
-        outcome = _path(host, ip, path)
+        outcome = probe_path(host, ip, path)
         if outcome != "matched":
             return outcome
     return "matched"
 
 
-def _path(host, ip, path):
+def probe_path(host: str, ip: str, path: str) -> Verdict:
+    """Read one HTTPS path through fixed entrance ``ip`` and classify the answer.
+
+    Connects only to the reviewed address (``--resolve``, never DNS), follows no
+    redirect, and never sends a cookie, credential, or request body. The verdict
+    names the closest matching review so a reader can tell "not published here"
+    from "answered something we did not review".
+    """
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
@@ -194,7 +235,8 @@ def _path(host, ip, path):
             try:
                 data = json.loads(body, object_pairs_hook=unique_fields)
                 if isinstance(data, dict) and all(
-                    type(data.get(k)) is type(v) and data[k] == v for k, v in fields.items()
+                    type(data.get(key)) is type(value) and data[key] == value
+                    for key, value in cast("Mapping[str, object]", fields).items()
                 ):
                     return "matched"
             except (ValueError, RecursionError):
@@ -354,7 +396,12 @@ def _path(host, ip, path):
     return "unexpected-application-response"
 
 
-def verdict(before, after, routes):
+def verdict(before: object, after: object, routes: RouteVerdicts) -> Verdict:
+    """Compare two DNS reads of one name and grade the HTTPS verdicts they imply.
+
+    A name is only "advertised-paths-matched" when both reads agree, advertise
+    IPv4 with no IPv6, and every advertised address was verified.
+    """
     if before != after:
         return "dns-changed"
     if not isinstance(before, dict) or not before.get("A") or before.get("AAAA") != []:
@@ -366,34 +413,51 @@ def verdict(before, after, routes):
     return "advertised-paths-matched"
 
 
-def main():
+def main() -> int:
+    """Observe DNS around a full HTTPS sweep and report the combined verdict.
+
+    Exits non-zero unless every reviewed path matched through every entrance and
+    every name resolved to exactly those entrances on both reads.
+    """
     catalog = yaml.safe_load(CATALOG.read_text())
-    ips = {s: str(ipaddress.IPv4Address(d["publicIP"])) for s, d in catalog["replicas"].items()}
+    ips = {
+        site: str(ipaddress.IPv4Address(row["publicIP"]))
+        for site, row in catalog["replicas"].items()
+    }
     if (
-        set(ips) != {"home", "nl", "moscow"}
-        or len(set(ips.values())) != 3
+        set(ips) != EXPECTED_SITES
+        or len(set(ips.values())) != len(EXPECTED_SITES)
         or not set(PATHS) <= set(questions(catalog))
     ):
         msg = "unreviewed inventory"
         raise ValueError(msg)
-    with ThreadPoolExecutor(3) as pool:
+    with ThreadPoolExecutor(ENTRANCE_WORKERS) as pool:
 
-        def dns():
-            return dict(pool.map(lambda s: observe(s, ips[s], list(PATHS)), ips))
+        def dns() -> dict[str, DnsObservation]:
+            return dict(pool.map(lambda site: observe(site, ips[site], list(PATHS)), ips))
 
         before = dns()
-        routes = {
-            h: dict(zip(ips.values(), pool.map(lambda ip: check(h, ip), ips.values()), strict=True))
-            for h in PATHS
-        }
+        addresses = list(ips.values())
+
+        def probe(host: str) -> RouteVerdicts:
+            """Read every entrance address for one host, binding ``host`` now."""
+            return dict(
+                zip(addresses, pool.map(lambda ip: check(host, ip), addresses), strict=True)
+            )
+
+        routes = {host: probe(host) for host in PATHS}
         after = dns()
     cases = {
-        s: {
-            h + "/" + t: verdict(before[s][h + "/" + t], after[s][h + "/" + t], routes[h])
-            for h in PATHS
-            for t in ("udp", "tcp")
+        site: {
+            host + "/" + proto: verdict(
+                before[site][host + "/" + proto],
+                after[site][host + "/" + proto],
+                routes[host],
+            )
+            for host in PATHS
+            for proto in DNS_PROTOCOLS
         }
-        for s in ips
+        for site in ips
     }
     self_ip = {
         site: {
