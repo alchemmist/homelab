@@ -62,3 +62,21 @@ def test_bot_root_does_not_absorb_other_paths() -> None:
     assert all(
         r["tls"] == {} and r["entryPoints"] == ["websecure"] for r in routes.values()
     )
+
+
+def test_litellm_keeps_branding_exclusive_to_primary(monkeypatch) -> None:
+    owner = bundle.litellm_fixture
+    graph = owner.render()["http"]
+    rs = graph["routers"]
+    assert (
+        rs["litellm-branding"]["rule"]
+        == "Host(`llm.alchemmist.xyz`) && PathPrefix(`/branding/`)"
+    )
+    assert rs["litellm-branding"]["priority"] > rs["litellm-primary"]["priority"]
+    assert rs["litellm-branding"]["service"] == "litellm-branding"
+    assert (
+        rs["litellm-alias"]["service"] == rs["litellm-primary"]["service"] == "litellm"
+    )
+    monkeypatch.setitem(owner.APPS, "litellm-infra", "0" * 64)
+    with pytest.raises(ValueError, match=owner.DRIFT):
+        owner.render()

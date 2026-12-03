@@ -113,3 +113,15 @@ runtime Pod label to `identity/openhands-oidc:4180` and
 `automation/spi-queue-ui:8080`. Removed both policies, the namespace, local
 key and port-forward. This does not grant the permanent controller those paths
 or install trusted public keys. Nine managed names are still outside this graph.
+
+`--litellm-prefix-mode literal` composes both native LiteLLM roots and the
+higher-priority `/branding/` prefix on the primary name only. The compiler
+pins both Argo source selections and all three offline renders; neither app
+is synced and no Job is run. The same isolated Moscow listener matched the
+anonymous API-key denial on both `/v1/models` endpoints. The first branding
+GET exceeded the witness size limit and was not counted. A bounded range
+GET on `/branding/socrat-icon-v1.png` then returned 206, image/png and 32
+bytes starting with the PNG signature. No inference, token or model list.
+Combined fixture coverage: 29/36 managed hosts plus external Schoolbot;
+not permanent listener or public CA acceptance. Removed the disposable grants,
+namespace and port-forward after both runs.

@@ -14,7 +14,7 @@ from ci.quality.closed_root_owners import CATALOG, owner_render
 from ci.quality.closed_status_owner import owner_objects
 from ci.quality.common import command
 from ci.quality.public_web_catalog import ROOT
-from services.public_entry import argocd_archive, harbor_fixture
+from services.public_entry import argocd_archive, harbor_fixture, litellm_fixture
 from services.public_entry.route_bundle import compose
 from services.public_entry.route_cli import ADAPTERS
 
@@ -202,8 +202,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--argo-archive", type=Path)
     parser.add_argument("--harbor-prefix-mode", choices=["literal"])
     parser.add_argument("--bot-prefix-mode", choices=["literal"])
+    parser.add_argument("--litellm-prefix-mode", choices=["literal"])
     args = parser.parse_args(argv)
     fragments = [render()]
+    if args.litellm_prefix_mode == "literal":
+        fragments.append(litellm_fixture.render())
     if args.bot_prefix_mode == "literal":
         fragments.append(bot_routes())
     if args.argo_archive is not None:
