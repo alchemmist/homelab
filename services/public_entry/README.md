@@ -130,3 +130,10 @@ The runtime Pod UID and restart count stayed unchanged. This measures end-to-end
 sampled convergence, not a kubelet projection SLA or immediate revocation. A
 successful API write does not complete rollback. All three fixture namespaces
 were removed and the lab VM stopped. No public entrance was switched.
+For an already obtained **local disposable** Traefik v3.7.19 `/api/rawdata`
+JSON sample, run `python -m ci.quality.local_route_provider blog monori`
+(or `blog` after withdrawal) with the sample on stdin. The command performs no
+network operations and prints only a verdict. It checks the expected file
+router/service identities, matchers, priorities, TLS settings and backend URLs;
+it neither authenticates the sample nor proves backend health, continuous
+availability, certificate selection or adoption by a cluster controller.

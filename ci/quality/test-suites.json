@@ -24,6 +24,7 @@
       "tests/test_entry_route_umami.py",
       "tests/test_entry_route_pr_agent.py",
       "tests/test_route_install.py",
+      "tests/test_local_route_provider.py",
       "tests/test_entry_route_bundle.py",
       "tests/test_entry_route_lms.py",
       "tests/test_entry_route_monori.py",
