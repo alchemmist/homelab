@@ -218,6 +218,34 @@ def native_login(host, location):
         return False
 
 
+# Separate stream: application bodies and redirect headers stay in the original frame.
+CURL_PHASES = (
+    "%{stderr}wire-phase %{time_connect} %{time_appconnect} %{time_starttransfer} %{size_download}"
+)
+
+
+def timeout_phase(frame):
+    if not isinstance(frame, bytes):
+        return "timeout"
+    m = re.fullmatch(
+        rb"wire-phase ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,12})",
+        frame,
+    )
+    if not m:
+        return "timeout"
+    tcp, tls, first = map(float, m.groups()[:3])
+    count = int(m[4])
+    if not (tcp and tls and first) and count:
+        return "timeout"
+    if not tcp:
+        return "timeout-before-tcp" if not tls and not first else "timeout"
+    if not tls:
+        return "timeout-before-tls" if not first else "timeout"
+    if not first:
+        return "timeout-before-response"
+    return "timeout-after-body-start" if count else "timeout-after-first-byte"
+
+
 def _path(host, ip, path):
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
@@ -246,9 +274,8 @@ def _path(host, ip, path):
         "\\n%{response_code} %{content_type}"
         + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
         + ("\\n%header{www-authenticate}" if registry or host == MCP else "")
-        + (
-            "\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE) else ""
-        ),
+        + ("\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE) else "")
+        + CURL_PHASES,
         url,
     ]
     try:
@@ -258,7 +285,7 @@ def _path(host, ip, path):
     if r.returncode:
         return {
             7: "connect-failed",
-            28: "timeout",
+            28: timeout_phase(getattr(r, "stderr", None)),
             35: "tls-handshake-failed",
             60: "tls-verification-failed",
             63: "oversize",

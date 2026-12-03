@@ -735,7 +735,7 @@ def test_status_policy_peer(monkeypatch, host, path, wire, want):
     def run(args, **kwargs):
         assert (
             args[args.index("--write-out") + 1]
-            == r"\n%{response_code} %{content_type}\n%header{location}"
+            == r"\n%{response_code} %{content_type}\n%header{location}" + checks.CURL_PHASES
         )
         assert (
             args[-1] == "https://" + host + path
@@ -944,3 +944,19 @@ def test_login_diagnostic_never_echoes_redirect_or_body(monkeypatch, status, exp
     monkeypatch.setattr(checks.subprocess, "run", run)
     for host, path in [(checks.SPI, "/login"), (checks.BOT, "/")]:
         assert checks._path(host, "192.0.2.1", path) == expected
+
+
+@pytest.mark.parametrize(
+    "frame,verdict",
+    [
+        (b"0.000000 0.000000 0.000000 0", "timeout-before-tcp"),
+        (b"0.100000 0.000000 0.000000 0", "timeout-before-tls"),
+        (b"0.100000 0.200000 0.000000 0", "timeout-before-response"),
+        (b"0.100000 0.200000 0.300000 0", "timeout-after-first-byte"),
+        (b"0.100000 0.200000 0.300000 120", "timeout-after-body-start"),
+        (b"0.000000 0.000000 0.000000 123", "timeout"),
+        (b"unexpected response data", "timeout"),
+    ],
+)
+def test_timeout_milestones_never_emit_remote_text(frame, verdict):
+    assert checks.timeout_phase(b"wire-phase " + frame) == verdict
