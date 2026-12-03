@@ -1186,3 +1186,27 @@ kind and name only; the strict validator requires an explicit cert-manager.io
 group. This is a representation mismatch, not evidence that the served leaf is
 untrusted or that a different issuer signed it. Do not patch live certificates
 or force an Order to increase this count. Keep the four withheld.
+
+Follow-up at 00:52 UTC: both installed cert-manager v1 CRD schemas describe
+an omitted issuerRef.group as defaulting to `cert-manager.io`. NetBird's current
+Certificate **and its owned CertificateRequest** omit only this field. Adding
+that documented default to in-memory copies (not the objects or runtime
+validator) passed `validated_anchor`; the issued leaf matched all three earlier
+external fingerprints. Certificate and request resourceVersions were unchanged
+on re-read. Count this as a separate default-aware observation, not a change to
+the strict writer or key-reader policy: 30 strict sources plus one explained.
+
+For the remaining three, the current Certificate is Ready at current generation,
+its recorded leaf validity starts before that Certificate object was created,
+and there are zero CertificateRequests owned by its UID. None has a revision.
+There is no current-owner request to recover by choosing an older list entry.
+Revisit after these **scheduled**, not completed, renewals (UTC):
+
+| Source | Scheduled renewal |
+|---|---|
+| blog/blog-tls | 2026-12-11 08:05:53 |
+| automation/n8n-public-tls | 2026-12-29 13:27:31 |
+| identity/rustfs-browser-tls | 2027-01-05 09:32:37 |
+
+Require a new current revision, owned approved request, matching CSR and leaf,
+and fresh external fingerprints. A Ready condition or elapsed date is not enough.
