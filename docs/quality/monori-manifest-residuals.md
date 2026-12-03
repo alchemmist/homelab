@@ -19,28 +19,45 @@ workloads: `run-as-non-root` is 7 because `monori-back` and `monori-sync` each
 carry two (an app container plus its handoff-gate init container), and
 `no-read-only-root-fs` is 6 for the same reason: `require-monori-ledger` in
 `monori-back` and `require-existing-sync` in `monori-sync` are each a second
-container in a Pod that already has one flagged app container. The full
-per-workload, per-rule matrix, which is what a reviewer needs in order to
-re-derive either total:
+container in a Pod that already has one flagged app container. Both totals are
+re-derivable from the two tables below without assuming that an unprinted count
+means 1, which is exactly the ambiguity the first version of this note had. The
+per-workload matrix lists each workload's rules with explicit counts; the
+cross-check table repeats the same 45 findings tallied the other way, per rule and
+per workload, with zeros printed so no cell is inferred:
 
 | workload | findings | rules |
 | --- | --- | --- |
-| `monori` | 8 | `default-service-account`, `no-liveness-probe`, `no-read-only-root-fs`, `no-readiness-probe`, `non-isolated-pod`, `run-as-non-root`, `unset-cpu-requirements`, `unset-memory-requirements` |
+| `monori` | 8 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
 | `monori-back` | 12 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 2, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
 | `monori-sync` | 12 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 2, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
 | `monori-schema` | 9 | `env-value-from` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
-| `monori-sync-image-cache` | 4 | `no-liveness-probe`, `no-readiness-probe`, `non-isolated-pod`, `run-as-non-root` |
+| `monori-sync-image-cache` | 4 | `no-liveness-probe` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 1 |
 
-Summing each rule down that matrix reproduces the breakdown verbatim, and
-column totals give `8 + 12 + 12 + 9 + 4 = 45`.
+Both totals are re-derivable from the matrix without assuming that an unprinted
+count means 1, which is the only way the earlier prose form could be read one
+short. The same 45 findings, tallied per rule and per workload:
 
-The two `job-ttl-seconds-after-finished` findings on `monori-schema` and
-`monori-sync-image-cache` are deliberately absent from the matrix. This note was
-first written against `main`, where that release reports 47 findings; a sibling
-change adds `ttlSecondsAfterFinished` to both Jobs and this branch is stacked on
-it, so the matrix and the 45 total exclude those two and match the gate on this
-branch exactly. A reviewer comparing against an unstacked `main` should expect
-two extra `job-ttl-seconds-after-finished` rows and nothing else.
+| rule | monori | monori-back | monori-sync | monori-schema | monori-sync-image-cache | total |
+| --- | --- | --- | --- | --- | --- | --- |
+| `run-as-non-root` | 1 | 2 | 2 | 1 | 1 | 7 |
+| `no-read-only-root-fs` | 1 | 2 | 2 | 1 | 0 | 6 |
+| `unset-cpu-requirements` | 1 | 2 | 2 | 1 | 0 | 6 |
+| `unset-memory-requirements` | 1 | 2 | 2 | 1 | 0 | 6 |
+| `no-liveness-probe` | 1 | 1 | 1 | 1 | 1 | 5 |
+| `non-isolated-pod` | 1 | 1 | 1 | 1 | 1 | 5 |
+| `no-readiness-probe` | 1 | 0 | 1 | 1 | 1 | 4 |
+| `default-service-account` | 1 | 1 | 1 | 0 | 0 | 3 |
+| `read-secret-from-env-var` | 0 | 1 | 0 | 1 | 0 | 2 |
+| `env-value-from` | 0 | 0 | 0 | 1 | 0 | 1 |
+| **workload total** | 8 | 12 | 12 | 9 | 4 | **45** |
+
+Column sums give the rule breakdown verbatim, `7 + 6 + 6 + 6 + 5 + 5 + 4 + 3 + 2
++ 1 = 45`, and the bottom row gives `8 + 12 + 12 + 9 + 4 = 45`. Zeros are printed
+so no cell is ambiguous. The gate reports 47 findings for this release; the two
+not in this table are `job-ttl-seconds-after-finished` on `monori-schema` and on
+`monori-sync-image-cache`, tracked in the residual section below.
+
 
 ## Findings by rule
 
@@ -119,6 +136,14 @@ None is safely fixed by guessing a template value.
   transport contract above: keep the `envFrom`/`secretKeyRef` behavior until the
   application and secret owners demonstrate supported file delivery, rotation,
   and restart. No secret values belong in this repository.
+- **`job-ttl-seconds-after-finished` (`monori-schema`,
+  `monori-sync-image-cache`).** Neither standalone Job sets
+  `ttlSecondsAfterFinished`, so finished Job objects persist. These are the only
+  two findings on this release that a mechanical template edit does resolve, and
+  they are resolved in the dedicated one-shot Job TTL PR rather than here: this
+  note stays docs-only, that PR owns the template change and its test, and
+  counting one finding in two PRs would overstate the resolved total. Both Jobs
+  still render without a TTL on this branch, so the gate flags both here.
 
 ## Required approval to close
 
