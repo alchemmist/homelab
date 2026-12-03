@@ -114,3 +114,19 @@ neither a public CA's reachability nor the packet source after external NAT.
 Do not apply the fixture rule to production based on this test. Removed fixture
 resources, cert-manager, its two leader leases and temporary endpoint key;
 stopped CA and VM. No changes to public DNS, ports, credentials or issuer.
+
+### CA validation is a separate network path — 3 December 2026 UTC
+
+Moved Pebble from the VM node into a separate fixture-ca namespace with a
+ClusterIP-only endpoint and verified TLS. Kept the cert-manager controller's
+self-check allowance and the solver backend policy. The node got the exact
+presented bytes, but a fresh request from the CA Pod could not connect and the
+actual ACME Order became **invalid**. Removed the failed fixture Certificate and
+waited for its Order and Challenge to disappear. An additive rule allowing only
+that CA namespace AND validator Pod selector to Traefik TCP/8080 let a fresh
+fixture Certificate for the same name become Ready. The generated solver route
+returned the exact response and was withdrawn (fresh 404); solver objects were
+removed. This was a **new Order**, not recovery of the invalid one or renewal.
+No external CA addresses were inferred: the fixture Pod selector is not a
+production allowlist and no public port was exposed. Removed fixture namespaces,
+chart/CRDs, RBAC, leader leases and temporary endpoint key; stopped the VM.
