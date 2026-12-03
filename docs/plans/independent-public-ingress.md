@@ -1139,3 +1139,15 @@ on UDP/443, not proof of WireGuard or AmneziaWG identity or payload on other
 ports. NL's UDP/32085 listener belongs to Xray and UDP/32086 to x-ui; the host
 `wg-socrat` interface is not either listener. Do not modify its peer set as a
 substitute test. No public socket handoff, deployment change or ACME order.
+
+### 3 December 2026: issuer host aliases retired
+
+After `fc39a19a1` both n8n mains used ordinary DNS and verified the issuer metadata
+and JWKS. The registry was empty and 0/192 running Pods pinned the issuer in
+`hostAliases`. A subsequent API inventory included idle/scheduled controllers:
+0/136 Deployments, 0/8 StatefulSets, 0/6 DaemonSets, 0/10 CronJobs and 0/50 Jobs
+pinned it. Of 778 ReplicaSets, 105 retained a pinned historical template but
+all 105 had zero desired replicas. Do not prune rollback history; check alias
+semantics before restoring an older revision. The rendered workload check
+covers local Argo sources in addition to the registered values check. Neither
+inventory proves dependency independence or closes the public VPN handoff.

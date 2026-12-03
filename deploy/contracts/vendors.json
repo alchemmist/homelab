@@ -55,7 +55,7 @@
         "values.yaml": "9963a85a7273b550eee235511b109d3e7dc10c91087647419c404fc0a1442c7a"
       },
       "path": "charts/rancher",
-      "provenanceNote": "Original package hashes are retained in UPSTREAM-SHA256.json. Reviewed removal of the local hostAliases extension and its VENDOR.md description at 279d6665901e3dcd4d5c174a0dc46342213bd4f8; scoped namespace fields remain. test_vm105_management.py checks the reviewed upstream delta. This inventory also detects extra files not listed in the upstream manifest.",
+      "provenanceNote": "Original package hashes and remaining namespace fields verified separately by test_vm105_management.py. This inventory also detects extra files not listed in the upstream manifest.",
       "reviewedCommit": "279d6665901e3dcd4d5c174a0dc46342213bd4f8"
     },
     {
@@ -230,7 +230,7 @@
         "values.yaml": "c22805eed706aa459dc319eec07298a68265ce54efe63dbf71627e0efe751986"
       },
       "path": "charts/litellm",
-      "provenanceNote": "Existing upstream-file-sha256.json retained; local schema/migration guards and chart metadata differ. This baseline is not an independent re-download or upstream signature verification. Reviewed removal of the local hostAliases extension and corresponding README update at b9b8704407801ca50bbd42c000f11054db25da0b; the placementOnlyImage guard remains.",
+      "provenanceNote": "Existing upstream-file-sha256.json retained; local schema/migration guards and chart metadata differ. This baseline is not an independent re-download or upstream signature verification.",
       "reviewedCommit": "b9b8704407801ca50bbd42c000f11054db25da0b"
     },
     {
@@ -252,7 +252,7 @@
         "values.yaml": "7ed7b5a3099b86144d97ef4593c5a61e7d037daba6d75ae8fd6ff3088b0fe0a0"
       },
       "path": "deploy/wiki-runtime/chart",
-      "provenanceNote": "Existing local chart/identity guards retained. See deploy/wiki-runtime/oidc/README.md and docs/wiki-upgrade-20261107.md; no claim that all local files equal a tagged upstream release. Reviewed local PostgreSQL cutover guard, credential reference and CA mounts from 729cc6c6. Exact public wiki hostname selection delta at 2c23f16a3; private releases stay unselected. Validate the local hostname pin in values.schema.json. Reviewed removal of the local issuer hostAliases override at f9daa14022cf91c88a2cb89fef7be39f5db3bf1e; ordinary DNS and TLS verification remain in effect.",
+      "provenanceNote": "Existing local chart/identity guards retained. See deploy/wiki-runtime/oidc/README.md and docs/wiki-upgrade-20261107.md; no claim that all local files equal a tagged upstream release. Reviewed local PostgreSQL cutover guard, credential reference and CA mounts from 729cc6c6. Exact public wiki hostname selection delta at 2c23f16a3; private releases stay unselected. Validate the local hostname pin in values.schema.json.",
       "reviewedCommit": "f9daa14022cf91c88a2cb89fef7be39f5db3bf1e"
     },
     {

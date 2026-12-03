@@ -68,17 +68,13 @@ def test_catalog_scope() -> None:
             assert policy["dns"] in {"static", "managed", "external"}
     assert CAT["traefik-edge"]["vpn.alchemmist.xyz"]["route"] == "vpn-transit"
     assert CAT["schoolbot"]["bot.sch1357.ru"]["dns"] == "external"
-    assert not WATCH.intersection(
-        {"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"}
-    )
+    assert not WATCH.intersection({"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"})
 
 
 def test_effective_nl_discovery_scope() -> None:
     """Check production Helm overrides cannot widen the watch or namespace RBAC."""
     targets, _ = argocd_targets()
-    nl_targets = [
-        target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"
-    ]
+    nl_targets = [target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"]
     assert nl_targets
     for target in nl_targets:
         docs = render(target)
@@ -92,9 +88,7 @@ def test_effective_nl_discovery_scope() -> None:
                 if d["kind"] == kind and d["metadata"]["name"] == release
             } == approved
         (deployment,) = [
-            d
-            for d in docs
-            if d["kind"] == "Deployment" and d["metadata"]["name"] == release
+            d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == release
         ]
         (controller,) = [
             c
@@ -103,18 +97,14 @@ def test_effective_nl_discovery_scope() -> None:
         ]
         prefix = "--providers.kubernetesingress.namespaces="
         (scope,) = [
-            arg.removeprefix(prefix)
-            for arg in controller["args"]
-            if arg.startswith(prefix)
+            arg.removeprefix(prefix) for arg in controller["args"] if arg.startswith(prefix)
         ]
         assert set(scope.split(",")) == approved
 
 
 def _manifest_files(path: Path, *, recurse: bool) -> list[Path]:
     files = path.rglob("*") if recurse else path.iterdir()
-    return sorted(
-        f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"}
-    )
+    return sorted(f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"})
 
 
 def test_recursive_ingress_scope(tmp_path: Path) -> None:
@@ -161,6 +151,55 @@ def production_documents():
                         yield doc, spec["destination"]["namespace"]
 
 
+POD_SPEC_PATH = {
+    "Pod": (),
+    "Deployment": ("template", "spec"),
+    "ReplicaSet": ("template", "spec"),
+    "ReplicationController": ("template", "spec"),
+    "DaemonSet": ("template", "spec"),
+    "StatefulSet": ("template", "spec"),
+    "Job": ("template", "spec"),
+    "CronJob": ("jobTemplate", "spec", "template", "spec"),
+}
+
+
+def check_issuer_dns(doc: dict, namespace: str) -> None:
+    """Check actual Pod specs, not chart value names or unrelated ConfigMap strings."""
+    kind = doc["kind"]
+    if kind == "List":
+        for item in doc["items"]:
+            check_issuer_dns(item, namespace)
+    if kind not in POD_SPEC_PATH:
+        return
+    spec = doc["spec"]
+    for key in POD_SPEC_PATH[kind]:
+        spec = spec[key]
+    for alias in spec.get("hostAliases", []):
+        for name in alias["hostnames"]:
+            assert name.lower().rstrip(".") != "auth.socrat.alchemmist.xyz", (
+                "pinned issuer",
+                namespace,
+                kind,
+                doc["metadata"]["name"],
+            )
+
+
+def test_rendered_issuer_dns() -> None:
+    """Catch template-only aliases even when the values registry is empty."""
+    for doc, namespace in production_documents():
+        check_issuer_dns(doc, namespace)
+
+
+@pytest.mark.parametrize("kind", POD_SPEC_PATH)
+def test_issuer_alias_rejected_in_pod_templates(kind: str) -> None:
+    spec = {"hostAliases": [{"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}]}
+    for key in reversed(POD_SPEC_PATH[kind]):
+        spec = {key: spec}
+    doc = {"kind": kind, "metadata": {"name": "fixture"}, "spec": spec}
+    with pytest.raises(AssertionError, match="pinned issuer"):
+        check_issuer_dns({"kind": "List", "items": [doc]}, "fixture")
+
+
 def test_public_ingresses() -> None:
     for doc, namespace in production_documents():
         check_ingress(doc, namespace)
@@ -191,8 +230,7 @@ def test_public_https() -> None:
         certificates.update(secured)
         shared_tls = (
             annotations.get("traefik.ingress.kubernetes.io/router.tls") == "true"
-            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints")
-            == "websecure"
+            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints") == "websecure"
         )
         for rule in spec.get("rules", []):
             host = rule.get("host")
@@ -206,9 +244,9 @@ def test_public_https() -> None:
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
     source = next(s for s in app["spec"]["sources"] if s.get("chart") == "argo-cd")
     (path,) = source["helm"]["valueFiles"]
-    ingress = yaml.safe_load((ROOT / path.removeprefix("$values/")).read_text())[
-        "server"
-    ]["ingress"]
+    ingress = yaml.safe_load((ROOT / path.removeprefix("$values/")).read_text())["server"][
+        "ingress"
+    ]
     if ingress["enabled"] and ingress.get("tls") is True:
         routes.add(ingress["hostname"])
         certificates.add(ingress["hostname"])
