@@ -896,6 +896,7 @@ def test_reader_requires_exact_partial_content(monkeypatch, suffix, matched):
     monkeypatch.setattr(checks, "PREFIX_SHA", hashlib.sha256(prefix).hexdigest())
 
     def run(args, **kwargs):
+        assert "%header{content-range}" in args[args.index("--write-out") + 1]
         assert args[args.index("--range") + 1] == "0-31"
         return SimpleNamespace(stdout=prefix + b"\n" + suffix, returncode=0)
 

@@ -206,6 +206,7 @@ def _path(host, ip, path):
         "Accept-Encoding: identity",
         "--write-out",
         "\\n%{response_code} %{content_type}"
+        + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
         + ("\\n%header{www-authenticate}" if registry else "")
         + ("\\n%header{location}" if status_policy or login else ""),
         url,
@@ -225,7 +226,7 @@ def _path(host, ip, path):
     output = r.stdout
     if host in PUBLIC_READERS:
         output, sep, span = output.rpartition(b"\n")
-        if sep and output.endswith(b"\n404 text/plain; charset=utf-8"):
+        if sep and output.rpartition(b"\n")[2].startswith(b"404 "):
             return "public-object-not-found"
         if not sep or span != b"bytes 0-31/121274":
             return "unexpected-public-range"
