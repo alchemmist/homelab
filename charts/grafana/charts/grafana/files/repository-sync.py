@@ -10,6 +10,7 @@ touched.
 """
 
 import base64
+import collections.abc
 import fcntl
 import hashlib
 import json
@@ -18,8 +19,11 @@ import ssl
 import subprocess
 import sys
 import time
+import typing
 import urllib.error
+import urllib.parse
 import urllib.request
+from pathlib import Path
 
 import yaml
 
@@ -29,6 +33,8 @@ MANAGED_LABEL = "app.kubernetes.io/managed-by"
 MANAGED_VALUE = "grafana-repository-sidecar"
 SPEC_CHECKSUM = "grafana-repository-sidecar/spec-checksum"
 SECURE_CHECKSUM = "grafana-repository-sidecar/secure-checksum"
+HEALTHY_STATUS = 200
+NOT_FOUND_STATUS = 404
 
 FOLDER = os.environ.get("FOLDER", "/tmp/repositories")
 API_URL = os.environ.get("REPOSITORY_SYNC_API_URL", "http://localhost:3000").rstrip("/")
@@ -40,15 +46,17 @@ USERNAME = os.environ.get("REQ_USERNAME", "")
 PASSWORD = os.environ.get("REQ_PASSWORD", "")
 
 COLLECTION = f"{API_URL}/apis/{API_GROUP_VERSION}/namespaces/{API_NAMESPACE}/repositories"
-DEFERRED_MARKER = os.path.join(FOLDER, ".repository-sync.deferred")
-LOCK_FILE = os.path.join(FOLDER, ".repository-sync.lock")
+DEFERRED_MARKER = str(Path(FOLDER) / ".repository-sync.deferred")
+LOCK_FILE = str(Path(FOLDER) / ".repository-sync.lock")
 
 
-def _log_stream():
+def _log_stream() -> typing.IO[str]:
+    """Return the writable stream the sync log is printed to."""
     # k8s-sidecar captures the script output and only prints it with LOG_LEVEL=DEBUG.
-    # Write to the stdout of the sidecar process instead, so the sync shows up in the container logs.
+    # Write to the stdout of the sidecar process instead, so the sync shows up in the
+    # container logs.
     try:
-        return open("/proc/1/fd/1", "a", buffering=1)
+        return Path("/proc/1/fd/1").open("a", buffering=1)
     except OSError:
         return sys.stderr
 
@@ -56,7 +64,8 @@ def _log_stream():
 LOG = _log_stream()
 
 
-def log(level, msg) -> None:
+def log(level: str, msg: str) -> None:
+    """Append one timestamped line to the sidecar's stdout."""
     print(
         f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')} {level} repository-sync: {msg}",
         file=LOG,
@@ -65,12 +74,16 @@ def log(level, msg) -> None:
 
 
 class ApiError(Exception):
-    def __init__(self, status, body) -> None:
+    """A Grafana API call that answered with an HTTP error status."""
+
+    def __init__(self, status: int, body: str) -> None:
+        """Memorize the HTTP status and the decoded error body."""
         super().__init__(f"HTTP {status}: {body}")
         self.status = status
 
 
-def api(method, url, body=None):
+def api(method: str, url: str, body: object | None = None) -> dict[str, object]:
+    """Call the Grafana API and return the decoded JSON answer."""
     headers = {"Accept": "application/json"}
     if USERNAME or PASSWORD:
         credentials = base64.b64encode(f"{USERNAME}:{PASSWORD}".encode()).decode()
@@ -80,7 +93,13 @@ def api(method, url, body=None):
         data = json.dumps(body).encode()
         headers["Content-Type"] = "application/json"
     request = urllib.request.Request(url, data=data, method=method, headers=headers)
-    context = ssl._create_unverified_context() if SKIP_TLS_VERIFY else None
+    context: ssl.SSLContext | None = None
+    if SKIP_TLS_VERIFY:
+        # ssl._create_unverified_context() with its defaults is exactly this context;
+        # spelled out so the linters see what the skip switch does.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
     try:
         with urllib.request.urlopen(request, timeout=30, context=context) as response:
             raw = response.read()
@@ -89,13 +108,16 @@ def api(method, url, body=None):
     return json.loads(raw) if raw else {}
 
 
-def sidecar_ready():
-    # k8s-sidecar answers 503 "NOT READY" on /healthz until its initial list of all resources is done.
+def sidecar_ready() -> bool:
+    """Report whether k8s-sidecar finished its initial list of all resources."""
+    # k8s-sidecar answers 503 "NOT READY" on /healthz until its initial list of all
+    # resources is done.
     try:
         with urllib.request.urlopen(
-            f"http://localhost:{HEALTH_PORT}/healthz", timeout=5
+            f"http://localhost:{HEALTH_PORT}/healthz",
+            timeout=5,
         ) as response:
-            return response.status == 200
+            return bool(response.status == HEALTHY_STATUS)
     except urllib.error.HTTPError as e:
         return "NOT READY" not in e.read().decode(errors="replace")
     except OSError:
@@ -104,11 +126,17 @@ def sidecar_ready():
 
 
 def grafana_ready() -> bool:
+    """Probe the Grafana API collection once."""
     api("GET", COLLECTION + "?limit=1")
     return True
 
 
-def wait_for(check, what, timeout=API_TIMEOUT) -> None:
+def wait_for(
+    check: collections.abc.Callable[[], bool],
+    what: str,
+    timeout: int | None = API_TIMEOUT,
+) -> None:
+    """Poll check() until it passes or the timeout budget is spent."""
     deadline = None if timeout is None else time.monotonic() + timeout
     delay = 1
     while True:
@@ -126,19 +154,21 @@ def wait_for(check, what, timeout=API_TIMEOUT) -> None:
         delay = min(delay * 2, 30)
 
 
-def checksum(value):
+def checksum(value: object) -> str:
+    """Return a stable checksum of any JSON-shaped value."""
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def load_manifests():
+def load_manifests() -> tuple[dict[str, dict[str, object]], bool]:
     """Return ({name: manifest}, complete). complete is False if anything could not be used."""
-    manifests, complete = {}, True
-    for filename in sorted(os.listdir(FOLDER)):
-        path = os.path.join(FOLDER, filename)
-        if filename.startswith(".") or not os.path.isfile(path):
+    manifests: dict[str, dict[str, object]] = {}
+    complete = True
+    for filename in sorted(p.name for p in Path(FOLDER).iterdir()):
+        path = Path(FOLDER) / filename
+        if filename.startswith(".") or not path.is_file():
             continue
         try:
-            with open(path) as f:
+            with path.open() as f:
                 docs = [doc for doc in yaml.safe_load_all(f) if doc is not None]
         except (OSError, yaml.YAMLError) as e:
             log("ERROR", f"{filename}: cannot parse file: {' '.join(str(e).split())}")
@@ -152,7 +182,8 @@ def load_manifests():
             ):
                 log(
                     "ERROR",
-                    f"{filename}: skipping document, expected apiVersion {API_GROUP_VERSION} and kind {KIND}",
+                    f"{filename}: skipping document, expected apiVersion"
+                    f" {API_GROUP_VERSION} and kind {KIND}",
                 )
                 complete = False
                 continue
@@ -169,16 +200,21 @@ def load_manifests():
     return manifests, complete
 
 
-def desired_object(name, manifest, existing=None):
-    metadata = manifest.get("metadata") or {}
-    labels = dict(metadata.get("labels") or {})
+def desired_object(
+    name: str,
+    manifest: collections.abc.Mapping[str, object],
+    existing: collections.abc.Mapping[str, object] | None = None,
+) -> dict[str, object]:
+    """Build the Repository object the manifest maps to."""
+    metadata = typing.cast("dict[str, object]", manifest.get("metadata") or {})
+    labels = dict(typing.cast("dict[str, object]", metadata.get("labels") or {}))
     labels[MANAGED_LABEL] = MANAGED_VALUE
-    annotations = dict(metadata.get("annotations") or {})
+    annotations = dict(typing.cast("dict[str, object]", metadata.get("annotations") or {}))
     annotations[SPEC_CHECKSUM] = checksum(
-        [manifest.get("spec"), metadata.get("labels"), metadata.get("annotations")]
+        [manifest.get("spec"), metadata.get("labels"), metadata.get("annotations")],
     )
     annotations[SECURE_CHECKSUM] = checksum(manifest.get("secure"))
-    obj = {
+    obj: dict[str, object] = {
         "apiVersion": API_GROUP_VERSION,
         "kind": KIND,
         "metadata": {
@@ -190,10 +226,20 @@ def desired_object(name, manifest, existing=None):
         "spec": manifest.get("spec") or {},
     }
     if existing is not None:
-        obj["metadata"]["resourceVersion"] = existing["metadata"]["resourceVersion"]
-    stored_secure_checksum = (
-        (existing or {}).get("metadata", {}).get("annotations", {}).get(SECURE_CHECKSUM)
-    )
+        typing.cast(
+            "dict[str, object]",
+            obj["metadata"],
+        )["resourceVersion"] = typing.cast(
+            "dict[str, object]",
+            existing["metadata"],
+        )["resourceVersion"]
+    stored_secure_checksum = typing.cast(
+        "dict[str, object]",
+        typing.cast(
+            "dict[str, object]",
+            (existing or {}).get("metadata", {}),
+        ).get("annotations", {}),
+    ).get(SECURE_CHECKSUM)
     if manifest.get("secure") and stored_secure_checksum != annotations[SECURE_CHECKSUM]:
         # Grafana stores a new secure value every time secure.*.create is sent and keeps
         # the stored values if secure is omitted, so only send it when it changed.
@@ -201,28 +247,39 @@ def desired_object(name, manifest, existing=None):
     return obj
 
 
-def apply(name, manifest) -> None:
+def apply(name: str, manifest: collections.abc.Mapping[str, object]) -> None:
+    """Create or update the repository the named manifest describes."""
     url = f"{COLLECTION}/{name}"
     try:
         existing = api("GET", url)
     except ApiError as e:
-        if e.status != 404:
+        if e.status != NOT_FOUND_STATUS:
             raise
         api("POST", COLLECTION, desired_object(name, manifest))
         log("INFO", f"created repository {name}")
         return
 
-    existing_metadata = existing.get("metadata", {})
-    managed = existing_metadata.get("labels", {}).get(MANAGED_LABEL) == MANAGED_VALUE
+    existing_metadata = typing.cast("dict[str, object]", existing.get("metadata", {}))
+    managed = (
+        typing.cast("dict[str, object]", existing_metadata.get("labels", {})).get(MANAGED_LABEL)
+        == MANAGED_VALUE
+    )
     if not managed:
         log(
             "WARN",
             f"repository {name} already exists and was not created by this sidecar, taking it over",
         )
     want = desired_object(name, manifest, existing)
-    have_annotations = existing_metadata.get("annotations", {})
+    have_annotations = typing.cast(
+        "dict[str, object]",
+        existing_metadata.get("annotations", {}),
+    )
     if managed and all(
-        have_annotations.get(k) == want["metadata"]["annotations"][k]
+        have_annotations.get(k)
+        == typing.cast(
+            "dict[str, object]",
+            typing.cast("dict[str, object]", want["metadata"])["annotations"],
+        )[k]
         for k in (SPEC_CHECKSUM, SECURE_CHECKSUM)
     ):
         return
@@ -233,13 +290,22 @@ def apply(name, manifest) -> None:
     )
 
 
-def prune(manifests):
+def prune(manifests: collections.abc.Mapping[str, object]) -> int:
+    """Delete managed repositories whose manifests are gone; return the failure count."""
     errors = 0
-    selector = urllib.request.quote(f"{MANAGED_LABEL}={MANAGED_VALUE}")
-    for item in api("GET", f"{COLLECTION}?labelSelector={selector}").get("items", []):
-        metadata = item.get("metadata", {})
+    selector = urllib.parse.quote(f"{MANAGED_LABEL}={MANAGED_VALUE}")
+    items = typing.cast(
+        "list[dict[str, object]]",
+        api("GET", f"{COLLECTION}?labelSelector={selector}").get("items", []),
+    )
+    for item in items:
+        metadata = typing.cast("dict[str, object]", item.get("metadata", {}))
         name = metadata.get("name")
-        if metadata.get("labels", {}).get(MANAGED_LABEL) != MANAGED_VALUE or name in manifests:
+        if (
+            typing.cast("dict[str, object]", metadata.get("labels", {})).get(MANAGED_LABEL)
+            != MANAGED_VALUE
+            or name in manifests
+        ):
             continue
         if metadata.get("deletionTimestamp"):
             continue
@@ -252,7 +318,8 @@ def prune(manifests):
     return errors
 
 
-def sync(timeout):
+def sync(timeout: int | None) -> int:
+    """Apply every manifest, then prune; return the failure count."""
     wait_for(grafana_ready, f"Grafana API at {API_URL}", timeout)
     manifests, complete = load_manifests()
     errors = 0 if complete else 1
@@ -269,9 +336,10 @@ def sync(timeout):
     return errors
 
 
-def locked_sync(timeout=API_TIMEOUT) -> int:
+def locked_sync(timeout: int | None = API_TIMEOUT) -> int:
+    """Run sync() under the lock file; return the process exit code."""
     try:
-        with open(LOCK_FILE, "w") as lock:
+        with Path(LOCK_FILE).open("w") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             errors = sync(timeout)
     except Exception as e:  # pylint: disable=broad-except
@@ -284,19 +352,22 @@ def locked_sync(timeout=API_TIMEOUT) -> int:
     return 1 if errors else 0
 
 
-def deferred_sync():
+def deferred_sync() -> int:
+    """Run the deferred sync after the initial sidecar list; return the exit code."""
     try:
         wait_for(sidecar_ready, "initial sidecar sync")
     except TimeoutError as e:
         log("ERROR", str(e))
         return 1
     finally:
-        os.unlink(DEFERRED_MARKER)
-    # Nothing triggers another run after the initial sync, so wait as long as Grafana needs to start.
+        Path(DEFERRED_MARKER).unlink()
+    # Nothing triggers another run after the initial sync, so wait as long as Grafana
+    # needs to start.
     return locked_sync(timeout=None)
 
 
-def main():
+def main() -> int:
+    """Run one sync; return the process exit code."""
     if sys.argv[1:] == ["--deferred"]:
         return deferred_sync()
 
@@ -307,7 +378,7 @@ def main():
         # blocking while Grafana is still starting.
         log("INFO", "initial sidecar sync in progress, syncing repositories once it is done")
         subprocess.Popen(
-            [sys.executable, os.path.abspath(__file__), "--deferred"],
+            [sys.executable, str(Path(__file__).resolve()), "--deferred"],
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
