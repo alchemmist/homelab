@@ -1,5 +1,7 @@
 """Local-only HTTP/Helm checks; never calls live cluster or inference."""
 
+from __future__ import annotations
+
 import http.client
 import importlib.util
 import json
@@ -8,25 +10,57 @@ import sys
 import threading
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, Final, cast, override
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "frontend"))
 spec = importlib.util.spec_from_file_location("queue_web", ROOT / "frontend/queue_web.py")
+if spec is None:
+    msg = "cannot locate the operator UI module"
+    raise RuntimeError(msg)
+if spec.loader is None:
+    msg = "cannot load the operator UI module"
+    raise RuntimeError(msg)
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
 RealConnection = http.client.HTTPConnection
 RealAuthorization = web.Handler.authorization
 
+if TYPE_CHECKING:
+    from queue_web import Server as BaseServer
+else:
+    BaseServer = web.Server
 
-class CompletedRequestServer(web.Server):
+if TYPE_CHECKING:
+    import http.server
+    import socket
+
+    from unittest.mock import _patch
+
+
+class CompletedRequestServer(BaseServer):
     """Tests assert final cleanup only after the handler thread really returned."""
 
-    def __init__(self, *args):
+    @override
+    def __init__(
+        self,
+        server_address: "tuple[str | bytes | bytearray, int]",
+        RequestHandlerClass: "type[http.server.BaseHTTPRequestHandler]",
+        bind_and_activate: bool = True,
+    ) -> None:
+        """Arm the completion event the handler thread sets."""
         self.completed = threading.Event()
-        super().__init__(*args)
+        super().__init__(
+            server_address, RequestHandlerClass, bind_and_activate
+        )
 
-    def process_request_thread(self, request, client_address):
+    @override
+    def process_request_thread(
+        self, request: "socket.socket | tuple[bytes, socket.socket]",
+        client_address: tuple[str, int]
+    ) -> None:
+        """Publish cleanup completion even when the handler thread raises."""
         try:
             super().process_request_thread(request, client_address)
         finally:
@@ -34,8 +68,15 @@ class CompletedRequestServer(web.Server):
 
 
 class QueueWebTests(unittest.TestCase):
+    """HTTP behaviour of the operator UI in front of the queue API."""
+
+    server: "CompletedRequestServer"
+    thread: threading.Thread
+    auth_patch: "_patch[Mock]"
+
     @classmethod
-    def setUpClass(cls):
+    @override
+    def setUpClass(cls) -> None:
         cls.auth_patch = patch.object(web.Handler, "authorization", return_value=200)
         cls.auth_patch.start()
         cls.server = CompletedRequestServer(("127.0.0.1", 0), web.Handler)
@@ -43,13 +84,21 @@ class QueueWebTests(unittest.TestCase):
         cls.thread.start()
 
     @classmethod
-    def tearDownClass(cls):
+    @override
+    def tearDownClass(cls) -> None:
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(2)
         cls.auth_patch.stop()
 
-    def request(self, method="GET", path="/", body=None, extra=None):
+    def request(
+        self,
+        method: str = "GET",
+        path: str = "/",
+        body: str | bytes | None = None,
+        extra: dict[str, str] | None = None,
+    ) -> tuple[int, dict[str, str], bytes]:
+        """Send one loopback HTTP request and wait out its handler thread."""
         headers = {"Host": "spi.socrat.alchemmist.xyz", "X-authentik-groups": "homelab-owner"}
         headers.update(extra or {})
         self.server.completed.clear()
@@ -61,7 +110,8 @@ class QueueWebTests(unittest.TestCase):
         assert self.server.completed.wait(3), "Handler cleanup did not finish"
         return result
 
-    def test_static_csp_and_no_framework(self):
+    def test_static_csp_and_no_framework(self) -> None:
+        """The static shell serves local assets with hardening headers."""
         code, headers, body = self.request()
         assert code == 200
         assert "private, no-store" in headers["Cache-Control"]
@@ -80,7 +130,8 @@ class QueueWebTests(unittest.TestCase):
         assert "textContent" in js
         assert "expected_updated" in js
 
-    def test_host_group_and_arbitrary_path_denied(self):
+    def test_host_group_and_arbitrary_path_denied(self) -> None:
+        """A foreign Host is refused; traversal never reads a server file."""
         assert self.request(extra={"Host": "evil.invalid"})[0] == 400
         assert self.request(path="/queue/../../service.py")[0] == 404
         assert self.request(path="/queue/app.js?x=1")[0] == 404
@@ -88,13 +139,17 @@ class QueueWebTests(unittest.TestCase):
         assert self.request(path="/queue/")[1]["Location"] == "/"
         assert self.request(path="/queue/app.js")[1]["Location"] == "/app.js"
 
-    def test_anonymous_challenge_returns_exact_queue_and_does_not_trust_identity_header(self):
+    def test_anonymous_challenge_returns_exact_queue_and_does_not_trust_identity_header(
+        self,
+    ) -> None:
+        """Anonymous requests always get the exact login redirect."""
         with patch.object(web.Handler, "authorization", return_value=401):
             code, headers, _ = self.request(extra={"X-authentik-groups": "homelab-owner"})
         assert code == 302
         assert headers["Location"] == "/login"
 
-    def test_csrf_rejected_before_upstream(self):
+    def test_csrf_rejected_before_upstream(self) -> None:
+        """Cross-site POSTs die on CSRF before any upstream dial."""
         for extra in (
             {},
             {"Origin": "https://evil.invalid", "X-SPI-Queue": "1"},
@@ -104,7 +159,10 @@ class QueueWebTests(unittest.TestCase):
                 assert self.request("POST", "/api/cancel", "{}", extra)[0] == 403
                 upstream.assert_not_called()
 
-    def test_fixed_upstream_and_no_cookie_identity_or_worker_header_forwarding(self):
+    def test_fixed_upstream_and_no_cookie_identity_or_worker_header_forwarding(
+        self,
+    ) -> None:
+        """The fixed upstream is dialed with only Content-Type and the queue token."""
         response = Mock(status=200)
         response.read.return_value = b'{"items":[],"counts":{}}'
         connection = Mock()
@@ -122,14 +180,19 @@ class QueueWebTests(unittest.TestCase):
         ):
             code, _, body = self.request("POST", "/api/list", "{}", headers)
         assert code == 200
-        factory.assert_called_once_with("spi-triage.automation.svc.cluster.local", 8080, timeout=8)
+        factory.assert_called_once_with(
+            "spi-triage.automation.svc.cluster.local", 8080, timeout=8
+        )
         args, kwargs = connection.request.call_args
         assert args == ("POST", "/operator/queue/list")
         assert set(kwargs["headers"]) == {"Content-Type", "X-Queue-Token"}
         assert b"local-fixture-token" not in body
         connection.close.assert_called_once()
 
-    def test_bulk_endpoint_uses_one_fixed_request_with_route_scoped_body_limit(self):
+    def test_bulk_endpoint_uses_one_fixed_request_with_route_scoped_body_limit(
+        self,
+    ) -> None:
+        """Batch cancel uses one fixed upstream request and per-route body limits."""
         ids = [format(n, "064x") for n in range(400)]
         body = json.dumps({"items": [{"job_id": key, "expected_updated": 1} for key in ids]})
         assert len(body) > 2048
@@ -178,11 +241,13 @@ class QueueWebTests(unittest.TestCase):
             )
             upstream.assert_not_called()
 
-    def test_old_tab_api_remains_a_fixed_authenticated_alias(self):
+    def test_old_tab_api_remains_a_fixed_authenticated_alias(self) -> None:
+        """Legacy /queue/api paths stay fixed aliases of the current routes."""
         assert web.ROUTES["/queue/api/list"] == web.ROUTES["/api/list"]
         assert web.ROUTES["/queue/api/cancel"] == web.ROUTES["/api/cancel"]
 
-    def test_exhausted_capacity_returns_http_503_not_a_proxy_bad_gateway(self):
+    def test_exhausted_capacity_returns_http_503_not_a_proxy_bad_gateway(self) -> None:
+        """Exhausted admission slots answer SERVICE_BUSY, not a proxy bad gateway."""
         # A dedicated server avoids racing cleanup of the previous test's request.
         server = web.Server(("127.0.0.1", 0), web.Handler)
         for _ in range(8):
@@ -208,7 +273,8 @@ class QueueWebTests(unittest.TestCase):
             thread.join(2)
         assert self.request()[0] == 200
 
-    def test_upstream_failures_log_only_error_type_not_private_details(self):
+    def test_upstream_failures_log_only_error_type_not_private_details(self) -> None:
+        """Upstream failures log only the error type, never private details."""
         headers = {"Origin": web.ORIGIN, "X-SPI-Queue": "1", "Content-Type": "application/json"}
         with (
             patch.object(
@@ -220,7 +286,8 @@ class QueueWebTests(unittest.TestCase):
         assert "OSError" in str(logs.output)
         assert "PRIVATE_SENTINEL" not in str(logs.output)
 
-    def test_no_arbitrary_proxy_target_or_cors(self):
+    def test_no_arbitrary_proxy_target_or_cors(self) -> None:
+        """Unknown routes never dial upstream and OPTIONS earns no CORS headers."""
         headers = {"Origin": web.ORIGIN, "X-SPI-Queue": "1", "Content-Type": "application/json"}
         with patch.object(web.http.client, "HTTPConnection") as upstream:
             assert self.request("POST", "/api/claim", "{}", headers)[0] == 404
@@ -231,7 +298,12 @@ class QueueWebTests(unittest.TestCase):
 
 
 class QueueAuthorizationTests(unittest.TestCase):
-    def test_caller_identity_headers_never_authorize_without_native_session(self):
+    """Authorization decisions reached through mocked caller-side state."""
+
+    def test_caller_identity_headers_never_authorize_without_native_session(
+        self,
+    ) -> None:
+        """Caller identity headers never authorize without a server-side session."""
         from email.message import Message
 
         from queue_oidc import OIDC
@@ -247,7 +319,8 @@ class QueueAuthorizationTests(unittest.TestCase):
         with patch.object(web, "OIDC_CLIENT", None):
             assert RealAuthorization(handler) == 503
 
-    def test_only_opaque_server_side_session_authorizes(self):
+    def test_only_opaque_server_side_session_authorizes(self) -> None:
+        """Only the opaque server-side session authorizes, and logout revokes it."""
         import time
         from email.message import Message
 
@@ -266,7 +339,10 @@ class QueueAuthorizationTests(unittest.TestCase):
 
 
 class LogoutBrowserTests(unittest.TestCase):
-    def test_safe_logout_failure_messages_and_redirects(self):
+    """The browser logout script, run by node against the real asset."""
+
+    def test_safe_logout_failure_messages_and_redirects(self) -> None:
+        """Logout failures show the HTTP status, never private details."""
         program = r"""
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(process.argv[1],'utf8');
