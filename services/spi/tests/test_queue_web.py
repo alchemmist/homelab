@@ -8,7 +8,9 @@ import json
 import subprocess
 import sys
 import threading
+import time
 import unittest
+from email.message import Message
 from pathlib import Path
 from typing import TYPE_CHECKING, override
 from unittest.mock import Mock, patch
@@ -24,6 +26,9 @@ if spec.loader is None:
     raise RuntimeError(msg)
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
+oidc = importlib.import_module("queue_oidc")
+OIDC = oidc.OIDC
+SESSION_COOKIE = oidc.SESSION_COOKIE
 RealConnection = http.client.HTTPConnection
 RealAuthorization = web.Handler.authorization
 
@@ -303,10 +308,6 @@ class QueueAuthorizationTests(unittest.TestCase):
         self,
     ) -> None:
         """Caller identity headers never authorize without a server-side session."""
-        from email.message import Message
-
-        from queue_oidc import OIDC
-
         handler = Mock()
         handler.headers = Message()
         handler.headers["X-authentik-groups"] = "homelab-owner"
@@ -320,11 +321,6 @@ class QueueAuthorizationTests(unittest.TestCase):
 
     def test_only_opaque_server_side_session_authorizes(self) -> None:
         """Only the opaque server-side session authorizes, and logout revokes it."""
-        import time
-        from email.message import Message
-
-        from queue_oidc import OIDC, SESSION_COOKIE
-
         handler = Mock()
         handler.headers = Message()
         oidc = OIDC("fixture", "s" * 48)
