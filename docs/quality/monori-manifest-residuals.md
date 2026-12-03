@@ -34,6 +34,14 @@ re-derive either total:
 Summing each rule down that matrix reproduces the breakdown verbatim, and
 column totals give `8 + 12 + 12 + 9 + 4 = 45`.
 
+The two `job-ttl-seconds-after-finished` findings on `monori-schema` and
+`monori-sync-image-cache` are deliberately absent from the matrix. This note was
+first written against `main`, where that release reports 47 findings; a sibling
+change adds `ttlSecondsAfterFinished` to both Jobs and this branch is stacked on
+it, so the matrix and the 45 total exclude those two and match the gate on this
+branch exactly. A reviewer comparing against an unstacked `main` should expect
+two extra `job-ttl-seconds-after-finished` rows and nothing else.
+
 ## Findings by rule
 
 `run-as-non-root` ×7, `no-read-only-root-fs` ×6, `unset-cpu-requirements` ×6,
