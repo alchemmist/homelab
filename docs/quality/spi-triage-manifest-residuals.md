@@ -36,6 +36,15 @@ produce it, and no finding is suppressed, waived, or claimed green.
   `patch` on the single `spi-github-installation` Secret in the broker
   namespace. This is the narrowest possible form of the capability the broker
   exists to provide.
+- **Broker placement is deliberate.** The broker CronJob runs under its own
+  `spi-github-broker` ServiceAccount in a dedicated broker namespace, separate
+  from the worker, with its own affinity so it can use the reviewed proxy/egress
+  path there. That is why it carries its own findings instead of inheriting the
+  worker's scoped policy: the worker policy also carries a reviewed broad-egress
+  allowance (public `:443` with private/link-local ranges excluded) plus pinned
+  bot and control-plane endpoints, and neither that allowance nor the worker's
+  ingress peer set is the broker's contract. Do not merge the two policies or
+  copy the worker's rules to "fix" the broker finding.
 - **Worker network policy.** `spi-triage` has a scoped ingress/egress policy
   (n8n/monitoring ingress; Postgres, graphs, RustFS, DNS, and n8n egress). It
   stays as designed.
@@ -69,11 +78,13 @@ produce it, and no finding is suppressed, waived, or claimed green.
   endpoint. Adding synthetic probes would add restart semantics without a real
   readiness signal. Define what a failed broker run means (stale token versus
   dead process) before adding any probe.
-- **`non-isolated-pod` (broker CronJob).** The broker has no NetworkPolicy, yet
-  it needs GitHub API egress and the Secret API it patches. A scoped policy
-  needs the real GitHub egress endpoints, the API-server path (which a
-  NetworkPolicy cannot express), and positive/negative tests; do not guess a
-  deny-all.
+- **`non-isolated-pod` (broker CronJob).** The broker has no NetworkPolicy of
+  its own, yet it needs GitHub API egress and the API-server write path it
+  exists for (which a NetworkPolicy cannot express). A scoped broker policy
+  needs its real GitHub egress endpoints measured from the broker's own node,
+  the API-server path documented as out-of-band, and positive/negative tests
+  proving token renewal still succeeds; do not guess a deny-all and do not
+  borrow the worker's allowance.
 - **`access-to-secrets` (`spi-github-token-writer` Role).** The rule flags any
   Secret write capability. This Role is already minimally scoped (single
   resource name, single verb, namespace-local). Closing the finding means an
