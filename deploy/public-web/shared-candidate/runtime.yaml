@@ -20,7 +20,7 @@ spec:
       labels: {app: shared-entry-moscow}
     spec:
       nodeSelector: {kubernetes.io/hostname: socrat-4}
-      tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: 'true', effect: NoSchedule}]
+      tolerations: [{key: homelab.io/bootstrap, operator: Equal, value: "true", effect: NoSchedule}]
       automountServiceAccountToken: false
       enableServiceLinks: false
       hostAliases:
@@ -31,10 +31,11 @@ spec:
         runAsUser: 65532
         runAsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
-        sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: '0'}]
+        sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "0"}]
       containers:
         - name: entry
-          image: rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
+          image: >-
+            rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
           args:
             - --entrypoints.websecure.address=:443
             - --entrypoints.websecure.http.tls=true
