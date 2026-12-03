@@ -26,15 +26,24 @@ the verdict and remove the Job and its Pods before removing the policy and
 script." So retention is bounded by the operator reading the log, not by
 anything stored in the Job object.
 
-`ttlSecondsAfterFinished` removes the Job object, and its Pods, one hour after
-the Job finishes. It does not touch the NetworkPolicy, the ConfigMap holding the
-script, or any cluster state the check reads. The base Job is already capped by
-`activeDeadlineSeconds: 100` and `backoffLimit: 0`, so it reaches a finished
-state within about 100 seconds in every path. One hour is therefore generous
-room to read the verdict. The three sibling directories hold only a
-`kustomization.yaml` that points back at this base, so the inherited value is
-the only TTL anywhere under `deploy/public-web/`; a 3600-second TTL is the same
-retention already used by other one-shot render paths such as
+`ttlSecondsAfterFinished` is counted from the moment the Job finishes, not from
+the moment the bundle is applied. It removes the Job object and the Pod that
+holds the verdict log; it does not touch the NetworkPolicy, the ConfigMap
+holding the script, or any cluster state the check reads. The base Job is
+already capped by `activeDeadlineSeconds: 100` and `backoffLimit: 0`, so it
+reaches a finished state within about 100 seconds in every path, and one hour
+after that is generous room to read the verdict.
+
+What the window costs if it is missed is the Pod log, not only the Job object.
+An operator who reads later than the TTL finds neither and has to re-run the
+probe; nothing else in the bundle disappears with them. Deletion itself is not a
+deadline: expiry only makes the Job eligible for removal, and controller
+processing can delay the actual deletion by an unknown amount.
+
+The three sibling directories hold only a `kustomization.yaml` that points back
+at this base, so the inherited value is the only TTL anywhere under
+`deploy/public-web/`; a 3600-second TTL is the same retention already used by
+other one-shot render paths such as
 `deploy/monitoring/otel-application-credentials.yaml:219`.
 
 ## Evidence and limits
@@ -62,6 +71,8 @@ The `yaml` gate and its formatting checks are unaffected: the added line is one
 plain integer field well under the line-length limit.
 
 Runtime confirmation still belongs to the operator who runs the probe: apply the
-rendered bundle, read the verdict from the Pod log, and note that the Job object
-is gone within the hour. A private-off verdict from this Job does not prove
+rendered bundle, read the verdict from the Pod log, then check for cleanup only
+after the hour has passed since the Job reported completion. Measuring from
+application, or finding the Job still present shortly after expiry, is not a
+failure of this change. A private-off verdict from this Job does not prove
 public termination, and that limitation is unchanged.
