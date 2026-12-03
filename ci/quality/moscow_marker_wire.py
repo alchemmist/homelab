@@ -28,6 +28,12 @@ def sample(host, path, tls, limit):
             )
             with http.client.HTTPResponse(conn) as response:
                 response.begin()
+                if host == BLOG and (
+                    response.headers.get_all("Transfer-Encoding") is not None
+                    or response.length is None
+                    or response.headers.get_all("Content-Length") != [str(response.length)]
+                ):
+                    raise ValueError("unconfirmed blog framing")
                 body = response.read(limit + 1)
                 if len(body) > limit or response.length not in (0, None):
                     raise ValueError("incomplete or oversized response")
