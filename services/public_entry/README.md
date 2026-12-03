@@ -93,3 +93,24 @@ identity observation are separate operations. The later device/inode check
 can reject a different opened directory, not prove the absence of an intervening
 rename. This is not a shared-directory writer or a security boundary against a
 process that can replace the parent or its entries.
+
+### Withdrawal observed at the listener (3 December 2026)
+
+A disposable internal container network ran the cached Traefik image
+(`7dba2e86053d` local image ID), two distinct HTTP marker backends and a
+client verifying the fixture certificate and each real SNI. No production
+keys, listener, webhook or published host port. The same listener stayed up
+through each individual trial. Generated route bytes came from `RouteInstaller`.
+
+| Provider layout | Fresh HTTPS GET after withdrawing PR Agent |
+| --- | --- |
+| Host bind mount; nested `routes/routes.yaml` under watched root | Still PR Agent 200 after 40 s; blog 200. |
+| Linux named volume; same nested layout, atomic in-volume rename | Still PR Agent 200 after 40 s; blog 200. |
+| Linux named volume; atomic rename directly to watched root `routes.yaml` | PR Agent 404 and blog marker 200 after 0.7 s; both distinct markers 200 again after restoration (1.8 s). |
+
+These are sampled outcomes, not a reload deadline. Being loaded on startup is
+not evidence that nested replacements are watched. The successful fixture
+copied the complete staged bytes to a temporary file on the destination volume
+and renamed it there; it did **not** make the staging directory a shared TLS
+writer. Before considering a different runtime or projected ConfigMap layout,
+require verified HTTPS withdrawal **and** a surviving neighbor on that layout.
