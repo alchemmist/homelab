@@ -16,17 +16,17 @@ SCHEMA = "uptime_kuma"
 STATE = Path("/var/lib/homelab-kuma-account-recovery")
 
 
-def need(ok, message: object) -> None:
-    """Raise an error when a required condition is not met."""
+def need(ok: object, message: object) -> None:
+    """Raise a RuntimeError when a required safety condition is not met."""
     if not ok:
         raise RuntimeError(message)
 
 
-def k(*args, input=None) -> str:
-    """Perform the k operation."""
+def k(*args: str, stdin_text: str | None = None) -> str:
+    """Run kubectl in the uptime-kuma namespace and return stdout."""
     return subprocess.check_output(
         ["kubectl", "-n", "uptime-kuma", *args],
-        input=input,
+        input=stdin_text,
         text=True,
         stderr=subprocess.DEVNULL,
     )
@@ -42,7 +42,7 @@ def sql(statement: str) -> str:
         "sh",
         "-c",
         'MYSQL_PWD="$MARIADB_ROOT_PASSWORD" mariadb -h 127.0.0.1 -u root -N --raw',
-        input=statement + "\n",
+        stdin_text=statement + "\n",
     ).strip()
 
 
@@ -186,7 +186,7 @@ def main() -> None:
                 "uptime-kuma-db",
                 "--type=json",
                 "--patch-file=/dev/stdin",
-                input=json.dumps(patch),
+                stdin_text=json.dumps(patch),
             )
             # Validate the NEW account independently without exposing its password in argv.
             k(
@@ -201,7 +201,7 @@ def main() -> None:
                 + " -D "
                 + SCHEMA
                 + ' -Nse "SELECT 1"',
-                input=password + "\n",
+                stdin_text=password + "\n",
             )
             need(
                 sql("SHOW GRANTS FOR 'uptime_kuma'@'%';") == original,

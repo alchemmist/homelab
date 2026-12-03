@@ -1,16 +1,26 @@
+from __future__ import annotations
+
+import collections.abc
 import importlib.util
 import tempfile
+import types
 import unittest
 from pathlib import Path
+from typing import cast
+from typing import override
 
 import pytest
 
-FILES = Path(__file__).resolve().parents[2] / "backend"
+FILES: Path = Path(__file__).resolve().parents[2] / "backend"
 
 
-def load(name):
+def load(name: str) -> types.ModuleType:
     spec = importlib.util.spec_from_file_location(name, FILES / (name + ".py"))
+    if spec is None:
+        raise RuntimeError(name + " is not an importable module file")
     module = importlib.util.module_from_spec(spec)
+    if spec.loader is None:
+        raise RuntimeError(name + " has no importer")
     spec.loader.exec_module(module)
     return module
 
@@ -19,12 +29,13 @@ core, links = load("core"), load("telegram_links")
 
 
 class OutboxTest(unittest.TestCase):
-    def setUp(self):
+    @override
+    def setUp(self) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.store = core.Store(Path(self.tmp.name) / "db")
         self.now = 1000
-        self.calls = []
+        self.calls: list[tuple[str, str, dict[str, object]]] = []
         self.item = dict(
             link_protocol=1,
             episode="e",
@@ -44,13 +55,18 @@ class OutboxTest(unittest.TestCase):
             self.store, self.http, clock=lambda: self.now, guarded_protocol=True
         )
 
-    def http(self, method, path, **kwargs):
+    def http(
+        self,
+        method: str,
+        path: str,
+        **kwargs: object,
+    ) -> tuple[int, object]:
         self.calls.append((method, path, kwargs))
         return self.status, self.item if method == "GET" else dict(
             key="Alert/pod/ns/name", updated=[dict(chat_id=1, message_id=2)], pending=[]
         )
 
-    def publication(self, **changes):
+    def publication(self, **changes: object) -> dict[str, object]:
         return dict(
             dict(
                 kind="comment",
@@ -62,10 +78,10 @@ class OutboxTest(unittest.TestCase):
             **changes,
         )
 
-    def enqueue(self):
+    def enqueue(self) -> None:
         self.outbox.record_primary_publication("event", "e", 1, self.publication())
 
-    def receipt(self):
+    def receipt(self) -> None:
         self.outbox.record_card_receipt(
             "e",
             dict(
@@ -76,11 +92,11 @@ class OutboxTest(unittest.TestCase):
             ),
         )
 
-    def retry(self):
+    def retry(self) -> None:
         self.now += 4000
         self.outbox.once()
 
-    def test_duplicate_and_all_copy_ack(self):
+    def test_duplicate_and_all_copy_ack(self) -> None:
         self.enqueue()
         self.enqueue()
         self.receipt()
@@ -89,7 +105,7 @@ class OutboxTest(unittest.TestCase):
         assert not self.outbox.once()
         assert len(self.calls) == 1
 
-    def test_publication_before_card(self):
+    def test_publication_before_card(self) -> None:
         self.enqueue()
         self.outbox.once()
         assert self.outbox.snapshot("e")["error"] == "WAIT_RECEIPT"
@@ -97,7 +113,7 @@ class OutboxTest(unittest.TestCase):
         self.outbox.once()
         assert self.outbox.snapshot("e")["state"] == "applied"
 
-    def test_races_and_restart(self):
+    def test_races_and_restart(self) -> None:
         self.enqueue()
         self.receipt()
         for status in (404, 409, 500):
@@ -111,7 +127,7 @@ class OutboxTest(unittest.TestCase):
         self.retry()
         assert self.outbox.snapshot("e")["state"] == "applied"
 
-    def test_partial_readback_not_desired_state(self):
+    def test_partial_readback_not_desired_state(self) -> None:
         self.enqueue()
         self.receipt()
         self.outbox.request = lambda *a, **kw: (
@@ -129,11 +145,11 @@ class OutboxTest(unittest.TestCase):
         self.retry()
         assert self.outbox.snapshot("e")["state"] == "applied"
 
-    def test_timeout_secret_safe(self):
+    def test_timeout_secret_safe(self) -> None:
         self.enqueue()
         self.receipt()
 
-        def fail(*a, **kw):
+        def fail(*a: object, **kw: object) -> None:
             msg = "X-Internal-Token: secret-value"
             raise TimeoutError(msg)
 
@@ -142,7 +158,7 @@ class OutboxTest(unittest.TestCase):
         assert self.outbox.snapshot("e")["error"] == "DELIVERY_UNKNOWN"
         assert "secret-value" not in str(self.outbox.snapshot("e"))
 
-    def test_lease_recovery(self):
+    def test_lease_recovery(self) -> None:
         self.enqueue()
         self.receipt()
         with self.store.db() as c:
@@ -151,7 +167,7 @@ class OutboxTest(unittest.TestCase):
         self.retry()
         assert self.outbox.snapshot("e")["state"] == "applied"
 
-    def test_episode_and_stale_revision(self):
+    def test_episode_and_stale_revision(self) -> None:
         self.enqueue()
         self.outbox.record_card_receipt(
             "e", dict(key="legacy", copies=[dict(chat_id=1, message_id=2)])
@@ -170,12 +186,16 @@ class OutboxTest(unittest.TestCase):
         self.enqueue()
         assert self.outbox.snapshot("e")["revision"] == 2
 
-    def test_out_of_order_completion_cannot_ack_new_revision(self):
+    def test_out_of_order_completion_cannot_ack_new_revision(self) -> None:
         self.enqueue()
         self.receipt()
         original = self.http
 
-        def racing(method, path, **kwargs):
+        def racing(
+            method: str,
+            path: str,
+            **kwargs: object,
+        ) -> tuple[int, object]:
             if method == "POST":
                 self.outbox.record_primary_publication(
                     "resolved",
@@ -193,14 +213,18 @@ class OutboxTest(unittest.TestCase):
         assert self.outbox.snapshot("e")["state"] == "pending"
         assert self.outbox.snapshot("e")["revision"] == 2
 
-    def test_two_minute_outage_lost_ack_and_restart(self):
+    def test_two_minute_outage_lost_ack_and_restart(self) -> None:
         # Backend A disappears. B has the same durable card state even after
         # the process restarts; retries must target that card, revision and copies.
         self.enqueue()
         self.receipt()
         committed, requests = set(), []
 
-        def service(method, path, json):
+        def service(
+            method: str,
+            path: str,
+            json: dict[str, object],
+        ) -> tuple[int, object]:
             assert (method, path) == ("POST", "/v1/cards/links")
             if self.now < 1120:
                 raise ConnectionRefusedError
@@ -208,7 +232,10 @@ class OutboxTest(unittest.TestCase):
                 json["key"],
                 json["revision"],
                 json["url"],
-                tuple((x["chat_id"], x["message_id"]) for x in json["expected_copies"]),
+                tuple(
+                    (x["chat_id"], x["message_id"])
+                    for x in cast("list[dict[str, object]]", json["expected_copies"])
+                ),
             )
             requests.append(key)
             if key not in committed:
@@ -234,7 +261,7 @@ class OutboxTest(unittest.TestCase):
         assert requests == [requests[0]] * 2
         assert not self.outbox.once()
 
-    def test_legacy_bot_blocked(self):
+    def test_legacy_bot_blocked(self) -> None:
         self.enqueue()
         self.receipt()
         self.outbox.guarded = False
@@ -242,7 +269,7 @@ class OutboxTest(unittest.TestCase):
         assert self.calls == []
         assert self.outbox.snapshot("e")["error"] == "BOT_GUARD_REQUIRED"
 
-    def test_urls(self):
+    def test_urls(self) -> None:
         assert (
             links.primary_url(
                 self.publication(
@@ -251,17 +278,18 @@ class OutboxTest(unittest.TestCase):
             )
             == "https://github.com/alchemmist/homelab/issues/42"
         )
-        for changes in [
+        hostile: list[dict[str, object]] = [
             dict(role="artifact"),
             dict(html_url="https://github.com/alchemmist/homelab/issues/42"),
             dict(html_url="https://evil/issues/42#issuecomment-7"),
             dict(id=8),
-            dict(html_url=self.publication()["html_url"] + "?token=x"),
-        ]:
+            dict(html_url=cast("str", self.publication()["html_url"]) + "?token=x"),
+        ]
+        for changes in hostile:
             with pytest.raises(ValueError):
                 links.primary_url(self.publication(**changes))
 
-    def test_atomic_rollback(self):
+    def test_atomic_rollback(self) -> None:
         with pytest.raises(RuntimeError), self.store.db() as c:
             self.outbox.record_primary_publication(
                 "event", "e", 1, self.publication(), connection=c

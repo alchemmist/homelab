@@ -8,12 +8,27 @@ import time
 import urllib.parse
 from http import HTTPStatus
 from pathlib import Path
+from typing import cast
 
 NAMESPACE = "cattle-monitoring-system"
 PROMETHEUS_SERVICE = "kube-prometheus-stack-prometheus:9090"
 
+# A decoded Kubernetes/Prometheus/Grafana JSON node.
+type _JSON = dict[str, object]
 
-def kubectl(host, *args):
+
+def _get(node: object, key: str) -> _JSON:
+    """Return a nested JSON mapping field, narrowed from an opaque node."""
+    return cast("_JSON", cast("_JSON", node)[key])
+
+
+def _get_list(node: object, key: str) -> list[object]:
+    """Return a nested JSON list field, narrowed from an opaque node."""
+    return cast("list[object]", cast("_JSON", node)[key])
+
+
+def kubectl(host: str, *args: str) -> object:
+    """Run kubectl on the remote host over ssh and parse its JSON stdout."""
     result = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", host, shlex.join(["kubectl", *args])],
         check=False,
@@ -26,49 +41,56 @@ def kubectl(host, *args):
     return json.loads(result.stdout)
 
 
-def prometheus(host, endpoint, params=None):
-    path = (
-        f"/api/v1/namespaces/{NAMESPACE}/services/http:{PROMETHEUS_SERVICE}/proxy/api/v1/{endpoint}"
-    )
+def prometheus(host: str, endpoint: str, params: dict[str, str] | None = None) -> _JSON:
+    """Proxy a Prometheus HTTP API call through kubectl and return its data payload."""
+    proxy = f"/api/v1/namespaces/{NAMESPACE}/services/http:{PROMETHEUS_SERVICE}/proxy/api/v1"
+    path = f"{proxy}/{endpoint}"
     if params:
         path += "?" + urllib.parse.urlencode(params)
-    result = kubectl(host, "get", "--raw", path)
+    result = cast("_JSON", kubectl(host, "get", "--raw", path))
     if result.get("status") != "success":
         msg = "Prometheus API returned an unsuccessful result"
         raise RuntimeError(msg)
-    return result["data"]
+    return cast("_JSON", result["data"])
 
 
-def query(host, expression, timestamp=None):
+def query(host: str, expression: str, timestamp: int | None = None) -> list[object]:
+    """Run an instant Prometheus query and return its raw result vector."""
     params = {"query": expression}
     if timestamp is not None:
-        params["time"] = timestamp
-    return prometheus(host, "query", params)["result"]
+        params["time"] = str(timestamp)
+    return cast("list[object]", prometheus(host, "query", params)["result"])
 
 
-def require(condition, description) -> None:
+def require(condition: object, description: str) -> None:
+    """Print a PASS line when the condition holds, otherwise abort with the description."""
     if not condition:
         raise RuntimeError(description)
     print("PASS:", description)
 
 
-def target_summary(targets):
-    summary = {}
+def target_summary(targets: list[_JSON]) -> dict[str, dict[str, int]]:
+    """Count up/down scrape targets per job label."""
+    summary: dict[str, dict[str, int]] = {}
     for target in targets:
-        job = target.get("labels", {}).get("job", "<unknown>")
+        job = cast(
+            "str", cast("_JSON", target.get("labels", {})).get("job", "<unknown>")
+        )
         counts = summary.setdefault(job, {"up": 0, "down": 0})
         counts["up" if target.get("health") == "up" else "down"] += 1
     return summary
 
 
 def remote_http_status(
-    host,
-    url,
-    resolve_address=None,
-    forwarded_for=None,
-    interface=None,
-    public_absence=False,
-):
+    host: str,
+    url: str,
+    resolve_address: str | None = None,
+    forwarded_for: str | None = None,
+    interface: str | None = None,
+    *,
+    public_absence: bool = False,
+) -> int:
+    """Probe a URL over ssh+curl on the host and return its final HTTP status code."""
     command = [
         "curl",
         "--silent",
@@ -115,30 +137,40 @@ def remote_http_status(
     return int(status)
 
 
-def _check_nodes(host: str) -> tuple[set[object], dict[str, str], int, int]:
+def _check_nodes(host: str) -> tuple[set[str], dict[str, str], int, int]:
     """Verify every cluster node is Ready and return per-node identities."""
-    nodes = kubectl(host, "get", "nodes", "-o", "json")["items"]
-    names = {node["metadata"]["name"] for node in nodes}
-    node_addresses = {}
+    nodes = cast(
+        "list[_JSON]",
+        cast("_JSON", kubectl(host, "get", "nodes", "-o", "json"))["items"],
+    )
+    names = {cast("str", cast("_JSON", node["metadata"])["name"]) for node in nodes}
+    node_addresses: dict[str, str] = {}
     for node in nodes:
-        name = node["metadata"]["name"]
+        name = cast("str", cast("_JSON", node["metadata"])["name"])
         address = next(
             (
-                a["address"]
-                for a in node["status"].get("addresses", [])
+                cast("str", a["address"])
+                for a in cast(
+                    "list[_JSON]", cast("_JSON", node["status"]).get("addresses", [])
+                )
                 if a["type"] == "InternalIP"
             ),
             None,
         )
         require(address is not None, f"node {name} has an InternalIP")
-        node_addresses[name] = address
+        node_addresses[name] = cast("str", address)
     etcd_count = sum(
-        "node-role.kubernetes.io/etcd" in node["metadata"].get("labels", {}) for node in nodes
+        "node-role.kubernetes.io/etcd"
+        in cast("_JSON", cast("_JSON", node["metadata"]).get("labels", {}))
+        for node in nodes
     )
     require(
         all(
             any(
-                c["type"] == "Ready" and c["status"] == "True" for c in node["status"]["conditions"]
+                c["type"] == "Ready" and c["status"] == "True"
+                for c in cast(
+                    "list[_JSON]", cast("_JSON", node["status"])["conditions"]
+                )
             )
             for node in nodes
         ),
@@ -147,11 +179,12 @@ def _check_nodes(host: str) -> tuple[set[object], dict[str, str], int, int]:
     return names, node_addresses, len(nodes), etcd_count
 
 
-def _wait_for_targets(host: str, wait_seconds: int) -> object:
+def _wait_for_targets(host: str, wait_seconds: int) -> list[_JSON]:
     """Wait until every Prometheus scrape target reports up."""
     deadline = time.monotonic() + max(0, wait_seconds)
+    targets: list[_JSON] = []
     while True:
-        targets = prometheus(host, "targets")["activeTargets"]
+        targets = cast("list[_JSON]", prometheus(host, "targets")["activeTargets"])
         if targets and all(target.get("health") == "up" for target in targets):
             break
         if time.monotonic() >= deadline:
@@ -176,7 +209,9 @@ def _check_targets(host: str, wait_seconds: int) -> None:
     )
 
 
-def _check_queries(host: str, names: set[object], node_count: int, etcd_count: int) -> None:
+def _check_queries(
+    host: str, names: set[str], node_count: int, etcd_count: int
+) -> None:
     """Verify exporter, kubelet, etcd and kube-state-metrics coverage queries."""
     checks = [
         ("count(node_uname_info)", node_count, "node exporter coverage"),
@@ -190,10 +225,16 @@ def _check_queries(host: str, names: set[object], node_count: int, etcd_count: i
     for expression, expected, label in checks:
         values = query(host, expression)
         require(
-            len(values) == 1 and float(values[0]["value"][1]) == expected,
+            len(values) == 1
+            and float(
+                cast("str", cast("list[object]", cast("_JSON", values[0])["value"])[1])
+            )
+            == expected,
             f"{label}: expected {expected}",
         )
-    reported = {item["metric"].get("node") for item in query(host, "kube_node_info")}
+    reported = {
+        _get(item, "metric").get("node") for item in query(host, "kube_node_info")
+    }
     require(reported == names, "kube-state-metrics covers current node names")
     for metric in [
         "node_memory_MemAvailable_bytes",
@@ -209,27 +250,38 @@ def _check_queries(host: str, names: set[object], node_count: int, etcd_count: i
 
 def _check_storage(host: str) -> dict[str, str]:
     """Verify the monitoring PVCs and their local-path node pinning."""
-    pvcs = kubectl(host, "-n", NAMESPACE, "get", "pvc", "-o", "json")["items"]
-    pvc_uids = {pvc["metadata"]["name"]: pvc["metadata"]["uid"] for pvc in pvcs}
+    pvcs = cast(
+        "list[_JSON]",
+        _get(kubectl(host, "-n", NAMESPACE, "get", "pvc", "-o", "json"), "items"),
+    )
+    pvc_uids = {
+        cast("str", _get(pvc, "metadata")["name"]): cast(
+            "str", _get(pvc, "metadata")["uid"]
+        )
+        for pvc in pvcs
+    }
     minimum_pvc_count = 3
     require(
         len(pvcs) >= minimum_pvc_count,
         "Prometheus, Grafana and Alertmanager persistent claims exist",
     )
     volumes = {
-        volume["metadata"]["name"]: volume
-        for volume in kubectl(host, "get", "pv", "-o", "json")["items"]
+        cast("str", _get(volume, "metadata")["name"]): volume
+        for volume in cast(
+            "list[_JSON]", _get(kubectl(host, "get", "pv", "-o", "json"), "items")
+        )
     }
     for pvc in pvcs:
-        name = pvc["metadata"]["name"]
+        name = cast("str", _get(pvc, "metadata")["name"])
         require(
-            pvc["status"]["phase"] == "Bound" and pvc["spec"]["storageClassName"] == "local-path",
+            _get(pvc, "status")["phase"] == "Bound"
+            and _get(pvc, "spec")["storageClassName"] == "local-path",
             name + " bound to local-path",
         )
-        volume = volumes[pvc["spec"]["volumeName"]]
-        terms = (
-            volume["spec"].get("nodeAffinity", {}).get("required", {}).get("nodeSelectorTerms", [])
-        )
+        volume = volumes[cast("str", _get(pvc, "spec")["volumeName"])]
+        affinity = cast("_JSON", _get(volume, "spec").get("nodeAffinity", {}))
+        required = cast("_JSON", affinity.get("required", {}))
+        terms = cast("list[object]", required.get("nodeSelectorTerms", []))
         expected = "socrat-0" if name.startswith("prometheus-") else "socrat-1"
         require(
             bool(terms)
@@ -238,7 +290,9 @@ def _check_storage(host: str) -> dict[str, str]:
                     e["key"] == "kubernetes.io/hostname"
                     and e["operator"] == "In"
                     and e["values"] == [expected]
-                    for e in term.get("matchExpressions", [])
+                    for e in cast(
+                        "list[_JSON]", cast("_JSON", term).get("matchExpressions", [])
+                    )
                 )
                 for term in terms
             ),
@@ -249,23 +303,32 @@ def _check_storage(host: str) -> dict[str, str]:
 
 def _check_pods(host: str) -> None:
     """Require Ready monitoring pods with explicit memory requests and limits."""
-    pods = kubectl(host, "-n", NAMESPACE, "get", "pods", "-o", "json")["items"]
+    pods = cast(
+        "list[_JSON]",
+        _get(kubectl(host, "-n", NAMESPACE, "get", "pods", "-o", "json"), "items"),
+    )
     for pod in pods:
-        if pod["status"].get("phase") in ["Succeeded", "Failed"]:
+        status = _get(pod, "status")
+        if status.get("phase") in ["Succeeded", "Failed"]:
             continue
         require(
             any(
                 condition["type"] == "Ready" and condition["status"] == "True"
-                for condition in pod["status"].get("conditions", [])
+                for condition in cast("list[_JSON]", status.get("conditions", []))
             ),
-            pod["metadata"]["name"] + " Ready",
+            cast("str", _get(pod, "metadata")["name"]) + " Ready",
         )
-        for container in pod["spec"]["containers"]:
-            resources = container.get("resources", {})
+        for container in cast(
+            "list[_JSON]", _get_list(_get(pod, "spec"), "containers")
+        ):
+            resources = cast("_JSON", container.get("resources", {}))
             require(
-                bool(resources.get("requests", {}).get("memory"))
-                and bool(resources.get("limits", {}).get("memory")),
-                pod["metadata"]["name"] + "/" + container["name"] + " has memory request and limit",
+                bool(cast("_JSON", resources.get("requests", {})).get("memory"))
+                and bool(cast("_JSON", resources.get("limits", {})).get("memory")),
+                cast("str", _get(pod, "metadata")["name"])
+                + "/"
+                + cast("str", container["name"])
+                + " has memory request and limit",
             )
 
 
@@ -278,18 +341,20 @@ def _check_overview_dashboard(host: str) -> None:
         f"/api/v1/namespaces/{NAMESPACE}/services/http:kube-prometheus-stack-grafana:80/proxy/api/dashboards/uid/socrat-overview",
     )
     require(
-        dashboard.get("dashboard", {}).get("title") == "Overview",
+        cast("_JSON", cast("_JSON", dashboard).get("dashboard", {})).get("title")
+        == "Overview",
         "Overview dashboard provisioned in Grafana",
     )
     health_panel_id = 5
-    health = next(
-        panel for panel in dashboard["dashboard"]["panels"] if panel["id"] == health_panel_id
-    )
+    panels = cast("list[_JSON]", _get(_get(dashboard, "dashboard"), "panels"))
+    health = next(panel for panel in panels if panel["id"] == health_panel_id)
+    first_target = cast("_JSON", _get_list(health, "targets")[0])
+    expr = cast("str", first_target["expr"])
     require(
         health["type"] == "stat"
-        and "ALERTS{" in health["targets"][0]["expr"]
-        and "KubePodNotReady" in health["targets"][0]["expr"]
-        and health["options"]["colorMode"] == "background_solid",
+        and "ALERTS{" in expr
+        and "KubePodNotReady" in expr
+        and _get(health, "options")["colorMode"] == "background_solid",
         "Cluster health shows alert counts in colored cards",
     )
 
@@ -302,11 +367,14 @@ def _check_alert_rules(host: str) -> None:
         "--raw",
         f"/api/v1/namespaces/{NAMESPACE}/services/http:kube-prometheus-stack-grafana:80/proxy/api/prometheus/prometheus/api/v1/rules",
     )
-    require(rules.get("status") == "success", "Grafana can read Prometheus alert rules")
-    alert_rules = {
-        rule["name"]: rule
-        for group in rules["data"]["groups"]
-        for rule in group["rules"]
+    require(
+        cast("_JSON", rules).get("status") == "success",
+        "Grafana can read Prometheus alert rules",
+    )
+    alert_rules: dict[str, _JSON] = {
+        cast("str", rule["name"]): rule
+        for group in cast("list[_JSON]", _get(_get(rules, "data"), "groups"))
+        for rule in cast("list[_JSON]", _get(group, "rules"))
         if rule.get("type") == "alerting"
     }
     for name, resource in [
@@ -315,7 +383,9 @@ def _check_alert_rules(host: str) -> None:
         ("KubeNodeNotReady", "node"),
         ("KubeNodeUnreachable", "node"),
     ]:
-        url = alert_rules[name].get("annotations", {}).get("rancher_url", "")
+        url = cast("_JSON", alert_rules[name].get("annotations", {})).get(
+            "rancher_url", ""
+        )
         suffix = (
             "{{ $labels.namespace }}/{{ $labels.pod }}"
             if resource == "pod"
@@ -329,12 +399,13 @@ def _check_alert_rules(host: str) -> None:
         )
     for name in ["KubePodNotReady", "KubeNodeNotReady"]:
         require(
-            "becomes Firing after" in alert_rules[name]["annotations"]["description"],
+            "becomes Firing after"
+            in cast("str", _get(_get(alert_rules[name], "annotations"), "description")),
             f"{name} description is accurate during Pending",
         )
     for name in ["KubeMemoryOvercommit", "KubeCPUOvercommit"]:
         require(
-            alert_rules[name]["annotations"].get("rancher_url")
+            _get(alert_rules[name], "annotations").get("rancher_url")
             == "https://rancher.socrat.alchemmist.xyz/dashboard/c/local/explorer",
             f"{name} links to the Rancher cluster",
         )
@@ -348,8 +419,14 @@ def _check_catalog(host: str) -> None:
         "--raw",
         f"/api/v1/namespaces/{NAMESPACE}/services/http:kube-prometheus-stack-grafana:80/proxy/api/search?limit=1000",
     )
-    dashboards = [item for item in catalog if item.get("type") == "dash-db"]
-    primary = {item["uid"]: item["title"] for item in dashboards if not item.get("folderUid")}
+    dashboards = [
+        item for item in cast("list[_JSON]", catalog) if item.get("type") == "dash-db"
+    ]
+    primary = {
+        cast("str", item["uid"]): cast("str", item["title"])
+        for item in dashboards
+        if not item.get("folderUid")
+    }
     require(
         primary
         == {
@@ -367,13 +444,17 @@ def _check_catalog(host: str) -> None:
     embedded = [item for item in dashboards if item.get("folderTitle") == "Rancher"]
     require(
         len(embedded) == expected_embedded_count
-        and all(not item["title"].startswith(("[Rancher] ", "Rancher / ")) for item in embedded),
+        and all(
+            not cast("str", item["title"]).startswith(("[Rancher] ", "Rancher / "))
+            for item in embedded
+        ),
         "Embedded Rancher dashboards are grouped without title prefixes",
     )
     require(
         len(dashboards) == len(primary) + expected_embedded_count
         and all(
-            not item.get("folderUid") or item.get("folderTitle") == "Rancher" for item in dashboards
+            not item.get("folderUid") or item.get("folderTitle") == "Rancher"
+            for item in dashboards
         ),
         "Only primary and embedded Rancher dashboards are installed",
     )
@@ -382,34 +463,50 @@ def _check_catalog(host: str) -> None:
 def _check_rancher_node_dashboards(host: str, node_addresses: dict[str, str]) -> None:
     """Verify the embedded Rancher node dashboards resolve and query every node."""
     for uid in ["rancher-node-1", "rancher-node-detail-1"]:
-        node_dashboard = kubectl(
-            host,
-            "get",
-            "--raw",
-            f"/api/v1/namespaces/{NAMESPACE}/services/http:kube-prometheus-stack-grafana:80/proxy/api/dashboards/uid/{uid}",
-        )["dashboard"]
-        resolver = next(
-            v for v in node_dashboard["templating"]["list"] if v["name"] == "exporter_instance"
+        node_dashboard = _get(
+            kubectl(
+                host,
+                "get",
+                "--raw",
+                f"/api/v1/namespaces/{NAMESPACE}/services/http:kube-prometheus-stack-grafana:80/proxy/api/dashboards/uid/{uid}",
+            ),
+            "dashboard",
         )
-        expression = resolver["definition"].removeprefix("query_result(")[:-1]
-        cpu = next(
-            t["expr"]
-            for p in node_dashboard["panels"]
-            if p.get("title") == "CPU Utilization"
-            for t in p["targets"]
+        templating = _get(node_dashboard, "templating")
+        resolver = next(
+            v
+            for v in cast("list[_JSON]", _get_list(templating, "list"))
+            if v["name"] == "exporter_instance"
+        )
+        expression = cast("str", resolver["definition"]).removeprefix("query_result(")[
+            :-1
+        ]
+        panels = cast("list[_JSON]", _get_list(node_dashboard, "panels"))
+        cpu = cast(
+            "str",
+            next(
+                cast("_JSON", t)["expr"]
+                for p in panels
+                if p.get("title") == "CPU Utilization"
+                for t in _get_list(p, "targets")
+            ),
         )
         for name, address in node_addresses.items():
             resolved = query(host, expression.replace("$instance", address + ":9796"))
+            require(len(resolved) == 1, f"{uid} resolves Rancher instance for {name}")
+            first = cast("_JSON", resolved[0])
             require(
-                len(resolved) == 1 and resolved[0]["metric"].get("nodename") == name,
+                _get(first, "metric").get("nodename") == name,
                 f"{uid} resolves Rancher instance for {name}",
             )
-            actual = resolved[0]["metric"]["instance"]
+            actual = cast("str", _get(first, "metric")["instance"])
             require(
                 bool(
                     query(
                         host,
-                        cpu.replace("$exporter_instance", actual).replace("$__rate_interval", "2m"),
+                        cpu.replace("$exporter_instance", actual).replace(
+                            "$__rate_interval", "2m"
+                        ),
                     )
                 ),
                 f"{uid} CPU query returns data for {name}",
@@ -430,26 +527,37 @@ def _check_public_absence(args: argparse.Namespace) -> None:
         "WireGuard Grafana API works without credentials",
     )
     hostname = urllib.parse.urlsplit(args.grafana_url).hostname
-    ingresses = kubectl(args.ssh_host, "get", "ingress", "-A", "-o", "json")["items"]
+    ingresses = cast(
+        "list[_JSON]",
+        _get(kubectl(args.ssh_host, "get", "ingress", "-A", "-o", "json"), "items"),
+    )
     for ingress in ingresses:
-        for rule in ingress.get("spec", {}).get("rules", []):
+        spec = cast("_JSON", ingress.get("spec", {}))
+        for rule in cast("list[_JSON]", spec.get("rules", [])):
             if rule.get("host") != hostname:
                 continue
-            paths = rule.get("http", {}).get("paths", [])
-            labels = ingress["metadata"].get("labels", {})
+            paths = cast(
+                "list[object]", cast("_JSON", rule.get("http", {})).get("paths", [])
+            )
+            labels = cast("_JSON", _get(ingress, "metadata").get("labels", {}))
             solver = labels.get("acme.cert-manager.io/http01-solver") == "true"
             require(
                 solver
                 and bool(paths)
                 and all(
-                    path.get("path", "").startswith("/.well-known/acme-challenge/")
+                    cast("str", cast("_JSON", path).get("path", "")).startswith(
+                        "/.well-known/acme-challenge/"
+                    )
                     for path in paths
                 ),
-                "no permanent public Grafana Ingress: " + ingress["metadata"]["name"],
+                "no permanent public Grafana Ingress: "
+                + cast("str", _get(ingress, "metadata")["name"]),
             )
     print("PASS: no permanent public Grafana Ingress exists")
     require(
-        remote_http_status(args.ssh_host, url, args.grafana_public_address, public_absence=True)
+        remote_http_status(
+            args.ssh_host, url, args.grafana_public_address, public_absence=True
+        )
         == HTTPStatus.NOT_FOUND,
         "home LAN public address has no Grafana route",
     )
@@ -464,7 +572,11 @@ def _check_public_absence(args: argparse.Namespace) -> None:
             )
             == HTTPStatus.NOT_FOUND,
             "external public address has no Grafana route"
-            + (f" with spoofed X-Forwarded-For: {forwarded_for}" if forwarded_for else ""),
+            + (
+                f" with spoofed X-Forwarded-For: {forwarded_for}"
+                if forwarded_for
+                else ""
+            ),
         )
 
 
@@ -477,12 +589,15 @@ def _check_anonymous_viewer(host: str) -> None:
         f"/api/v1/namespaces/{NAMESPACE}/services/http:kube-prometheus-stack-grafana:80/proxy/api/search",
     )
     require(
-        isinstance(search, list) and any(item.get("uid") == "socrat-overview" for item in search),
+        isinstance(search, list)
+        and any(item.get("uid") == "socrat-overview" for item in search),
         "internal anonymous Grafana Viewer can find Overview",
     )
 
 
-def _persist_snapshots(host: str, args: argparse.Namespace, pvc_uids: dict[str, str]) -> None:
+def _persist_snapshots(
+    host: str, args: argparse.Namespace, pvc_uids: dict[str, str]
+) -> None:
     """Write or compare the persistence baseline snapshots as requested."""
     timestamp = int(time.time()) - 60
     snapshot = {
@@ -509,7 +624,7 @@ def _persist_snapshots(host: str, args: argparse.Namespace, pvc_uids: dict[str, 
         )
         current = sorted(
             query(host, "node_uname_info", baseline["timestamp"]),
-            key=lambda item: json.dumps(item["metric"], sort_keys=True),
+            key=lambda item: json.dumps(cast("_JSON", item)["metric"], sort_keys=True),
         )
         require(
             bool(saved) and current == saved,
@@ -518,9 +633,12 @@ def _persist_snapshots(host: str, args: argparse.Namespace, pvc_uids: dict[str, 
 
 
 def main() -> None:
+    """Run every monitoring readiness check over ssh+kubectl on the target host."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--ssh-host", default="socrat-0")
-    parser.add_argument("--grafana-url", default="https://grafana.socrat.alchemmist.xyz")
+    parser.add_argument(
+        "--grafana-url", default="https://grafana.socrat.alchemmist.xyz"
+    )
     parser.add_argument("--external-ssh-host", default="socrat-2-direct")
     parser.add_argument("--grafana-private-address", default="10.250.0.3")
     parser.add_argument("--grafana-private-source", default="10.250.0.1")

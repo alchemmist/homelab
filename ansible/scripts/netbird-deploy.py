@@ -11,6 +11,7 @@ import json
 import subprocess
 import sys
 from pathlib import Path
+from typing import Literal, cast
 
 import yaml
 
@@ -31,56 +32,97 @@ FORBIDDEN_KINDS = {
     "IngressRoute",
 }
 
+type _JSON = dict[str, object]
+type _Stage = Literal["internal", "edge"]
 
-def load_json(path) -> dict[str, object]:
+
+def child(doc: _JSON, key: str) -> _JSON:
+    """Return one nested JSON object, refusing a value of another shape."""
+    value = doc[key]
+    if not isinstance(value, dict):
+        msg = f"{key} is not a JSON object"
+        raise TypeError(msg)
+    return cast("_JSON", value)
+
+
+def strings(value: object) -> list[str]:
+    """Return a JSON array as a list of strings, refusing a value of another shape."""
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        msg = "expected a JSON array of strings"
+        raise TypeError(msg)
+    return cast("list[str]", value)
+
+
+def audited_sources(audit: _JSON) -> list[str]:
+    """Validate the audited CIDRs before either reporting or rendering."""
+    try:
+        sources = strings(audit.get("port_forward_cidrs"))
+    except TypeError as exc:
+        msg = "port-forward sources required: expected an array of strings"
+        raise ValueError(msg) from exc
+    return nb.port_forward_sources(sources)
+
+
+def rows(value: object) -> list[_JSON]:
+    """Return a JSON array as a list of objects, refusing a value of another shape."""
+    if not isinstance(value, list) or not all(isinstance(row, dict) for row in value):
+        msg = "expected a JSON array of objects"
+        raise TypeError(msg)
+    return cast("list[_JSON]", value)
+
+
+def load_json(path: Path) -> _JSON:
     """Parse a JSON document from disk."""
-    document: dict[str, object] = json.loads(Path(path).read_text())
+    document: _JSON = json.loads(Path(path).read_text())
     return document
 
 
-def assert_candidates(candidates) -> None:
+def assert_candidates(candidates: _JSON) -> None:
     """Repo candidate marks are not approval. verified must stay false."""
     nb.require(
-        candidates["management_fqdn"]["value"] == "netbird.socrat.alchemmist.xyz",
+        child(candidates, "management_fqdn")["value"] == "netbird.socrat.alchemmist.xyz",
         "approved FQDN missing",
     )
-    nb.require(candidates["management_fqdn"]["approved"] is True, "FQDN approval missing")
     nb.require(
-        candidates["management_fqdn"]["dns_tls_verified"] is False,
+        child(candidates, "management_fqdn")["approved"] is True, "FQDN approval missing"
+    )
+    nb.require(
+        child(candidates, "management_fqdn")["dns_tls_verified"] is False,
         "DNS/TLS was not verified",
     )
     nb.require(
-        candidates["authentik_oidc"]["approved"] is True
-        and candidates["authentik_oidc"]["configured"] is False,
+        child(candidates, "authentik_oidc")["approved"] is True
+        and child(candidates, "authentik_oidc")["configured"] is False,
         "Authentik approval must stay distinct from a configured connector",
     )
     nb.require(
-        candidates["authentik_oidc"]["groups_claim_verified"] is False,
+        child(candidates, "authentik_oidc")["groups_claim_verified"] is False,
         "Authentik groups claim was marked verified",
     )
     nb.require(
-        candidates["ingress_class"]["value"] == "traefik"
-        and candidates["ingress_class"]["verified"] is False,
+        child(candidates, "ingress_class")["value"] == "traefik"
+        and child(candidates, "ingress_class")["verified"] is False,
         "ingress class candidate was marked verified",
     )
     nb.require(
-        candidates["storage_class"]["value"] == "local-path"
-        and candidates["storage_class"]["verified"] is False,
+        child(candidates, "storage_class")["value"] == "local-path"
+        and child(candidates, "storage_class")["verified"] is False,
         "storage class candidate was marked verified",
     )
+    resources = child(candidates, "resources")
     nb.require(
-        candidates["resources"]["private_grafana"]["deployable"] is False,
+        child(resources, "private_grafana")["deployable"] is False,
         "Grafana must not be deployable",
     )
     nb.require(
-        candidates["resources"]["socrat_2_openssh"]["deployable"] is False,
+        child(resources, "socrat_2_openssh")["deployable"] is False,
         "socrat-2 SSH must not be deployable",
     )
     nb.require(
         candidates["pilot_users"] == ["owner", "tim"],
         "pilot users must stay owner and tim",
     )
-    routers = candidates["routers"]
+    routers = child(candidates, "routers")
     nb.require(routers["required"] == 1, "SSH has one routing peer")
     nb.require(routers.get("ha") is False, "route HA is false")
     nb.require(
@@ -101,23 +143,25 @@ def assert_candidates(candidates) -> None:
     nb.require(routers["new_machines_approved"] is False, "new machines were not approved")
 
 
-def scope_matches_chart(chart, delta) -> dict[str, object]:
+def scope_matches_chart(chart: _JSON, delta: _JSON) -> _JSON:
     """Summarize the chart's CRD watch scopes for the given Helm delta."""
-    watched = list(chart["watchNamespaces"])
-    crd = chart["kubernetesCRD"]["namespaces"]
+    watched = strings(chart["watchNamespaces"])
+    crd = strings(child(chart, "kubernetesCRD")["namespaces"])
     return {
         "watch_namespaces": watched,
         "netbird_edge_watched": "netbird-edge" in watched,
         "netbird_pilot_watched": "netbird-pilot" in watched,
-        "crd_namespaces": list(crd),
-        "crd_label": chart["kubernetesCRD"]["labelSelector"],
+        "crd_namespaces": crd,
+        "crd_label": child(chart, "kubernetesCRD")["labelSelector"],
         "delta_applied": False,
         "would_add": delta["add_watch_namespace"],
         "argo_automated_self_heal": delta["argo_automated_self_heal"],
     }
 
 
-def report(inputs, candidates, audit, chart, delta) -> dict[str, object]:
+def report(
+    inputs: _JSON, candidates: _JSON, audit: _JSON, chart: _JSON, delta: _JSON
+) -> _JSON:
     """Keep internal bootstrap and edge publication as separate gates.
 
     UDP 3478 not listening is the preexisting state. Requiring it before apply is
@@ -141,13 +185,14 @@ def report(inputs, candidates, audit, chart, delta) -> dict[str, object]:
         internal_blockers.append(message)
         edge_blockers.append(message)
     try:
-        nb.port_forward_sources(audit.get("port_forward_cidrs"))
+        audited_sources(audit)
     except ValueError as exc:
         internal_blockers.append(str(exc))
     udp_listening = audit.get("udp_3478_listening") is True
     if udp_listening:
         edge_blockers.append(
-            "UDP 3478 already has a preexisting listener. Edge publication must not bind STUN on top of it"
+            "UDP 3478 already has a preexisting listener. Edge publication must not bind STUN"
+            " on top of it"
         )
     if (
         audit.get("traefik_watches_netbird_edge") is not True
@@ -156,7 +201,7 @@ def report(inputs, candidates, audit, chart, delta) -> dict[str, object]:
         edge_blockers.append(
             "Traefik ingress watch does not include netbird-edge, so the rendered Ingress is inert"
         )
-    if audit.get("traefik_watches_netbird_pilot") is True or scope["netbird_pilot_watched"] is True:
+    if audit.get("traefik_watches_netbird_pilot") is True or scope["netbird_pilot_watched"]:
         message = "Traefik must not watch netbird-pilot; that Role can read the runtime secret"
         internal_blockers.append(message)
         edge_blockers.append(message)
@@ -169,21 +214,27 @@ def report(inputs, candidates, audit, chart, delta) -> dict[str, object]:
         edge_blockers.append(message)
     if delta.get("applied") is not False or delta.get("verified") is not False:
         edge_blockers.append("Traefik scope delta must stay unapplied and unverified in git")
+    resources = child(candidates, "resources")
     network_blockers = [
-        candidates["resources"]["private_grafana"]["reason"],
-        candidates["resources"]["socrat_2_openssh"]["reason"],
-        "SSH has one routing peer, socrat-0. socrat-2 is not a second router and Grafana is not route HA. Existing-node placement is unresolved and this control plane does not generate host routers.",
-        "Authentik OIDC is approved and not configured. localAuthDisabled cannot be true on first boot.",
+        child(resources, "private_grafana")["reason"],
+        child(resources, "socrat_2_openssh")["reason"],
+        "SSH has one routing peer, socrat-0. socrat-2 is not a second router and Grafana is not"
+        " route HA. Existing-node placement is unresolved and this control plane does not generate"
+        " host routers.",
+        "Authentik OIDC is approved and not configured. localAuthDisabled cannot be true on first"
+        " boot.",
         "Authentik groups claim is not verified.",
-        "v0.82.0 simplified config cannot disable the Default allow-all policy. Delete it before any enrollment.",
-        "Owner signup password is not reachable on the public forwarder. /api/setup stays denied except loopback.",
+        "v0.82.0 simplified config cannot disable the Default allow-all policy. Delete it before"
+        " any enrollment.",
+        "Owner signup password is not reachable on the public forwarder. /api/setup stays denied"
+        " except loopback.",
     ]
     return {
         "apply_allowed": not edge_blockers,
         "internal_apply_allowed": not internal_blockers,
         "edge_apply_allowed": not edge_blockers,
         "network_grant_allowed": False,
-        "approved_fqdn": candidates["management_fqdn"]["value"],
+        "approved_fqdn": child(candidates, "management_fqdn")["value"],
         "pilot_users": candidates["pilot_users"],
         "management_ha": False,
         "udp_3478_preexisting": udp_listening,
@@ -196,7 +247,7 @@ def report(inputs, candidates, audit, chart, delta) -> dict[str, object]:
     }
 
 
-def assert_safe_manifests(docs, publication="internal") -> None:
+def assert_safe_manifests(docs: list[_JSON], publication: str = "internal") -> None:
     """Assert that internal publication omits Service, Ingress, and NodePort; edge may add them."""
     nb.require(publication in ("internal", "edge"), "publication invalid")
     namespaces = set()
@@ -211,8 +262,9 @@ def assert_safe_manifests(docs, publication="internal") -> None:
                 kind not in {"Service", "Ingress"},
                 "internal apply has no Service or Ingress",
             )
-        name = doc["metadata"]["name"]
-        namespace = doc["metadata"].get("namespace")
+        metadata = child(doc, "metadata")
+        name = metadata["name"]
+        namespace = metadata.get("namespace")
         if kind == "Namespace":
             namespaces.add(name)
         else:
@@ -244,7 +296,7 @@ def assert_safe_manifests(docs, publication="internal") -> None:
     nb.require(runtime_refs == [nb.NS], "runtime secret reference must stay in netbird-pilot")
 
 
-def plan_document(manifest) -> dict[str, object]:
+def plan_document(manifest: Path) -> _JSON:
     """Describe the annotated apply plan for a rendered manifest document."""
     return {
         "manifest": manifest.name,
@@ -270,11 +322,11 @@ def plan_document(manifest) -> dict[str, object]:
     }
 
 
-def render_publication(inputs, out, stage, audit) -> None:
+def render_publication(inputs: _JSON, out: Path, stage: str, audit: _JSON) -> None:
     """Render and validate the control plane into the requested publication stage."""
     if stage == "internal":
         nb.render_control_plane(
-            inputs, out, nb.port_forward_sources(audit.get("port_forward_cidrs"))
+            inputs, out, audited_sources(audit)
         )
         return
     nb.validate_control_plane(inputs)
@@ -283,7 +335,7 @@ def render_publication(inputs, out, stage, audit) -> None:
         yaml.safe_dump_all(nb.manifests(inputs, "edge"), handle, sort_keys=False)
 
 
-def apply_argv(manifest, context, publication="internal") -> list[str]:
+def apply_argv(manifest: Path, context: object, publication: _Stage = "internal") -> list[str]:
     """Validate the rendered manifest and return the explicit kubectl apply command."""
     nb.require(
         nb.text(context) and context not in {"", "current", "default"},
@@ -294,12 +346,12 @@ def apply_argv(manifest, context, publication="internal") -> list[str]:
         not manifest.resolve().is_relative_to(ROOT),
         "manifest must stay outside the worktree",
     )
-    docs = list(yaml.safe_load_all(manifest.read_text()))
+    docs = rows(list(yaml.safe_load_all(manifest.read_text())))
     assert_safe_manifests(docs, publication)
     return [
         "kubectl",
         "--context",
-        context,
+        cast("str", context),
         "apply",
         "--server-side",
         "--field-manager",
@@ -324,11 +376,11 @@ def main() -> None:
     a = p.parse_args()
     nb.require(
         a.command != "apply",
-        "Deployments are exclusively managed by root -> netbird Argo CD; commit chart/values instead",
+        "Deployments are exclusively managed by root -> netbird Argo CD; commit chart/values",
     )
     candidates = load_json(a.candidates)
     audit = load_json(a.audit)
-    chart = yaml.safe_load((ROOT / "charts/traefik-edge/values.yaml").read_text())
+    chart = cast("_JSON", yaml.safe_load((ROOT / "charts/traefik-edge/values.yaml").read_text()))
     delta = load_json(ROOT / "deploy/netbird/traefik-scope-delta.json")
     if a.command == "scope":
         print(json.dumps(scope_matches_chart(chart, delta), indent=2))
@@ -346,24 +398,26 @@ def main() -> None:
             msg = "control plane apply is blocked"
             raise ValueError(msg)
         return
-    nb.require(a.stage in ("internal", "edge"), "stage required")
+    stage = cast("_Stage", a.stage)
+    nb.require(stage in ("internal", "edge"), "stage required")
     nb.require(
-        status["internal_apply_allowed" if a.stage == "internal" else "edge_apply_allowed"],
-        a.stage + " apply is blocked",
+        status["internal_apply_allowed" if stage == "internal" else "edge_apply_allowed"],
+        stage + " apply is blocked",
     )
     nb.require(a.out is not None, "--out required")
+    out = cast("Path", a.out)
     nb.require(
-        not a.out.resolve().is_relative_to(ROOT),
+        not out.resolve().is_relative_to(ROOT),
         "--out must be outside the Git worktree",
     )
-    render_publication(inputs, a.out, a.stage, audit)
-    manifest = a.out / "management.yaml"
-    nb.dump(a.out / "plan.json", plan_document(manifest))
+    render_publication(inputs, out, stage, audit)
+    manifest = out / "management.yaml"
+    nb.dump(out / "plan.json", plan_document(manifest))
     if a.command == "plan":
         print("Plan written; kubectl was not run and Argo was not synced")
         return
     nb.require(a.confirm_apply == CONFIRM, "apply confirmation phrase mismatch")
-    argv = apply_argv(manifest, a.context, a.stage)
+    argv = apply_argv(manifest, a.context, stage)
     if a.print_only:
         print(json.dumps({"argv": argv, "executed": False}))
         return

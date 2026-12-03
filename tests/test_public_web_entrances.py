@@ -1,6 +1,7 @@
 """Guard the NL watch/RBAC boundary against undeclared rendered Ingress hosts."""
 
 import re
+from pathlib import Path
 
 import pytest
 import yaml
@@ -13,6 +14,14 @@ CAT = REGISTRY["hosts"]
 WATCH = set(yaml.safe_load(VALUES.read_text())["watchNamespaces"])
 
 
+HOME_ONLY = {
+    ("mariadb", "phpmyadmin"): "mariadb.socrat.alchemmist.xyz",
+    ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
+    ("redis", "redisinsight"): "redis.socrat.alchemmist.xyz",
+    ("tavrik", "tavrik"): "tavrik.antropophag.ru",
+}
+
+
 def check_ingress(doc: dict, fallback: str) -> None:
     """Reject unknown hosts, catch-all routes and unscoped TLS in catalog namespaces."""
     if doc.get("kind") != "Ingress":
@@ -20,14 +29,10 @@ def check_ingress(doc: dict, fallback: str) -> None:
     ns = doc["metadata"].get("namespace", fallback)
     spec = doc["spec"]
     if ns not in CAT:
-        # These private application routes exist on HOME; never grant an NL watch.
-        private = {
-            ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
-            ("redis", "redisinsight"): "redis.socrat.alchemmist.xyz",
-        }
+        # These explicitly approved routes exist only on HOME; never grant an NL watch.
         key = (ns, doc["metadata"].get("name"))
-        assert ns not in WATCH and key in private, ("undeclared ingress", key)
-        allowed = {private[key]}
+        assert ns not in WATCH and key in HOME_ONLY, ("undeclared ingress", key)
+        allowed = {HOME_ONLY[key]}
     else:
         allowed = {
             host
@@ -97,14 +102,39 @@ def test_effective_nl_discovery_scope() -> None:
         assert set(scope.split(",")) == approved
 
 
-def test_public_ingresses() -> None:
+def _manifest_files(path: Path, *, recurse: bool) -> list[Path]:
+    files = path.rglob("*") if recurse else path.iterdir()
+    return sorted(f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"})
+
+
+def test_recursive_ingress_scope(tmp_path: Path) -> None:
+    """Nested manifests belong to recursive sources, not their shallow neighbors."""
+    nested = tmp_path / "tenant"
+    nested.mkdir()
+    files = [nested / ("ui" + ext) for ext in (".yaml", ".yml", ".json")]
+    for file in files:
+        file.touch()
+    assert _manifest_files(tmp_path, recurse=False) == []
+    assert _manifest_files(tmp_path, recurse=True) == sorted(files)
+    with pytest.raises(AssertionError):
+        check_ingress(
+            {
+                "kind": "Ingress",
+                "metadata": {"name": "phpmyadmin"},
+                "spec": {"rules": [{"host": "other.socrat.alchemmist.xyz"}]},
+            },
+            "mariadb",
+        )
+
+
+def production_documents():
     """Inspect local Argo charts with their actual release names and production values."""
     targets, _ = argocd_targets()
     for target in targets:
         docs = render(target)
         assert docs is not None, target["id"]
         for doc in docs:
-            check_ingress(doc, target["namespace"])
+            yield doc, target["namespace"]
     for app in (ROOT / "deploy/argocd/apps").glob("*.yaml"):
         spec = yaml.safe_load(app.read_text())["spec"]
         for src in spec.get("sources", [spec.get("source", {})]):
@@ -113,10 +143,119 @@ def test_public_ingresses() -> None:
             path = ROOT / src["path"]
             if (path / "Chart.yaml").exists():
                 continue
-            for file in path.glob("*.yaml"):
+            for file in _manifest_files(
+                path, recurse=src.get("directory", {}).get("recurse") is True
+            ):
                 for doc in yaml.safe_load_all(file.read_text()):
                     if doc:
-                        check_ingress(doc, spec["destination"]["namespace"])
+                        yield doc, spec["destination"]["namespace"]
+
+
+POD_SPEC_PATH = {
+    "Pod": (),
+    "Deployment": ("template", "spec"),
+    "ReplicaSet": ("template", "spec"),
+    "ReplicationController": ("template", "spec"),
+    "DaemonSet": ("template", "spec"),
+    "StatefulSet": ("template", "spec"),
+    "Job": ("template", "spec"),
+    "CronJob": ("jobTemplate", "spec", "template", "spec"),
+}
+
+
+def check_issuer_dns(doc: dict, namespace: str) -> None:
+    """Check actual Pod specs, not chart value names or unrelated ConfigMap strings."""
+    kind = doc["kind"]
+    if kind == "List":
+        for item in doc["items"]:
+            check_issuer_dns(item, namespace)
+    if kind not in POD_SPEC_PATH:
+        return
+    spec = doc["spec"]
+    for key in POD_SPEC_PATH[kind]:
+        spec = spec[key]
+    for alias in spec.get("hostAliases", []):
+        for name in alias["hostnames"]:
+            assert name.lower().rstrip(".") != "auth.socrat.alchemmist.xyz", (
+                "pinned issuer",
+                namespace,
+                kind,
+                doc["metadata"]["name"],
+            )
+
+
+def test_rendered_issuer_dns() -> None:
+    """Catch template-only aliases even when the values registry is empty."""
+    for doc, namespace in production_documents():
+        check_issuer_dns(doc, namespace)
+
+
+@pytest.mark.parametrize("kind", POD_SPEC_PATH)
+def test_issuer_alias_rejected_in_pod_templates(kind: str) -> None:
+    spec = {"hostAliases": [{"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}]}
+    for key in reversed(POD_SPEC_PATH[kind]):
+        spec = {key: spec}
+    doc = {"kind": kind, "metadata": {"name": "fixture"}, "spec": spec}
+    with pytest.raises(AssertionError, match="pinned issuer"):
+        check_issuer_dns({"kind": "List", "items": [doc]}, "fixture")
+
+
+def test_public_ingresses() -> None:
+    for doc, namespace in production_documents():
+        check_ingress(doc, namespace)
+
+
+def test_public_https() -> None:
+    expected = {
+        host
+        for hosts in CAT.values()
+        for host, policy in hosts.items()
+        if policy.get("route", "web") == "web"
+    }
+    expected.update(HOME_ONLY.values())
+    routes = set()
+    certificates = set()
+    errors = []
+    for doc, namespace in production_documents():
+        if doc["kind"] != "Ingress":
+            continue
+        spec = doc["spec"]
+        annotations = doc["metadata"].get("annotations", {})
+        secured = {
+            host
+            for tls in spec.get("tls", [])
+            if tls.get("secretName")
+            for host in tls.get("hosts", [])
+        }
+        certificates.update(secured)
+        shared_tls = (
+            annotations.get("traefik.ingress.kubernetes.io/router.tls") == "true"
+            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints") == "websecure"
+        )
+        for rule in spec.get("rules", []):
+            host = rule.get("host")
+            if host:
+                routes.add(host)
+                if host not in secured and not shared_tls:
+                    errors.append(
+                        f"{namespace}/{doc['metadata']['name']}: {host} lacks explicit HTTPS routing"
+                    )
+    # Argo CD is an upstream chart, not part of the local Helm render set.
+    app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
+    source = next(s for s in app["spec"]["sources"] if s.get("chart") == "argo-cd")
+    (path,) = source["helm"]["valueFiles"]
+    ingress = yaml.safe_load((ROOT / path.removeprefix("$values/")).read_text())["server"][
+        "ingress"
+    ]
+    if ingress["enabled"] and ingress.get("tls") is True:
+        routes.add(ingress["hostname"])
+        certificates.add(ingress["hostname"])
+    errors.extend(f"{host}: no HTTPS route" for host in sorted(expected - routes))
+    errors.extend(
+        f"{host}: no TLS certificate reference"
+        for host in sorted((expected | routes) - certificates)
+    )
+    assert not errors, "\n".join(errors)
 
 
 @pytest.mark.parametrize("host", ["*.alchemmist.xyz", "private.alchemmist.xyz", None])

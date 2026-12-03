@@ -8,12 +8,28 @@ import sys
 import yaml
 
 from ci.quality.closed_root_owners import CATALOG, owner_render
+from ci.quality.closed_status_owner import owner_objects as status_objects
 from services.public_entry.route_bundle import compose
 
-OWNERS = ("blog", "monori", "wishlist", "lms")
+ADAPTERS = {
+    "blog": "blog",
+    "monori": "monori",
+    "wishlist": "wishlist",
+    "lms": "lms",
+    "format-quorum": "format_quorum",
+    "wiki-runtime": "wiki",
+    "status": "status",
+    "remark42": "remark42",
+    "img-proxy": "img_proxy",
+    "umami": "umami",
+    "pr-agent": "pr_agent",
+    "venice-api": "venice",
+}
+OWNERS = tuple(ADAPTERS)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
+    """Render the requested fixture or return a nonzero validation status."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--owner", action="append", required=True, choices=OWNERS)
     owners = parser.parse_args(argv).owner
@@ -25,21 +41,16 @@ def main(argv=None):
         fragments = []
         for owner in owners:
             stage = f"owner {owner}"
-            adapter = importlib.import_module(f"services.public_entry.routes.{owner}")
-            fragments.append(adapter.compile_route(owner_render(owner=owner), catalog))
+            adapter = importlib.import_module(f"services.public_entry.routes.{ADAPTERS[owner]}")
+            objects = status_objects() if owner == "status" else owner_render(owner=owner)
+            fragments.append(adapter.compile_route(objects, catalog))
         stage = "bundle"
         output = yaml.safe_dump(compose(fragments), sort_keys=True)
     except (ValueError, OSError, subprocess.CalledProcessError, yaml.YAMLError) as exc:
-        print(
-            f"Rejected {stage} ({type(exc).__name__}); no routes emitted.",
-            file=sys.stderr,
-        )
+        sys.stderr.write(f"Rejected {stage} ({type(exc).__name__}); no routes emitted.\n")
         return 1
     except ImportError:
-        print(
-            f"Internal adapter load failure at {stage}; no routes emitted.",
-            file=sys.stderr,
-        )
+        sys.stderr.write(f"Internal adapter load failure at {stage}; no routes emitted.\n")
         return 2
     sys.stdout.write(output)
     return 0

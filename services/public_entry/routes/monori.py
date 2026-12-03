@@ -1,16 +1,19 @@
 """File-provider translation of the reviewed Monori frontend owner only."""
 
+from ci.quality.closed_root_backend import Obj
 from ci.quality.closed_root_owners import eligible
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Reject owner drift; retain native frontend routing and Host forwarding."""
     try:
         admitted = eligible(objects, catalog, owner="monori")
     except (KeyError, TypeError, AttributeError) as exc:
-        raise ValueError("unsupported Monori owner observations") from exc
+        message = "unsupported Monori owner observations"
+        raise ValueError(message) from exc
     if not admitted:
-        raise ValueError("Monori frontend owner contract not admitted")
+        message = "Monori frontend owner contract not admitted"
+        raise ValueError(message)
     return {
         "http": {
             "routers": {
@@ -18,9 +21,7 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                     "entryPoints": ["websecure"],
                     "tls": {},
                     "rule": "Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)",
-                    "priority": len(
-                        "Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)".encode()
-                    ),
+                    "priority": len(b"Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)"),
                     "service": "monori-frontend",
                 }
             },
@@ -28,9 +29,7 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                 "monori-frontend": {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [
-                            {"url": "http://monori.monori.svc.cluster.local:80"}
-                        ],
+                        "servers": [{"url": "http://monori.monori.svc.cluster.local:80"}],
                     }
                 }
             },

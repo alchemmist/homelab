@@ -1,9 +1,10 @@
 """Compile only the reviewed www blog owner; never the shared apex or object routes."""
 
+from ci.quality.closed_root_backend import Obj, view
 from ci.quality.closed_root_owners import eligible
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Return the native all-method root route after complete owner admission.
 
     This fragment covers www only. TLS material and admission of other owners
@@ -11,11 +12,14 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
     """
     try:
         if not eligible(objects, catalog, owner="blog"):
-            raise ValueError("blog owner drift")
-        if any(o.get("metadata", {}).get("deletionTimestamp") for o in objects):
-            raise ValueError("blog owner is deleting")
+            message = "blog owner drift"
+            raise ValueError(message)
+        if any(view(o.get("metadata", {})).get("deletionTimestamp") for o in objects):
+            message = "blog owner is deleting"
+            raise ValueError(message)
     except (KeyError, TypeError, AttributeError) as exc:
-        raise ValueError("invalid blog owner input") from exc
+        message = "invalid blog owner input"
+        raise ValueError(message) from exc
     return {
         "http": {
             "routers": {
@@ -23,17 +27,13 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                     "entryPoints": ["websecure"],
                     "tls": {},
                     "rule": "Host(`www.alchemmist.xyz`) && PathPrefix(`/`)",
-                    "priority": len(
-                        "Host(`www.alchemmist.xyz`) && PathPrefix(`/`)".encode()
-                    ),
+                    "priority": len(b"Host(`www.alchemmist.xyz`) && PathPrefix(`/`)"),
                     "service": "blog-native",
                 }
             },
             "services": {
                 "blog-native": {
-                    "loadBalancer": {
-                        "servers": [{"url": "http://blog.blog.svc.cluster.local:80"}]
-                    }
+                    "loadBalancer": {"servers": [{"url": "http://blog.blog.svc.cluster.local:80"}]}
                 }
             },
         }

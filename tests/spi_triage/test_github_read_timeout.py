@@ -132,6 +132,16 @@ class GitHubReadTimeoutTests(unittest.TestCase):
 class EngineReadRecoveryTests(unittest.TestCase):
     """Tests for engine recovery from GitHub read timeouts."""
 
+    # Declared here so that a rebind inside a test body stays an attribute
+    # assignment. Without this mypy scopes self.store to the method and every
+    # later read fails with 'Cannot determine type of store'.
+    tmp: object
+    store: "f.Store"
+    engine: "f.Engine"
+    github: "f.GitHub"
+    model: "f.Model"
+    evidence: "f.Evidence"
+
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
 

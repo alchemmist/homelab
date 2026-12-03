@@ -17,7 +17,7 @@ spec:
       valueFiles:
         - ../../deploy/wishlist/values.yaml
       parameters:
-        - {name: publicWeb, value: 'true'}
+        - {name: publicWeb, value: "true"}
   destination:
     namespace: wishlist
     server: https://kubernetes.default.svc

@@ -7,6 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from ci.quality.common import command
 from services.public_entry.route_cli import OWNERS
 
 
@@ -19,11 +20,13 @@ class RouteInstaller:
     in this directory and no other directory is modified.
     """
 
-    def __init__(self, directory: Path):
-        directory = Path(directory)
+    def __init__(self, directory: Path | str) -> None:
+        """Create a fresh staging directory inside a trusted parent."""
+        directory = Path(directory).absolute()
         directory.mkdir(mode=0o700, parents=False, exist_ok=False)
         self.directory = directory
-        self._identity = directory.stat().st_dev, directory.stat().st_ino
+        info = directory.stat()
+        self._identity = info.st_dev, info.st_ino
 
     def stage(self, owners: tuple[str, ...]) -> None:
         """Compile an explicit nonempty owner set; never accept arbitrary route bytes."""
@@ -33,42 +36,52 @@ class RouteInstaller:
             or any(type(o) is not str or o not in OWNERS for o in owners)
             or len(set(owners)) != len(owners)
         ):
-            raise ValueError("explicit distinct reviewed owners required")
+            message = "explicit distinct reviewed owners required"
+            raise ValueError(message)
         argv = [sys.executable, "-E", "-m", "services.public_entry.route_cli"]
         for owner in owners:
             argv.extend(("--owner", owner))
         # The checked-out compiler, not a caller-provided validation predicate,
         # supplies the complete candidate. Capture diagnostics without logging them.
-        proc = subprocess.run(
-            argv,
-            cwd=Path(__file__).resolve().parents[2],
-            capture_output=True,
-            timeout=90,
-            check=False,
-        )
-        if proc.returncode or not proc.stdout.strip():
-            raise ValueError("route compilation rejected")
-        candidate = proc.stdout
+        try:
+            proc = command(argv, timeout=90, allowed=range(-128, 256))
+        except subprocess.TimeoutExpired:
+            message = "route compilation timed out before publication"
+            raise TimeoutError(message) from None
+        if proc.returncode:
+            message = f"route compilation rejected (exit {proc.returncode})"
+            raise ValueError(message)
+        if not proc.stdout.strip():
+            message = "route compiler emitted no snapshot"
+            raise ValueError(message)
+        candidate = proc.stdout.encode()
+        self._replace(candidate)
+
+    def _replace(self, candidate: bytes) -> None:
+        """Replace only the owned routes file, relative to the verified directory fd."""
         fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         temporary = None
         try:
             info = os.fstat(fd)
             if (info.st_dev, info.st_ino) != self._identity:
-                raise ValueError("directory identity changed")
+                message = "directory identity changed"
+                raise ValueError(message)
             # Unknown fragments could retain routes or overwrite TLS ownership.
-            if set(os.listdir(fd)) - {"routes.yaml"}:
-                raise ValueError("unexpected fragment in dedicated directory")
+            with os.scandir(fd) as entries:
+                unexpected = any(entry.name != "routes.yaml" for entry in entries)
+            if unexpected:
+                message = "unexpected fragment in dedicated directory"
+                raise ValueError(message)
             try:
                 target = os.stat("routes.yaml", dir_fd=fd, follow_symlinks=False)
                 if not stat.S_ISREG(target.st_mode) or target.st_nlink != 1:
-                    raise ValueError("unsafe publication target")
+                    message = "unsafe publication target"
+                    raise ValueError(message)
             except FileNotFoundError:
                 pass
             # Temporary suffix is not a provider configuration extension.
             basename = ".candidate-" + secrets.token_hex(16)
-            out = os.open(
-                basename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd
-            )
+            out = os.open(basename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
             temporary = basename
             with os.fdopen(out, "wb") as stream:
                 stream.write(candidate)

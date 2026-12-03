@@ -1,13 +1,13 @@
 """Render, but never install, one namespace-bound disposable Monori file runtime."""
 
 import argparse
-import subprocess
 import sys
 from pathlib import Path
 
 import yaml
 
 from ci.quality.closed_root_owners import CATALOG, owner_render
+from ci.quality.common import command
 from services.public_entry.route_bundle import compose
 from services.public_entry.routes.monori import compile_route
 
@@ -16,16 +16,13 @@ CHART = Path(__file__).resolve().parents[2] / "deploy/public-web/file-runtime"
 
 
 def render(site: str, *, allow_frontend: bool = False) -> str:
+    """Compile reviewed manifests without contacting a cluster."""
     node = SITES[site]
     namespace = f"public-file-fixture-monori-{site}"
     routes = compose(
-        [
-            compile_route(
-                owner_render(owner="monori"), yaml.safe_load(CATALOG.read_text())
-            )
-        ]
+        [compile_route(owner_render(owner="monori"), yaml.safe_load(CATALOG.read_text()))]
     )
-    chart = subprocess.check_output(
+    chart = command(
         [
             "helm",
             "template",
@@ -37,8 +34,8 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
             "enabled=true,disposableFixture=true,fixtureSecretName=monori-disposable-tls,"
             f"routeConfigMapName=monori-compiled,nodeName={node},monoriFixtureEgress={str(allow_frontend).lower()}",
         ]
-    )
-    docs = [
+    ).stdout
+    docs: list[object] = [
         {
             "apiVersion": "v1",
             "kind": "ConfigMap",
@@ -47,15 +44,17 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         }
     ]
     docs.extend(yaml.safe_load_all(chart))
+    checked = []
     for doc in docs:
         if (
             not isinstance(doc, dict)
             or not isinstance(doc.get("metadata"), dict)
-            or doc.get("kind")
-            not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
+            or doc.get("kind") not in {"ConfigMap", "Deployment", "Service", "NetworkPolicy"}
             or doc["metadata"].get("namespace") != namespace
         ):
-            raise ValueError("unexpected fixture resource")
+            message = "unexpected fixture resource"
+            raise ValueError(message)
+        checked.append(doc)
     runtime = "monori-file-runtime"
     expected = {
         ("v1", "ConfigMap", "monori-compiled"),
@@ -65,18 +64,17 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
         ("networking.k8s.io/v1", "NetworkPolicy", runtime),
         ("networking.k8s.io/v1", "NetworkPolicy", runtime + "-monori-egress"),
     }
-    for doc in docs:
+    for doc in checked:
         identity = (doc.get("apiVersion"), doc["kind"], doc["metadata"].get("name"))
-        if (
-            not all(isinstance(part, str) for part in identity)
-            or identity not in expected
-        ):
-            raise ValueError("unexpected fixture resource")
+        if not all(isinstance(part, str) for part in identity) or identity not in expected:
+            message = "unexpected fixture resource"
+            raise ValueError(message)
         expected.remove(identity)
     if expected:
-        raise ValueError("unexpected fixture resource")
+        message = "unexpected fixture resource"
+        raise ValueError(message)
     # Emit isolation policies before the workload for first-time consumers.
-    docs.sort(
+    checked.sort(
         key=lambda doc: {
             "NetworkPolicy": 0,
             "ConfigMap": 1,
@@ -84,15 +82,17 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
             "Deployment": 3,
         }[doc["kind"]]
     )
-    return yaml.safe_dump_all(docs, explicit_start=True)
+    return yaml.safe_dump_all(checked, explicit_start=True)
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
+    """Render the requested fixture or return a nonzero validation status."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--site", choices=SITES, required=True)
     parser.add_argument("--allow-frontend", action="store_true")
     args = parser.parse_args(argv)
     sys.stdout.write(render(args.site, allow_frontend=args.allow_frontend))
+    return 0
 
 
 if __name__ == "__main__":

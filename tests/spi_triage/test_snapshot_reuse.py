@@ -166,7 +166,7 @@ class ReviewReuseTests(unittest.TestCase):
         m, proof = self.prepare(issues)
         current = copy.deepcopy(issues)
         current[0]["updated_at"] = "second"
-        saved = []
+        saved: list[ProofProgress] = []
         m.call = Mock(side_effect=Failure("LLM_ADMISSION_DEFERRED"))
         with pytest.raises(Failure):
             m.match(f.event(), current, proof, saved.append)
@@ -181,7 +181,12 @@ class ReviewReuseTests(unittest.TestCase):
         m = Model(Mock(), "fake")
         saved = []
 
-        def choose(_task, data, _schema, _deadline) -> dict[str, object]:
+        def choose(
+            _task: object,
+            data: dict[str, list[IssueRow]],
+            _schema: object,
+            _deadline: object,
+        ) -> dict[str, object]:
             return dict(GOOD, issue_number=data["open_issues"][0]["number"])
 
         m.call = Mock(side_effect=choose)
@@ -200,7 +205,12 @@ class ReviewReuseTests(unittest.TestCase):
         saved = []
         calls = [0]
 
-        def choose(_task, data, _schema, _deadline) -> dict[str, object]:
+        def choose(
+            _task: object,
+            data: dict[str, list[IssueRow]],
+            _schema: object,
+            _deadline: object,
+        ) -> dict[str, object]:
             calls[0] += 1
             if calls[0] == 8:
                 msg = "LLM_ADMISSION_DEFERRED"
@@ -236,6 +246,14 @@ class ReviewReuseTests(unittest.TestCase):
 
 class EarlyFenceTests(unittest.TestCase):
     """Tests for the early publication fence."""
+
+    # Declared at class level so the rebind below (self.store = Store(self.store.path))
+    # stays an attribute assignment rather than a method-local definition.
+    store: "f.Store"
+    engine: "f.Engine"
+    github: Mock
+    model: Mock
+    evidence: Mock
 
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
@@ -315,6 +333,13 @@ class EarlyFenceTests(unittest.TestCase):
 class ChurnPublicationTests(unittest.TestCase):
     """Tests for publication under catalog churn."""
 
+    # See EarlyFenceTests: the annotation keeps self.store a class-level attribute.
+    store: "f.Store"
+    engine: "f.Engine"
+    github: Mock
+    model: Mock
+    evidence: Mock
+
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
 
@@ -348,7 +373,7 @@ class ChurnPublicationTests(unittest.TestCase):
             evidence = Mock()
             bundle_count = [0]
 
-            def collect(event) -> dict[str, object]:
+            def collect(event: dict[str, object]) -> dict[str, object]:
                 bundle_count[0] += 1
                 return {
                     "bundle": prepare_bundle(
@@ -364,9 +389,9 @@ class ChurnPublicationTests(unittest.TestCase):
                 }
 
             evidence.collect.side_effect = collect
-            stored = {}
+            stored: dict[str, bytes] = {}
 
-            def upload(key, raw) -> dict[str, object]:
+            def upload(key: str, raw: bytes) -> dict[str, object]:
                 if key in stored:
                     assert stored[key] == raw
                 stored[key] = raw
@@ -391,8 +416,8 @@ class ChurnPublicationTests(unittest.TestCase):
                 storage_backend="s3",
                 delivery=SimpleNamespace(links=links, signal=Mock()),
             )
-            jobs = []
-            publications = []
+            jobs: list[tuple[str, dict[str, object]]] = []
+            publications: list[str] = []
             for index in range(4):
                 event = f.event(start="2026-11-03T13:00:0%dZ" % index)
                 key = self.store.enqueue(event)["job_id"]
@@ -404,11 +429,12 @@ class ChurnPublicationTests(unittest.TestCase):
                 self.store.save(key, 3, self.store.get(key)["result"], state="retry")
                 with self.store.db() as c:
                     c.execute("update jobs set available=999999,lease=0 where id=?", (key,))
+                episode = str(event["episode"])
                 links.record_card_receipt(
-                    event["episode"],
+                    episode,
                     {
-                        "key": "Test/spi/" + event["episode"],
-                        "episode": event["episode"],
+                        "key": "Test/spi/" + episode,
+                        "episode": episode,
                         "immutable_key": True,
                         "copies": [
                             {"chat_id": 1, "message_id": index + 1},
@@ -418,7 +444,9 @@ class ChurnPublicationTests(unittest.TestCase):
                 )
                 jobs.append((key, event))
 
-            def post(method, path, body) -> dict[str, object]:
+            def post(
+                method: str, path: str, body: dict[str, str]
+            ) -> dict[str, object]:
                 assert method == "POST"
                 assert path == "/issues/1/comments"
                 assert "fake " not in body["body"]
@@ -432,6 +460,7 @@ class ChurnPublicationTests(unittest.TestCase):
             github.request.side_effect = post
             # First prepared job writes; each following prepared report is now stale.
             for index, (key, event) in enumerate(jobs):
+                episode = str(event["episode"])
                 with self.store.db() as c:
                     c.execute("update jobs set available=? where id=?", (now[0], key))
                 assert self.store.claim()["job_id"] == key
@@ -448,12 +477,12 @@ class ChurnPublicationTests(unittest.TestCase):
                 engine.run("publish", key)
                 engine.run("publish", key)
                 assert self.store.get(key)["state"] == "complete"
-                assert links.snapshot(event["episode"])["url"] == publications[-1]
+                assert links.snapshot(episode)["url"] == publications[-1]
                 links.request = Mock(
                     return_value=(
                         200,
                         {
-                            "key": "Test/spi/" + event["episode"],
+                            "key": "Test/spi/" + episode,
                             "updated": [
                                 {"chat_id": 1, "message_id": index + 1},
                                 {"chat_id": 2, "message_id": index + 1},
@@ -463,7 +492,7 @@ class ChurnPublicationTests(unittest.TestCase):
                     )
                 )
                 links.once()
-                assert links.snapshot(event["episode"])["state"] == "applied"
+                assert links.snapshot(episode)["state"] == "applied"
                 links.request.assert_called_once()
                 for object_key, raw in storage_objects(
                     self.store.get(key)["result"]["evidence"]["bundle"]

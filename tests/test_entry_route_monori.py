@@ -1,18 +1,33 @@
 """Offline owner render and fail-closed translation evidence."""
 
 import copy
+import importlib
+import re
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 
 from services.public_entry.routes.monori import compile_route
+from tests.entry_route_view import (
+    Doc,
+    load_balancer_of,
+    metadata_name,
+    path_of,
+    router_of,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
+# The synthetic adapter failure this test injects. Pinning the exact text on both
+# sides means the CLI check cannot pass on a reason other than the one raised.
+CAUSE = "synthetic validator reason"
 
-def test_owner_render_and_drift():
+
+def render_monori() -> list[Doc]:
+    """Helm-render the reviewed Monori release with its pinned public host."""
     rendered = subprocess.run(
         [
             "helm",
@@ -28,32 +43,42 @@ def test_owner_render_and_drift():
         capture_output=True,
         text=True,
     ).stdout
-    objects = [o for o in yaml.safe_load_all(rendered) if o]
+    return [o for o in yaml.safe_load_all(rendered) if o]
+
+
+def test_owner_render_and_drift() -> None:
+    objects = render_monori()
     catalog = yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())
     result = compile_route(objects, catalog)
-    assert result["http"]["services"]["monori-frontend"]["loadBalancer"]["servers"] == [
-        {"url": "http://monori.monori.svc.cluster.local:80"}
-    ]
+    load_balancer = load_balancer_of(result, "monori-frontend")
+    assert load_balancer["servers"] == [{"url": "http://monori.monori.svc.cluster.local:80"}]
+    assert load_balancer["passHostHeader"] is True
+    assert router_of(result, "monori-frontend")["service"] == "monori-frontend"
     drift = copy.deepcopy(objects)
     (ingress,) = [
-        o for o in drift if o["kind"] == "Ingress" and o["metadata"]["name"] == "monori"
+        document
+        for document in drift
+        if document["kind"] == "Ingress" and metadata_name(document) == "monori"
     ]
-    ingress["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"] = (
-        "back"
-    )
-    with pytest.raises(ValueError):
+    backend = cast("Doc", path_of(ingress, 0)["backend"])
+    cast("Doc", backend["service"])["name"] = "back"
+    with pytest.raises(ValueError, match="Monori frontend owner contract not admitted"):
         compile_route(drift, catalog)
 
 
-def test_validator_error_preserved_for_library_but_not_cli(monkeypatch, capsys):
-    from services.public_entry import route_cli
-    from services.public_entry.routes import monori
+def test_validator_error_preserved_for_library_but_not_cli(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    route_cli = importlib.import_module("services.public_entry.route_cli")
+    monori = importlib.import_module("services.public_entry.routes.monori")
 
-    def reject(*args, **kwargs):
-        raise ValueError("synthetic validator reason")
+    def reject(*args: object, **kwargs: object) -> bool:
+        """Fail from the adapter's admission collaborator with one synthetic reason."""
+        _ = args, kwargs
+        raise ValueError(CAUSE)
 
     monkeypatch.setattr(monori, "eligible", reject)
-    with pytest.raises(ValueError, match="^synthetic validator reason$"):
+    with pytest.raises(ValueError, match=re.compile(rf"^{re.escape(CAUSE)}$")):
         monori.compile_route([], {})
     assert route_cli.main(["--owner", "monori"]) == 1
     captured = capsys.readouterr()

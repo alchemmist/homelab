@@ -14,6 +14,7 @@ import re
 import subprocess
 import time
 from pathlib import Path
+from typing import cast
 
 NS = "cattle-monitoring-system"
 NAME = "prometheus-kube-prometheus-stack-prometheus-0"
@@ -22,13 +23,103 @@ POLICY = "socrat-container-resource-defaults"
 PATTERN = "^prometheus\\-kube\\-prometheus\\-stack\\-prometheus$"
 RECEIPT = Path.home() / ".cache/homelab-recovery/20261114-prometheus-memory"
 
+# The reviewed profile block carries its RAM scalar exactly twice.
+MEMORY_FIELDS = 2
+# Characters of kubectl stderr kept in one failure message.
+STDERR_PREFIX = 500
+# Container and status keys the readers below look up by name.
+CONTAINERS = "containers"
+NAME_KEY = "name"
+CONTAINER_ID = "containerID"
+IMAGE_KEY = "image"
+READY_KEY = "ready"
 
-def require(ok, message) -> None:
+# A Kubernetes document read from, and patched through, kubectl.
+type Doc = dict[str, object]
+type Docs = list[Doc]
+# A nested object within a document, such as a Pod spec or status.
+type Obj = dict[str, object]
+# One per-container status entry reported for a running Pod.
+type Status = dict[str, object]
+# A JSON Patch operation as the API server accepts it.
+type PatchOp = dict[str, object]
+
+
+def meta_of(doc: Doc) -> Obj:
+    """Read a document's metadata object."""
+    return cast("Obj", doc["metadata"])
+
+
+def spec_of(doc: Doc) -> Obj:
+    """Read a document's spec object."""
+    return cast("Obj", doc["spec"])
+
+
+def status_of(doc: Doc) -> Obj:
+    """Read a document's status object."""
+    return cast("Obj", doc["status"])
+
+
+def containers_of(spec: Obj) -> Docs:
+    """Read the container list of a Pod or Pod-template spec."""
+    return cast("Docs", spec[CONTAINERS])
+
+
+def first_container(doc: Doc) -> Doc:
+    """Read the first container of a Pod document returned by kubectl."""
+    return containers_of(spec_of(doc))[0]
+
+
+def first_image(sts: Doc) -> object:
+    """Read the image of the StatefulSet's first Pod template container."""
+    template = cast("Obj", spec_of(sts)["template"])
+    return containers_of(spec_of(template))[0][IMAGE_KEY]
+
+
+def deep_str(source: Doc | Obj, *keys: str) -> str:
+    """Read one nested string scalar, refusing a malformed document."""
+    value: object = source
+    for key in keys:
+        value = cast("Obj", value)[key]
+    return cast("str", value)
+
+
+def deep_obj(source: Doc | Obj, *keys: str) -> Obj:
+    """Read one nested object, refusing a malformed document."""
+    value: object = source
+    for key in keys:
+        value = cast("Obj", value)[key]
+    return cast("Obj", value)
+
+
+def phase_of(doc: Doc) -> object:
+    """Read a Pod phase with the reviewed document's own null handling."""
+    status = cast("Status", doc.get("status", {}))
+    return status.get("phase")
+
+
+def resize_policy(container: Doc) -> list[Obj]:
+    """Read the resize policies declared for one container."""
+    return cast("list[Obj]", container.get("resizePolicy", []))
+
+
+def container_statuses(doc: Doc) -> list[Status]:
+    """Read the per-container status entries Kubernetes reported."""
+    return cast("list[Status]", status_of(doc)["containerStatuses"])
+
+
+def status_map(doc: Doc) -> dict[str, object]:
+    """Map each container name to the container ID Kubernetes reported."""
+    return {str(entry[NAME_KEY]): entry[CONTAINER_ID] for entry in container_statuses(doc)}
+
+
+def require(ok: object, message: str) -> None:
+    """Refuse the repair with one fixed operator message."""
     if not ok:
         raise RuntimeError(message)
 
 
-def profile_end(expr: str, begin: int, end_profile: int):
+def profile_end(expr: str, begin: int, end_profile: int) -> int | None:
     """Scan from the profile's opening brace and return its balanced end index."""
     # CEL wraps values in dyn(...), but braces and JSON strings are balanced.
     # Do not depend on the indentation used by a previous Ansible renderer.
@@ -53,7 +144,8 @@ def profile_end(expr: str, begin: int, end_profile: int):
     return None
 
 
-def expression_change(expr):
+def expression_change(expr: str) -> str:
+    """Rewrite only the Prometheus RAM scalars in one profile expression."""
     needle = '"ownerPattern": dyn(' + json.dumps(PATTERN) + ")"
     require(expr.count(needle) == 1, "Prometheus profile not unique")
     start = expr.index(needle)
@@ -64,78 +156,83 @@ def expression_change(expr):
     end = profile_end(expr, begin, end_profile)
     require(end is not None, "Unbalanced container profile")
     block = expr[begin:end]
-    require(block.count('"memory"') == 2, "Unexpected RAM fields")
+    require(block.count('"memory"') == MEMORY_FIELDS, "Unexpected RAM fields")
     for group, old, new in [
         ("requests", "2048Mi", "3072Mi"),
         ("limits", "3072Mi", "8192Mi"),
     ]:
         pattern = r'("' + group + r'": dyn\(\{[^}]*"memory": ")([^\"]+)(")'
-        match = re.search(pattern, block)
+        found = re.search(pattern, block)
+        if found is None:
+            msg = "Unexpected current " + group + " RAM"
+            raise RuntimeError(msg)
         require(
-            match is not None and match.group(2) == old,
+            found.group(2) == old,
             "Unexpected current " + group + " RAM",
         )
-        block = block[: match.start(2)] + new + block[match.end(2) :]
+        block = block[: found.start(2)] + new + block[found.end(2) :]
     return expr[:begin] + block + expr[end:]
 
 
-def policy_patch(policy):
-    variables = policy["spec"]["variables"]
+def policy_patch(policy: Doc) -> list[PatchOp]:
+    """Build the compare-and-swap patch for the reviewed profiles variable."""
+    variables = cast("Docs", spec_of(policy)["variables"])
     indexes = [i for i, v in enumerate(variables) if v["name"] == "profiles"]
     require(len(indexes) == 1, "Profiles variable not unique")
     index = indexes[0]
-    old = variables[index]["expression"]
+    old = cast("str", variables[index]["expression"])
     new = expression_change(old)
     path = f"/spec/variables/{index}/expression"
     return [
-        {"op": "test", "path": "/metadata/uid", "value": policy["metadata"]["uid"]},
+        {"op": "test", "path": "/metadata/uid", "value": deep_str(policy, "metadata", "uid")},
         {
             "op": "test",
             "path": "/metadata/resourceVersion",
-            "value": policy["metadata"]["resourceVersion"],
+            "value": deep_str(policy, "metadata", "resourceVersion"),
         },
         {"op": "test", "path": path, "value": old},
         {"op": "replace", "path": path, "value": new},
     ]
 
 
-def resize_patch(pod):
+def resize_patch(pod: Doc) -> list[PatchOp]:
+    """Build the in-place resize patch for a safe Pod."""
     require(
-        pod["metadata"]["name"] == NAME and pod["metadata"]["namespace"] == NS,
+        meta_of(pod)[NAME_KEY] == NAME and meta_of(pod)["namespace"] == NS,
         "Wrong Pod",
     )
-    require(pod["spec"]["nodeName"] == "socrat-0", "Wrong node")
+    require(spec_of(pod)["nodeName"] == "socrat-0", "Wrong node")
     require(
         any(
             o.get("controller") and o["kind"] == "StatefulSet" and o["name"] == STS
-            for o in pod["metadata"]["ownerReferences"]
+            for o in cast("Docs", meta_of(pod)["ownerReferences"])
         ),
         "Wrong controller",
     )
-    containers = pod["spec"]["containers"]
+    containers = containers_of(spec_of(pod))
     indexes = [i for i, c in enumerate(containers) if c["name"] == "prometheus"]
     require(len(indexes) == 1, "Prometheus container not unique")
     i = indexes[0]
     c = containers[i]
     require(
-        c["resources"]["requests"]["memory"] in ("2Gi", "2048Mi")
-        and c["resources"]["limits"]["memory"] in ("3Gi", "3072Mi"),
+        deep_str(c, "resources", "requests", "memory") in ("2Gi", "2048Mi")
+        and deep_str(c, "resources", "limits", "memory") in ("3Gi", "3072Mi"),
         "Unexpected current Pod RAM",
     )
     require(
         not any(
-            p["resourceName"] == "memory" and p["restartPolicy"] != "NotRequired"
-            for p in c.get("resizePolicy", [])
+            entry["resourceName"] == "memory" and entry["restartPolicy"] != "NotRequired"
+            for entry in resize_policy(c)
         ),
         "Memory resize would restart container",
     )
     root = f"/spec/containers/{i}/resources"
     return [
-        {"op": "test", "path": "/metadata/uid", "value": pod["metadata"]["uid"]},
+        {"op": "test", "path": "/metadata/uid", "value": deep_str(pod, "metadata", "uid")},
         {
             "op": "test",
             "path": "/metadata/resourceVersion",
-            "value": pod["metadata"]["resourceVersion"],
+            "value": deep_str(pod, "metadata", "resourceVersion"),
         },
         {"op": "test", "path": root, "value": c["resources"]},
         {"op": "replace", "path": root + "/requests/memory", "value": "3Gi"},
@@ -143,21 +240,24 @@ def resize_patch(pod):
     ]
 
 
-def kubectl(args, data=None):
+def kubectl(args: list[str], data: object | None = None) -> Doc:
+    """Run kubectl for one JSON document and refuse any non-zero exit."""
     env = dict(os.environ, K3S_CONFIG_FILE="/dev/null")
     p = subprocess.run(
         ["kubectl", "--request-timeout=10s", *args],
         input=json.dumps(data) if data is not None else None,
         capture_output=True,
         text=True,
+        check=False,
         env=env,
         timeout=20,
     )
-    require(p.returncode == 0, "kubectl failed: " + p.stderr[:500])
-    return json.loads(p.stdout)
+    require(p.returncode == 0, "kubectl failed: " + p.stderr[:STDERR_PREFIX])
+    return cast("Doc", json.loads(p.stdout))
 
 
-def save(name, data) -> None:
+def save(name: str, data: object) -> None:
+    """Write one private receipt exactly once, durably, at mode 0600."""
     fd = os.open(RECEIPT / name, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w") as out:
         json.dump(data, out, indent=2)
@@ -170,7 +270,8 @@ def save(name, data) -> None:
         os.close(directory)
 
 
-def probe(sts):
+def probe(sts: Doc) -> Doc:
+    """Build the throwaway Pod that proves future admission took effect."""
     return {
         "apiVersion": "v1",
         "kind": "Pod",
@@ -182,7 +283,7 @@ def probe(sts):
                     "apiVersion": "apps/v1",
                     "kind": "StatefulSet",
                     "name": STS,
-                    "uid": sts["metadata"]["uid"],
+                    "uid": deep_str(sts, "metadata", "uid"),
                     "controller": True,
                 }
             ],
@@ -192,7 +293,7 @@ def probe(sts):
             "containers": [
                 {
                     "name": "prometheus",
-                    "image": sts["spec"]["template"]["spec"]["containers"][0]["image"],
+                    "image": first_image(sts),
                     "command": ["/bin/true"],
                     "resources": {
                         "requests": {"memory": "3Gi"},
@@ -204,14 +305,18 @@ def probe(sts):
     }
 
 
-def memory_capacity(node, pods):
+def memory_capacity(node: Doc, pods: Docs) -> dict[str, int]:
+    """Charge the reviewed probe reservation against node allocatable RAM."""
     budget_path = Path(__file__).with_name("check-resource-budget.py")
     spec = importlib.util.spec_from_file_location("resource_budget", budget_path)
+    if spec is None or spec.loader is None:
+        msg = "Cannot load the resource budget checker"
+        raise RuntimeError(msg)
     budget = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(budget)
-    active = [p for p in pods if p.get("status", {}).get("phase") not in ("Succeeded", "Failed")]
+    active = [p for p in pods if phase_of(p) not in ("Succeeded", "Failed")]
     used = sum(budget.effective_requests(p)["memory"] for p in active)
-    alloc = budget.quantity(node["status"]["allocatable"]["memory"])
+    alloc = budget.quantity(deep_str(node, "status", "allocatable", "memory"))
     projected = used + budget.quantity("1Gi")
     require(projected <= alloc, "Insufficient node reservation capacity; no mutation")
     return {
@@ -222,14 +327,27 @@ def memory_capacity(node, pods):
     }
 
 
-def wait_future_admission(sts, timeout=20):
+def wait_future_admission(
+    sts: Doc,
+    timeout: int = 20,
+) -> tuple[Doc, list[dict[str, str]]]:
+    """Poll dry-run admission until the reviewed RAM scalars are applied."""
     deadline = time.monotonic() + timeout
     samples = []
     while True:
         future = kubectl(["create", "--dry-run=server", "-f", "-", "-o", "json"], probe(sts))
-        ram = future["spec"]["containers"][0]["resources"]
-        samples.append({"request": ram["requests"]["memory"], "limit": ram["limits"]["memory"]})
-        if ram["requests"]["memory"] in ("3Gi", "3072Mi") and ram["limits"]["memory"] in (
+        ram = deep_obj(first_container(future), "resources")
+        samples.append(
+            {
+                "request": deep_str(ram, "requests", "memory"),
+                "limit": deep_str(ram, "limits", "memory"),
+            }
+        )
+        if deep_str(ram, "requests", "memory") in ("3Gi", "3072Mi") and deep_str(
+            ram,
+            "limits",
+            "memory",
+        ) in (
             "8Gi",
             "8192Mi",
         ):
@@ -240,6 +358,7 @@ def wait_future_admission(sts, timeout=20):
 
 
 def main() -> None:
+    """Preflight both API paths, then apply or report the planned repair."""
     global RECEIPT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
@@ -273,33 +392,34 @@ def main() -> None:
         ]
     )
     require(
-        cr["spec"]["resources"]["requests"]["memory"] == "4Gi"
-        and cr["spec"]["resources"]["limits"]["memory"] == "8Gi",
+        deep_str(cr, "spec", "resources", "requests", "memory") == "4Gi"
+        and deep_str(cr, "spec", "resources", "limits", "memory") == "8Gi",
         "Desired Prometheus CR RAM differs",
     )
     node = kubectl(["get", "node", "socrat-0", "-o", "json"])
-    pods = kubectl(["get", "pods", "-A", "--field-selector=spec.nodeName=socrat-0", "-o", "json"])[
-        "items"
-    ]
+    listing = kubectl(
+        ["get", "pods", "-A", "--field-selector=spec.nodeName=socrat-0", "-o", "json"]
+    )
+    pods = cast("Docs", listing["items"])
     capacity = memory_capacity(node, pods)
     if args.retry_after_rollback:
         old_policy = json.loads((previous / "before-policy.private.json").read_text())
         old_pod = json.loads((previous / "before-pod.private.json").read_text())
         require(
-            old_policy["metadata"]["uid"] == policy["metadata"]["uid"]
+            deep_str(old_policy, "metadata", "uid") == deep_str(policy, "metadata", "uid")
             and old_policy["spec"] == policy["spec"],
             "Prior policy was not exactly restored",
         )
         require(
-            old_pod["metadata"]["uid"] == pod["metadata"]["uid"]
-            and old_pod["spec"]["containers"] == pod["spec"]["containers"],
+            deep_str(old_pod, "metadata", "uid") == deep_str(pod, "metadata", "uid")
+            and containers_of(spec_of(old_pod)) == containers_of(spec_of(pod)),
             "Pod changed since rollback",
         )
     pp = policy_patch(policy)
     rp = resize_patch(pod)
-    statuses = {c["name"]: c["containerID"] for c in pod["status"]["containerStatuses"]}
+    statuses = status_map(pod)
     require(
-        all(c["ready"] for c in pod["status"]["containerStatuses"]),
+        all(entry[READY_KEY] for entry in container_statuses(pod)),
         "Existing Pod not ready",
     )
     # Validate both API paths before any mutation. The same-Pod scheduler admits request growth.
@@ -334,7 +454,7 @@ def main() -> None:
     )
     result = {
         "preflight": "accepted",
-        "pod_uid": pod["metadata"]["uid"],
+        "pod_uid": deep_str(pod, "metadata", "uid"),
         "old_limit": "3Gi",
         "new_limit": "8Gi",
         "request": "3Gi",
@@ -345,7 +465,7 @@ def main() -> None:
         print(json.dumps(result))
         return
     RECEIPT.mkdir(parents=True, mode=0o700)
-    os.chmod(RECEIPT, 0o700)
+    RECEIPT.chmod(0o700)
     save("before-policy.private.json", policy)
     save("before-pod.private.json", pod)
     save("intent.private.json", {"policy_patch": pp, "resize_patch": rp})
@@ -369,7 +489,7 @@ def main() -> None:
         save("admission-failed.private.json", {"error": str(error)})
         current = kubectl(["get", "mutatingadmissionpolicy", POLICY, "-o", "json"])
         reverse = copy.deepcopy(pp)
-        reverse[1]["value"] = current["metadata"]["resourceVersion"]
+        reverse[1]["value"] = deep_str(current, "metadata", "resourceVersion")
         reverse[2]["value"], reverse[3]["value"] = pp[3]["value"], pp[2]["value"]
         kubectl(
             [
@@ -389,7 +509,7 @@ def main() -> None:
     # Fresh RV; refuse if Pod or current resources changed after preflight.
     fresh = kubectl(["-n", NS, "get", "pod", NAME, "-o", "json"])
     require(
-        fresh["metadata"]["uid"] == pod["metadata"]["uid"],
+        deep_str(fresh, "metadata", "uid") == deep_str(pod, "metadata", "uid"),
         "Pod replaced during preflight",
     )
     rp = resize_patch(fresh)
@@ -408,9 +528,12 @@ def main() -> None:
             "json",
         ]
     )
-    require(resized["metadata"]["uid"] == pod["metadata"]["uid"], "Pod UID changed")
     require(
-        {c["name"]: c["containerID"] for c in resized["status"]["containerStatuses"]} == statuses,
+        deep_str(resized, "metadata", "uid") == deep_str(pod, "metadata", "uid"),
+        "Pod UID changed",
+    )
+    require(
+        status_map(resized) == statuses,
         "Container identity changed; inspect immediately",
     )
     save("resize-accepted.private.json", resized)

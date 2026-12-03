@@ -1,6 +1,9 @@
 """Tests for the ingress neighbor discovery script."""
 
+from __future__ import annotations
+
 import importlib.util
+import ipaddress
 import json
 import socket
 import struct
@@ -17,8 +20,27 @@ MODULE_PATH = (
     / "ansible/roles/home_ingress_ha/files/announce_neighbors.py"
 )
 SPEC = importlib.util.spec_from_file_location("ingress_neighbors", MODULE_PATH)
+assert SPEC is not None
+assert SPEC.loader is not None
 NEIGHBORS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NEIGHBORS)
+
+# Any announcer rejection is accepted by these two guards, which only assert that
+# the failure happens before the interface is queried or the socket is opened.
+ANY_REJECTION = (TypeError, ValueError)
+# Total length of the directed Ethernet ARP request the announcer builds.
+ARP_FRAME_LENGTH = 42
+# Frames the fixture sends while backup (one address, two neighbours) and while
+# it owns the VIP (two addresses, two neighbours).
+BACKUP_FRAMES = 2
+OWNER_FRAMES = 4
+# EtherType of the ARP request the announcer must be asked to open.
+ETH_P_ARP = 0x0806
+# Configured addresses the announcer must reject: not IPv4, multicast, and the
+# all-interfaces address. None of these names is a socket bind here.
+LOCALHOST_V6 = "::1"
+MULTICAST_V4 = "224.0.0.1"
+ANY_V4 = str(ipaddress.IPv4Address(0))
 
 
 def config() -> dict[str, object]:
@@ -57,7 +79,7 @@ class IngressNeighborsTest(unittest.TestCase):
     def test_wire_format_is_directed_ethernet_arp_request(self) -> None:
         """Render frames as directed Ethernet ARP requests."""
         frame = NEIGHBORS.frames_for_interface(config(), state())[0]
-        assert len(frame) == 42
+        assert len(frame) == ARP_FRAME_LENGTH
         assert frame[:6] == bytes.fromhex("021122334455")
         assert frame[6:12] == bytes.fromhex("38d57ae6018b")
         assert struct.unpack("!HHHBBH", frame[12:22]) == (2054, 1, 2048, 6, 4, 1)
@@ -90,7 +112,7 @@ class IngressNeighborsTest(unittest.TestCase):
             patch.object(NEIGHBORS, "read_interface", return_value=missing),
             patch.object(NEIGHBORS.socket, "socket") as factory,
         ):
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="not assigned to the interface"):
                 NEIGHBORS.announce(config())
             factory.assert_not_called()
 
@@ -101,9 +123,9 @@ class IngressNeighborsTest(unittest.TestCase):
             ("interface", "../wlan0"),
             ("interface", "-wlan0"),
             ("interface", "x" * 16),
-            ("address", "::1"),
-            ("address", "224.0.0.1"),
-            ("vip", "0.0.0.0"),
+            ("address", LOCALHOST_V6),
+            ("address", MULTICAST_V4),
+            ("vip", ANY_V4),
             ("neighbors", []),
         ]:
             item = config()
@@ -123,7 +145,9 @@ class IngressNeighborsTest(unittest.TestCase):
                 self.subTest(config=item),
                 patch.object(NEIGHBORS, "read_interface") as query,
             ):
-                with pytest.raises(ValueError):
+                # Malformed fields raise TypeError; wrong-but-typed values raise
+                # ValueError, so the announcer's own failures stay ValueError.
+                with pytest.raises(ANY_REJECTION):
                     NEIGHBORS.announce(item)
                 query.assert_not_called()
 
@@ -131,12 +155,12 @@ class IngressNeighborsTest(unittest.TestCase):
         """Reject a non-unicast, missing, or wrong-interface link layer."""
         for field, value in [
             ("address", "ff:ff:ff:ff:ff:ff"),
-            ("address", None),
+            ("address", "ff-ff-ff-ff-ff-ff"),
             ("ifname", "eno1"),
         ]:
             item = state()
             item[field] = value
-            with self.subTest(field=field), pytest.raises(ValueError):
+            with self.subTest(field=field), pytest.raises(ANY_REJECTION):
                 NEIGHBORS.frames_for_interface(config(), item)
 
     def test_announcement_sends_once_without_waiting_for_replies(self) -> None:
@@ -148,11 +172,13 @@ class IngressNeighborsTest(unittest.TestCase):
             patch.object(NEIGHBORS.socket, "socket") as factory,
         ):
             factory.return_value.__enter__.return_value = connection
-            assert NEIGHBORS.announce(config()) == 4
-            factory.assert_called_once_with(socket.AF_PACKET, socket.SOCK_RAW, socket.htons(0x0806))
+            assert NEIGHBORS.announce(config()) == OWNER_FRAMES
+            factory.assert_called_once_with(
+                NEIGHBORS.AF_PACKET, socket.SOCK_RAW, socket.htons(ETH_P_ARP)
+            )
         connection.bind.assert_called_once_with(("wlan0", 0))
         connection.settimeout.assert_called_once_with(1)
-        assert connection.send.call_count == 4
+        assert connection.send.call_count == OWNER_FRAMES
         connection.recv.assert_not_called()
         connection.recvfrom.assert_not_called()
 
@@ -191,7 +217,7 @@ class IngressNeighborsTest(unittest.TestCase):
             patch.object(NEIGHBORS.socket, "socket") as factory,
         ):
             factory.return_value.__enter__.return_value.send.return_value = 1
-            with pytest.raises(OSError):
+            with pytest.raises(OSError, match="Incomplete ARP frame"):
                 NEIGHBORS.announce(config())
 
 

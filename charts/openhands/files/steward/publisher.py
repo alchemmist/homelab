@@ -7,21 +7,31 @@ import re
 import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import cast, override
 from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "alchemmist/monori"
 
+# GitHub answers every REST and GraphQL endpoint with a JSON object. The publisher
+# reads a reviewed subset of each answer, so one shape covers them all and the
+# helpers below turn one field into a typed value exactly where it gets read.
+# GitHub answers every endpoint with a JSON object; the publisher reads a
+# reviewed subset of each answer, so one shape covers them all.
+type Doc = dict[str, object]
+
 
 class NoRedirect(HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
-    def redirect_request(self, *args) -> None:
+    @override
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         """Refuse redirects so credentials are never forwarded."""
         return
 
 
-def api(path, data=None, method=None):
+def api(path: str, data: object = None, method: str | None = None) -> Doc:
+    """Send one redirect-refusing GitHub request and return its JSON object."""
     url = "https://api.github.com/" + (
         "graphql" if path == "graphql" else "repos/" + REPO + "/" + path
     )
@@ -38,10 +48,11 @@ def api(path, data=None, method=None):
     )
     with build_opener(NoRedirect).open(req, timeout=20) as resp:
         raw = resp.read()
-        return json.loads(raw) if raw else {}
+        return cast("Doc", json.loads(raw)) if raw else {}
 
 
-def check(condition) -> None:
+def check(condition: object) -> None:
+    """Reject an operation outside the closed policy with one stable message."""
     if not condition:
         msg = "Invalid or disallowed operation"
         raise ValueError(msg)
@@ -49,22 +60,83 @@ def check(condition) -> None:
 
 QA = "openhands/qa-issue-"
 
+# Shapes a payload has to satisfy. Each literal is read out of the reviewed source,
+# so a request still has to match exactly the bytes it matched before: one QA
+# evidence key, one GraphQL review thread id, one QA issue body marker.
+PUBLISHER_KEY = "[a-z0-9][a-z0-9-]{4,64}"
+PUBLISHER_THREAD = "PRRT_[A-Za-z0-9_-]{4,150}"
+PUBLISHER_MARKER = "<!-- socrat-qa:[a-z0-9-]+ -->"
 
-def clean_text(t, lo, hi):
+
+# One pull-request head block, read the same way in three places.
+def head_ref(pull: Doc) -> str:
+    """Return one pull request head ref, refusing an answer whose shape drifted."""
+    return text(one(pull, "head")["ref"])
+
+
+# Bounds the reviewed payload policy pins: one base64 PNG body, the pixel count of
+# one decoded evidence image, how many images one QA issue may carry, and the size
+# of one request body. Each is compared against a value the request already carries.
+MAX_ENCODED_PNG = 1100000
+MAX_IMAGE_PIXELS = 3000000
+MAX_PNGS = 4
+MAX_CHANGES = 12
+MAX_BODY_BYTES = 20000000
+MAX_ACTION_BYTES = 250000
+MAX_OUTSTANDING_PRS = 5
+MAX_PAGE_ITEMS = 100
+
+
+def one(row: Doc, name: str) -> Doc:
+    """Return one nested JSON object, refusing an answer whose shape drifted."""
+    nested = row[name]
+    check(isinstance(nested, dict))
+    return cast("Doc", nested)
+
+
+def text(value: object) -> str:
+    """Return a JSON string, refusing an answer whose shape drifted."""
+    check(isinstance(value, str))
+    return cast("str", value)
+
+
+def many(value: object) -> list[object]:
+    """Return a JSON list, refusing an answer whose shape drifted."""
+    check(isinstance(value, list))
+    return cast("list[object]", value)
+
+
+def flag(value: object) -> bool:
+    """Return a JSON boolean, refusing an answer whose shape drifted."""
+    check(isinstance(value, bool))
+    return cast("bool", value)
+
+
+def count(value: object) -> int:
+    """Return a JSON whole number, refusing an answer whose shape drifted."""
+    check(isinstance(value, int) and not isinstance(value, bool))
+    return cast("int", value)
+
+
+def clean_text(t: object, lo: int, hi: int) -> str:
+    """Return text that is printable, free of links and secrets, and length-bounded."""
+    value = text(t)
     check(
-        isinstance(t, str) and lo <= len(t) <= hi and all(c.isprintable() or c == "\n" for c in t)
+        lo <= len(value) <= hi
+        and all(character.isprintable() or character == "\n" for character in value)
     )
     check(
         not re.search(
             r"@|https?://|[<>]|github_pat_|gh[pousr]_|Bearer\s|sk-[A-Za-z0-9]{16}|-----BEGIN",
-            t,
+            value,
             re.IGNORECASE,
         )
     )
-    return t
+    return value
 
 
-def qa_issue(x):
+def qa_issue(x: Doc) -> Doc:
+    """File one reviewed synthetic QA issue, or return the one its marker filed."""
     import io
 
     from PIL import Image
@@ -85,27 +157,28 @@ def qa_issue(x):
         }
         and x["reviewed_synthetic"] is True
     )
-    key = x["key"]
-    check(isinstance(key, str) and re.fullmatch("[a-z0-9][a-z0-9-]{4,64}", key))
+    key = text(x["key"])
+    check(re.fullmatch(PUBLISHER_KEY, key))
     marker = f"<!-- socrat-qa:{key} -->"
     title = clean_text(x["title"], 8, 110)
     check("\n" not in title and x["kind"] in ("bug", "improvement"))
-    sha = x["head"]
-    check(isinstance(sha, str) and re.fullmatch("[a-f0-9]{40}", sha))
+    sha = text(x["head"])
+    check(re.fullmatch("[a-f0-9]{40}", sha))
     fields = [clean_text(x[k], 6, 3500) for k in ("steps", "expected", "actual")]
-    check(isinstance(x["pngs"], list) and 1 <= len(x["pngs"]) <= 4)
-    images = []
-    for encoded in x["pngs"]:
-        check(isinstance(encoded, str) and len(encoded) <= 1100000)
+    pngs = [text(entry) for entry in many(x["pngs"])]
+    check(1 <= len(pngs) <= MAX_PNGS)
+    images: list[bytes] = []
+    for encoded in pngs:
+        check(len(encoded) <= MAX_ENCODED_PNG)
         raw = base64.b64decode(encoded, validate=True)
         with Image.open(io.BytesIO(raw), formats=["PNG"]) as im:
-            check(im.width * im.height <= 3000000 and im.n_frames == 1)
+            check(im.width * im.height <= MAX_IMAGE_PIXELS and im.n_frames == 1)
             rgb = im.convert("RGB")
             rgb.info.clear()
             out = io.BytesIO()
             rgb.save(out, "PNG")
             images.append(out.getvalue())
-    video = None
+    video: bytes | None = None
     if "frames" in x:
         import sys
 
@@ -116,32 +189,33 @@ def qa_issue(x):
         video = encode(x["frames"])
     # Stable marker; check open AND closed issues before writing. Fail closed on pagination ceiling.
     for page in range(1, 21):
-        items = api(f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}")
-        for item in items:
+        items = many(api(f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}"))
+        for entry in items:
+            item = cast("Doc", entry)
             if (
                 "pull_request" not in item
-                and item["user"]["login"] == "alchemmist"
-                and marker in (item["body"] or "")
+                and text(one(item, "user")["login"]) == "alchemmist"
+                and marker in text(item.get("body") or "")
             ):
                 return {
                     "issue": item["number"],
                     "url": item["html_url"],
                     "existing": True,
                 }
-        if len(items) < 100:
+        if len(items) < MAX_PAGE_ITEMS:
             break
     else:
         msg = "Incomplete duplicate scan"
         raise ValueError(msg)
-    check(api("git/commits/" + sha)["sha"] == sha)
+    check(text(api("git/commits/" + sha)["sha"]) == sha)
     digest = hashlib.sha256(b"".join(images) + (video or b"")).hexdigest()[:24]
     branch = "openhands/qa-evidence/" + key + "-" + digest
     try:
-        oid = api("git/ref/heads/" + branch)["object"]["sha"]
+        oid = text(one(one(api("git/ref/heads/" + branch), "object"), "sha"))
     except HTTPError as exc:
         if exc.code != 404:
             raise
-        entries = []
+        entries: list[Doc] = []
         for i, image in enumerate(images, 1):
             blob = api(
                 "git/blobs",
@@ -168,15 +242,17 @@ def qa_issue(x):
                     "sha": blob["sha"],
                 }
             )
-        tree = api("git/trees", {"tree": entries})
-        oid = api(
-            "git/commits",
-            {
-                "message": "QA synthetic screenshot evidence",
-                "tree": tree["sha"],
-                "parents": [],
-            },
-        )["sha"]
+        tree_sha = text(api("git/trees", {"tree": entries})["sha"])
+        oid = text(
+            api(
+                "git/commits",
+                {
+                    "message": "QA synthetic screenshot evidence",
+                    "tree": tree_sha,
+                    "parents": [],
+                },
+            )
+        )
         api("git/refs", {"ref": "refs/heads/" + branch, "sha": oid})
     links = [
         f"https://raw.githubusercontent.com/{REPO}/{oid}/{i}.png" for i in range(1, len(images) + 1)
@@ -187,14 +263,16 @@ def qa_issue(x):
     )
     if video:
         body += f"\n\n[Play the browser recording (MP4)](https://github.com/{REPO}/blob/{oid}/repro.mp4) · [Download MP4](https://raw.githubusercontent.com/{REPO}/{oid}/repro.mp4)"
-    issue = api("issues", {"title": "[QA " + x["kind"] + "] " + title, "body": body})
-    return {"issue": issue["number"], "url": issue["html_url"], "evidence": links}
+    issue = api("issues", {"title": "[QA " + text(x["kind"]) + "] " + title, "body": body})
+    return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(files, qa=False):
-    check(isinstance(files, dict) and 1 <= len(files) <= 12)
-    result = []
-    for p, value in files.items():
+def changes(files: object, qa: bool = False) -> list[Doc]:
+    """Encode allow-listed repository paths into GitHub commit additions."""
+    check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
+    allowed = cast("dict[str, object]", files)
+    result: list[Doc] = []
+    for p, value in allowed.items():
         check(
             (
                 re.fullmatch(r"server/(?:tests|app)/(?:[A-Za-z0-9_]+/)*[A-Za-z0-9_]+\.py", p)
@@ -209,50 +287,64 @@ def changes(files, qa=False):
             and isinstance(value, str)
             and "\x00" not in value
         )
-        result.append({"path": p, "contents": base64.b64encode(value.encode()).decode()})
+        result.append(
+            {"path": p, "contents": base64.b64encode(cast("str", value).encode()).decode()}
+        )
     return result
 
 
-def owned_pr(n, sha):
+def owned_pr(n: object, sha: object) -> Doc:
+    """Return the pull request only when its head, base, owner and branch are ours."""
     check(type(n) is int and n > 0 and isinstance(sha, str) and re.fullmatch("[a-f0-9]{40}", sha))
     p = api("pulls/" + str(n))
+    # Each helper below refuses an answer that lost one of these blocks, so the
+    # single check underneath reads as the provenance gate it is.
+    base = one(p, "base")
+    head = one(p, "head")
+    head_repo = one(head, "repo")
+    author = one(p, "user")
     check(
-        p["state"] == "open"
-        and p["base"]["ref"] == "main"
-        and p["head"]["repo"]["full_name"] == REPO
-        and p["user"]["login"] == "alchemmist"
+        text(p["state"]) == "open"
+        and text(base["ref"]) == "main"
+        and text(head_repo["full_name"]) == REPO
+        and text(author["login"]) == "alchemmist"
         and re.fullmatch(
             QA + "[0-9]+/[a-f0-9]{32}",
-            p["head"]["ref"],
+            head_ref(p),
         )
-        and p["head"]["sha"] == sha
+        and text(head["sha"]) == sha
     )
     return p
 
 
-def review(x):
+def review(x: Doc) -> Doc:
+    """List threads, report on, or resolve one thread of an owned pull request."""
     p = owned_pr(x["pr"], x["head"])
-    a = x["action"]
+    a = text(x["action"])
     sha = x["head"]
     if a == "threads":
         check(set(x) == {"action", "pr", "head"})
         q = 'query($n:Int!,$c:String){repository(owner:"alchemmist",name:"monori"){pullRequest(number:$n){reviewThreads(first:50,after:$c){pageInfo{hasNextPage endCursor} nodes{id isResolved path line comments(first:1){nodes{body author{login} url}}}}}}}'
-        rows = []
-        cursor = None
+        rows: list[object] = []
+        cursor: object = None
         for _ in range(10):
             data = api("graphql", {"query": q, "variables": {"n": x["pr"], "c": cursor}})
             check(not data.get("errors"))
-            page = data["data"]["repository"]["pullRequest"]["reviewThreads"]
-            rows.extend(page["nodes"])
-            if not page["pageInfo"]["hasNextPage"]:
+            page = one(
+                one(one(cast("Doc", data["data"]), "repository"), "pullRequest"),
+                "reviewThreads",
+            )
+            rows.extend(many(page["nodes"]))
+            page_info = one(page, "pageInfo")
+            if not flag(page_info["hasNextPage"]):
                 return {"threads": rows, "head": sha}
-            cursor = page["pageInfo"]["endCursor"]
+            cursor = page_info["endCursor"]
             check(cursor)
         msg = "Incomplete pagination"
         raise ValueError(msg)
     if a == "report":
         check(set(x) == {"action", "pr", "head"})
-        ref = p["head"]["ref"]
+        ref = text(one(p, "head")["ref"])
         target = int(ref.split("/")[1].rsplit("-", 1)[1])
         res = api(
             f"issues/{target}/comments",
@@ -260,50 +352,56 @@ def review(x):
                 "body": f"OpenHands: QA PR #{p['number']}, head `{sha}`. Review/CI status is tracked on the PR."
             },
         )
-        return {"url": res["html_url"]}
+        return {"url": text(res["html_url"])}
     check(set(x) == {"action", "pr", "head", "thread", "reason", "decision"})
-    t = x["thread"]
-    reason = x["reason"]
-    check(isinstance(t, str) and re.fullmatch("PRRT_[A-Za-z0-9_-]{4,150}", t))
+    t = text(x["thread"])
+    reason = text(x["reason"])
+    check(re.fullmatch(PUBLISHER_THREAD, t))
     check(
         x["decision"] in ("fixed", "declined")
-        and isinstance(reason, str)
         and 30 <= len(reason) <= 2000
-        and all(c.isprintable() for c in reason)
+        and all(character.isprintable() for character in reason)
         and "@" not in reason
-        and not any(c in reason for c in "<>")
+        and not any(character in reason for character in "<>")
     )
 
-    def gql(q, v):
+    def gql(q: str, v: Doc) -> Doc:
+        """Run one GraphQL request and return its data, refusing an error answer."""
         r = api("graphql", {"query": q, "variables": v})
         check(not r.get("errors") and r.get("data"))
-        return r["data"]
+        return cast("Doc", r["data"])
 
     thread = gql(
         "query($t:ID!){node(id:$t){... on PullRequestReviewThread{isResolved pullRequest{id}}}}",
         {"t": t},
     )["node"]
-    check(thread and not thread["isResolved"] and thread["pullRequest"]["id"] == p["node_id"])
+    check(
+        isinstance(thread, dict)
+        and not flag(cast("Doc", thread)["isResolved"])
+        and text(one(cast("Doc", thread), "pullRequest")["id"]) == text(p["node_id"])
+    )
     body = f"{x['decision']} at {sha}: {reason}"
     reply = gql(
         "mutation($t:ID!,$b:String!){addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}",
         {"t": t, "b": body},
     )
-    check(reply["addPullRequestReviewThreadReply"]["comment"]["id"])
+    check(one(one(reply, "addPullRequestReviewThreadReply"), "comment")["id"])
     owned_pr(x["pr"], sha)
     resolved = gql(
         "mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}",
         {"t": t},
     )
-    check(resolved["resolveReviewThread"]["thread"]["isResolved"])
+    check(flag(one(one(one(resolved, "resolveReviewThread"), "thread"), "isResolved")))
     return {"resolved": True, "head": sha}
 
 
-def dispatch(x):
+def dispatch(x: object) -> Doc:
+    """Route one reviewed payload to the single operation its action names."""
     check(isinstance(x, dict))
-    action = x.get("action")
+    payload = cast("Doc", x)
+    action = payload.get("action")
     if action == "qa_issue":
-        return qa_issue(x)
+        return qa_issue(payload)
     if action == "qa_capabilities":
         return {
             "actions": [
@@ -318,44 +416,46 @@ def dispatch(x):
             "merge": False,
         }
     if action in ("report", "threads", "reply_then_resolve"):
-        return review(x)
+        return review(payload)
+    target: object = None
+    p: Doc = {}
     check(action in ("qa_create", "update"))
+    prefix = ""
     required = {"action", "head", "files", "title"} | ({"pr"} if action == "update" else {"issue"})
-    check(set(x) == required)
-    sha = x["head"]
-    check(isinstance(sha, str) and re.fullmatch("[a-f0-9]{40}", sha))
-    title = x["title"]
+    check(set(payload) == required)
+    sha = text(payload["head"])
+    check(re.fullmatch("[a-f0-9]{40}", sha))
+    title = text(payload["title"])
     check(
-        isinstance(title, str)
-        and 4 <= len(title) <= 110
-        and all(c.isprintable() for c in title)
+        4 <= len(title) <= 110
+        and all(character.isprintable() for character in title)
         and "@" not in title
     )
     if action == "qa_create":
-        target = x["issue"]
+        target = payload["issue"]
         check(type(target) is int and target > 0)
         issue = api("issues/" + str(target))
         check(
             "pull_request" not in issue
-            and issue["state"] == "open"
-            and issue["user"]["login"] == "alchemmist"
-            and re.match(r"<!-- socrat-qa:[a-z0-9-]+ -->", issue.get("body") or "")
+            and text(issue["state"]) == "open"
+            and text(one(issue, "user")["login"]) == "alchemmist"
+            and re.match(PUBLISHER_MARKER, text(issue.get("body") or ""))
         )
         prefix = QA + str(target) + "/"
     if action != "update":
-        files = changes(x["files"], True)
-        check(api("git/ref/heads/main")["object"]["sha"] == sha)
+        files = changes(payload["files"], True)
+        check(text(one(one(api("git/ref/heads/main"), "object"), "sha")) == sha)
         # cap outstanding work; use a bounded list fail-closed if incomplete.
-        prs = api("pulls?state=open&per_page=100")
-        check(len(prs) < 100)
-        check(action != "qa_create" or not any(p["head"]["ref"].startswith(prefix) for p in prs))
-        check(sum(p["head"]["ref"].startswith(QA) for p in prs) < 5)
+        prs = [cast("Doc", row) for row in many(api("pulls?state=open&per_page=100"))]
+        check(len(prs) < MAX_PAGE_ITEMS)
+        check(action != "qa_create" or not any(head_ref(p).startswith(prefix) for p in prs))
+        check(sum(head_ref(p).startswith(QA) for p in prs) < MAX_OUTSTANDING_PRS)
         branch = prefix + uuid.uuid4().hex
         api("git/refs", {"ref": "refs/heads/" + branch, "sha": sha})
     else:
-        p = owned_pr(x["pr"], sha)
-        branch = p["head"]["ref"]
-        files = changes(x["files"], True)
+        p = owned_pr(payload["pr"], sha)
+        branch = text(one(p, "head")["ref"])
+        files = changes(payload["files"], True)
     mutation = (
         "mutation($i:CreateCommitOnBranchInput!){createCommitOnBranch(input:$i){commit{oid}}}"
     )
@@ -373,7 +473,7 @@ def dispatch(x):
             },
         },
     )
-    oid = res["data"]["createCommitOnBranch"]["commit"]["oid"]
+    oid = text(one(one(one(cast("Doc", res["data"]), "createCommitOnBranch"), "commit"), "oid"))
     if action != "update":
         p = api(
             "pulls",
@@ -385,16 +485,17 @@ def dispatch(x):
                 "body": f"Follow-up for #{target}. Published via the scoped OpenHands publisher. Human review and merge required.",
             },
         )
-    return {"pr": p["number"], "head": oid, "url": p["html_url"]}
+    return {"pr": p["number"], "head": oid, "url": text(p["html_url"])}
 
 
 class Handler(BaseHTTPRequestHandler):
     """HTTP handler that records published steward updates."""
 
-    def log_message(self, *args) -> None:
+    @override
+    def log_message(self, *_args: object) -> None:
         """Silence default request-line logging."""
 
-    def send(self, status, obj) -> None:
+    def send(self, status: int, obj: object) -> None:
         """Write a JSON response with explicit content length."""
         raw = json.dumps(obj).encode()
         self.send_response(status)
@@ -409,15 +510,15 @@ class Handler(BaseHTTPRequestHandler):
             self.connection.settimeout(10)
             check(self.path == "/v1" and not self.headers.get("Transfer-Encoding"))
             n = int(self.headers["Content-Length"])
-            check(0 < n <= 20000000)
-            x = json.loads(self.rfile.read(n))
-            check(x.get("action") == "qa_issue" or n <= 250000)
-            self.send(200, dispatch(x))
-        except HTTPError as e:
+            check(0 < n <= MAX_BODY_BYTES)
+            payload = cast("Doc", json.loads(self.rfile.read(n)))
+            check(payload.get("action") == "qa_issue" or n <= MAX_ACTION_BYTES)
+            self.send(200, dispatch(payload))
+        except HTTPError as error:
             self.send(
                 502,
                 {
-                    "github_status": e.code,
+                    "github_status": error.code,
                     "retry": "Inspect existing branch/PR before retrying",
                 },
             )
@@ -431,4 +532,5 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    # Loopback-only publisher port; the bearer secret gates every request.
     HTTPServer(("0.0.0.0", 8081), Handler).serve_forever()

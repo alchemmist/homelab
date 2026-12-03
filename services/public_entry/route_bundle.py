@@ -7,97 +7,131 @@ bundle (optionally qualified @file); external providers are not trusted here.
 import re
 from copy import deepcopy
 
+Obj = dict[str, object]
+Sections = dict[str, dict[str, Obj]]
+ERROR = "invalid or unresolved route bundle"
 
-def compose(fragments: list[dict]) -> dict:
-    """Combine disjoint identities, rejecting ambiguous or incomplete graphs."""
 
-    def require(ok):
-        if not ok:
-            raise ValueError("invalid or unresolved route bundle")
+def _mapping(value: object) -> Obj:
+    if type(value) is not dict or not all(type(k) is str for k in value):
+        raise ValueError(ERROR)
+    return value
 
-    require(type(fragments) is list and bool(fragments))
-    sections = {key: {} for key in ("routers", "services", "serversTransports")}
-    for fragment in fragments:
-        require(type(fragment) is dict and set(fragment) == {"http"})
-        http = fragment["http"]
-        require(type(http) is dict and set(http) <= sections.keys())
-        # Each requested owner must actually contribute a route. An empty
-        # success must not silently withdraw that owner while neighbors survive.
-        require(type(http.get("routers")) is dict and bool(http["routers"]))
+
+def _items(value: object) -> list[object]:
+    if type(value) is not list:
+        raise ValueError(ERROR)
+    return value
+
+
+def _collect(fragments: object) -> Sections:
+    sections: Sections = {k: {} for k in ("routers", "services", "serversTransports")}
+    for fragment in _items(fragments):
+        root = _mapping(fragment)
+        if set(root) != {"http"}:
+            raise ValueError(ERROR)
+        http = _mapping(root["http"])
+        if not _mapping(http.get("routers")) or not http.keys() <= sections.keys():
+            raise ValueError(ERROR)
         for kind, entries in http.items():
-            require(type(entries) is dict)
-            for name, value in entries.items():
-                require(
-                    type(name) is str
-                    and re.fullmatch(r"[A-Za-z0-9_-]+", name) is not None
-                )
-                require(
-                    name not in sections[kind] and type(value) is dict and bool(value)
-                )
-                sections[kind][name] = deepcopy(value)
+            for name, value in _mapping(entries).items():
+                spec = _mapping(value)
+                if (
+                    not re.fullmatch(r"[A-Za-z0-9_-]+", name)
+                    or not spec
+                    or name in sections[kind]
+                ):
+                    raise ValueError(ERROR)
+                sections[kind][name] = deepcopy(spec)
+    if not sections["routers"]:
+        raise ValueError(ERROR)
+    return sections
 
-    def resolve(value, kind):
-        require(type(value) is str)
-        name = value[:-5] if value.endswith("@file") else value
-        require(name in sections[kind])
-        return name
 
-    edges = {}
-    for name, service in sections["services"].items():
-        require(len(service) == 1)
-        mode = next(iter(service))
-        spec = service[mode]
-        require(type(spec) is dict)
-        edges[name] = []
-        if mode == "loadBalancer":
-            servers = spec.get("servers")
-            require(type(servers) is list and bool(servers))
-            for server in servers:
-                require(
-                    type(server) is dict
-                    and type(server.get("url")) is str
-                    and bool(server["url"])
-                )
-            if "serversTransport" in spec:
-                resolve(spec["serversTransport"], "serversTransports")
-        elif mode in ("weighted", "mirroring"):
-            # Transport belongs on the leaf loadBalancer, not a service graph node.
-            require("serversTransport" not in spec)
-            if mode == "mirroring":
-                edges[name].append(resolve(spec.get("service"), "services"))
-            children = spec.get("services" if mode == "weighted" else "mirrors", [])
-            require(type(children) is list and (bool(children) or mode == "mirroring"))
-            for child in children:
-                require(type(child) is dict)
-                edges[name].append(resolve(child.get("name"), "services"))
-        else:
-            require(False)
-    visiting, done = set(), set()
+def _resolve(value: object, section: dict[str, Obj]) -> str:
+    if type(value) is not str or (name := value.removesuffix("@file")) not in section:
+        raise ValueError(ERROR)
+    return name
 
-    def visit(name):
-        require(name not in visiting)
-        if name in done:
-            return
-        visiting.add(name)
-        for child in edges[name]:
-            visit(child)
-        visiting.remove(name)
-        done.add(name)
+
+def _leaf(spec: Obj, sections: Sections) -> None:
+    servers = _items(spec.get("servers"))
+    if not servers:
+        raise ValueError(ERROR)
+    for server in servers:
+        url = _mapping(server).get("url")
+        if type(url) is not str or not url:
+            raise ValueError(ERROR)
+    if "serversTransport" in spec:
+        _resolve(spec["serversTransport"], sections["serversTransports"])
+
+
+def _children(service: Obj, sections: Sections) -> list[str]:
+    if len(service) != 1:
+        raise ValueError(ERROR)
+    mode, raw = next(iter(service.items()))
+    spec = _mapping(raw)
+    if mode == "loadBalancer":
+        _leaf(spec, sections)
+        return []
+    if mode not in ("weighted", "mirroring") or "serversTransport" in spec:
+        raise ValueError(ERROR)
+    services = sections["services"]
+    children = _items(spec.get("services" if mode == "weighted" else "mirrors", []))
+    if mode == "weighted" and not children:
+        raise ValueError(ERROR)
+    primary = [_resolve(spec.get("service"), services)] if mode == "mirroring" else []
+    return primary + [
+        _resolve(_mapping(child).get("name"), services) for child in children
+    ]
+
+
+def n8n_password_deny() -> Obj:
+    """The only internal provider reference admitted: no request reaches n8n."""
+    return {
+        "service": "noop@internal",
+        "tls": {},
+        "entryPoints": ["websecure"],
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)",
+        "priority": 300,
+    }
+
+
+def _routers(sections: Sections) -> None:
+    for name, router in sections["routers"].items():
+        if name == "n8n-password-deny" and router == n8n_password_deny():
+            continue
+        _resolve(router.get("service"), sections["services"])
+        rule = router.get("rule")
+        points = _items(router.get("entryPoints"))
+        if type(rule) is not str or not rule.strip() or "middlewares" in router:
+            raise ValueError(ERROR)
+        if not points or not all(type(p) is str and p for p in points):
+            raise ValueError(ERROR)
+        if ("tls" in router or "websecure" in points) and type(
+            router.get("tls")
+        ) is not dict:
+            raise ValueError(ERROR)
+
+
+def compose(fragments: object) -> dict[str, Sections]:
+    """Copy reviewed fragments only after all HTTP references resolve without cycles."""
+    sections = _collect(fragments)
+    edges = {k: _children(v, sections) for k, v in sections["services"].items()}
+    visiting: set[str] = set()
+    done: set[str] = set()
+
+    def visit(name: str) -> None:
+        if name in visiting:
+            raise ValueError(ERROR)
+        if name not in done:
+            visiting.add(name)
+            for child in edges[name]:
+                visit(child)
+            visiting.remove(name)
+            done.add(name)
 
     for name in edges:
         visit(name)
-    for router in sections["routers"].values():
-        resolve(router.get("service"), "services")
-        require(type(router.get("rule")) is str and bool(router["rule"].strip()))
-        points = router.get("entryPoints")
-        require(
-            type(points) is list
-            and bool(points)
-            and all(type(p) is str and p for p in points)
-        )
-        # This compiler has no approved middleware definitions or external providers.
-        require("middlewares" not in router)
-        if "tls" in router:
-            require(type(router["tls"]) is dict)
-        require("websecure" not in points or type(router.get("tls")) is dict)
+    _routers(sections)
     return {"http": {key: value for key, value in sections.items() if value}}

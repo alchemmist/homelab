@@ -11,6 +11,7 @@ import signal
 import socket
 import sys
 import time
+from types import FrameType
 
 FRONT = ("10.250.0.1", 51835)
 CLIENT = ("10.250.0.41", 51830)
@@ -19,9 +20,10 @@ TARGET = ("192.168.0.24", 51830)
 
 
 def main() -> None:
+    """Relay WG ciphertext between the fixed front and back endpoints."""
     alive = True
 
-    def stop(_signum, _frame) -> None:
+    def stop(_signum: int, _frame: FrameType | None) -> None:
         nonlocal alive
         alive = False
 

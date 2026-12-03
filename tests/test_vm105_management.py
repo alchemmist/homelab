@@ -11,12 +11,6 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-INSERT = (
-    "{{- with .Values.hostAliases }}\n      hostAliases:\n{{ toYaml . | indent 8 }}\n{{- end }}\n"
-)
-SUFFIX = (
-    "\n# Scoped native issuer route; empty keeps upstream default rendering.\nhostAliases: []\n"
-)
 NAMESPACE_PATCHES = {
     "templates/configMap.yaml": 1,
     "templates/deployment.yaml": 1,
@@ -49,9 +43,7 @@ class ManagementMove(unittest.TestCase):
         assert v["replicas"] == 1
         assert v["antiAffinity"] == "preferred"
         assert v["extraNodeSelectorTerms"][0]["values"] == ["socrat-5"]
-        assert v["hostAliases"] == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
+        assert "hostAliases" not in v
         assert v["extraEnv"] == [
             {"name": "SSL_CERT_FILE", "value": "/var/lib/ca-certificates/ca-bundle.pem"}
         ]
@@ -65,12 +57,6 @@ class ManagementMove(unittest.TestCase):
         src = ROOT / "charts/rancher"
         for name, digest in json.loads((src / "UPSTREAM-SHA256.json").read_text()).items():
             data = (src / name).read_bytes()
-            if name == "templates/deployment.yaml":
-                assert data.decode().count(INSERT) == 1
-                data = data.decode().replace(INSERT, "").encode()
-            elif name == "values.yaml":
-                assert data.decode().endswith(SUFFIX)
-                data = data[: -len(SUFFIX.encode())]
             if name in NAMESPACE_PATCHES:
                 text = data.decode()
                 assert text.count(NAMESPACE_LINE) == NAMESPACE_PATCHES[name], name

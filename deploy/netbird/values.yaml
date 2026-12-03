@@ -254,6 +254,32 @@ resources:
               volumeMounts:
                 - mountPath: /tmp
                   name: tmp
+              livenessProbe:
+                exec:
+                  command:
+                    - /bin/sh
+                    - -c
+                    - |
+                      pid=$(cat /tmp/turnserver.pid 2>/dev/null) || exit 1
+                      [ -n "$pid" ] || exit 1
+                      [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = turnserver ]
+                initialDelaySeconds: 10
+                periodSeconds: 30
+                timeoutSeconds: 2
+                failureThreshold: 3
+              readinessProbe:
+                exec:
+                  command:
+                    - /bin/sh
+                    - -c
+                    - |
+                      pid=$(cat /tmp/turnserver.pid 2>/dev/null) || exit 1
+                      [ -n "$pid" ] || exit 1
+                      [ "$(cat "/proc/$pid/comm" 2>/dev/null)" = turnserver ]
+                initialDelaySeconds: 5
+                periodSeconds: 30
+                timeoutSeconds: 2
+                failureThreshold: 3
           dnsPolicy: ClusterFirstWithHostNet
           hostNetwork: true
           nodeSelector:

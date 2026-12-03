@@ -22,3 +22,17 @@ def test_only_group_gateway_is_routable() -> None:
     (rule,) = docs["Ingress"]["rules"]
     assert rule["host"] == "redis.socrat.alchemmist.xyz"
     assert rule["http"]["paths"][0]["backend"]["service"]["port"]["number"] == 4180
+
+
+def test_issuer_uses_dns_and_only_the_reviewed_public_tls_egress() -> None:
+    path = Path(__file__).resolve().parents[1] / "deploy/platform/redisinsight/resources"
+    pod = yaml.safe_load((path / "deployment.yaml").read_text())["spec"]["template"]["spec"]
+    assert "hostAliases" not in pod
+    policy, _ = yaml.safe_load_all((path / "network.yaml").read_text())
+    assert policy["spec"]["podSelector"] == {"matchLabels": {"app": "redisinsight"}}
+    assert [r for r in policy["spec"]["egress"] if any("ipBlock" in p for p in r["to"])] == [
+        {
+            "to": [{"ipBlock": {"cidr": "109.173.40.247/32"}}],
+            "ports": [{"port": 443, "protocol": "TCP"}],
+        }
+    ]

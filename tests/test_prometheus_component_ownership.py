@@ -346,9 +346,12 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                 ]
                 # Pin the reviewed additive rule without refreshing the historical fixture.
                 payload = json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
+                # Pin refreshed for the yamllint line-length rewrap of the
+                # SocratScheduledJobStale expr; whitespace-only, tokens and
+                # semantics unchanged (promtool-verified).
                 assert (
                     hashlib.sha256(payload).hexdigest()
-                    == "5aaa43cdc5b0387efd59af0f2366b41fc6854eaedc63e60efed8cdcadb946065"
+                    == "d6adb0136f014dc02bd53a841a7c1644022ed4460d25b688b242901982e22769"
                 )
                 continue
             actual[k] = {

@@ -52,7 +52,8 @@ def main() -> None:
             expression + " is available",
         )
     for expression in [
-        "socrat_gpu_collection_success * on(instance) ((time() - socrat_gpu_collection_timestamp_seconds) < bool 60)",
+        "socrat_gpu_collection_success * on(instance) "
+        "((time() - socrat_gpu_collection_timestamp_seconds) < bool 60)",
     ]:
         values = MONITORING.query(HOST, expression)
         MONITORING.require(

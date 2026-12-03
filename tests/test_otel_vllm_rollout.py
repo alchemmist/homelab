@@ -95,3 +95,14 @@ class VllmRolloutTests(unittest.TestCase):
             assert result.returncode == config_error_exit
             assert "synthetic-private-credential" not in result.stderr
             assert "UNSAFE_APPLICATION_STARTED" not in result.stdout
+
+
+def test_healthy_baseline_reads_workload_status() -> None:
+    helper = module()
+    runtime = {"image": "test@sha256:abc"}
+    spec = {"replicas": 1, "status": {"availableReplicas": 1}}
+    helper.require_healthy_baseline(
+        {"spec": spec, "status": {"availableReplicas": 1}}, runtime, {"installedRuntime": runtime}
+    )
+    with pytest.raises(ValueError, match="healthy original GPU replica"):
+        helper.require_healthy_baseline({"spec": spec}, runtime, {"installedRuntime": runtime})

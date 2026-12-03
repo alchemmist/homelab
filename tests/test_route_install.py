@@ -62,9 +62,7 @@ def test_directory_sync_error_does_not_imply_rollback(tmp_path, monkeypatch):
         writer.stage(("monori",))
     (target,) = writer.directory.iterdir()
     assert target.name == "routes.yaml"
-    assert set(yaml.safe_load(target.read_bytes())["http"]["routers"]) == {
-        "monori-frontend"
-    }
+    assert set(yaml.safe_load(target.read_bytes())["http"]["routers"]) == {"monori-frontend"}
 
 
 @pytest.mark.parametrize("phase", ["before-replace", "after-replace"])
@@ -113,3 +111,60 @@ writer.stage(("blog",))
     rebuilt = (fresh.directory / "routes.yaml").read_bytes()
     assert rebuilt == (original[temporary] if phase == "before-replace" else target)
     assert {p.name: p.read_bytes() for p in previous.iterdir()} == original
+
+
+def test_relative_directory_is_bound_at_creation(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    writer = RouteInstaller("private")
+    other = tmp_path / "other"
+    other.mkdir()
+    monkeypatch.chdir(other)
+    writer.stage(("blog",))
+    assert (tmp_path / "private/routes.yaml").is_file() and not list(other.iterdir())
+
+
+def test_rejected_compiler_reports_only_exit_status(tmp_path, monkeypatch):
+    import subprocess
+
+    writer = RouteInstaller(tmp_path / "private")
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **kw: subprocess.CompletedProcess([], 2, b"partial", b"private"),
+    )
+    with pytest.raises(ValueError, match=r"^route compilation rejected \(exit 2\)$"):
+        writer.stage(("blog",))
+    assert not list(writer.directory.iterdir())
+
+
+def test_compiler_timeout_preserves_previous_snapshot(tmp_path, monkeypatch):
+    import subprocess
+
+    writer = RouteInstaller(tmp_path / "private")
+    writer.stage(("blog",))
+    target = writer.directory / "routes.yaml"
+    old = target.read_bytes()
+
+    def timeout(*args, **kwargs):
+        raise subprocess.TimeoutExpired([], 90, output=b"partial", stderr=b"private")
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    with pytest.raises(TimeoutError, match="timed out before publication"):
+        writer.stage(("monori",))
+    assert list(writer.directory.iterdir()) == [target] and target.read_bytes() == old
+
+
+def test_withdraw_pr_agent_from_complete_reviewed_bundle(tmp_path):
+    from services.public_entry.route_cli import OWNERS
+
+    writer = RouteInstaller(tmp_path / "complete")
+    writer.stage(OWNERS)
+    target = writer.directory / "routes.yaml"
+    previous = target.read_bytes()
+    expected = yaml.safe_load(previous)
+    del expected["http"]["routers"]["pr_agent-root"]
+    del expected["http"]["services"]["pr_agent-native"]
+    writer.stage(tuple(owner for owner in OWNERS if owner != "pr-agent"))
+    assert yaml.safe_load(target.read_bytes()) == expected
+    writer.stage(OWNERS)
+    assert target.read_bytes() == previous

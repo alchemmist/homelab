@@ -1,25 +1,28 @@
 """Translate the reviewed LMS native frontend; no authentication middleware replacement."""
 
+from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.closed_root_owners import eligible
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     """Fail closed on owner, catalog, backend or native OIDC configuration drift."""
     try:
         if not eligible(objects, catalog, owner="lms"):
-            raise ValueError("unreviewed LMS owner")
+            message = "unreviewed LMS owner"
+            raise ValueError(message)
         deployment = next(
             d
             for d in objects
-            if d.get("kind") == "Deployment" and d["metadata"]["name"] == "lms"
+            if d.get("kind") == "Deployment" and view(d["metadata"])["name"] == "lms"
         )
-        container = deployment["spec"]["template"]["spec"]["containers"][0]
-        env = container["env"]
+        template = view(view(deployment["spec"])["template"])
+        container = view(entries(view(template["spec"])["containers"])[0])
+        env = [view(item) for item in entries(container["env"])]
         db = "LMS_DATABASE_URL"
         approved_refs = {db, "LMS_OIDC_CLIENT_ID", "LMS_OIDC_CLIENT_SECRET"}
         if (
             "envFrom" in container
-            or any("valueFrom" in e and e["name"] not in approved_refs for e in env)
+            or any("valueFrom" in e and plain(e["name"]) not in approved_refs for e in env)
             or [e for e in env if e.get("name") == db]
             != [
                 {
@@ -28,7 +31,8 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                 }
             ]
         ):
-            raise ValueError("unreviewed LMS environment reference")
+            message = "unreviewed LMS environment reference"
+            raise ValueError(message)
         expected = {
             "LMS_AUTH_MODE": "oidc",
             "LMS_PUBLIC_URL": "https://lms.alchemmist.xyz",
@@ -36,10 +40,9 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
             "LMS_OIDC_ALLOWED_GROUP": "lms-students",
         }
         for name, value in expected.items():
-            if [e for e in env if e.get("name") == name] != [
-                {"name": name, "value": value}
-            ]:
-                raise ValueError("unreviewed LMS authentication")
+            if [e for e in env if e.get("name") == name] != [{"name": name, "value": value}]:
+                message = "unreviewed LMS authentication"
+                raise ValueError(message)
         for suffix, key in (("ID", "client-id"), ("SECRET", "client-secret")):
             name = "LMS_OIDC_CLIENT_" + suffix
             if [e for e in env if e.get("name") == name] != [
@@ -54,9 +57,11 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                     },
                 }
             ]:
-                raise ValueError("unreviewed LMS OIDC reference")
-    except (KeyError, TypeError, StopIteration, AttributeError) as exc:
-        raise ValueError("invalid LMS owner objects") from exc
+                message = "unreviewed LMS OIDC reference"
+                raise ValueError(message)
+    except (KeyError, TypeError, StopIteration, IndexError, AttributeError) as exc:
+        message = "invalid LMS owner objects"
+        raise ValueError(message) from exc
     return {
         "http": {
             "routers": {
@@ -64,9 +69,7 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                     "entryPoints": ["websecure"],
                     "tls": {},
                     "rule": "Host(`lms.alchemmist.xyz`) && PathPrefix(`/`)",
-                    "priority": len(
-                        "Host(`lms.alchemmist.xyz`) && PathPrefix(`/`)".encode()
-                    ),
+                    "priority": len(b"Host(`lms.alchemmist.xyz`) && PathPrefix(`/`)"),
                     "service": "lms-native",
                 }
             },
