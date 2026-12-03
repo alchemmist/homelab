@@ -67,3 +67,29 @@ This returns an in-memory batch, not persistent revocation, a freshness lease,
 a global cross-source transaction, or a listener acknowledgment. A runtime
 would still need bounded reads, an independently trusted approval source and
 consumer-visible fencing. No production grant or runtime wiring is included.
+
+`route_install.RouteInstaller` is a local, single-writer staging rehearsal on a
+trusted private parent directory. It creates a new dedicated directory, runs
+this checkout's route compiler and atomically replaces `routes.yaml`. Withdraw
+one owner by staging the explicit remaining nonempty set. No caller-supplied
+route bytes, empty-set withdrawal, restart adoption, shared directory, keys,
+cluster writes or provider acknowledgement. If directory fsync fails after
+rename, the new file may already be visible: do not infer rollback. This does
+not change the projected ConfigMap in the disposable runtime chart.
+
+After writer process loss, do not clean or adopt the old directory. A process
+exit just before rename can leave the prior complete `routes.yaml` and an
+unpublished `.candidate-*`; just after rename the new snapshot can already be
+visible. A new writer can rebuild the intended owner set in a different fresh
+directory without touching either outcome. No consumer is switched to it.
+These process-exit observations are not power-loss durability guarantees.
+
+Run the staging library from a complete trusted homelab checkout, not a copied
+package or wheel: the compiler resolves its chart and catalog from that same
+checkout. Relative staging paths bind to the caller's working directory when
+the writer is created and do not follow later working-directory changes.
+The parent must remain under exclusive trusted control: mkdir and the first
+identity observation are separate operations. The later device/inode check
+can reject a different opened directory, not prove the absence of an intervening
+rename. This is not a shared-directory writer or a security boundary against a
+process that can replace the parent or its entries.
