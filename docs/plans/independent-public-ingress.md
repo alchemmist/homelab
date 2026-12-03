@@ -1168,3 +1168,21 @@ At `4a73c962b` the [external TLS sweep](https://github.com/alchemmist/homelab/ac
 verified 108/108 certificate chains and hostname checks: all 36 managed names on
 three fixed addresses, with one observed leaf fingerprint per name across sites.
 This covers TLS, not HTTP behavior for the additional 17 names or local issuance.
+
+### Fleet issuance-to-wire comparison (3 December 2026 UTC)
+
+Compared the [external 36-name leaf sample](https://github.com/alchemmist/homelab/actions/runs/47006046543)
+with subsequent namespace-scoped reads of Certificate and CertificateRequest for
+34 managed pins using `validated_anchor`. No TLS Secret reads or issuance actions.
+For **30 sources**, current revision, ownership, approval, CSR/key/SAN and issued
+leaf passed the strict validator, and all **90** corresponding public leaf hashes
+matched. Reads were not atomic or bracketed across the hosted run. This does not
+establish where keys reside, where TLS terminates, or whether renewal survives.
+
+Of the other four, automation/n8n-public-tls, blog/blog-tls and
+identity/rustfs-browser-tls lack a current revision. identity/netbird-pilot-tls
+has revision 1 and the expected SAN, but the live Certificate issuerRef contains
+kind and name only; the strict validator requires an explicit cert-manager.io
+group. This is a representation mismatch, not evidence that the served leaf is
+untrusted or that a different issuer signed it. Do not patch live certificates
+or force an Order to increase this count. Keep the four withheld.
