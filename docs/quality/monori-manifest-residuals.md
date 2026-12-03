@@ -13,6 +13,27 @@ Per-workload counts, from the gate report for
 `monori-schema` 9, `monori-sync-image-cache` 4 — 45 total, which is what the
 breakdown below sums to.
 
+Both splits are per finding, not per workload, so a workload may contribute more
+than one finding to the same rule. That is why a rule can outcount the five
+workloads: `run-as-non-root` is 7 because `monori-back` and `monori-sync` each
+carry two (an app container plus its handoff-gate init container), and
+`no-read-only-root-fs` is 6 for the same reason: `require-monori-ledger` in
+`monori-back` and `require-existing-sync` in `monori-sync` are each a second
+container in a Pod that already has one flagged app container. The full
+per-workload, per-rule matrix, which is what a reviewer needs in order to
+re-derive either total:
+
+| workload | findings | rules |
+| --- | --- | --- |
+| `monori` | 8 | `default-service-account`, `no-liveness-probe`, `no-read-only-root-fs`, `no-readiness-probe`, `non-isolated-pod`, `run-as-non-root`, `unset-cpu-requirements`, `unset-memory-requirements` |
+| `monori-back` | 12 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 2, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
+| `monori-sync` | 12 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 2, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
+| `monori-schema` | 9 | `env-value-from` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
+| `monori-sync-image-cache` | 4 | `no-liveness-probe`, `no-readiness-probe`, `non-isolated-pod`, `run-as-non-root` |
+
+Summing each rule down that matrix reproduces the breakdown verbatim, and
+column totals give `8 + 12 + 12 + 9 + 4 = 45`.
+
 ## Findings by rule
 
 `run-as-non-root` ×7, `no-read-only-root-fs` ×6, `unset-cpu-requirements` ×6,
