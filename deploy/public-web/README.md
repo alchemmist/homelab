@@ -451,3 +451,23 @@ The initial observer did not become Ready and yielded no results. A replacement
 fixture used dig in a disposable Pod. Removed the namespace and stopped the VM.
 These are queries to private ClusterIPs on one test node, not a recursive cache,
 parent delegation, public Knot change, geographic outage, or HTTPS/VPN acceptance.
+
+### Recursive cache across private authority loss and return
+
+On 3 December 2026 UTC, configured one disposable Unbound iterator with a stub
+zone pointing at all three generated authority ClusterIPs, fallback disabled,
+no prefetch or serve-expired, and egress limited to the authority Pods on DNS.
+Primed Monori on HOME (TTL 60). Rotated the only live authority HOME → NL →
+Moscow → HOME, checking peer Pod removal and EndpointSlice counts. Immediately
+after each transition the same resolver over TCP still reported the **previous**
+Monori IP with respectively 57, 56 and 57 seconds remaining. Meanwhile a new
+name (Wiki, www, LMS respectively) returned the survivor IP over UDP. After the
+remaining TTL plus one second, Monori returned the survivor IP with TTL 60 in
+all three cases, without flushing or restarting the resolver.
+
+A first trial stopped before priming because an empty EndpointSlice encoded
+endpoints as null. No result from it was counted. Removed the test namespace
+and stopped the VM. This is a local stub-zone experiment, not public parent
+delegation, a production outage, a client reconnection, or an upper bound on
+public recovery. In a real survivor exercise record warm and cold names through
+the **same** external resolver; a cold success alone does not clear a warm name.
