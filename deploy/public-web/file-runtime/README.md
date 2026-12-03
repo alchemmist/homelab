@@ -136,3 +136,16 @@ Native health and workflow denial matched. No credentials, workflow execution,
 webhook, OAuth callback or MCP request. All 30 managed names plus Schoolbot
 passed their anonymous contracts with a disposable leaf. Removed the fixture
 and temporary backend grants. No public controller, key or listener was changed.
+
+The combined graph also opts into the exact blog apex after checking its
+separate catalog entry and both source Ingress paths. The standalone www-only
+adapter is unchanged. For `spi-evidence.socrat.alchemmist.xyz` the pinned
+RustFS owner render supplies the identity-namespace gateway (priority 150),
+not direct console or storage access. The canonical RustFS host and alias
+still share their pinned TLS source; the alias does not implement the canonical
+host. On socrat-4 the apex returned the expected blog title, and the synthetic
+nonexistent evidence path gave the exact 308 to its canonical HTTPS path (not
+followed). All 32 managed host checks plus Schoolbot passed in the same private
+run with disposable frontend trust. Removed the isolated namespace, TLS files
+and exact temporary grants including the gateway's TCP/8080 grant. No actual
+evidence was retrieved, no public keys deployed and no public cutover.

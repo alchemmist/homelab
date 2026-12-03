@@ -16,6 +16,7 @@ from ci.quality.common import command
 from ci.quality.public_web_catalog import ROOT
 from services.public_entry import (
     argocd_archive,
+    evidence_alias,
     harbor_fixture,
     litellm_fixture,
     n8n_fixture,
@@ -180,10 +181,26 @@ def render() -> dict:
     """Build the complete supported set before writing anything."""
     catalog = yaml.safe_load(CATALOG.read_text())
     pieces = [fragment(owner, manifests(owner), catalog) for owner in PINS]
+    pieces.append(evidence_alias.render(catalog))
     for owner, adapter in ADAPTERS.items():
         module = importlib.import_module(f"services.public_entry.routes.{adapter}")
         docs = owner_objects() if owner == "status" else owner_render(owner=owner)
-        pieces.append(module.compile_route(docs, catalog))
+        compiled = module.compile_route(docs, catalog)
+        if owner == "blog":
+            # The www adapter validates both exact source Ingress paths. Only this
+            # combined private graph opts into apex; leave the standalone adapter narrow.
+            if catalog["hosts"]["blog"].get("alchemmist.xyz") != {
+                "dns": "managed",
+                "tlsSourceName": "blog-tls",
+            }:
+                raise ValueError(DRIFT)
+            rule = "Host(`alchemmist.xyz`) && PathPrefix(`/`)"
+            compiled["http"]["routers"]["blog-apex"] = {
+                **compiled["http"]["routers"]["blog-www"],
+                "rule": rule,
+                "priority": len(rule.encode()),
+            }
+        pieces.append(compiled)
     return compose(pieces)
 
 

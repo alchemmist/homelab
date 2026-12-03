@@ -98,3 +98,29 @@ def test_n8n_internal_deny_is_not_general_provider_access() -> None:
         changed["http"]["routers"]["n8n-password-deny"][key] = value
         with pytest.raises(ValueError, match="invalid or unresolved"):
             bundle.compose([changed])
+
+
+def test_evidence_alias_does_not_publish_console_or_s3() -> None:
+    owner = bundle.evidence_alias
+    catalog = yaml.safe_load(bundle.CATALOG.read_text())
+    graph = owner.render(catalog)["http"]
+    (router,) = graph["routers"].values()
+    assert router["rule"] == f"Host(`{owner.HOST}`) && PathPrefix(`/`)"
+    assert router["priority"] == 150
+    (service,) = graph["services"].values()
+    assert service["loadBalancer"]["servers"] == [
+        {"url": "http://rustfs-gateway.identity.svc.cluster.local:8080"}
+    ]
+    del catalog["hosts"]["identity"][owner.CANONICAL]
+    with pytest.raises(ValueError, match=owner.DRIFT):
+        owner.render(catalog)
+
+
+def test_combined_blog_names_share_only_the_reviewed_backend() -> None:
+    routers = bundle.render()["http"]["routers"]
+    for key, host in [
+        ("blog-apex", "alchemmist.xyz"),
+        ("blog-www", "www.alchemmist.xyz"),
+    ]:
+        assert routers[key]["rule"] == f"Host(`{host}`) && PathPrefix(`/`)"
+        assert routers[key]["service"] == "blog-native"
