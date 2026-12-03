@@ -17,6 +17,9 @@ jobs:
           persist-credentials: false
       - name: Verify trusted TLS for the complete managed catalog
         run: /usr/bin/python3 -m ci.quality.public_tls_wire
+      - name: Verify the system resolver first-choice TLS path without fallback
+        if: ${{ !cancelled() }}
+        run: /usr/bin/python3 -m ci.quality.public_system_tls
       - name: Check public HTTPS and authoritative DNS without cluster access
         if: ${{ !cancelled() }}
         shell: bash
