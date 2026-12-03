@@ -17,3 +17,31 @@ a CA rejection or evidence about the destination of the redirect. In particular,
 publishing an A record alone cannot make this sampled HTTP listener return the
 local solver bytes. Verify the public response with a live presentation before
 proceeding to issuance. Never park the multi-port relay just to test port 80.
+
+### Which controller could discover a future Challenge? (2026-12-03 UTC)
+
+The first Deployment lookup in vpn-transit did not find the controller. Its
+actual Deployment and ServiceAccount are `traefik-moscow/traefik-moscow`;
+`vpn-transit` is the watched CRD namespace, not the controller namespace.
+One ready replica had the following provider scopes. Impersonated `can-i watch`
+checks against the live API gave the same boundary (no object contents read):
+
+| Namespace | networking Ingress | Traefik IngressRoute | EndpointSlice |
+|---|---|---|---|
+| blog | yes | no | yes |
+| vpn-transit | no | yes | yes |
+
+The current private controller's **native** provider selects class `traefik`
+and namespace `blog`, with no public-web label selector. Its **CRD** provider
+selects class `traefik-moscow` and `moscow-rehearsal=true` in vpn-transit.
+Thus an unlabelled fallback solver Ingress in blog is discoverable in principle;
+the same native Ingress in vpn-transit is not. The latter is not converted into
+an IngressRoute by adding a label. Conversely the future common replica's
+public-web label filter is not a property of the running private controller.
+
+Do not create a Certificate or a class-traefik fixture in blog just to test
+that inference: other controllers also consume that class, and a Certificate
+can place a real Order. A private native discovery rehearsal needs isolated
+controller/backend/Ingress scope, then exact HTTP bytes and withdrawal. The
+existing vpn-transit CRD test proves neither native discovery nor CA reachability.
+No Challenge, Ingress, ServiceAccount, Role or network policy was changed.
