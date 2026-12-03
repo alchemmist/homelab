@@ -12,7 +12,7 @@ from services.rustfs_gateway.gateway import Reader
 
 ROOT = Path(__file__).resolve().parents[1]
 
-GATEWAY_DOC_COUNT = 3
+GATEWAY_DOC_COUNT = 4
 
 
 class Namespace(unittest.TestCase):
@@ -44,6 +44,9 @@ class Namespace(unittest.TestCase):
             docs = text.split("---")
             gateway = [d for d in docs if "metadata: {name: rustfs-gateway" in d]
             assert len(gateway) == GATEWAY_DOC_COUNT
+            peer = next(d for d in gateway if "name: rustfs-gateway-nl-peer," in d)
+            assert "ipBlock: {cidr: 10.42.0.0/32}" in peer
+            assert "ports: [{port: 8080, protocol: TCP}]" in peer
             for d in gateway:
                 assert "namespace: " + ns in d
                 assert "rustfs-root" not in d
