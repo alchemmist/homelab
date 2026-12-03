@@ -1,0 +1,1151 @@
+{
+  "http": {
+    "middlewares": {
+      "rustfs-local-auth": {
+        "forwardAuth": {
+          "address": "https://rustfs.socrat.alchemmist.xyz/outpost.goauthentik.io/auth/traefik",
+          "tls": {
+            "ca": "/fixture/tls.crt"
+          },
+          "trustForwardHeader": false
+        }
+      }
+    },
+    "routers": {
+      "0-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 50,
+        "rule": "Host(`0.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "public-web-syncthing-0",
+        "tls": {}
+      },
+      "1-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 50,
+        "rule": "Host(`1.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "public-web-syncthing-1",
+        "tls": {}
+      },
+      "argocd-native": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 55,
+        "rule": "Host(`argocd.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "argocd-native",
+        "tls": {}
+      },
+      "blog-apex": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 41,
+        "rule": "Host(`alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "blog-native",
+        "tls": {}
+      },
+      "blog-www": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 45,
+        "rule": "Host(`www.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "blog-native",
+        "tls": {}
+      },
+      "bot-admin-tokens": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 64,
+        "rule": "Host(`bot.socrat.alchemmist.xyz`) && PathPrefix(`/admin/tokens`)",
+        "service": "bot",
+        "tls": {}
+      },
+      "bot-api-v1": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 58,
+        "rule": "Host(`bot.socrat.alchemmist.xyz`) && PathPrefix(`/api/v1`)",
+        "service": "bot",
+        "tls": {}
+      },
+      "bot-oauth-callback": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 60,
+        "rule": "Host(`bot.socrat.alchemmist.xyz`) && Path(`/oauth/callback`)",
+        "service": "bot",
+        "tls": {}
+      },
+      "bot-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 46,
+        "rule": "Host(`bot.socrat.alchemmist.xyz`) && Path(`/`)",
+        "service": "bot",
+        "tls": {}
+      },
+      "bot-telegram": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 60,
+        "rule": "Host(`bot.socrat.alchemmist.xyz`) && PathPrefix(`/telegram`)",
+        "service": "bot",
+        "tls": {}
+      },
+      "cats-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 46,
+        "rule": "Host(`cats.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "cats",
+        "tls": {}
+      },
+      "chat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 46,
+        "rule": "Host(`chat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "open-webui",
+        "tls": {}
+      },
+      "format_quorum-web": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 44,
+        "rule": "Host(`fq.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "format_quorum-native",
+        "tls": {}
+      },
+      "grafana-mcp-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 82,
+        "rule": "Host(`grafana-mcp.socrat.alchemmist.xyz`) && (Path(`/mcp`) || PathPrefix(`/mcp/`))",
+        "service": "grafana-mcp",
+        "tls": {}
+      },
+      "grafana-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 56,
+        "rule": "Host(`grafana.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "public-web-grafana-proxy",
+        "tls": {}
+      },
+      "harbor-api": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 59,
+        "rule": "Host(`harbor.socrat.alchemmist.xyz`) && PathPrefix(`/api/`)",
+        "service": "harbor-core",
+        "tls": {}
+      },
+      "harbor-c": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 57,
+        "rule": "Host(`harbor.socrat.alchemmist.xyz`) && PathPrefix(`/c/`)",
+        "service": "harbor-core",
+        "tls": {}
+      },
+      "harbor-portal": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 55,
+        "rule": "Host(`harbor.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "harbor-portal",
+        "tls": {}
+      },
+      "harbor-service": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 63,
+        "rule": "Host(`harbor.socrat.alchemmist.xyz`) && PathPrefix(`/service/`)",
+        "service": "harbor-core",
+        "tls": {}
+      },
+      "harbor-v2": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 58,
+        "rule": "Host(`harbor.socrat.alchemmist.xyz`) && PathPrefix(`/v2/`)",
+        "service": "harbor-core",
+        "tls": {}
+      },
+      "idp-password": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && Path(`/change-password`)",
+        "service": "idp-password-self-service",
+        "tls": {}
+      },
+      "idp-password-slash": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && Path(`/change-password/`)",
+        "service": "idp-password-self-service",
+        "tls": {}
+      },
+      "idp-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 53,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "idp-authentik-server",
+        "tls": {}
+      },
+      "idp-signup": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && Path(`/signup`)",
+        "service": "idp-password-self-service",
+        "tls": {}
+      },
+      "idp-signup-flow": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && Path(`/if/flow/socrat-signup/`)",
+        "service": "idp-password-self-service",
+        "tls": {}
+      },
+      "idp-signup-script": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && Path(`/signup-validation.js`)",
+        "service": "idp-password-self-service",
+        "tls": {}
+      },
+      "idp-signup-slash": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && Path(`/signup/`)",
+        "service": "idp-password-self-service",
+        "tls": {}
+      },
+      "idp-theme": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 120,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && PathPrefix(`/-/quiet-mono/v1/`)",
+        "service": "idp-socrat-authentik-theme",
+        "tls": {}
+      },
+      "idp-wall": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 160,
+        "rule": "Host(`auth.socrat.alchemmist.xyz`) && PathPrefix(`/authwall`)",
+        "service": "idp-authwall",
+        "tls": {}
+      },
+      "img_proxy-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 45,
+        "rule": "Host(`img.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "img_proxy-nginx",
+        "tls": {}
+      },
+      "inform-sch1357-ru": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 44,
+        "rule": "Host(`inform.sch1357.ru`) && PathPrefix(`/`)",
+        "service": "schoolbot",
+        "tls": {}
+      },
+      "litellm-alias": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 56,
+        "rule": "Host(`litellm.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "litellm",
+        "tls": {}
+      },
+      "litellm-branding": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 54,
+        "rule": "Host(`llm.alchemmist.xyz`) && PathPrefix(`/branding/`)",
+        "service": "litellm-branding",
+        "tls": {}
+      },
+      "litellm-primary": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 45,
+        "rule": "Host(`llm.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "litellm",
+        "tls": {}
+      },
+      "llm-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 52,
+        "rule": "Host(`llm.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "open-webui",
+        "tls": {}
+      },
+      "lms-native": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 45,
+        "rule": "Host(`lms.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "lms-native",
+        "tls": {}
+      },
+      "monori-frontend": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 48,
+        "rule": "Host(`monori.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "monori-frontend",
+        "tls": {}
+      },
+      "n8n-0": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 52,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-0": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/webhook`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-1": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/webhook-waiting`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-2": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/form`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-3": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/form-waiting`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-4": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/healthz`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-5": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Path(`/mcp-server/http`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-6": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && PathPrefix(`/api/v1`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-7": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Path(`/rest/oauth1-credential/callback`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-machine-endpoints-8": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Path(`/rest/oauth2-credential/callback`)",
+        "service": "n8n-native",
+        "tls": {}
+      },
+      "n8n-password-deny": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 300,
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)",
+        "service": "noop@internal",
+        "tls": {}
+      },
+      "netbird-grpc-0": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/management.ManagementService/`)",
+        "service": "netbird-edge-forwarder-grpc",
+        "tls": {}
+      },
+      "netbird-grpc-1": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/signalexchange.SignalExchange/`)",
+        "service": "netbird-edge-forwarder-grpc",
+        "tls": {}
+      },
+      "netbird-http-0": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 10,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/ws-proxy/`)",
+        "service": "netbird-edge-forwarder",
+        "tls": {}
+      },
+      "netbird-http-1": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 10,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/relay`)",
+        "service": "netbird-edge-forwarder",
+        "tls": {}
+      },
+      "netbird-http-2": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 10,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/api/`)",
+        "service": "netbird-edge-forwarder",
+        "tls": {}
+      },
+      "netbird-http-3": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 10,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/oauth2/`)",
+        "service": "netbird-edge-forwarder",
+        "tls": {}
+      },
+      "netbird-http-4": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 10,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "netbird-edge-forwarder",
+        "tls": {}
+      },
+      "netbird-relay-home-0": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`netbird.socrat.alchemmist.xyz`) && Path(`/relay`)",
+        "service": "netbird-relay-home",
+        "tls": {}
+      },
+      "openhands-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "observability": {
+          "accessLogs": false,
+          "tracing": false
+        },
+        "priority": 58,
+        "rule": "Host(`openhands.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "openhands-oidc",
+        "tls": {}
+      },
+      "pr_agent-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 57,
+        "rule": "Host(`pr-agent.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "pr_agent-native",
+        "tls": {}
+      },
+      "rancher-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 56,
+        "rule": "Host(`rancher.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "public-web-rancher-proxy",
+        "tls": {}
+      },
+      "remark42-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 50,
+        "rule": "Host(`remark42.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "remark42-native",
+        "tls": {}
+      },
+      "rustfs-canonical-console": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "middlewares": [
+          "rustfs-local-auth@file"
+        ],
+        "priority": 100,
+        "rule": "Host(`rustfs.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "rustfs-canonical-console",
+        "tls": {}
+      },
+      "rustfs-canonical-evidence": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 150,
+        "rule": "Host(`rustfs.socrat.alchemmist.xyz`) && PathPrefix(`/spi/v1/`)",
+        "service": "rustfs-canonical-evidence",
+        "tls": {}
+      },
+      "rustfs-canonical-outpost": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 200,
+        "rule": "Host(`rustfs.socrat.alchemmist.xyz`) && PathPrefix(`/outpost.goauthentik.io/`)",
+        "service": "rustfs-canonical-outpost",
+        "tls": {}
+      },
+      "rustfs-canonical-public": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 155,
+        "rule": "Host(`rustfs.socrat.alchemmist.xyz`) && PathPrefix(`/public/`)",
+        "service": "rustfs-canonical-public",
+        "tls": {}
+      },
+      "search-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 55,
+        "rule": "Host(`search.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "searxng",
+        "tls": {}
+      },
+      "socrat-home-portal": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 48,
+        "rule": "Host(`socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "socrat-home-portal",
+        "tls": {}
+      },
+      "socrat-home-reader": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 155,
+        "rule": "Host(`socrat.alchemmist.xyz`) && PathPrefix(`/public/`)",
+        "service": "socrat-home-reader",
+        "tls": {}
+      },
+      "spi-evidence-alias": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 150,
+        "rule": "Host(`spi-evidence.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "spi-evidence-gateway",
+        "tls": {}
+      },
+      "spi-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "observability": {
+          "accessLogs": false,
+          "tracing": false
+        },
+        "priority": 160,
+        "rule": "Host(`spi.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "spi-queue-ui",
+        "tls": {}
+      },
+      "status-closedStatus": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 48,
+        "rule": "Host(`status.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "status-policy",
+        "tls": {}
+      },
+      "status-closedStatusRedirect": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 53,
+        "rule": "Host(`kuma.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "status-policy",
+        "tls": {}
+      },
+      "umami-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 47,
+        "rule": "Host(`umami.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "umami-native",
+        "tls": {}
+      },
+      "venice-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 55,
+        "rule": "Host(`venice.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "venice-bridge",
+        "tls": {}
+      },
+      "wiki-root": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 53,
+        "rule": "Host(`wiki.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "wiki-native",
+        "tls": {}
+      },
+      "wishlist-native": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "priority": 50,
+        "rule": "Host(`wishlist.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "wishlist-native",
+        "tls": {}
+      }
+    },
+    "serversTransports": {
+      "argocd-verified-tls": {
+        "insecureSkipVerify": false,
+        "serverName": "argocd.socrat.alchemmist.xyz"
+      }
+    },
+    "services": {
+      "argocd-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "https://argo-cd-argocd-server.argocd.svc.cluster.local:443"
+            }
+          ],
+          "serversTransport": "argocd-verified-tls"
+        }
+      },
+      "blog-native": {
+        "loadBalancer": {
+          "servers": [
+            {
+              "url": "http://blog.blog.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "bot": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://socrat-bot.socrat-bot.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "cats": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://cats.cats.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "format_quorum-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://format-quorum.format-quorum.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "grafana-mcp": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://grafana-mcp.cattle-monitoring-system.svc.cluster.local:8000"
+            }
+          ]
+        }
+      },
+      "harbor-core": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://harbor-core.harbor.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "harbor-portal": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://harbor-portal.harbor.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "idp-authentik-server": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://authentik-server.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "idp-authwall": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://authwall.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "idp-password-self-service": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://password-self-service.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "idp-socrat-authentik-theme": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://socrat-authentik-theme.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "img_proxy-nginx": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://img-proxy.img-proxy.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "litellm": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://litellm.llm.svc.cluster.local:4000"
+            }
+          ]
+        }
+      },
+      "litellm-branding": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://litellm-branding.llm.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "lms-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://lms.lms.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "monori-frontend": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://monori.monori.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "n8n-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://n8n.automation.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "netbird-edge-forwarder": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://netbird-edge-forwarder.identity.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "netbird-edge-forwarder-grpc": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "h2c://netbird-edge-forwarder-grpc.identity.svc.cluster.local:8082"
+            }
+          ]
+        }
+      },
+      "netbird-relay-home": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://netbird-relay-home.identity.svc.cluster.local:33080"
+            }
+          ]
+        }
+      },
+      "open-webui": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://open-webui.llm.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "openhands-oidc": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://openhands-oidc.identity.svc.cluster.local:4180"
+            }
+          ]
+        }
+      },
+      "pr_agent-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://pr-agent.pr-agent.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "public-web-grafana-proxy": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://public-web-grafana-proxy.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "public-web-rancher-proxy": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://public-web-rancher-proxy.cattle-system.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "public-web-syncthing-0": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://public-web-syncthing-0.syncthing.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "public-web-syncthing-1": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://public-web-syncthing-1.syncthing.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "remark42-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://remark42.remark42.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "rustfs-canonical-console": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://rustfs-console-http.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "rustfs-canonical-evidence": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://rustfs-gateway.identity.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "rustfs-canonical-outpost": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://authentik-server.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "rustfs-canonical-public": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://rustfs-public-reader.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "schoolbot": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://schoolbot.schoolbot.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "searxng": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://searxng.llm.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "socrat-home-portal": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://socrat-home.socrat-home.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "socrat-home-reader": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://rustfs-public-reader.identity.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "spi-evidence-gateway": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://rustfs-gateway.identity.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "spi-queue-ui": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://spi-queue-ui.automation.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "status-policy": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://public-web-kuma-proxy.uptime-kuma.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "umami-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://umami.umami.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "venice-bridge": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://venice-api.venice-api.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "wiki-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://wiki-runtime-wiki.wiki.svc.cluster.local:8080"
+            }
+          ]
+        }
+      },
+      "wishlist-native": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://wishlist.wishlist.svc.cluster.local:80"
+            }
+          ]
+        }
+      }
+    }
+  }
+}
