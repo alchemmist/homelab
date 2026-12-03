@@ -47,8 +47,30 @@ IMG = "img.alchemmist.xyz"
 RANCHER = "rancher.socrat.alchemmist.xyz"
 GRAFANA = "grafana.socrat.alchemmist.xyz"
 WEBUI = "chat.alchemmist.xyz"
+WEBUI_ALIAS = "llm.socrat.alchemmist.xyz"
+IDP = "auth.socrat.alchemmist.xyz"
+DISCOVERY = "/application/o/monori/.well-known/openid-configuration"
+OIDC_BASE = "https://auth.socrat.alchemmist.xyz/application/o/"
+SEARCH = "search.socrat.alchemmist.xyz"
+ROOT_TITLES = {
+    BLOG: b"<title>Personal blog of Anton Grishin</title>",
+    "alchemmist.xyz": b"<title>Personal blog of Anton Grishin</title>",
+    "cats.alchemmist.xyz": b"<title>Funny cats</title>",
+    "fq.alchemmist.xyz": b"<title>FQ</title>",
+}
 # Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
 JSON_FIELDS = {
+    (IDP, DISCOVERY): (
+        b"200",
+        {
+            "issuer": OIDC_BASE + "monori/",
+            "jwks_uri": OIDC_BASE + "monori/jwks/",
+            "authorization_endpoint": OIDC_BASE + "authorize/",
+            "token_endpoint": OIDC_BASE + "token/",
+        },
+    ),
+    (WEBUI_ALIAS, "/health"): (b"200", {"status": True}),
+    (WEBUI_ALIAS, "/api/models"): (b"401", {"detail": "Not authenticated"}),
     (N8N, "/healthz"): (b"200", {"status": "ok"}),
     (N8N, "/rest/workflows"): (b"401", {"status": "error", "message": "Unauthorized"}),
     (RANCHER, "/v3/clusters"): (
@@ -73,7 +95,10 @@ PATHS = {
     STATUS: "/api/v1/config",
     KUMA: "/",
     openhands_public_auth.HOST: "/",
-    BLOG: "/",
+    **dict.fromkeys(ROOT_TITLES, "/"),
+    SEARCH: "/healthz",
+    IDP: DISCOVERY,
+    WEBUI_ALIAS: "/health",
     VENICE: "/v1/models",
     REMARK: "/api/v1/user",
     MONORI: "/api/auth/me",
@@ -83,6 +108,7 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    WEBUI_ALIAS: ("/api/models",),
     N8N: ("/rest/workflows",),
     RANCHER: ("/v3/clusters",),
     GRAFANA: ("/api/user",),
@@ -202,6 +228,12 @@ def _path(host, ip, path):
         return "unexpected-application-response"
     if login:
         return "matched" if code == b"303" else "unexpected-login-status"
+    if host == SEARCH:
+        return (
+            "matched"
+            if (code, mime, body) == (b"200", b"text/plain", b"OK")
+            else "unexpected-application-response"
+        )
     if host == WISHLIST:
         if path == PATHS[WISHLIST] and (
             code,
@@ -236,10 +268,10 @@ def _path(host, ip, path):
             return "matched"
         return "unexpected-application-response"
     if (
-        host == BLOG
+        host in ROOT_TITLES
         and code == b"200"
         and mime == b"text/html"
-        and b"<title>Personal blog of Anton Grishin</title>" in body
+        and ROOT_TITLES[host] in body
     ):
         return "matched"
     if (

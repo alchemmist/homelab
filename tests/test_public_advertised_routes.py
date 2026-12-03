@@ -849,6 +849,16 @@ def test_status_policy_paths_are_disjoint_and_fully_classified():
             b'{"status":"error","message":"Unauthorized"}\n404 application/json',
             False,
         ),
+        (checks.SEARCH, "/healthz", b"OK\n200 text/plain", True),
+        (checks.SEARCH, "/healthz", b"OK\n200 text/html", False),
+        ("fq.alchemmist.xyz", "/", b"<title>Funny cats</title>\n200 text/html", False),
+        (
+            checks.IDP,
+            checks.DISCOVERY,
+            b'{"issuer":"https://wrong.invalid/"}\n200 application/json',
+            False,
+        ),
+        (checks.WEBUI_ALIAS, "/health", b'{"status":false}\n200 application/json', False),
         (checks.WEBUI, "/health", b'{"status":1}\n200 application/json', False),
         (
             checks.GRAFANA,
