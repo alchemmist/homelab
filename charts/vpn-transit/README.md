@@ -88,3 +88,15 @@ rollback **as well as** a fresh-tuple control. Check actual tunnel payload, not
 socket presence or the fresh control alone. Record rebind/reconnect separately
 from transparent recovery; do not promise a 128 s bound or flush shared state.
 The local namespace, Pods and veth were removed and VM stopped after each run.
+
+Follow-up isolated causality check: for each fixed client tuple, conntrack
+showed exactly one UDP entry whose reply source was the candidate Pod IP,
+with reply ports 8443, 32085 and 32086 respectively. All three still named
+that Pod **after** it was deleted and the fresh control reached legacy. In the
+disposable VM only, removed one fixture entry at a time, checking its original
+five-tuple and retired reply endpoint. Only the corresponding fixed tuple
+recovered on each next sample (32085 → 32086 → 443); each replacement entry
+had the legacy test address and port as reply source. The independent fresh
+control kept working throughout. This identifies retained DNAT state as causal
+in this CNI fixture, not a production diagnosis, cleanup command or permission
+to inspect or flush other clients' flows. Namespace/Pods/veth removed; VM stopped.
