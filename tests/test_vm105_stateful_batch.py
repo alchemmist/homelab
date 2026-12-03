@@ -131,10 +131,19 @@ def render(
     }
 
 
+def expect_ordinary_issuer_dns(deployment: dict[str, object]) -> None:
+    """Remove only the retired issuer alias from the pinned render."""
+    pod = _mapping(_mapping(_mapping(deployment["spec"])["template"])["spec"])
+    assert pod.pop("hostAliases") == [
+        {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+    ]
+
+
 def expect_spi_cutover(
     expected: dict[tuple[str, str], dict[str, object]], *, postgres: bool
 ) -> None:
     """Extend the pinned SPI render by the committed storage cutover, not the live chart."""
+    expect_ordinary_issuer_dns(expected["Deployment", "spi-queue-ui"])
     # The pinned render already includes the pg-common:5432 egress peer.
     deployment = _mapping(expected["Deployment", "spi-triage"]["spec"])
     pod = _mapping(_mapping(deployment["template"])["spec"])
@@ -458,6 +467,7 @@ class StatefulBoundaries(unittest.TestCase):
                         ):
                             expected.pop(key, None)
                     if chart == "deploy/wiki-runtime/chart":
+                        expect_ordinary_issuer_dns(expected["Deployment", "wiki-runtime-wiki"])
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
                         assert wiki["spec"]["rules"][0]["host"] == "wiki.socrat.alchemmist.xyz"
                         wiki["metadata"].setdefault("labels", {})[
