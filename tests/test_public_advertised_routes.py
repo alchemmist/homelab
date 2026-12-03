@@ -853,3 +853,18 @@ def test_status_policy_paths_are_disjoint_and_fully_classified():
         for host in (checks.STATUS, checks.KUMA)
         for path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
     }
+
+
+@pytest.mark.parametrize('host,path,response,ok', [
+    (checks.N8N, '/rest/workflows', b'{"status":"error","message":"Unauthorized"}\n401 application/json', True),
+    (checks.N8N, '/rest/workflows', b'{"status":"error","message":"Unauthorized"}\n404 application/json', False),
+    (checks.WEBUI, '/health', b'{"status":1}\n200 application/json', False),
+    (checks.GRAFANA, '/api/user', b'{"messageId":"auth.unauthorized","statusCode":401}\n401 application/json', True),
+    (checks.RANCHER, '/ping', b'pong\n200 text/plain', True),
+    (checks.IMG, '/healthz', b'\n204 ', True),
+    (checks.IMG, '/healthz', b'wrong\n204 ', False),
+])
+def test_extra_public_read_contracts(monkeypatch, host, path, response, ok):
+    assert path in (checks.PATHS[host], *checks.ADDITIONAL.get(host, ()))
+    monkeypatch.setattr(checks.subprocess, 'run', lambda *args, **kwargs: SimpleNamespace(stdout=response, returncode=0))
+    assert (checks._path(host, '192.0.2.1', path) == 'matched') is ok

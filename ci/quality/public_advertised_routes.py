@@ -42,7 +42,23 @@ UMAMI = "umami.alchemmist.xyz"
 # Reviewed public asset bytes; version drift needs a fresh baseline.
 UMAMI_SCRIPT = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f"
 LMS = "lms.alchemmist.xyz"
+N8N = "n8n.socrat.alchemmist.xyz"
+IMG = "img.alchemmist.xyz"
+RANCHER = "rancher.socrat.alchemmist.xyz"
+GRAFANA = "grafana.socrat.alchemmist.xyz"
+WEBUI = "chat.alchemmist.xyz"
+# Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
+JSON_FIELDS = {
+    (N8N, "/healthz"): (b"200", {"status": "ok"}),
+    (N8N, "/rest/workflows"): (b"401", {"status": "error", "message": "Unauthorized"}),
+    (RANCHER, "/v3/clusters"): (b"401", {"type": "error", "status": "401", "message": "Unauthorized 401: must authenticate"}),
+    (GRAFANA, "/api/health"): (b"200", {"database": "ok"}),
+    (GRAFANA, "/api/user"): (b"401", {"messageId": "auth.unauthorized", "statusCode": 401}),
+    (WEBUI, "/health"): (b"200", {"status": True}),
+    (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
+}
 PATHS = {
+    N8N: "/healthz", IMG: "/healthz", RANCHER: "/ping", GRAFANA: "/api/health", WEBUI: "/health",
     LMS: "/api/me",
     UMAMI: "/api/websites",
     WISHLIST: "/static/style.css",
@@ -60,6 +76,7 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    N8N: ("/rest/workflows",), RANCHER: ("/v3/clusters",), GRAFANA: ("/api/user",), WEBUI: ("/api/models",),
     UMAMI: ("/api/heartbeat", "/script.js"),
     LMS: ("/",),
     WISHLIST: (WISHLIST_MISSING,),
@@ -158,6 +175,19 @@ def _path(host, ip, path):
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if host == IMG or (host == RANCHER and path == "/ping"):
+        expected = (b"204", b"", b"") if host == IMG else (b"200", b"text/plain", b"pong")
+        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
+    if (host, path) in JSON_FIELDS:
+        expected_code, fields = JSON_FIELDS[host, path]
+        if code == expected_code and mime == b"application/json":
+            try:
+                data = json.loads(body, object_pairs_hook=unique_fields)
+                if isinstance(data, dict) and all(type(data.get(k)) is type(v) and data[k] == v for k, v in fields.items()):
+                    return "matched"
+            except (ValueError, RecursionError):
+                pass
+        return "unexpected-application-response"
     if login:
         return "matched" if code == b"303" else "unexpected-login-status"
     if host == WISHLIST:
