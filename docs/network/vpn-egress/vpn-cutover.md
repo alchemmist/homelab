@@ -159,3 +159,20 @@ public Trojan TLS/WebSocket probe passed, and native recovery validation passed.
 Backups and the previous dormant runtime are retained on the VPS at
 `/var/backups/homelab-vpn/upgrade-8ocf8AuD`. Chart rendering and VPN verifier/failover
 tests passed (33 tests), along with Helm lint and Ansible syntax validation.
+
+### Disposable userspace client preflight (2026-12-03 UTC)
+
+Upstream amnezia-vpn/amneziawg-go tag v3.1.20261116 resolved to
+`08fe3d33bbb116be09a6183d02609311b8b0c9e8`. Using Go 1.27.4,
+`go mod verify` passed. The Linux arm64 device test binary passed both
+TestTwoDevicePing and TestAWGDevicePing (both directions) inside an offline,
+read-only Alpine container with all capabilities dropped. These are upstream
+fixture peers, not x-ui profiles. The separate manual handshake test is skipped
+by upstream and is not counted. No TUN, kernel module or node install was used.
+
+Moscow reports x86_64. A static Linux amd64 executable cross-built from the
+same checkout (CGO_ENABLED=0, go build -mod=readonly -trimpath) hashes to
+`985ef484974e97949c969f0e26858d577485e7dc6e2a139d9a8156dd258cbaaf`. Build success is not a Moscow execution test or proof of
+compatibility with the actual listener. Do not copy a personal profile. The
+remaining gate is an authorized disposable peer per protocol, a private-only
+client route, verified payload plus revocation before any public port change.
