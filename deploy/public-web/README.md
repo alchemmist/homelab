@@ -435,3 +435,19 @@ serial advancement and authoritative answers at every site before proceeding.
 This disposable name is distinct from managed services' final per-authority
 self-IP answers. Do not publish it or create an ACME order until the fenced
 port handoff and approvals in the ingress plan. No Certificate is created here.
+
+### Private DNS: two peers absent (3 December 2026 UTC)
+
+Applied the generated private authority fleet from `6b49cfb0b` to disposable
+single-node k3s v1.36.5 with only its node selectors adapted. For each of HOME,
+NL and Moscow, scaled the other two fixture Deployments to zero, verified their
+Pods and Service endpoints were absent, and confirmed a Monori A query to each
+vacated ClusterIP got no DNS reply on either transport. From the same labelled,
+tokenless observer, the remaining authority passed all 144 checks (36 managed
+names × UDP/TCP × exact self-A/authoritative AAAA NODATA) with unchanged Pod
+UID. Restored peer replicas before testing the next survivor. Total 432/432.
+
+The initial observer did not become Ready and yielded no results. A replacement
+fixture used dig in a disposable Pod. Removed the namespace and stopped the VM.
+These are queries to private ClusterIPs on one test node, not a recursive cache,
+parent delegation, public Knot change, geographic outage, or HTTPS/VPN acceptance.
