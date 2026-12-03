@@ -28,6 +28,10 @@ def compile_fleet(archive: Path, serial: int) -> dict:
         ]
     )
     graph = bundle.rustfs_private.extend(graph, catalog)
+    # Production leafs use Traefik system roots, never the rehearsal trust file.
+    auth = graph["http"]["middlewares"]["rustfs-local-auth"]["forwardAuth"]
+    if auth.pop("tls") != {"ca": "/fixture/tls.crt"}:
+        raise ValueError("unexpected RustFS trust policy")
     hosts = {
         host
         for entries in catalog["hosts"].values()

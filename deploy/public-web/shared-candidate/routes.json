@@ -4,9 +4,6 @@
       "rustfs-local-auth": {
         "forwardAuth": {
           "address": "https://rustfs.socrat.alchemmist.xyz/outpost.goauthentik.io/auth/traefik",
-          "tls": {
-            "ca": "/fixture/tls.crt"
-          },
           "trustForwardHeader": false
         }
       }
