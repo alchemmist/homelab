@@ -2,6 +2,7 @@
 """Render the alchemmist.xyz zone from static records and ingress health."""
 
 import argparse
+import os
 import socket
 import subprocess
 from pathlib import Path
@@ -54,6 +55,31 @@ FAILOVER = [
     "wiki.socrat",
     "wishlist",
 ]
+
+# Systemd may opt in an exact, comma-separated cohort only after wire admission.
+# Identical renderer on every authority; the operator cannot supply arbitrary IPs.
+SELF_IP_BY_NODE = {
+    "socrat-0": HOME,
+    "socrat-1": HOME,
+    "socrat-2": VPS,
+    "socrat-4": MOSCOW,
+}
+SELF_IP_OWNERS = frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}
+
+
+def local_web_answers(cohort, node):
+    """Default/unset is the original publisher, including Monori's regional policy."""
+    if not cohort:
+        return None
+    owners = cohort.split(",")
+    if (
+        node not in SELF_IP_BY_NODE
+        or len(set(owners)) != len(owners)
+        or not set(owners) <= SELF_IP_OWNERS
+    ):
+        raise ValueError("Invalid authority or unmanaged/duplicate self-IP owner")
+    return dict.fromkeys(owners, SELF_IP_BY_NODE[node])
+
 
 # Names that have a single published address and must not move.
 STATIC_A = {
@@ -142,7 +168,8 @@ def render(
     lines = [
         "$ORIGIN alchemmist.xyz.",
         "$TTL %d" % TTL,
-        "@ IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. (%d 60 30 604800 60)" % serial,
+        "@ IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. (%d 60 30 604800 60)"
+        % serial,
         "@ IN NS ns1.alchemmist.xyz.",
         "@ IN NS ns2.alchemmist.xyz.",
         "@ IN NS ns3.alchemmist.xyz.",
@@ -206,17 +233,26 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--home-target", default=HOME)
     parser.add_argument("--vps-target", default=VPS)
-    parser.add_argument("--assume-moscow", choices=("probe", "up", "down"), default="probe")
+    parser.add_argument(
+        "--assume-moscow", choices=("probe", "up", "down"), default="probe"
+    )
     parser.add_argument("--port", type=int, default=443)
     parser.add_argument("--timeout", type=float, default=3)
-    parser.add_argument("--assume-home", choices=("probe", "up", "down"), default="probe")
-    parser.add_argument("--assume-vps", choices=("probe", "up", "down"), default="probe")
+    parser.add_argument(
+        "--assume-home", choices=("probe", "up", "down"), default="probe"
+    )
+    parser.add_argument(
+        "--assume-vps", choices=("probe", "up", "down"), default="probe"
+    )
     parser.add_argument(
         "--moscow-canary",
         action="store_true",
         help="Include only the fixed disposable Moscow HTTP-01 canary A record",
     )
     args = parser.parse_args()
+    overrides = local_web_answers(
+        os.environ.get("PUBLIC_DNS_SELF_IP_OWNERS", ""), socket.gethostname()
+    )
     home_up = (
         True
         if args.assume_home == "up"
@@ -245,6 +281,7 @@ def main() -> None:
         home_up,
         vps_up,
         monori_health=monori_health,
+        web_answers=overrides,
         moscow_canary=args.moscow_canary,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
