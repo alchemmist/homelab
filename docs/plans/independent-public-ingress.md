@@ -1210,3 +1210,22 @@ Revisit after these **scheduled**, not completed, renewals (UTC):
 
 Require a new current revision, owned approved request, matching CSR and leaf,
 and fresh external fingerprints. A Ready condition or elapsed date is not enough.
+
+### HTTP-01 issuer admission rehearsal — 3 December 2026 UTC
+
+The production API admitted a **server dry-run only** JSON patch against
+`ClusterIssuer/letsencrypt-http01` generation 2. Rendered the actual Ansible
+issuer template from `4893ba886` with the catalog and existing account email
+(no account key read). Compared all ACME fields: the only difference was one
+new solver prepended; the class `traefik` fallback was unchanged. The new
+solver selects 37 exact DNS names and labels the temporary Ingress; the Moscow
+canary is not among those names. Preconditions tested the live resourceVersion
+and exact old solver list. The returned spec equaled the expected delta; a
+second GET showed unchanged resourceVersion and spec. The recorded field manager
+for the solver list was `kubectl-client-side-apply`.
+
+This separates API admission from rollout: there was no persistent patch, Order,
+Challenge, ACME traffic, account read or externally validated token. Do not apply
+the entire k3s playbook or broaden the selector for a canary. The unlabelled
+fallback still applies to that name under the proposed configuration; a consumer
+requiring the public label will not discover its temporary Ingress via that label.
