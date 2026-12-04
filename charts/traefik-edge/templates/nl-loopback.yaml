@@ -21,6 +21,14 @@ data:
           service: local-entrance
           tls:
             passthrough: true
+{{- if hasKey $rules "HostSNI(`sync.socrat.alchemmist.xyz`)" }}
+        syncthing-managed:
+          entryPoints: [nl-loopback{{ if .Values.nlPublicTCP.stage }}, nl-public{{ end }}]
+          rule: HostSNI(`sync.socrat.alchemmist.xyz`)
+          priority: 5000
+          service: local-entrance
+          tls: {passthrough: true}
+{{- end }}
         legacy-sni:
           entryPoints: [nl-loopback{{ if .Values.nlPublicTCP.stage }}, nl-public{{ end }}]
           rule: HostSNI(`*`)
@@ -28,6 +36,14 @@ data:
           service: legacy-sni
           tls: {passthrough: true}
       services:
+{{- if hasKey $rules "HostSNI(`sync.socrat.alchemmist.xyz`)" }}
+        syncthing-managed:
+          entryPoints: [nl-loopback{{ if .Values.nlPublicTCP.stage }}, nl-public{{ end }}]
+          rule: HostSNI(`sync.socrat.alchemmist.xyz`)
+          priority: 5000
+          service: local-entrance
+          tls: {passthrough: true}
+{{- end }}
         legacy-sni:
           loadBalancer:
             proxyProtocol: {version: 2}
