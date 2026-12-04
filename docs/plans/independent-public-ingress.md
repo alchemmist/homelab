@@ -2137,3 +2137,17 @@ Harbor and Rancher on NL timed out before TLS in the direct HTTPS matrix.
 Advertised paths HOME/Moscow 72/72 each, NL 68/72; ordinary first-choice TLS
 and authoritative DNS gate passed. No retry or timeout extension. Not a clean
 production transition baseline; no release was activated or fallback induced.
+
+[Targeted external correlation 47363001198](https://github.com/alchemmist/homelab/actions/runs/47363001198):
+ran the same strict fixed-address checks once, without retry. NL auth TLS,
+Moscow netbird TLS and all NL Harbor paths matched. NL Rancher again timed
+out before TLS completion at 4.01 s. The runner saw SYN-ACK after 83 ms;
+its FIN sequence advanced by 517 client payload bytes, but its cumulative
+ACK still covered only the server SYN. The later remote FIN acknowledged the
+client payload and FIN with no server sequence advance. This distinguishes
+TCP establishment from TLS completion, not the physical location of a drop.
+Concurrent unprivileged `ss` filtered on the runner egress IP saw the Moscow
+socket but no NL rows even for successful NL requests. That observation point
+is not proof of missing NL ingress packets. Next correlate external eth0
+headers on NL by sequence numbers, not runner source ports or an assumed
+host-namespace socket. No production service, network or timeout change.
