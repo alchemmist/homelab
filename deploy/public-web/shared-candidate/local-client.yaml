@@ -5,7 +5,7 @@ metadata: {name: local-entrance, namespace: public-entry-private}
 spec:
   type: ClusterIP
   internalTrafficPolicy: Local
-  selector: {app: shared-entry-moscow}
+  selector: {app: shared-entry-green}
   ports: [{name: https, protocol: TCP, port: 443, targetPort: websecure}]
 ---
 apiVersion: networking.k8s.io/v1
