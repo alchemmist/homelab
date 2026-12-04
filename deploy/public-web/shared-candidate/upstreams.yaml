@@ -6,8 +6,7 @@ metadata:
   name: shared-entry-upstreams
 spec:
   podSelector:
-    matchLabels:
-      app: shared-entry-moscow
+    matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow, shared-entry-green]}]
   policyTypes:
     - Egress
   egress:

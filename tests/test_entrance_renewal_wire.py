@@ -24,7 +24,9 @@ def test_missing_site_is_not_success():
         evaluate({"a": {"uid": "1", "leaf": "old"}}, "xy", {"a": {"x": "next"}})
 
 
-@pytest.mark.parametrize("fault", [None, "wrong-leaf", "missing-site", "missing-name", "extra-site"])
+@pytest.mark.parametrize(
+    "fault", [None, "wrong-leaf", "missing-site", "missing-name", "extra-site"]
+)
 def test_exact_issued_leaf_on_every_site(fault):
     from ci.quality.entrance_revision_inventory import wire_matches
 
@@ -40,3 +42,24 @@ def test_exact_issued_leaf_on_every_site(fault):
     elif fault == "extra-site":
         row["other"] = "a" * 64
     assert wire_matches(issued, {"publicLeaves": observed}) is (fault is None)
+
+
+def test_syncthing_addition_requires_existing_baseline_and_exact_new_leaf():
+    from ci.quality.syncthing_renewal_baseline import HOST, additive
+
+    previous = {"old": {"uid": "old", "revision": 1, "leaf": "a" * 64}}
+    issued = {**previous, HOST: {"uid": "new", "revision": 1, "leaf": "b" * 64}}
+    wire = {
+        "publicLeaves": {
+            h: dict.fromkeys(("home", "nl", "moscow"), row["leaf"])
+            for h, row in issued.items()
+        }
+    }
+    assert additive(previous, issued, wire) == issued
+    with pytest.raises(ValueError):
+        additive(previous, {**issued, "old": {**issued["old"], "revision": 2}}, wire)
+    with pytest.raises(ValueError):
+        additive(previous, {**issued, HOST: {**issued[HOST], "uid": "old"}}, wire)
+    wire["publicLeaves"][HOST].pop("nl")
+    with pytest.raises(ValueError):
+        additive(previous, issued, wire)
