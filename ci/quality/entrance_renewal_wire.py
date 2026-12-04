@@ -12,7 +12,8 @@ import yaml
 from ci.quality.public_tls_wire import wire
 from ci.quality.public_web_catalog import CATALOG
 
-BASE = Path("docs/records/handoffs/public-entrance-revision-1.json")
+HISTORICAL_BASE = Path("docs/records/handoffs/public-entrance-revision-1.json")
+BASE = HISTORICAL_BASE.with_name("public-entrance-syncthing-addition.json")
 
 
 def evaluate(before, sites, observed):
