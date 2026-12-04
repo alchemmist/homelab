@@ -2211,3 +2211,19 @@ cold return load limit. No return ticket armed or ownership transfer attempted.
 Moscow and HOME 36/36, NL 28/36. [Full public wire](https://github.com/alchemmist/homelab/actions/runs/47369817379)
 failed fixed-address TLS, advertised route and authoritative self-IP checks.
 Do not treat a successful CLI upgrade as a clean drill baseline.
+
+Post-install failure attribution: the NL-only runner produced eight
+`timeout-before-tls` decisions (0, 1, apex, argocd, lms, monori, n8n,
+netbird). These were not certificate/content mismatches. The separate public
+wire runner recorded a Moscow Venice TLS timeout; of 432 authoritative
+self-IP A/AAAA observations the only missing result was HOME UDP A for www.
+No incorrect A or unexpected AAAA was observed. Do not attribute these
+three observations to the same fault or change the zone based on a missing
+answer.
+
+[Targeted paired observer 47370871515](https://github.com/alchemmist/homelab/actions/runs/47370871515):
+privileged, bounded eth0 TCP-header observation on NL restricted to the
+external runner and TCP/443, alongside its translated :19444 socket samples.
+All seven client checks passed; 149 NL packets captured, no kernel capture
+drops. This validates the observation path on success, not the location of
+the earlier failed handshakes. No live fault injected or network change.
