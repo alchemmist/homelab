@@ -25,6 +25,8 @@ spec.loader.exec_module(d)
         "busy",
         "deferred",
         "prior-marker",
+        "observe-only",
+        "withdrawal",
     ],
 )
 def test_deadline_never_forces_a_return(tmp_path, fault):
@@ -44,12 +46,16 @@ def test_deadline_never_forces_a_return(tmp_path, fault):
     t = {
         "boot": "other" if fault == "old-boot" else "boot",
         "due": 50,
+        "purpose": "observe" if fault == "observe-only" else "return",
         "armed_ns": c.marker.stat().st_mtime_ns + int(fault == "prior-marker"),
     }
     if fault == "legacy":
         c.permit.touch()
     if fault == "uncertain":
         c.state["mode"] = "cold-return-needs-inspection"
+
+    if fault == "withdrawal":
+        c.state["mode"] = "hostport-withdrawal"
 
     def finish():
         if fault != "deferred":

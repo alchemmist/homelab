@@ -39,6 +39,9 @@ def execute(c, relay, ticket, now):
         c.hostport_status()
         return "already-direct"
     require(
+        ticket.get("purpose") == "return", "observation ticket cannot change ownership"
+    )
+    require(
         c.state["mode"] == "native"
         and c.marker.is_file()
         and not c.marker.is_symlink()
@@ -52,7 +55,9 @@ def execute(c, relay, ticket, now):
         c.marker.stat().st_mtime_ns >= ticket["armed_ns"], "marker predates this window"
     )
     require(not relay.active("homelab-vpn-transit-watchdog.timer"), "timer not fenced")
-    require(not relay.active("homelab-vpn-transit-watchdog.service"), "watchdog not drained")
+    require(
+        not relay.active("homelab-vpn-transit-watchdog.service"), "watchdog not drained"
+    )
     c.warm_return()  # existing durable coordinator, prerequisites, release/claim and external witness
     require(
         c.state["mode"] == "kubernetes" and not os.path.lexists(c.marker),
@@ -64,7 +69,9 @@ def execute(c, relay, ticket, now):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["prepare", "fire"])
+    p.add_argument(
+        "action", choices=["prepare", "fire", "prepare-observe", "fire-observe"]
+    )
     args = p.parse_args()
     require(
         os.geteuid() == 0 and os.uname().nodename == "socrat-4",
@@ -78,12 +85,15 @@ def main():
     sys.path.insert(0, str(RELEASE / "runtime"))
     import relay
 
+    observe = args.action.endswith("-observe")
+    root = ROOT.with_name(ROOT.name + "-observe") if observe else ROOT
+    purpose = "observe" if observe else "return"
     os.umask(0o077)
     with (relay.ROOT / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         c = relay.Controller()
-        ticket = ROOT / "ticket"
-        if args.action == "prepare":
+        ticket = root / "ticket"
+        if args.action.startswith("prepare"):
             require(
                 c.direct_owner()
                 and c.hostport_owner()
@@ -96,29 +106,30 @@ def main():
             )
             c.prerequisites()
             c.hostport_status()
-            ROOT.mkdir(
+            root.mkdir(
                 mode=0o700
             )  # refuses prior or concurrent window, including consumed ticket
             ticket.write_text(
                 json.dumps(
                     {
                         "boot": relay.boot_id(),
-                        "due": time.monotonic() + 240,
+                        "purpose": purpose,
+                        "due": time.monotonic() + (8 if observe else 240),
                         "armed_ns": time.time_ns(),
                     }
                 )
             )
         else:
             require(
-                not ROOT.is_symlink()
-                and ROOT.stat().st_uid == 0
-                and ROOT.stat().st_mode & 0o077 == 0,
+                not root.is_symlink()
+                and root.stat().st_uid == 0
+                and root.stat().st_mode & 0o077 == 0,
                 "unsafe ticket directory",
             )
-            with (ROOT / "consumed").open("x"):
-                print(
-                    execute(c, relay, json.loads(ticket.read_text()), time.monotonic())
-                )
+            data = json.loads(ticket.read_text())
+            require(data.get("purpose") == purpose, "wrong ticket purpose")
+            with (root / "consumed").open("x"):
+                print(execute(c, relay, data, time.monotonic()))
 
 
 if __name__ == "__main__":
