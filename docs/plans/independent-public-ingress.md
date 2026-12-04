@@ -2127,3 +2127,13 @@ its relay digest matches the old Git object. Native inactive, worker PID
 requires 6531d9e8e; it refuses to arm against the still-active older release.
 Privileged installer access was unavailable in this session. No symlink,
 scheduler, production permit or return ticket was changed.
+
+Pre-upgrade independent baselines disagree on availability, not on observed
+certificate identity: [client isolation 47361926935](https://github.com/alchemmist/homelab/actions/runs/47361926935)
+passed 36/36 through each sole entrance in one matrix, but [public wire
+47361884807](https://github.com/alchemmist/homelab/actions/runs/47361884807)
+recorded fixed-address TLS timeouts for auth on NL and netbird on Moscow;
+Harbor and Rancher on NL timed out before TLS in the direct HTTPS matrix.
+Advertised paths HOME/Moscow 72/72 each, NL 68/72; ordinary first-choice TLS
+and authoritative DNS gate passed. No retry or timeout extension. Not a clean
+production transition baseline; no release was activated or fallback induced.
