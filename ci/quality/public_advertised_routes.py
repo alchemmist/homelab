@@ -298,7 +298,8 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     names the closest matching review so a reader can tell "not published here"
     from "answered something we did not review".
     """
-    correlate = os.environ.get("SITE") == "nl" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    site = os.environ.get("SITE")
+    correlate = site in {"nl", "moscow"} and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
@@ -342,7 +343,7 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         if correlate:
             phase, _, port = phase.partition(b" local-port=")
             if re.fullmatch(rb"[0-9]{1,5}", port):
-                print(f"nl-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
+                print(f"{site}-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
         return {
             7: "connect-failed",
             28: timeout_phase(phase),
