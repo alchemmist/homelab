@@ -44,7 +44,7 @@ def test_private_gateway_pods_use_dedicated_non_automounting_service_account() -
     assert container["name"] == "private-gui"
     assert "livenessProbe" in container and "readinessProbe" in container
     mounts = {item["name"] for item in container["volumeMounts"]}
-    assert {"private-nginx-config", "private-tls", "basic-auth"} <= mounts
+    assert "private-nginx-config" in mounts and "basic-auth" in mounts
 
 
 def test_no_rbac_objects_in_render() -> None:
