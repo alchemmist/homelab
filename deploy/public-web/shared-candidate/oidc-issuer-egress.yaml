@@ -10,7 +10,7 @@ spec:
       ports: [{protocol: TCP, port: 443}]
     # The NL public TCP Service selects this exact host-network endpoint after DNAT.
     - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
-      ports: [{protocol: TCP, port: 19444}]
+      ports: [{protocol: TCP, port: 19444}, {protocol: TCP, port: 19445}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -23,7 +23,7 @@ spec:
       ports: [{protocol: TCP, port: 443}]
     # The NL public TCP Service selects this exact host-network endpoint after DNAT.
     - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
-      ports: [{protocol: TCP, port: 19444}]
+      ports: [{protocol: TCP, port: 19444}, {protocol: TCP, port: 19445}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -38,4 +38,4 @@ spec:
       ports: [{protocol: TCP, port: 443}]
     # The NL public TCP Service selects this exact host-network endpoint after DNAT.
     - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
-      ports: [{protocol: TCP, port: 19444}]
+      ports: [{protocol: TCP, port: 19444}, {protocol: TCP, port: 19445}]
