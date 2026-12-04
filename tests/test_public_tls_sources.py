@@ -1,20 +1,25 @@
 """Test exact TLS ownership independently of controller placement and selected probe sites."""
 
 import copy
+from collections.abc import Iterable, Iterator
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 from ci.quality.public_tls_sources import inventory
 
-CAT = {
+# The reviewed fixtures are heterogeneous YAML mappings; the narrow literal
+# shapes are asserted in the tests themselves, so the containers stay object
+# maps and each nested hop goes through the narrowing helpers below.
+CAT: dict[str, object] = {
     "hosts": {
         "site": {"app.test": {"dns": "managed"}},
         "files": {"app.test": {"dns": "managed"}},
         "transit": {"vpn.test": {"route": "vpn-transit"}},
     }
 }
-ING = {
+ING: dict[str, object] = {
     "kind": "Ingress",
     "metadata": {"namespace": "site"},
     "spec": {
@@ -23,17 +28,37 @@ ING = {
         "tls": [{"hosts": ["app.test"], "secretName": "site-tls"}],
     },
 }
-PATH = {
+PATH: dict[str, object] = {
     "kind": "Ingress",
     "metadata": {"namespace": "files"},
     "spec": {"ingressClassName": "traefik", "rules": [{"host": "app.test"}]},
 }
-CERT = {
+CERT: dict[str, object] = {
     "kind": "Certificate",
     "metadata": {"namespace": "site", "generation": 1},
     "spec": {"secretName": "site-tls", "dnsNames": ["app.test"]},
     "status": {"conditions": [{"type": "Ready", "status": "True", "observedGeneration": 1}]},
 }
+
+
+def _map(value: object) -> dict[str, object]:
+    """Narrow one reviewed nested YAML mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _messages(value: object) -> list[str]:
+    """Narrow the reviewed inventory error list."""
+    return cast("list[str]", value)
+
+
+def _objects(value: object) -> list[object]:
+    """Narrow one reviewed list of nested YAML entries."""
+    return cast("list[object]", value)
+
+
+def _names(value: object) -> list[str]:
+    """Narrow one reviewed list of DNS names."""
+    return cast("list[str]", value)
 
 
 def test_shared_path_owner_does_not_grant_secret_access() -> None:
@@ -64,53 +89,57 @@ def test_shared_path_owner_does_not_grant_secret_access() -> None:
 def test_invalid_inventory_emits_no_candidate_rules(case: str) -> None:
     items = copy.deepcopy([ING, PATH, CERT])
     if case == "competing-source":
-        items[1]["spec"]["tls"] = ING["spec"]["tls"]
+        _map(_map(items[1])["spec"])["tls"] = _map(ING["spec"])["tls"]
     elif case == "duplicate-writer":
         items.append(CERT)
     elif case == "unready":
-        del items[2]["status"]
+        del _map(items[2])["status"]
     elif case == "no-dns-name":
-        items[2]["spec"]["dnsNames"] = ["another.test"]
+        _map(_map(items[2])["spec"])["dnsNames"] = ["another.test"]
     elif case == "missing-owner":
         items.pop(1)
     else:
-        items[0]["spec"]["ingressClassName"] = "other"
+        _map(_map(items[0])["spec"])["ingressClassName"] = "other"
     report = inventory(CAT, items)
-    assert report["errors"] and not report["namedGetRules"]
+    assert report["errors"]
+    assert not report["namedGetRules"]
 
 
 def test_two_ingresses_can_share_one_multiname_certificate() -> None:
     catalog = copy.deepcopy(CAT)
-    catalog["hosts"]["site"]["alias.test"] = {"dns": "managed"}
+    _map(_map(catalog["hosts"])["site"])["alias.test"] = {"dns": "managed"}
     owner, cert = copy.deepcopy([ING, CERT])
-    owner["spec"]["tls"][0]["hosts"].append("alias.test")
-    cert["spec"]["dnsNames"].append("alias.test")
-    alias = {
+    owner_tls = _objects(_map(owner["spec"])["tls"])
+    _names(_map(owner_tls[0])["hosts"]).append("alias.test")
+    _names(_map(cert["spec"])["dnsNames"]).append("alias.test")
+    alias: dict[str, object] = {
         "kind": "Ingress",
         "metadata": {"namespace": "site"},
         "spec": {"ingressClassName": "traefik", "rules": [{"host": "alias.test"}]},
     }
     report = inventory(catalog, [owner, cert, PATH, alias])
-    assert not report["errors"] and report["hostSources"]["alias.test"] == "site/site-tls"
-    cert["spec"]["dnsNames"].append("private.test")
+    assert not report["errors"]
+    assert _map(report["hostSources"])["alias.test"] == "site/site-tls"
+    _names(_map(cert["spec"])["dnsNames"]).append("private.test")
     assert not inventory(catalog, [owner, cert, PATH, alias])["namedGetRules"]
 
 
 def test_mixed_route_reports_conflict_and_withholds_rules() -> None:
     mixed = copy.deepcopy(ING)
-    mixed["metadata"]["name"] = "mixed"
-    mixed["spec"]["rules"].append({"host": "unknown.test"})
+    _map(mixed["metadata"])["name"] = "mixed"
+    _objects(_map(mixed["spec"])["rules"]).append({"host": "unknown.test"})
     report = inventory(CAT, [mixed, PATH, CERT])
-    assert "site/mixed: mixed ordinary and undeclared hosts" in report["errors"]
+    errors = _messages(report["errors"])
+    assert "site/mixed: mixed ordinary and undeclared hosts" in errors
     assert report["hostSources"] == {"app.test": "site/site-tls"}
-    assert report["errors"] == ["site/mixed: mixed ordinary and undeclared hosts"]
-    assert not any(e.startswith("missing route owner") for e in report["errors"])
+    assert errors == ["site/mixed: mixed ordinary and undeclared hosts"]
+    assert not any(e.startswith("missing route owner") for e in errors)
     assert not report["namedGetRules"]
 
 
 def test_duplicate_certificate_writer_is_an_independent_blocker() -> None:
     second = copy.deepcopy(CERT)
-    second["metadata"]["name"] = "other-writer"
+    _map(second["metadata"])["name"] = "other-writer"
     report = inventory(CAT, [ING, PATH, CERT, second])
     assert report["errors"] == ["app.test: expected one Certificate writer, found 2"]
     assert not report["namedGetRules"]
@@ -120,14 +149,15 @@ def test_healthy_observed_alias_cannot_redirect_a_reviewed_secret_pin() -> None:
     from ci.quality.public_tls_pins import compare
 
     catalog = copy.deepcopy(CAT)
-    catalog["hosts"]["site"]["app.test"]["tlsSourceName"] = "site-tls"
+    _map(_map(_map(catalog["hosts"])["site"])["app.test"])["tlsSourceName"] = "site-tls"
     items = copy.deepcopy([ING, PATH, CERT])
     assert compare(catalog, items) == {
         "sources": {"site/site-tls": ["app.test"]},
         "errors": [],
     }
-    items[0]["spec"]["tls"][0]["secretName"] = "unreviewed"
-    items[2]["spec"]["secretName"] = "unreviewed"
+    items_tls = _objects(_map(_map(items[0])["spec"])["tls"])
+    _map(items_tls[0])["secretName"] = "unreviewed"
+    _map(_map(items[2])["spec"])["secretName"] = "unreviewed"
     assert not inventory(catalog, items)[
         "errors"
     ]  # Internally consistent, not independently approved.
@@ -142,73 +172,97 @@ def test_no_partial_or_cross_namespace_reader_plan(change: str) -> None:
     from ci.quality.public_tls_pins import compare
 
     catalog = copy.deepcopy(CAT)
-    site = catalog["hosts"]["site"]["app.test"]
+    site = _map(_map(_map(catalog["hosts"])["site"])["app.test"])
     site["tlsSourceName"] = "site-tls"
     if change == "missing":
         del site["tlsSourceName"]
     elif change == "ambiguous":
-        catalog["hosts"]["files"]["app.test"]["tlsSourceName"] = "another"
+        _map(_map(_map(catalog["hosts"])["files"])["app.test"])["tlsSourceName"] = "another"
     elif change == "non-web":
-        catalog["hosts"]["transit"]["vpn.test"]["tlsSourceName"] = "nope"
+        _map(_map(_map(catalog["hosts"])["transit"])["vpn.test"])["tlsSourceName"] = "nope"
     else:
         site["tlsSourceName"] = "other/site-tls"
     report = compare(catalog, [ING, PATH, CERT])
-    assert report["errors"] and not report["sources"]
+    assert report["errors"]
+    assert not report["sources"]
 
 
-def _release_tls_objects(app):
+def _helm_file_arg(
+    sources: Iterable[object], repo: str, root: Path, chart: Path, file_ref: object
+) -> Path:
+    """Resolve one Helm value file reference, requiring the reviewed values source."""
+    f = cast("str", file_ref)
+    if f.startswith("$values/"):
+        assert any(_map(s).get("ref") == "values" and _map(s)["repoURL"] == repo for s in sources)
+        return root / f.removeprefix("$values/")
+    return chart / f
+
+
+def _helm_parameter_args(parameters: Iterable[object]) -> list[str]:
+    """Flatten reviewed Helm parameters into exact template switches."""
+    args: list[str] = []
+    for param in parameters:
+        p = _map(param)
+        args.extend(
+            [
+                "--set-string" if p.get("forceString") else "--set",
+                cast("str", p["name"]) + "=" + cast("str", p["value"]),
+            ]
+        )
+    return args
+
+
+def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
     import subprocess
 
     import yaml
 
     from ci.quality.public_web import ROOT
 
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{app}.yaml").read_text())["spec"]
-    sources = spec.get("sources") or [spec["source"]]
+    spec = _map(yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{app}.yaml").read_text())["spec"])
+    sources = _objects(spec.get("sources") or [spec["source"]])
     repo = "https://github.com/alchemmist/homelab.git"
-    ns = spec["destination"]["namespace"]
+    ns = cast("str", _map(spec["destination"])["namespace"])
     for src in sources:
-        assert src["repoURL"] == repo and src["targetRevision"] == "main"
-        if "ref" in src:
-            assert src["ref"] == "values" and "path" not in src
+        source = _map(src)
+        assert source["repoURL"] == repo
+        assert source["targetRevision"] == "main"
+        if "ref" in source:
+            assert source["ref"] == "values"
+            assert "path" not in source
             continue
-        chart = ROOT / src["path"]
+        chart = ROOT / cast("str", source["path"])
         if not (chart / "Chart.yaml").is_file():
-            assert src["path"] == "deploy/storage/grafana-socrat5"
+            assert source["path"] == "deploy/storage/grafana-socrat5"
             assert all(
                 d["kind"] in {"PersistentVolume", "PersistentVolumeClaim"}
                 for d in yaml.safe_load_all((chart / "volume.yaml").read_text())
                 if d
             )
             continue
-        helm = src.get("helm", {})
+        helm = _map(source.get("helm", {}))
         assert set(helm) <= {"releaseName", "parameters", "valueFiles"}
-        args = ["helm", "template", helm.get("releaseName", app), str(chart), "-n", ns]
+        args = ["helm", "template", cast("str", helm.get("releaseName", app)), str(chart), "-n", ns]
         if chart.name == "rancher":
-            defaults = yaml.safe_load((ROOT / "ansible/roles/k3s_ha/defaults/main.yml").read_text())
+            defaults = _map(
+                yaml.safe_load((ROOT / "ansible/roles/k3s_ha/defaults/main.yml").read_text())
+            )
             args.extend(
                 [
                     "--kube-version",
-                    defaults["k3s_ha_version"].removeprefix("v").split("+")[0],
+                    cast("str", defaults["k3s_ha_version"]).removeprefix("v").split("+")[0],
                 ]
             )
-        for f in helm.get("valueFiles", []):
-            if f.startswith("$values/"):
-                assert any(s.get("ref") == "values" and s["repoURL"] == repo for s in sources)
-                file = ROOT / f.removeprefix("$values/")
-            else:
-                file = chart / f
+        for file_entry in _objects(helm.get("valueFiles", [])):
+            file = _helm_file_arg(sources, repo, ROOT, chart, file_entry)
             args.extend(["-f", str(file)])
-        for p in helm.get("parameters", []):
-            args.extend(
-                [
-                    "--set-string" if p.get("forceString") else "--set",
-                    p["name"] + "=" + p["value"],
-                ]
-            )
-        for d in yaml.safe_load_all(subprocess.check_output(args, text=True)):
-            if d and d["kind"] in {"Ingress", "Certificate"}:
-                yield d["metadata"].get("namespace", ns), d
+        args.extend(_helm_parameter_args(_objects(helm.get("parameters", []))))
+        for doc in yaml.safe_load_all(subprocess.check_output(args, text=True)):
+            if not doc:
+                continue
+            d = _map(doc)
+            if d["kind"] in {"Ingress", "Certificate"}:
+                yield cast("str", _map(d["metadata"]).get("namespace", ns)), d
 
 
 def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
@@ -219,7 +273,39 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
 
     from ci.quality.public_web import CATALOG
 
-    apps = "blog cats format-quorum grafana-mcp img-proxy lms monori n8n pr-agent remark42 schoolbot socrat-bot socrat-home spi-triage syncthing umami uptime-kuma venice-api wiki-runtime wishlist litellm litellm-infra open-webui searxng harbor authentik grafana openhands netbird rustfs rancher".split()
+    apps = [
+        "blog",
+        "cats",
+        "format-quorum",
+        "grafana-mcp",
+        "img-proxy",
+        "lms",
+        "monori",
+        "n8n",
+        "pr-agent",
+        "remark42",
+        "schoolbot",
+        "socrat-bot",
+        "socrat-home",
+        "spi-triage",
+        "syncthing",
+        "umami",
+        "uptime-kuma",
+        "venice-api",
+        "wiki-runtime",
+        "wishlist",
+        "litellm",
+        "litellm-infra",
+        "open-webui",
+        "searxng",
+        "harbor",
+        "authentik",
+        "grafana",
+        "openhands",
+        "netbird",
+        "rustfs",
+        "rancher",
+    ]
     policy = yaml.safe_load(CATALOG.read_text())["hosts"]
     pinned = {
         (ns, host, settings["tlsSourceName"])
@@ -227,33 +313,35 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
         for host, settings in hosts.items()
         if "tlsSourceName" in settings
     }
-    routes = set()
-    refs = set()
+    routes: set[tuple[str, str]] = set()
+    refs: set[tuple[str, str, str]] = set()
     writers = defaultdict(list)
     for app in apps:
         for ns, d in _release_tls_objects(app):
-            spec = d["spec"]
-            meta = d["metadata"]
+            spec = _map(d["spec"])
+            meta = _map(d["metadata"])
             if d["kind"] == "Certificate":
+                issuer_ref = _map(spec["issuerRef"])
                 writers[ns, spec["secretName"]].append(
                     (
-                        spec["issuerRef"]["kind"],
-                        spec["issuerRef"]["name"],
-                        frozenset(spec["dnsNames"]),
+                        issuer_ref["kind"],
+                        issuer_ref["name"],
+                        frozenset(_names(spec["dnsNames"])),
                     )
                 )
                 continue
             if spec.get("ingressClassName") != "traefik":
                 continue
-            routes.update((ns, r["host"]) for r in spec["rules"])
-            for tls in spec.get("tls", []):
-                for host in tls["hosts"]:
-                    if policy.get(ns, {}).get(host, {}).get("route", "web") == "web":
-                        refs.add((ns, host, tls["secretName"]))
-                issuer = meta.get("annotations", {}).get("cert-manager.io/cluster-issuer")
+            routes.update((ns, cast("str", _map(r)["host"])) for r in _objects(spec["rules"]))
+            for tls in _objects(spec.get("tls", [])):
+                tls_map = _map(tls)
+                for host in _names(tls_map["hosts"]):
+                    if _map(_map(policy.get(ns, {})).get(host, {})).get("route", "web") == "web":
+                        refs.add((ns, host, cast("str", tls_map["secretName"])))
+                issuer = _map(meta.get("annotations", {})).get("cert-manager.io/cluster-issuer")
                 if issuer:
-                    writers[ns, tls["secretName"]].append(
-                        ("ClusterIssuer", issuer, frozenset(tls["hosts"]))
+                    writers[ns, tls_map["secretName"]].append(
+                        ("ClusterIssuer", issuer, frozenset(_names(tls_map["hosts"])))
                     )
     from ci.quality.public_argocd_tls import owner
 
@@ -261,9 +349,13 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
     external = owner()
     assert refs | {external} == pinned
     ordinary = {
-        h for hosts in policy.values() for h, p in hosts.items() if p.get("route", "web") == "web"
+        h
+        for hosts in policy.values()
+        for h, p in _map(hosts).items()
+        if _map(p).get("route", "web") == "web"
     }
-    assert {h for _, h, _ in pinned} == ordinary and len(pinned) == len(ordinary)
+    assert {h for _, h, _ in pinned} == ordinary
+    assert len(pinned) == len(ordinary)
     pinned = refs
     assert {(ns, host) for ns, host, _ in pinned} <= routes
     for ns, key in {(ns, key) for ns, _, key in pinned}:
@@ -286,10 +378,11 @@ def test_pin_cli_rejects_malformed_input_without_dump(
 ) -> None:
     import io
     import json
+    import sys
 
     from ci.quality import public_tls_pins as pins
 
-    monkeypatch.setattr(pins.sys, "stdin", io.StringIO(payload))
+    monkeypatch.setattr(sys, "stdin", io.StringIO(payload))
     assert pins.main() == 1
     assert json.loads(capsys.readouterr().out) == {
         "sources": {},
@@ -298,7 +391,7 @@ def test_pin_cli_rejects_malformed_input_without_dump(
 
 
 @pytest.mark.parametrize(
-    "field,value",
+    ("field", "value"),
     [
         ("dnsNames", ["app.test", "app.test"]),
         ("uris", ["urn:fixture:other"]),
@@ -309,14 +402,14 @@ def test_pin_plan_checks_exact_requested_identity_set(field: str, value: list[st
     from ci.quality.public_tls_pins import compare
 
     catalog = copy.deepcopy(CAT)
-    catalog["hosts"]["site"]["app.test"]["tlsSourceName"] = "site-tls"
+    _map(_map(_map(catalog["hosts"])["site"])["app.test"])["tlsSourceName"] = "site-tls"
     cert = copy.deepcopy(CERT)
-    cert["spec"][field] = value
+    _map(cert["spec"])[field] = value
     assert not inventory(catalog, [ING, PATH, cert])["errors"]
     result = compare(catalog, [ING, PATH, cert])
-    assert (
-        result["sources"] == {}
-        and "site/site-tls: requested SAN set differs from reviewed source" in result["errors"]
+    assert result["sources"] == {}
+    assert "site/site-tls: requested SAN set differs from reviewed source" in _messages(
+        result["errors"]
     )
 
 
@@ -324,10 +417,10 @@ def test_missing_writer_destination_is_localized_and_blocks_all_reads() -> None:
     from ci.quality.public_tls_pins import compare
 
     cert = copy.deepcopy(CERT)
-    del cert["spec"]["secretName"]
-    cert["metadata"]["name"] = "broken-writer"
+    del _map(cert["spec"])["secretName"]
+    _map(cert["metadata"])["name"] = "broken-writer"
     catalog = copy.deepcopy(CAT)
-    catalog["hosts"]["site"]["app.test"]["tlsSourceName"] = "site-tls"
+    _map(_map(_map(catalog["hosts"])["site"])["app.test"])["tlsSourceName"] = "site-tls"
     result = compare(catalog, [ING, PATH, cert])
     assert result == {
         "sources": {},
@@ -341,7 +434,7 @@ def test_missing_writer_destination_is_localized_and_blocks_all_reads() -> None:
 @pytest.mark.parametrize("index", [0, 1, 2])
 def test_terminating_binding_withholds_named_reads(index: int) -> None:
     items = copy.deepcopy([ING, PATH, CERT])
-    items[index]["metadata"]["deletionTimestamp"] = "2030-01-01T00:00:00Z"
+    _map(_map(items[index])["metadata"])["deletionTimestamp"] = "2030-01-01T00:00:00Z"
     report = inventory(CAT, items)
     assert not report["namedGetRules"]
-    assert any("terminating TLS source object" in error for error in report["errors"])
+    assert any("terminating TLS source object" in error for error in _messages(report["errors"]))
