@@ -337,12 +337,12 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         r = subprocess.run(args, capture_output=True, timeout=9, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return "client-failed"
-    phase = r.stderr
-    if correlate:
-        phase, _, port = phase.partition(b" local-port=")
-        if r.returncode and re.fullmatch(rb"[0-9]{1,5}", port):
-            print(f"nl-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
     if r.returncode:
+        phase = r.stderr
+        if correlate:
+            phase, _, port = phase.partition(b" local-port=")
+            if re.fullmatch(rb"[0-9]{1,5}", port):
+                print(f"nl-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
         return {
             7: "connect-failed",
             28: timeout_phase(phase),
