@@ -1849,3 +1849,20 @@ returned HTTP 200 and 38,200 bytes on the fixed NL apex, without retries
 initial sequence numbers matched the simultaneous NL eth0 header sample.
 This verifies the observation points on a successful connection only; it
 does not locate any prior failure or replace the full catalog checks.
+
+### PR 3 acceptance evidence reconciliation (2026-12-04 13:23 UTC)
+
+The original pre-publication CA canary is **not evidenced** in the records
+reviewed: it required Moscow-only authoritative and recursive answers before
+order creation, a real CA request delivered through Moscow and subsequent
+trusted HTTPS on the ordinary name. Production revision 1 and synthetic
+HTTP-01 token delivery to each ingress prove different things. Do not mark the
+historical ordering satisfied retroactively or repoint an existing production
+name to manufacture that evidence. A prospective isolated-name CA validation,
+if performed, should be recorded with its own time and independent DNS proofs.
+
+Read-only comparison of all `public-entry-private` Certificate objects against
+`public-entrance-revision-1.json`: 34 objects, 36 distinct DNS names; 36/36
+baseline names matched UID, revision 1 and Ready=True. No Secret was read.
+This verifies the baseline is still applicable, not that any leaf renewed or
+reloaded. Keep the February renewal comparison scheduled.
