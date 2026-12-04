@@ -128,3 +128,17 @@ Do not treat the November non-database PVC as an authoritative live mount or
 export all Kubernetes Secrets. A database-only restore would still lack the
 required matching key. Record an independent encryption/escrow destination
 and restoration access before transferring any real credential-bearing dump.
+
+### Encrypted transport and retrieval rehearsal (synthetic only)
+
+`bash ci/rehearsal/offsite-encrypted-fixture.sh` generated 64 KiB of random
+bytes and a disposable recipient on the operator workstation. Only the CMS
+AES-256-GCM ciphertext was placed on socrat-4 (private directory, mode 0600).
+After deleting the source bytes and local ciphertext, retrieved the remote
+object, decrypted on the workstation, and matched SHA-256. A changed ciphertext
+byte failed authentication. Verified remote scratch removal; deleted the
+fixture private key. No database or application configuration was exported.
+This tests transport and retrieval, **not** durability of /var/tmp, independent
+key escrow, a PostgreSQL restore or a production backup policy. The live n8n
+main selects S3 binary mode; the running RustFS data Pod was on socrat-0.
+Do not treat that HOME endpoint as an off-site attachment backup.
