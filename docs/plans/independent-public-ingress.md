@@ -2278,3 +2278,17 @@ HOME 36/36, NL 36/36, Moscow 32/36 (four pre-TLS timeouts). This proves the
 specific lookup reduction, not elimination of intermittent failures. No
 Moscow fault injection. Run 47375832136 dispatched before publication was
 cancelled and is not post-change evidence.
+
+Moscow live resolver observation [47377007255](https://github.com/alchemmist/homelab/actions/runs/47377007255):
+192 matched question/response pairs for each of four search-expanded names
+(including the hosting-provider suffix) and 192 for the intended name. Moscow
+passed all 36 in that run; this is direct evidence of extra DNS work, not
+proof of the cause of prior TLS timeouts. Changed only the managed web
+passthrough Service hostname to an absolute name (5f22c5903); private VPN
+upstream and fallback unchanged. Argo refreshed the projected web route on
+the running direct owner. A post-change 55-second sample showed 258 exact
+name questions and zero expansions. Authenticated external VPN passed.
+[Isolated](https://github.com/alchemmist/homelab/actions/runs/47377813068):
+HOME/Moscow 36 each, NL 35. [Full wire](https://github.com/alchemmist/homelab/actions/runs/47377820518):
+fixed trusted TLS, first-choice TLS and authoritative DNS gates passed;
+HTTPS/advertised gate did not. No fault injection or timeout change.
