@@ -2189,3 +2189,13 @@ postcondition restores the old link and verifies ownership again; a retained
 candidate directory requires inspection, not blind replay. This changes no
 unit, permit or fallback state and does not arm a return. 89 release/relay/
 deadline tests passed; the privileged operation has not been run on Moscow.
+
+Operator TTY release handoff: from the trusted local checkout run
+`tools/operations/moscow-direct-release check` (no installation). Only if it
+exits zero, run `tools/operations/moscow-direct-release apply`. The helper
+extracts the reviewed blobs from an exact Git object, uses strict SSH host
+checking and permits sudo authentication only via the operator's remote TTY.
+The privileged shell hashes private root-owned copies before executing them.
+`stage` rehearsed upload, hashes and scratch cleanup on socrat-4 without sudo;
+this **does not** count as a privileged baseline, installation or failover.
+Neither check nor apply arms the operational deadline or initiates native mode.
