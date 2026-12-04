@@ -3,9 +3,10 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 chain=BLOG_CLIENT_SYN
+cleanup(){ sudo iptables -t mangle -D OUTPUT -j "${chain}" 2>/dev/null || true; sudo iptables -t mangle -F "${chain}" 2>/dev/null || true; sudo iptables -t mangle -X "${chain}" 2>/dev/null || true; }
+trap cleanup EXIT
 sudo iptables -t mangle -N "${chain}"
-cleanup(){ sudo iptables -t mangle -D OUTPUT -j "${chain}"; sudo iptables -t mangle -F "${chain}"; sudo iptables -t mangle -X "${chain}"; }
-sudo iptables -t mangle -I OUTPUT 1 -j "${chain}";trap cleanup EXIT
+sudo iptables -t mangle -I OUTPUT 1 -j "${chain}"
 for round in 1 2 3; do
   for setting in default narrowed; do
     sudo iptables -t mangle -F "${chain}"
