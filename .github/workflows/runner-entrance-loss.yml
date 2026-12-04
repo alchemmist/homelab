@@ -15,5 +15,8 @@ jobs:
       - name: Install disposable recursive resolver
         run: sudo apt-get -qq update && sudo apt-get -qq install -y unbound dns-root-data dnsutils
       - name: Isolate two public entrances for this client only
-        env: {SURVIVOR: '${{ matrix.site }}'}
-        run: bash ci/quality/runner_entrance_loss.sh "$SURVIVOR"
+        env:
+          SURVIVOR: ${{ matrix.site }}
+        run: |
+          : "${SURVIVOR:?missing survivor site}"
+          exec bash ci/quality/runner_entrance_loss.sh "${SURVIVOR}"
