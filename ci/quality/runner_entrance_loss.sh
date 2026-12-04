@@ -21,7 +21,10 @@ cleanup() {
   rm -rf "${d}"
 }
 trap cleanup EXIT
-sudo iptables -N "${chain}"
+# Create idempotently: reap a stale chain left by an aborted earlier run
+# instead of aborting before any test runs.
+sudo iptables -N "${chain}" 2>/dev/null \
+  || { sudo iptables -F "${chain}"; sudo iptables -X "${chain}"; sudo iptables -N "${chain}"; }
 for addr in "${lost[@]}"; do
   for proto in tcp udp; do
     sudo iptables -A "${chain}" -d "${addr}/32" -p "${proto}" -m multiport --dports 53,80,443 -j REJECT
