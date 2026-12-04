@@ -59,7 +59,7 @@ spec:
             - {name: gate, mountPath: /run/relay-gate, readOnly: true}
             - {name: owner, mountPath: /run/vpn-owner, readOnly: true}
             {{- end }}
-            - {name: user-config, mountPath: /etc/relay/user.json, {{ if $stage }}subPath: user.json, {{ end }}readOnly: true}
+            - {name: user-config, mountPath: /etc/relay/user.json, {{ if or $stage $.Values.localWebDestination }}subPath: user.json, {{ end }}readOnly: true}
       volumes:
         {{- if and $.Values.warmReturnGate (not $stage) }}
         - name: gate
@@ -70,6 +70,8 @@ spec:
         - name: user-config
 {{- if $stage }}
           configMap: {name: vpn-transit-rehearsal}
+{{- else if $.Values.localWebDestination }}
+          configMap: {name: vpn-transit-local-{{ $.Files.Get "files/moscow-local-front.json" | sha256sum | trunc 12 }}}
 {{- else }}
           hostPath: {path: /etc/homelab-vpn-transit/user.json, type: File}
 {{- end }}
