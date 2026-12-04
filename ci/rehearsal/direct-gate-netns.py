@@ -6,6 +6,8 @@ import sys
 from pathlib import Path
 
 v = runpy.run_path('tools/watchdog/runtime/direct_sockets.py')
+assert sys.argv[3] in ('127.0.0.77','91.189.82.238')
+v['expected'].__globals__['PUBLIC'] = sys.argv[3]
 want = v['expected']('public')
 if sys.argv[1] == 'owned':
     p = Path('/proc') / str(int(sys.argv[2]))

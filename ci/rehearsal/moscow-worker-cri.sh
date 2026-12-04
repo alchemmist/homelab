@@ -77,3 +77,5 @@ for _ in {1..45}; do if fresh=$(cri 2>/dev/null) && [[ $fresh =~ ^[0-9a-f]{64}$ 
 touch "$private/gate/permit"
 for _ in {1..30}; do if probe 2>/dev/null; then break; fi; sleep 1; done
 probe; [[ $(cri) == "$fresh" ]]; echo 'restored payload on verified replacement after explicit permit'
+
+INTEGRATED_WORKER=1 FIXTURE_K3S="$private/k3s" bash ci/rehearsal/direct-gate-netns.sh
