@@ -298,6 +298,7 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     names the closest matching review so a reader can tell "not published here"
     from "answered something we did not review".
     """
+    correlate = os.environ.get("SITE") == "nl" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
@@ -329,17 +330,22 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
         + ("\\n%header{www-authenticate}" if registry or host == MCP else "")
         + ("\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE) else "")
-        + CURL_PHASES,
+        + CURL_PHASES + (" local-port=%{local_port}" if correlate else ""),
         url,
     ]
     try:
         r = subprocess.run(args, capture_output=True, timeout=9, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return "client-failed"
+    phase = r.stderr
+    if correlate:
+        phase, _, port = phase.partition(b" local-port=")
+        if r.returncode and re.fullmatch(rb"[0-9]{1,5}", port):
+            print(f"nl-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
     if r.returncode:
         return {
             7: "connect-failed",
-            28: timeout_phase(r.stderr),
+            28: timeout_phase(phase),
             35: "tls-handshake-failed",
             60: "tls-verification-failed",
             63: "oversize",
