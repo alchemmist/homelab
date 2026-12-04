@@ -218,16 +218,6 @@ spec:
                     - {key: tls.crt, path: entrance-b02bb7752a91c713.crt}
                     - {key: tls.key, path: entrance-b02bb7752a91c713.key}
               - secret:
-                  name: entrance-ec687acd38c69c0c-tls
-                  items:
-                    - {key: tls.crt, path: entrance-ec687acd38c69c0c.crt}
-                    - {key: tls.key, path: entrance-ec687acd38c69c0c.key}
-              - secret:
-                  name: entrance-c6888f27c0aef6e6-tls
-                  items:
-                    - {key: tls.crt, path: entrance-c6888f27c0aef6e6.crt}
-                    - {key: tls.key, path: entrance-c6888f27c0aef6e6.key}
-              - secret:
                   name: entrance-02510c87f8e140a6-tls
                   items:
                     - {key: tls.crt, path: entrance-02510c87f8e140a6.crt}

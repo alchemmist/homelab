@@ -121,7 +121,7 @@ def test_catalog_is_empty_and_routes_use_native_or_explicit_public_access() -> N
         for d in ingresses
         if d["metadata"]["name"] == "syncthing-browser-oidc-browser"
     ]
-    assert len(new) == 1 and len(ingresses) - len(new) == 9
+    assert len(new) == 1 and len(ingresses) - len(new) == 7
     (rule,) = new[0]["spec"]["rules"]
     assert rule["host"] == "sync.socrat.alchemmist.xyz"
     assert (

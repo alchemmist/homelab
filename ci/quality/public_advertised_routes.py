@@ -77,9 +77,6 @@ EVIDENCE_PATH = "/spi/v1/" + "a" * 64 + "/" + "b" * 64 + "/manifest.json"
 PUBLIC_READERS = ("socrat.alchemmist.xyz", "rustfs.socrat.alchemmist.xyz")
 PUBLIC_PNG = "/public/wiki/rancher-secrets/type-fbebfdb07632.png"
 PREFIX_SHA = "0b7ae716303b389a097be093161e9a650776aac4cad6663ec1105258ca21029d"
-SYNC_HEALTH = "/rest/noauth/health"
-SYNC = "0.socrat.alchemmist.xyz"
-GATEWAY = "1.socrat.alchemmist.xyz"
 NETBIRD = "netbird.socrat.alchemmist.xyz"
 MODELS = ("llm.alchemmist.xyz", "litellm.socrat.alchemmist.xyz")
 MODEL_DENIAL = {
@@ -98,11 +95,6 @@ ROOT_TITLES = {
 }
 # Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
 JSON_FIELDS = {
-    (SYNC, SYNC_HEALTH): (b"200", {"status": "OK"}),
-    (GATEWAY, SYNC_HEALTH): (
-        b"410",
-        {"error": "socrat-1 is gateway-only; no Syncthing device is enrolled here"},
-    ),
     (NETBIRD, "/api/users"): (b"401", {"message": "no valid authentication provided", "code": 401}),
     **{(h, "/v1/models"): (b"401", MODEL_DENIAL) for h in MODELS},
     (IDP, DISCOVERY): (
@@ -135,8 +127,6 @@ PATHS = {
     EVIDENCE: EVIDENCE_PATH,
     **dict.fromkeys(PUBLIC_READERS, PUBLIC_PNG),
     **dict.fromkeys(MODELS, "/v1/models"),
-    SYNC: SYNC_HEALTH,
-    GATEWAY: SYNC_HEALTH,
     NETBIRD: "/api/users",
     N8N: "/healthz",
     IMG: "/healthz",

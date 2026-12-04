@@ -23,7 +23,7 @@ nodes:
 
 # Syncthing GUI upstream served under /sync/ on the per-node host server blocks.
 syncthingGui:
-  enabled: true
+  enabled: false
   upstream: http://127.0.0.1:8384
   healthUpstream: http://127.0.0.1:8384/rest/noauth/health
 

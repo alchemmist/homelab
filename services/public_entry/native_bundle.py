@@ -40,7 +40,7 @@ PINS = {
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "0d29c2dd71d477fb60601f99746689d7ea43d34fe17abc40046cc2ebb9c0826f",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
-    "syncthing": "e4bc952a22b1e071f5982ee922cbc93841145a1020b8cbfe263b7c6d85301607",
+    "syncthing": "c5ff8cdf6e2bdf1c91c68d4a0b5a81abb339f538c334ee74de3f51c473707e19",
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
     "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
@@ -72,10 +72,6 @@ TARGETS = {
         "syncthing",
         80,
         {
-            **{
-                f"{n}.socrat.alchemmist.xyz": f"public-web-syncthing-{n}-tls"
-                for n in (0, 1)
-            },
             "sync.socrat.alchemmist.xyz": "public-web-syncthing-browser-oidc-tls",
         },
     ),
@@ -163,8 +159,6 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
         if owner in MULTI:
             service = f"public-web-{owner}-proxy"
         if owner == "syncthing":
-            service = "public-web-syncthing-" + host.split(".")[0]
-        if host == "sync.socrat.alchemmist.xyz":
             service = "syncthing-browser-oidc"
         if owner == "grafana-mcp":
             rule = f"Host(`{host}`) && (Path(`/mcp`) || PathPrefix(`/mcp/`))"

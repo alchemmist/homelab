@@ -2476,3 +2476,66 @@ non-promiscuous capture filtered to both the runner's HTTP-discovered egress
 IP and the VIP observed zero packets, including positive controls. It cannot
 establish where the missing UDP reply was lost. Establish the post-NAT tuple
 using a known successful question before attributing failure to Knot or Wi-Fi.
+
+Owner confirmed the canonical MFA-to-GUI browser session after the loopback
+GUI bridge rollout. First withdrawal stage: keep public DNS and the separate
+ACME challenge path unchanged, but serve 410 instead of the native login at
+the old public 0 hostname. Only the canonical Host selected by the authenticated
+bridge can reach the policy GUI upstream. Node 1 remains gateway-only. This is
+not a 35-name DNS cutover or a production VPN transition receipt.
+
+Private numbered GUI retirement executed on December 4. Four parent writers
+retain the validation delegation and exact CNAMEs but no numbered A/AAAA.
+On each public authority both transports returned authoritative NODATA for
+both numbered owners; all three WireGuard resolvers retained their node IPs.
+Staging and independent production DNS-01 issuance succeeded. The chart-owned
+mounted Certificate then issued revision 5, renewal due 2027-02-02, and both
+private listeners served its exact public leaf after a checked nginx reload
+with native private access still denied to anonymous requests (401). Temporary
+leaf Secrets/Certificates were removed, not the live issuer or mounted Secret.
+
+The 35-host graph on all four green pods matched Git SHA-256
+`90b1062bd919ea71e4c9f1632102707ae77d906c0bba983f566448b8e00e1aeb`.
+First wire and isolation receipts 47423963094 and 47423968340 overlap green
+rollout; neither passed. Separate leaf/route receipts 47424176737 and
+47424181703 passed HOME/NL; 47424186490 matched the expected Moscow leaf
+but www timed out after response body start. Do not start a live Moscow VPN
+owner transfer on this baseline. No production transition ticket created.
+
+## Final 35-name ingress and controlled production VPN cycle — December 4
+
+Post-rollout hosted 47424651417 passed the full 105 fixed-IP HTTPS routes,
+trusted TLS and authoritative DNS gates. 47424643892 passed all 35 names on
+each client-isolated entrance. Keep the failed rollout-window receipts above.
+
+Moscow production: six Ready nodes before exercise; verified separate public
+and mesh management, return preflight, authenticated VPN, coordinator
+LOCKED/ABORT/RELEASED, direct owner and timer fence. A same-boot 240-second
+ticket and separate systemd return timer were armed before activation.
+Direct sandbox was withdrawn, worker stopped and native unit started. **First
+activation command exited 1** because the immediate local health probe failed.
+No activation replay or manual permit edit. In the still-armed window,
+`ansible/scripts/moscow-confirm-late-native.py` verified the exact native
+systemd PID/binary on all five TCP and three UDP sockets twice under lock,
+released CNI, both missing permits, marker freshness, stopped worker and
+local and authenticated external probes. Only then confirmed native state.
+Both disposable peers from HOME had fresh handshakes, HTTPS 200 and verified
+SOA UDP/TCP (serial 1796418705); canonical HTTPS returned 302 on all three IPs.
+
+Independent deadline completed `direct-return-verified` with exit 0. New
+worker PID 738410 (was 716253); node Ready, native inactive, exact direct
+owner and authenticated witness verified, no coordinator claim. Fresh direct
+WG/AWG handshakes, HTTPS 200 and SOA UDP/TCP (1796418855); Moscow canonical
+HTTPS 302. Watchdog timer restored; consumed ticket archived for audit.
+This was a controlled operator-assisted cycle, not an unattended activation
+success, reboot test or whole-site failover. Do not silently relax the probe
+or accept arbitrary incomplete withdrawal states.
+
+Owner-authenticated 3x-ui cleanup: individually deleted only
+`entrance-cutover-wg-1204` and `entrance-cutover-awg-1204` via their exact
+named confirmation dialogs. Fresh HOME clients: WG sent 4 and received 0
+outer datagrams, AWG sent 24 and received 0; neither completed a handshake
+or HTTPS request. Separate authenticated production VPN control and exact
+Moscow direct-owner check passed. Removed the verified local and HOME witness
+directories and stopped the temporary loopback panel port-forward. This is
+fresh-handshake revocation evidence, not an assertion about old sessions.

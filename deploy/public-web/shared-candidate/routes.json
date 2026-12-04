@@ -9,24 +9,6 @@
       }
     },
     "routers": {
-      "0-socrat-alchemmist-xyz": {
-        "entryPoints": [
-          "websecure"
-        ],
-        "priority": 50,
-        "rule": "Host(`0.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
-        "service": "public-web-syncthing-0",
-        "tls": {}
-      },
-      "1-socrat-alchemmist-xyz": {
-        "entryPoints": [
-          "websecure"
-        ],
-        "priority": 50,
-        "rule": "Host(`1.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
-        "service": "public-web-syncthing-1",
-        "tls": {}
-      },
       "argocd-native": {
         "entryPoints": [
           "websecure"
@@ -972,26 +954,6 @@
           "servers": [
             {
               "url": "http://public-web-rancher-proxy.cattle-system.svc.cluster.local:80"
-            }
-          ]
-        }
-      },
-      "public-web-syncthing-0": {
-        "loadBalancer": {
-          "passHostHeader": true,
-          "servers": [
-            {
-              "url": "http://public-web-syncthing-0.syncthing.svc.cluster.local:80"
-            }
-          ]
-        }
-      },
-      "public-web-syncthing-1": {
-        "loadBalancer": {
-          "passHostHeader": true,
-          "servers": [
-            {
-              "url": "http://public-web-syncthing-1.syncthing.svc.cluster.local:80"
             }
           ]
         }

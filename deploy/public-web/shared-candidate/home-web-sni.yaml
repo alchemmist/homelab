@@ -10,8 +10,6 @@ spec:
   tls: {passthrough: true}
   routes:
     - match: >-
-        HostSNI(`0.socrat.alchemmist.xyz`) ||
-        HostSNI(`1.socrat.alchemmist.xyz`) ||
         HostSNI(`alchemmist.xyz`) ||
         HostSNI(`argocd.socrat.alchemmist.xyz`) ||
         HostSNI(`auth.socrat.alchemmist.xyz`) ||

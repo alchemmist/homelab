@@ -63,8 +63,6 @@ data:
     sync-0 IN A 109.173.40.247
     sync-1 IN A 109.173.40.247
     vpn IN A 91.189.82.238
-    0.socrat IN A 109.173.40.247
-    1.socrat IN A 109.173.40.247
     @ IN A 109.173.40.247
     argocd.socrat IN A 109.173.40.247
     auth.socrat IN A 109.173.40.247
@@ -136,7 +134,7 @@ spec:
         app.kubernetes.io/instance: authority-home
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          eeadc3257c4355afec6bbe82b66b021f095537b41244de42909880297caafed5
+          32a6da0f4653f1966755106f2ebdd8d23ac7666083bf6b0680c73b7e97cad24a
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
@@ -247,8 +245,6 @@ data:
     sync-0 IN A 109.173.40.247
     sync-1 IN A 109.173.40.247
     vpn IN A 91.189.82.238
-    0.socrat IN A 91.189.82.238
-    1.socrat IN A 91.189.82.238
     @ IN A 91.189.82.238
     argocd.socrat IN A 91.189.82.238
     auth.socrat IN A 91.189.82.238
@@ -320,7 +316,7 @@ spec:
         app.kubernetes.io/instance: authority-moscow
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          a1c681372dfb13ed0a30281329ebf7226d3f3bf9fffcd3595bf5ab229b3f4977
+          5f73faf2750c4c7feb4621c465fac9ab2dfd9a689be1846170838a554682381b
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
@@ -431,8 +427,6 @@ data:
     sync-0 IN A 109.173.40.247
     sync-1 IN A 109.173.40.247
     vpn IN A 91.189.82.238
-    0.socrat IN A 109.120.141.60
-    1.socrat IN A 109.120.141.60
     @ IN A 109.120.141.60
     argocd.socrat IN A 109.120.141.60
     auth.socrat IN A 109.120.141.60
@@ -504,7 +498,7 @@ spec:
         app.kubernetes.io/instance: authority-nl
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          f8824857def6c2d6fc70d424ed82dff77e578d505b063afb82b4b97ef5f3cfec
+          2f7e8f18008f090804dbf8f2ca31e1d10b28b35c898a0ee084636eb6172be0c4
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2

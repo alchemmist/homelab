@@ -88,6 +88,10 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
     prior["VPS"] = zone.VPS
     prior["STATIC_A"]["netbird-relay-vps.socrat"] = [zone.VPS]
     # Independently approved VPN-only Moscow cutover; do not normalize other names.
+    # The retirement candidate removes only the two numbered public owners.
+    for numbered in ("0.socrat", "1.socrat"):
+        prior["FAILOVER"].remove(numbered)
+        assert numbered not in zone.SELF_IP_OWNERS and numbered not in zone.STATIC_A
     prior["FAILOVER"].remove("vpn")
     prior["STATIC_A"]["vpn"] = ["91.189.82.238"]
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
@@ -259,8 +263,6 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
         for h, row in names.items()
         if row.get("route", "web") == "web" and row["dns"] == "managed"
     }
-    # HTTP-01 bootstrap precedes admission to the HTTPS catalog.
-    expected |= {"sync.socrat"}
     assert expected == zone.SELF_IP_OWNERS
     for node, ip in zone.SELF_IP_BY_NODE.items():
         for owners in [{"monori"}, expected]:
@@ -352,3 +354,23 @@ def test_published_inventory_cohort_has_only_the_four_authority_writers():
         (inventory / "group_vars/public_zone_writers.yml").read_text()
     )
     assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
+
+
+@pytest.mark.parametrize("node", ["socrat-0", "socrat-1", "socrat-2", "socrat-4"])
+@pytest.mark.parametrize(
+    "home,vps", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_gui_delegation_is_additive_only(node, home, vps):
+    answers = zone.local_web_answers("sync.socrat", node)
+    before = zone.render(1, home, vps, web_answers=answers).splitlines()
+    after = zone.render(
+        1, home, vps, web_answers=answers, private_gui_dns01=True
+    ).splitlines()
+    expected = {
+        "sync-validation IN NS ns3.alchemmist.xyz.",
+        "_acme-challenge.0.socrat IN CNAME node0.sync-validation.alchemmist.xyz.",
+        "_acme-challenge.1.socrat IN CNAME node1.sync-validation.alchemmist.xyz.",
+    }
+    assert len(after) == len(before) + 3
+    assert set(after) - set(before) == expected
+    assert [rr for rr in after if rr not in expected] == before
