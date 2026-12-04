@@ -35,4 +35,6 @@ spec:
         - podSelector: {matchLabels: {app: private-tls-client}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
       ports: [{protocol: TCP, port: 443}]

@@ -14,7 +14,8 @@ spec:
     path: charts/traefik-moscow
     helm:
       releaseName: traefik-moscow
-      valuesObject: {rehearsal: true, localMonoriPassthrough: true}
+      valueFiles: [../../deploy/public-web/entrances.yaml]
+      valuesObject: {rehearsal: true, localMonoriPassthrough: true, managedWebFront: true}
       parameters: []
   destination:
     namespace: traefik-moscow

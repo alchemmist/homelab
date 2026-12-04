@@ -5,6 +5,8 @@ resources:
   - runtime.yaml
   - upstreams.yaml
   - backend-ingress.yaml
+  - spi-issuer-egress.yaml
+  - oidc-issuer-egress.yaml
   - monori-issuer.yaml
   - monori-challenge-path.yaml
   - blog-challenge-paths.yaml
@@ -12,6 +14,8 @@ resources:
   - fleet-issuers.yaml
   - blog-issuer.yaml
   - local-client.yaml
+  - moscow-owner-service.yaml
+  - home-web-sni.yaml
 configMapGenerator:
   - name: shared-entry-config
     namespace: public-entry-private

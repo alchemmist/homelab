@@ -1,4 +1,6 @@
 ---
+# This voter rejoined the existing cluster; never bootstrap a second cluster here.
+k3s_ha_primary_rejoined: true
 wireguard_private_web_pod_cidrs: [10.42.0.0/16]
 wireguard_private_http_enabled: true
 rancher_wg_response_style: >-

@@ -2,6 +2,9 @@
 set -eu
 serial=$(date -u +%s)
 out=/var/lib/knot/alchemmist.xyz.zone
+{% if public_dns_self_ip_owners | default([]) %}
+export PUBLIC_DNS_SELF_IP_OWNERS={{ public_dns_self_ip_owners | sort | join(',') | quote }}
+{% endif %}
 python3 /usr/local/libexec/public_dns_zone.py \
   --serial "$serial"{{ ' --moscow-canary' if public_dns_moscow_canary is sameas true else '' }} \
   --output "$out" \

@@ -14,11 +14,13 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import select
 import signal
 import socket
 import ssl
 import subprocess
+import sys
 import time
 from typing import TypedDict
 
@@ -51,7 +53,9 @@ def run(
     args: list[str], timeout: int = 25, *, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run a fixed, reviewed command and optionally require success."""
-    p = subprocess.run(args, check=False, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(
+        args, check=False, capture_output=True, text=True, timeout=timeout
+    )
     if check and p.returncode:
         raise RuntimeError("Command failed: " + str(args[:3]))
     return p
@@ -120,11 +124,15 @@ def pod_processes() -> list[dict[str, object]]:
         if (
             labels.get("io.kubernetes.pod.namespace") != "vpn-transit"
             or not labels.get("io.kubernetes.pod.name", "").startswith("vpn-transit-")
-            or labels.get("io.kubernetes.pod.name", "").startswith("vpn-transit-rehearsal-")
+            or labels.get("io.kubernetes.pod.name", "").startswith(
+                "vpn-transit-rehearsal-"
+            )
             or labels.get("io.kubernetes.container.name") != "relay"
         ):
             continue
-        v = json.loads(run(["k3s", "crictl", "--timeout=5s", "inspect", c["id"]], timeout=9).stdout)
+        v = json.loads(
+            run(["k3s", "crictl", "--timeout=5s", "inspect", c["id"]], timeout=9).stdout
+        )
         i = identity(int(v["info"]["pid"]), str(c["id"]))
         if i:
             result.append(i)
@@ -168,10 +176,14 @@ def probe(
     try:
         for port in (32053, 32083, 32084):
             d.update(stage="tcp", port=port)
-            with socket.create_connection((host, port), timeout=2, source_address=source):
+            with socket.create_connection(
+                (host, port), timeout=2, source_address=source
+            ):
                 pass
         d.update(stage="tcp", port=443)
-        with socket.create_connection((host, 443), timeout=3, source_address=source) as sock:
+        with socket.create_connection(
+            (host, 443), timeout=3, source_address=source
+        ) as sock:
             d["stage"] = "tls"
             with ssl.create_default_context().wrap_socket(
                 sock, server_hostname="vpn.alchemmist.xyz"
@@ -190,7 +202,9 @@ def probe(
                 line = t.recv(1024).split(b"\r\n")[0]
                 # Record only the numeric HTTP status, never the private path/response body.
                 parts = line.split()
-                d["http_status"] = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                d["http_status"] = (
+                    int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                )
                 if d["http_status"] != WEBSOCKET_STATUS:
                     msg = "Websocket upgrade did not return switching protocols"
                     raise RuntimeError(msg)
@@ -235,14 +249,57 @@ class Controller:
         v = {"action": action, "at": time.time(), **fields}
         atomic(ROOT / (str(time.time_ns()) + "-" + action + ".json"), v)
 
+    def hostport_owner(self) -> bool:
+        owner = self.config.get("cluster_public_owner", "legacy-relay")
+        if owner == "legacy-relay":
+            return False
+        if owner != "traefik-hostport" or not all(
+            self.config.get(k) is True
+            for k in ("verify_cni_release", "persistent_witness", "warm_return_enabled")
+        ):
+            raise RuntimeError("Invalid cluster owner or missing coordinated CNI gates")
+        return True
+
+    def cni_gate(self, mode: str) -> None:
+        """Never infer CNI release from an empty socket table or a successful bind."""
+        enabled = self.config.get("verify_cni_release", False)
+        if type(enabled) is not bool or mode not in {"released", "claimed"}:
+            raise RuntimeError("Invalid CNI verification policy")
+        if enabled:
+            verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
+            run([sys.executable, "-I", str(verifier), mode], timeout=35)
+
+    def released(self) -> None:
+        """Require both a fresh bind and absence of public CNI DNAT."""
+        free_ports()
+        self.cni_gate("released")
+
     def healthy(self) -> bool:
         """Probe endpoints and update the persistent last-probe results."""
         self.last_probe: dict[str, object] = {}
         try:
-            probe(self.config, detail=self.last_probe)
+            if self.hostport_owner() and self.state.get("mode") == "kubernetes":
+                self.hostport_status()
+            else:
+                probe(self.config, detail=self.last_probe)
             return True
         except (OSError, RuntimeError, ssl.SSLError):
             return False
+
+    def hostport_status(self) -> dict[str, object]:
+        """Independent read-only handoff gate, never inferred from legacy loopback health."""
+        if self.config.get("verify_cni_release") is not True:
+            raise RuntimeError("Portmap verifier is required")
+        if self.marker.exists() or active(NATIVE) or not active(AGENT):
+            raise RuntimeError("Expected the running cluster without native ownership")
+        return self._claimed_probe()
+
+    def _claimed_probe(self) -> dict[str, object]:
+        self.cni_gate("claimed")
+        detail: dict[str, object] = {}
+        probe(self.config, host="91.189.82.238", detail=detail)
+        self.cni_gate("claimed")
+        return {"verified_cluster_hostports": True, "public_vpn_probe": detail}
 
     def recovery_scope(self) -> Diagnosis:
         # Only after the existing four failures. An upstream outage is not evidence
@@ -250,7 +307,9 @@ class Controller:
         """Determine the scope of local recovery, if any is warranted."""
         detail: dict[str, object] = {}
         try:
-            probe(self.config, host="10.250.0.2", source=("10.250.0.40", 0), detail=detail)
+            probe(
+                self.config, host="10.250.0.2", source=("10.250.0.40", 0), detail=detail
+            )
             scope = "local-path-failed-upstream-healthy"
             if not active(AGENT):
                 scope = "local-agent-inactive"
@@ -290,8 +349,62 @@ class Controller:
             msg = "Upstream route must use the reviewed transit source address"
             raise RuntimeError(msg)
 
+    def _sandbox_owner(self) -> str:
+        verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
+        sid = run(
+            [sys.executable, "-I", str(verifier), "claim-id"], timeout=35
+        ).stdout.strip()
+        if not re.fullmatch("[0-9a-f]{64}", sid):
+            raise RuntimeError("Invalid CNI sandbox identity")
+        return sid
+
+    def _withdraw_sandbox(self, original: str) -> None:
+        # Never stop any workload by name, free occupied ports by killing PIDs, or
+        # infer success when CRI is unavailable but the NAT rules are still present.
+        if active(AGENT) or active(NATIVE):
+            raise RuntimeError("Expected both schedulers fenced during CNI release")
+        try:
+            self.cni_gate("released")
+        except RuntimeError:
+            if self._sandbox_owner() != original:
+                raise RuntimeError("CNI owner changed while fencing") from None
+            run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
+        self.released()
+
+    def _activate_from_hostport(self, reason: str) -> None:
+        if (
+            self.state.get("mode") != "kubernetes"
+            or self.marker.exists()
+            or active(NATIVE)
+        ):
+            raise RuntimeError(
+                "HostPort fallback requires an unambiguous Kubernetes owner"
+            )
+        self.prerequisites()
+        # A partial claim, vanished CRI or unrelated owner blocks disruptive recovery.
+        sid = self._sandbox_owner()
+        atomic(self.marker, {"reason": reason, "at": time.time()})
+        self.save(
+            mode="hostport-withdrawal",
+            healthy=False,
+            return_boot=boot_id(),
+            return_after=time.monotonic() + 1800,
+        )
+        self.permit.unlink(missing_ok=True)
+        run(["systemctl", "stop", AGENT], timeout=75)
+        self._withdraw_sandbox(sid)
+        run(["systemctl", "start", NATIVE])
+        if not active(NATIVE) or not self.healthy():
+            raise RuntimeError("Native relay did not pass its local path check")
+        run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
+        self.save(mode="native", failures=0, healthy=True)
+        self.receipt("native-accepted-after-cni-release", reason=reason)
+
     def activate(self, reason: str) -> None:
         """Enter the xray fallback mode after all prerequisites pass."""
+        if self.hostport_owner():
+            self._activate_from_hostport(reason)
+            return
         if self.state["mode"] == "native-primary":
             msg = "Native primary cannot be reactivated as fallback"
             raise RuntimeError(msg)
@@ -320,6 +433,7 @@ class Controller:
         # During interrupted warm-up the original native relay may still own
         # every public port. Do not ask it to release those ports or restart it.
         if self.config.get("warm_return_enabled") and active(NATIVE):
+            self.cni_gate("released")
             if not self.healthy():
                 msg = "Native relay still owns ports but its path is unhealthy"
                 raise RuntimeError(msg)
@@ -329,11 +443,11 @@ class Controller:
         # Unknown owner means STOP, never kill it or start a competing listener.
         for _ in range(30):
             try:
-                free_ports()
+                self.released()
                 break
             except OSError:
                 time.sleep(0.2)
-        free_ports()
+        self.released()
         run(["systemctl", "start", NATIVE])
         if not active(NATIVE):
             msg = "Native relay failed to become active"
@@ -346,7 +460,9 @@ class Controller:
             msg = "Native relay did not become healthy after activation"
             raise RuntimeError(msg)
         self.save(mode="native", failures=0, healthy=True)
-        self.receipt("native-accepted", reason=reason, owned_containers_fenced=len(unique))
+        self.receipt(
+            "native-accepted", reason=reason, owned_containers_fenced=len(unique)
+        )
 
     def promote(self) -> None:
         """Explicitly accept a healthy fenced native relay as the permanent primary."""
@@ -392,6 +508,7 @@ class Controller:
 
     def failback(self) -> None:
         """Return to the native primary path after re-validation."""
+        self.hostport_owner()  # Validate owner before any non-coordinated legacy path.
         self.prerequisites()
         if not self.marker.exists():
             msg = "Failback requires the fallback marker"
@@ -407,11 +524,12 @@ class Controller:
             return
         self.save(mode="transition-to-kubernetes", healthy=False)
         try:
+            self.cni_gate("released")
             run(["systemctl", "stop", NATIVE])
             if active(NATIVE):
                 msg = "Native relay still active after stop"
                 raise RuntimeError(msg)
-            free_ports()
+            self.released()
             if self.permit.parent.is_dir():
                 atomic(self.permit, {"owner": "kubernetes"})
             self.marker.unlink()
@@ -444,7 +562,14 @@ class Controller:
     def agent_allowed(self) -> bool:
         """Return True only when a fenced warm return may boot the agent."""
         if not self.marker.exists():
-            return True
+            return not self.hostport_owner() or self.state.get("mode") == "kubernetes"
+        if self.hostport_owner():
+            return (
+                self.state.get("mode") == "cold-agent-boot"
+                and self.state.get("cold_boot") == boot_id()
+                and not self.permit.exists()
+                and not active(NATIVE)
+            )
         return (
             self.config.get("warm_return_enabled") is True
             and self.state.get("mode") == "warming"
@@ -457,7 +582,9 @@ class Controller:
         """Run the optional external witness probe and record its verdict."""
         # Optional external validation supplements mandatory local/upstream probes.
         try:
-            response = run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=7, check=False)
+            response = run(
+                ["/usr/local/sbin/homelab-vpn-external-probe"], timeout=7, check=False
+            )
         except FileNotFoundError:
             self.receipt("external-validation-unavailable")
             return
@@ -515,7 +642,9 @@ class Controller:
                 self._handoff(lock)
                 mode_value = self.state["mode"]
                 if self.config.get("persistent_witness"):
-                    stdin.write(b"COMMIT\n" if mode_value == "kubernetes" else b"ABORT\n")
+                    stdin.write(
+                        b"COMMIT\n" if mode_value == "kubernetes" else b"ABORT\n"
+                    )
                     stdin.flush()
                     if lock.wait(timeout=4) != 0 or stdout.read(9) != b"RELEASED\n":
                         msg = "Unconfirmed witness release; inspect ownership before retry"
@@ -523,6 +652,71 @@ class Controller:
             finally:
                 stdin.close()
                 lock.terminate()
+
+    def _cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:
+        """Called exclusively under the acknowledged durable coordinator claim."""
+
+        def locked() -> None:
+            if lock.poll() is not None:
+                raise RuntimeError("Lost coordinator during cold return")
+
+        def authenticated() -> None:
+            run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
+
+        locked()
+        if (
+            not self.marker.exists()
+            or self.state.get("mode") != "native"
+            or active(AGENT)
+            or not active(NATIVE)
+            or self.permit.exists()
+        ):
+            raise RuntimeError("Expected fenced native owner")
+        if not self.healthy():
+            raise RuntimeError("Native control failed before cold return")
+        authenticated()
+        self.cni_gate("released")
+        locked()
+        self.save(mode="cold-stopping-native", cold_boot=boot_id(), healthy=False)
+        try:
+            run(["systemctl", "stop", NATIVE])
+            if active(NATIVE):
+                raise RuntimeError("Native listener still active")
+            self.released()
+            locked()
+            self.save(mode="cold-agent-boot", cold_boot=boot_id())
+            if not self.agent_allowed():
+                raise RuntimeError("Agent boot gate refused cold return")
+            run(["systemctl", "start", AGENT], timeout=90)
+            deadline = time.monotonic() + 90
+            while True:
+                locked()
+                if active(NATIVE) or not active(AGENT):
+                    raise RuntimeError("Unexpected service ownership")
+                try:
+                    self._claimed_probe()
+                    break
+                except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(1)
+            authenticated()
+            locked()
+            self.cni_gate("claimed")
+            self.save(mode="cold-committing", cold_boot=boot_id())
+            self.marker.unlink()
+            fd = os.open(ROOT, os.O_DIRECTORY)
+            try:
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            self.save(mode="kubernetes", failures=0, healthy=True)
+            self.receipt("cold-hostport-return-accepted")
+        except Exception:
+            # Never restart native over uncertain DNAT or permit another unattended
+            # boot. A coordinator disconnect retains the durable claim for inspection.
+            self.save(mode="cold-return-needs-inspection", healthy=False)
+            raise
 
     def _handoff(self, lock: subprocess.Popen[bytes]) -> None:
         """Perform the gated cluster takeover while holding the witness lock."""
@@ -557,6 +751,9 @@ class Controller:
         ):
             return
         probe(self.config, host="10.250.0.2", source=("10.250.0.40", 0))
+        if self.hostport_owner():
+            self._cold_handoff(lock)
+            return
         self.witness()
         self.save(mode="warming", warming_boot=boot_id(), failures=0)
         try:
@@ -567,9 +764,9 @@ class Controller:
                     msg = "Lost independent transition lock"
                     raise RuntimeError(msg)
                 owners = pod_processes()
-                if len(owners) == 1 and pathlib.Path(f"/proc/{owners[0]['pid']}/exe").samefile(
-                    "/usr/local/libexec/vpn-transit-gate"
-                ):
+                if len(owners) == 1 and pathlib.Path(
+                    f"/proc/{owners[0]['pid']}/exe"
+                ).samefile("/usr/local/libexec/vpn-transit-gate"):
                     break
                 time.sleep(0.5)
             else:
@@ -579,8 +776,9 @@ class Controller:
             if lock.poll() is not None:
                 msg = "Lost independent transition lock"
                 raise RuntimeError(msg)
+            self.cni_gate("released")
             run(["systemctl", "stop", NATIVE])
-            free_ports()
+            self.released()
             if lock.poll() is not None:
                 msg = "Lost transition lock during native shutdown"
                 raise RuntimeError(msg)
@@ -635,7 +833,11 @@ class Controller:
                 self.save(mode="native", failures=0, healthy=True)
             else:
                 self.save(healthy=ok, last_probe=getattr(self, "last_probe", {}))
-            if ok and self.config.get("warm_return_enabled") and self.state["mode"] == "native":
+            if (
+                ok
+                and self.config.get("warm_return_enabled")
+                and self.state["mode"] == "native"
+            ):
                 boot = boot_id()
                 now = time.monotonic()
                 if self.state.get("return_boot") != boot:
@@ -649,7 +851,9 @@ class Controller:
             raise RuntimeError(msg)
         boot = boot_id()
         if self.state.get("boot_id") != boot:
-            self.save(boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0)
+            self.save(
+                boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0
+            )
         ok = self.healthy()
         if not ok and time.time() < persistent_number(self.state.get("grace_until", 0)):
             self.save(healthy=False, last_probe=getattr(self, "last_probe", {}))
@@ -697,6 +901,7 @@ def main() -> None:
         choices=[
             "tick",
             "status",
+            "hostport-status",
             "activate",
             "failback",
             "promote",
@@ -712,12 +917,16 @@ def main() -> None:
         raise SystemExit(0 if Controller().agent_allowed() else 1)
     with (ROOT / "lock").open("a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if a.action == "tick" else 0))
+            fcntl.flock(
+                lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if a.action == "tick" else 0)
+            )
         except BlockingIOError:
             return
         c = Controller()
         if a.action == "status":
             print(json.dumps(c.status()))
+        elif a.action == "hostport-status":
+            print(json.dumps(c.hostport_status()))
         elif a.action == "activate":
             c.activate("explicit controlled activation")
         else:

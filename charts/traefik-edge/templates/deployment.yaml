@@ -17,7 +17,7 @@ spec:
     spec:
       serviceAccountName: {{ .Release.Name }}
       hostNetwork: true
-      dnsPolicy: Default
+      dnsPolicy: {{ ternary "ClusterFirstWithHostNet" "Default" .Values.nlLoopback.enabled }}
       nodeSelector:
         kubernetes.io/hostname: {{ .Values.nodeName }}
       containers:
@@ -50,6 +50,18 @@ spec:
             - --entrypoints.web.http.redirections.entrypoint.permanent=true
             - --entrypoints.web.http.redirections.entrypoint.priority=1
             - --entrypoints.websecure.address={{ .Values.listenHost }}:{{ .Values.httpsPort }}/tcp
+{{- if .Values.nlLoopback.enabled }}
+            - --entrypoints.web.asdefault=true
+            - --entrypoints.websecure.asdefault=true
+            - --providers.file.filename=/etc/traefik/nl-loopback/routes.yaml
+            - --providers.file.watch=true
+            - --entrypoints.nl-loopback.address=127.0.0.1:{{ .Values.nlLoopback.port }}/tcp
+            - --entrypoints.nl-loopback.asdefault=false
+{{- if .Values.nlPublicTCP.stage }}
+            - --entrypoints.nl-public.address={{ .Values.backendIP }}:19444/tcp
+{{- end }}
+            - --entrypoints.websecure.proxyprotocol.trustedips=127.0.0.1/32
+{{- end }}
             - --entrypoints.websecure.http.tls=true
             - --entrypoints.websecure.http3=true
             - --entrypoints.websecure.http3.advertisedport={{ .Values.httpsPort }}
@@ -58,8 +70,13 @@ spec:
             - --ping=true
             - --ping.entrypoint=health
             - --log.level=INFO
-          {{- if $.Values.warmReturnGate }}
+          {{- if or $.Values.warmReturnGate $.Values.nlLoopback.enabled }}
           volumeMounts:
+{{- if $.Values.nlLoopback.enabled }}
+            - name: nl-loopback
+              mountPath: /etc/traefik/nl-loopback
+              readOnly: true
+{{- end }}
             {{- if $.Values.warmReturnGate }}
             - name: vpn-owner
               mountPath: /run/vpn-owner
@@ -102,8 +119,13 @@ spec:
             capabilities:
               drop: [ALL]
               add: [NET_BIND_SERVICE]
-      {{- if $.Values.warmReturnGate }}
+      {{- if or $.Values.warmReturnGate $.Values.nlLoopback.enabled }}
       volumes:
+{{- if $.Values.nlLoopback.enabled }}
+        - name: nl-loopback
+          configMap:
+            name: {{ .Release.Name }}-nl-loopback
+{{- end }}
         {{- if $.Values.warmReturnGate }}
         - name: vpn-owner
           hostPath:

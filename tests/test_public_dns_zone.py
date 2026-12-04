@@ -306,3 +306,47 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
     ]:
         with pytest.raises(ValueError):
             zone.local_web_answers(owners, node)
+
+
+def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():
+    import shlex
+
+    from jinja2 import Environment, StrictUndefined
+
+    template = (
+        SCRIPT.parents[1]
+        / "roles/public_authoritative_dns/templates/public-dns-refresh.sh.j2"
+    ).read_text()
+    env = Environment(undefined=StrictUndefined, trim_blocks=True)
+    env.filters["quote"] = shlex.quote
+    params = dict(
+        inventory_hostname="socrat-2",
+        public_dns_moscow_canary=False,
+        public_dns_vps_address=zone.VPS,
+        public_dns_home_address=zone.HOME,
+    )
+    render = env.from_string(template).render
+    baseline = render(**params)
+    assert "PUBLIC_DNS_SELF_IP_OWNERS" not in baseline
+    assert baseline == render(**params, public_dns_self_ip_owners=[])
+    selected = render(**params, public_dns_self_ip_owners=["www", "@", "monori"])
+    assignment = "export PUBLIC_DNS_SELF_IP_OWNERS=@,monori,www\n"
+    assert (
+        selected.count(assignment) == 1 and selected.replace(assignment, "") == baseline
+    )
+    for node, ip in zone.SELF_IP_BY_NODE.items():
+        assert zone.local_web_answers("@,monori,www", node) == dict.fromkeys(
+            ("@", "monori", "www"), ip
+        )
+
+
+def test_published_inventory_cohort_has_only_the_four_authority_writers():
+    import yaml
+
+    inventory = SCRIPT.parents[1] / "inventory"
+    groups = yaml.safe_load((inventory / "hosts.yml").read_text())["all"]["children"]
+    assert set(groups["public_zone_writers"]["hosts"]) == set(zone.SELF_IP_BY_NODE)
+    variables = yaml.safe_load(
+        (inventory / "group_vars/public_zone_writers.yml").read_text()
+    )
+    assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
