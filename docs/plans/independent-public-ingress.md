@@ -2530,3 +2530,12 @@ HTTPS 302. Watchdog timer restored; consumed ticket archived for audit.
 This was a controlled operator-assisted cycle, not an unattended activation
 success, reboot test or whole-site failover. Do not silently relax the probe
 or accept arbitrary incomplete withdrawal states.
+
+Owner-authenticated 3x-ui cleanup: individually deleted only
+`entrance-cutover-wg-1204` and `entrance-cutover-awg-1204` via their exact
+named confirmation dialogs. Fresh HOME clients: WG sent 4 and received 0
+outer datagrams, AWG sent 24 and received 0; neither completed a handshake
+or HTTPS request. Separate authenticated production VPN control and exact
+Moscow direct-owner check passed. Removed the verified local and HOME witness
+directories and stopped the temporary loopback panel port-forward. This is
+fresh-handshake revocation evidence, not an assertion about old sessions.
