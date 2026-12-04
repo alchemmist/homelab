@@ -69,3 +69,10 @@ def test_deadline_never_forces_a_return(tmp_path, fault):
         with pytest.raises(RuntimeError):
             d.execute(c, relay, t, 111 if fault == "expired" else 52)
     assert c.warm_return.call_count == int(fault in ("none", "deferred"))
+
+
+def test_busy_real_deadline_does_not_wait(tmp_path):
+    with (tmp_path / 'lock').open('a') as owner, (tmp_path / 'lock').open('a') as contender:
+        d.fcntl.flock(owner, d.fcntl.LOCK_EX)
+        with pytest.raises(BlockingIOError):
+            d.acquire(contender, observe=False)

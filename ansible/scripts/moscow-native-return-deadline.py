@@ -67,6 +67,20 @@ def execute(c, relay, ticket, now):
     return "direct-return-verified"
 
 
+def acquire(lock, *, observe):
+    # Only the read-only rehearsal shares the tree with a running scheduled tick.
+    # Never wait or retry ownership changes when the real deadline finds a busy lock.
+    until = time.monotonic() + (8 if observe else 0)
+    while True:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                raise
+            time.sleep(0.2)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
@@ -90,7 +104,7 @@ def main():
     purpose = "observe" if observe else "return"
     os.umask(0o077)
     with (relay.ROOT / "lock").open("a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        acquire(lock, observe=observe)
         c = relay.Controller()
         ticket = root / "ticket"
         if args.action.startswith("prepare"):
