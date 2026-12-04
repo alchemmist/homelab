@@ -163,7 +163,7 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
-    syncthing_browser_wire.HOST: ("/rest/system/config", "/sync/rest/system/config"),
+    syncthing_browser_wire.HOST: ("/sync/", *syncthing_browser_wire.REST_PATHS),
     SPI: ("/login",),
     WEBUI_ALIAS: ("/api/models",),
     N8N: ("/rest/workflows",),
@@ -364,7 +364,7 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         body, meta_sep, meta = frame.rpartition(b"\n")
         if not (sep and meta_sep):
             return "invalid-response"
-        if path == "/":
+        if path in syncthing_browser_wire.GUI_PATHS:
             try:
                 ok = meta.startswith(b"302 ") and syncthing_browser_wire.valid_login(location.decode("ascii"))
             except ValueError:
