@@ -15,7 +15,10 @@ tls-san:
   - 127.0.0.1
 etcd-snapshot-compress: true
 etcd-snapshot-retention: 5
-{% if inventory_hostname == k3s_ha_primary %}
+{% if inventory_hostname == k3s_ha_primary and k3s_ha_primary_rejoined | default(false) %}
+server: https://10.250.0.3:6443
+token-file: /var/lib/rancher/k3s/server/token
+{% elif inventory_hostname == k3s_ha_primary %}
 cluster-init: true
 {% else %}
 server: https://10.250.0.1:6443

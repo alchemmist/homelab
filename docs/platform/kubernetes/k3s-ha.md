@@ -178,3 +178,18 @@ SQLite rollback applies only before other etcd members join. Once this is a thre
 The `k3s_ha_dependencies` role stores cert-manager replica, placement and rolling-update settings in its existing Helm release, using the same chart version and preserving other release values. Rancher webhook settings use the supported `cattle-system/rancher-config` configuration key. Re-run this role after installing or upgrading these charts.
 
 CoreDNS is managed through `homelab-coredns-ha.yaml` on both home servers. Its complete existing Deployment specification is preserved, with two replicas placed on socrat-0 and socrat-2. The second replica is on the VPS so a socrat-3 outage does not leave a dead CoreDNS address in kube-dns. Webhook and cert-manager stay on socrat-0 and socrat-3. `coredns.yaml.skip` prevents K3s from reapplying its packaged singleton manifest on restart. The etcd-only VPS does not write packaged component manifests. Skipping the packaged manifest also means CoreDNS image, RBAC, Service and ConfigMap upgrades require deliberate review and application; upgrading K3s alone no longer upgrades these resources. Do not use `--disable=coredns`, which would uninstall the DNS resources. To return to the packaged configuration, first transfer management deliberately, then remove the custom manifest and skip files; this is not an automatic rollback operation.
+
+### socrat-0 voter rejoin, 4 December 2026 UTC
+
+After a bbolt freepage panic, the stopped member's original etcd directory
+and config were retained privately on socrat-0. socrat-1 had a fresh snapshot
+with checked archive CRC. Both surviving members reported cluster ID
+`bad1ba5b7c02516f` and leader `7a9ae48d307cebdd`. Only the failed voting
+member `41288d8b1c42bfe5` was removed, after checking its exact peer URL.
+The original host rejoined via socrat-1 using its existing token and identity.
+The replacement member `5ea0cf700a6b5018` reported the same cluster ID and
+leader and was promoted to voter. Both surviving member IDs were unchanged.
+All six Kubernetes nodes became Ready; RustFS on its original local volume
+and all four shared-entry endpoints recovered. No cluster reset, snapshot
+restore, token rotation, application data repair or peer restart was performed.
+The primary's inventory now selects the rejoin seed instead of cluster-init.
