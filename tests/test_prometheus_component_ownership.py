@@ -147,6 +147,60 @@ def software_update_extension(document) -> None:
                                 }
                             ],
                         },
+                        {
+                            "job_name": "redis-fleet",
+                            "scrape_interval": "15s",
+                            "static_configs": [
+                                {"targets": ["redis-common-metrics.redis.svc:9121"]}
+                            ],
+                            "metric_relabel_configs": [
+                                {
+                                    "source_labels": ["__name__"],
+                                    "action": "keep",
+                                    "regex": "redis_(up|commands_processed_total|keyspace_(hits|misses)_total|memory_(used|max)_bytes|master_repl_offset|connected_slave_offset_bytes|connected_slaves)",
+                                }
+                            ],
+                        },
+                        {
+                            "job_name": "mariadb-fleet-0",
+                            "scrape_interval": "15s",
+                            "metrics_path": "/probe",
+                            "params": {
+                                "target": [
+                                    "mariadb-common-0.mariadb-common-internal.mariadb.svc.cluster.local:3306"
+                                ]
+                            },
+                            "static_configs": [
+                                {"targets": ["mariadb-common-metrics.mariadb.svc:9104"]}
+                            ],
+                            "metric_relabel_configs": [
+                                {
+                                    "source_labels": ["__name__"],
+                                    "action": "keep",
+                                    "regex": "mysql_(up|global_variables_read_only|global_status_(questions|slow_queries|innodb_buffer_pool_read_requests|innodb_buffer_pool_reads)|slave_status_(seconds_behind_master|slave_io_running|slave_sql_running))",
+                                }
+                            ],
+                        },
+                        {
+                            "job_name": "mariadb-fleet-1",
+                            "scrape_interval": "15s",
+                            "metrics_path": "/probe",
+                            "params": {
+                                "target": [
+                                    "mariadb-common-1.mariadb-common-internal.mariadb.svc.cluster.local:3306"
+                                ]
+                            },
+                            "static_configs": [
+                                {"targets": ["mariadb-common-metrics.mariadb.svc:9104"]}
+                            ],
+                            "metric_relabel_configs": [
+                                {
+                                    "source_labels": ["__name__"],
+                                    "action": "keep",
+                                    "regex": "mysql_(up|global_variables_read_only|global_status_(questions|slow_queries|innodb_buffer_pool_read_requests|innodb_buffer_pool_reads)|slave_status_(seconds_behind_master|slave_io_running|slave_sql_running))",
+                                }
+                            ],
+                        },
                     ]
                 }
             }
