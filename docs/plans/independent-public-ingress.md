@@ -1942,3 +1942,16 @@ errors. The observer retains its five-second socket timeout and does not retry;
 a future miss records its TCP/TLS classification separately from null leaf
 observations. The two NL misses in 47351281397 have no retroactive phase
 evidence. This is still revision one, not a renewal or a production repair.
+
+Cold-return preflight found a real blocker on socrat-4: the timer dispatched
+to release 923148527, but effective `k3s-agent` ExecCondition called a legacy
+controller that allowed only `warming` with native active when fenced. It
+would reject the direct controller's `cold-agent-boot` with native stopped.
+Pinned binary hash and native offline config validation passed; management
+relay and reviewed mesh route were present. At 14:15 UTC installed the
+`790e18f38` boot condition by exact old-content comparison and atomic replace,
+then daemon-reload only. Effective condition now invokes the pinned watchdog;
+current agent-allowed passed, worker PID remained 716253 and independent
+hostport-status verified direct ownership across a successful public probe.
+62 relay tests passed. This removes a confirmed boot blocker; it does not
+exercise actual fenced cold start or supply the independent deadline executor.
