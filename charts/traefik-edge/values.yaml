@@ -2,7 +2,7 @@
 image:
   rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
 warmReturnGate: true
-nlPublicTCP: {stage: false, publish: false}
+nlPublicTCP: {stage: false, publish: false, stageReader: false}
 nlLoopback: {enabled: false, port: 19443}
 nodeName: socrat-2
 publicIP: 109.120.141.60

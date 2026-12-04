@@ -1,0 +1,55 @@
+{{- if .Values.nlPublicTCP.stageReader }}
+{{- if not (and .Values.nlPublicTCP.stage .Values.nlLoopback.enabled .Values.warmReturnGate) }}{{ fail "NL reader requires the staged routes and cluster-owner gate" }}{{ end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: nl-staged-reader, namespace: {{ .Release.Namespace }}}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: nl-staged-reader}}
+  template:
+    metadata:
+      labels: {app: nl-staged-reader}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      hostNetwork: true
+      dnsPolicy: ClusterFirstWithHostNet
+      nodeSelector: {kubernetes.io/hostname: {{ .Values.nodeName }}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: reader
+          image: {{ .Values.image }}
+          command: [/bin/sh, -ec, 'until test -f /run/vpn-owner/cluster; do sleep 1; done; exec /entrypoint.sh "$@"', '--']
+          args:
+            - --providers.file.directory=/entry
+            - --providers.file.watch=true
+            - --entrypoints.nl-public.address={{ .Values.backendIP }}:19445/tcp
+            - --entrypoints.nl-loopback.address=127.0.0.1:19446/tcp
+            - --entrypoints.health.address=127.0.0.1:19447/tcp
+            - --ping=true
+            - --ping.entrypoint=health
+            - --global.checknewversion=false
+            - --global.sendanonymoususage=false
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'test -f /run/vpn-owner/cluster && wget -q -T 1 -O /dev/null http://127.0.0.1:19090/ping && wget -q -T 1 -O /dev/null http://127.0.0.1:19447/ping']
+            periodSeconds: 5
+            timeoutSeconds: 3
+          resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 300m, memory: 128Mi}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: graph, mountPath: /entry, readOnly: true}
+            - {name: owner, mountPath: /run/vpn-owner, readOnly: true}
+      volumes:
+        - name: graph
+          configMap: {name: {{ .Release.Name }}-nl-loopback}
+        - name: owner
+          hostPath: {path: /var/lib/homelab-vpn-owner, type: Directory}
+{{- end }}
