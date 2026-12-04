@@ -20,7 +20,7 @@ jobs:
           addr_path="${RUNNER_TEMP}/runner-ipv4"
           curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org \
             > "${addr_path}"
-          read -r addr < "${addr_path}"
+          addr="$(cat "${addr_path}")"
           python3 -c \
             'import ipaddress,sys;assert ipaddress.IPv4Address(sys.argv[1]).is_global' "${addr}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
