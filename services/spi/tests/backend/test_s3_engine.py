@@ -680,9 +680,9 @@ class EngineStorageTests(unittest.TestCase):
         )
 
     def test_ambiguous_storage_then_github_one_primary(self) -> None:
+        """Verify ambiguous storage still yields one primary."""
         # An accepted PUT can lose its response. The next ensure reconciles it;
         # an accepted primary can likewise lose its response, never POST twice.
-        """Verify ambiguous storage still yields one primary."""
         stored: dict[str, bytes] = {}
         posts: list[object] = []
 
