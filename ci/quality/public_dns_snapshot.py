@@ -9,6 +9,7 @@ import ipaddress
 import json
 import re
 import subprocess
+import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -163,8 +164,21 @@ def observe(
                         timeout=4,
                     )
                     results[kind] = addresses(reply.stdout, host, kind)
-                except (ValueError, RuntimeError, subprocess.SubprocessError, OSError):
+                except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
                     results[kind] = None
+                    # Never log dig output, exception text or an unreviewed address.
+                    if isinstance(exc, ValueError):
+                        reason = "reply-rejected"
+                    elif isinstance(exc, subprocess.TimeoutExpired):
+                        reason = "observer-deadline"
+                    elif (
+                        isinstance(exc, RuntimeError)
+                        and str(exc) == "dig failed (exit 9); no fallback"
+                    ):
+                        reason = "dig-no-reply"
+                    else:
+                        reason = "observer-error"
+                    print(f"dns-wire-miss {site} {host} {proto} {kind} {reason}", file=sys.stderr)
             rows[host + "/" + proto] = results
     return site, rows
 
