@@ -19,7 +19,7 @@ from telegram_links import Links
 class LinkSnapshots(Protocol):
     """Published-link snapshot store used by the delivery fixtures."""
 
-    def snapshot(self, episode: object) -> dict[str, object]:
+    def snapshot(self, episode: str) -> dict[str, object] | None:
         """Return the published snapshot record for one episode."""
         ...
 
@@ -30,11 +30,11 @@ class DeliveryHandle(Protocol):
     github: Mock
     links: LinkSnapshots
 
-    def backfill(self) -> object:
+    def backfill(self) -> bool:
         """Re-run delivery for completed jobs."""
         ...
 
-    def receipt(self, event: object, payload: dict[str, object]) -> object:
+    def receipt(self, event: object, payload: dict[str, object]) -> bool:
         """Ingest one delivery receipt event."""
         ...
 
@@ -45,9 +45,9 @@ SECOND_REVISION = 2
 COMPLETE_STAGE = 4
 
 
-def _link_row(links: Links, episode: str) -> dict[str, object]:
+def _link_row(links: LinkSnapshots, episode: object) -> dict[str, object]:
     """Return one published snapshot row the surrounding assertion requires."""
-    row = links.snapshot(episode)
+    row = links.snapshot(cast("str", episode))
     assert row is not None
     return row
 
@@ -92,7 +92,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         result = cast("dict[str, object]", r["result"])
         assert cast("dict[str, object]", result["primary_publication"])["kind"] == "issue"
         assert (
-            cast("dict[str, object]", self.links.snapshot(cast("str", r["episode"])))["url"]
+            _link_row(self.links, r["episode"])["url"]
             == self.github.request.return_value["html_url"]
         )
 
@@ -326,10 +326,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         # Missing receipt backs off independently; ready episode is then eligible.
         for _ in range(2):
             d.links.once()
-        assert (
-            cast("dict[str, object]", d.links.snapshot(cast("str", other["episode"])))["state"]
-            == "applied"
-        )
+        assert _link_row(d.links, other["episode"])["state"] == "applied"
 
     def test_fallback_ingress_identity_matches_python_including_unicode_and_microseconds(
         self,
@@ -399,7 +396,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         }
         assert d.backfill()
         d.github.request.assert_not_called()
-        assert cast("dict[str, object]", d.links.snapshot(episode))["url"] == url
+        assert _link_row(d.links, episode)["url"] == url
         assert self.store.get(key)["state"] == "complete"
         assert self.store.get(key)["stage"] == COMPLETE_STAGE
 
@@ -449,7 +446,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         d.github.primary_reference.side_effect = reference
         d.backfill()
         d.backfill()
-        assert d.links.snapshot(e["episode"])["revision"] == 1
+        assert _link_row(d.links, e["episode"])["revision"] == 1
         d.github.primary_reference.side_effect = None
         url = "https://github.com/alchemmist/homelab/issues/7#issuecomment-100"
         d.github.primary_reference.return_value = {
@@ -462,8 +459,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
         with self.store.db() as c:
             c.execute("UPDATE spi_primary_backfill SET available=0")
         d.backfill()
-        assert d.links.snapshot(e["episode"])["revision"] == SECOND_REVISION
-        assert d.links.snapshot(e["episode"])["url"] == url
+        assert _link_row(d.links, e["episode"])["revision"] == SECOND_REVISION
+        assert _link_row(d.links, e["episode"])["url"] == url
         assert not d.backfill()  # late firing cannot downgrade revision2
 
     def test_historical_resolved_becomes_complete_after_firing(self) -> None:
@@ -480,7 +477,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
             "html_url": "https://github.com/alchemmist/homelab/issues/7",
         }
         d.backfill()
-        assert d.links.snapshot(e["episode"])["revision"] == 1
+        assert _link_row(d.links, e["episode"])["revision"] == 1
         with self.store.db() as c:
             c.execute("UPDATE jobs SET state='complete' WHERE id=?", (resolved["event_key"],))
         url = "https://github.com/alchemmist/homelab/issues/7#issuecomment-100"
@@ -492,8 +489,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
             "html_url": url,
         }
         d.backfill()
-        assert d.links.snapshot(e["episode"])["url"] == url
-        assert d.links.snapshot(e["episode"])["revision"] == SECOND_REVISION
+        assert _link_row(d.links, e["episode"])["url"] == url
+        assert _link_row(d.links, e["episode"])["revision"] == SECOND_REVISION
 
     def test_historical_resolved_without_publication_keeps_valid_firing(self) -> None:
         """A resolved event without publication keeps the firing record valid."""
@@ -520,4 +517,4 @@ class DeliveryIntegrationTests(unittest.TestCase):
         d.github.primary_reference.side_effect = reference
         d.backfill()
         d.backfill()
-        assert d.links.snapshot(e["episode"])["revision"] == 1
+        assert _link_row(d.links, e["episode"])["revision"] == 1
