@@ -5,7 +5,7 @@
 {{- end }}
 {{- range $routes }}
 {{- $binding := printf "%s|%s|%s|%v|%s" .host .namespace .service .port .authorization }}
-{{- if and (not (and $.Values.browserOIDC.publish $.Values.browserOIDC.enabled (eq $binding "sync.socrat.alchemmist.xyz|syncthing|syncthing-browser-oidc|80|oidc"))) (not (has $binding (list "0.socrat.alchemmist.xyz|syncthing|public-web-syncthing-0|80|native-login" "1.socrat.alchemmist.xyz|syncthing|public-web-syncthing-1|80|native-login"))) }}
+{{- if not (and $.Values.browserOIDC.publish $.Values.browserOIDC.enabled (eq $binding "sync.socrat.alchemmist.xyz|syncthing|syncthing-browser-oidc|80|oidc")) }}
 {{- fail "Unreviewed direct browser route: native authentication or explicit public access required" }}
 {{- end }}
 ---

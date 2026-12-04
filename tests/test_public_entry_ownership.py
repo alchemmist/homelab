@@ -259,6 +259,10 @@ class OwnershipTests(unittest.TestCase):
             "owner": "syncthing",
             "sha256": "589ffc4874bc7aa9528abcd9e2bfdd823d640a22872d3dc6d9f88a1f9d3e0fe5",
         }
+        # Historical handoff includes two deliberately retired public Ingresses.
+        for n in (0, 1):
+            key = f"Ingress/syncthing/syncthing-{n}-browser"
+            assert key not in actual and fixture.pop(key)["owner"] == "syncthing"
         assert actual == fixture
 
     def test_platform_extensions_belong_to_the_existing_application(self) -> None:

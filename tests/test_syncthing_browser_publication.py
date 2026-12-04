@@ -24,7 +24,7 @@ def render(*overrides):
     )
 
 
-def test_additive_publication():
+def test_single_publication():
     result = render("--set", "browserOIDC.publish=true")
     assert result.returncode == 0, result.stderr
     hosts = {
@@ -34,7 +34,7 @@ def test_additive_publication():
         for rule in doc["spec"]["rules"]
     }
     host = "sync.socrat.alchemmist.xyz"
-    assert set(hosts) == {host, "0.socrat.alchemmist.xyz", "1.socrat.alchemmist.xyz"}
+    assert set(hosts) == {host}
     rule, tls = hosts[host]
     assert tls == [
         {"hosts": [host], "secretName": "public-web-syncthing-browser-oidc-tls"}
