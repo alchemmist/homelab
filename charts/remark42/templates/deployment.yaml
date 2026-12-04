@@ -14,6 +14,22 @@ spec:
       nodeSelector:
         kubernetes.io/hostname: {{ .Values.nodeName | quote }}
       initContainers:
+      - name: prepare-theme
+        image: {{ .Values.image }}
+        command: [/bin/sh, -ec]
+        args:
+        - |
+          cat /srv/web/remark.css > /theme/remark.css
+          cat >> /theme/remark.css <<'BLOG_CSS'
+{{ .Files.Get "files/blog-theme.css" | indent 10 }}
+          BLOG_CSS
+        securityContext:
+          runAsUser: 1001
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        volumeMounts:
+        - {name: theme, mountPath: /theme}
       - name: prepare-service-vpn
         image: {{ .Values.serviceVpn.image | quote }}
         command: [python3, /vpn-script/prepare.py]
@@ -71,10 +87,13 @@ spec:
         envFrom: [{ secretRef: { name: {{ .Values.secretName }} } }]
         volumeMounts:
         - { name: data, mountPath: /srv/var, subPath: data }
+        - {name: theme, mountPath: /srv/web/remark.css, subPath: remark.css, readOnly: true}
         resources: {{ toYaml .Values.resources | nindent 10 }}
       volumes:
       - name: data
         persistentVolumeClaim: { claimName: remark42-data }
+      - name: theme
+        emptyDir: {sizeLimit: 2Mi}
       - name: service-vpn-identity
         secret: {secretName: {{ .Values.serviceVpn.secretName | quote }}, defaultMode: 0440}
       - name: service-vpn-runtime
