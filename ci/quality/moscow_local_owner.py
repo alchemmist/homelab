@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-FRONT = "moscow-local-front.traefik-moscow.svc.cluster.local"
+FRONT = "10.43.83.244"  # Fixed by moscow-owner-service.yaml; node DNS has no svc zone.
 TCP = (80, 443, 32053, 32083, 32084)
 UDP = (443, 32085, 32086)
 PREVIEW = {
