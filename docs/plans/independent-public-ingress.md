@@ -2483,3 +2483,21 @@ ACME challenge path unchanged, but serve 410 instead of the native login at
 the old public 0 hostname. Only the canonical Host selected by the authenticated
 bridge can reach the policy GUI upstream. Node 1 remains gateway-only. This is
 not a 35-name DNS cutover or a production VPN transition receipt.
+
+Private numbered GUI retirement executed on December 4. Four parent writers
+retain the validation delegation and exact CNAMEs but no numbered A/AAAA.
+On each public authority both transports returned authoritative NODATA for
+both numbered owners; all three WireGuard resolvers retained their node IPs.
+Staging and independent production DNS-01 issuance succeeded. The chart-owned
+mounted Certificate then issued revision 5, renewal due 2027-02-02, and both
+private listeners served its exact public leaf after a checked nginx reload
+with native private access still denied to anonymous requests (401). Temporary
+leaf Secrets/Certificates were removed, not the live issuer or mounted Secret.
+
+The 35-host graph on all four green pods matched Git SHA-256
+`90b1062bd919ea71e4c9f1632102707ae77d906c0bba983f566448b8e00e1aeb`.
+First wire and isolation receipts 47423963094 and 47423968340 overlap green
+rollout; neither passed. Separate leaf/route receipts 47424176737 and
+47424181703 passed HOME/NL; 47424186490 matched the expected Moscow leaf
+but www timed out after response body start. Do not start a live Moscow VPN
+owner transfer on this baseline. No production transition ticket created.
