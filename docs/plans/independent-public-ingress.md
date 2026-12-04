@@ -2227,3 +2227,19 @@ external runner and TCP/443, alongside its translated :19444 socket samples.
 All seven client checks passed; 149 NL packets captured, no kernel capture
 drops. This validates the observation path on success, not the location of
 the earlier failed handshakes. No live fault injected or network change.
+
+[Full isolated catalog with bilateral NL headers 47371459450](https://github.com/alchemmist/homelab/actions/runs/47371459450):
+HOME 17/36, NL 29/36, Moscow 32/36. No timeout change. Six NL curl TLS
+timeouts (pr-agent, remark42, umami, status, spi, venice) matched runner-local
+ports to the eth0 SYN initial sequence number across NAT. In every exact
+connection window NL received the SYN, sent SYN-ACK, received 517 client
+payload bytes at +0.14–0.16s and sent an ACK. No server application bytes
+were observed leaving eth0 before the runner FIN at +4s. Do not mix later
+connections that reused NAT ports into these windows. The separate NL second
+redirect timeout was not attributed. NL capture 1413 packets, zero kernel
+drops. This localizes the missing response before NL public egress, not to
+any particular proxy or backend. Next correlate accept/read on :19444 and
+the SNI forwarder's selected upstream connection. HOME and Moscow failures
+require separate attribution. Do not inject a production worker outage on
+this baseline. Curl error logging is bounded to host/source-port/exit-code;
+follow-up compatibility fix passed 137 public route tests.
