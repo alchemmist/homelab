@@ -5,6 +5,8 @@ resources:
   - runtime.yaml
   - upstreams.yaml
   - backend-ingress.yaml
+  - spi-issuer-egress.yaml
+  - oidc-issuer-egress.yaml
   - monori-issuer.yaml
   - monori-challenge-path.yaml
   - blog-challenge-paths.yaml
