@@ -1,8 +1,8 @@
 ---
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/blog
-  tag: 26068acb65c1046725076c6e8d4ed5c435785e56
-  digest: sha256:12f774dc71176f36217e601a66cf39c0169edcf5b01c4b02756e26a4e003c7dc
+  tag: ff711e86329a1c9ee8e272bcedc08925db1af328
+  digest: sha256:355676ff9d4ee9a7211d77a6e29bd2710b1d37e80b39a8d2952567afe1e0627a
   pullPolicy: IfNotPresent
 
 replicaCount: 2
