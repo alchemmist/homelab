@@ -36,4 +36,7 @@ public_dns_self_ip_owners:
   - wiki.socrat
   - wishlist
   - www
+
+# Delegation only; keep numbered web records until the private leaf is replaced.
+public_dns_private_gui_dns01: true
 ...

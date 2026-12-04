@@ -17,3 +17,7 @@ template:
 zone:
   - domain: alchemmist.xyz
     template: default
+{% if inventory_hostname == 'socrat-4' and public_dns_private_gui_dns01 | default(false) is sameas true %}
+
+include: /etc/knot/syncthing-validation.conf
+{% endif %}

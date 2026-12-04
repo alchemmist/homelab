@@ -33,7 +33,8 @@ privateGui:
   certificate:
     enabled: true
     commonName: 0.socrat.alchemmist.xyz
-    clusterIssuer: letsencrypt-http01
+    issuerKind: Issuer
+    clusterIssuer: private-gui-dns01-production
   listenPort: 18443
   healthPort: 18444
   gatewayOnlyNodes:

@@ -15,5 +15,5 @@ spec:
     {{- end }}
   issuerRef:
     name: {{ .Values.privateGui.certificate.clusterIssuer | quote }}
-    kind: ClusterIssuer
+    kind: {{ .Values.privateGui.certificate.issuerKind | quote }}
 {{- end }}
