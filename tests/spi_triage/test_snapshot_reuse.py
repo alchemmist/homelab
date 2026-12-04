@@ -562,6 +562,8 @@ class ChurnPublicationTests(unittest.TestCase):
                 harness.engine.run("collect", key)
                 harness.engine.run("analyze", key)
             harness.engine.run("publish", key)
+            finished = self.store.get(key)
+            assert finished["state"] == "complete"
             harness.engine.run("publish", key)
             finished = self.store.get(key)
             assert finished["state"] == "complete"
@@ -588,6 +590,8 @@ class ChurnPublicationTests(unittest.TestCase):
             harness.links.request.assert_called_once()
             for object_key, raw in storage_objects(self._churn_bundle(key)):
                 assert self.stored[object_key] == raw
+            self.store = Store(self.store.path)
+            harness.engine.store = self.store
         return publications
 
     def _churn_bundle(self, key: str) -> dict[str, object]:
