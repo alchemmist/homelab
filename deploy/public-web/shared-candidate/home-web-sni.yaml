@@ -38,6 +38,7 @@ spec:
         HostSNI(`rustfs.socrat.alchemmist.xyz`) ||
         HostSNI(`search.socrat.alchemmist.xyz`) ||
         HostSNI(`socrat.alchemmist.xyz`) ||
+        HostSNI(`sync.socrat.alchemmist.xyz`) ||
         HostSNI(`spi-evidence.socrat.alchemmist.xyz`) ||
         HostSNI(`spi.socrat.alchemmist.xyz`) ||
         HostSNI(`status.alchemmist.xyz`) ||

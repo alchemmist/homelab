@@ -216,6 +216,11 @@ class OwnershipTests(unittest.TestCase):
                     ).encode()
                 ).hexdigest()
                 actual[key] = {"owner": owner, "sha256": digest}
+        # This route was added after the historical handoff, not transferred by it.
+        assert actual.pop("Ingress/syncthing/syncthing-browser-oidc-browser") == {
+            "owner": "syncthing",
+            "sha256": "589ffc4874bc7aa9528abcd9e2bfdd823d640a22872d3dc6d9f88a1f9d3e0fe5",
+        }
         assert actual == fixture
 
     def test_platform_extensions_belong_to_the_existing_application(self) -> None:
