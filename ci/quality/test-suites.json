@@ -16,6 +16,7 @@
       "tests/test_cats_admission.py",
       "tests/test_closed_monori_dispatcher.py",
       "tests/test_entrance_revision_inventory.py",
+      "tests/test_moscow_cni_ownership.py",
       "tests/test_moscow_local_owner.py",
       "tests/test_moscow_pair_render.py",
       "tests/test_dns_cache_rollback.py",
