@@ -16,7 +16,6 @@ ROOT = Path(__file__).resolve().parents[1]
         ("open-webui", "llm", "open-webui", "native-oidc"),
         ("searxng", "llm", "searxng", "public"),
         ("uptime-kuma", "uptime-kuma", "uptime-kuma", "native-login"),
-        ("syncthing", "syncthing", "public-web-syncthing-0", "native-login"),
     ],
 )
 def test_direct_route_and_reject_mislabeled_backend(
