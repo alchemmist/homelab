@@ -1544,3 +1544,22 @@ pod Xray and NL backend; it does not exercise public UDP, CNI hostPort DNAT,
 public source preservation, or public-path PMTU. Do not equate private success
 with clearance for a new handoff. Retain the old owner until independent
 rollback and that last path segment have been exercised.
+
+### Independent inverse patch preparation (no public write)
+
+`ansible/scripts/moscow-owner-inverse.py capture FILE` (use a private directory
+and `umask 077`) snapshots the two Ready Deployment UIDs/specs while the old
+owner is healthy. Candidate withdrawal changes only the container port list;
+legacy restore changes only replicas 0→1. For either inverse, any unexpected
+binding or spec, namespace/name or UID drift refuses the action. The script
+only prints an API-dry-run-validated JSON patch with resourceVersion checks;
+it does not apply it, fence operators, authorize a claim or verify release.
+Both forward/inverse pairs were exercised on the actual Deployments using
+Kubernetes server dry-run, with unchanged live specs. Nine offline cases passed.
+Still require a separately armed deadline executor, exact physical release,
+external authenticated postconditions and Git reconciliation before acceptance.
+
+Client-isolated survivor run [47317636635](https://github.com/alchemmist/homelab/actions/runs/47317636635): HOME 36/36; NL 32/36 (four pre-TLS timeouts);
+Moscow 32/36 (three pre-TLS timeouts and unverified OpenHands auth flow).
+This does not invalidate the separate simultaneous fixed-IP 108/108 checks,
+nor does that fixed-IP pass establish survival or physical site-loss behavior.
