@@ -2036,3 +2036,15 @@ Next rehearse permit revocation plus exact conditional withdrawal while CRI
 is still available, accounting for replacement/reconciliation before worker
 shutdown, and independent post-stop release verification. Never infer release
 from an unreachable runtime. No production service or permit was changed.
+
+[Reversed-order disposable worker rehearsal 47355563179](https://github.com/alchemmist/homelab/actions/runs/47355563179)
+repeated the original failure control (unreachable CRI, listener still serving).
+With CRI restored, removed the fixture admission file, confirmed existing
+payload, rechecked the original ready sandbox ID and Pod UID, then stopped only
+that sandbox. The still-running worker created a distinct replacement; without
+permission it did not occupy the loopback TCP port. A fresh bind/listen passed
+both before and after stopping the worker. After worker start the port was
+still free until explicit admission, after which the verified replacement
+served the exact test payload. No production cluster credentials or settings.
+This covers reconciliation during withdrawal with a synthetic one-port gate,
+not eight production sockets, VPN payload or systemd native ownership.
