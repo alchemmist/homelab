@@ -46,8 +46,11 @@ jobs:
           /usr/bin/python3 -c 'import yaml'
           report=$(mktemp)
           rc=0
-          trace=$(mktemp)
-          trap 'rm -f "${trace}" "${report}"' EXIT
+          # Private runner-owned directory: root capture cannot strand its PID in sticky /tmp.
+          work=$(mktemp -d)
+          trace="${work}/headers"
+          touch "${trace}" "${trace}.pid"
+          trap 'rm -f "${trace}" "${trace}.pid" "${report}"; rmdir "${work}"' EXIT
           {
             sudo -n bash -c \
               'echo $$ >"$1"; exec tcpdump -p -nn -S -tt -s 96 -l -i any "$2"' \
