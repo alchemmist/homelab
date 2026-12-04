@@ -157,7 +157,13 @@ def software_update_extension(document) -> None:
                                 {
                                     "source_labels": ["__name__"],
                                     "action": "keep",
-                                    "regex": "redis_(up|commands_processed_total|keyspace_(hits|misses)_total|memory_(used|max)_bytes|master_repl_offset|connected_slave_offset_bytes|connected_slaves)",
+                                    "regex": (
+                                        "redis_(up|commands_processed_total|"
+                                        "keyspace_(hits|misses)_total|"
+                                        "memory_(used|max)_bytes|"
+                                        "master_repl_offset|"
+                                        "connected_slave_offset_bytes|connected_slaves)"
+                                    ),
                                 }
                             ],
                         },
@@ -167,7 +173,8 @@ def software_update_extension(document) -> None:
                             "metrics_path": "/probe",
                             "params": {
                                 "target": [
-                                    "mariadb-common-0.mariadb-common-internal.mariadb.svc.cluster.local:3306"
+                                    "mariadb-common-0.mariadb-common-internal"
+                                    ".mariadb.svc.cluster.local:3306"
                                 ]
                             },
                             "static_configs": [
@@ -177,7 +184,14 @@ def software_update_extension(document) -> None:
                                 {
                                     "source_labels": ["__name__"],
                                     "action": "keep",
-                                    "regex": "mysql_(up|global_variables_read_only|global_status_(questions|slow_queries|innodb_buffer_pool_read_requests|innodb_buffer_pool_reads)|slave_status_(seconds_behind_master|slave_io_running|slave_sql_running))",
+                                    "regex": (
+                                        "mysql_(up|global_variables_read_only|"
+                                        "global_status_(questions|slow_queries|"
+                                        "innodb_buffer_pool_read_requests|"
+                                        "innodb_buffer_pool_reads)|"
+                                        "slave_status_(seconds_behind_master|"
+                                        "slave_io_running|slave_sql_running))"
+                                    ),
                                 }
                             ],
                         },
@@ -187,7 +201,8 @@ def software_update_extension(document) -> None:
                             "metrics_path": "/probe",
                             "params": {
                                 "target": [
-                                    "mariadb-common-1.mariadb-common-internal.mariadb.svc.cluster.local:3306"
+                                    "mariadb-common-1.mariadb-common-internal"
+                                    ".mariadb.svc.cluster.local:3306"
                                 ]
                             },
                             "static_configs": [
@@ -197,7 +212,14 @@ def software_update_extension(document) -> None:
                                 {
                                     "source_labels": ["__name__"],
                                     "action": "keep",
-                                    "regex": "mysql_(up|global_variables_read_only|global_status_(questions|slow_queries|innodb_buffer_pool_read_requests|innodb_buffer_pool_reads)|slave_status_(seconds_behind_master|slave_io_running|slave_sql_running))",
+                                    "regex": (
+                                        "mysql_(up|global_variables_read_only|"
+                                        "global_status_(questions|slow_queries|"
+                                        "innodb_buffer_pool_read_requests|"
+                                        "innodb_buffer_pool_reads)|"
+                                        "slave_status_(seconds_behind_master|"
+                                        "slave_io_running|slave_sql_running))"
+                                    ),
                                 }
                             ],
                         },

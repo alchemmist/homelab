@@ -30,15 +30,11 @@ jobs:
           test -s "${observed}"
           python3 -c "${verify}" "${observed}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: matrix.site == 'moscow'
+        if: matrix.site != 'home'
         with:
-          name: isolated-observer-address
-          path: ${{ runner.temp }}/runner-ipv4
-          retention-days: 1
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        if: matrix.site == 'nl'
-        with:
-          name: isolated-nl-observer-address
+          name: >-
+            ${{ matrix.site == 'moscow' && 'isolated-observer-address'
+            || 'isolated-nl-observer-address' }}
           path: ${{ runner.temp }}/runner-ipv4
           retention-days: 1
       - name: Install disposable recursive resolver

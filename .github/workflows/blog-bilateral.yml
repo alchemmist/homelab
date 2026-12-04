@@ -19,10 +19,8 @@ jobs:
           : "${RUNNER_TEMP:?set by the Actions runner}"
           ip="$(curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org)"
           printf '%s\n' "${ip}" > "${RUNNER_TEMP}/runner-ipv4"
-          verify='import ipaddress, sys'
-          verify+='; sys.exit(not ipaddress.IPv4Address('
-          verify+='sys.argv[1]).is_global)'
-          python3 -c "${verify}" "${ip}"
+          python3 -c \
+            'import ipaddress, sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "${ip}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: observer-address
@@ -32,15 +30,21 @@ jobs:
         run: |
           set -eu
           sleep 20
-          trace=$(mktemp)
-          trace_path="${trace}"
-          trap 'rm -f "${trace_path}"' EXIT
+          trace=$(mktemp); trap 'rm -f "${trace}"' EXIT
           {
-            sudo -n timeout 90 tcpdump -p -nn -S -tt -s 96 -l -i any \
-              'host 91.189.82.238 and tcp port 443 and tcp portrange 48951-48956'
-          } >"${trace_path}" 2>&1 & cap=$!
-          for _ in {1..20}; do grep -q 'listening on' "${trace_path}" && break; sleep .1; done
-          grep -q 'listening on' "${trace_path}"
-          rc=0; python3 -m ci.quality.blog_fixed_tuple || rc=$?
+            sudo timeout 90 tcpdump -p -nn -S -tt -s 96 -l -i any \
+              'host 91.189.82.238
+               and tcp port 443
+               and tcp portrange 48951-48956'
+          } >"${trace}" 2>&1 & cap=$!
+          for _ in {1..20}; do
+            grep -q 'listening on' "${trace}" && break
+            sleep .1
+          done
+          grep -q 'listening on' "${trace}"
+          rc=0
+          python3 -m ci.quality.blog_fixed_tuple || rc=$?
           sudo pkill -INT -P "${cap}" -x tcpdump || true
-          wait "${cap}" || true; cat "${trace_path}"; exit "${rc}"
+          wait "${cap}" || true
+          cat "${trace}"
+          exit "${rc}"
