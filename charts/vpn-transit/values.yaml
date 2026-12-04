@@ -3,6 +3,7 @@
 # Return uses moscow-return-worker.yml; never start competing port owners.
 # Do not change in the live Application outside the fenced handoff window.
 legacyPortOwner: serving
+localWebDestination: false
 podRehearsal: false
 replicas: 1
 nodeName: socrat-4

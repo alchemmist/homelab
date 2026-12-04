@@ -61,7 +61,8 @@ def test_moscow_private_rehearsal() -> None:
     assert container["livenessProbe"]["httpGet"]["port"] == "health"
     args = container["args"]
     assert not any(
-        "http3" in a or "ingressendpoint" in a or "insecureskipverify" in a.lower() for a in args
+        "http3" in a or "ingressendpoint" in a or "insecureskipverify" in a.lower()
+        for a in args
     )
     assert {arg for arg in args if ".asdefault=" in arg} == {
         "--entrypoints.web.asdefault=true",
@@ -74,8 +75,50 @@ def test_moscow_private_rehearsal() -> None:
     assert {d["metadata"]["namespace"] for d in roles} == {"blog", "vpn-transit"}
     for role in roles:
         assert all(set(r["verbs"]) <= {"get", "list", "watch"} for r in role["rules"])
+    import yaml
+
+    (cm,) = [d for d in docs if d["kind"] == "ConfigMap"]
+    tcp = yaml.safe_load(cm["data"]["monori.yaml"])["tcp"]
+    from pathlib import Path
+
+    cat = yaml.safe_load(
+        (
+            Path(__file__).resolve().parents[1] / "deploy/public-web/entrances.yaml"
+        ).read_text()
+    )
+    hosts = {
+        h
+        for entries in cat["hosts"].values()
+        for h, row in entries.items()
+        if row["dns"] == "managed"
+    }
+    assert tcp["routers"].pop("managed-web") == {
+        "entryPoints": ["sharedweb"],
+        "tls": {"passthrough": True},
+        "service": "local-monori",
+        "rule": " || ".join(sorted(f"HostSNI(`{h}`)" for h in hosts)),
+    }
+    assert tcp["routers"].pop("vpn-sni") == {
+        "entryPoints": ["sharedweb"],
+        "tls": {"passthrough": True},
+        "service": "private-vpn",
+        "rule": "HostSNI(`vpn.alchemmist.xyz`)",
+    }
+    assert tcp["routers"] == {
+        "local-monori": {
+            "rule": "HostSNI(`monori.alchemmist.xyz`)",
+            "entryPoints": ["websecure"],
+            "tls": {"passthrough": True},
+            "service": "local-monori",
+        }
+    }
+    assert tcp["services"]["local-monori"]["loadBalancer"]["servers"] == [
+        {"address": "local-entrance.public-entry-private.svc.cluster.local:443"}
+    ]
     (svc,) = [d["spec"] for d in docs if d["kind"] == "Service"]
-    assert svc["type"] == "ClusterIP" and svc["selector"] == template["metadata"]["labels"]
+    assert (
+        svc["type"] == "ClusterIP" and svc["selector"] == template["metadata"]["labels"]
+    )
     (relay_policy,) = [d["spec"] for d in backend if d["kind"] == "NetworkPolicy"]
     (peer,) = relay_policy["ingress"][0]["from"]
     assert (
@@ -91,20 +134,32 @@ def test_moscow_private_rehearsal() -> None:
         if d["kind"] not in {"IngressRouteTCP", "IngressRouteUDP"}:
             continue
         assert d["metadata"]["namespace"] == relay_service["metadata"]["namespace"]
-        assert d["metadata"]["annotations"]["kubernetes.io/ingress.class"] == "traefik-moscow"
-        assert d["metadata"]["labels"]["homelab.alchemmist.xyz/moscow-rehearsal"] == "true"
+        assert (
+            d["metadata"]["annotations"]["kubernetes.io/ingress.class"]
+            == "traefik-moscow"
+        )
+        assert (
+            d["metadata"]["labels"]["homelab.alchemmist.xyz/moscow-rehearsal"] == "true"
+        )
         (route,) = d["spec"]["routes"]
         (dest,) = route["services"]
         assert dest["name"] == relay_service["metadata"]["name"] and dest["nativeLB"]
         proto = d["kind"][-3:]
-        (backend_port,) = [p for p in relay_service["spec"]["ports"] if p["name"] == dest["port"]]
+        (backend_port,) = [
+            p for p in relay_service["spec"]["ports"] if p["name"] == dest["port"]
+        ]
         assert backend_port["protocol"] == proto
         port = backend_port["port"]
         (frontend,) = [
-            p for p in svc["ports"] if (p.get("protocol", "TCP"), p["port"]) == (proto, port)
+            p
+            for p in svc["ports"]
+            if (p.get("protocol", "TCP"), p["port"]) == (proto, port)
         ]
         (entry,) = d["spec"]["entryPoints"]
-        assert f"--entrypoints.{entry}.address=:{frontend['targetPort']}/{proto.lower()}" in args
+        assert (
+            f"--entrypoints.{entry}.address=:{frontend['targetPort']}/{proto.lower()}"
+            in args
+        )
         assert (proto, port) not in routed
         routed.add((proto, port))
         if (proto, port) == ("TCP", 443):
@@ -142,7 +197,12 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
     targets, _ = argocd_targets()
     (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
     baseline = render(target)
-    candidate = render({**target, "inline_values": {"rehearsal": True, "publicHostPorts": True}})
+    candidate = render(
+        {
+            **target,
+            "inline_values": {**target["inline_values"], "publicHostPorts": True},
+        }
+    )
     assert baseline and candidate
     (dep,) = [o for o in candidate if o["kind"] == "Deployment"]
     (container,) = dep["spec"]["template"]["spec"]["containers"]
@@ -152,7 +212,7 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
     ip = yaml.safe_load(catalog.read_text())["replicas"]["moscow"]["publicIP"]
     expected = {
         ("TCP", 80, 8080),
-        ("TCP", 443, 8443),
+        ("TCP", 443, 10443),
         ("UDP", 443, 8443),
         ("TCP", 32053, 32053),
         ("TCP", 32083, 32083),
@@ -162,7 +222,9 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
     }
     assert len(public) == len(expected)
     assert all(p["hostIP"] == ip for p in public)
-    assert {(p["protocol"], p["hostPort"], p["containerPort"]) for p in public} == expected
+    assert {
+        (p["protocol"], p["hostPort"], p["containerPort"]) for p in public
+    } == expected
     ports[:] = [p for p in ports if "hostPort" not in p]
     assert candidate == baseline
 
@@ -173,7 +235,9 @@ def test_http_witness_only_adds_one_peer_and_one_port() -> None:
     (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
     flags = {"rehearsal": True, "publicHostPorts": True}
     baseline = render({**target, "inline_values": flags})
-    candidate = render({**target, "inline_values": {**flags, "httpWitnessCIDR": "192.0.2.2/32"}})
+    candidate = render(
+        {**target, "inline_values": {**flags, "httpWitnessCIDR": "192.0.2.2/32"}}
+    )
     assert baseline and candidate
     (policy,) = [o for o in candidate if o["kind"] == "NetworkPolicy"]
     assert policy["spec"]["ingress"].pop() == {
@@ -215,11 +279,15 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
                 },
             }
         )
-        deployments = {d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "Deployment"}
+        deployments = {
+            d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "Deployment"
+        }
         old = deployments["vpn-transit"]
         private = deployments["vpn-transit-rehearsal"]
         candidate = deployments["traefik-moscow"]
-        assert old["template"]["spec"]["hostNetwork"] and old["replicas"] == int(not parked)
+        assert old["template"]["spec"]["hostNetwork"] and old["replicas"] == int(
+            not parked
+        )
         assert private["replicas"] == candidate["replicas"] == 1
         assert not private["template"]["spec"].get("hostNetwork")
         ports = candidate["template"]["spec"]["containers"][0]["ports"]
@@ -232,3 +300,21 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
             assert len(delta) == 1 and delta[0]["kind"] == "Deployment"
         previous = docs
     assert previous == baseline
+
+
+def test_public_ingress_only_allows_bound_data_ports():
+    targets, _ = argocd_targets()
+    edge = next(t for t in targets if t["release"] == "traefik-moscow")
+    options = {**edge["inline_values"], "publicHostPorts": True}
+    before = render({**edge, "inline_values": options})
+    after = render({**edge, "inline_values": {**options, "publicDataIngress": True}})
+    policy = next(obj for obj in after if obj["kind"] == "NetworkPolicy")
+    admitted = policy["spec"]["ingress"].pop()
+    assert admitted["from"] == [{"ipBlock": {"cidr": "0.0.0.0/0"}}]
+    ports = next(obj for obj in after if obj["kind"] == "Deployment")["spec"][
+        "template"
+    ]["spec"]["containers"][0]["ports"]
+    assert {(p["protocol"], p["port"]) for p in admitted["ports"]} == {
+        (p["protocol"], p["containerPort"]) for p in ports if "hostPort" in p
+    }
+    assert after == before

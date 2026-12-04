@@ -1,0 +1,22 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: entrance-http01-home, namespace: public-entry-private}
+spec:
+  podSelector: {matchLabels: {acme.cert-manager.io/http01-solver: "true"}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{protocol: TCP, port: 8089}]
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata: {name: entrance-monori, namespace: public-entry-private}
+spec:
+  secretName: entrance-monori-tls
+  dnsNames: [monori.alchemmist.xyz]
+  issuerRef: {group: cert-manager.io, kind: ClusterIssuer, name: letsencrypt-http01}
+  privateKey: {algorithm: ECDSA, size: 256, rotationPolicy: Always}
+  usages: [digital signature, server auth]

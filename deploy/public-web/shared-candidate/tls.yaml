@@ -4,3 +4,72 @@ tls:
     default:
       minVersion: VersionTLS12
       sniStrict: true
+  certificates:
+    - certFile: /dynamic/monori.crt
+      keyFile: /dynamic/monori.key
+    - certFile: /dynamic/blog.crt
+      keyFile: /dynamic/blog.key
+    - certFile: /dynamic/entrance-afbbccedce61ac9c.crt
+      keyFile: /dynamic/entrance-afbbccedce61ac9c.key
+    - certFile: /dynamic/entrance-5acaf311f363e178.crt
+      keyFile: /dynamic/entrance-5acaf311f363e178.key
+    - certFile: /dynamic/entrance-e205ccfdb7e6c254.crt
+      keyFile: /dynamic/entrance-e205ccfdb7e6c254.key
+    - certFile: /dynamic/entrance-735b9a847f8844ba.crt
+      keyFile: /dynamic/entrance-735b9a847f8844ba.key
+    - certFile: /dynamic/entrance-5b9ddcffe32cd4a8.crt
+      keyFile: /dynamic/entrance-5b9ddcffe32cd4a8.key
+    - certFile: /dynamic/entrance-161f63e2cd647a51.crt
+      keyFile: /dynamic/entrance-161f63e2cd647a51.key
+    - certFile: /dynamic/entrance-ea5c8fdda905e8ee.crt
+      keyFile: /dynamic/entrance-ea5c8fdda905e8ee.key
+    - certFile: /dynamic/entrance-af7b4320eaaef514.crt
+      keyFile: /dynamic/entrance-af7b4320eaaef514.key
+    - certFile: /dynamic/entrance-7d911137493dd290.crt
+      keyFile: /dynamic/entrance-7d911137493dd290.key
+    - certFile: /dynamic/entrance-e4256b984dd3f9f4.crt
+      keyFile: /dynamic/entrance-e4256b984dd3f9f4.key
+    - certFile: /dynamic/entrance-3a33873695aa4e71.crt
+      keyFile: /dynamic/entrance-3a33873695aa4e71.key
+    - certFile: /dynamic/entrance-fceed8ff103468e3.crt
+      keyFile: /dynamic/entrance-fceed8ff103468e3.key
+    - certFile: /dynamic/entrance-2d9921fc94e1166a.crt
+      keyFile: /dynamic/entrance-2d9921fc94e1166a.key
+    - certFile: /dynamic/entrance-95875a53fe16fa7e.crt
+      keyFile: /dynamic/entrance-95875a53fe16fa7e.key
+    - certFile: /dynamic/entrance-b0594e201b2f871d.crt
+      keyFile: /dynamic/entrance-b0594e201b2f871d.key
+    - certFile: /dynamic/entrance-387e22383419baeb.crt
+      keyFile: /dynamic/entrance-387e22383419baeb.key
+    - certFile: /dynamic/entrance-560c3a11f8ae2160.crt
+      keyFile: /dynamic/entrance-560c3a11f8ae2160.key
+    - certFile: /dynamic/entrance-81640ea2fdbdea95.crt
+      keyFile: /dynamic/entrance-81640ea2fdbdea95.key
+    - certFile: /dynamic/entrance-5b682b4ae7f4eb3e.crt
+      keyFile: /dynamic/entrance-5b682b4ae7f4eb3e.key
+    - certFile: /dynamic/entrance-099c8385608181c8.crt
+      keyFile: /dynamic/entrance-099c8385608181c8.key
+    - certFile: /dynamic/entrance-91bfb402a7732b51.crt
+      keyFile: /dynamic/entrance-91bfb402a7732b51.key
+    - certFile: /dynamic/entrance-21ce7a852a4ab14c.crt
+      keyFile: /dynamic/entrance-21ce7a852a4ab14c.key
+    - certFile: /dynamic/entrance-6e4a8e1c9db64575.crt
+      keyFile: /dynamic/entrance-6e4a8e1c9db64575.key
+    - certFile: /dynamic/entrance-b02bb7752a91c713.crt
+      keyFile: /dynamic/entrance-b02bb7752a91c713.key
+    - certFile: /dynamic/entrance-ec687acd38c69c0c.crt
+      keyFile: /dynamic/entrance-ec687acd38c69c0c.key
+    - certFile: /dynamic/entrance-c6888f27c0aef6e6.crt
+      keyFile: /dynamic/entrance-c6888f27c0aef6e6.key
+    - certFile: /dynamic/entrance-02510c87f8e140a6.crt
+      keyFile: /dynamic/entrance-02510c87f8e140a6.key
+    - certFile: /dynamic/entrance-30cbaef44b7dbdfa.crt
+      keyFile: /dynamic/entrance-30cbaef44b7dbdfa.key
+    - certFile: /dynamic/entrance-be4e8b4ac1cd9c1f.crt
+      keyFile: /dynamic/entrance-be4e8b4ac1cd9c1f.key
+    - certFile: /dynamic/entrance-5670fdf922e167bd.crt
+      keyFile: /dynamic/entrance-5670fdf922e167bd.key
+    - certFile: /dynamic/entrance-7398efef1ad2d175.crt
+      keyFile: /dynamic/entrance-7398efef1ad2d175.key
+    - certFile: /dynamic/entrance-4aeb5258ffa615bd.crt
+      keyFile: /dynamic/entrance-4aeb5258ffa615bd.key

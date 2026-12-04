@@ -1,0 +1,19 @@
+---
+name: External issued entrance witness
+on:
+  workflow_dispatch:
+    inputs:
+      site: {description: Entrance, required: true, type: choice, options: [home, nl, moscow]}
+      leaves: {description: Public SHA-256 leaf inventory, required: true, type: string}
+permissions: {contents: read}
+jobs:
+  wire:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - env:
+          SITE: ${{ inputs.site }}
+          LEAVES: ${{ inputs.leaves }}
+        run: /usr/bin/python3 -m ci.quality.issued_entrance_wire

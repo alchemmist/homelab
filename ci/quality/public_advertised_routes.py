@@ -52,7 +52,7 @@ PR_AGENT = "pr-agent.socrat.alchemmist.xyz"
 PR_AGENT_ABSENT = "/closed-probe-does-not-exist"
 WISHLIST = "wishlist.alchemmist.xyz"
 WISHLIST_MISSING = "/static/ingress-witness-absent.css"
-WISHLIST_CSS_SHA256 = "86033285dccdadae4709570704c0d070f7e411a0e3983862dc015ab175be0e6d"
+WISHLIST_CSS_SHA256 = "dadfbdb96c49217b9abb7c41f292841ba43bca9d3c08c3d58584f7ea0bd32d1b"
 UMAMI = "umami.alchemmist.xyz"
 # Reviewed public asset bytes; version drift needs a fresh baseline.
 UMAMI_SCRIPT = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f"
@@ -188,7 +188,7 @@ LIMIT = 131072
 # curl exits 28 when ``--max-time`` elapses; the LMS login probe is expected to.
 CURL_TIMEOUT_STATUS = 28
 # The reviewed wishlist stylesheet size; drift needs a fresh baseline.
-WISHLIST_CSS_LENGTH = 21876
+WISHLIST_CSS_LENGTH = 22680
 # Every reviewed site is expected to advertise IPv4 only, with an empty AAAA set.
 EXPECTED_FAMILIES = ("A", "AAAA")
 # Every reviewed site is expected to differ per protocol, so each name is

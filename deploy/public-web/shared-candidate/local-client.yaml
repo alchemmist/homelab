@@ -1,0 +1,40 @@
+---
+apiVersion: v1
+kind: Service
+metadata: {name: local-entrance, namespace: public-entry-private}
+spec:
+  type: ClusterIP
+  internalTrafficPolicy: Local
+  selector: {app: shared-entry-moscow}
+  ports: [{name: https, protocol: TCP, port: 443, targetPort: websecure}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: private-tls-client, namespace: public-entry-private}
+spec:
+  podSelector: {matchLabels: {app: private-tls-client}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - podSelector: {matchLabels: {app: shared-entry-moscow}}
+      ports: [{protocol: TCP, port: 443}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: private-local-listener, namespace: public-entry-private}
+spec:
+  podSelector: {matchLabels: {app: shared-entry-moscow}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {matchLabels: {app: private-tls-client}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{protocol: TCP, port: 443}]

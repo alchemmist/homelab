@@ -1,0 +1,155 @@
+---
+apiVersion: v1
+kind: Service
+metadata: {name: entrance-monori-solver, namespace: public-entry-private}
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1559496835"
+  ports: [{port: 8089, targetPort: 8089}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: entrance-monori-solver-bridge, namespace: public-entry-private}
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+      acme.cert-manager.io/http-domain: "1559496835"
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: monori}}
+          podSelector: {matchLabels: {app: entrance-monori-challenge}}
+      ports: [{protocol: TCP, port: 8089}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: entrance-monori-challenge, namespace: monori}
+spec:
+  podSelector: {matchLabels: {app: entrance-monori-challenge}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - ipBlock: {cidr: 10.42.0.0/32}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{protocol: TCP, port: 8080}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: public-entry-private}}
+          podSelector:
+            matchLabels:
+              acme.cert-manager.io/http01-solver: "true"
+              acme.cert-manager.io/http-domain: "1559496835"
+      ports: [{protocol: TCP, port: 8089}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: TCP, port: 53}, {protocol: UDP, port: 53}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: entrance-monori-challenge, namespace: monori}
+data:
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    events { worker_connections 128; }
+    http {
+      access_log off;
+      error_log /dev/stderr crit;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 8080 default_server;
+        server_name _;
+        return 404;
+      }
+      server {
+        listen 8080;
+        server_name monori.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host monori.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-monori-solver.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: entrance-monori-challenge, namespace: monori}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: entrance-monori-challenge}}
+  template:
+    metadata: {labels: {app: entrance-monori-challenge}}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: bridge
+          image: >-
+            nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command: [nginx, -g, daemon off;]
+          ports: [{containerPort: 8080}]
+          readinessProbe: {tcpSocket: {port: 8080}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 5m, memory: 12Mi}
+            limits: {cpu: 100m, memory: 48Mi}
+          volumeMounts:
+            - {name: config, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: config
+          configMap: {name: entrance-monori-challenge}
+        - name: tmp
+          emptyDir: {sizeLimit: 8Mi}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: entrance-monori-challenge, namespace: monori}
+spec:
+  selector: {app: entrance-monori-challenge}
+  ports: [{port: 8080, targetPort: 8080}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: entrance-monori-challenge
+  namespace: monori
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: monori.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service: {name: entrance-monori-challenge, port: {number: 8080}}
