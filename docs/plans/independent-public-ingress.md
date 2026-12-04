@@ -1759,3 +1759,50 @@ permit. Actual external Trojan and WG passed; the first AWG HTTPS/TCP SOA
 failed with fresh handshake, the repeated full AWG control passed. Git and
 both child policies/timers were restored, direct standby zero, legacy serving.
 This was a real public transfer and rollback, not final direct-owner acceptance.
+
+### Final direct Moscow public ownership, 4 December 12:13 UTC
+
+**Current topology (supersedes the parked/legacy handoff above):**
+`moscow-direct-owner` 1/1; host-network `vpn-transit` **zero**; transcription of
+the printed public CRI claim is not the next operator's evidence — re-run the
+node verifier. The Kubernetes deployment `vpn-transit-rehearsal` still serves
+the intended ordinary private VPN Service. Only the `direct` startup permit
+exists. The standalone release `923148527` is live with `traefik-direct` policy;
+late scheduled watchdog tick `Result=success`, Kubernetes mode, native inactive,
+no fallback marker. Root, `traefik-moscow` and `vpn-transit` Healthy/Synced;
+child self-heal and both watchdog timers restored (`a05725a55`). No competing
+public owner or ongoing dependence on the temporary rollback timers.
+
+Prior to the final claim, replayed all 36 exact token bodies, neighbor negatives
+and post-deletion negatives through the private direct front from HOME. An
+initial 12-pod batch matched only 11 and timed out waiting for deletion; its
+absence was verified before the complete six-at-a-time series. Armed both
+independent deadline executors anew. With Xray absent and binds/CNI released,
+admitted direct, verified its exclusive CRI/socket identity and public VPN
+101, authenticated Trojan plus WG/AWG fresh HTTPS 200 and SOA UDP/TCP. The
+actual new public front passed all 36 HTTP redirects and absent-token negatives.
+Four bridge classes passed exact bodies/neighbor negatives and withdrawal
+before acceptance. The subsequent full **public** replay also passed 36/36
+positive, 36/36 adjacent negatives and 36/36 withdrawn negatives; all synthetic
+solver Pods removed. No Certificate, Order or real Challenge was created.
+
+Concurrent unrelated Wishlist deployment `9ea9bba73` changed the actual CSS.
+Observed the new pinned Pod via port-forward (HTTP 200 text/css, 22983 bytes,
+SHA256 `48a6d21b7f2c213f96982766bbd5169cdf32583e623f9e9be843ea2d740ed51d`)
+and the same hash on all three public addresses. Negative path retained native
+404. Updated the exact witness, not a tolerance or retry. Before the update,
+Moscow had both independent blog transfer failures and a stale CSS expectation.
+Then separate hosted runs [Moscow](https://github.com/alchemmist/homelab/actions/runs/47332875784),
+[NL](https://github.com/alchemmist/homelab/actions/runs/47332880555) and
+[HOME](https://github.com/alchemmist/homelab/actions/runs/47332885493) passed
+**108/108** fingerprints plus reviewed native routes on the final topology.
+Disarmed both independent rollback timers before execution only after public
+checks, then restored supervision. Earlier production deadline rollback was
+actually executed; the final deployment is not a permanent test window.
+
+Do **not** close the separate resilience gates: [client-only isolation](https://github.com/alchemmist/homelab/actions/runs/47333205435)
+returned HOME 36/36, NL 36/36 and Moscow 32/36 (apex blog after-body-start;
+Harbor, img and Kuma before TLS). Whole-site/backend survival, public native
+systemd cold recovery under real worker loss, remaining peer revocation and
+ordinary future Production Certificate revision/reload are not established by
+the direct cutover. No customer session continuity or provider diagnosis implied.
