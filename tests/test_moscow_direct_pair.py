@@ -1,6 +1,6 @@
 import json
-from pathlib import Path
 import runpy
+from pathlib import Path
 
 
 def test_private_pair_never_claims_public_or_reads_secrets():

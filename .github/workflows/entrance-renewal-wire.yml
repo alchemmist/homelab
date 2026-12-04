@@ -11,8 +11,12 @@ on:
     # First ordinary renewal window ends Feb 1 at 23:21 UTC. No issuer requests.
     - cron: 37 1 2-4 2 *
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   tls:
+    name: Verify renewal of the issued public leaf set
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

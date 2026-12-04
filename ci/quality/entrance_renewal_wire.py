@@ -1,15 +1,14 @@
 """Observe trusted TLS leaves without API access, issuer calls or private keys."""
 
 import argparse
-from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
-from pathlib import Path
 import socket
 import ssl
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import yaml
-
 from ci.quality.public_web_catalog import CATALOG
 
 BASE = Path("docs/records/handoffs/public-entrance-revision-1.json")
