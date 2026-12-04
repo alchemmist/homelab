@@ -375,7 +375,8 @@ data:
               "websecure"
             ],
             "priority": 82,
-            "rule": "Host(`grafana-mcp.socrat.alchemmist.xyz`) && (Path(`/mcp`) || PathPrefix(`/mcp/`))",
+      "rule":
+      "Host(`grafana-mcp.socrat.alchemmist.xyz`) && (Path(`/mcp`) || PathPrefix(`/mcp/`))",
             "service": "grafana-mcp",
             "tls": {}
           },
@@ -681,7 +682,8 @@ data:
               "websecure"
             ],
             "priority": 300,
-            "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)",
+      "rule":
+      "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)",
             "service": "noop@internal",
             "tls": {}
           },
@@ -690,7 +692,8 @@ data:
               "websecure"
             ],
             "priority": 200,
-            "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/management.ManagementService/`)",
+      "rule":
+      "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/management.ManagementService/`)",
             "service": "netbird-edge-forwarder-grpc",
             "tls": {}
           },
@@ -699,7 +702,8 @@ data:
               "websecure"
             ],
             "priority": 200,
-            "rule": "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/signalexchange.SignalExchange/`)",
+      "rule":
+      "Host(`netbird.socrat.alchemmist.xyz`) && PathPrefix(`/signalexchange.SignalExchange/`)",
             "service": "netbird-edge-forwarder-grpc",
             "tls": {}
           },
@@ -823,7 +827,8 @@ data:
               "websecure"
             ],
             "priority": 200,
-            "rule": "Host(`rustfs.socrat.alchemmist.xyz`) && PathPrefix(`/outpost.goauthentik.io/`)",
+      "rule":
+      "Host(`rustfs.socrat.alchemmist.xyz`) && PathPrefix(`/outpost.goauthentik.io/`)",
             "service": "rustfs-canonical-outpost",
             "tls": {}
           },
