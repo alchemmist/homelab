@@ -114,7 +114,7 @@
     {
       "application": "mariadb-operator",
       "decision": "infrastructure-covered",
-      "reason": "Helm chart 26.10.2 deploying the MariaDB operator; a CRD controller with no agent-facing business API. Desired/live state is read with Argo CD and telemetry with Grafana; the values enable only the cluster-scoped controller, no MCP sidecar."
+      "reason": "Helm chart deploying the MariaDB operator (chart revision pinned in the Argo CD application); a CRD controller with no agent-facing business API. Desired/live state is read with Argo CD and telemetry with Grafana; the values enable only the cluster-scoped controller, no MCP sidecar."
     },
     {
       "application": "mariadb-platform",

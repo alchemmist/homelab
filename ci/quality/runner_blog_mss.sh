@@ -6,9 +6,15 @@ chain=BLOG_CLIENT_SYN
 cleanup(){ sudo iptables -t mangle -D OUTPUT -j "${chain}" 2>/dev/null || true; sudo iptables -t mangle -F "${chain}" 2>/dev/null || true; sudo iptables -t mangle -X "${chain}" 2>/dev/null || true; }
 trap cleanup EXIT
 # Create idempotently: reap a stale chain left by an aborted earlier run
-# instead of aborting before any test runs.
+# (including its still-attached OUTPUT jump, which would otherwise keep
+# -X failing) instead of aborting before any test runs.
 sudo iptables -t mangle -N "${chain}" 2>/dev/null \
-  || { sudo iptables -t mangle -F "${chain}"; sudo iptables -t mangle -X "${chain}"; sudo iptables -t mangle -N "${chain}"; }
+  || {
+    sudo iptables -t mangle -D OUTPUT -j "${chain}" 2>/dev/null || true
+    sudo iptables -t mangle -F "${chain}"
+    sudo iptables -t mangle -X "${chain}"
+    sudo iptables -t mangle -N "${chain}"
+  }
 sudo iptables -t mangle -I OUTPUT 1 -j "${chain}"
 for round in 1 2 3; do
   for setting in default narrowed; do
