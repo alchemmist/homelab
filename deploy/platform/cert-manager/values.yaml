@@ -1,6 +1,8 @@
 ---
 image:
   digest: sha256:9b262e9493ab3e0daebc2c9cfbddc6df68b9ac91afc036a759584f3d49d607e5
+# HTTP-01 self-checks must reach every advertised IP. Both HOME nodes passed;
+# socrat-5 timed out on public NL:80. Do not constrain webhook or cainjector here.
 affinity:
   nodeAffinity:
     requiredDuringSchedulingIgnoredDuringExecution:
@@ -11,7 +13,6 @@ affinity:
               values:
                 - socrat-0
                 - socrat-1
-                - socrat-5
   podAntiAffinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       - labelSelector:
