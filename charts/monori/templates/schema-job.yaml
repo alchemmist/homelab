@@ -33,6 +33,10 @@ spec:
           args:
             - |
 {{ .Files.Get "files/schema_upgrade.py" | indent 14 }}
+          # Migration runs a read-only python (read_text/glob/psycopg DDL) with no filesystem
+          # write, so the container root is sealable.
+          securityContext:
+            readOnlyRootFilesystem: true
           env:
             - name: MIGRATION_URL
               valueFrom: {secretKeyRef: {name: monori-pg-migrator, key: DATABASE_URL}}

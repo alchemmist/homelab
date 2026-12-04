@@ -32,6 +32,9 @@ spec:
         args:
           - >-
             from pathlib import Path; assert Path('/app/data/.homelab-handoff-ready').is_file(), 'Verified sync data restore required'
+        # Sync handoff gate is read-only: one existence check over a readOnly mount.
+        securityContext:
+          readOnlyRootFilesystem: true
         volumeMounts: [{name: data, mountPath: /app/data, readOnly: true}]
       {{- end }}
       containers:
@@ -86,6 +89,10 @@ spec:
             with psycopg.connect(os.environ['MONORI_CONSOLE_DATABASE_URL'],connect_timeout=6) as c:
                 assert c.execute("SELECT current_user,has_schema_privilege('public','CREATE')").fetchone()==('monori_console',False)
         envFrom: [{secretRef: {name: monori-postgres}}]
+        # Ledger gate is read-only: file stat checks over readOnly mounts and SELECT-only DB
+        # reads; it writes nothing to the root filesystem, so the root is sealable.
+        securityContext:
+          readOnlyRootFilesystem: true
         volumeMounts: [{name: data, mountPath: /app/data, readOnly: true}, {name: pg-ca, mountPath: /pg-ca, readOnly: true}]
       {{- else if .Values.requireExistingData }}
       initContainers:
