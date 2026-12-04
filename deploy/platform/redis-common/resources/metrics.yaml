@@ -14,7 +14,8 @@ spec:
           image: quay.io/oliver006/redis_exporter:v1.86.0
           env:
             - name: REDIS_ADDR
-              value: rediss://redis-common-haproxy.redis.svc.cluster.local:6379
+              value: >-
+                rediss://redis-common-haproxy.redis.svc.cluster.local:6379
             - {name: REDIS_USER, value: db-metrics}
             - name: REDIS_PASSWORD
               valueFrom: {secretKeyRef: {name: redis-common-metrics, key: password}}
