@@ -117,3 +117,17 @@ FDs. No configuration argument can select a different socket or binary. Only
 the bootstrap has NET_BIND_SERVICE/SETUID/SETGID; verify UID/GID 65532, empty
 groups, zero effective/permitted/inheritable/ambient caps and NoNewPrivs on
 the serving Traefik PID. No change to host sysctls or application permissions.
+
+For an intentional public **round trip**, pre-position both rollback executors
+before removing the Xray permit. `ansible/scripts/moscow-direct-rollback.py`
+captures the exact live template hashes and Deployment UIDs; its HOME rollback
+checks both child fences and CAS-scales only the reviewed templates. It waits
+for observed zero and actual direct Pod absence before requesting gated Xray.
+`moscow-direct-permits.py` is the complementary root-only Moscow operation
+under the normal watchdog lock. Its unique transaction records the original
+permit and a monotonic expiry tied to the boot ID. On rollback it first revokes
+direct, then checks CRI, fresh binds and both NAT implementations before it
+restores that original Xray permit. Neither helper establishes authenticated
+service; require independent external controls and reconciliation afterwards.
+Do not treat a timer as armed until verified by systemd on its own host. If
+using the explicit early rollback flag, it can only shorten the window.
