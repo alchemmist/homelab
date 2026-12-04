@@ -34,5 +34,5 @@ data:
         local-entrance:
           loadBalancer:
             servers:
-              - address: local-entrance.public-entry-private.svc.cluster.local:443
+              - address: local-entrance.public-entry-private.svc.cluster.local.:443
 {{- end }}

@@ -31,6 +31,9 @@ def test_fallback_is_exclusive_to_the_staged_entry_and_loopback_sender():
         if enabled:
             data = next(d["data"] for d in docs if "routes.yaml" in d.get("data", {}))
             tcp = yaml.safe_load(data["routes.yaml"])["tcp"]
+            assert tcp["services"]["local-entrance"]["loadBalancer"]["servers"] == [
+                {"address": "local-entrance.public-entry-private.svc.cluster.local.:443"}
+            ]
             fallback = tcp["routers"]["legacy-sni"]
             assert fallback == dict(
                 entryPoints=["nl-loopback"],
