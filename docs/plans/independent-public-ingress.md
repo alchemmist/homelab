@@ -2359,3 +2359,11 @@ Check private-gateway consumers separately: removal from public DNS is not
 authorization to delete unrelated private listeners. Historical 36-name
 receipts describe the old catalog, not acceptance for the replacement. The
 new target is 35 distinct managed names if nothing else changes.
+
+Pre-cutover route parity (source `1f59688d7`): read `/dynamic/routes.yaml`
+inside every Ready shared-entry Pod on socrat-0/1/2/4. All four SHA-256
+values equalled the Git routes.json bytes:
+`34aeec5b1a0a7708707fa80a4fb789b4b1fdcd8953b3552386e4ca0350345de4`.
+This verifies the projected graph, not in-memory routing, and covers the old
+36-name catalog only. Repeat after replacing the numbered publications. No
+operator entitlement inferred from an empty Syncthing administrator group.
