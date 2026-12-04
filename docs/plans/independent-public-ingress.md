@@ -2151,3 +2151,15 @@ socket but no NL rows even for successful NL requests. That observation point
 is not proof of missing NL ingress packets. Next correlate external eth0
 headers on NL by sequence numbers, not runner source ports or an assumed
 host-namespace socket. No production service, network or timeout change.
+
+[Targeted observer validation 47363585781](https://github.com/alchemmist/homelab/actions/runs/47363585781):
+confirmed the live NL externalIP Service maps public TCP/443 to the listening
+10.250.0.2:19444. Sampling host `ss` for the announced runner IP on *19444*
+observed six distinct established connections over the three NL checks. During
+Rancher's exclusive window two connections showed 808/788 bytes received and
+4292/4318 bytes sent at last sample; the runner matched the strict Rancher
+paths. Auth, netbird and Harbor also matched. This explains why sampling
+only local :443 was unsuitable. It is an application-side socket witness,
+not an eth0 packet capture or a reproduction of the preceding failure. The
+unprivileged NL account cannot capture eth0, and non-interactive sudo was
+unavailable. No settings changed; do not clear the earlier timeout.
