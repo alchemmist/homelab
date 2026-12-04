@@ -167,7 +167,10 @@
       "tests/test_wg_peer15_relay.py",
       "tests/test_wishlist_images.py",
       "tests/test_wishlist_observability.py",
-      "tests/test_yaml_stream_policy.py"
+      "tests/test_yaml_stream_policy.py",
+      "tests/test_nl_source_preserving_fallback.py",
+      "tests/test_moscow_local_owner.py",
+      "tests/test_entrance_revision_inventory.py"
     ],
     "medium": [
       "tests/test_deploy_doctor.py",
