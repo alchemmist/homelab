@@ -12,6 +12,7 @@ jobs:
       - name: Identify only this disposable client's source address
         run: |
           set -eu
+          : "${RUNNER_TEMP:?set by the Actions runner}"
           ip="$(curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org)"
           printf '%s\n' "${ip}" > "${RUNNER_TEMP}/runner-ipv4"
           python3 -c 'import ipaddress; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "${ip}"
