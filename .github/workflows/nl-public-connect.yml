@@ -25,7 +25,7 @@ jobs:
           # timeout/tcpdump itself and its exit code (incl. 124) stays observable.
           sudo sh -c 'exec timeout 16 tcpdump "$@" >"$0" 2>&1' "${trace}" \
             -l -nn -S -tt -s 96 -i "${iface}" \
-            'host 109.120.141.60 and tcp port 443 and tcp port 49361 ' \
+            'host 109.120.141.60 and tcp port 443 and tcp port 49361 '\
             'tcp[tcpflags] & tcp-syn != 0' \
             &
           capture=$!
@@ -35,7 +35,7 @@ jobs:
           curl -q --noproxy '*' --resolve "alchemmist.xyz:443:${ip}" \
             --local-port 49361 --max-time 10 --fail --silent --show-error \
             --output /dev/null \
-            --write-out 'status=%{http_code} bytes=%{size_download} ' \
+            --write-out 'status=%{http_code} bytes=%{size_download} '\
             'tcp=%{time_connect} tls=%{time_appconnect}\n' \
             https://alchemmist.xyz/ || rc=$?
           wait "${capture}" || test "$?" = 124
