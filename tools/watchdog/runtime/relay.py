@@ -19,6 +19,7 @@ import signal
 import socket
 import ssl
 import subprocess
+import sys
 import time
 from typing import TypedDict
 
@@ -51,7 +52,9 @@ def run(
     args: list[str], timeout: int = 25, *, check: bool = True
 ) -> subprocess.CompletedProcess[str]:
     """Run a fixed, reviewed command and optionally require success."""
-    p = subprocess.run(args, check=False, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(
+        args, check=False, capture_output=True, text=True, timeout=timeout
+    )
     if check and p.returncode:
         raise RuntimeError("Command failed: " + str(args[:3]))
     return p
@@ -120,11 +123,15 @@ def pod_processes() -> list[dict[str, object]]:
         if (
             labels.get("io.kubernetes.pod.namespace") != "vpn-transit"
             or not labels.get("io.kubernetes.pod.name", "").startswith("vpn-transit-")
-            or labels.get("io.kubernetes.pod.name", "").startswith("vpn-transit-rehearsal-")
+            or labels.get("io.kubernetes.pod.name", "").startswith(
+                "vpn-transit-rehearsal-"
+            )
             or labels.get("io.kubernetes.container.name") != "relay"
         ):
             continue
-        v = json.loads(run(["k3s", "crictl", "--timeout=5s", "inspect", c["id"]], timeout=9).stdout)
+        v = json.loads(
+            run(["k3s", "crictl", "--timeout=5s", "inspect", c["id"]], timeout=9).stdout
+        )
         i = identity(int(v["info"]["pid"]), str(c["id"]))
         if i:
             result.append(i)
@@ -168,10 +175,14 @@ def probe(
     try:
         for port in (32053, 32083, 32084):
             d.update(stage="tcp", port=port)
-            with socket.create_connection((host, port), timeout=2, source_address=source):
+            with socket.create_connection(
+                (host, port), timeout=2, source_address=source
+            ):
                 pass
         d.update(stage="tcp", port=443)
-        with socket.create_connection((host, 443), timeout=3, source_address=source) as sock:
+        with socket.create_connection(
+            (host, 443), timeout=3, source_address=source
+        ) as sock:
             d["stage"] = "tls"
             with ssl.create_default_context().wrap_socket(
                 sock, server_hostname="vpn.alchemmist.xyz"
@@ -190,7 +201,9 @@ def probe(
                 line = t.recv(1024).split(b"\r\n")[0]
                 # Record only the numeric HTTP status, never the private path/response body.
                 parts = line.split()
-                d["http_status"] = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                d["http_status"] = (
+                    int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 0
+                )
                 if d["http_status"] != WEBSOCKET_STATUS:
                     msg = "Websocket upgrade did not return switching protocols"
                     raise RuntimeError(msg)
@@ -235,6 +248,20 @@ class Controller:
         v = {"action": action, "at": time.time(), **fields}
         atomic(ROOT / (str(time.time_ns()) + "-" + action + ".json"), v)
 
+    def cni_gate(self, mode: str) -> None:
+        """Never infer CNI release from an empty socket table or a successful bind."""
+        enabled = self.config.get("verify_cni_release", False)
+        if type(enabled) is not bool or mode not in {"released", "claimed"}:
+            raise RuntimeError("Invalid CNI verification policy")
+        if enabled:
+            verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
+            run([sys.executable, "-I", str(verifier), mode], timeout=35)
+
+    def released(self) -> None:
+        """Require both a fresh bind and absence of public CNI DNAT."""
+        free_ports()
+        self.cni_gate("released")
+
     def healthy(self) -> bool:
         """Probe endpoints and update the persistent last-probe results."""
         self.last_probe: dict[str, object] = {}
@@ -250,7 +277,9 @@ class Controller:
         """Determine the scope of local recovery, if any is warranted."""
         detail: dict[str, object] = {}
         try:
-            probe(self.config, host="10.250.0.2", source=("10.250.0.40", 0), detail=detail)
+            probe(
+                self.config, host="10.250.0.2", source=("10.250.0.40", 0), detail=detail
+            )
             scope = "local-path-failed-upstream-healthy"
             if not active(AGENT):
                 scope = "local-agent-inactive"
@@ -320,6 +349,7 @@ class Controller:
         # During interrupted warm-up the original native relay may still own
         # every public port. Do not ask it to release those ports or restart it.
         if self.config.get("warm_return_enabled") and active(NATIVE):
+            self.cni_gate("released")
             if not self.healthy():
                 msg = "Native relay still owns ports but its path is unhealthy"
                 raise RuntimeError(msg)
@@ -329,11 +359,11 @@ class Controller:
         # Unknown owner means STOP, never kill it or start a competing listener.
         for _ in range(30):
             try:
-                free_ports()
+                self.released()
                 break
             except OSError:
                 time.sleep(0.2)
-        free_ports()
+        self.released()
         run(["systemctl", "start", NATIVE])
         if not active(NATIVE):
             msg = "Native relay failed to become active"
@@ -346,7 +376,9 @@ class Controller:
             msg = "Native relay did not become healthy after activation"
             raise RuntimeError(msg)
         self.save(mode="native", failures=0, healthy=True)
-        self.receipt("native-accepted", reason=reason, owned_containers_fenced=len(unique))
+        self.receipt(
+            "native-accepted", reason=reason, owned_containers_fenced=len(unique)
+        )
 
     def promote(self) -> None:
         """Explicitly accept a healthy fenced native relay as the permanent primary."""
@@ -407,11 +439,12 @@ class Controller:
             return
         self.save(mode="transition-to-kubernetes", healthy=False)
         try:
+            self.cni_gate("released")
             run(["systemctl", "stop", NATIVE])
             if active(NATIVE):
                 msg = "Native relay still active after stop"
                 raise RuntimeError(msg)
-            free_ports()
+            self.released()
             if self.permit.parent.is_dir():
                 atomic(self.permit, {"owner": "kubernetes"})
             self.marker.unlink()
@@ -457,7 +490,9 @@ class Controller:
         """Run the optional external witness probe and record its verdict."""
         # Optional external validation supplements mandatory local/upstream probes.
         try:
-            response = run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=7, check=False)
+            response = run(
+                ["/usr/local/sbin/homelab-vpn-external-probe"], timeout=7, check=False
+            )
         except FileNotFoundError:
             self.receipt("external-validation-unavailable")
             return
@@ -515,7 +550,9 @@ class Controller:
                 self._handoff(lock)
                 mode_value = self.state["mode"]
                 if self.config.get("persistent_witness"):
-                    stdin.write(b"COMMIT\n" if mode_value == "kubernetes" else b"ABORT\n")
+                    stdin.write(
+                        b"COMMIT\n" if mode_value == "kubernetes" else b"ABORT\n"
+                    )
                     stdin.flush()
                     if lock.wait(timeout=4) != 0 or stdout.read(9) != b"RELEASED\n":
                         msg = "Unconfirmed witness release; inspect ownership before retry"
@@ -567,9 +604,9 @@ class Controller:
                     msg = "Lost independent transition lock"
                     raise RuntimeError(msg)
                 owners = pod_processes()
-                if len(owners) == 1 and pathlib.Path(f"/proc/{owners[0]['pid']}/exe").samefile(
-                    "/usr/local/libexec/vpn-transit-gate"
-                ):
+                if len(owners) == 1 and pathlib.Path(
+                    f"/proc/{owners[0]['pid']}/exe"
+                ).samefile("/usr/local/libexec/vpn-transit-gate"):
                     break
                 time.sleep(0.5)
             else:
@@ -579,8 +616,9 @@ class Controller:
             if lock.poll() is not None:
                 msg = "Lost independent transition lock"
                 raise RuntimeError(msg)
+            self.cni_gate("released")
             run(["systemctl", "stop", NATIVE])
-            free_ports()
+            self.released()
             if lock.poll() is not None:
                 msg = "Lost transition lock during native shutdown"
                 raise RuntimeError(msg)
@@ -635,7 +673,11 @@ class Controller:
                 self.save(mode="native", failures=0, healthy=True)
             else:
                 self.save(healthy=ok, last_probe=getattr(self, "last_probe", {}))
-            if ok and self.config.get("warm_return_enabled") and self.state["mode"] == "native":
+            if (
+                ok
+                and self.config.get("warm_return_enabled")
+                and self.state["mode"] == "native"
+            ):
                 boot = boot_id()
                 now = time.monotonic()
                 if self.state.get("return_boot") != boot:
@@ -649,7 +691,9 @@ class Controller:
             raise RuntimeError(msg)
         boot = boot_id()
         if self.state.get("boot_id") != boot:
-            self.save(boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0)
+            self.save(
+                boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0
+            )
         ok = self.healthy()
         if not ok and time.time() < persistent_number(self.state.get("grace_until", 0)):
             self.save(healthy=False, last_probe=getattr(self, "last_probe", {}))
@@ -712,7 +756,9 @@ def main() -> None:
         raise SystemExit(0 if Controller().agent_allowed() else 1)
     with (ROOT / "lock").open("a") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if a.action == "tick" else 0))
+            fcntl.flock(
+                lock, fcntl.LOCK_EX | (fcntl.LOCK_NB if a.action == "tick" else 0)
+            )
         except BlockingIOError:
             return
         c = Controller()
