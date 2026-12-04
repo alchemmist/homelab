@@ -65,7 +65,7 @@ OPENHANDS_AUTHORIZE_CALL = 3
 STATUS_ROUTE_COUNT = 2
 REAL_CURL_TIMEOUT_SECONDS = 3.0
 SERVER_JOIN_TIMEOUT_SECONDS = 3
-WISHLIST_CSS_LENGTH = 21876
+WISHLIST_CSS_LENGTH = 22680
 
 
 class RunArgs(TypedDict, total=False):
@@ -717,9 +717,9 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(
 @pytest.mark.parametrize(
     ("length", "want"),
     [
-        (21875, "unexpected-static-response"),
-        (21876, "matched"),
-        (21877, "unexpected-static-response"),
+        (22679, "unexpected-static-response"),
+        (22680, "matched"),
+        (22681, "unexpected-static-response"),
     ],
 )
 def test_wishlist_size_pin_is_independent_of_digest(
