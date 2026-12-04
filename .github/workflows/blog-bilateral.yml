@@ -2,8 +2,12 @@
 name: Correlated public Moscow blog transfer
 on: workflow_dispatch
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   transfer:
+    name: Correlate the served Moscow identity bodies
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
