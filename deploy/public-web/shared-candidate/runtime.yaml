@@ -61,6 +61,13 @@ spec:
             - --global.checknewversion=false
             - --global.sendanonymoususage=false
           ports: [{name: websecure, containerPort: 443}]
+          # A running process is not yet a listening local Service endpoint.
+          # Name, certificate and OIDC acceptance are verified separately.
+          readinessProbe:
+            tcpSocket: {port: websecure}
+            periodSeconds: 2
+            timeoutSeconds: 1
+            failureThreshold: 2
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
