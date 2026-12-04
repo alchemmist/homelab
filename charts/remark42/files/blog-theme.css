@@ -1,0 +1,12 @@
+/* Overlay only: keep layout, editor and accessibility styles from the image. */
+:root {
+  --primary-color: 119, 119, 119;
+  --primary-brighter-color: 170, 170, 170;
+}
+body, button, input, select, textarea {
+  font-family: "Courier New", Courier, monospace;
+}
+.root_theme_light .select-element,
+.root_theme_light .comment__title-link { color: #666; }
+.auth-button { background-color: rgba(0, 0, 0, .5); }
+.auth-button:hover { background-color: rgba(0, 0, 0, .4); }
