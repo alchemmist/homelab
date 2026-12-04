@@ -1866,3 +1866,13 @@ Read-only comparison of all `public-entry-private` Certificate objects against
 baseline names matched UID, revision 1 and Ready=True. No Secret was read.
 This verifies the baseline is still applicable, not that any leaf renewed or
 reloaded. Keep the February renewal comparison scheduled.
+
+At 13:24 UTC the scheduled NL and Moscow watchdog units last exited
+successfully; both timers were active. The shared coordinator directory on
+socrat-1 was inspected with sufficient permission: no `transition.claim`.
+Moscow had a regular non-symlink `direct` permit with owner `traefik-direct`,
+no `cluster` permit and no `fallback.active`. The installed watchdog resolved
+to release 923148527. `relay status` reported kubernetes mode, agent active,
+native inactive, zero current failures and data_path_healthy=true. Its stored
+older upstream TLS diagnosis is not a failure of this tick. Neither native
+activation nor cold return was executed; these are sampled steady-state facts.
