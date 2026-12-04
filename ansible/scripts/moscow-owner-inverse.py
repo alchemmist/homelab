@@ -9,8 +9,8 @@ it: release, watchdog/coordinator fences and independent probes remain required.
 import argparse
 import copy
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 HOST = "91.189.82.238"
 BINDINGS = {

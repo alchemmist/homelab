@@ -1,5 +1,6 @@
-from pathlib import Path
 import runpy
+from pathlib import Path
+
 import pytest
 
 m = runpy.run_path(

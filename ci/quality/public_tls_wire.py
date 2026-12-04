@@ -10,6 +10,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
+
 from ci.quality.public_dns_snapshot import EXPECTED_SITES, questions
 from ci.quality.public_web_catalog import CATALOG
 

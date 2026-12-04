@@ -2,8 +2,12 @@
 name: Correlated public Moscow blog transfer
 on: workflow_dispatch
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   transfer:
+    name: Transfer
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -12,8 +16,10 @@ jobs:
       - name: Identify only this disposable client's source address
         run: |
           set -eu
-          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org > "$RUNNER_TEMP/runner-ipv4"
-          python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(open(sys.argv[1]).read().strip()).is_global' "$RUNNER_TEMP/runner-ipv4"
+          : "${RUNNER_TEMP:?set by the Actions runner}"
+          ip="$(curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org)"
+          printf '%s\n' "${ip}" > "${RUNNER_TEMP}/runner-ipv4"
+          python3 -c 'import ipaddress; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "${ip}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: observer-address

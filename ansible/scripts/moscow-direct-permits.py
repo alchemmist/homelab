@@ -11,11 +11,11 @@ import errno
 import fcntl
 import json
 import os
-from pathlib import Path
 import stat
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 RELEASE = Path("/usr/local/lib/homelab-watchdog-923148527")
 
