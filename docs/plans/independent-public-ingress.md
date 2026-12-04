@@ -2261,3 +2261,20 @@ zero kernel drops. These observations prioritize the front's pre-dial path
 not prove DNS failure or uniquely identify a userspace read. Next sample only
 the upstream Service-name DNS question/response times and distinguish slow
 resolution from proxy queueing. No restart, DNS edit or timeout change.
+
+NL DNS observation and targeted fix: the edge Pod uses ndots:5. During
+[47373712129](https://github.com/alchemmist/homelab/actions/runs/47373712129)
+the four-dot Service name incurred three suffix expansions before the proper
+absolute query. Matched 116 UDP question/response pairs for each of the
+three search names and 116 for the intended name. This run passed NL 36/36;
+no failed NL flow was attributed to DNS. Removed the unnecessary search
+lookups by spelling only the managed NL passthrough upstream as an absolute
+DNS name (067481019). Verified the watched routes file in the running edge
+Pod; no Deployment restart, IP pin, policy or timeout change. A subsequent
+55-second sample showed 18 questions for the absolute name and no suffix
+questions. Authenticated external VPN passed. Post-change isolated matrix
+[47376014959](https://github.com/alchemmist/homelab/actions/runs/47376014959):
+HOME 36/36, NL 36/36, Moscow 32/36 (four pre-TLS timeouts). This proves the
+specific lookup reduction, not elimination of intermittent failures. No
+Moscow fault injection. Run 47375832136 dispatched before publication was
+cancelled and is not post-change evidence.
