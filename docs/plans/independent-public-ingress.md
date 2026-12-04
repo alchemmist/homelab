@@ -1833,3 +1833,12 @@ NL IP; five subsequent independent transfers each delivered 38,200 bytes
 (TCP 53–65 ms). No configuration changed between these samples. The failed
 interval was not captured on both interfaces: neither a backend outage nor a
 specific packet-drop location is established. This is not survivor acceptance.
+
+Correction to the HOME-origin NL HTTPS comparison: during a paced HTTP 200
+transfer, socrat-0 conntrack showed original 192.168.0.23:49357 to
+109.120.141.60:443, reply 10.250.0.2:19444 to 10.250.0.1:5656, ESTABLISHED
+and ASSURED. The pod/service dataplane translated the apparent public socket
+to the mesh listener; this sample is not a public eth0 wire witness. The
+earlier HOME samples lacked simultaneous conntrack attribution and must not
+be counted as independent external failures or successes. Use an off-cluster
+client without Service translation to test the external SYN path.
