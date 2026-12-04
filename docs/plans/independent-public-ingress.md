@@ -1806,3 +1806,20 @@ Harbor, img and Kuma before TLS). Whole-site/backend survival, public native
 systemd cold recovery under real worker loss, remaining peer revocation and
 ordinary future Production Certificate revision/reload are not established by
 the direct cutover. No customer session continuity or provider diagnosis implied.
+
+### 2026-12-04 12:47 UTC — external acceptance remains open
+
+[External wire 47333210394](https://github.com/alchemmist/homelab/actions/runs/47333210394)
+failed trusted TLS, the public HTTPS/DNS check and the independent self-IP
+snapshot. System-first TLS passed. In the last snapshot HOME TCP had null A
+for 14/36 names and null AAAA for 8/36; null is not authoritative NODATA.
+No nulls occurred on HOME UDP or either transport in NL or Moscow. The
+advertised-path check matched 33/72 HOME, 68/72 Moscow and 72/72 NL.
+HOME pre-TCP and Moscow post-body-start timeouts are distinct observations,
+not evidence for a common network fix. Do not change zone contents based on
+missing responses. Correlate a bounded external TCP/53 observation with HOME
+arrival and return traffic before changing DNS or firewall policy.
+
+Read-only API inspection: readyz including etcd passed, six nodes Ready,
+Moscow direct Deployment 1/1, legacy 0/0, private rehearsal 1/1. This does
+not certify socket ownership, individual etcd voters or cold recovery.
