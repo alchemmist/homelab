@@ -2331,3 +2331,19 @@ no corresponding inner-hop capture exists for the earlier 7s failure. HOME
 host lacks tcpdump, so these times are Moscow-side, not server CPU times.
 No production change or deadline relaxation. Next isolate pre-dial work at
 the shared entry, including lookup of the Syncthing policy Service itself.
+
+[Inner gateway Service lookup 47382950789](https://github.com/alchemmist/homelab/actions/runs/47382950789):
+watched only the Syncthing policy Service DNS question prefix from the actual
+Moscow shared-entry Pod, plus the endpoint/runner TCP summaries. The exact
+410 contract passed in 1.086s. On one Moscow clock, first DNS question at
+1796404086.685993; four search-expanded names (including the provider suffix)
+preceded the intended absolute question. The correct Service A reached the
+Pod at 1796404087.349320; backend SYN at .349526, 0.21ms later. Thus ~663ms
+was spent inside the lookup interval. Request data on flannel at .358400 and
+response at .368998 (~10.6ms). No drop in either capture. Duplicate observations
+on multiple interfaces are not independent DNS attempts. This successful
+control does not explain the earlier 7s failure. Unlike the public SNI front's
+watched ConfigMap, the shared graph has a Kustomize name hash, maxSurge 0,
+required per-node anti-affinity and Local Service policy: changing routes.json
+rolls the only local endpoint. Validate the absolute backend name in a shadow
+instance before planning a no-gap shared-graph deployment; no live patch.
