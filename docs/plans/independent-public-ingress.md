@@ -1890,3 +1890,5 @@ Wishlist Pod running image b048a4bc served 23,325 CSS bytes; a direct Pod
 port-forward and three fixed-IP checks from HOME independently matched the
 same SHA-256. HOME checks can traverse Service translation and are not an
 external wire result. Update only the pin/length; keep negative controls.
+
+[Current HOME loss exposure by host](../records/handoffs/public-ingress-home-loss-exposure-20261204.md): 33/36 names had no direct ready endpoint on either VPS in the all-path inventory. No production fault was injected.
