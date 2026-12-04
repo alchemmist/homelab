@@ -12,6 +12,7 @@ resources:
   - fleet-issuers.yaml
   - blog-issuer.yaml
   - local-client.yaml
+  - home-web-sni.yaml
 configMapGenerator:
   - name: shared-entry-config
     namespace: public-entry-private
