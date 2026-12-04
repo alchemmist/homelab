@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 d=$(mktemp -d); ns=fixture-direct-gate; name=fixture-direct-controller
-cleanup(){ sudo systemctl stop fixture-native-xray.service >/dev/null 2>&1 || true; sudo ip netns del fixture-wg-client >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true; sudo ip netns del "$ns" || true; sudo rm -rf "$d"; }; trap cleanup EXIT
+cleanup(){ sudo systemctl stop fixture-native-xray.service >/dev/null 2>&1 || true; sudo ip netns del fixture-wg-client >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true; if [[ ${INTEGRATED_WORKER:-0} == 1 ]]; then sudo ip link del vpnfixture 2>/dev/null || true; else sudo ip netns del "$ns" || true; fi; sudo rm -rf "$d"; }; trap cleanup EXIT
 img=rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
 docker pull "$img" >/dev/null
 src=tools/watchdog/direct-gate/main.c
@@ -29,7 +29,7 @@ flags+=(--entrypoints.websecure.address=127.0.0.1:49544/tcp)
 start(){ docker exec -d "$name" /bin/sh -c 'exec /run/gate "$@" >/proc/1/fd/1 2>/proc/1/fd/2' sh "${flags[@]}"; }
 check(){ in_ns python3 ci/rehearsal/direct-gate-netns.py "$1" "$2" "$addr"; }
 owner(){ docker top "$name" -eo pid,comm |awk '$2=="traefik"{print $1}'; }
-wait_owner(){ for _ in {1..30}; do p=$(owner); if [[ $p =~ ^[0-9]+$ ]] && check owned "$p" >/dev/null 2>&1; then return; fi; sleep .3; done; return 1; }
+wait_owner(){ for _ in {1..30}; do if p=$(owner) && [[ $p =~ ^[0-9]+$ ]] && check owned "$p" >/dev/null 2>&1; then return; fi; sleep .3; done; return 1; }
 # Kernel WireGuard with disposable peers: the client UDP socket is born in
 # the isolated relay namespace, but its plaintext interface lives separately.
 command -v wg >/dev/null || { sudo apt-get -qq update; sudo apt-get -qq install -y wireguard-tools; }
