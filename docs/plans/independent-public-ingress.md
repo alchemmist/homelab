@@ -2061,3 +2061,12 @@ Earlier 47355967434 failed on the Docker process-list output format, after
 initial ownership checks and before release verification. The worker/CRI and
 nine-socket checks are separate phases, not a single production handoff, a
 systemd native start, or a test of authentic VPN payload. No production change.
+
+Candidate relay change (not installed): direct activation revokes admission,
+re-verifies the exact live sandbox and stops it before stopping the worker.
+Requires release on both sides of worker stop; stale claims, occupied ports,
+active worker/native or a returned permit cannot authorize native startup.
+Legacy CNI-owner sequencing is unchanged. 86 relay/deadline tests passed;
+this is not sudden-worker-loss recovery when CRI was already unavailable.
+The [Dec 4 external TLS observation](https://github.com/alchemmist/homelab/actions/runs/47358200488)
+passed without requesting issuance. Ordinary renewal remains a future gate.

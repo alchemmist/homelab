@@ -456,8 +456,22 @@ class Controller:
         self.permit.unlink(missing_ok=True)
         if self.direct_owner():
             self.revoke_direct()
+            # With embedded containerd, stopping k3s first can leave listeners
+            # alive but their CRI identity unreachable. Fence new admission and
+            # re-verify the exact live sandbox while CRI is still available.
+            self.cni_gate("released")
+            if active(NATIVE) or self._sandbox_owner() != sid:
+                raise RuntimeError("Direct owner changed before withdrawal")
+            run(["k3s", "crictl", "--timeout=15s", "stopp", sid], timeout=20)
+            self.released()
         run(["systemctl", "stop", AGENT], timeout=75)
-        self._withdraw_sandbox(sid)
+        if self.direct_owner():
+            if (active(AGENT) or active(NATIVE) or os.path.lexists(self.direct_permit)
+                    or os.path.lexists(self.permit)):
+                raise RuntimeError("Direct withdrawal fence lost")
+            self.released()  # no CRI dependency after stop
+        else:
+            self._withdraw_sandbox(sid)
         run(["systemctl", "start", NATIVE])
         if not active(NATIVE) or not self.healthy():
             raise RuntimeError("Native relay did not pass its local path check")
