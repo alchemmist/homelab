@@ -2,8 +2,12 @@
 name: Syncthing public browser acceptance
 on: workflow_dispatch
 permissions: {contents: read}
+concurrency:
+  group: syncthing-browser-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   browser:
+    name: Verify the public browser endpoint
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:

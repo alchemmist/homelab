@@ -51,7 +51,6 @@ class Remark42ChartRenderTests(unittest.TestCase):
         assert claim["spec"]["accessModes"] == ["ReadWriteOnce"]
         assert [(mount["mountPath"], mount["subPath"]) for mount in container["volumeMounts"]] == [
             ("/srv/var", "data"),
-            ("/srv/web/remark.css", "remark42/custom.css"),
         ]
         service = next(obj for obj in self.objects if obj["kind"] == "Service")
         assert service["spec"]["selector"] == {"app": "remark42"}

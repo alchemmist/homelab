@@ -25,6 +25,7 @@ def test_exact_oidc_admission():
 
 def test_catalog_witness_requires_reviewed_denial(monkeypatch):
     from subprocess import CompletedProcess
+
     from ci.quality import public_advertised_routes as witness
 
     for data, matched in [
