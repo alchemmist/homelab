@@ -89,14 +89,14 @@ def verify(tables, sandbox=None, pod=None, *, public=PUBLIC, bindings=BINDINGS):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["released", "claimed"])
+    parser.add_argument("mode", choices=["released", "claimed", "claim-id"])
     args = parser.parse_args()
 
     def run(*cmd):
         return subprocess.check_output(cmd, text=True, timeout=10)
 
     sandbox = pod = None
-    if args.mode == "claimed":
+    if args.mode in {"claimed", "claim-id"}:
         items = json.loads(run("k3s", "crictl", "pods", "-o", "json"))["items"]
         candidates = [
             i
@@ -114,6 +114,9 @@ def main():
         run(cmd, "-t", "nat") for cmd in ("iptables-save", "iptables-legacy-save")
     ]
     verify(tables, sandbox, pod)
+    if args.mode == "claim-id":
+        print(sandbox)
+        return
     print("CNI portmap:", args.mode, "(socket, conntrack and wire checks separate)")
 
 

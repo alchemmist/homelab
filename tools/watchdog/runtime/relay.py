@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import select
 import signal
 import socket
@@ -348,12 +349,62 @@ class Controller:
             msg = "Upstream route must use the reviewed transit source address"
             raise RuntimeError(msg)
 
+    def _sandbox_owner(self) -> str:
+        verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
+        sid = run(
+            [sys.executable, "-I", str(verifier), "claim-id"], timeout=35
+        ).stdout.strip()
+        if not re.fullmatch("[0-9a-f]{64}", sid):
+            raise RuntimeError("Invalid CNI sandbox identity")
+        return sid
+
+    def _withdraw_sandbox(self, original: str) -> None:
+        # Never stop any workload by name, free occupied ports by killing PIDs, or
+        # infer success when CRI is unavailable but the NAT rules are still present.
+        if active(AGENT) or active(NATIVE):
+            raise RuntimeError("Expected both schedulers fenced during CNI release")
+        try:
+            self.cni_gate("released")
+        except RuntimeError:
+            if self._sandbox_owner() != original:
+                raise RuntimeError("CNI owner changed while fencing") from None
+            run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
+        self.released()
+
+    def _activate_from_hostport(self, reason: str) -> None:
+        if (
+            self.state.get("mode") != "kubernetes"
+            or self.marker.exists()
+            or active(NATIVE)
+        ):
+            raise RuntimeError(
+                "HostPort fallback requires an unambiguous Kubernetes owner"
+            )
+        self.prerequisites()
+        # A partial claim, vanished CRI or unrelated owner blocks disruptive recovery.
+        sid = self._sandbox_owner()
+        atomic(self.marker, {"reason": reason, "at": time.time()})
+        self.save(
+            mode="hostport-withdrawal",
+            healthy=False,
+            return_boot=boot_id(),
+            return_after=time.monotonic() + 1800,
+        )
+        self.permit.unlink(missing_ok=True)
+        run(["systemctl", "stop", AGENT], timeout=75)
+        self._withdraw_sandbox(sid)
+        run(["systemctl", "start", NATIVE])
+        if not active(NATIVE) or not self.healthy():
+            raise RuntimeError("Native relay did not pass its local path check")
+        run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
+        self.save(mode="native", failures=0, healthy=True)
+        self.receipt("native-accepted-after-cni-release", reason=reason)
+
     def activate(self, reason: str) -> None:
         """Enter the xray fallback mode after all prerequisites pass."""
         if self.hostport_owner():
-            raise RuntimeError(
-                "Automatic cluster-to-native hostPort withdrawal not yet admitted"
-            )
+            self._activate_from_hostport(reason)
+            return
         if self.state["mode"] == "native-primary":
             msg = "Native primary cannot be reactivated as fallback"
             raise RuntimeError(msg)

@@ -826,3 +826,45 @@ def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl):
     with pytest.raises(RuntimeError, match="Invalid cluster owner"):
         c.activate("test")
     assert not c.marker.exists()
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "agent-active", "changed", "stale", "already-released"]
+)
+def test_withdraw_only_verified_hostport_sandbox(ctl, monkeypatch, fault):
+    m, c = ctl
+    sid = "a" * 64
+    calls = []
+    monkeypatch.setattr(
+        m, "active", lambda unit: unit == m.AGENT and fault == "agent-active"
+    )
+
+    def gate(mode):
+        calls.append(mode)
+        if fault != "already-released":
+            raise RuntimeError("pending")
+
+    def release():
+        calls.append("bind+cni")
+        if fault == "stale":
+            raise RuntimeError("pending")
+
+    monkeypatch.setattr(c, "cni_gate", gate)
+    monkeypatch.setattr(c, "released", release)
+    monkeypatch.setattr(
+        c, "_sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid
+    )
+    monkeypatch.setattr(m, "run", lambda cmd, timeout: calls.append(tuple(cmd)))
+    if fault in ("agent-active", "changed", "stale"):
+        with pytest.raises(RuntimeError):
+            c._withdraw_sandbox(sid)
+    else:
+        c._withdraw_sandbox(sid)
+    stops = [v for v in calls if isinstance(v, tuple)]
+    assert stops == (
+        [("k3s", "crictl", "--timeout=15s", "stopp", sid)]
+        if fault in ("none", "stale")
+        else []
+    )
+    if fault in ("none", "already-released", "stale"):
+        assert calls[-1] == "bind+cni"
