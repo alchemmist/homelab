@@ -17,14 +17,15 @@ jobs:
           persist-credentials: false
       - name: Identify the disposable observer for server-side header correlation
         run: |
-          set -eu
           : "${RUNNER_TEMP:?set by the Actions runner}"
+          path="${RUNNER_TEMP}/runner-ipv4"
           curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org \
-            >"${RUNNER_TEMP}/runner-ipv4"
-          verify='import ipaddress, pathlib, sys'
-          verify+='; sys.exit(not ipaddress.IPv4Address('
-          verify+='pathlib.Path(sys.argv[1]).read_text().strip()).is_global)'
-          python3 -c "${verify}" "${RUNNER_TEMP}/runner-ipv4"
+            >"${path}"
+          check="$(printf '%s%s%s' \
+            'import ipaddress, pathlib, sys; ' \
+            'assert ipaddress.IPv4Address(' \
+            'pathlib.Path(sys.argv[1]).read_text().strip()).is_global')"
+          python3 -c "${check}" "${path}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: public-wire-observer
@@ -44,32 +45,37 @@ jobs:
           command -v dig >/dev/null
           /usr/bin/python3 -c 'import yaml'
           report=$(mktemp)
-          trap 'rm -f "${report}"' EXIT
           rc=0
           trace=$(mktemp)
-          trace_path="${trace}"
-          report_path="${report}"
-          errors_file="${RUNNER_TEMP}/wire-errors"
-          trap 'rm -f "${trace_path}" "${report_path}"' EXIT
+          trap 'rm -f "${trace}" "${report}"' EXIT
           {
-            sudo -n timeout 600 tcpdump -p -nn -S -tt -s 96 -l -i any \
-              'tcp port 443 and (host 91.189.82.238 or host 109.120.141.60)'
-          } >"${trace_path}" 2>&1 & cap=$!
-          for _ in {1..20}; do grep -q 'listening on' "${trace_path}" && break; sleep .1; done
-          grep -q 'listening on' "${trace_path}"
+            sudo -n bash -c \
+              'echo $$ >"$1"; exec tcpdump -p -nn -S -tt -s 96 -l -i any "$2"' \
+              capture "${trace}.pid" \
+              'tcp port 443 and (host 91.189.82.238
+               or host 109.120.141.60)'
+          } >"${trace}" 2>&1 & cap=$!
+          for _ in {1..20}; do
+            grep -q 'listening on' "${trace}" && break
+            sleep .1
+          done
+          grep -q 'listening on' "${trace}"
+          err="${RUNNER_TEMP}/wire-errors"
           FULL_WIRE_CORRELATE=1 /usr/bin/python3 -m ci.quality.public_advertised_routes \
-            > "${report_path}" 2> "${errors_file}" || rc=$?
-          grep -E '^catalog-wire-failure ' "${errors_file}" || true
-          sudo pkill -INT -P "${cap}" -x tcpdump || true
+            >"${report}" 2>"${err}" || rc=$?
+          grep -E '^catalog-wire-failure ' "${err}" || true
+          pid=$(cat "${trace}.pid")
+          sudo kill -INT "${pid}"
+          rm -f "${trace}.pid"
           wait "${cap}" || true
           # Emit only TCP summaries for failed probes; do not dump the full trace.
-          python3 - "${trace_path}" "${errors_file}" <<'PY'
+          python3 - "${trace}" "${err}" <<'PY'
           import pathlib,re,sys
-          errors=pathlib.Path(sys.argv[2]); data=pathlib.Path(sys.argv[1]).read_text().splitlines()
-          peers=re.findall(
-              r'peer=([0-9.]+) source=(\d+)',
-              errors.read_text() if errors.exists() else '')
-          for ip,port in peers:
+          errors=pathlib.Path(sys.argv[2])
+          data=pathlib.Path(sys.argv[1]).read_text().splitlines()
+          text=errors.read_text() if errors.exists() else ''
+          hits=re.findall(r'peer=([0-9.]+) source=(\d+)', text)
+          for ip,port in hits:
               for line in data:
                   if ip+'.443' in line and re.search(r'\.'+port+r'[: ]',line): print(line)
           PY
@@ -78,7 +84,7 @@ jobs:
             https:.https,
             selfIP:(.selfIP|map_values({matched:(map(select(.==true))|length),total:length})),
             advertised:(.cases|map_values(to_entries|group_by(.value)
-              |map({key:.[0].value,value:length})|from_entries))}' "${report_path}"
+              |map({key:.[0].value,value:length})|from_entries))}' "${report}"
           exit "${rc}"
       - name: Check authoritative self-IP for the complete managed catalog
         if: ${{ !cancelled() }}
