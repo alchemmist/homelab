@@ -118,7 +118,7 @@ def test_moscow_private_rehearsal() -> None:
         }
     }
     assert tcp["services"]["local-monori"]["loadBalancer"]["servers"] == [
-        {"address": "local-entrance.public-entry-private.svc.cluster.local:443"}
+        {"address": "local-entrance.public-entry-private.svc.cluster.local.:443"}
     ]
     (svc,) = [d["spec"] for d in docs if d["kind"] == "Service"]
     assert (
