@@ -48,6 +48,9 @@ spec:
       containers:
         - name: direct
           image: {{ .Values.image | quote }}
+{{- if $public }}
+          command: [/run/vpn-direct-gate]
+{{- end }}
           args:
             - --global.checknewversion=false
             - --global.sendanonymoususage=false
@@ -57,13 +60,28 @@ spec:
             - --entrypoints.{{ index . 0 }}.address={{ $ip }}:{{ ternary (index . 3) (index . 2) $public }}/{{ index . 1 }}
 {{- end }}
           securityContext:
+{{- if $public }}
+            # Bootstrap binds FDs and drops groups, UID/GID and all capabilities before exec.
+            runAsNonRoot: false
+            runAsUser: 0
+            runAsGroup: 0
+{{- end }}
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
-            capabilities: {drop: [ALL]{{ if $public }}, add: [NET_BIND_SERVICE]{{ end }}}
+            capabilities: {drop: [ALL]{{ if $public }}, add: [NET_BIND_SERVICE, SETUID, SETGID]{{ end }}}
           resources: {requests: {cpu: 30m, memory: 48Mi}, limits: {memory: 192Mi}}
           readinessProbe: {tcpSocket: {host: {{ $ip }}, port: {{ ternary 443 49543 $public }}}, periodSeconds: 3}
-          volumeMounts: [{name: config, mountPath: /entry, readOnly: true}]
+          volumeMounts:
+            - {name: config, mountPath: /entry, readOnly: true}
+{{- if $public }}
+            - {name: gate, mountPath: /run/vpn-direct-gate, readOnly: true}
+            - {name: owner, mountPath: /run/vpn-owner, readOnly: true}
+{{- end }}
       volumes:
+{{- if $public }}
+        - {name: gate, hostPath: {path: /usr/local/libexec/vpn-direct-gate, type: File}}
+        - {name: owner, hostPath: {path: /var/lib/homelab-vpn-transit/port-owner, type: Directory}}
+{{- end }}
         - name: config
           projected:
             sources:

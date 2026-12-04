@@ -9,5 +9,6 @@ install:
 	ln -sfn ../lib/homelab-watchdog/watchdog "$(DESTDIR)$(PREFIX)/bin/homelab-watchdog"
 gate:
 	CGO_ENABLED=0 go build -trimpath -o vpn-transit-gate gate/main.go
+	$(CC) -static -O2 -Wall -Wextra -Werror -o vpn-direct-gate direct-gate/main.c
 check:
 	python3 -m unittest discover -s tests -p 'test_*.py'

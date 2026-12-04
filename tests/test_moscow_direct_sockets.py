@@ -32,3 +32,24 @@ def test_ownership(bad):
             m["verify"]("public" if bad == "wrong-scope" else "mesh", rows, owned)
     else:
         m["verify"]("mesh", rows, owned)
+
+
+@pytest.mark.parametrize(
+    "bad", [None, "Uid", "Groups", "CapEff", "CapAmb", "NoNewPrivs"]
+)
+def test_public_controller_must_have_dropped_bootstrap_privileges(bad):
+    fields = {
+        "Uid": "65532 " * 4,
+        "Gid": "65532 " * 4,
+        "Groups": "",
+        "NoNewPrivs": "1",
+        **{k: "0" for k in ("CapInh", "CapPrm", "CapEff", "CapAmb")},
+    }
+    if bad:
+        fields[bad] = "0" if bad in ("Uid", "Groups", "NoNewPrivs") else "400"
+    data = "\n".join(f"{k}:\t{v}" for k, v in fields.items())
+    if bad:
+        with pytest.raises(ValueError):
+            m["verify_privileges"](data)
+    else:
+        m["verify_privileges"](data)

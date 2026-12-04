@@ -96,3 +96,24 @@ unknown NAT or incomplete release blocks native start. Agent return is cold
 under the persistent coordinator; verify the same sandbox again after the
 external VPN control and before clearing the marker. Never set direct owner
 policy while the legacy public owner is serving.
+
+In public direct mode **two different startup permits** exist under `port-owner/`:
+`cluster` admits the old Xray and `direct` admits only the pinned Traefik
+bootstrap when `cluster` is absent. Never grant both. Removing a permit does
+not terminate an existing process. Retain the independent UID, CRI sandbox,
+CNI release, socket and authenticated wire gates. Cold return grants `direct`
+only under the existing coordinator after native release. A failed return
+revokes that permit before recording inspection-required state. Native fallback
+also verifies the captured direct sandbox and any possible replacement are no
+longer Ready before attempting to start native.
+
+The public bootstrap is `tools/watchdog/direct-gate/main.c`, built statically
+on Linux. With a 1024 unprivileged-port threshold, asking containerd for only
+NET_BIND_SERVICE on a non-root exec did **not** make it effective. Instead this
+small, single-threaded bootstrap binds only the compiled IPs/ports under an
+exclusive permit, drops supplementary groups and all three UID/GID identities,
+clears capabilities, and execs the fixed controller with named socket activation
+FDs. No configuration argument can select a different socket or binary. Only
+the bootstrap has NET_BIND_SERVICE/SETUID/SETGID; verify UID/GID 65532, empty
+groups, zero effective/permitted/inheritable/ambient caps and NoNewPrivs on
+the serving Traefik PID. No change to host sysctls or application permissions.

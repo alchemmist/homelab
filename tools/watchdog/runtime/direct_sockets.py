@@ -109,10 +109,25 @@ def identity(uid):
     return ids[0], proc, (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
 
 
+def verify_privileges(text):
+    fields = dict(line.split(":", 1) for line in text.splitlines() if ":" in line)
+    if (
+        any(fields[k].split() != ["65532"] * 4 for k in ("Uid", "Gid"))
+        or fields["Groups"].split()
+        or fields["NoNewPrivs"].strip() != "1"
+        or any(
+            int(fields[k], 16) != 0 for k in ("CapEff", "CapPrm", "CapInh", "CapAmb")
+        )
+    ):
+        raise ValueError("unexpected direct controller privileges")
+
+
 def inspect(scope, uid):
     before = identity(uid)
     _, proc, _ = before
     for _ in range(2):
+        if scope == "public":
+            verify_privileges((proc / "status").read_text())
         owned = set()
         for fd in (proc / "fd").iterdir():
             try:

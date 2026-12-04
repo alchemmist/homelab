@@ -378,6 +378,36 @@ class Controller:
             raise RuntimeError("Invalid CNI sandbox identity")
         return sid
 
+    def _direct_sandbox_absent(self, original: str) -> None:
+        rows = json.loads(
+            run(["k3s", "crictl", "pods", "-o", "json"], timeout=10).stdout
+        )["items"]
+        if any(
+            r["state"] == "SANDBOX_READY"
+            and (
+                r["id"] == original
+                or (
+                    r["metadata"]["namespace"] == "traefik-moscow"
+                    and r["labels"].get("app.kubernetes.io/name")
+                    == "moscow-direct-owner"
+                )
+            )
+            for r in rows
+        ):
+            raise RuntimeError("Direct sandbox remains eligible to bind")
+
+    @property
+    def direct_permit(self) -> pathlib.Path:
+        return self.permit.with_name("direct")
+
+    def revoke_direct(self) -> None:
+        self.direct_permit.unlink(missing_ok=True)
+        fd = os.open(self.direct_permit.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
     def _withdraw_sandbox(self, original: str) -> None:
         # Never stop any workload by name, free occupied ports by killing PIDs, or
         # infer success when CRI is unavailable but the NAT rules are still present.
@@ -393,6 +423,7 @@ class Controller:
                 if self._sandbox_owner() != original:
                     raise RuntimeError("Direct owner changed while fencing") from None
                 run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
+            self._direct_sandbox_absent(original)
             self.released()
             return
         try:
@@ -423,6 +454,8 @@ class Controller:
             return_after=time.monotonic() + 1800,
         )
         self.permit.unlink(missing_ok=True)
+        if self.direct_owner():
+            self.revoke_direct()
         run(["systemctl", "stop", AGENT], timeout=75)
         self._withdraw_sandbox(sid)
         run(["systemctl", "start", NATIVE])
@@ -607,6 +640,13 @@ class Controller:
                 self.state.get("mode") == "cold-agent-boot"
                 and self.state.get("cold_boot") == boot_id()
                 and not self.permit.exists()
+                and (
+                    not self.direct_owner()
+                    or (
+                        self.direct_permit.is_file()
+                        and not self.direct_permit.is_symlink()
+                    )
+                )
                 and not active(NATIVE)
             )
         return (
@@ -709,6 +749,7 @@ class Controller:
             or active(AGENT)
             or not active(NATIVE)
             or self.permit.exists()
+            or (self.direct_owner() and os.path.lexists(self.direct_permit))
         ):
             raise RuntimeError("Expected fenced native owner")
         if not self.healthy():
@@ -723,6 +764,10 @@ class Controller:
                 raise RuntimeError("Native listener still active")
             self.released()
             locked()
+            if self.direct_owner():
+                atomic(
+                    self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()}
+                )
             self.save(mode="cold-agent-boot", cold_boot=boot_id())
             if not self.agent_allowed():
                 raise RuntimeError("Agent boot gate refused cold return")
@@ -762,6 +807,8 @@ class Controller:
         except Exception:
             # Never restart native over uncertain DNAT or permit another unattended
             # boot. A coordinator disconnect retains the durable claim for inspection.
+            if self.direct_owner():
+                self.revoke_direct()
             self.save(mode="cold-return-needs-inspection", healthy=False)
             raise
 

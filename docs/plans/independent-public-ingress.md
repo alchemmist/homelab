@@ -1710,3 +1710,23 @@ verified transport rather than inferring it from a timer result. Both temporary
 units completed successfully; chart fixture removed, working public owners
 and their scheduled supervision were not interrupted. This is not a native
 systemd public VPN failover drill or an existing TCP session guarantee.
+
+### Staged live standby; privilege and dual-permit proof
+
+GitOps reconciled `directOwner: parked` on Moscow (`2cd9a4a32`): candidate
+Deployment present at zero, no direct listeners; private front and legacy
+relay UIDs/generations unchanged. Standalone watchdog release `3add772b6`
+was installed with the **legacy** owner policy and later passed its scheduled
+tick and authenticated public controls. Do not equate parked rollout with
+an accepted public transfer.
+
+In a disposable non-host network namespace with the literal Moscow IPv4 on
+its own loopback and privileged-port threshold 1024, the original non-root
+NET_BIND_SERVICE plan failed on 443 (bounding but not effective capability).
+Replaced it with a fixed, permit-gated FD bootstrap. Both competing markers
+present → zero bound sockets. With only direct permitted → all eight correct
+TCP/UDP sockets plus declared loopback compatibility socket; same PID execed
+the real controller with UID/GID 65532, empty supplementary groups, zero caps,
+NoNewPrivs=1. Validated VPN SNI TLS 1.3 to the actual relay with a temporary
+namespace/Pod-specific TCP/443 rule, after a no-rule negative. Fixture and
+rule removed. No host IP reassignment, sysctl change or public transfer.

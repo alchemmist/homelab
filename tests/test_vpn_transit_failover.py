@@ -914,6 +914,7 @@ def test_direct_withdrawal_never_stops_a_different_owner(ctl, monkeypatch, fault
 
     monkeypatch.setattr(c, "cni_gate", cni)
     monkeypatch.setattr(c, "released", release)
+    monkeypatch.setattr(c, "_direct_sandbox_absent", lambda sid: None)
     monkeypatch.setattr(m, "free_ports", bind)
     monkeypatch.setattr(
         c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid
@@ -942,3 +943,32 @@ def test_direct_claim_change_across_wire_probe(ctl, monkeypatch):
     monkeypatch.setattr(m, "probe", lambda *args, **kw: None)
     with pytest.raises(RuntimeError, match="changed"):
         c._claimed_probe()
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_no_new_direct_sandbox_before_native(ctl, monkeypatch, changed):
+    import json
+    import types
+
+    m, c = ctl
+    old = "a" * 64
+    rows = [
+        {
+            "state": "SANDBOX_NOTREADY",
+            "id": old,
+            "metadata": {"namespace": "traefik-moscow"},
+            "labels": {"app.kubernetes.io/name": "moscow-direct-owner"},
+        }
+    ]
+    if changed:
+        rows.append({**rows[0], "state": "SANDBOX_READY", "id": "b" * 64})
+    monkeypatch.setattr(
+        m,
+        "run",
+        lambda *args, **kw: types.SimpleNamespace(stdout=json.dumps({"items": rows})),
+    )
+    if changed:
+        with pytest.raises(RuntimeError, match="eligible"):
+            c._direct_sandbox_absent(old)
+    else:
+        c._direct_sandbox_absent(old)
