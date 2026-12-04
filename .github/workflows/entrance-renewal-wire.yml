@@ -8,7 +8,8 @@ on:
         type: boolean
         default: false
   schedule:
-    # First ordinary renewal window ends Feb 1 at 23:21 UTC. No issuer requests.
+    # The first ordinary renewal window ends Feb 1 at 23:21 UTC with no issuer
+    # requests; observe the fresh leaves on the three nights that follow.
     - cron: 37 1 2-4 2 *
 permissions: {contents: read}
 concurrency:
