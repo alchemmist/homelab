@@ -45,6 +45,7 @@ def test_catalog_witness_requires_reviewed_denial(monkeypatch):
 
 def test_gui_deep_link_cannot_pass_as_rest_denial(monkeypatch):
     from subprocess import CompletedProcess
+
     from ci.quality import public_advertised_routes as witness
 
     assert "/sync/" in witness.ADDITIONAL[HOST]
