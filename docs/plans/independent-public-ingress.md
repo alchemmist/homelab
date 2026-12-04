@@ -1972,3 +1972,15 @@ read-only `relay hostport-status` after the scheduling SSH session exited.
 The unit journal confirmed the exact direct owner, successful public HTTP 101
 probe and successful exit. This verifies independent timer execution on the
 running node, not deployment of the candidate or recovery of service.
+
+On-node deadline executor rehearsal, observation authority only: separate
+`prepare-observe` / `fire-observe` path, purpose and directory. Native or partial
+withdrawal cannot invoke a transition from this ticket. First systemd firing
+(`541a92bc0`) failed before ticket consumption because the scheduled watchdog
+held the local tree lock. Retained that failed ticket separately. In `c9dcf7172`
+only the observer can wait up to eight seconds for the lock; real return still
+fails immediately on contention. A fresh same-boot observation ticket fired
+from systemd after the management SSH session exited, validated the pinned
+release and live owner/probe, returned `already-direct` and exited successfully.
+73 deadline/relay tests passed. No operational return ticket was created; no
+controller, timer policy, native unit, worker or cluster owner was switched.
