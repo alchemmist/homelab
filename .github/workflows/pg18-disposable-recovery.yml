@@ -2,8 +2,12 @@
 name: Source-independent synthetic PostgreSQL recovery
 on: workflow_dispatch
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   recipient:
+    name: Recipient
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -23,6 +27,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   source:
+    name: Source
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     needs: [recipient]
@@ -41,6 +46,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   restore:
+    name: Restore
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     needs: [source]
