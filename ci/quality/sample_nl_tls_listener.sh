@@ -14,8 +14,8 @@ ip=ipaddress.IPv4Address(sys.argv[1]); delta=int(sys.argv[2])-time.time()
 if not ip.is_global or not sys.argv[2].isascii() or not sys.argv[2].isdigit() or not -1<=delta<=90:
     raise SystemExit('invalid external observer or stale window')
 PY
-listener=$(ss -Hlnt '( sport = :19444 )')
-if [[ ${listener} != *10.250.0.2:19444* ]]; then
+listener=$(ss -Hlnt '( sport = :19445 )')
+if [[ ${listener} != *10.250.0.2:19445* ]]; then
   exit 1
 fi
 while true; do
@@ -26,7 +26,7 @@ done
 while true; do
   now=$(date +%s)
   if [[ ${now} -ge $((start + 42)) ]]; then break; fi
-  rows=$(ss -Htnio "( sport = :19444 and dst ${ip} )")
+  rows=$(ss -Htnio "( sport = :19445 and dst ${ip} )")
   if [[ -n ${rows} ]]; then
     date -u +%s.%N
     printf '%s

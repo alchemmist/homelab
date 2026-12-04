@@ -8,6 +8,12 @@ spec:
   type: ClusterIP
   externalIPs: [{{ .Values.publicIP | quote }}]
   externalTrafficPolicy: Local
+{{- if .Values.nlPublicTCP.useReader }}
+{{- if not .Values.nlPublicTCP.stageReader }}{{ fail "cannot publish an unstaged reader" }}{{ end }}
+  selector: {app: nl-staged-reader}
+  ports: [{name: tls, protocol: TCP, port: 443, targetPort: 19445}]
+{{- else }}
   selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
   ports: [{name: tls, protocol: TCP, port: 443, targetPort: 19444}]
+{{- end }}
 {{- end }}
