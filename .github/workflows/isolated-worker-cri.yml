@@ -2,8 +2,12 @@
 name: Disposable worker CRI stop and restore
 on: workflow_dispatch
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   fixture:
+    name: Rehearse worker CRI stop and restore on a disposable VM
     runs-on: ubuntu-24.04
     timeout-minutes: 14
     steps:
