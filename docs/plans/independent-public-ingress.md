@@ -2118,3 +2118,12 @@ release. Fixture adapters supplied paths/unit names, local identity and
 payload probes, and local coordinator transport. This does not test the live
 SSH warm_return preflight, automatic fault diagnosis, native production
 configuration or an already-unreachable CRI. No live ownership change.
+
+Staged candidate relay and matching return-deadline source (not activated)
+under the operator-only Moscow directory `/var/tmp/ingress-relay-6531d9e8e.AR7niT3c`. Both source checksums
+matched and compiled on host. Active entrypoint still resolves to 923148527;
+its relay digest matches the old Git object. Native inactive, worker PID
+716253, watchdog timer active. Operational deadline source now explicitly
+requires 6531d9e8e; it refuses to arm against the still-active older release.
+Privileged installer access was unavailable in this session. No symlink,
+scheduler, production permit or return ticket was changed.

@@ -15,7 +15,7 @@ import sys
 import subprocess
 import time
 
-RELEASE = pathlib.Path("/usr/local/lib/homelab-watchdog-923148527")
+RELEASE = pathlib.Path("/usr/local/lib/homelab-watchdog-6531d9e8e")
 ROOT = pathlib.Path("/run/homelab-direct-native-window")
 
 
