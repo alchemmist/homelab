@@ -194,54 +194,65 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
 
     from ci.quality.public_web import ROOT
 
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{app}.yaml").read_text())["spec"]
-    sources = spec.get("sources") or [spec["source"]]
+    spec = _map(yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{app}.yaml").read_text())["spec"])
+    sources = _objects(spec.get("sources") or [spec["source"]])
     repo = "https://github.com/alchemmist/homelab.git"
-    ns = spec["destination"]["namespace"]
+    ns = cast("str", _map(spec["destination"])["namespace"])
     for src in sources:
-        assert src["repoURL"] == repo
-        assert src["targetRevision"] == "main"
-        if "ref" in src:
-            assert src["ref"] == "values"
-            assert "path" not in src
+        source = _map(src)
+        assert source["repoURL"] == repo
+        assert source["targetRevision"] == "main"
+        if "ref" in source:
+            assert source["ref"] == "values"
+            assert "path" not in source
             continue
-        chart = ROOT / src["path"]
+        chart = ROOT / cast("str", source["path"])
         if not (chart / "Chart.yaml").is_file():
-            assert src["path"] == "deploy/storage/grafana-socrat5"
+            assert source["path"] == "deploy/storage/grafana-socrat5"
             assert all(
                 d["kind"] in {"PersistentVolume", "PersistentVolumeClaim"}
                 for d in yaml.safe_load_all((chart / "volume.yaml").read_text())
                 if d
             )
             continue
-        helm = src.get("helm", {})
+        helm = _map(source.get("helm", {}))
         assert set(helm) <= {"releaseName", "parameters", "valueFiles"}
-        args = ["helm", "template", helm.get("releaseName", app), str(chart), "-n", ns]
+        args = ["helm", "template", cast("str", helm.get("releaseName", app)), str(chart), "-n", ns]
         if chart.name == "rancher":
-            defaults = yaml.safe_load((ROOT / "ansible/roles/k3s_ha/defaults/main.yml").read_text())
+            defaults = _map(
+                yaml.safe_load((ROOT / "ansible/roles/k3s_ha/defaults/main.yml").read_text())
+            )
             args.extend(
                 [
                     "--kube-version",
-                    defaults["k3s_ha_version"].removeprefix("v").split("+")[0],
+                    cast("str", defaults["k3s_ha_version"]).removeprefix("v").split("+")[0],
                 ]
             )
-        for f in helm.get("valueFiles", []):
+        for file_entry in _objects(helm.get("valueFiles", [])):
+            f = cast("str", file_entry)
             if f.startswith("$values/"):
-                assert any(s.get("ref") == "values" and s["repoURL"] == repo for s in sources)
+                assert any(
+                    _map(s).get("ref") == "values" and _map(s)["repoURL"] == repo
+                    for s in sources
+                )
                 file = ROOT / f.removeprefix("$values/")
             else:
                 file = chart / f
             args.extend(["-f", str(file)])
-        for p in helm.get("parameters", []):
+        for param in _objects(helm.get("parameters", [])):
+            p = _map(param)
             args.extend(
                 [
                     "--set-string" if p.get("forceString") else "--set",
-                    p["name"] + "=" + p["value"],
+                    cast("str", p["name"]) + "=" + cast("str", p["value"]),
                 ]
             )
-        for d in yaml.safe_load_all(subprocess.check_output(args, text=True)):
-            if d and d["kind"] in {"Ingress", "Certificate"}:
-                yield d["metadata"].get("namespace", ns), d
+        for doc in yaml.safe_load_all(subprocess.check_output(args, text=True)):
+            if not doc:
+                continue
+            d = _map(doc)
+            if d["kind"] in {"Ingress", "Certificate"}:
+                yield cast("str", _map(d["metadata"]).get("namespace", ns)), d
 
 
 def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
@@ -315,7 +326,7 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
             for tls in _objects(spec.get("tls", [])):
                 tls_map = _map(tls)
                 for host in _names(tls_map["hosts"]):
-                    if policy.get(ns, {}).get(host, {}).get("route", "web") == "web":
+                    if _map(_map(policy.get(ns, {})).get(host, {})).get("route", "web") == "web":
                         refs.add((ns, host, cast("str", tls_map["secretName"])))
                 issuer = _map(meta.get("annotations", {})).get("cert-manager.io/cluster-issuer")
                 if issuer:
@@ -328,7 +339,10 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
     external = owner()
     assert refs | {external} == pinned
     ordinary = {
-        h for hosts in policy.values() for h, p in hosts.items() if p.get("route", "web") == "web"
+        h
+        for hosts in policy.values()
+        for h, p in _map(hosts).items()
+        if _map(p).get("route", "web") == "web"
     }
     assert {h for _, h, _ in pinned} == ordinary
     assert len(pinned) == len(ordinary)
