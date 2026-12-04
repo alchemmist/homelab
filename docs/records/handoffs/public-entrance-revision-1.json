@@ -1,0 +1,182 @@
+{
+  "0.socrat.alchemmist.xyz": {
+    "leaf": "9fb20a0d00cc01147c241bc834a1673bf03f021a3324466d068d0e45154b50f1",
+    "revision": 1,
+    "uid": "fb9d1157-4041-42cd-b58d-6c4c73b0d8ec"
+  },
+  "1.socrat.alchemmist.xyz": {
+    "leaf": "07a91abf00907073fc73b1b2ffd044997bd2f2b8016e8157d8781606cf8eb667",
+    "revision": 1,
+    "uid": "a23f8671-5349-41c0-8bca-01d17893fa71"
+  },
+  "alchemmist.xyz": {
+    "leaf": "0b733619540a90d163c8a9eab806c6f21f94cd88c40e55ff2e3a6a7e72d3a111",
+    "revision": 1,
+    "uid": "8a8de55a-035e-4dfd-831f-1cd10302a1a7"
+  },
+  "argocd.socrat.alchemmist.xyz": {
+    "leaf": "b7f4c8a8c6b447b55f0bcc13e011c18a88937b804b6cd4c2a1a1ceb0ce747171",
+    "revision": 1,
+    "uid": "23673b7d-0b42-45d3-bb0e-5129b48e62d2"
+  },
+  "auth.socrat.alchemmist.xyz": {
+    "leaf": "eda7f73c764e463c7ef3ddde0c89d3dc5d795c7b814bfd9558b5fe2a6eb831d5",
+    "revision": 1,
+    "uid": "d9244df6-190a-4f08-ac62-578f4a53ea5e"
+  },
+  "bot.socrat.alchemmist.xyz": {
+    "leaf": "099df24d52593583ff856f17b489ca1f4eeb8a6dd952b07d929556ac7c855ec9",
+    "revision": 1,
+    "uid": "9400bde6-ee09-494a-9a4d-3848a0efe5df"
+  },
+  "cats.alchemmist.xyz": {
+    "leaf": "a57bd49e252ddd31196f1bd06724943bc750358cd9de39ab92bcf2ae5cc11bce",
+    "revision": 1,
+    "uid": "456c871f-1daf-4b1b-aff3-71e85ad4e933"
+  },
+  "chat.alchemmist.xyz": {
+    "leaf": "67712ef948b5a3738aa145b8ce086f7614d46a0874bfffa57796a50757041e01",
+    "revision": 1,
+    "uid": "f55e9d03-0592-4982-bcdd-08894b46931d"
+  },
+  "fq.alchemmist.xyz": {
+    "leaf": "0fb18cb1065556036f6862f6184ae102107a80bbd75019e44ca07ee2752be91e",
+    "revision": 1,
+    "uid": "0ff2dbb6-7001-4944-9303-1239dd9233ad"
+  },
+  "grafana-mcp.socrat.alchemmist.xyz": {
+    "leaf": "df353695fcda409307780d1a4604255febb59057e0306cd53f6a60184985c786",
+    "revision": 1,
+    "uid": "ef953ab8-19cc-4fda-b8e0-b236b2d91492"
+  },
+  "grafana.socrat.alchemmist.xyz": {
+    "leaf": "14a82a7c35a29b7cdc21f858a110daf64e572f7e9f550127c709297d0dfc362d",
+    "revision": 1,
+    "uid": "344b84e6-ccab-42ca-9b44-d3df6a4fe6b7"
+  },
+  "harbor.socrat.alchemmist.xyz": {
+    "leaf": "41ad0635edcd9766b9a451f6c85a6a704cc7b86ac5751a5aa0120d5369b0b12c",
+    "revision": 1,
+    "uid": "b3ecda51-839c-4619-9b12-cc1b30fbd4bf"
+  },
+  "img.alchemmist.xyz": {
+    "leaf": "9d8e4109742b3bd4abfcb85b5fea3203f1d5af1feab26c038f1b89ef8ca46be2",
+    "revision": 1,
+    "uid": "26ac5ee4-9212-4499-80ae-d366531ade51"
+  },
+  "kuma.socrat.alchemmist.xyz": {
+    "leaf": "bc66e914df2932bdec417e31f3e8c4b845d48a8644e4b7146154cdc21e476ac3",
+    "revision": 1,
+    "uid": "a20ea0fb-41fd-4aa5-835c-0a21c4a83786"
+  },
+  "litellm.socrat.alchemmist.xyz": {
+    "leaf": "647547bb5b06ab8c725eb1ee06afeb1c2736021401eb8c125df99d7a04e0fc31",
+    "revision": 1,
+    "uid": "97d184fd-1a8b-481c-a272-b128b55bd4ad"
+  },
+  "llm.alchemmist.xyz": {
+    "leaf": "6ec315965eed64bf1a42fb7c7050bd5593869731f77eb28fc30b5bbecf7bd079",
+    "revision": 1,
+    "uid": "ff93ba1a-3ef6-4d9f-be56-552dfe37081e"
+  },
+  "llm.socrat.alchemmist.xyz": {
+    "leaf": "f21ba1bff03f27c9bddb30fd24414ef2899950a6e74a400bf41ccac89a1e1f2f",
+    "revision": 1,
+    "uid": "1586a666-65f5-430b-a363-2525931d72d2"
+  },
+  "lms.alchemmist.xyz": {
+    "leaf": "0b7536d7413e727f0f3a60bee964180f8536c45d945a5ba800a9d4b49e1cc386",
+    "revision": 1,
+    "uid": "1e7c276d-991d-47b4-81b7-7ce766dfa678"
+  },
+  "monori.alchemmist.xyz": {
+    "leaf": "9558629eebb8082c554ac71dd5cd0fed23f500cc15c15f6f385e5004066a033b",
+    "revision": 1,
+    "uid": "276283dd-f951-4f5e-9f45-67d780d7b74a"
+  },
+  "n8n.socrat.alchemmist.xyz": {
+    "leaf": "eda34651694fbee92f790f1deab7fb0d2ecd4c932970b9bdf52e475c76c92536",
+    "revision": 1,
+    "uid": "9765b2bc-084f-4178-a1e8-8203df1b131f"
+  },
+  "netbird.socrat.alchemmist.xyz": {
+    "leaf": "ee235eb14faf5a741ad1fe55b89363122b7beebd62622c58e1264312185d3275",
+    "revision": 1,
+    "uid": "61a2c9b9-2c41-4310-bbe5-662d410cdf26"
+  },
+  "openhands.socrat.alchemmist.xyz": {
+    "leaf": "35fb1f9c3afc7fb1e1acf01caad5c4c3a0859d53ab9c3194887da7967f684c48",
+    "revision": 1,
+    "uid": "eb835dc3-9a94-431e-9898-48d820a5109e"
+  },
+  "pr-agent.socrat.alchemmist.xyz": {
+    "leaf": "0ec9fd9b48c57022d45eef97d2dcded9535d01be92447b1dd7c9f783defb66a4",
+    "revision": 1,
+    "uid": "bbdd8899-0421-4c3a-90d3-6d1a5a714cfb"
+  },
+  "rancher.socrat.alchemmist.xyz": {
+    "leaf": "b7611b6aa97f8a42effb1cccf2c59b8c3c49c538084b3b52bc191ce214959395",
+    "revision": 1,
+    "uid": "5b37e18c-c90d-43f2-9312-691eec61aaba"
+  },
+  "remark42.alchemmist.xyz": {
+    "leaf": "4128358ba987d298124eec95ae945677409e4fc1451497c0343332f7015c646c",
+    "revision": 1,
+    "uid": "df4406d1-2b39-4d8c-8ff1-ae891837f26a"
+  },
+  "rustfs.socrat.alchemmist.xyz": {
+    "leaf": "4dd8217f6a0701a052bf8bc3696aaf09a3a5112f801173a5fd7854100d86259c",
+    "revision": 1,
+    "uid": "bda43670-2fe9-43de-ac85-f42ec5f9b3cb"
+  },
+  "search.socrat.alchemmist.xyz": {
+    "leaf": "b0e9797284917ca5ef4571b3b57a890848598cba28eafe58cc096e1234e2e9f6",
+    "revision": 1,
+    "uid": "10b8a265-52da-474d-8749-60aa1ce1f343"
+  },
+  "socrat.alchemmist.xyz": {
+    "leaf": "e1b351ed4acf4d775924dfdd71dfe8626481e2c6ea724e411e60449dfb5eca23",
+    "revision": 1,
+    "uid": "e74349c5-2a14-401b-8bca-592a8cbb5579"
+  },
+  "spi-evidence.socrat.alchemmist.xyz": {
+    "leaf": "4dd8217f6a0701a052bf8bc3696aaf09a3a5112f801173a5fd7854100d86259c",
+    "revision": 1,
+    "uid": "bda43670-2fe9-43de-ac85-f42ec5f9b3cb"
+  },
+  "spi.socrat.alchemmist.xyz": {
+    "leaf": "df49f26c6b0a94d579d61c747cebcda3fe525c0f9f63f29c210e28d691005e73",
+    "revision": 1,
+    "uid": "48a19d87-5589-4aa3-a8c5-affc12663313"
+  },
+  "status.alchemmist.xyz": {
+    "leaf": "f33201d0664a5287979a91534954c61aa8fdf09b3781f3df8664293b543e9c14",
+    "revision": 1,
+    "uid": "42a13a0c-e473-4f53-9ce7-b9adc2e5724e"
+  },
+  "umami.alchemmist.xyz": {
+    "leaf": "4da2be3175ed067de002b2c2d33edf9864e0cc045e532cbcb1bef0355b691dd0",
+    "revision": 1,
+    "uid": "5f7aca54-f781-4ca8-8c1e-880593206001"
+  },
+  "venice.socrat.alchemmist.xyz": {
+    "leaf": "af8c28ed4674c39c9424144ecf1f228ab4ccbaec42edc00df5eef1b787732385",
+    "revision": 1,
+    "uid": "c285d346-37b8-40ed-88f0-993f7c588f72"
+  },
+  "wiki.socrat.alchemmist.xyz": {
+    "leaf": "bcfa339555ee09ce76cf7b1856d732a53120c27210989776289737dbc5ca5434",
+    "revision": 1,
+    "uid": "12a9bbd6-ddc3-4089-b98b-7d31bcf3a1a5"
+  },
+  "wishlist.alchemmist.xyz": {
+    "leaf": "083116fa909f2e5bbcbe7adf31160278de85134d9b7bf09c6c963d4a36e0c4b8",
+    "revision": 1,
+    "uid": "cc31a376-bf90-4ad1-bf1f-7367d5a05c7c"
+  },
+  "www.alchemmist.xyz": {
+    "leaf": "0b733619540a90d163c8a9eab806c6f21f94cd88c40e55ff2e3a6a7e72d3a111",
+    "revision": 1,
+    "uid": "8a8de55a-035e-4dfd-831f-1cd10302a1a7"
+  }
+}

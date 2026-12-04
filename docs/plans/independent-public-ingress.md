@@ -1394,3 +1394,17 @@ certificates were Ready at revision 1, with renewal scheduled on 2027-02-01
 was accessible over verified TLS via HOME without Moscow, and SSH to Moscow's
 mesh address via HOME verified the existing pinned host key. Neither check is
 a provider console or an authenticated public client tunnel.
+
+For the ordinary renewal gate, compare the live inventory against the retained
+[revision 1 baseline](../records/handoffs/public-entrance-revision-1.json):
+
+```sh
+python -m ci.quality.entrance_revision_inventory \
+  --previous docs/records/handoffs/public-entrance-revision-1.json --leaves
+```
+
+This returns a leaf inventory only after **every** managed hostname has a new
+public leaf in a higher Ready revision under its original Certificate UID. Use
+that result as `leaves` for the hosted witness on each of `home`, `nl`, and
+`moscow`. Successful issuance alone does not demonstrate listener reload. A
+recreated Certificate requires separate investigation, not a rewritten baseline.
