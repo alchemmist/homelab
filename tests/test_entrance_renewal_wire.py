@@ -1,4 +1,5 @@
 import pytest
+
 from ci.quality.entrance_renewal_wire import evaluate
 
 

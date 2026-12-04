@@ -2,8 +2,12 @@
 name: Client-isolated entrance loss
 on: workflow_dispatch
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   survivor:
+    name: Isolate two entrances for this client only
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
