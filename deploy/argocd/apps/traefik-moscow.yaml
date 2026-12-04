@@ -15,7 +15,11 @@ spec:
     helm:
       releaseName: traefik-moscow
       valueFiles: [../../deploy/public-web/entrances.yaml]
-      valuesObject: {rehearsal: true, localMonoriPassthrough: true, managedWebFront: true, directOwner: public}
+      valuesObject:
+        rehearsal: true
+        localMonoriPassthrough: true
+        managedWebFront: true
+        directOwner: public
       parameters: []
   destination:
     namespace: traefik-moscow
