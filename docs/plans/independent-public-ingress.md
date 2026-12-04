@@ -2414,3 +2414,14 @@ routes with a comment-only Git change, confirmed the new bytes in the original
 Pod and checked 19444 again: still the app leaf. No agent, VPN or production
 listener restart. Distinguish stale in-memory configuration from other active
 provider/entrypoint selection before changing ownership or declaring parity.
+
+NL follow-up: the live listener PID owns :19443 and :19444 and can read the
+new hostname from its actual process root. A timed local Syncthing handshake
+at :19444 was followed ~1.8ms after its SYN by a SYN to legacy 127.0.0.1:443.
+After startup settled, both disposable filename and directory readers gave
+the application leaf for the explicitly omitted name, then the entrance leaf
+after adding it, while the Argo control stayed unchanged. A fresh same-image
+reader configured with the live Kubernetes Ingress, CRD and file providers
+on spare loopback ports also served the entrance leaf. No new status publisher.
+An exact higher-priority SNI route in the live file did not change :19444
+after verified projection; reverted the redundant rule. No listener restart.
