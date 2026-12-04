@@ -1,0 +1,19 @@
+---
+name: Client-isolated entrance loss
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  survivor:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix: {site: [home, nl, moscow]}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Install disposable recursive resolver
+        run: sudo apt-get -qq update && sudo apt-get -qq install -y unbound dns-root-data dnsutils
+      - name: Isolate two public entrances for this client only
+        env: {SURVIVOR: '${{ matrix.site }}'}
+        run: bash ci/quality/runner_entrance_loss.sh "$SURVIVOR"
