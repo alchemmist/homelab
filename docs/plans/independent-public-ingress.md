@@ -1911,3 +1911,14 @@ out after body start. Previous PR Agent and OpenHands failures did not recur;
 no corresponding production fix was deployed. The existing diagnostic blog
 transfer used www SNI only; include the exact failed apex SNI as a separate
 sample, not a retry or a substitute for the original seven-second gate.
+
+[Isolated survivor run 47350479076](https://github.com/alchemmist/homelab/actions/runs/47350479076)
+passed HOME 36/36, NL 36/36 and Moscow 36/36 in one matrix at `2125c7b25`.
+The Moscow apex GET was observed in the actual isolated gate with a dedicated
+runner source port, unchanged HTTPS contract, deadlines and no request retry.
+Simultaneous eth0 TCP header sampling on Moscow was restricted to this runner.
+This meets the sampled three-client criterion, not proof the intermittent
+transfer failure was fixed. No production transport setting was changed.
+[Prior comparison](https://github.com/alchemmist/homelab/actions/runs/47350262635)
+showed 3/3 complete Moscow apex downloads with default client MSS and 3/3
+narrowed. There is no demonstrated gain from deploying a global MSS change.
