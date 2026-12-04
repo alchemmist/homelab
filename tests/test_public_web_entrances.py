@@ -23,9 +23,54 @@ HOME_ONLY = {
 }
 
 
+def fleet_http01(doc: dict) -> bool:
+    """The infrastructure bridge admits only the exact solver prefix, never app HTTPS."""
+    if doc["metadata"].get("name") != "entrance-fleet-challenge":
+        return False
+    assert doc["metadata"]["namespace"] == "traefik-edge"
+    assert doc["metadata"]["annotations"] == {
+        "traefik.ingress.kubernetes.io/router.entrypoints": "web"
+    }
+    hosts = sorted(
+        {
+            h
+            for entries in CAT.values()
+            for h, p in entries.items()
+            if p["dns"] == "managed"
+        }
+        - {"alchemmist.xyz", "www.alchemmist.xyz", "monori.alchemmist.xyz"}
+    )
+    assert doc["spec"] == {
+        "ingressClassName": "traefik",
+        "rules": [
+            {
+                "host": h,
+                "http": {
+                    "paths": [
+                        {
+                            "path": "/.well-known/acme-challenge/",
+                            "pathType": "Prefix",
+                            "backend": {
+                                "service": {
+                                    "name": "entrance-fleet-challenge",
+                                    "port": {"number": 8080},
+                                }
+                            },
+                        }
+                    ]
+                },
+            }
+            for h in hosts
+        ],
+    }
+    return True
+
+
 def check_ingress(doc: dict, fallback: str) -> None:
     """Reject unknown hosts, catch-all routes and unscoped TLS in catalog namespaces."""
     if doc.get("kind") != "Ingress":
+        return
+    if fleet_http01(doc):
         return
     ns = doc["metadata"].get("namespace", fallback)
     spec = doc["spec"]
@@ -244,6 +289,8 @@ def test_public_https() -> None:
             continue
         spec = doc["spec"]
         annotations = doc["metadata"].get("annotations", {})
+        if fleet_http01(doc):
+            continue
         # ACME presentation is intentionally plain HTTP. It is not HTTPS coverage;
         # admit only this complete path, owner, backend and entrypoint contract.
         challenges = {

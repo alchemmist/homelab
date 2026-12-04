@@ -1,0 +1,1587 @@
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1688996057
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1688996057"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1690503386
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1690503386"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2660502297
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2660502297"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2313030235
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2313030235"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2126776814
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2126776814"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1246365594
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1246365594"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1234503567
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1234503567"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-990840518
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "990840518"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-3614379238
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "3614379238"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2845576057
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2845576057"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2680687399
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2680687399"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1112082220
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1112082220"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2308508247
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2308508247"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2903444380
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2903444380"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1120798516
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1120798516"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2127890926
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2127890926"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1128204091
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1128204091"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2050886077
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2050886077"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2885749649
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2885749649"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-3316845673
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "3316845673"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2997029831
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2997029831"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2876115852
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2876115852"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1732249815
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1732249815"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2752973648
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2752973648"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2671250207
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2671250207"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1550190715
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1550190715"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-3880193381
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "3880193381"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2139621877
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2139621877"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1577846931
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1577846931"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1393952776
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1393952776"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2679638819
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2679638819"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-2318207581
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2318207581"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-solver-1892551014
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "1892551014"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: entrance-fleet-solver-bridge
+  namespace: public-entry-private
+spec:
+  podSelector:
+    matchLabels:
+      acme.cert-manager.io/http01-solver: "true"
+    matchExpressions:
+      - key: acme.cert-manager.io/http-domain
+        operator: In
+        values:
+          - "1688996057"
+          - "1690503386"
+          - "2660502297"
+          - "2313030235"
+          - "2126776814"
+          - "1246365594"
+          - "1234503567"
+          - "990840518"
+          - "3614379238"
+          - "2845576057"
+          - "2680687399"
+          - "1112082220"
+          - "2308508247"
+          - "2903444380"
+          - "1120798516"
+          - "2127890926"
+          - "1128204091"
+          - "2050886077"
+          - "2885749649"
+          - "3316845673"
+          - "2997029831"
+          - "2876115852"
+          - "1732249815"
+          - "2752973648"
+          - "2671250207"
+          - "1550190715"
+          - "3880193381"
+          - "2139621877"
+          - "1577846931"
+          - "1393952776"
+          - "2679638819"
+          - "2318207581"
+          - "1892551014"
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-edge
+          podSelector:
+            matchLabels:
+              app: entrance-fleet-challenge
+      ports:
+        - protocol: TCP
+          port: 8089
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: entrance-fleet-challenge
+  namespace: traefik-edge
+spec:
+  podSelector:
+    matchLabels:
+      app: entrance-fleet-challenge
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: 10.42.0.0/32
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: traefik-moscow
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik-moscow
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: public-entry-private
+          podSelector:
+            matchLabels:
+              acme.cert-manager.io/http01-solver: "true"
+            matchExpressions:
+              - key: acme.cert-manager.io/http-domain
+                operator: In
+                values:
+                  - "1688996057"
+                  - "1690503386"
+                  - "2660502297"
+                  - "2313030235"
+                  - "2126776814"
+                  - "1246365594"
+                  - "1234503567"
+                  - "990840518"
+                  - "3614379238"
+                  - "2845576057"
+                  - "2680687399"
+                  - "1112082220"
+                  - "2308508247"
+                  - "2903444380"
+                  - "1120798516"
+                  - "2127890926"
+                  - "1128204091"
+                  - "2050886077"
+                  - "2885749649"
+                  - "3316845673"
+                  - "2997029831"
+                  - "2876115852"
+                  - "1732249815"
+                  - "2752973648"
+                  - "2671250207"
+                  - "1550190715"
+                  - "3880193381"
+                  - "2139621877"
+                  - "1577846931"
+                  - "1393952776"
+                  - "2679638819"
+                  - "2318207581"
+                  - "1892551014"
+      ports:
+        - protocol: TCP
+          port: 8089
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - protocol: TCP
+          port: 53
+        - protocol: UDP
+          port: 53
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: entrance-fleet-challenge
+  namespace: traefik-edge
+data:
+  nginx.conf: |
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    events { worker_connections 128; }
+    http {
+      access_log off;
+      error_log /dev/stderr crit;
+      client_body_temp_path /tmp/body;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 8080 default_server;
+        server_name _;
+        return 404;
+      }
+      server {
+        listen 8080;
+        server_name 0.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host 0.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1688996057.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name 1.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host 1.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1690503386.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name argocd.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host argocd.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2660502297.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name auth.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host auth.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2313030235.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name bot.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host bot.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2126776814.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name cats.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host cats.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1246365594.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name chat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host chat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1234503567.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name fq.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host fq.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-990840518.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name grafana-mcp.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host grafana-mcp.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-3614379238.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name grafana.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host grafana.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2845576057.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name harbor.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host harbor.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2680687399.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name img.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host img.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1112082220.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name kuma.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host kuma.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2308508247.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name litellm.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host litellm.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2903444380.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name llm.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host llm.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1120798516.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name llm.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host llm.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2127890926.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name lms.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host lms.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1128204091.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name n8n.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host n8n.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2050886077.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name netbird.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host netbird.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2885749649.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name openhands.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host openhands.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-3316845673.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name pr-agent.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host pr-agent.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2997029831.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name rancher.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host rancher.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2876115852.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name remark42.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host remark42.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1732249815.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name rustfs.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host rustfs.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2752973648.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name search.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host search.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2671250207.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1550190715.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name spi-evidence.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host spi-evidence.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-3880193381.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name spi.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host spi.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2139621877.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name status.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host status.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1577846931.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name umami.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host umami.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1393952776.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name venice.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host venice.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2679638819.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name wiki.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host wiki.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2318207581.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name wishlist.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host wishlist.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-1892551014.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: entrance-fleet-challenge
+  namespace: traefik-edge
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: entrance-fleet-challenge
+  template:
+    metadata:
+      labels:
+        app: entrance-fleet-challenge
+      annotations:
+        homelab.alchemmist.xyz/config-sha256: >-
+          bdd3a3f399e8718c2f399f4847bf7df435d40b230c2deeceab65f7d1d2c605a6
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bridge
+          image: >-
+            nginxinc/nginx-unprivileged@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+          command:
+            - nginx
+            - -g
+            - daemon off;
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            tcpSocket:
+              port: 8080
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 5m
+              memory: 12Mi
+            limits:
+              cpu: 100m
+              memory: 48Mi
+          volumeMounts:
+            - name: config
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: entrance-fleet-challenge
+        - name: tmp
+          emptyDir:
+            sizeLimit: 8Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: entrance-fleet-challenge
+  namespace: traefik-edge
+spec:
+  selector:
+    app: entrance-fleet-challenge
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: entrance-fleet-challenge
+  namespace: traefik-edge
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: 0.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: 1.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: argocd.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: auth.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: bot.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: cats.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: chat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: fq.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: grafana-mcp.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: grafana.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: harbor.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: img.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: kuma.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: litellm.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: llm.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: llm.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: lms.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: n8n.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: netbird.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: openhands.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: pr-agent.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: rancher.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: remark42.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: rustfs.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: search.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: spi-evidence.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: spi.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: status.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: umami.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: venice.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: wiki.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: wishlist.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
