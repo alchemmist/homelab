@@ -2402,3 +2402,15 @@ leaf; Argo CD control matches through both paths. Projected NL routes.yaml
 contains the new literal SNI. File projection alone is not proof of provider
 reload. Do not mask the divergence by accepting either digest, and do not
 retire the numbered names before human MFA acceptance.
+
+NL Syncthing leaf localization: an unprivileged transient Pod on socrat-2
+using the production Traefik digest, current projected routes and only a file
+provider served the expected shared leaf on a loopback-only spare port while
+19444 served the app leaf. Two disposable file-only readers (filename and
+directory) both served the shared leaf after a fixture ConfigMap update; this
+does not show that changing the production provider flag fixes the problem.
+Removed all three Pods and the fixture ConfigMap. Reprojected the production
+routes with a comment-only Git change, confirmed the new bytes in the original
+Pod and checked 19444 again: still the app leaf. No agent, VPN or production
+listener restart. Distinguish stale in-memory configuration from other active
+provider/entrypoint selection before changing ownership or declaring parity.
