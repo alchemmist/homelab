@@ -2476,3 +2476,10 @@ non-promiscuous capture filtered to both the runner's HTTP-discovered egress
 IP and the VIP observed zero packets, including positive controls. It cannot
 establish where the missing UDP reply was lost. Establish the post-NAT tuple
 using a known successful question before attributing failure to Knot or Wi-Fi.
+
+Owner confirmed the canonical MFA-to-GUI browser session after the loopback
+GUI bridge rollout. First withdrawal stage: keep public DNS and the separate
+ACME challenge path unchanged, but serve 410 instead of the native login at
+the old public 0 hostname. Only the canonical Host selected by the authenticated
+bridge can reach the policy GUI upstream. Node 1 remains gateway-only. This is
+not a 35-name DNS cutover or a production VPN transition receipt.
