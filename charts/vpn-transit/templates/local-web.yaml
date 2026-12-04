@@ -1,0 +1,11 @@
+{{- if .Values.localWebDestination }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: vpn-transit-local-{{ .Files.Get "files/moscow-local-front.json" | sha256sum | trunc 12 }}
+  namespace: {{ .Release.Namespace }}
+immutable: true
+data:
+  user.json: |
+{{ .Files.Get "files/moscow-local-front.json" | indent 4 }}
+{{- end }}
