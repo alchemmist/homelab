@@ -10,6 +10,11 @@ spec:
   storage: {size: 20Gi, storageClassName: pg-local-retain}
   rootPasswordSecretKeyRef: {name: mariadb-common-root, key: password, generate: true}
   tls: {enabled: true, required: true}
+  metrics:
+    enabled: true
+    username: mariadb_metrics
+    passwordSecretKeyRef: {name: mariadb-common-metrics, key: password, generate: true}
+    serviceMonitor: {enabled: true, interval: 30s, scrapeTimeout: 5s}
   replication:
     enabled: true
     semiSyncEnabled: false
