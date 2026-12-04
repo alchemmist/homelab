@@ -24,7 +24,7 @@ MATCH_PARTITION_CALLS = 6
 REVIEWED_AFTER_CLOSURE = ISSUE_COUNT - 1
 RETAINED_REVIEWS_AFTER_MUTATION = MATCH_PARTITION_CALLS - 1
 
-# Loop-shaped pinned expectations: the second deferral call, the eighth
+# Loop-shaped pinned expectations: the deferral injected on the eighth
 # selection call, the restart re-selection batches and the probe counts.
 DEFER_ON_CALL = 8
 RESTART_SELECTION_CALLS = 4
