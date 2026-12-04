@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "833c56b4d3adf283d83cfae78dca7852c9b8457913fa8f0bbb140918cc7a39c4",
+  "graphDigest": "c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -63,7 +63,7 @@
         "run": "make public-https"
       },
       "timeoutMinutes": 10,
-      "title": "Public HTTPS route coverage (offline)"
+      "title": "Public HTTPS coverage"
     },
     {
       "env": {},

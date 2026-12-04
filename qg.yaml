@@ -119,7 +119,7 @@ nodes:
         files: false
         node: false
   public-https:
-    title: Public HTTPS route coverage (offline)
+    title: Public HTTPS coverage
     profile: quality-helm
     needs:
       - graph
