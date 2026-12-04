@@ -1,0 +1,26 @@
+---
+name: Correlated public Moscow blog transfer
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  transfer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Identify only this disposable client's source address
+        run: |
+          set -eu
+          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org > "$RUNNER_TEMP/runner-ipv4"
+          python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(open(sys.argv[1]).read().strip()).is_global' "$RUNNER_TEMP/runner-ipv4"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: observer-address
+          path: ${{ runner.temp }}/runner-ipv4
+          retention-days: 1
+      - name: Measure complete HTTP2 identity bodies without retry
+        run: |
+          set -eu
+          sleep 20
+          python3 -m ci.quality.blog_fixed_tuple

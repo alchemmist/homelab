@@ -14,7 +14,7 @@ spec:
     path: charts/vpn-transit
     helm:
       releaseName: vpn-transit
-      valuesObject: {podRehearsal: true, warmReturnGate: true}
+      valuesObject: {podRehearsal: true, warmReturnGate: true, localWebDestination: true}
       parameters: []
   destination:
     namespace: vpn-transit

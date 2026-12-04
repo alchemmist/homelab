@@ -1,0 +1,41 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rustfs-gateway-public-issuer-entrances, namespace: identity}
+spec:
+  podSelector: {matchLabels: {app: rustfs-gateway}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 91.189.82.238/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # The NL public TCP Service selects this exact host-network endpoint after DNAT.
+    - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
+      ports: [{protocol: TCP, port: 19444}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: rustfs-public-issuer-entrances, namespace: rustfs}
+spec:
+  podSelector: {matchLabels: {app: rustfs}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 91.189.82.238/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # The NL public TCP Service selects this exact host-network endpoint after DNAT.
+    - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
+      ports: [{protocol: TCP, port: 19444}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: redisinsight-public-issuer-entrances, namespace: redis}
+spec:
+  podSelector: {matchLabels: {app: redisinsight}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 91.189.82.238/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    - to: [{ipBlock: {cidr: 109.120.141.60/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # The NL public TCP Service selects this exact host-network endpoint after DNAT.
+    - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
+      ports: [{protocol: TCP, port: 19444}]
