@@ -736,3 +736,93 @@ def test_hostport_status_requires_owner_before_and_after_public_probe(ctl, monke
     c.marker.touch()
     with pytest.raises(RuntimeError, match="native ownership"):
         c.hostport_status()
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "before-stop", "unreleased", "claim-lost", "external-reject"]
+)
+def test_coordinated_cold_return_order_and_fail_closed(
+    ctl, monkeypatch, tmp_path, fault
+):
+    m, c = ctl
+    c.config.update(
+        cluster_public_owner="traefik-hostport",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    assert c.hostport_owner()
+    monkeypatch.setattr(m, "boot_id", lambda: "fixture-boot")
+    c.marker.touch()
+    c.save(mode="native")
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "permit"))
+    units = {m.NATIVE: True, m.AGENT: False}
+    calls = []
+
+    class Lock:
+        def poll(self):
+            return 1 if fault == "claim-lost" and units[m.AGENT] else None
+
+    def run(cmd, **kwargs):
+        if cmd[0] == "systemctl":
+            if cmd[1] == "start":
+                assert not units[m.NATIVE] and c.agent_allowed() and "bind+cni" in calls
+            units[cmd[2]] = cmd[1] == "start"
+            calls.append(cmd[1])
+            return
+        assert cmd == ["/usr/local/sbin/homelab-vpn-external-probe"]
+        calls.append("witness")
+        if fault == "external-reject" and units[m.AGENT]:
+            raise RuntimeError("witness")
+
+    def released():
+        assert not units[m.NATIVE] and not units[m.AGENT]
+        calls.append("bind+cni")
+        if fault == "unreleased":
+            raise RuntimeError("DNAT still present")
+
+    def gate(mode):
+        calls.append(mode)
+        if fault == "before-stop":
+            raise RuntimeError("stale DNAT")
+
+    monkeypatch.setattr(m, "active", lambda unit: units[unit])
+    monkeypatch.setattr(m, "run", run)
+    monkeypatch.setattr(c, "healthy", lambda: True)
+    monkeypatch.setattr(c, "released", released)
+    monkeypatch.setattr(c, "cni_gate", gate)
+    monkeypatch.setattr(c, "_claimed_probe", lambda: calls.append("public-probe"))
+    if fault == "none":
+        c._cold_handoff(Lock())
+        assert calls == [
+            "witness",
+            "released",
+            "stop",
+            "bind+cni",
+            "start",
+            "public-probe",
+            "witness",
+            "claimed",
+        ]
+        assert c.state["mode"] == "kubernetes" and not c.marker.exists()
+    else:
+        with pytest.raises(RuntimeError):
+            c._cold_handoff(Lock())
+        assert c.marker.exists() and not c.agent_allowed()
+        if fault == "before-stop":
+            assert units[m.NATIVE] and "stop" not in calls
+        else:
+            assert (
+                c.state["mode"] == "cold-return-needs-inspection"
+                and not units[m.NATIVE]
+            )
+        if fault == "unreleased":
+            assert not units[m.AGENT]
+
+
+def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl):
+    _, c = ctl
+    c.config["cluster_public_owner"] = "traefik-hostport"
+    with pytest.raises(RuntimeError, match="Invalid cluster owner"):
+        c.activate("test")
+    assert not c.marker.exists()
