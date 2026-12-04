@@ -4,6 +4,8 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality.charts import render, targets
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -62,6 +64,37 @@ def test_rancher_application_has_post_delete_finalizers() -> None:
     assert "post-delete-finalizer.argocd.argoproj.io/cleanup" in finalizers
 
 
+def test_server_binding_is_still_cluster_admin_and_hooks_are_narrow() -> None:
+    """Pin the exact residual the analysis in docs/quality/rancher-server-rbac.md is about.
+
+    If the vendored chart ever narrows the server binding, this fails and the
+    analysis must be redone rather than left standing.
+    """
+    target = next(item for item in targets() if item["id"] == "rancher-0")
+    documents = render(target)
+    assert documents is not None
+    objects = [mapping(doc) for doc in documents]
+    bindings = [obj for obj in objects if obj["kind"] == "ClusterRoleBinding"]
+    by_name = {mapping(obj["metadata"])["name"]: obj for obj in bindings}
+
+    server = by_name["rancher"]
+    assert mapping(server["roleRef"])["name"] == "cluster-admin"
+    subjects = server["subjects"]
+    assert isinstance(subjects, list)
+    assert len(subjects) == 1
+    subject = mapping(subjects[0])
+    assert subject["kind"] == "ServiceAccount"
+    assert subject["name"] == "rancher"
+    assert subject["namespace"] == "cattle-system"
+
+    # The hook jobs are the counter-example: the same release already grants
+    # narrower, purpose-built rules when the need is specific.
+    for name in ("rancher-post-delete", "rancher-pre-upgrade"):
+        narrowed = mapping(by_name[name]["roleRef"])["name"]
+        assert narrowed == name, name
+        assert narrowed != "cluster-admin", name
+
+
 def test_rancher_residual_doc_exists() -> None:
     doc = ROOT / "docs/quality/rancher-manifest-residuals.md"
     assert doc.is_file()
@@ -73,3 +106,25 @@ def test_rancher_residual_doc_exists() -> None:
         "before-hook-creation,hook-succeeded",
     ]:
         assert needle in text
+
+
+def test_server_rbac_doc_records_the_current_analysis() -> None:
+    doc = ROOT / "docs/quality/rancher-server-rbac.md"
+    text = doc.read_text()
+    for needle in [
+        "99ab89e90bf1d048f3f7acf7f05b132bf5a23a8e",
+        "cluster-admin",
+        "IsAdminGlobalRole",
+        "cattle-globalrole",
+    ]:
+        assert needle in text, needle
+    # The v2.15.2 citations that do not exist in v2.15.3 may only appear inside
+    # the paragraph that corrects them, never as live evidence.
+    correction = "## Correction to the previous version of this document"
+    evidence = "## Scope of this analysis"
+    assert correction in text
+    assert evidence in text
+    correction_body, evidence_body = text.split(evidence, 1)
+    for stale in ["escalation.go", "GetEscalatedRole", "UnstructuredObjectFeature"]:
+        assert stale in correction_body, stale  # named only where corrected
+        assert stale not in evidence_body, stale  # never used as live evidence
