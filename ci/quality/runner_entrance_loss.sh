@@ -22,13 +22,14 @@ cleanup() {
 }
 trap cleanup EXIT
 # Create idempotently: reap a stale chain left by an aborted earlier run
-# (including its still-attached OUTPUT jump, which would otherwise keep
-# -X failing) instead of aborting before any test runs.
+# instead of aborting before any test runs. Detach every stale matching
+# OUTPUT jump (an aborted round may have inserted more than one), then
+# flush and delete; the recreating -N stays the single honest failure.
 sudo iptables -N "${chain}" 2>/dev/null \
   || {
-    sudo iptables -D OUTPUT -j "${chain}" 2>/dev/null || true
-    sudo iptables -F "${chain}"
-    sudo iptables -X "${chain}"
+    while sudo iptables -D OUTPUT -j "${chain}" 2>/dev/null; do :; done
+    sudo iptables -F "${chain}" 2>/dev/null || true
+    sudo iptables -X "${chain}" 2>/dev/null || true
     sudo iptables -N "${chain}"
   }
 for addr in "${lost[@]}"; do
