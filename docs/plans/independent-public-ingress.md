@@ -1823,3 +1823,13 @@ arrival and return traffic before changing DNS or firewall policy.
 Read-only API inspection: readyz including etcd passed, six nodes Ready,
 Moscow direct Deployment 1/1, legacy 0/0, private rehearsal 1/1. This does
 not certify socket ownership, individual etcd voters or cold recovery.
+
+At 13:15 UTC the operator workstation timed out against NL public DNS over
+both transports; HOME obtained the authoritative self-A on both. Both clients
+timed out before connecting to the NL apex on TCP/443 (6 s). From NL itself
+TCP connected in 0.2 ms and trusted TLS completed at 4.72 s, but the 5 s total
+budget expired before HTTP. At 13:16 HOME received HTTP 200 on the same fixed
+NL IP; five subsequent independent transfers each delivered 38,200 bytes
+(TCP 53–65 ms). No configuration changed between these samples. The failed
+interval was not captured on both interfaces: neither a backend outage nor a
+specific packet-drop location is established. This is not survivor acceptance.
