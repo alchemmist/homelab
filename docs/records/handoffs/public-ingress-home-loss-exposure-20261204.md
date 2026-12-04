@@ -83,3 +83,17 @@ backups, or prove that any backup can be restored. Released volumes were
 excluded, not pruned: release is not evidence that the data is disposable.
 Before a site-loss exercise, demonstrate an outside-HOME restore or a
 verified independent replica for each required stateful dependency.
+
+### n8n: do not restore the retired SQLite database as current production
+
+On 4 December the live automation/n8n deployment selected `postgresdb` and
+`pg-common-rw.postgres.svc.cluster.local`. The n8n SQLite backup CronJob is
+suspended by design (`charts/n8n/templates/backup.yaml`); its last successful
+run was 21 November. The [November SQLite restore](backup-coverage-20261116.md)
+remains valid for that earlier source only. Re-enabling the old job would give
+a misleading green backup, not current workflow state. At the December sample
+pg-common reported two ready instances, and there were no CNPG ScheduledBackup
+objects cluster-wide. That is not an exhaustive audit of off-cluster backups.
+Require a current PostgreSQL recovery point, independently preserved n8n key
+and file state, and an isolated restore with outbound execution disabled.
+No database, credentials, workflow or backup archive was read or replayed.
