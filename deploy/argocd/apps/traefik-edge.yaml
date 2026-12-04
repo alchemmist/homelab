@@ -17,7 +17,7 @@ spec:
       valueFiles: [../../deploy/public-web/entrances.yaml]
       valuesObject:
         nlLoopback: {enabled: true, port: 19443}
-        nlPublicTCP: {stage: true, publish: false}
+        nlPublicTCP: {stage: true, publish: true}
       parameters: []
   destination:
     namespace: traefik-edge
