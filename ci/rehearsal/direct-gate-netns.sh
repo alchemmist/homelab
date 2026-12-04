@@ -23,5 +23,5 @@ owner(){ docker top "$name" -eo pid,comm |awk '$2=="traefik"{print $1}'; }
 wait_owner(){ for _ in {1..30}; do p=$(owner); if [[ $p =~ ^[0-9]+$ ]] && check owned "$p" >/dev/null 2>&1; then return; fi; sleep .3; done; return 1; }
 start; wait_owner; check owned "$p"; sudo rm "$d/owner/direct"; check owned "$p"; [[ $(owner) == "$p" ]]; sudo kill -TERM "$p"
 for _ in {1..40}; do [[ -z $(owner) ]] && break; sleep .3; done; [[ -z $(owner) ]]; start; sleep 1
-[[ $(docker top "$name" -eo comm|grep -cx gate) == 1 ]]; check free 0
+[[ $(docker top "$name" -eo pid,comm|awk '$2=="gate"{n++} END{print n+0}') == 1 ]]; check free 0
 sudo touch "$d/owner/direct"; wait_owner; check owned "$p"
