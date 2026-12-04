@@ -34,7 +34,7 @@ func check(reply []byte, id uint16) (uint32, error) {
 	return soa.Serial, nil
 }
 
-func sample(iface, network string) (uint32, error) {
+func sample(iface, network, address string) (uint32, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 	d := net.Dialer{Control: func(_, _ string, raw syscall.RawConn) error {
@@ -46,7 +46,7 @@ func sample(iface, network string) (uint32, error) {
 		}
 		return err
 	}}
-	c, e := d.DialContext(ctx, network, "109.173.40.247:53")
+	c, e := d.DialContext(ctx, network, address)
 	if e != nil {
 		return 0, e
 	}
@@ -86,21 +86,52 @@ func sample(iface, network string) (uint32, error) {
 	} else {
 		n, e = c.Read(buf)
 	}
-	if e != nil || n > 4096 {
+	if e != nil {
+		return 0, e
+	}
+	if n > 4096 {
 		return 0, invalid
 	}
 	return check(buf[:n], id)
 }
+func target(args []string) (iface, address string, ok bool) {
+	if len(args) < 1 || len(args) > 2 || (args[0] != "wg-proof" && args[0] != "awg-proof") {
+		return "", "", false
+	}
+	if len(args) == 1 || args[1] == "home" {
+		return args[0], "109.173.40.247:53", true
+	}
+	if args[1] == "ns3" {
+		return args[0], "91.189.82.238:53", true
+	}
+	return "", "", false
+}
+
+func verdict(e error) string {
+	var ne net.Error
+	if errors.As(e, &ne) && ne.Timeout() {
+		return "timeout"
+	}
+	if errors.Is(e, invalid) {
+		return "invalid-answer"
+	}
+	if errors.Is(e, syscall.ECONNREFUSED) {
+		return "refused"
+	}
+	return "io-failed"
+}
+
 func main() {
-	if len(os.Args) != 2 || (os.Args[1] != "wg-proof" && os.Args[1] != "awg-proof") {
-		fmt.Fprintln(os.Stderr, "select wg-proof or awg-proof in the isolated witness namespace")
+	iface, address, ok := target(os.Args[1:])
+	if !ok {
+		fmt.Fprintln(os.Stderr, "select wg-proof or awg-proof and optionally home or ns3")
 		os.Exit(2)
 	}
 	pass := true
 	for _, p := range []string{"udp4", "tcp4"} {
-		serial, e := sample(os.Args[1], p)
+		serial, e := sample(iface, p, address)
 		if e != nil {
-			fmt.Println(p, "not-verified")
+			fmt.Println(p, "not-verified", verdict(e))
 			pass = false
 		} else {
 			fmt.Println(p, "authoritative-soa", serial)

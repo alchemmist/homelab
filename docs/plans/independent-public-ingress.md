@@ -1595,3 +1595,79 @@ No production owner, VPN profiles, DNS or watchdog timers changed.
   fixture timers do not prove a bounded production recovery time. In particular
   a successful bind plus release is insufficient evidence of service to existing
   clients. Do not extrapolate a synthetic-entry deletion to unknown clients.
+
+### Direct socket alternative, mesh only
+
+Rehearsed the **actual pinned Traefik binary** with host networking, no API
+token, exact mesh IP listeners and ClusterFirstWithHostNet. The existing managed
+front ConfigMap was mounted unchanged. From HOME: 36/36 validated issued
+leaves, 36/36 exact redirects, and 36/36 reviewed native responses using the
+original URLs/SNI over a private forward. This is not a public-IP scoreboard.
+See `deploy/public-web/moscow-direct-socket-check/`. No public rules changed.
+
+The companion mesh UDP test forwarded directly to the existing VPN transit
+ClusterIP. Same source ports before/after: the baseline relay fixture passed
+both peers, pinned Traefik passed WG but AWG timed out on HTTPS and TCP SOA
+despite a handshake, then the restored baseline passed both **without deleting
+any conntrack entry**. This demonstrates fixed-tuple recovery for this private
+socket transition, not continuity of live public sessions. In a separate
+interleaved AWG test with a single pinned external HTTPS destination, 3/3
+passed at the profile MTU 1420 and 3/3 at synthetic namespace MTU 1280. TLS
+setup was 1.02–1.23 s vs 0.14–0.38 s respectively. No production MTU change:
+small samples, and no failed original-MTU request in the paired series. Both
+private test Pods and temporary configs were removed. The production web and
+VPN owners remained unchanged throughout.
+
+### Public direct socket comparison and ordinary renewal observation
+
+On exact alternate public UDP sockets 49585/49586, a temporary raw input guard
+admitted only the two disposable HOME address/port tuples before listener
+startup; the dedicated chain was removed only after listener release. Pinned
+host-network Traefik forwarding to the real pod relay passed WG in all three
+initial rounds, AWG in two (one UDP SOA missing). On a fixed HTTPS destination,
+bypassing the pod relay to NL as a diagnostic passed both peers 4/4; repeating
+through the pod relay passed WG 4/4, AWG 2/4 (UDP SOA, then HTTPS/TCP SOA).
+Both paths could handshake. Baseline fixture results also fluctuated. A
+same-tuple public rollback passed both peers without conntrack modification in
+the final comparison. This neither authorizes bypassing the required relay nor
+establishes consistent AWG behavior on the target. No production ports, client
+MTUs, persistent firewall rules or NL ACLs were changed.
+
+The `Observe public entrance renewal` workflow records public leaf hashes with
+system trust at all three fixed addresses. Scheduled observations Feb 2–4
+require a changed, uniform leaf for every revision-one Certificate group. This
+is not cert-manager revision evidence: compare the hashes to a same-UID higher
+Ready revision using `entrance_revision_inventory --previous` before declaring
+ordinary renewal and reload complete. No Kubernetes or issuer credentials on
+the runner and no issuance triggered by the schedule.
+
+### Persistent client and isolated relay evidence
+
+A disposable, label-isolated copy of the exact Moscow Xray pod/config and a
+private UDP Service allowed header-only observation without sampling customers.
+In a four-round run including a failed AWG HTTPS request, all 129 client→NL
+UDP lengths into the pod matched its outgoing lengths in order, as did all 96
+in reverse, including 1470/1442-byte maxima. This locates no datagram loss at
+the measured relay boundaries; it is not content equality or proof of NL/HOME
+delivery. A second run passed four rounds; the HOME capture was unavailable,
+so do not report an end-to-end trace.
+
+Held **the same client processes, namespaces and UDP source tuples** through a
+public high-port host-socket → pinned direct Traefik → host-socket reversal.
+An initial fixture forwarding thread terminated on expected ECONNREFUSED while
+neither socket was bound; that trial cannot assess recovery. After explicitly
+reporting that transient error without killing the thread, both unchanged
+clients resumed payload traffic across both transitions without restarting or
+removing conntrack. The fully post-return checks passed AWG 12/12 and WG 20/21.
+There were failed samples, including during candidate ownership: this is not
+hitless migration or preservation of individual application TCP connections.
+All transient public filters/owners were withdrawn. Also rendered and exercised
+the combined mesh-only 5 TCP / 3 UDP direct pair (existing catalog, service DNS,
+no token/Secret); WG passed, AWG HTTPS and TCP SOA passed but UDP SOA did not.
+The tracked bound DNS witness now permits exact `ns3` instead of a locally
+patched binary; it passed both protocols in both production tunnel controls.
+
+External wire 47323860469/47323864950/47323869969: trusted leaves 108/108;
+matched native responses 36+36+32. Moscow: Monori, n8n and PR Agent pre-TLS
+timeouts, OpenHands unverified authorization flow. Renewal observation
+47322117951 classified all 36 names as baseline on all three sites.
