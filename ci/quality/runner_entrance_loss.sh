@@ -64,11 +64,11 @@ for _ in {1..48}; do
   sleep 2
 done
 [[ ${after} == "${survivor}" ]]
-# Record only TCP header summaries for the one marked, anonymous apex GET.
+# Record TCP header summaries for catalog connections to the isolated VPS.
 if [[ ${1} != home ]]; then
   route=$(ip -4 route get "${survivor}")
   iface=$(awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}' <<<"${route}")
-  filter='host 91.189.82.238 and tcp port 443 and tcp port 48961'
+  filter='host 91.189.82.238 and tcp port 443'
   if [[ ${1} == nl ]]; then filter='host 109.120.141.60 and tcp port 443'; fi
   {
     sudo -n timeout 90 tcpdump -l -nn -S -tt -s 96 -i "${iface}" "${filter}"

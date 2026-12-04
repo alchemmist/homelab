@@ -61,6 +61,7 @@ jobs:
               ('netbird', '91.189.82.238', True),
               ('harbor', '109.120.141.60', False),
               ('rancher', '109.120.141.60', False),
+              ('grafana-mcp', '109.120.141.60', False),
           ]
           for service, ip, tls in routes:
               host = service + '.socrat.alchemmist.xyz'

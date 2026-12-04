@@ -175,7 +175,7 @@ data:
 {{- end }}
         local-monori:
           loadBalancer:
-            servers: [{address: 'local-entrance.public-entry-private.svc.cluster.local:443'}]
+            servers: [{address: 'local-entrance.public-entry-private.svc.cluster.local.:443'}]
 {{- end }}
 ---
 apiVersion: v1
