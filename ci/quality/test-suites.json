@@ -15,6 +15,8 @@
       "tests/test_closed_harbor_paths.py",
       "tests/test_cats_admission.py",
       "tests/test_closed_monori_dispatcher.py",
+      "tests/test_entrance_revision_inventory.py",
+      "tests/test_moscow_local_owner.py",
       "tests/test_moscow_pair_render.py",
       "tests/test_dns_cache_rollback.py",
       "tests/test_monori_discovery.py",
@@ -167,10 +169,7 @@
       "tests/test_wg_peer15_relay.py",
       "tests/test_wishlist_images.py",
       "tests/test_wishlist_observability.py",
-      "tests/test_yaml_stream_policy.py",
-      "tests/test_nl_source_preserving_fallback.py",
-      "tests/test_moscow_local_owner.py",
-      "tests/test_entrance_revision_inventory.py"
+      "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
       "tests/test_deploy_doctor.py",
@@ -196,6 +195,7 @@
       "tests/test_moscow_blog_probe.py",
       "tests/test_moscow_private_traefik.py",
       "tests/test_moscow_relay_rehearsal.py",
+      "tests/test_nl_source_preserving_fallback.py",
       "tests/test_public_web_entrances.py",
       "tests/test_moscow_marker_adoption.py",
       "tests/openhands/test_upgrade.py",
