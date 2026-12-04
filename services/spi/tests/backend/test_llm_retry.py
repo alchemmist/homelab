@@ -4,28 +4,59 @@ import json
 import time
 import unittest
 import urllib.error
+from collections.abc import Callable
+from email.utils import formatdate
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import LLM_TRANSIENT, MATCH_SCHEMA, Failure, Store
+from core import LLM_TRANSIENT, MATCH_SCHEMA, OWNER_CONTEXT, Failure, Store
 from integrations import HTTP, Model
+from service import Engine
+
+if TYPE_CHECKING:
+    from email.message import Message
+
+# Reviewed retry-clock bounds: the 429 hint owes two slow hours, the jitter
+# cap spans one hour at most and the absolute retry ceiling is one day.
+RETRY_HINT_SECONDS = 7200
+JITTER_FLOOR_SECONDS = 3000
+JITTER_CEILING_SECONDS = 3600
+RETRY_CAP_SECONDS = 86400
+# The transport hint must survive the Failure round-trip untouched.
+PRESERVED_HINT_SECONDS = 91
+MIN_PARSED_HINT_SECONDS = 100
+# Budget accounting for the transient/terminal matrix and deferral loop.
+LAST_RETRY_ATTEMPT = 7
+FAILURES_PER_CODE = 8
+DEFERRAL_ROUNDS = 20
+ATTEMPTS_AFTER_RESTART = DEFERRAL_ROUNDS + 1
+# Batch checkpoint cycle: one resumed batch plus one fresh batch.
+RESUME_CALLS = 2
 
 
 class DurableRetryTests(unittest.TestCase):
+    """Cover durable queue retries across restarts and models."""
+
+    # Declared at class level so the rebinding below (self.store = Store(path))
+    # stays an attribute assignment rather than a method-local definition.
+    store: Store
+
     setUp = f.CoreTests.setUp
     tearDown = f.CoreTests.tearDown
 
-    def test_many_transient_failures_survive_restart_then_complete(self):
+    def test_many_transient_failures_survive_restart_then_complete(self) -> None:
+        """A long queue of busy LLM failures completes after many restarts."""
         e = f.event()
-        key = self.store.enqueue(e)["job_id"]
-        for _ in range(20):
+        key = cast("str", self.store.enqueue(e)["job_id"])
+        for _ in range(DEFERRAL_ROUNDS):
             assert self.store.claim()["job_id"] == key
-            self.store.fail(key, "LLM_HTTP_429", retry_after=7200)
+            self.store.fail(key, "LLM_HTTP_429", retry_after=RETRY_HINT_SECONDS)
             r = self.store.get(key)
             assert r["state"] == "retry"
             assert r["lease"] == 0
-            assert r["available"] - r["updated"] >= 7200
+            assert cast("int", r["available"]) - cast("int", r["updated"]) >= (RETRY_HINT_SECONDS)
             assert self.store.claim()["job_id"] == ""
             self.store = Store(self.store.path)
             with self.store.db() as c:
@@ -33,12 +64,11 @@ class DurableRetryTests(unittest.TestCase):
         self.store.claim()
         self.store.save(key, 4, {"done": True}, state="complete")
         assert self.store.get(key)["state"] == "complete"
-        assert self.store.get(key)["attempts"] == 21
+        assert self.store.get(key)["attempts"] == ATTEMPTS_AFTER_RESTART
 
-    def test_model_route_survives_worker_restarts(self):
-        from core import OWNER_CONTEXT
-
-        key = self.store.enqueue(f.event())["job_id"]
+    def test_model_route_survives_worker_restarts(self) -> None:
+        """The failover model route follows the job across worker restarts."""
+        key = cast("str", self.store.enqueue(f.event())["job_id"])
         for expected in ["qwen3.8-27b", "v-deepseek-uc", "qwen3.8-27b"]:
             self.store.claim()
             http = Mock()
@@ -48,27 +78,32 @@ class DurableRetryTests(unittest.TestCase):
                 patch.object(OWNER_CONTEXT, "binding", (key, "test"), create=True),
                 patch.object(self.store, "reserve_llm"),
                 patch.object(self.store, "finish_llm"),
+                pytest.raises(Failure, match="LLM_HTTP_429"),
             ):
-                with pytest.raises(Failure, match="LLM_HTTP_429"):
-                    Model(http, "fake", store=self.store).call(
-                        "match", {}, MATCH_SCHEMA, time.monotonic() + 60
-                    )
+                Model(http, "fake", store=self.store).call(
+                    "match", {}, MATCH_SCHEMA, time.monotonic() + 60
+                )
             assert http.request.call_args.args[3]["model"] == expected
             self.store.fail(key, "LLM_HTTP_429")
             self.store = Store(self.store.path)
             with self.store.db() as c:
                 c.execute("update jobs set available=0 where id=?", (key,))
 
-    def test_permanent_and_ambiguous_errors_still_stop(self):
+    def test_permanent_and_ambiguous_errors_still_stop(self) -> None:
+        """Terminal codes die fast; transient codes never bypass the budget."""
         for index, code in enumerate(
             ["HTTP_429", "LLM_HTTP_400", "LLM_HTTP_401", "LLM_HTTP_403", "WRITE_NEEDS_REVIEW"]
         ):
-            key = self.store.enqueue(f.event(start="2026-11-03T13:00:%02dZ" % index))["job_id"]
+            key = cast(
+                "str", self.store.enqueue(f.event(start=f"2026-11-03T13:00:{index:02d}Z"))["job_id"]
+            )
             with self.store.db() as c:
                 c.execute("update jobs set attempts=50 where id=?", (key,))
-            for i in range(8):
+            for i in range(FAILURES_PER_CODE):
                 self.store.fail(key, code)
-                expected = "dead" if code == "WRITE_NEEDS_REVIEW" or i == 7 else "retry"
+                expected = (
+                    "dead" if code == "WRITE_NEEDS_REVIEW" or i == LAST_RETRY_ATTEMPT else "retry"
+                )
                 assert self.store.get(key)["state"] == expected
             self.store = Store(self.store.path)
             with self.store.db() as c:
@@ -76,23 +111,28 @@ class DurableRetryTests(unittest.TestCase):
                     c.execute(
                         "select failures from job_failure_budget where job_id=?", (key,)
                     ).fetchone()[0]
-                    == 8
+                    == FAILURES_PER_CODE
                 )
 
-    def test_jitter_cap_and_retry_hint_validation(self):
-        key = self.store.enqueue(f.event())["job_id"]
+    def test_jitter_cap_and_retry_hint_validation(self) -> None:
+        """Exponential jitter stays capped and hints are validated."""
+        key = cast("str", self.store.enqueue(f.event())["job_id"])
         with self.store.db() as c:
             c.execute("update jobs set attempts=10000 where id=?", (key,))
         self.store.fail(key, "LLM_UPSTREAM_TIMEOUT")
         r = self.store.get(key)
-        assert r["available"] - r["updated"] >= 3000
-        assert r["available"] - r["updated"] <= 3600
+        wait = cast("int", r["available"]) - cast("int", r["updated"])
+        assert wait >= JITTER_FLOOR_SECONDS
+        assert wait <= JITTER_CEILING_SECONDS
         assert Failure("x", float("nan")).retry_after is None
-        assert Failure("x", 999999).retry_after == 86400
+        assert Failure("x", 999999).retry_after == RETRY_CAP_SECONDS
 
 
 class ModelRetryTests(unittest.TestCase):
-    def test_transport_classification_and_hint_preserved(self):
+    """Cover transport classification, hint parsing and batch resume."""
+
+    def test_transport_classification_and_hint_preserved(self) -> None:
+        """Transient transports keep their Retry-After hint verbatim."""
         for code in [
             "HTTP_429",
             "HTTP_503",
@@ -101,75 +141,103 @@ class ModelRetryTests(unittest.TestCase):
             "UPSTREAM_NETWORK_ERROR",
         ]:
             http = Mock()
-            http.request.side_effect = Failure(code, retry_after=91)
+            http.request.side_effect = Failure(code, retry_after=PRESERVED_HINT_SECONDS)
             with pytest.raises(Failure) as caught:
                 Model(http, "fake", min_interval=0, store=Mock()).call(
                     "test", {}, MATCH_SCHEMA, time.monotonic() + 30
                 )
             assert caught.value.code in LLM_TRANSIENT
-            assert caught.value.retry_after == 91
-            assert http.request.call_count == 1  # durable queue retry, no busy loop
+            assert caught.value.retry_after == PRESERVED_HINT_SECONDS
+            # Durable queue retry, no busy loop.
+            assert http.request.call_count == 1
 
-    def test_retry_after_seconds_and_date(self):
-        from email.utils import formatdate
-
+    def test_retry_after_seconds_and_date(self) -> None:
+        """Retry-After accepts seconds and HTTP dates, rejects garbage."""
         for value in ["120", formatdate(time.time() + 180, usegmt=True), "invalid", "NaN"]:
             h = HTTP()
             h.opener = Mock()
             h.opener.open.side_effect = urllib.error.HTTPError(
-                "http://internal", 429, "busy", {"Retry-After": value}, None
+                "http://internal",
+                429,
+                "busy",
+                cast("Message", {"Retry-After": value}),
+                None,
             )
             with pytest.raises(Failure) as caught:
                 h.request("GET", "http://internal")
+            retry_after = caught.value.retry_after
             if value in ["invalid", "NaN"]:
-                assert caught.value.retry_after is None
+                assert retry_after is None
             else:
-                assert caught.value.retry_after > 100
+                assert retry_after is not None
+                assert retry_after > MIN_PARSED_HINT_SECONDS
 
-    def test_batch_checkpoint_resumes_and_changed_snapshot_invalidates(self):
+    def test_batch_checkpoint_resumes_and_changed_snapshot_invalidates(self) -> None:
+        """A saved batch resumes once; a changed snapshot rejects the resume."""
         good = {"issue_number": 0, "reason": "Different", "confidence": "low"}
         issues = [{"number": i} for i in range(25)]
         m = Model(Mock(), "fake")
-        m.call = Mock(side_effect=[good, Failure("LLM_HTTP_503")])
-        saved = []
+        cast("Mock", m).call = Mock(side_effect=[good, Failure("LLM_HTTP_503")])
+        saved: list[dict[str, object]] = []
         with pytest.raises(Failure):
             m.match(
                 f.event(), issues, on_progress=lambda p: saved.append(json.loads(json.dumps(p)))
             )
-        assert len(saved[-1]["reviews"]) == 1
-        m.call = Mock(return_value=good)
+        assert len(cast("list[object]", saved[-1]["reviews"])) == 1
+        cast("Mock", m).call = Mock(return_value=good)
         r = m.match(f.event(), issues, progress=saved[-1])
-        assert m.call.call_count == 2
+        assert cast("Mock", m.call).call_count == RESUME_CALLS
         assert r["reviewed_numbers"] == list(range(25))
-        m.call.reset_mock()
-        m.match(f.event(), issues + [{"number": 25}], progress=saved[-1])
-        assert m.call.call_count == 2
+        cast("Mock", m).call.reset_mock()
+        m.match(f.event(), [*issues, {"number": 25}], progress=saved[-1])
+        assert cast("Mock", m.call).call_count == RESUME_CALLS
 
 
 class EngineCheckpointTests(unittest.TestCase):
+    """Cover engine handling of LLM deferrals and matching checkpoints."""
+
+    # Declared at class level so the rebinding below (self.store = Store(path))
+    # stays an attribute assignment rather than a method-local definition.
+    store: Store
+    github: Mock
+    model: Mock
+    engine: Engine
+
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
 
-    def test_partial_matching_checkpoint_saved_before_busy_failure(self):
-        def matching(event, issues, progress=None, on_progress=None):
-            on_progress({"signature": "test", "decisions": []})
+    def test_partial_matching_checkpoint_saved_before_busy_failure(self) -> None:
+        """The engine persists the partial matching checkpoint before failing."""
+
+        def matching(
+            _event: object,
+            _issues: object,
+            progress: object = None,
+            on_progress: Callable[[object], None] | None = None,
+        ) -> None:
+            """Emit one partial progress proof, then defer on a busy LLM."""
+            _ = progress  # The engine always submits any prior checkpoint here.
+            cast("Callable[[object], None]", on_progress)({"signature": "test", "decisions": []})
             msg = "LLM_HTTP_429"
             raise Failure(msg)
 
         self.model.match.side_effect = matching
-        key = self.store.enqueue(f.event())["job_id"]
+        key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.store.claim()
         with pytest.raises(Failure):
             self.engine.run("match", key)
         r = self.store.get(key)
-        assert r["result"]["match_progress_v3"]["signature"] == "test"
+        result = cast("dict[str, object]", r["result"])
+        progress = cast("dict[str, object]", result["match_progress_v3"])
+        assert progress["signature"] == "test"
         assert r["state"] == "retry"
         self.github.request.assert_not_called()
 
-    def test_many_llm_deferrals_do_not_exhaust_github_reconciliation(self):
-        key = self.store.enqueue(f.event())["job_id"]
+    def test_many_llm_deferrals_do_not_exhaust_github_reconciliation(self) -> None:
+        """Twenty LLM deferrals never eat into the GitHub failure budget."""
+        key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.model.match.side_effect = Failure("LLM_HTTP_429")
-        for _ in range(20):
+        for _ in range(DEFERRAL_ROUNDS):
             self.store.claim()
             with pytest.raises(Failure):
                 self.engine.run("match", key)
