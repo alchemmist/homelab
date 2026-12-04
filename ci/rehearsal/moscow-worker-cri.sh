@@ -12,7 +12,7 @@ trap 'sudo systemctl stop "$unit" >/dev/null 2>&1 || true; docker rm -f "$server
 # Publish no Kubernetes ports on the VM. Use its private Docker bridge address.
 docker run -d --privileged --name "$server" "$image" server --disable traefik --disable servicelb --disable metrics-server >/dev/null
 addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$server")
-k(){ docker exec "$server" k3s kubectl --request-timeout=5s "$@"; }
+k(){ docker exec "$server" kubectl --request-timeout=5s "$@"; }
 for _ in {1..60}; do if k get --raw=/readyz >/dev/null 2>&1; then break; fi; sleep 2; done
 k get --raw=/readyz >/dev/null
 docker cp "$server:/bin/k3s" "$private/k3s"
@@ -21,7 +21,7 @@ docker exec "$server" cat /var/lib/rancher/k3s/server/node-token > "$private/tok
 sudo systemd-run --unit="$unit" --property=KillMode=process --property=RemainAfterExit=no --property=Restart=always "$private/k3s" agent --server "https://$addr:6443" --token-file "$private/token" --node-name fixture-worker --flannel-iface docker0
 for _ in {1..60}; do if k get node fixture-worker >/dev/null 2>&1; then break; fi; sleep 2; done
 k wait --for=condition=Ready node/fixture-worker --timeout=90s
-docker exec -i "$server" k3s kubectl create -f - <<'YAML'
+docker exec -i "$server" kubectl create -f - <<'YAML'
 apiVersion: v1
 kind: Pod
 metadata: {name: pinned-listener}
@@ -35,9 +35,9 @@ spec:
 YAML
 k wait --for=condition=Ready pod/pinned-listener --timeout=120s
 probe(){ [[ $(curl -qfsS --noproxy '*' --max-time 2 http://127.0.0.1:49444/) == isolated ]]; }
-cri(){ sudo timeout 5 "$private/k3s" crictl --timeout=3s pods --name '^pinned-listener$' --state Ready -q; }
+cri(){ sudo timeout 5 "$private/k3s" crictl --timeout=3s pods --name '^pinned-listener$' --state Ready --no-trunc -q; }
 original=$(cri); [[ $original =~ ^[0-9a-f]{64}$ ]]; probe
-sudo systemctl stop "$unit"; ! systemctl is-active --quiet "$unit"
+sudo systemctl stop "$unit"; [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
 # Do not hide a missing runtime behind an empty sandbox list.
 if after=$(cri 2>/dev/null); then [[ $after != "$original" ]] && state=changed-or-absent || state=same; else state=unreachable; fi
 if probe 2>/dev/null; then serving=yes; else serving=no; fi
