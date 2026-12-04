@@ -2227,3 +2227,80 @@ external runner and TCP/443, alongside its translated :19444 socket samples.
 All seven client checks passed; 149 NL packets captured, no kernel capture
 drops. This validates the observation path on success, not the location of
 the earlier failed handshakes. No live fault injected or network change.
+
+[Full isolated catalog with bilateral NL headers 47371459450](https://github.com/alchemmist/homelab/actions/runs/47371459450):
+HOME 17/36, NL 29/36, Moscow 32/36. No timeout change. Six NL curl TLS
+timeouts (pr-agent, remark42, umami, status, spi, venice) matched runner-local
+ports to the eth0 SYN initial sequence number across NAT. In every exact
+connection window NL received the SYN, sent SYN-ACK, received 517 client
+payload bytes at +0.14–0.16s and sent an ACK. No server application bytes
+were observed leaving eth0 before the runner FIN at +4s. Do not mix later
+connections that reused NAT ports into these windows. The separate NL second
+redirect timeout was not attributed. NL capture 1413 packets, zero kernel
+drops. This localizes the missing response before NL public egress, not to
+any particular proxy or backend. Next correlate accept/read on :19444 and
+the SNI forwarder's selected upstream connection. HOME and Moscow failures
+require separate attribution. Do not inject a production worker outage on
+this baseline. Curl error logging is bounded to host/source-port/exit-code;
+follow-up compatibility fix passed 137 public route tests.
+
+[Translated socket and local endpoint sample 47372924151](https://github.com/alchemmist/homelab/actions/runs/47372924151):
+HOME 36/36, NL 32/36, Moscow 32/36. NL bot, chat, auth and cats each timed
+out before TLS in overlapping 4-second windows starting 16:11:32 UTC. Matched
+each runner SYN sequence to NL eth0 and the translated peer port on :19444.
+The established listener-side sockets repeatedly showed zero receive and
+send queues (including near timeout). Managed SNI routes specify TCP
+passthrough to `local-entrance.public-entry-private.svc.cluster.local:443`;
+live Service address 10.43.25.232 with internalTrafficPolicy Local, local Pod
+10.42.0.127. No new SYN to that Pod appeared anywhere in the complete chat,
+auth or cats windows. One SYN at +0.055s in the bot window led to a 1538-byte
+first upstream write, not a match for the runner's 517-byte first write;
+concurrent unrelated flows cannot be assigned by time alone. Capture reported
+zero kernel drops. These observations prioritize the front's pre-dial path
+(including Service-name resolution) over the application handler. They do
+not prove DNS failure or uniquely identify a userspace read. Next sample only
+the upstream Service-name DNS question/response times and distinguish slow
+resolution from proxy queueing. No restart, DNS edit or timeout change.
+
+NL DNS observation and targeted fix: the edge Pod uses ndots:5. During
+[47373712129](https://github.com/alchemmist/homelab/actions/runs/47373712129)
+the four-dot Service name incurred three suffix expansions before the proper
+absolute query. Matched 116 UDP question/response pairs for each of the
+three search names and 116 for the intended name. This run passed NL 36/36;
+no failed NL flow was attributed to DNS. Removed the unnecessary search
+lookups by spelling only the managed NL passthrough upstream as an absolute
+DNS name (067481019). Verified the watched routes file in the running edge
+Pod; no Deployment restart, IP pin, policy or timeout change. A subsequent
+55-second sample showed 18 questions for the absolute name and no suffix
+questions. Authenticated external VPN passed. Post-change isolated matrix
+[47376014959](https://github.com/alchemmist/homelab/actions/runs/47376014959):
+HOME 36/36, NL 36/36, Moscow 32/36 (four pre-TLS timeouts). This proves the
+specific lookup reduction, not elimination of intermittent failures. No
+Moscow fault injection. Run 47375832136 dispatched before publication was
+cancelled and is not post-change evidence.
+
+Moscow live resolver observation [47377007255](https://github.com/alchemmist/homelab/actions/runs/47377007255):
+192 matched question/response pairs for each of four search-expanded names
+(including the hosting-provider suffix) and 192 for the intended name. Moscow
+passed all 36 in that run; this is direct evidence of extra DNS work, not
+proof of the cause of prior TLS timeouts. Changed only the managed web
+passthrough Service hostname to an absolute name (5f22c5903); private VPN
+upstream and fallback unchanged. Argo refreshed the projected web route on
+the running direct owner. A post-change 55-second sample showed 258 exact
+name questions and zero expansions. Authenticated external VPN passed.
+[Isolated](https://github.com/alchemmist/homelab/actions/runs/47377813068):
+HOME/Moscow 36 each, NL 35. [Full wire](https://github.com/alchemmist/homelab/actions/runs/47377820518):
+fixed trusted TLS, first-choice TLS and authoritative DNS gates passed;
+HTTPS/advertised gate did not. No fault injection or timeout change.
+
+[Moscow fixed-tuple transfer 47378868438](https://github.com/alchemmist/homelab/actions/runs/47378868438):
+added runner header summaries and alternated apex/www. Six independent HTTP/2
+identity GETs returned HTTP 200, 38200 bytes, identical SHA-256, 0.69–1.10s.
+All six client and six server SYN sequence numbers matched the Moscow eth0
+sample. No incomplete transfer was captured; this is a successful control,
+not a repair or change to acceptance deadlines. [NL timed MCP control
+47379397623](https://github.com/alchemmist/homelab/actions/runs/47379397623):
+all eight checks matched, including the reviewed anonymous grafana-mcp 401
+contract in 1.00s, with concurrent filtered eth0 and translated :19444
+sampling. Neither control supersedes the last full-catalog failures. No
+service, transport policy or production workload was changed.
