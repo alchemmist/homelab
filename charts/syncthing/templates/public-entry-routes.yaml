@@ -1,6 +1,11 @@
-{{- range .Values.publicEntry.routes }}
+{{- $routes := .Values.publicEntry.routes }}
+{{- if .Values.browserOIDC.publish }}
+{{- if not .Values.browserOIDC.enabled }}{{ fail "Syncthing publication requires its OIDC gateway" }}{{ end }}
+{{- $routes = append $routes (dict "name" "syncthing-browser-oidc" "host" "sync.socrat.alchemmist.xyz" "namespace" "syncthing" "service" "syncthing-browser-oidc" "port" 80 "authorization" "oidc") }}
+{{- end }}
+{{- range $routes }}
 {{- $binding := printf "%s|%s|%s|%v|%s" .host .namespace .service .port .authorization }}
-{{- if not (has $binding (list "0.socrat.alchemmist.xyz|syncthing|public-web-syncthing-0|80|native-login" "1.socrat.alchemmist.xyz|syncthing|public-web-syncthing-1|80|native-login")) }}
+{{- if and (not (and $.Values.browserOIDC.publish $.Values.browserOIDC.enabled (eq $binding "sync.socrat.alchemmist.xyz|syncthing|syncthing-browser-oidc|80|oidc"))) (not (has $binding (list "0.socrat.alchemmist.xyz|syncthing|public-web-syncthing-0|80|native-login" "1.socrat.alchemmist.xyz|syncthing|public-web-syncthing-1|80|native-login"))) }}
 {{- fail "Unreviewed direct browser route: native authentication or explicit public access required" }}
 {{- end }}
 ---
