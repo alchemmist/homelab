@@ -64,7 +64,9 @@ SELF_IP_BY_NODE = {
     "socrat-2": VPS,
     "socrat-4": MOSCOW,
 }
-SELF_IP_OWNERS = frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}
+# Never publish this new owner via the legacy health/failover policy.
+SELF_IP_ONLY = {"sync.socrat"}
+SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
 
 def local_web_answers(cohort, node):

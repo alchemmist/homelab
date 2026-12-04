@@ -1,0 +1,60 @@
+{{- if .Values.browserOIDC.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: syncthing-browser-oidc}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: syncthing-browser-oidc}}
+  template:
+    metadata: {labels: {app: syncthing-browser-oidc}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: oauth2-proxy
+          image: {{ .Values.browserOIDC.image | quote }}
+          args:
+            - --http-address=0.0.0.0:4180
+            - --provider=oidc
+            - --oidc-issuer-url=https://auth.socrat.alchemmist.xyz/application/o/syncthing/
+            - --redirect-url=https://sync.socrat.alchemmist.xyz/oauth2/callback
+            - --upstream=http://public-web-syncthing-0.syncthing.svc.cluster.local.:80/
+            - --scope=openid profile groups
+            - --oidc-email-claim=sub
+            - --oidc-groups-claim=groups
+            - --allowed-group=syncthing-web-admins
+            - --email-domain=*
+            - --code-challenge-method=S256
+            - --skip-provider-button=true
+            - --cookie-name=__Host-syncthing_oidc
+            - --cookie-secure=true
+            - --cookie-httponly=true
+            - --cookie-samesite=lax
+            - --api-route=^/(sync/)?rest(/|$)
+            - --pass-access-token=false
+            - --pass-authorization-header=false
+            - --pass-basic-auth=false
+            - --pass-user-headers=false
+            - --request-logging=false
+          env:
+            {{- range $env, $key := dict "CLIENT_ID" "client-id" "CLIENT_SECRET" "client-secret" "COOKIE_SECRET" "cookie-secret" }}
+            - name: OAUTH2_PROXY_{{ $env }}
+              valueFrom: {secretKeyRef: {name: syncthing-browser-oidc, key: {{ $key }}}}
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          ports: [{name: http, containerPort: 4180}]
+          readinessProbe: {httpGet: {path: /ready, port: http}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: syncthing-browser-oidc}
+spec:
+  selector: {app: syncthing-browser-oidc}
+  ports: [{name: http, port: 80, targetPort: http}]
+{{- end }}
