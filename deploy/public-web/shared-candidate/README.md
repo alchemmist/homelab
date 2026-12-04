@@ -27,3 +27,12 @@ client header. From HOME, fixed-address HTTP checks on all three public IPs
 returned exact synthetic bytes on the target path, 404 on an adjacent token,
 and 404 after removal. From the workstation HOME/Moscow matched, NL timed out.
 No forced reissuance: this does not prove a valid CA order or trusted leaf.
+
+First ordinary retry of the separate Monori order became `valid`; revision 1
+Ready, expires 2027-03-03T22:59:53Z, scheduled renewal 2027-02-01T22:59:53Z.
+Only the never-started private Moscow Pod blocked on the previously absent
+Secret was removed; rollout completed with one current Pod on each entrance.
+Three node-local clients with system trust received the issued request leaf
+(SHA-256 `9558629eebb8082c554ac71dd5cd0fed23f500cc15c15f6f385e5004066a033b`),
+401 for anonymous `/api/auth/me`, and enabled + SSO-only from the status API.
+This verifies private Monori termination, not public socket or DNS ownership.

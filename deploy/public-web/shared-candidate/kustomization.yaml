@@ -8,6 +8,7 @@ resources:
   - monori-issuer.yaml
   - monori-challenge-path.yaml
   - blog-challenge-paths.yaml
+  - blog-issuer.yaml
   - local-client.yaml
 configMapGenerator:
   - name: shared-entry-config

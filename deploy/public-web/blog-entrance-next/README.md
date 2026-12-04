@@ -1,9 +1,9 @@
-# Blog entrance cohort (not reconciled)
+# Blog entrance issuance
 
-The `entrance-blog` Certificate would issue one independent key for both names
-in `public-entry-private`. Do not issue into the application namespace or copy
-`blog-tls`. Stage only the challenge paths first. Each solver Service selects
-its own decimal Adler-32 domain label and temporary solver pods. Both existing
-public authorities' ingress controllers watch `blog`. Check both names via all
-three public addresses (neighbor rejection and withdrawal) before requesting
-issuance. This directory is not an Application or a Kustomization.
+The active paths and Certificate live under `../shared-candidate/`. This key is
+for apex and www in public-entry-private, separate from the application's key.
+Before requesting issuance, from HOME with fixed destinations on each of the
+three public IPs, each name passed exact HTTP-01 bytes, neighboring token 404,
+and 404 after solver withdrawal. Those observations are not CA issuance or
+production HTTPS acceptance. Check Certificate Ready, owned request leaf and
+client-observed leaf before considering the cohort delivered.
