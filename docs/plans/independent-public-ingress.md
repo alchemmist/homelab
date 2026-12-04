@@ -2347,3 +2347,15 @@ watched ConfigMap, the shared graph has a Kustomize name hash, maxSurge 0,
 required per-node anti-affinity and Local Service policy: changing routes.json
 rolls the only local endpoint. Validate the absolute backend name in a shadow
 instance before planning a no-gap shared-graph deployment; no live patch.
+
+Owner correction: the numbered Syncthing browser names are legacy, not the
+intended service contract. Stop optimizing the 1.socrat fixed 410 route.
+There is already exactly one Syncthing deployment replica; do not recreate
+its device, data or peer transport. Replace the numbered public browser
+publications with sync.socrat.alchemmist.xyz behind OIDC. Verify anonymous
+GUI and REST denial, permitted login to the existing device, and trusted TLS
+through all three entrances before withdrawing both numbered publications.
+Check private-gateway consumers separately: removal from public DNS is not
+authorization to delete unrelated private listeners. Historical 36-name
+receipts describe the old catalog, not acceptance for the replacement. The
+new target is 35 distinct managed names if nothing else changes.
