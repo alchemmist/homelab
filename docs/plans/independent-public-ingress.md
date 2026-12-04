@@ -1842,3 +1842,10 @@ to the mesh listener; this sample is not a public eth0 wire witness. The
 earlier HOME samples lacked simultaneous conntrack attribution and must not
 be counted as independent external failures or successes. Use an off-cluster
 client without Service translation to test the external SYN path.
+
+At 13:21 UTC [external TCP correlation 47342820384](https://github.com/alchemmist/homelab/actions/runs/47342820384)
+returned HTTP 200 and 38,200 bytes on the fixed NL apex, without retries
+(TCP 115 ms; TLS complete at 505 ms). Both runner SYN and return SYN-ACK
+initial sequence numbers matched the simultaneous NL eth0 header sample.
+This verifies the observation points on a successful connection only; it
+does not locate any prior failure or replace the full catalog checks.
