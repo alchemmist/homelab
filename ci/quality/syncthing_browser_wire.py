@@ -9,6 +9,8 @@ import yaml
 from ci.quality.public_web_catalog import CATALOG
 
 HOST = "sync.socrat.alchemmist.xyz"
+GUI_PATHS = ("/", "/sync/")
+REST_PATHS = ("/rest/system/config", "/sync/rest/system/config")
 
 
 def valid_login(location: str) -> bool:
@@ -39,7 +41,7 @@ def main() -> int:
     """Use system trust, no retries, no cookies and the catalog timeout."""
     passed = True
     for site, row in yaml.safe_load(CATALOG.read_text())["replicas"].items():
-        for path in ("/", "/rest/system/config", "/sync/rest/system/config"):
+        for path in (*GUI_PATHS, *REST_PATHS):
             result = subprocess.run(
                 [
                     "curl",
@@ -70,7 +72,7 @@ def main() -> int:
             try:
                 ok = not result.returncode and (
                     status == b"302" and valid_login(location.decode("ascii"))
-                    if path == "/"
+                    if path in GUI_PATHS
                     else status == b"401" and not location
                 )
             except ValueError:
