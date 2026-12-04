@@ -17,8 +17,6 @@ MOSCOW_CANARY = "ingress-canary-moscow"
 FAILOVER = [
     "@",
     "www",
-    "0.socrat",
-    "1.socrat",
     "2.socrat",
     "3.socrat",
     "argocd.socrat",

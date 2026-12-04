@@ -1,8 +1,6 @@
 ---
 # Wire-admitted managed cohort, identical on all four Knot writers.
 public_dns_self_ip_owners:
-  - 0.socrat
-  - 1.socrat
   - "@"
   - argocd.socrat
   - auth.socrat
