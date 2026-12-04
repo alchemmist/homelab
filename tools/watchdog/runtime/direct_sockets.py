@@ -136,11 +136,50 @@ def inspect(scope, uid):
         raise ValueError("owner changed during observation")
 
 
+def claim_id(scope):
+    def lookup():
+        rows = [
+            r
+            for r in cri("pods", "-o", "json")["items"]
+            if r["state"] == "SANDBOX_READY"
+            and r["metadata"]["namespace"] == "traefik-moscow"
+            and r["labels"].get("app.kubernetes.io/name") == "moscow-direct-owner"
+        ]
+        if len(rows) != 1:
+            raise ValueError("expected one direct-owner sandbox")
+        r = rows[0]
+        m = r["metadata"]
+        sid = r["id"]
+        uid = m["uid"]
+        if not re.fullmatch(
+            r"moscow-direct-owner-[a-z0-9]+-[a-z0-9]+", m["name"]
+        ) or not re.fullmatch(r"[0-9a-f]{64}", sid):
+            raise ValueError("invalid direct-owner identity")
+        containers = cri("ps", "--pod", sid, "-o", "json")["containers"]
+        if (
+            len(containers) != 1
+            or containers[0]["podSandboxId"] != sid
+            or containers[0]["metadata"]["name"] != "direct"
+            or containers[0]["labels"].get("io.kubernetes.pod.uid") != uid
+        ):
+            raise ValueError("ambiguous sandbox membership")
+        return sid, uid, containers[0]["id"]
+
+    first = lookup()
+    inspect(scope, first[1])
+    if identity(first[1])[0] != first[2] or lookup() != first:
+        raise ValueError("direct sandbox changed")
+    return first[0]
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scope", choices=["mesh", "public"])
     p.add_argument("uid")
     a = p.parse_args()
+    if a.uid == "claim-id":
+        print(claim_id(a.scope))
+        raise SystemExit(0)
     inspect(a.scope, a.uid)
     print(
         "exact direct socket owner verified; CNI, authenticated wire and fencing evidence separate"

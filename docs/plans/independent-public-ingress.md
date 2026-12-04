@@ -1694,3 +1694,19 @@ plus the one explicitly local compatibility socket on the real fixture; public
 mode correctly rejected that same Pod. Competing wildcard/duplicate/extra
 sockets, incomplete claims and UID/process changes fail closed. Chart rendering
 and ownership inspection do not activate the owner or replace a recovery drill.
+
+### Independent direct-socket rollback drill (mesh ports)
+
+Exercised the Helm Deployment itself, not just a similarly named Pod. Verified
+its single CRI container, exact socket ownership and sandbox ID. A pre-armed
+systemd timer on HOME withdrew it using a Deployment UID/resourceVersion/scale
+CAS. An independently armed timer on Moscow waited for both the captured
+sandbox to cease being Ready and all eight mesh listeners plus loopback to
+vanish before binding the replacement fixture's two UDP sockets. WG and AWG
+passed fresh HTTPS 200 and SOA UDP/TCP on the candidate and on the rebound
+sockets, same source tuples, without conntrack deletion. First observation
+missed the rebound because of whitespace in `ss` output; the repeated drill
+verified transport rather than inferring it from a timer result. Both temporary
+units completed successfully; chart fixture removed, working public owners
+and their scheduled supervision were not interrupted. This is not a native
+systemd public VPN failover drill or an existing TCP session guarantee.

@@ -82,3 +82,17 @@ A oneshot service normally becomes inactive after success: inspect `systemctl sh
 The canonical standalone distribution is [tools/watchdog](../../../tools/watchdog/README.md): `runtime/server.py`, `relay.py`, `witness.py`, `coordinator.py`, the SSH wrapper, Go relay gate and systemd drop-ins. Follow its detached install/test instructions. No checkout or Ansible is needed to execute the installed CLI. `make install` alone does not provision keys, VPN assets, gates, timer policy or host configuration. Do not run two schedulers. Ansible compatibility paths are not independent implementations. Check effective units with `systemctl cat` and the installed entrypoint with `readlink -f /usr/local/bin/homelab-watchdog`; a Git merge is not a live upgrade.
 
 For a planned change: preserve configs and state privately; verify a single owner and a baseline tunnel; test both controllers and the detached CLI; roll out compatible coordinator/clients together; verify actual gated workloads before enabling automated returns. After handoff require the expected mode, correct single owner, working timer, released global claim and fresh end-to-end tunnel. See [backend recovery assets and historical evidence](vpn-failover.md), [Moscow incident](../../records/incidents/moscow-relay-recovery-20261112.md) and [transport topology](vpn-hardening.md). Historical live transitions demonstrated new connections in each mode, not continuity of existing sessions, automatic timing under all faults or full-site disaster recovery.
+
+`cluster_public_owner: traefik-direct` is a distinct, opt-in Moscow cold-owner
+policy. It requires persistent coordination, `warm_return_enabled` and
+`verify_cni_release` just like the CNI alternative; legacy configuration is
+unchanged. For direct ownership the CNI result must be **released even while
+serving**. Claim instead comes from the unique ready `moscow-direct-owner`
+CRI sandbox, its single container, the pinned image and exact host socket
+inodes. Public VPN SNI is checked between two claims for the same sandbox.
+After fencing the agent, only EADDRINUSE and re-verification of the same ID
+permit stopping that specific sandbox. Any other bind error, changed identity,
+unknown NAT or incomplete release blocks native start. Agent return is cold
+under the persistent coordinator; verify the same sandbox again after the
+external VPN control and before clearing the marker. Never set direct owner
+policy while the legacy public owner is serving.
