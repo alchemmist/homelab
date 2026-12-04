@@ -7,6 +7,7 @@ check: graph ingress-parity observer-policy public-https docs-language ownership
        python manifests tests-cluster image-cves
 
 ingress-parity:
+	@command -v helm >/dev/null || { echo "Helm is required for ingress-parity" >&2; exit 1; }
 	uv run pytest -q tests/test_rendered_ingress_parity.py tests/test_nl_source_preserving_fallback.py tests/test_moscow_private_traefik.py tests/test_native_web_bundle.py tests/test_syncthing_browser_publication.py
 
 observer-policy:
