@@ -1,4 +1,0 @@
-$ORIGIN sync-validation.alchemmist.xyz.
-$TTL 60
-@ IN SOA ns3.alchemmist.xyz. hostmaster.alchemmist.xyz. (1 60 30 604800 60)
-@ IN NS ns3.alchemmist.xyz.

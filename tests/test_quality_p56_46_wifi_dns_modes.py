@@ -96,11 +96,6 @@ _MODE_FILES: dict[str, tuple[str, ...]] = {
         "0644",
         "0600",
     ),
-    "ansible/roles/syncthing_private_ui/tasks/prepare.yml": (
-        "preserve",
-        "0600",
-        "0644",
-    ),
     "ansible/roles/vpn_consolidation/tasks/main.yml": (
         "preserve",
         "0700",

@@ -1,0 +1,42 @@
+"""Reject additional GitHub workflows outside the compiler-owned graph."""
+
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+GENERATED = {"quality-graph.yml", "quality-graph-push.yml", "quality-graph-publish.yml"}
+# Transitional dispatch/schedule entry points, not required PR checks. Remove each
+# exception when its trusted operational trigger is supported by the provider.
+LEGACY = {
+    "entrance-renewal-wire.yml",
+    "issued-entrance-wire.yml",
+    "public-route-witness.yml",
+    "runner-entrance-loss.yml",
+    "syncthing-browser-wire.yml",
+}
+
+
+def main() -> None:
+    """Keep grandfathered operational triggers out of PR and push CI."""
+    seen = {
+        p.name
+        for p in (ROOT / ".github/workflows").iterdir()
+        if p.suffix.lower() in {".yaml", ".yml"}
+    }
+    if diff := seen ^ (GENERATED | LEGACY):
+        raise SystemExit(f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml")
+
+    for name in LEGACY:
+        data = yaml.load((ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader)
+        triggers = data["on"]
+        events = {triggers} if isinstance(triggers, str) else set(triggers)
+        expected = {"workflow_dispatch"}
+        if name == "entrance-renewal-wire.yml":
+            expected.add("schedule")
+        if events != expected:
+            raise SystemExit(f"Non-QG event trigger drift in {name}: {sorted(events)}")
+
+
+if __name__ == "__main__":
+    main()

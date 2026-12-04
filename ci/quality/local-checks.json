@@ -6,13 +6,6 @@
       "native": "reports/python.json"
     }
   },
-  "tests-cluster": {
-    "title": "Cluster lifecycle",
-    "run": "make tests-cluster",
-    "results": {
-      "junit": "reports/tests-cluster.xml"
-    }
-  },
   "tests-fast": {
     "title": "Unit tests",
     "run": "make tests-fast",

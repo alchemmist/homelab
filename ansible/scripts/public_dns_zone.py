@@ -162,7 +162,6 @@ def render(
     monori_health=None,
     web_answers=None,
     moscow_canary=False,
-    private_gui_dns01=False,
 ):
     """Execute render."""
     addresses = healthy_addresses(home_up, vps_up)
@@ -179,13 +178,6 @@ def render(
         "ns3 IN A 91.189.82.238",
         "@ IN MX 10 mail.alchemmist.xyz.",
     ]
-    if private_gui_dns01:
-        lines.append("sync-validation IN NS ns3.alchemmist.xyz.")
-        for node in (0, 1):
-            lines.append(
-                f"_acme-challenge.{node}.socrat IN CNAME "
-                f"node{node}.sync-validation.alchemmist.xyz."
-            )
     for value in TXT:
         lines.append(f'@ IN TXT "{value}"')
     for name in FAILOVER:
@@ -257,7 +249,6 @@ def main() -> None:
         action="store_true",
         help="Include only the fixed disposable Moscow HTTP-01 canary A record",
     )
-    parser.add_argument("--private-gui-dns01", action="store_true")
     args = parser.parse_args()
     overrides = local_web_answers(
         os.environ.get("PUBLIC_DNS_SELF_IP_OWNERS", ""), socket.gethostname()
@@ -292,7 +283,6 @@ def main() -> None:
         monori_health=monori_health,
         web_answers=overrides,
         moscow_canary=args.moscow_canary,
-        private_gui_dns01=args.private_gui_dns01,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     previous = args.output.read_text() if args.output.exists() else ""

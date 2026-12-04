@@ -20,33 +20,6 @@ env:
   # Keep the GUI reachable through Kubernetes service/ingress and kubectl port-forward.
   STGUIADDRESS: http://0.0.0.0:8384
 
-privateGui:
-  # socrat-0 already serves 18443/18444 from the private-gateway DaemonSet.
-  enabled: false
-  image:
-    repository: nginx
-    tag: 1.27-alpine
-    pullPolicy: IfNotPresent
-  extraVirtualHosts: []
-  editorAuthSecret: ""
-  tlsSecret: syncthing-private-ui-tls
-  certificate:
-    enabled: false
-    commonName: 0.socrat.alchemmist.xyz
-    issuerKind: Issuer
-    clusterIssuer: private-gui-dns01-production
-  listenPort: 18443
-  healthPort: 18444
-  gatewayOnlyNodes:
-    - socrat-1
-  nodes:
-    - nodeName: socrat-0
-      host: 0.socrat.alchemmist.xyz
-      wgIP: 10.250.0.1
-    - nodeName: socrat-1
-      host: 1.socrat.alchemmist.xyz
-      wgIP: 10.250.0.3
-
 resources:
   requests:
     cpu: 50m

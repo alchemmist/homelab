@@ -2,9 +2,16 @@ export PATH := $(CURDIR)/.quality-tools/bin:$(PATH)
 export UV_LOCKED := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-check: graph public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
+check: graph ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
        javascript workflow shell docker ansible secrets dependencies tests-fast tests-medium \
        python manifests tests-cluster image-cves
+
+ingress-parity:
+	@command -v helm >/dev/null || { echo "Helm is required for ingress-parity" >&2; exit 1; }
+	uv run pytest -q tests/test_rendered_ingress_parity.py tests/test_nl_source_preserving_fallback.py tests/test_moscow_private_traefik.py tests/test_native_web_bundle.py tests/test_syncthing_browser_publication.py
+
+observer-policy:
+	uv run pytest -q tests/test_observer_membership.py tests/test_observer_access.py tests/test_identity.py tests/test_app_iam.py tests/test_browser_auth_policy.py tests/test_native_browser_auth.py
 
 public-https:
 	uv run pytest -q tests/test_public_web_entrances.py::test_public_https
@@ -23,6 +30,7 @@ graph-validate:
 
 graph:
 	$(MAKE) graph-validate
+	uv run python -m ci.quality.workflow_inventory
 	uv run python -m ci.quality.contracts
 	uv run python -m ci.quality.strict_guard
 	uv run python -m ci.quality.check_sim300

@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-CHARTS = ("private-gateway", "syncthing", "img-proxy", "litellm-infra", "socrat-home")
+CHARTS = ("private-gateway", "img-proxy", "litellm-infra", "socrat-home")
 
 
 class SafeNginxLoggingTests(unittest.TestCase):
@@ -19,8 +19,7 @@ class SafeNginxLoggingTests(unittest.TestCase):
         return list(
             yaml.safe_load_all(
                 subprocess.check_output(
-                    ["helm", "template", "test", str(ROOT / "charts" / chart)]
-                    + (["--set", "privateGui.enabled=true"] if chart == "syncthing" else []),
+                    ["helm", "template", "test", str(ROOT / "charts" / chart)],
                     text=True,
                 )
             )

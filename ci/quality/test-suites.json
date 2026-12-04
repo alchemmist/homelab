@@ -182,6 +182,7 @@
       "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
+      "tests/test_rendered_ingress_parity.py",
       "tests/openhands/test_oidc.py",
       "tests/openhands/test_upgrade.py",
       "tests/test_alert_graph_inventory.py",

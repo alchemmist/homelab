@@ -27,6 +27,16 @@ def render(*overrides):
 def test_single_publication():
     result = render("--set", "browserOIDC.publish=true")
     assert result.returncode == 0, result.stderr
+    documents = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    assert not any(
+        doc["kind"] == "Certificate"
+        and doc["metadata"]["name"] == "syncthing-private-ui-tls"
+        for doc in documents
+    )
+    assert any(
+        doc["kind"] == "Service" and doc["metadata"]["name"] == "public-web-syncthing-0"
+        for doc in documents
+    )
     hosts = {
         rule["host"]: (rule, doc["spec"]["tls"])
         for doc in yaml.safe_load_all(result.stdout)
@@ -78,3 +88,13 @@ def test_gui_credential_is_local_to_authenticated_gateway():
         "listen 127.0.0.1:14180;"
     ]
     assert "include /run/gui-auth/header.conf;" in cfg
+
+
+def test_reject_substituted_gui_backend():
+    result = render(
+        "--set-json",
+        'publicEntry.routes=[{"name":"bad","host":"sync.socrat.alchemmist.xyz",'
+        '"namespace":"syncthing","service":"public-web-syncthing-0","port":80,'
+        '"authorization":"oidc"}]',
+    )
+    assert result.returncode != 0 and "Unreviewed direct browser route" in result.stderr
