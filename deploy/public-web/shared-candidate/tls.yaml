@@ -5,6 +5,8 @@ tls:
       minVersion: VersionTLS12
       sniStrict: true
   certificates:
+    - certFile: /dynamic/entrance-syncthing-browser.crt
+      keyFile: /dynamic/entrance-syncthing-browser.key
     - certFile: /dynamic/monori.crt
       keyFile: /dynamic/monori.key
     - certFile: /dynamic/blog.crt

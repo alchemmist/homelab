@@ -2384,3 +2384,33 @@ NL and Moscow each 72/72. The summary did not retain the HOME hostname or the
 two observations; this does not establish that the zone contents changed.
 No failed HTTPS source ports to correlate. Do not retry until green or count
 this as acceptance for the new Syncthing name or the Moscow failover drill.
+
+Additive production cutover (37 managed names, both numbered routes retained):
+the second ordinary Syncthing order became valid, revision 1. Four independent
+green listeners passed all 37 trusted SNI checks and the three anonymous
+Syncthing contracts before the Local Service changed selector. Blue remains
+available for rollback. [Public browser](https://github.com/alchemmist/homelab/actions/runs/47403527844)
+passed 9/9. [Full matrix](https://github.com/alchemmist/homelab/actions/runs/47403538201)
+matched all 111 HTTPS checks with no bracketed DNS misses; independent fixed
+TLS timed out for LMS on NL. [Isolation](https://github.com/alchemmist/homelab/actions/runs/47403532899)
+passed HOME and NL; Moscow blog apex stalled after body start. [NL leaf comparison](https://github.com/alchemmist/homelab/actions/runs/47403950294)
+found a different trusted Syncthing leaf despite the correct OIDC responses:
+its digest matches the app namespace's CertificateRequest, not the shared
+entrance CertificateRequest. Reproduced at NL :19444 and :19443. Connecting
+to the same node's Local Service instead gives the exact expected entrance
+leaf; Argo CD control matches through both paths. Projected NL routes.yaml
+contains the new literal SNI. File projection alone is not proof of provider
+reload. Do not mask the divergence by accepting either digest, and do not
+retire the numbered names before human MFA acceptance.
+
+NL Syncthing leaf localization: an unprivileged transient Pod on socrat-2
+using the production Traefik digest, current projected routes and only a file
+provider served the expected shared leaf on a loopback-only spare port while
+19444 served the app leaf. Two disposable file-only readers (filename and
+directory) both served the shared leaf after a fixture ConfigMap update; this
+does not show that changing the production provider flag fixes the problem.
+Removed all three Pods and the fixture ConfigMap. Reprojected the production
+routes with a comment-only Git change, confirmed the new bytes in the original
+Pod and checked 19444 again: still the app leaf. No agent, VPN or production
+listener restart. Distinguish stale in-memory configuration from other active
+provider/entrypoint selection before changing ownership or declaring parity.
