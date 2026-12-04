@@ -11,9 +11,9 @@ spec:
   nodeSelector:
     kubernetes.io/hostname: socrat-4
   tolerations:
-  - key: homelab.io/bootstrap
-    operator: Exists
-    effect: NoSchedule
+    - key: homelab.io/bootstrap
+      operator: Exists
+      effect: NoSchedule
   hostNetwork: true
   automountServiceAccountToken: false
   securityContext:
@@ -22,28 +22,29 @@ spec:
     seccompProfile:
       type: RuntimeDefault
   volumes:
-  - name: config
-    configMap:
-      name: moscow-local-sni
-  containers:
-  - name: direct
-    image: rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
-    imagePullPolicy: Never
-    args:
-    - --global.checknewversion=false
-    - --global.sendanonymoususage=false
-    - --providers.file.filename=/config/monori.yaml
-    - --entrypoints.web.address=10.250.0.40:49580/tcp
-    - --entrypoints.sharedweb.address=10.250.0.40:49543/tcp
-    - --entrypoints.websecure.address=127.0.0.1:49544/tcp
-    volumeMounts:
     - name: config
-      mountPath: /config
-      readOnly: true
-    securityContext:
-      allowPrivilegeEscalation: false
-      readOnlyRootFilesystem: true
-      capabilities:
-        drop:
-        - ALL
+      configMap:
+        name: moscow-local-sni
+  containers:
+    - name: direct
+      image: >-
+        rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
+      imagePullPolicy: Never
+      args:
+        - --global.checknewversion=false
+        - --global.sendanonymoususage=false
+        - --providers.file.filename=/config/monori.yaml
+        - --entrypoints.web.address=10.250.0.40:49580/tcp
+        - --entrypoints.sharedweb.address=10.250.0.40:49543/tcp
+        - --entrypoints.websecure.address=127.0.0.1:49544/tcp
+      volumeMounts:
+        - name: config
+          mountPath: /config
+          readOnly: true
+      securityContext:
+        allowPrivilegeEscalation: false
+        readOnlyRootFilesystem: true
+        capabilities:
+          drop:
+            - ALL
   dnsPolicy: ClusterFirstWithHostNet
