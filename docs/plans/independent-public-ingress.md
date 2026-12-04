@@ -2501,3 +2501,32 @@ rollout; neither passed. Separate leaf/route receipts 47424176737 and
 47424181703 passed HOME/NL; 47424186490 matched the expected Moscow leaf
 but www timed out after response body start. Do not start a live Moscow VPN
 owner transfer on this baseline. No production transition ticket created.
+
+## Final 35-name ingress and controlled production VPN cycle — December 4
+
+Post-rollout hosted 47424651417 passed the full 105 fixed-IP HTTPS routes,
+trusted TLS and authoritative DNS gates. 47424643892 passed all 35 names on
+each client-isolated entrance. Keep the failed rollout-window receipts above.
+
+Moscow production: six Ready nodes before exercise; verified separate public
+and mesh management, return preflight, authenticated VPN, coordinator
+LOCKED/ABORT/RELEASED, direct owner and timer fence. A same-boot 240-second
+ticket and separate systemd return timer were armed before activation.
+Direct sandbox was withdrawn, worker stopped and native unit started. **First
+activation command exited 1** because the immediate local health probe failed.
+No activation replay or manual permit edit. In the still-armed window,
+`ansible/scripts/moscow-confirm-late-native.py` verified the exact native
+systemd PID/binary on all five TCP and three UDP sockets twice under lock,
+released CNI, both missing permits, marker freshness, stopped worker and
+local and authenticated external probes. Only then confirmed native state.
+Both disposable peers from HOME had fresh handshakes, HTTPS 200 and verified
+SOA UDP/TCP (serial 1796418705); canonical HTTPS returned 302 on all three IPs.
+
+Independent deadline completed `direct-return-verified` with exit 0. New
+worker PID 738410 (was 716253); node Ready, native inactive, exact direct
+owner and authenticated witness verified, no coordinator claim. Fresh direct
+WG/AWG handshakes, HTTPS 200 and SOA UDP/TCP (1796418855); Moscow canonical
+HTTPS 302. Watchdog timer restored; consumed ticket archived for audit.
+This was a controlled operator-assisted cycle, not an unattended activation
+success, reboot test or whole-site failover. Do not silently relax the probe
+or accept arbitrary incomplete withdrawal states.
