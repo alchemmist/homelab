@@ -1,0 +1,13 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: spi-public-issuer-entrances, namespace: automation}
+spec:
+  podSelector: {matchLabels: {app: spi-queue-ui}}
+  policyTypes: [Egress]
+  egress:
+    - to: [{ipBlock: {cidr: 91.189.82.238/32}}]
+      ports: [{protocol: TCP, port: 443}]
+    # The NL public TCP Service selects this exact host-network endpoint after DNAT.
+    - to: [{ipBlock: {cidr: 10.250.0.2/32}}]
+      ports: [{protocol: TCP, port: 19444}]
