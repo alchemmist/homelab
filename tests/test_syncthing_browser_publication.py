@@ -53,3 +53,28 @@ def test_single_publication():
 def test_cannot_publish_without_gateway():
     result = render("--set", "browserOIDC.publish=true,browserOIDC.enabled=false")
     assert result.returncode != 0 and "requires its OIDC gateway" in result.stderr
+
+
+def test_gui_credential_is_local_to_authenticated_gateway():
+    result = render()
+    assert result.returncode == 0
+    docs = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    gateway = next(
+        d
+        for d in docs
+        if d["kind"] == "Deployment"
+        and d["metadata"]["name"] == "syncthing-browser-oidc"
+    )
+    spec = gateway["spec"]["template"]["spec"]
+    proxy, bridge = spec["containers"]
+    assert "--allowed-group=syncthing-web-admins" in proxy["args"]
+    assert "--upstream=http://127.0.0.1:14180/" in proxy["args"]
+    assert not proxy.get("volumeMounts") and not bridge.get("ports")
+    assert sum("syncthing-oidc-upstream" in str(doc) for doc in docs) == 1
+    cfg = next(d for d in docs if d["metadata"]["name"] == "syncthing-oidc-bridge")[
+        "data"
+    ]["nginx.conf"]
+    assert [line.strip() for line in cfg.splitlines() if "listen " in line] == [
+        "listen 127.0.0.1:14180;"
+    ]
+    assert "include /run/gui-auth/header.conf;" in cfg
