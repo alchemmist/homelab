@@ -19,8 +19,16 @@ jobs:
       - name: Identify the disposable Moscow observer for bilateral sampling
         if: matrix.site == 'moscow'
         run: |
-          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org > "$RUNNER_TEMP/runner-ipv4"
-          python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(open(sys.argv[1]).read().strip()).is_global' "$RUNNER_TEMP/runner-ipv4"
+          set -eu
+          : "${RUNNER_TEMP:?}"
+          observed="${RUNNER_TEMP}/runner-ipv4"
+          verify='import ipaddress, pathlib, sys'
+          verify+='; sys.exit(not ipaddress.IPv4Address('
+          verify+='pathlib.Path(sys.argv[1]).read_text().strip()).is_global)'
+          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org \
+            >"${observed}"
+          test -s "${observed}"
+          python3 -c "${verify}" "${observed}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: matrix.site == 'moscow'
         with:

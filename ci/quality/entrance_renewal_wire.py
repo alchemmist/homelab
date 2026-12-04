@@ -1,10 +1,8 @@
 """Observe trusted TLS leaves without API access, issuer calls or private keys."""
 
 import argparse
-import hashlib
 import json
 import re
-import socket
 import ssl
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path

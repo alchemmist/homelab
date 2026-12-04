@@ -11,8 +11,8 @@ import fcntl
 import json
 import os
 import pathlib
-import sys
 import subprocess
+import sys
 import time
 
 RELEASE = pathlib.Path("/usr/local/lib/homelab-watchdog-6531d9e8e")

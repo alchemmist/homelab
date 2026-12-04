@@ -977,16 +977,16 @@ def test_no_new_direct_sandbox_before_native(ctl, monkeypatch, changed):
 def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(ctl, monkeypatch, tmp_path):
     """Use relay's persisted intermediate state, not a hand-built mode string."""
     m, c = ctl
-    deadline = module('moscow-native-return-deadline')
-    monkeypatch.setattr(m.Controller, 'permit', property(lambda _: tmp_path / 'cluster'))
-    monkeypatch.setattr(m, 'boot_id', lambda: 'fixture')
-    c.config.update(cluster_public_owner='traefik-direct', verify_cni_release=True,
+    deadline = module("moscow-native-return-deadline")
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
+    monkeypatch.setattr(m, "boot_id", lambda: "fixture")
+    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
                     persistent_witness=True, warm_return_enabled=True)
-    c.save(mode='kubernetes')
+    c.save(mode="kubernetes")
     c.direct_permit.touch()
-    monkeypatch.setattr(c, 'prerequisites', lambda: None)
-    monkeypatch.setattr(c, '_sandbox_owner', lambda: '1' * 64)
-    monkeypatch.setattr(m, 'active', lambda _: False)
+    monkeypatch.setattr(c, "prerequisites", lambda: None)
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: "1" * 64)
+    monkeypatch.setattr(m, "active", lambda _: False)
     monkeypatch.setattr(c, "cni_gate", lambda _: None)
     monkeypatch.setattr(c, "released", lambda: None)
     calls = []
@@ -995,18 +995,18 @@ def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(ctl, monke
             assert not c.direct_permit.exists()
             return
         calls.append(cmd)
-        assert cmd == ['systemctl','stop',m.AGENT]
+        assert cmd == ["systemctl","stop",m.AGENT]
         raise subprocess.TimeoutExpired(cmd, 75)
-    monkeypatch.setattr(m, 'run', run)
+    monkeypatch.setattr(m, "run", run)
     with pytest.raises(subprocess.TimeoutExpired):
-        c.activate('fixture lost worker stop confirmation')
+        c.activate("fixture lost worker stop confirmation")
     fresh = m.Controller()
     fresh.config.update(c.config)
-    assert fresh.state['mode'] == 'hostport-withdrawal' and fresh.marker.is_file()
+    assert fresh.state["mode"] == "hostport-withdrawal" and fresh.marker.is_file()
     assert not fresh.direct_permit.exists() and not fresh.permit.exists()
-    with pytest.raises(RuntimeError, match='ambiguous owner'):
-        deadline.execute(fresh, m, {'boot':'fixture','purpose':'return','due':50,'armed_ns':0}, 51)
-    assert calls == [['systemctl','stop',m.AGENT]]
+    with pytest.raises(RuntimeError, match="ambiguous owner"):
+        deadline.execute(fresh, m, {"boot":"fixture","purpose":"return","due":50,"armed_ns":0}, 51)
+    assert calls == [["systemctl","stop",m.AGENT]]
     assert fresh.marker.is_file() and not fresh.agent_allowed()
 
 
