@@ -217,7 +217,8 @@ class EngineCheckpointTests(unittest.TestCase):
         ) -> None:
             """Emit one partial progress proof, then defer on a busy LLM."""
             _ = progress  # The engine always submits any prior checkpoint here.
-            cast("Callable[[object], None]", on_progress)({"signature": "test", "decisions": []})
+            assert on_progress is not None
+            on_progress({"signature": "test", "decisions": []})
             msg = "LLM_HTTP_429"
             raise Failure(msg)
 
@@ -228,8 +229,8 @@ class EngineCheckpointTests(unittest.TestCase):
             self.engine.run("match", key)
         r = self.store.get(key)
         result = cast("dict[str, object]", r["result"])
-        progress = cast("dict[str, object]", result["match_progress_v3"])
-        assert progress["signature"] == "test"
+        checkpoint = cast("dict[str, object]", result["match_progress_v3"])
+        assert checkpoint["signature"] == "test"
         assert r["state"] == "retry"
         self.github.request.assert_not_called()
 
