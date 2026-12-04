@@ -52,7 +52,7 @@ The current start URL is `https://grafana.socrat.alchemmist.xyz/public-dashboard
 
 The same import sets `launchOnBoot`, `kioskMode`, `disableHome`, and `disableHomeButton` to false. Fully therefore does not cover the picture after power-on, and the Home button still opens the normal television launcher. Grafana's own `kiosk=1` is only the page chrome.
 
-The 5px screen inset is not a Fully setting. The private Grafana gateway injects `charts/syncthing/files/traffic-light-inset.js` only for `/d/socrat-traffic-light`. That script is enabled by `trafficLightInset: true` on the grafana virtual host and is applied by `playbooks/syncthing-private-ui.yml`. `monitoring_wg_access` keeps the same flag when it rewrites the grafana host.
+The 5px screen inset is not a Fully setting. The private Grafana gateway injects `charts/private-gateway/files/traffic-light-inset.js` only for `/d/socrat-traffic-light`. That script is enabled by `trafficLightInset: true` on the grafana virtual host and is applied by the `private-gateway` Argo Application. `monitoring_wg_access` keeps the same flag when it rewrites the grafana host.
 
 ## Restore HDMI at startup
 
@@ -336,7 +336,7 @@ nodes `socrat-0` … `socrat-3` in ascending name order. socrat-2 has no CPU
 temperature sensor.
 
 The private old route `/d/socrat-traffic-light` keeps its JS
-`charts/syncthing/files/traffic-light-inset.js` and `trafficLightInset: true`.
+`charts/private-gateway/files/traffic-light-inset.js` and `trafficLightInset: true`.
 Its ConfigMap/Pod and Syncthing were not changed. The public policy nginx mixes
 in `deploy/platform/grafana/public-entry/files/traffic-light-inset.js`. Only for
 the public URL with `socratTv=1` and the verified UID does it move the 5px inset,

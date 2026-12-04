@@ -15,29 +15,15 @@ gatewayOnlyNodes:
 
 nodes:
   - nodeName: socrat-0
-    host: 0.socrat.alchemmist.xyz
     wgIP: 10.250.0.1
   - nodeName: socrat-1
-    host: 1.socrat.alchemmist.xyz
     wgIP: 10.250.0.3
-
-# Syncthing GUI upstream served under /sync/ on the per-node host server blocks.
-syncthingGui:
-  enabled: false
-  upstream: http://127.0.0.1:8384
-  healthUpstream: http://127.0.0.1:8384/rest/noauth/health
 
 # Basic-auth users file; the secret must already exist in the release namespace
 # (created by the syncthing chart). This chart only references it.
 basicAuth:
   enabled: true
   existingSecret: syncthing-basic-auth
-
-tlsSecret: syncthing-private-ui-tls
-certificate:
-  enabled: false
-  # commonName: 0.socrat.alchemmist.xyz
-  # clusterIssuer: letsencrypt-http01
 
 editorAuthSecret: ""
 
