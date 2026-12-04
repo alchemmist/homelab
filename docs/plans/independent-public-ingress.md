@@ -2292,3 +2292,15 @@ name questions and zero expansions. Authenticated external VPN passed.
 HOME/Moscow 36 each, NL 35. [Full wire](https://github.com/alchemmist/homelab/actions/runs/47377820518):
 fixed trusted TLS, first-choice TLS and authoritative DNS gates passed;
 HTTPS/advertised gate did not. No fault injection or timeout change.
+
+[Moscow fixed-tuple transfer 47378868438](https://github.com/alchemmist/homelab/actions/runs/47378868438):
+added runner header summaries and alternated apex/www. Six independent HTTP/2
+identity GETs returned HTTP 200, 38200 bytes, identical SHA-256, 0.69–1.10s.
+All six client and six server SYN sequence numbers matched the Moscow eth0
+sample. No incomplete transfer was captured; this is a successful control,
+not a repair or change to acceptance deadlines. [NL timed MCP control
+47379397623](https://github.com/alchemmist/homelab/actions/runs/47379397623):
+all eight checks matched, including the reviewed anonymous grafana-mcp 401
+contract in 1.00s, with concurrent filtered eth0 and translated :19444
+sampling. Neither control supersedes the last full-catalog failures. No
+service, transport policy or production workload was changed.
