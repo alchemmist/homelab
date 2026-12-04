@@ -1,0 +1,28 @@
+{{- if .Values.nlLoopback.enabled }}
+{{- $rules := dict }}
+{{- range $ns, $rows := .Values.hosts }}{{- range $h, $row := $rows }}
+{{- if and (eq $row.dns "managed") (eq (default "web" $row.route) "web") }}
+{{- $_ := set $rules (printf "HostSNI(`%s`)" $h) true }}
+{{- end }}{{- end }}{{- end }}
+{{- if not $rules }}{{ fail "managed entrance catalog required" }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-nl-loopback
+  namespace: {{ .Release.Namespace }}
+data:
+  routes.yaml: |
+    tcp:
+      routers:
+        nl-managed:
+          entryPoints: [nl-loopback]
+          rule: {{ keys $rules | sortAlpha | join " || " }}
+          service: local-entrance
+          tls:
+            passthrough: true
+      services:
+        local-entrance:
+          loadBalancer:
+            servers:
+              - address: local-entrance.public-entry-private.svc.cluster.local:443
+{{- end }}
