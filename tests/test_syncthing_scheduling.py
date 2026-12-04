@@ -80,9 +80,10 @@ class SyncthingSchedulingTests(unittest.TestCase):
                     for item in resources
                     if item["kind"] == "Deployment" and item["metadata"]["name"] == "syncthing"
                 )["spec"]["template"]["spec"]
-                configuration = next(item for item in resources if item["kind"] == "ConfigMap")[
-                    "data"
-                ]
+                configuration = next(
+                    item for item in resources if item["kind"] == "ConfigMap"
+                    and item["metadata"]["name"] == "syncthing-private-nginx"
+                )["data"]
                 terms = pod["affinity"]["nodeAffinity"][
                     "requiredDuringSchedulingIgnoredDuringExecution"
                 ]["nodeSelectorTerms"]
