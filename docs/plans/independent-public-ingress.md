@@ -1431,3 +1431,26 @@ timer. At each writer all 36 local A RRsets matched exactly; every non-target
 record matched its snapshot apart from the SOA serial. No registrar, external
 Schoolbot zone, AAAA or VPN record change. These checks do not prove complete
 backend survival or natural certificate renewal.
+
+### Post-publication rollback and client isolation observations
+
+Moscow's existing socket-owner destination was reverted and restored through
+Git (42fc37169, 0fda8a856). Old and new public Monori leaves distinguished the
+routes. Trojan and both fresh WG/AWG payload controls passed in each state.
+The cycle does not demonstrate a Traefik hostPort transfer or surviving sessions.
+
+Self-IP publication revealed an issuer egress omission: in the running SPI UI,
+HOME discovery returned 200, but Moscow and the translated NL TCP endpoint were
+refused. After exact pod-scoped allowances for Moscow TCP/443 and the selected
+NL InternalIP TCP/19444, all three returned 200; Moscow again matched 36/36
+leaf and native contracts. RustFS gateway showed the same before/after result;
+the RustFS container also fetched its native discovery document at every IP.
+
+[Hosted client isolation](https://github.com/alchemmist/homelab/actions/runs/47309930923)
+kept the recursive resolver running while rejecting two public entrances for
+the test client only. HOME-only and NL-only clients matched all 36; Moscow-only
+matched 34/36, with both blog names timing out after body start. This is not a
+physical site outage. A [separate transfer comparison](https://github.com/alchemmist/homelab/actions/runs/47310338817)
+received HTTP 200 on Moscow HTTP/2 identity but stopped at 25437/38200 bytes in
+15 seconds. The HTTP/1.1 identity, range, and gzip controls completed. Do not
+infer a permanent fix, provider fault or MTU cause from these observations.
