@@ -12,6 +12,7 @@ import json
 import os
 import pathlib
 import sys
+import subprocess
 import time
 
 RELEASE = pathlib.Path("/usr/local/lib/homelab-watchdog-923148527")
@@ -21,6 +22,42 @@ ROOT = pathlib.Path("/run/homelab-direct-native-window")
 def require(value, message):
     if not value:
         raise RuntimeError(message)
+
+
+def resource_gate(mem_kib, disk_bytes, load, cpus):
+    require(mem_kib >= 256 * 1024, "insufficient available memory for cold return")
+    require(disk_bytes >= 2 * 1024**3, "insufficient available disk for cold return")
+    require(0 <= load <= cpus and cpus > 0, "load exceeds cold return limit")
+
+
+def return_preflight(c, relay):
+    """Read the same host limits the pinned controller uses after native activation."""
+    c.prerequisites()
+    require(c.hostport_owner() and c.direct_owner(), "not direct-owner policy")
+    output = subprocess.check_output(
+        ["systemctl", "show", relay.AGENT, "--value", "-p", "ExecCondition"],
+        text=True,
+        timeout=5,
+    )
+    require(
+        output.count("argv[]=") == 1
+        and "argv[]=/usr/local/bin/homelab-watchdog relay agent-allowed ;" in output,
+        "unexpected worker boot condition",
+    )
+    available = int(
+        next(
+            line.split()[1]
+            for line in pathlib.Path("/proc/meminfo").read_text().splitlines()
+            if line.startswith("MemAvailable:") and line.endswith(" kB")
+        )
+    )
+    disk = os.statvfs("/var/lib/rancher/k3s")
+    resource_gate(
+        available,
+        disk.f_bavail * disk.f_frsize,
+        os.getloadavg()[0],
+        os.cpu_count() or 1,
+    )
 
 
 def execute(c, relay, ticket, now):
@@ -84,7 +121,8 @@ def acquire(lock, *, observe):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
-        "action", choices=["prepare", "fire", "prepare-observe", "fire-observe"]
+        "action",
+        choices=["prepare", "fire", "prepare-observe", "fire-observe", "preflight"],
     )
     args = p.parse_args()
     require(
@@ -104,8 +142,12 @@ def main():
     purpose = "observe" if observe else "return"
     os.umask(0o077)
     with (relay.ROOT / "lock").open("a") as lock:
-        acquire(lock, observe=observe)
+        acquire(lock, observe=observe or args.action == "preflight")
         c = relay.Controller()
+        if args.action == "preflight":
+            return_preflight(c, relay)
+            print("return-prerequisites-pass")
+            return
         ticket = root / "ticket"
         if args.action.startswith("prepare"):
             require(
@@ -118,7 +160,10 @@ def main():
                 and not c.direct_permit.is_symlink(),
                 "not direct baseline",
             )
-            c.prerequisites()
+            if observe:
+                c.prerequisites()
+            else:
+                return_preflight(c, relay)
             c.hostport_status()
             root.mkdir(
                 mode=0o700

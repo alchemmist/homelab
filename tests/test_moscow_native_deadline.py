@@ -72,7 +72,28 @@ def test_deadline_never_forces_a_return(tmp_path, fault):
 
 
 def test_busy_real_deadline_does_not_wait(tmp_path):
-    with (tmp_path / 'lock').open('a') as owner, (tmp_path / 'lock').open('a') as contender:
+    with (
+        (tmp_path / "lock").open("a") as owner,
+        (tmp_path / "lock").open("a") as contender,
+    ):
         d.fcntl.flock(owner, d.fcntl.LOCK_EX)
         with pytest.raises(BlockingIOError):
             d.acquire(contender, observe=False)
+
+
+@pytest.mark.parametrize(
+    "mem,disk,load,cpus,accepted",
+    [
+        (262144, 2**31, 2.0, 2, True),
+        (262143, 2**31, 1, 2, False),
+        (262144, 2**31 - 1, 1, 2, False),
+        (262144, 2**31, 2.01, 2, False),
+        (262144, 2**31, float("nan"), 2, False),
+    ],
+)
+def test_prepare_checks_cold_return_headroom(mem, disk, load, cpus, accepted):
+    if accepted:
+        d.resource_gate(mem, disk, load, cpus)
+    else:
+        with pytest.raises(RuntimeError):
+            d.resource_gate(mem, disk, load, cpus)
