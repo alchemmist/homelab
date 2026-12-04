@@ -9,6 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
+
 from ci.quality.public_web_catalog import CATALOG
 
 BASE = Path("docs/records/handoffs/public-entrance-revision-1.json")
