@@ -2080,3 +2080,14 @@ This native fixture is not Moscow Xray, the worker stop phase still runs
 separately, and no production credentials or network routes were used. Earlier
 47358666845 stopped on the first direct payload without a useful trace; adding
 bounded header diagnostics yielded a passing run, not proof of a timing fix.
+
+[Native Xray and coordinated fixture return 47359425153](https://github.com/alchemmist/homelab/actions/runs/47359425153):
+verified the upstream release executable against the production Xray SHA-256.
+A systemd unit ran that binary with a fixture-only fixed UDP forward to the
+isolated WG backend. Fresh authenticated 1000-byte payload passed through
+Traefik, native Xray and returned Traefik. The real coordinator implementation
+acknowledged its persisted local fixture claim before Xray was stopped; COMMIT
+and RELEASED occurred only after the returned payload, with claim absence
+verified. This did not use production transit configuration or a real SSH
+coordinator. Worker stop/restart remains a separate phase from socket handoff;
+no production release or ownership state changed.
