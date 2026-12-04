@@ -2,8 +2,8 @@
 replicaCount: 2
 image:
   repository: harbor.socrat.alchemmist.xyz/homelab/blog
-  tag: 4a0515b16496681143bfed3819ccca45dcad98cf
-  digest: sha256:292035c696c4048ac56ad17233897d10ba44d3157a9ce2117790cfc0dc9d7e0f
+  tag: e228803af8c667fa26544c13a49ea5eff3ce8ed5
+  digest: sha256:4a74f811c4de3691a0211b385a6152b36673de8d36e8a55b85363fee88212a62
   pullPolicy: IfNotPresent
 service:
   port: 80
