@@ -9,9 +9,11 @@ spec:
     metadata: {labels: {app: syncthing-browser-oidc}}
     spec:
       automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: socrat-0}
       securityContext:
         runAsNonRoot: true
         runAsUser: 65532
+        fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: oauth2-proxy
@@ -21,7 +23,7 @@ spec:
             - --provider=oidc
             - --oidc-issuer-url=https://auth.socrat.alchemmist.xyz/application/o/syncthing/
             - --redirect-url=https://sync.socrat.alchemmist.xyz/oauth2/callback
-            - --upstream=http://public-web-syncthing-0.syncthing.svc.cluster.local.:80/
+            - --upstream=http://127.0.0.1:14180/
             - --scope=openid profile groups
             - --oidc-email-claim=sub
             - --oidc-groups-claim=groups
@@ -50,6 +52,52 @@ spec:
             capabilities: {drop: [ALL]}
           ports: [{name: http, containerPort: 4180}]
           readinessProbe: {httpGet: {path: /ready, port: http}}
+        - name: gui-bridge
+          image: {{ .Values.publicEntry.syncthingPolicyProxy.image | quote }}
+          command: [nginx, '-g', 'daemon off;']
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: bridge, mountPath: /etc/nginx/nginx.conf, subPath: nginx.conf, readOnly: true}
+            - {name: gui-auth, mountPath: /run/gui-auth, readOnly: true}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: bridge
+          configMap: {name: syncthing-oidc-bridge}
+        - name: gui-auth
+          secret: {secretName: syncthing-oidc-upstream, defaultMode: 0440}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: syncthing-oidc-bridge}
+data:
+  nginx.conf: |
+    pid /tmp/nginx.pid;
+    error_log /dev/null;
+    events { worker_connections 512; }
+    http {
+      access_log off;
+      client_body_temp_path /tmp/client;
+      proxy_temp_path /tmp/proxy;
+      fastcgi_temp_path /tmp/fastcgi;
+      uwsgi_temp_path /tmp/uwsgi;
+      scgi_temp_path /tmp/scgi;
+      server {
+        listen 127.0.0.1:14180;
+        location / {
+          include /run/gui-auth/header.conf;
+          proxy_set_header X-API-Key "";
+          proxy_set_header Host sync.socrat.alchemmist.xyz;
+          proxy_set_header X-Forwarded-Proto https;
+          proxy_pass http://public-web-syncthing-0.syncthing.svc.cluster.local.:80;
+          proxy_read_timeout 600s;
+        }
+      }
+    }
 ---
 apiVersion: v1
 kind: Service
