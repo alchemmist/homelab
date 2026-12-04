@@ -66,6 +66,7 @@ jobs:
           err="${RUNNER_TEMP}/wire-errors"
           FULL_WIRE_CORRELATE=1 /usr/bin/python3 -m ci.quality.public_advertised_routes \
             >"${report}" 2>"${err}" || rc=$?
+          awk '/^dns-wire-miss / && ++n <= 12' "${err}"
           grep -E '^catalog-wire-failure ' "${err}" || true
           pid=$(cat "${trace}.pid")
           sudo kill -INT "${pid}"
