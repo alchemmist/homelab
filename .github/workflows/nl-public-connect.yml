@@ -1,31 +1,40 @@
 ---
 name: NL external TCP correlation
 on: workflow_dispatch
+concurrency:
+  group: nl-public-connect
+  cancel-in-progress: false
 permissions: {}
 jobs:
   connect:
+    name: Correlate one NL TCP transfer
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Trace one fixed-IP apex transfer without retries
         shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           ip=109.120.141.60
-          iface=$(ip -4 route get "$ip" | awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}')
-          trace=$(mktemp)
-          trap 'rm -f "$trace"' EXIT
-          sudo timeout 16 tcpdump -l -nn -S -tt -s 96 -i "$iface" \
-            'host 109.120.141.60 and tcp port 443 and tcp port 49361 and tcp[tcpflags] & tcp-syn != 0' \
-            > "$trace" 2>&1 &
+          route_line="$(ip -4 route get "${ip}")"
+          iface="$(awk '{for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1)}' \
+            <<<"${route_line}")"
+          trace="$(mktemp)"
+          trap 'rm -f "${trace}"' EXIT
+          sudo timeout 16 tcpdump -l -nn -S -tt -s 96 -i "${iface}" \
+            'host 109.120.141.60 and tcp port 443 and tcp port 49361 ' \
+            'tcp[tcpflags] & tcp-syn != 0' \
+            2>&1 | sudo tee "${trace}" >/dev/null &
           capture=$!
-          for _ in {1..30}; do grep -q 'listening on' "$trace" && break; sleep 0.1; done
-          grep -q 'listening on' "$trace"
+          for _ in {1..30}; do grep -q 'listening on' "${trace}" && break; sleep 0.1; done
+          grep -q 'listening on' "${trace}"
           rc=0
-          curl -q --noproxy '*' --resolve "alchemmist.xyz:443:$ip" --local-port 49361 \
-            --max-time 10 --fail --silent --show-error --output /dev/null \
-            --write-out 'status=%{http_code} bytes=%{size_download} tcp=%{time_connect} tls=%{time_appconnect}\n' \
+          curl -q --noproxy '*' --resolve "alchemmist.xyz:443:${ip}" \
+            --local-port 49361 --max-time 10 --fail --silent --show-error \
+            --output /dev/null \
+            --write-out 'status=%{http_code} bytes=%{size_download} ' \
+            'tcp=%{time_connect} tls=%{time_appconnect}\n' \
             https://alchemmist.xyz/ || rc=$?
-          wait "$capture" || test "$?" = 124
-          grep -F 'Flags [S' "$trace"
-          exit "$rc"
+          wait "${capture}" || test "$?" = 124
+          grep -F 'Flags [S' "${trace}"
+          exit "${rc}"
