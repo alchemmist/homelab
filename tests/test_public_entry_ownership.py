@@ -57,7 +57,11 @@ class _HandoffResource(TypedDict):
 
 def _blob_id(data: bytes) -> str:
     """Calculate the local historical blob identity; do not write or fetch Git objects."""
-    return subprocess.check_output(["git", "hash-object", "--stdin"], input=data).decode().strip()
+    return (
+        subprocess.check_output(["git", "hash-object", "--stdin"], input=data)
+        .decode()
+        .strip()
+    )
 
 
 def _project_field(
@@ -72,7 +76,9 @@ def _project_field(
             assert isinstance(document, dict)
             document = document[key]
     assert isinstance(document, dict)
-    assert document[path[-1]] == current, "Live status proxy boundary differs from its owner"
+    assert document[path[-1]] == current, (
+        "Live status proxy boundary differs from its owner"
+    )
     document[path[-1]] = original
 
 
@@ -98,7 +104,9 @@ def _status_handoff(resource: _HandoffResource) -> _HandoffResource:
         ).read_bytes()
         assert _blob_id(original) == "40a9cac2fe30cf52ad89785f940c73cc49f5655c"
         if resource["kind"] == "ConfigMap":
-            _project_field(result, ("data", "nginx.conf"), current.decode(), original.decode())
+            _project_field(
+                result, ("data", "nginx.conf"), current.decode(), original.decode()
+            )
         else:
             _project_field(
                 result,
@@ -147,6 +155,30 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
         result = copy.deepcopy(resource)
         result["metadata"]["annotations"][wave] = "-1"
         return result
+    if resource["metadata"]["namespace"] == "syncthing" and name in {
+        "public-web-syncthing-policy",
+        "public-web-syncthing-proxy",
+    }:
+        current = (ROOT / "charts/syncthing/files/syncthing-policy.conf").read_bytes()
+        insertion = (
+            b"    # Keep the browser on its public HTTPS origin behind the OIDC gateway.\n"
+            b"    absolute_redirect off;\n"
+        )
+        assert current.count(b"    listen 8080;\n" + insertion) == 1
+        original = current.replace(insertion, b"")
+        result = copy.deepcopy(resource)
+        if resource["kind"] == "ConfigMap":
+            _project_field(
+                result, ("data", "nginx.conf"), current.decode(), original.decode()
+            )
+        else:
+            _project_field(
+                result,
+                ("spec", "template", "metadata", "annotations", "checksum/config"),
+                hashlib.sha256(current).hexdigest(),
+                hashlib.sha256(original).hexdigest(),
+            )
+        return result
     if name not in {"public-web-grafana-policy", "public-web-grafana-proxy"}:
         return resource
     base = "deploy/platform/grafana/public-entry/files/"
@@ -157,7 +189,9 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
     # Materialize existing reviewed inputs, not a new current-state baseline.
     # CI must not depend on historical path availability in its checkout.
     original = {
-        key: (ROOT / "tests/fixtures/public-entry-handoff-inputs" / (key + ".txt")).read_bytes()
+        key: (
+            ROOT / "tests/fixtures/public-entry-handoff-inputs" / (key + ".txt")
+        ).read_bytes()
         for key in current
     }
     pins = {
@@ -173,10 +207,12 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
             "traffic-light-inset.js": "traffic-light-inset.js",
         }
         assert resource["data"] == {
-            key: current[source].decode().rstrip("\n") + "\n" for key, source in native.items()
+            key: current[source].decode().rstrip("\n") + "\n"
+            for key, source in native.items()
         }, "Live Grafana policy payload differs from owner inputs"
         result["data"] = {
-            key: original[source].decode().rstrip("\n") + "\n" for key, source in native.items()
+            key: original[source].decode().rstrip("\n") + "\n"
+            for key, source in native.items()
         }
     elif resource["kind"] == "Deployment":
         annotations = resource["spec"]["template"]["metadata"]["annotations"]
@@ -196,7 +232,9 @@ class OwnershipTests(unittest.TestCase):
         self,
     ) -> None:
         """Every transferred payload is identical to reviewed pre migration render."""
-        fixture = json.loads((ROOT / "tests/fixtures/public-entry-handoff.json").read_text())
+        fixture = json.loads(
+            (ROOT / "tests/fixtures/public-entry-handoff.json").read_text()
+        )
         actual = {}
         for owner in CHARTS:
             for resource in render(owner):
@@ -226,7 +264,9 @@ class OwnershipTests(unittest.TestCase):
     def test_platform_extensions_belong_to_the_existing_application(self) -> None:
         """Platform extensions belong to the existing application."""
         for owner, chart in CHARTS.items():
-            app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())
+            app = yaml.safe_load(
+                (ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text()
+            )
             assert app["spec"]["project"] == "default"
             sources = app["spec"].get("sources", [app["spec"].get("source", {})])
             assert len([s for s in sources if s.get("path") == chart]) == 1
@@ -251,7 +291,9 @@ def test_rancher_projection_rejects_incorrect_wave(wave: str) -> None:
     """Earlier and later proxy scheduling must not be normalized away."""
     deployment = next(d for d in render("rancher") if d["kind"] == "Deployment")
     deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] = wave
-    with pytest.raises(AssertionError, match="Rancher proxy must reconcile with its backend"):
+    with pytest.raises(
+        AssertionError, match="Rancher proxy must reconcile with its backend"
+    ):
         migration_payload(deployment)
 
 
@@ -265,15 +307,21 @@ def test_live_grafana_input_projection_rejects_mutations(violation: str) -> None
     if violation == "payload":
         config["data"]["nginx.conf"] += "synthetic drift"
     elif violation == "checksum":
-        deployment["spec"]["template"]["metadata"]["annotations"]["checksum/config"] = "wrong"
+        deployment["spec"]["template"]["metadata"]["annotations"]["checksum/config"] = (
+            "wrong"
+        )
     elif violation == "token":
         deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] = True
     else:
-        deployment["spec"]["template"]["spec"]["containers"][0]["image"] = "unverified:latest"
+        deployment["spec"]["template"]["spec"]["containers"][0]["image"] = (
+            "unverified:latest"
+        )
     original_render = render
     with patch(
         "tests.test_public_entry_ownership.render",
-        side_effect=lambda owner: resources if owner == "grafana" else original_render(owner),
+        side_effect=lambda owner: (
+            resources if owner == "grafana" else original_render(owner)
+        ),
     ):
         with pytest.raises(AssertionError):
             OwnershipTests().test_every_transferred_payload_is_identical_to_reviewed_pre_migration_render()
