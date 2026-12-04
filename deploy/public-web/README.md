@@ -1,5 +1,35 @@
 # One public web replica contract
 
+## What is live after cutover
+
+`shared-candidate/` is the production Argo source despite its historical name.
+The Local Service `public-entry-private/local-entrance` selects
+`shared-entry-green` on all four eligible nodes. `shared-entry-moscow` is the
+retained blue rollback deployment, not a second catalog to edit. The NL public
+443 Service uses the `nl-staged-reader` listener on port 19445; do not remove
+it as staging debris. The previous NL listener is a rollback path. Public DNS
+is served by the four Knot writers (three entrance IPs); `private-dns-fleet`
+is not the public authority. `closed-health` and `private-dns-fleet` have Argo
+owners. The shared graph, application-owned access rules and ingress parity
+contract are validated by Quality Graph; live acceptance is distinct.
+
+## Rehearsal inventory
+
+| Path | Disposition |
+| --- | --- |
+| `monori-dns-check`, `monori-issuer-check` | DNS and isolated issuer controls; issuer fixtures also have tests. Not production routes. |
+| `moscow-wire-check`, `moscow-wire-active`, `moscow-vpn-tls-check`, `moscow-solver-wire` | Base and dependent disposable wire/ACME overlays. No matching live resources in the cleanup inspection. Retain together for diagnostics. |
+| `moscow-direct-socket-check`, `moscow-direct-pair-check` | Paired create-only ownership checks. The pair runbook consumes the socket check release procedure. No live socket-check Pod. |
+| `vpn-payload-check` | Authenticated tunnel payload witness; keep code, not disposable identities. |
+| `replica`, `file-runtime`, `tls-source-guard` | Render, isolation and TLS validation fixtures; not replacements for the active shared Deployment. |
+| Former `blog-entrance-next` | Removed: documentation-only issuance staging pointer, no workload. Blog issuance manifests remain in `shared-candidate`. |
+
+Do not prune cluster resources from this inventory. Blue and staged names alone
+are not evidence of disuse. Production wire/renewal workflows remain until
+[their trusted QG replacement](https://github.com/alchemmist/homelab/issues/865) exists.
+
+## Replica render contract
+
 `entrances.yaml` contains inventory (node placement and public IP only) and a
 single namespace/host publication catalog. A replica label never selects sites,
 permissions or a DNS policy. The shared chart in `replica/` renders authoritative
