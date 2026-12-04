@@ -17,7 +17,7 @@ in_ns(){ sudo ip netns exec "$ns" "$@"; }
 flags=(--global.checknewversion=false --global.sendanonymoususage=false --providers.file.directory=/entry)
 for spec in web:80/tcp sharedweb:443/tcp dns-tcp:32053/tcp vpn-tcp-a:32083/tcp vpn-tcp-b:32084/tcp vpn-udp-443:443/udp wg:32085/udp awg:32086/udp; do flags+=("--entrypoints.${spec%%:*}.address=91.189.82.238:${spec#*:}"); done
 flags+=(--entrypoints.websecure.address=127.0.0.1:49544/tcp)
-start(){ docker exec -d "$name" /run/gate "${flags[@]}"; }
+start(){ docker exec -d "$name" /bin/sh -c 'exec /run/gate "$@" >/proc/1/fd/1 2>/proc/1/fd/2' sh "${flags[@]}"; }
 check(){ in_ns python3 ci/rehearsal/direct-gate-netns.py "$1" "$2"; }
 owner(){ docker top "$name" -eo pid,comm |awk '$2=="traefik"{print $1}'; }
 wait_owner(){ for _ in {1..30}; do p=$(owner); if [[ $p =~ ^[0-9]+$ ]] && check owned "$p" >/dev/null 2>&1; then return; fi; sleep .3; done; return 1; }
@@ -42,7 +42,13 @@ vpn_payload(){
   client wg set vpnclient private-key "$d/client.key" peer "$server_key" allowed-ips 192.0.2.1/32 endpoint 91.189.82.238:32085
   in_ns wg set vpnfixture peer "$pub" allowed-ips 192.0.2.2/32
   client ip addr add 192.0.2.2/24 dev vpnclient; client ip link set vpnclient up
-  client ping -n -c 1 -W 4 -s 1000 192.0.2.1 >/dev/null
+  in_ns timeout 6 tcpdump -lnni any -c 16 'udp port 32085 or udp port 49885 or icmp' > "$d/trace" 2>/dev/null & local cap=$!
+  sleep .2
+  if ! client ping -n -c 1 -W 4 -s 1000 192.0.2.1; then
+    wait "$cap" || true; cat "$d/trace"; docker logs "$name" 2>&1 | tail -10
+    client ip route get 192.0.2.1; in_ns ip route get 91.189.82.238; return 1
+  fi
+  wait "$cap" || true
   client wg show vpnclient latest-handshakes | awk 'NF==2 && $2>0{ok++} END{exit ok!=1}'
   client ip link del vpnclient; in_ns wg set vpnfixture peer "$pub" remove
   echo "fresh authenticated 1000-byte tunnel payload: $1"
