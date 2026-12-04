@@ -2304,3 +2304,16 @@ all eight checks matched, including the reviewed anonymous grafana-mcp 401
 contract in 1.00s, with concurrent filtered eth0 and translated :19444
 sampling. Neither control supersedes the last full-catalog failures. No
 service, transport policy or production workload was changed.
+
+[Full-matrix correlation 47379957357](https://github.com/alchemmist/homelab/actions/runs/47379957357):
+first-choice TLS and authoritative DNS passed. Fixed-address TLS timed out
+for status on NL. The full HTTPS sweep recorded a curl 28 for 1.socrat on
+Moscow. Matched runner source port 53060 to translated 50836 by both SYN
+sequence numbers. Initial server TLS flight was acknowledged; after the
+initial exchange both TCP streams had advanced and acknowledged all prior
+bytes. No further server payload was observed on Moscow eth0 for over six
+seconds; 82 and 105 bytes then left close to the client's seven-second limit.
+No evidence here of a bulk blog transfer losing ACK progress. Do not infer a
+specific backend, payload contents or common cause for NL's TLS timeout.
+Fixed capture teardown to signal tcpdump itself rather than waiting for its
+wrapper's 600-second lifetime. No production changes or probe timeout change.

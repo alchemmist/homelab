@@ -41,12 +41,13 @@ jobs:
           rc=0
           trace=$(mktemp)
           trap 'rm -f "$trace" "$report"' EXIT
-          sudo timeout 600 tcpdump -p -nn -S -tt -s 96 -l -i any 'tcp port 443 and (host 91.189.82.238 or host 109.120.141.60)' >"$trace" 2>&1 & cap=$!
+          sudo -n bash -c 'echo $$ > "$1"; exec tcpdump -p -nn -S -tt -s 96 -l -i any "$2"' capture "${trace}.pid" 'tcp port 443 and (host 91.189.82.238 or host 109.120.141.60)' >"$trace" 2>&1 & cap=$!
           for _ in {1..20}; do grep -q 'listening on' "$trace" && break; sleep .1; done
           grep -q 'listening on' "$trace"
           FULL_WIRE_CORRELATE=1 /usr/bin/python3 -m ci.quality.public_advertised_routes > "${report}" 2> "$RUNNER_TEMP/wire-errors" || rc=$?
           grep -E '^catalog-wire-failure ' "$RUNNER_TEMP/wire-errors" || true
-          sudo pkill -INT -P "$cap" -x tcpdump || true
+          sudo kill -INT "$(cat "${trace}.pid")"
+          rm -f "${trace}.pid"
           wait "$cap" || true
           # Emit only TCP summaries for failed probes; do not dump the full trace.
           python3 - "$trace" "$RUNNER_TEMP/wire-errors" <<'PY'
