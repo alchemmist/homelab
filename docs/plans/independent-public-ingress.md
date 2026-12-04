@@ -2425,3 +2425,15 @@ reader configured with the live Kubernetes Ingress, CRD and file providers
 on spare loopback ports also served the entrance leaf. No new status publisher.
 An exact higher-priority SNI route in the live file did not change :19444
 after verified projection; reverted the redundant rule. No listener restart.
+
+Renewal observer baseline for the 37-name transition: all 36 historical
+UID/revision/leaf rows were unchanged. The new row is the first issued
+Syncthing entrance leaf, not the native application certificate. Verified all
+37 per-site expected digests against the identical issued inventory in
+[HOME](https://github.com/alchemmist/homelab/actions/runs/47403832217),
+[Moscow](https://github.com/alchemmist/homelab/actions/runs/47403846592) and
+[NL after the TCP switch](https://github.com/alchemmist/homelab/actions/runs/47406517159).
+These were separate site observations. The Moscow route verdict for blog
+apex was a body timeout; certificate equality neither overrides it nor proves
+renewal. Keep the 36-name historical file intact. The planned removal of two
+names requires another explicit cohort change after human GUI acceptance.
