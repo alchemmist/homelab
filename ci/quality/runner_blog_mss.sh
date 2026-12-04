@@ -6,13 +6,14 @@ chain=BLOG_CLIENT_SYN
 cleanup(){ sudo iptables -t mangle -D OUTPUT -j "${chain}" 2>/dev/null || true; sudo iptables -t mangle -F "${chain}" 2>/dev/null || true; sudo iptables -t mangle -X "${chain}" 2>/dev/null || true; }
 trap cleanup EXIT
 # Create idempotently: reap a stale chain left by an aborted earlier run
-# (including its still-attached OUTPUT jump, which would otherwise keep
-# -X failing) instead of aborting before any test runs.
+# instead of aborting before any test runs. Detach every stale matching
+# OUTPUT jump (an aborted round may have inserted more than one), then
+# flush and delete; the recreating -N stays the single honest failure.
 sudo iptables -t mangle -N "${chain}" 2>/dev/null \
   || {
-    sudo iptables -t mangle -D OUTPUT -j "${chain}" 2>/dev/null || true
-    sudo iptables -t mangle -F "${chain}"
-    sudo iptables -t mangle -X "${chain}"
+    while sudo iptables -t mangle -D OUTPUT -j "${chain}" 2>/dev/null; do :; done
+    sudo iptables -t mangle -F "${chain}" 2>/dev/null || true
+    sudo iptables -t mangle -X "${chain}" 2>/dev/null || true
     sudo iptables -t mangle -N "${chain}"
   }
 sudo iptables -t mangle -I OUTPUT 1 -j "${chain}"
