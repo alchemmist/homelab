@@ -167,3 +167,12 @@ restored row, and verified the next identity value. The disposable recipient
 and ciphertext shared a CI artifact trust domain: this demonstrates recovery
 without the source machine, **not** confidential production escrow. Deleted
 the three test artifacts after verification. No production data was involved.
+
+Capacity preflight, not destination approval: a read-only pg_database_size
+query on the current pg-common primary reported 111,449,791 bytes for n8n
+(no rows exported). The Moscow operator home was on the root ext4 filesystem
+with 51,628,367,872 bytes available. Database size is neither pg_dump size nor
+RustFS object size. Do not select retention or fill a VPN worker's root disk
+based on this comparison. For the first real encrypted backup require a named
+durable target with capacity limits and an independently recoverable public
+encryption recipient; no private key should be sent to chat or to the target.
