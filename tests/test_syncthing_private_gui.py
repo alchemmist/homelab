@@ -59,9 +59,10 @@ class SyncthingPrivateGuiTests(unittest.TestCase):
     def test_certificate_is_shared_and_covers_all_private_hosts(self) -> None:
         """Require one certificate covering every private Syncthing host."""
         assert "secretName: {{ .Values.privateGui.tlsSecret }}" in CERTIFICATE
-        assert "clusterIssuer: letsencrypt-http01" in VALUES
+        assert "clusterIssuer: private-gui-dns01-production" in VALUES
+        assert "issuerKind: Issuer" in VALUES
         assert "range .Values.privateGui.nodes" in CERTIFICATE
-        assert "kind: ClusterIssuer" in CERTIFICATE
+        assert "kind: {{ .Values.privateGui.certificate.issuerKind | quote }}" in CERTIFICATE
 
     def test_basic_auth_middleware_is_only_public_ingress_resource(self) -> None:
         """Require basic auth in the private GUI and ingress only when enabled."""
