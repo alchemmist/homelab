@@ -1454,3 +1454,19 @@ physical site outage. A [separate transfer comparison](https://github.com/alchem
 received HTTP 200 on Moscow HTTP/2 identity but stopped at 25437/38200 bytes in
 15 seconds. The HTTP/1.1 identity, range, and gzip controls completed. Do not
 infer a permanent fix, provider fault or MTU cause from these observations.
+
+On the next [external DNS/HTTPS audit](https://github.com/alchemmist/homelab/actions/runs/47310198304),
+all 432 direct authority checks passed (36 names, three authorities, A/AAAA,
+UDP/TCP). System first-choice TLS also passed. The combined workflow still
+failed: Remark42 and Status timed out before TLS at Moscow in its native-route
+step. This is separate from the observed incomplete blog response after TLS.
+
+Read-only CNI inspection on socrat-4 confirmed flannel + portmap with
+`portMappings: true`. Two disposable loopback-only TCP/UDP hostPort trials
+left public traffic untouched. In the second trial the new verifier matched
+both DNAT destinations to the exact ready CRI sandbox ID and IP, checked both
+PREROUTING and OUTPUT hooks and both iptables NAT backends, then observed both
+mappings absent after normal pod deletion. The generic CNI hook survived
+deallocation, so its presence is not itself an ownership verdict. Conversely,
+`ss` cannot establish that CNI has released a public hostPort. No production
+hostPort claim, watchdog failover, or host-wide conntrack operation was tested.
