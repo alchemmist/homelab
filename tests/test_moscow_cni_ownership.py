@@ -1,4 +1,5 @@
 import pytest
+
 from tools.watchdog.runtime.portmap import verify
 
 SID = "a" * 64
