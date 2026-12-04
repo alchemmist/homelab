@@ -1,14 +1,33 @@
-# Private Syncthing interfaces
+# Syncthing browser access
 
-> Current human web entry is `https://0.socrat.alchemmist.xyz/sync/` with ordinary
-> public DNS/TLS, personal MFA/scoped admission, and retained BasicAuth. Node1's
-> public GUI address explicitly returns gateway-only410; it is not a second
-> enrolled device. No synchronization process/configuration was changed for this
-> publication. See [public web migration](../public-web/public-web-migration.md). The private
-> DNS/gateway instructions below are legacy/recovery, not normal client setup.
+## Cutover status (4 December 2026, before certificate issuance)
 
+There is one Syncthing device deployment, pinned to `socrat-0`. The existing
+`0.socrat.alchemmist.xyz` browser route uses native application access; do not
+assume that it enforces Authentik MFA. `1.socrat.alchemmist.xyz` returns a
+fixed HTTP 410 and does not identify a second device.
 
-Socrat-0 and socrat-1 each run one independent Syncthing device in the Helm DaemonSet. Each device keeps its identity, database and folders under `/srv/syncthing` on that node. Socrat-2 no longer runs a pod; its previous directory stays on disk.
+The replacement hostname is `sync.socrat.alchemmist.xyz`. Its DNS and HTTP-01
+path are published. The dedicated OIDC gateway restricts access to
+`syncthing-web-admins` and the existing authentication flow includes the MFA
+validation stage. Neither membership nor a successful anonymous redirect proves
+that an authorized user has reached the GUI. Do not send users to the new
+address until all three entrances serve its trusted certificate and route.
+
+**Human acceptance after publication:** use a fresh private browser window;
+open `https://sync.socrat.alchemmist.xyz/`, complete your own Authentik login
+and MFA, and verify that the callback returns to that hostname and displays
+the existing device. Keep any existing native GUI authentication intact. No
+folder edits, synchronization actions, API keys, screenshots of device details,
+or cookie exports are needed. Report only success or the failed step. Keep
+both numbered public names until this test and anonymous GUI/REST checks pass.
+Removing public DNS must not change the device, its data or private recovery paths.
+
+## Historical private gateway (not the current device inventory)
+
+The notes below describe the earlier node-local GUI design. In particular,
+they are not evidence of a second live Syncthing process or the current public
+authentication requirements.
 
 Connect the Mac's `wg-socrat-admin` profile, then open:
 
