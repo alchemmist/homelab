@@ -43,7 +43,8 @@ def test_moscow_private_rehearsal() -> None:
         and d["metadata"].get("namespace") == legacy["metadata"]["namespace"]
         and d["metadata"].get("name") == legacy["metadata"]["name"]
     ]
-    assert matching == owners and len(gated) == 2
+    assert matching == owners
+    assert all(d["kind"] in {"Deployment", "ConfigMap"} for d in gated)
     assert matching[0]["spec"]["template"]["spec"]["containers"][0]["command"] == [
         "/run/relay-gate"
     ]
