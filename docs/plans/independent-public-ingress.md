@@ -1998,3 +1998,23 @@ worker-stop timeout, reloads persisted state in a fresh Controller and calls
 the deadline. Mode stayed hostport-withdrawal, both permits absent, marker
 retained, no second systemctl action and no worker boot permission. 79 tests
 passed; no live failure injected, no production return ticket created.
+
+At 14:28 UTC tested the actual Moscow forced-command coordinator connection
+without transferring traffic: NL and Moscow were in cluster mode with native
+units inactive, and privileged inspection on socrat-1 found no claim. The
+configured Moscow SSH identity received exact `LOCKED` then `RELEASED` for
+an explicit `ABORT` (exit 0); independent post-check on socrat-1 again found
+no claim. No claim was deleted manually and no second lock was used.
+
+Moscow's live containerd was a child of the k3s-agent PID in that unit's
+cgroup; there was no active independent containerd service. KillMode=process
+therefore proves neither continued CRI access nor socket release when k3s
+itself exits. Nine running Pods were assigned to the worker in this sample,
+not just the public owner. New fault tests drive the actual withdrawal code
+past a confirmed agent stop with an occupied public port; timeout of the exact
+CRI claim, empty ID and replacement ID each leave both permits absent and the
+fallback marker intact, without stopping any sandbox or starting native.
+82 controller/deadline tests passed. These cases are safe refusal, not
+availability. Before deliberate production loss, rehearse post-stop CRI access
+and restoration of the *same* direct owner on an isolated matching worker;
+never substitute `kill`, guessed sandbox IDs or an unfenced second bind.

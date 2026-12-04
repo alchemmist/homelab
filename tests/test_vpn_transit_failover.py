@@ -1003,3 +1003,42 @@ def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(ctl, monke
         deadline.execute(fresh, m, {'boot':'fixture','purpose':'return','due':50,'armed_ns':0}, 51)
     assert calls == [['systemctl','stop',m.AGENT]]
     assert fresh.marker.is_file() and not fresh.agent_allowed()
+
+
+@pytest.mark.parametrize('cri_state', ['unreachable', 'empty', 'replacement'])
+def test_withdrawal_loses_cri_after_agent_stop(ctl, tmp_path, monkeypatch, cri_state):
+    """An occupied public socket plus missing/changed sandbox is never stopp authority."""
+    import errno
+
+    m, c = ctl
+    original = 'a' * 64
+    monkeypatch.setattr(m.Controller, 'permit', property(lambda _: tmp_path / 'cluster'))
+    monkeypatch.setattr(m, 'boot_id', lambda: 'fixture')
+    c.config.update(cluster_public_owner='traefik-direct', verify_cni_release=True,
+                    persistent_witness=True, warm_return_enabled=True)
+    c.save(mode='kubernetes')
+    c.direct_permit.touch()
+    agent = True
+    monkeypatch.setattr(m, 'active', lambda u: agent if u == m.AGENT else False)
+    monkeypatch.setattr(c, 'prerequisites', lambda: None)
+    monkeypatch.setattr(c, 'cni_gate', lambda mode: None)
+    def occupied():
+        raise OSError(errno.EADDRINUSE, 'still owned')
+    monkeypatch.setattr(m, 'free_ports', occupied)
+    actions = []
+    def command(argv, **kwargs):
+        nonlocal agent
+        if argv == ['systemctl','stop',m.AGENT]:
+            actions.append('stop worker'); agent = False
+            return
+        assert argv[-2:] == ['public','claim-id']
+        if not agent and cri_state == 'unreachable':
+            raise subprocess.TimeoutExpired(argv, 35)
+        sid = original if agent else ('b'*64 if cri_state == 'replacement' else '')
+        return subprocess.CompletedProcess(argv, 0, stdout=sid)
+    monkeypatch.setattr(m, 'run', command)
+    with pytest.raises((RuntimeError, subprocess.TimeoutExpired)):
+        c.activate('fixture runtime loss')
+    assert actions == ['stop worker'] and c.marker.exists()
+    assert c.state['mode'] == 'hostport-withdrawal'
+    assert not c.direct_permit.exists() and not c.permit.exists() and not c.agent_allowed()
