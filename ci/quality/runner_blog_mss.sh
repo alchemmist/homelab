@@ -28,7 +28,7 @@ import json, os
 from concurrent.futures import ThreadPoolExecutor
 from ci.quality.public_blog_transfer import sample
 with ThreadPoolExecutor(3) as pool:
-    rows=list(pool.map(lambda ip: sample(ip,'h2'),('109.173.40.247','109.120.141.60','91.189.82.238')))
+    rows=list(pool.map(lambda ip: sample(ip,'h2','alchemmist.xyz'),('109.173.40.247','109.120.141.60','91.189.82.238')))
 print(json.dumps({'round':os.environ['ROUND'],'clientMSS':os.environ['SETTING'],'h2Identity':rows}))
 # A diagnosis, not entrance acceptance. Surface protocol downgrade and invalid measurements.
 if any(r.get('version')!='2' or r.get('encoding')!='identity' for r in rows): raise SystemExit(1)

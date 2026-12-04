@@ -1,43 +1,41 @@
 ---
 name: NL external TCP correlation
 on: workflow_dispatch
-concurrency:
-  group: nl-public-connect
-  cancel-in-progress: false
 permissions: {}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   connect:
-    name: Correlate one NL TCP transfer
+    name: Connect
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - name: Trace one fixed-IP apex transfer without retries
         shell: bash
         run: |
-          set -euo pipefail
+          set -eu
           ip=109.120.141.60
-          route_line="$(ip -4 route get "${ip}")"
-          iface="$(awk '{for (i = 1; i < NF; i++) if ($i == "dev") print $(i + 1)}' \
-            <<<"${route_line}")"
-          trace="$(mktemp)"
+          port=49361
+          host=alchemmist.xyz
+          filter="host ${ip} and tcp port 443 and tcp port ${port}"
+          filter="${filter} and tcp[tcpflags] & tcp-syn != 0"
+          dev=$(ip -4 route get "${ip}")
+          iface=$(awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}' <<<"${dev}")
+          trace=$(mktemp)
           trap 'rm -f "${trace}"' EXIT
-          # Root-owned redirection inside sh -c so the waited process is
-          # timeout/tcpdump itself and its exit code (incl. 124) stays observable.
-          sudo sh -c 'exec timeout 16 tcpdump "$@" >"$0" 2>&1' "${trace}" \
-            -l -nn -S -tt -s 96 -i "${iface}" \
-            'host 109.120.141.60 and tcp port 443 and tcp port 49361 and '\
-            'tcp[tcpflags] & tcp-syn != 0' \
-            &
+          {
+            sudo -n timeout 16 tcpdump -l -nn -S -tt -s 96 -i "${iface}" "${filter}"
+          } >"${trace}" 2>&1 &
           capture=$!
           for _ in {1..30}; do grep -q 'listening on' "${trace}" && break; sleep 0.1; done
           grep -q 'listening on' "${trace}"
           rc=0
-          curl -q --noproxy '*' --resolve "alchemmist.xyz:443:${ip}" \
-            --local-port 49361 --max-time 10 --fail --silent --show-error \
-            --output /dev/null \
-            --write-out 'status=%{http_code} bytes=%{size_download} '\
-            'tcp=%{time_connect} tls=%{time_appconnect}\n' \
-            https://alchemmist.xyz/ || rc=$?
+          fmt='status=%{http_code} bytes=%{size_download}'
+          fmt="${fmt} tcp=%{time_connect} tls=%{time_appconnect}\n"
+          curl -q --noproxy '*' --resolve "${host}:443:${ip}" --local-port "${port}" \
+            --max-time 10 --fail --silent --show-error --output /dev/null \
+            --write-out "${fmt}" "https://${host}/" || rc=$?
           wait "${capture}" || test "$?" = 124
           grep -F 'Flags [S' "${trace}"
           exit "${rc}"
