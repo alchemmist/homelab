@@ -1,0 +1,27 @@
+---
+name: Observe public entrance renewal
+on:
+  workflow_dispatch:
+    inputs:
+      require_change:
+        description: Require every trusted public leaf to have changed since revision one
+        type: boolean
+        default: false
+  schedule:
+    # First ordinary renewal window ends Feb 1 at 23:21 UTC. No issuer requests.
+    - cron: '37 1 2-4 2 *'
+permissions: {contents: read}
+jobs:
+  tls:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Observe fixed addresses and verify each SNI with system trust
+        env:
+          REQUIRE_CHANGE: ${{ github.event_name == 'schedule' || inputs.require_change }}
+        run: |
+          args=()
+          if [[ "$REQUIRE_CHANGE" == true ]]; then args+=(--require-change); fi
+          /usr/bin/python3 -m ci.quality.entrance_renewal_wire "${args[@]}"
