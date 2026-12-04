@@ -2048,3 +2048,16 @@ still free until explicit admission, after which the verified replacement
 served the exact test payload. No production cluster credentials or settings.
 This covers reconciliation during withdrawal with a synthetic one-port gate,
 not eight production sockets, VPN payload or systemd native ownership.
+
+[Real direct-gate rehearsal 47356168241](https://github.com/alchemmist/homelab/actions/runs/47356168241):
+compiled the unchanged C gate, launched the pinned Traefik image without a
+network interface other than private loopback. The production-shaped address
+existed only inside that namespace. All nine listener inodes belonged to the
+non-root controller (UID 65532, zero effective caps), including after permit
+revocation. After stopping the verified fixture controller, its replacement
+gate waited without binding; all nine addresses could be bound simultaneously,
+including TCP listen. Fresh admission restored nine verified owned sockets.
+Earlier 47355967434 failed on the Docker process-list output format, after
+initial ownership checks and before release verification. The worker/CRI and
+nine-socket checks are separate phases, not a single production handoff, a
+systemd native start, or a test of authentic VPN payload. No production change.
