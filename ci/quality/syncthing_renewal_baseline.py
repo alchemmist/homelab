@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from ci.quality.entrance_renewal_wire import BASE
+from ci.quality.entrance_renewal_wire import HISTORICAL_BASE
 from ci.quality.entrance_revision_inventory import wire_matches
 from ci.quality.syncthing_browser_wire import HOST
 
@@ -35,7 +35,7 @@ if __name__ == "__main__":
     print(
         json.dumps(
             additive(
-                json.loads(BASE.read_text()),
+                json.loads(HISTORICAL_BASE.read_text()),
                 json.loads(args.issued.read_text()),
                 json.loads(args.wire.read_text()),
             ),

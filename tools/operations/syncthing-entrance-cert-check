@@ -3,27 +3,27 @@
 set -euo pipefail
 umask 077
 tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "${tmp}"' EXIT
 ns=public-entry-private
 name=entrance-syncthing-browser
 host=sync.socrat.alchemmist.xyz
-k=(kubectl --context Socrat --request-timeout=5s -n "$ns")
-"${k[@]}" get certificate "$name" -o json >"$tmp/cert"
-jq -e --arg host "$host" --arg name "$name" '
+k=(kubectl --context Socrat --request-timeout=5s -n "${ns}")
+"${k[@]}" get certificate "${name}" -o json >"${tmp}/cert"
+jq -e --arg host "${host}" --arg name "${name}" '
   .metadata.generation as $gen | .spec.dnsNames == [$host] and
   .spec.secretName == ($name+"-tls") and .spec.issuerRef.name == "letsencrypt-http01" and
   any(.status.conditions[]?; .type == "Ready" and .status == "True" and .observedGeneration == $gen) and
-  (.status.revision | type == "number" and . >= 1)' "$tmp/cert" >/dev/null || {
+  (.status.revision | type == "number" and . >= 1)' "${tmp}/cert" >/dev/null || {
   echo 'Not ready: do not roll the shared entrance.' >&2; exit 1;
 }
-uid=$(jq -er .metadata.uid "$tmp/cert")
-revision=$(jq -er .status.revision "$tmp/cert")
-"${k[@]}" get certificaterequests -o json | jq -er --arg uid "$uid" --arg rev "$revision" '
+uid=$(jq -er .metadata.uid "${tmp}/cert")
+revision=$(jq -er .status.revision "${tmp}/cert")
+"${k[@]}" get certificaterequests -o json | jq -er --arg uid "${uid}" --arg rev "${revision}" '
   [.items[] | select(any(.metadata.ownerReferences[]?; .uid == $uid and .controller == true)) |
    select(.metadata.annotations["cert-manager.io/certificate-revision"] == $rev and
           any(.status.conditions[]?; .type == "Ready" and .status == "True"))] |
-  select(length == 1) | .[0].status.certificate | select(type == "string" and length > 0) | @base64d' >"$tmp/chain"
-openssl x509 -in "$tmp/chain" -out "$tmp/leaf"
-sed '1,/^-----END CERTIFICATE-----$/d' "$tmp/chain" >"$tmp/intermediates"
-openssl verify -purpose sslserver -verify_hostname "$host" -untrusted "$tmp/intermediates" "$tmp/leaf"
-openssl x509 -in "$tmp/leaf" -noout -enddate -fingerprint -sha256
+  select(length == 1) | .[0].status.certificate | select(type == "string" and length > 0) | @base64d' >"${tmp}/chain"
+openssl x509 -in "${tmp}/chain" -out "${tmp}/leaf"
+sed '1,/^-----END CERTIFICATE-----$/d' "${tmp}/chain" >"${tmp}/intermediates"
+openssl verify -purpose sslserver -verify_hostname "${host}" -untrusted "${tmp}/intermediates" "${tmp}/leaf"
+openssl x509 -in "${tmp}/leaf" -noout -enddate -fingerprint -sha256
