@@ -3,16 +3,16 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 chain=BLOG_CLIENT_SYN
-sudo iptables -t mangle -N "$chain"
-cleanup(){ sudo iptables -t mangle -D OUTPUT -j "$chain"; sudo iptables -t mangle -F "$chain"; sudo iptables -t mangle -X "$chain"; }
-sudo iptables -t mangle -I OUTPUT 1 -j "$chain";trap cleanup EXIT
+sudo iptables -t mangle -N "${chain}"
+cleanup(){ sudo iptables -t mangle -D OUTPUT -j "${chain}"; sudo iptables -t mangle -F "${chain}"; sudo iptables -t mangle -X "${chain}"; }
+sudo iptables -t mangle -I OUTPUT 1 -j "${chain}";trap cleanup EXIT
 for round in 1 2 3; do
   for setting in default narrowed; do
-    sudo iptables -t mangle -F "$chain"
-    if [[ $setting == narrowed ]]; then
-      sudo iptables -t mangle -A "$chain" -d 91.189.82.238/32 -p tcp --dport 443 --tcp-flags SYN,RST SYN -m tcpmss --mss 1101:65535 -j TCPMSS --set-mss 1100
+    sudo iptables -t mangle -F "${chain}"
+    if [[ ${setting} == narrowed ]]; then
+      sudo iptables -t mangle -A "${chain}" -d 91.189.82.238/32 -p tcp --dport 443 --tcp-flags SYN,RST SYN -m tcpmss --mss 1101:65535 -j TCPMSS --set-mss 1100
     fi
-    ROUND=$round SETTING=$setting python3 - <<'PY'
+    ROUND=${round} SETTING=${setting} python3 - <<'PY'
 import json, os
 from concurrent.futures import ThreadPoolExecutor
 from ci.quality.public_blog_transfer import sample
@@ -22,8 +22,8 @@ print(json.dumps({'round':os.environ['ROUND'],'clientMSS':os.environ['SETTING'],
 # A diagnosis, not entrance acceptance. Surface protocol downgrade and invalid measurements.
 if any(r.get('version')!='2' or r.get('encoding')!='identity' for r in rows): raise SystemExit(1)
 PY
-    if [[ $setting == narrowed ]]; then
-      sudo iptables -t mangle -L "$chain" -nvx | awk '$3=="TCPMSS" {seen+=$1} END{print "matched client SYNs:",seen;exit !(seen>0)}'
+    if [[ ${setting} == narrowed ]]; then
+      sudo iptables -t mangle -L "${chain}" -nvx | awk '$3=="TCPMSS" {seen+=$1} END{print "matched client SYNs:",seen;exit !(seen>0)}'
     fi
   done
 done
