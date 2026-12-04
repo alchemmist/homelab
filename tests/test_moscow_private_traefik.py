@@ -11,7 +11,12 @@ def test_moscow_private_rehearsal() -> None:
     # No values files, valuesObject or --set parameters: exercise bare chart defaults.
     no_overrides = {"values": [], "inline_values": {}, "parameters": []}
     assert render({**moscow, **no_overrides}) == []
-    docs = render(moscow)
+    docs = render(
+        {
+            **moscow,
+            "inline_values": {**moscow["inline_values"], "directOwner": "disabled"},
+        }
+    )
     backend = render(relay)
     assert docs and backend
     baseline = render({**relay, **no_overrides})
@@ -191,6 +196,10 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
 
     targets, _ = argocd_targets()
     (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
+    target = {
+        **target,
+        "inline_values": {**target["inline_values"], "directOwner": "disabled"},
+    }
     baseline = render(target)
     candidate = render(
         {
@@ -247,6 +256,10 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
     targets, _ = argocd_targets()
     (edge,) = [t for t in targets if t["release"] == "traefik-moscow"]
     (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
+    edge = {
+        **edge,
+        "inline_values": {**edge["inline_values"], "directOwner": "disabled"},
+    }
     baseline = render(edge) + render(relay)
     previous = None
     for parked, public in (
@@ -300,7 +313,11 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
 def test_public_ingress_only_allows_bound_data_ports():
     targets, _ = argocd_targets()
     edge = next(t for t in targets if t["release"] == "traefik-moscow")
-    options = {**edge["inline_values"], "publicHostPorts": True}
+    options = {
+        **edge["inline_values"],
+        "directOwner": "disabled",
+        "publicHostPorts": True,
+    }
     before = render({**edge, "inline_values": options})
     after = render({**edge, "inline_values": {**options, "publicDataIngress": True}})
     policy = next(obj for obj in after if obj["kind"] == "NetworkPolicy")

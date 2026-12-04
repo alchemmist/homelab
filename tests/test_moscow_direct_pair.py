@@ -113,3 +113,26 @@ def test_helm_owner_matches_exercised_mesh_shape_and_public_fence():
             }
         assert sockets == want
     assert mode("public", publicHostPorts=True) is None
+
+
+def test_effective_moscow_public_owner_is_exclusive():
+    from ci.quality.charts import argocd_targets, render
+
+    targets = argocd_targets()[0]
+    docs = [
+        d
+        for t in targets
+        if t["release"] in ("vpn-transit", "traefik-moscow")
+        for d in render(t)
+        if d["kind"] == "Deployment"
+    ]
+    by = {d["metadata"]["name"]: d["spec"] for d in docs}
+    legacy = by["vpn-transit"]
+    direct = by["moscow-direct-owner"]
+    private = by["traefik-moscow"]
+    assert not any(
+        "hostPort" in p
+        for c in private["template"]["spec"]["containers"]
+        for p in c.get("ports", [])
+    )
+    assert direct["replicas"] == 0 and legacy["replicas"] == 1
