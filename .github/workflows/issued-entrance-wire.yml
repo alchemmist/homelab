@@ -12,6 +12,7 @@ concurrency:
 jobs:
   wire:
     name: Wire
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
@@ -20,4 +21,4 @@ jobs:
       - env:
           SITE: ${{ inputs.site }}
           LEAVES: ${{ inputs.leaves }}
-        run: /usr/bin/python3 -m ci.quality.issued_entrance_wire
+        run: /usr/bin/python3 -m ci.quality.production_witness issued

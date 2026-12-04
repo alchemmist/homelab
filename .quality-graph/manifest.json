@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d",
+  "graphDigest": "c2eabaad3d967c2a1e38b6037e8758bf68219506047ffaa104d01127dd4ad485",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -64,6 +64,33 @@
       },
       "timeoutMinutes": 10,
       "title": "Public HTTPS coverage"
+    },
+    {
+      "env": {},
+      "id": "production-witness-contracts",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make production-witness-contracts"
+      },
+      "timeoutMinutes": 5,
+      "title": "External witness verdict contracts (offline)"
     },
     {
       "env": {},

@@ -182,6 +182,7 @@
       "tests/test_yaml_stream_policy.py"
     ],
     "medium": [
+      "tests/test_production_witness_commands.py",
       "tests/test_rendered_ingress_parity.py",
       "tests/test_deploy_doctor.py",
       "tests/openhands/test_oidc.py",

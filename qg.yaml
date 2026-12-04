@@ -125,6 +125,12 @@ nodes:
       - graph
     policy: *id001
     run: make public-https
+  production-witness-contracts:
+    title: External witness verdict contracts (offline)
+    profile: default
+    needs: [graph]
+    policy: *id001
+    run: make production-witness-contracts
   ingress-parity:
     title: Rendered public entrance parity
     profile: quality-helm
