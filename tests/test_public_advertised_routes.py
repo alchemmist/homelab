@@ -1168,3 +1168,13 @@ def test_survivor_client_never_follows_mixed_or_stale_dns(
     monkeypatch.setattr(client, "check", fake_check)
     assert client.sample("example.invalid", "192.0.2.1") == expected
     assert calls == [("example.invalid", "192.0.2.1")] * count
+
+
+def test_openhands_transport_failure_does_not_report_redirect(monkeypatch):
+    from ci.quality import openhands_public_auth as probe
+
+    def timeout(args, **kwargs):
+        return subprocess.CompletedProcess(args, 28, b"sensitive redirect", b"sensitive error")
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    assert probe.check(FIXED_PEER) == "first-redirect-request-timeout"

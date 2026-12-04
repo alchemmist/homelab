@@ -1892,3 +1892,13 @@ same SHA-256. HOME checks can traverse Service translation and are not an
 external wire result. Update only the pin/length; keep negative controls.
 
 [Current HOME loss exposure by host](../records/handoffs/public-ingress-home-loss-exposure-20261204.md): 33/36 names had no direct ready endpoint on either VPS in the all-path inventory. No production fault was injected.
+
+[Client isolation on the corrected CSS pin](https://github.com/alchemmist/homelab/actions/runs/47343895735):
+NL 36/36, HOME 35/36 (PR Agent timeout before response), Moscow 33/36
+(OpenHands authorization flow unverified; PR Agent and Rancher timeout before
+TLS). Wishlist matched on each isolated client. No verdict was a recursive
+resolution failure. This does not imply actual physical-site or backend HA.
+The OpenHands probe previously folded every incomplete request into the same
+verdict. Future observations distinguish the two redirect requests and the
+anonymous denial, with bounded transport categories; never log the Location,
+state, response body or curl diagnostics. No change to acceptance or deadlines.

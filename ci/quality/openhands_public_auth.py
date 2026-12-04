@@ -90,6 +90,14 @@ def challenge(location: object) -> Binding:
     return digests[0], digests[1]
 
 
+# Only fixed curl exit categories may leave the probe; never include curl output.
+CURL_FAILURES = {7: "connect-failed", 28: "request-timeout", 35: "tls-failed", 60: "untrusted"}
+
+
+class TransportFailure(Exception):
+    """Credential-free classification, not the failed redirect or body."""
+
+
 def request(ip: str, path: str) -> Binding | Literal[True]:
     """Return the anonymous observation for ``path``.
 
@@ -126,8 +134,7 @@ def request(ip: str, path: str) -> Binding | Literal[True]:
         check=False,
     )
     if result.returncode:
-        msg = "incomplete HTTPS request"
-        raise ValueError(msg)
+        raise TransportFailure(CURL_FAILURES.get(result.returncode, "transport-failed"))
     parts = result.stdout.rsplit(b"\n", RESPONSE_PARTS - 1)
     if len(parts) != RESPONSE_PARTS:
         msg = "incomplete response"
@@ -144,8 +151,11 @@ def request(ip: str, path: str) -> Binding | Literal[True]:
 def check(ip: str) -> str:
     """Report whether two authorize redirects bind differently and the deny is anonymous."""
     try:
+        stage = "first-redirect"
         first = request(ip, "/")
+        stage = "second-redirect"
         second = request(ip, "/")
+        stage = "anonymous-denial"
         denied = request(ip, "/oauth2/auth")
         # Both "/" probes are checked before ``request`` can return DENIED, so
         # narrowing happens here rather than by trusting the caller's path.
@@ -153,6 +163,10 @@ def check(ip: str) -> str:
             return "unexpected-authorization-flow"
         if first[0] == second[0] or first[1] == second[1] or denied is not DENIED:
             return "unexpected-authorization-flow"
+    except TransportFailure as exc:
+        return f"{stage}-{exc}"
+    except subprocess.TimeoutExpired:
+        return f"{stage}-process-timeout"
     except (OSError, subprocess.SubprocessError, ValueError):
-        return "authorization-flow-unverified"
+        return f"{stage}-unverified"
     return "matched"
