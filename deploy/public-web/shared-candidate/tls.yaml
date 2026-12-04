@@ -59,10 +59,6 @@ tls:
       keyFile: /dynamic/entrance-6e4a8e1c9db64575.key
     - certFile: /dynamic/entrance-b02bb7752a91c713.crt
       keyFile: /dynamic/entrance-b02bb7752a91c713.key
-    - certFile: /dynamic/entrance-ec687acd38c69c0c.crt
-      keyFile: /dynamic/entrance-ec687acd38c69c0c.key
-    - certFile: /dynamic/entrance-c6888f27c0aef6e6.crt
-      keyFile: /dynamic/entrance-c6888f27c0aef6e6.key
     - certFile: /dynamic/entrance-02510c87f8e140a6.crt
       keyFile: /dynamic/entrance-02510c87f8e140a6.key
     - certFile: /dynamic/entrance-30cbaef44b7dbdfa.crt
