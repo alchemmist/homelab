@@ -2163,3 +2163,11 @@ only local :443 was unsuitable. It is an application-side socket witness,
 not an eth0 packet capture or a reproduction of the preceding failure. The
 unprivileged NL account cannot capture eth0, and non-interactive sudo was
 unavailable. No settings changed; do not clear the earlier timeout.
+
+[Independent paired endpoint observation 47364221926](https://github.com/alchemmist/homelab/actions/runs/47364221926):
+one bounded sample each of the runner peer at the NL translated :19444 and
+Moscow :443. All four targeted contracts matched, including Rancher through
+NL in 1.87 seconds. This is a successful control, not a diagnosis of the
+previous timeout. Added an unprivileged NL socket sampling helper and split
+future client timestamps by path index for attribution without logging paths,
+response data or headers. No acceptance budget or production setting changed.

@@ -33,12 +33,16 @@ jobs:
           /usr/bin/python3 - <<'PY' || rc=$?
           import time, re
           from ci.quality.public_tls_wire import wire
-          from ci.quality.public_advertised_routes import check
+          from ci.quality.public_advertised_routes import PATHS, ADDITIONAL, probe_path
           ok=True
           for service, ip, tls in [('auth','109.120.141.60',True),('netbird','91.189.82.238',True),('harbor','109.120.141.60',False),('rancher','109.120.141.60',False)]:
-              begin=time.time(); result=(wire if tls else check)(service+'.socrat.alchemmist.xyz',ip)
-              passed=bool(re.fullmatch('[0-9a-f]{64}',result)) if tls else result=='matched'
-              print(service,begin,time.time(),'matched' if passed else result,flush=True); ok &= passed
+              host=service+'.socrat.alchemmist.xyz'
+              paths=(None,) if tls else (PATHS[host], *ADDITIONAL.get(host, ()))
+              for index,path in enumerate(paths):
+                  begin=time.time(); result=wire(host,ip) if tls else probe_path(host,ip,path)
+                  passed=bool(re.fullmatch('[0-9a-f]{64}',result)) if tls else result=='matched'
+                  print(service,index,begin,time.time(),'matched' if passed else result,flush=True); ok &= passed
+                  if not passed: break  # same first failure as the catalog check
           raise SystemExit(not ok)
           PY
           wait "$cap" || test "$?" = 124; cat "$trace"; exit "$rc"
