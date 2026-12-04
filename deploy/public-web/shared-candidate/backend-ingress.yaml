@@ -17,7 +17,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 8080
@@ -40,7 +40,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 8080
@@ -63,7 +63,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 8080
@@ -86,7 +86,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 8080
@@ -109,7 +109,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 4180
@@ -132,7 +132,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 33080
@@ -155,7 +155,7 @@ spec:
               kubernetes.io/metadata.name: public-entry-private
           podSelector:
             matchExpressions: [{key: app, operator: In, values: [shared-entry-moscow,
-                  shared-entry-green]}]
+                                                                 shared-entry-green]}]
       ports:
         - protocol: TCP
           port: 8080
