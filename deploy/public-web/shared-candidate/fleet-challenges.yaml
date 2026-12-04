@@ -15,6 +15,19 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
+  name: entrance-solver-2333280870
+  namespace: public-entry-private
+spec:
+  selector:
+    acme.cert-manager.io/http01-solver: "true"
+    acme.cert-manager.io/http-domain: "2333280870"
+  ports:
+    - port: 8089
+      targetPort: 8089
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: entrance-solver-1690503386
   namespace: public-entry-private
 spec:
@@ -442,6 +455,7 @@ spec:
         operator: In
         values:
           - "1688996057"
+          - "2333280870"
           - "1690503386"
           - "2660502297"
           - "2313030235"
@@ -534,6 +548,7 @@ spec:
                 operator: In
                 values:
                   - "1688996057"
+                  - "2333280870"
                   - "1690503386"
                   - "2660502297"
                   - "2313030235"
@@ -619,6 +634,23 @@ data:
           proxy_intercept_errors on;
           error_page 502 503 504 =404 /absent;
           proxy_pass http://entrance-solver-1688996057.public-entry-private.svc.cluster.local:8089;
+        }
+        location / { return 404; }
+      }
+      server {
+        listen 8080;
+        server_name sync.socrat.alchemmist.xyz;
+        location ~ "^/\\.well-known/acme-challenge/[A-Za-z0-9_-]{1,128}$" {
+          limit_except GET { deny all; }
+          proxy_pass_request_headers off;
+          proxy_pass_request_body off;
+          proxy_set_header Content-Length "";
+          proxy_set_header Host sync.socrat.alchemmist.xyz;
+          proxy_connect_timeout 2s;
+          proxy_read_timeout 3s;
+          proxy_intercept_errors on;
+          error_page 502 503 504 =404 /absent;
+          proxy_pass http://entrance-solver-2333280870.public-entry-private.svc.cluster.local:8089;
         }
         location / { return 404; }
       }
@@ -1184,7 +1216,7 @@ spec:
         app: entrance-fleet-challenge
       annotations:
         homelab.alchemmist.xyz/config-sha256: >-
-          bdd3a3f399e8718c2f399f4847bf7df435d40b230c2deeceab65f7d1d2c605a6
+          4f97d314ad011bcb0d2415d237e2911e0d77ffa19b6fc3c8196d339cb3d4b5d8
     spec:
       automountServiceAccountToken: false
       enableServiceLinks: false
@@ -1538,6 +1570,16 @@ spec:
                 port:
                   number: 8080
     - host: status.alchemmist.xyz
+      http:
+        paths:
+          - path: /.well-known/acme-challenge/
+            pathType: Prefix
+            backend:
+              service:
+                name: entrance-fleet-challenge
+                port:
+                  number: 8080
+    - host: sync.socrat.alchemmist.xyz
       http:
         paths:
           - path: /.well-known/acme-challenge/
