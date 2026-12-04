@@ -12,9 +12,9 @@ import argparse
 import copy
 import hashlib
 import json
-from pathlib import Path
 import subprocess
 import time
+from pathlib import Path
 
 DIRECT = ("traefik-moscow", "moscow-direct-owner")
 OLD = ("vpn-transit", "vpn-transit")

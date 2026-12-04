@@ -54,6 +54,7 @@ def test_private_pair_never_claims_public_or_reads_secrets():
 
 def test_helm_owner_matches_exercised_mesh_shape_and_public_fence():
     import yaml
+
     from ci.quality.charts import argocd_targets, render
 
     m = runpy.run_path(
