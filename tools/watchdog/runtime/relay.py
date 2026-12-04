@@ -271,6 +271,18 @@ class Controller:
         except (OSError, RuntimeError, ssl.SSLError):
             return False
 
+    def hostport_status(self) -> dict[str, object]:
+        """Independent read-only handoff gate, never inferred from legacy loopback health."""
+        if self.config.get("verify_cni_release") is not True:
+            raise RuntimeError("Portmap verifier is required")
+        if self.marker.exists() or active(NATIVE) or not active(AGENT):
+            raise RuntimeError("Expected the running cluster without native ownership")
+        self.cni_gate("claimed")
+        detail: dict[str, object] = {}
+        probe(self.config, host="91.189.82.238", detail=detail)
+        self.cni_gate("claimed")
+        return {"verified_cluster_hostports": True, "public_vpn_probe": detail}
+
     def recovery_scope(self) -> Diagnosis:
         # Only after the existing four failures. An upstream outage is not evidence
         # that stopping a still-listening local worker can improve the data path.
@@ -741,6 +753,7 @@ def main() -> None:
         choices=[
             "tick",
             "status",
+            "hostport-status",
             "activate",
             "failback",
             "promote",
@@ -764,6 +777,8 @@ def main() -> None:
         c = Controller()
         if a.action == "status":
             print(json.dumps(c.status()))
+        elif a.action == "hostport-status":
+            print(json.dumps(c.hostport_status()))
         elif a.action == "activate":
             c.activate("explicit controlled activation")
         else:

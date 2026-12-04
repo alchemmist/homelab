@@ -720,3 +720,19 @@ def test_cni_release_is_independent_of_bind_and_fails_closed(ctl, monkeypatch):
     c.config["verify_cni_release"] = "false"
     with pytest.raises(RuntimeError, match="Invalid CNI"):
         c.released()
+
+
+def test_hostport_status_requires_owner_before_and_after_public_probe(ctl, monkeypatch):
+    m, c = ctl
+    called = []
+    monkeypatch.setattr(m, "active", lambda name: name == m.AGENT)
+    monkeypatch.setattr(c, "cni_gate", lambda mode: called.append(mode))
+    monkeypatch.setattr(m, "probe", lambda config, host, detail: called.append(host))
+    with pytest.raises(RuntimeError, match="required"):
+        c.hostport_status()
+    c.config["verify_cni_release"] = True
+    assert c.hostport_status()["verified_cluster_hostports"]
+    assert called == ["claimed", "91.189.82.238", "claimed"]
+    c.marker.touch()
+    with pytest.raises(RuntimeError, match="native ownership"):
+        c.hostport_status()
