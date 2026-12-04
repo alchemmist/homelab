@@ -48,4 +48,18 @@ for _ in {1..48}; do
   sleep 2
 done
 [[ $after == "$survivor" ]]
+# Record only TCP header summaries for the one marked, anonymous apex GET.
+if [[ $1 == moscow ]]; then
+  iface=$(ip -4 route get "$survivor" | awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}')
+  sudo timeout 90 tcpdump -l -nn -S -tt -s 96 -i "$iface" \
+    'host 91.189.82.238 and tcp port 443 and tcp port 48961' > "$d/apex-tcp" 2>&1 &
+  cap=$!
+  for _ in {1..30}; do grep -q 'listening on' "$d/apex-tcp" && break; sleep .1; done
+  grep -q 'listening on' "$d/apex-tcp"
+  rc=0; SITE=$1 /usr/bin/python3 -m ci.quality.runner_survivor_wire || rc=$?
+  sudo pkill -INT -P "$cap" -x tcpdump || true
+  wait "$cap" || true
+  cat "$d/apex-tcp"
+  exit "$rc"
+fi
 SITE=$1 /usr/bin/python3 -m ci.quality.runner_survivor_wire

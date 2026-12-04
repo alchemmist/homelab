@@ -12,6 +12,17 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {persist-credentials: false}
+      - name: Identify the disposable Moscow observer for bilateral sampling
+        if: matrix.site == 'moscow'
+        run: |
+          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org > "$RUNNER_TEMP/runner-ipv4"
+          python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(open(sys.argv[1]).read().strip()).is_global' "$RUNNER_TEMP/runner-ipv4"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: matrix.site == 'moscow'
+        with:
+          name: isolated-observer-address
+          path: ${{ runner.temp }}/runner-ipv4
+          retention-days: 1
       - name: Install disposable recursive resolver
         run: sudo apt-get -qq update && sudo apt-get -qq install -y unbound dns-root-data dnsutils
       - name: Isolate two public entrances for this client only

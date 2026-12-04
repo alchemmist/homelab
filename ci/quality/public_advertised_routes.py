@@ -8,6 +8,7 @@ a DNS answer. Unknown IPv4/IPv6 evidence is reported without following it.
 import hashlib
 import ipaddress
 import json
+import os
 import re
 import subprocess
 from collections.abc import Mapping, Sequence
@@ -318,6 +319,9 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         *(["--range", "0-31"] if host in PUBLIC_READERS else []),
         "--resolve",
         f"{host}:443:{ip}",
+        *(["--local-port", "48961"] if os.environ.get("SITE") == "moscow"
+          and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+          and (host, ip, path) == ("alchemmist.xyz", "91.189.82.238", "/") else []),
         "--header",
         "Accept-Encoding: identity",
         "--write-out",
