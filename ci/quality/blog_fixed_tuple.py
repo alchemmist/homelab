@@ -5,7 +5,9 @@ import json
 import subprocess
 import time
 
-from ci.quality.public_blog_transfer import HOST, LIMIT, MARKER
+from ci.quality.public_blog_transfer import LIMIT, MARKER
+
+HOST = "alchemmist.xyz"
 
 
 def main():
