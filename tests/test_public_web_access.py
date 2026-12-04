@@ -116,7 +116,18 @@ def test_catalog_is_empty_and_routes_use_native_or_explicit_public_access() -> N
     catalog = json.loads((ROOT / "deploy/public-web/services.json").read_text())
     assert catalog == {}
     ingresses = [d for d in render() if d and d["kind"] == "Ingress"]
-    assert len(ingresses) == 9
+    new = [
+        d
+        for d in ingresses
+        if d["metadata"]["name"] == "syncthing-browser-oidc-browser"
+    ]
+    assert len(new) == 1 and len(ingresses) - len(new) == 9
+    (rule,) = new[0]["spec"]["rules"]
+    assert rule["host"] == "sync.socrat.alchemmist.xyz"
+    assert (
+        rule["http"]["paths"][0]["backend"]["service"]["name"]
+        == "syncthing-browser-oidc"
+    )
     assert all(d["spec"]["tls"] for d in ingresses)
     assert all(
         p["backend"]["service"]["name"] != "authentik-server"
@@ -186,12 +197,15 @@ def test_chart_rejects_mislabeled_authorization(
     assert denial in result.stderr
 
 
-def test_rancher_public_proxy_denies_local_password_without_changing_private_backend() -> None:
+def test_rancher_public_proxy_denies_local_password_without_changing_private_backend() -> (
+    None
+):
     docs = render("rancher")
     config = next(
         x["data"]["nginx.conf"]
         for x in docs
-        if x["kind"] == "ConfigMap" and x["metadata"]["name"] == "public-web-rancher-policy"
+        if x["kind"] == "ConfigMap"
+        and x["metadata"]["name"] == "public-web-rancher-policy"
     )
     assert "~^(POST|PUT|PATCH|DELETE):/v3-public/localProviders(?:/|$) 1;" in config
     assert "if ($deny_local_password) { return 403; }" in config
@@ -201,7 +215,8 @@ def test_rancher_public_proxy_denies_local_password_without_changing_private_bac
     d = next(
         x
         for x in docs
-        if x["kind"] == "Deployment" and x["metadata"]["name"] == "public-web-rancher-proxy"
+        if x["kind"] == "Deployment"
+        and x["metadata"]["name"] == "public-web-rancher-proxy"
     )
     pod = d["spec"]["template"]["spec"]
     c = pod["containers"][0]
@@ -211,7 +226,9 @@ def test_rancher_public_proxy_denies_local_password_without_changing_private_bac
     assert c["securityContext"]["capabilities"]["drop"] == ["ALL"]
     assert "@sha256:" in c["image"]
     i = next(
-        x for x in docs if x["kind"] == "Ingress" and x["metadata"]["name"] == "public-web-rancher"
+        x
+        for x in docs
+        if x["kind"] == "Ingress" and x["metadata"]["name"] == "public-web-rancher"
     )
     assert (
         i["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"]
