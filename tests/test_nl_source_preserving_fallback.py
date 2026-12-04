@@ -1,4 +1,5 @@
 import subprocess
+from pathlib import Path
 
 import yaml
 
@@ -46,4 +47,11 @@ def test_fallback_is_exclusive_to_the_staged_entry_and_loopback_sender():
                 "proxyProtocol": {"version": 2},
                 "servers": [{"address": "127.0.0.1:443"}],
             }
-            assert len(set(tcp["routers"]["nl-managed"]["rule"].split(" || "))) == 36
+            catalog = yaml.safe_load(Path("deploy/public-web/entrances.yaml").read_text())
+            expected = {
+                f"HostSNI(`{host}`)"
+                for rows in catalog["hosts"].values()
+                for host, row in rows.items()
+                if row["dns"] == "managed" and row.get("route", "web") == "web"
+            }
+            assert set(tcp["routers"]["nl-managed"]["rule"].split(" || ")) == expected
