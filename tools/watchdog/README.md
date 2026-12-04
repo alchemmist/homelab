@@ -22,3 +22,5 @@ Run from source with `./watchdog` instead. `server tick` and `relay tick` each r
 Provisioning helpers are in `provision/`; `compat/` contains the obsolete lock protocol, not an alternative coordinator. Keep credentials, database snapshots and ownership/lock state outside this tree. Existing Ansible source paths are compatibility symlinks, not additional implementations. Helm and Ansible remain deployment integrations, not runtime dependencies.
 
 The generic installer refuses to overwrite a release-pinned or otherwise foreign CLI entrypoint, including a dangling symlink. Stage a detached install with `DESTDIR` and follow the release-specific handoff instead. The installer does not change host failover policy.
+
+For a direct-owner Moscow installation, the worker boot condition must use [relay-agent.conf](systemd/relay-agent.conf) in place of its legacy `40-vpn-relay-fallback.conf`, not alongside it. Verify the effective `ExecCondition` after daemon-reload. The legacy script admits `warming`, not coordinated `cold-agent-boot`. Do not restart a serving worker to install this condition.

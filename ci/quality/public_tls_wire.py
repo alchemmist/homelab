@@ -15,22 +15,22 @@ from ci.quality.public_dns_snapshot import EXPECTED_SITES, questions
 from ci.quality.public_web_catalog import CATALOG
 
 
-def wire(host: str, ip: str) -> str:
+def wire(host: str, ip: str, *, timeout: float = 4, context: ssl.SSLContext | None = None) -> str:
     """One TLS handshake against the reviewed frontend; never trust it further."""
     try:
-        raw = socket.create_connection((ip, 443), timeout=4)
+        raw = socket.create_connection((ip, 443), timeout=timeout)
     except TimeoutError:
         return "tcp-timeout"
     except OSError:
         return "tcp-failed"
-    return _trusted_leaf(raw, host)
+    return _trusted_leaf(raw, host, context)
 
 
-def _trusted_leaf(raw: socket.socket, host: str) -> str:
+def _trusted_leaf(raw: socket.socket, host: str, context: ssl.SSLContext | None) -> str:
     try:
         with (
             raw,
-            ssl.create_default_context().wrap_socket(raw, server_hostname=host) as conn,
+            (context or ssl.create_default_context()).wrap_socket(raw, server_hostname=host) as conn,
         ):
             presented = conn.getpeercert(binary_form=True)
             if presented is None:

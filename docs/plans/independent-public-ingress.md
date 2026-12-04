@@ -1904,3 +1904,298 @@ anonymous denial, with bounded transport categories; never log the Location,
 state, response body or curl diagnostics. No change to acceptance or deadlines.
 
 [External matrix 47343890655](https://github.com/alchemmist/homelab/actions/runs/47343890655) on the corrected pin passed all four gates: trusted TLS, system-first TLS, advertised/native routes and the independent 432/432 DNS snapshot. The simultaneous isolated-client failures above remain open.
+
+[Independent isolated clients 47349071698](https://github.com/alchemmist/homelab/actions/runs/47349071698)
+matched HOME 36/36, NL 36/36, Moscow 35/36. Only the Moscow apex blog timed
+out after body start. Previous PR Agent and OpenHands failures did not recur;
+no corresponding production fix was deployed. The existing diagnostic blog
+transfer used www SNI only; include the exact failed apex SNI as a separate
+sample, not a retry or a substitute for the original seven-second gate.
+
+[Isolated survivor run 47350479076](https://github.com/alchemmist/homelab/actions/runs/47350479076)
+passed HOME 36/36, NL 36/36 and Moscow 36/36 in one matrix at `2125c7b25`.
+The Moscow apex GET was observed in the actual isolated gate with a dedicated
+runner source port, unchanged HTTPS contract, deadlines and no request retry.
+Simultaneous eth0 TCP header sampling on Moscow was restricted to this runner.
+This meets the sampled three-client criterion, not proof the intermittent
+transfer failure was fixed. No production transport setting was changed.
+[Prior comparison](https://github.com/alchemmist/homelab/actions/runs/47350262635)
+showed 3/3 complete Moscow apex downloads with default client MSS and 3/3
+narrowed. There is no demonstrated gain from deploying a global MSS change.
+
+Renewal acceptance now supports an exact join: extract the JSON object with
+`publicLeaves` from the external renewal run and supply its path to
+`python -m ci.quality.entrance_revision_inventory --previous docs/records/handoffs/public-entrance-revision-1.json --wire-report REPORT.json --leaves`.
+The platform operator must check both same-UID revision advancement and that
+every trusted external SNI leaf equals the current issued leaf at every site.
+A merely different trusted leaf is insufficient. No forced issuance.
+
+[December baseline comparison](https://github.com/alchemmist/homelab/actions/runs/47351281397):
+106/108 external observations exactly matched issued leaves, two NL samples
+(status and umami) were unobserved, zero observed conflicting leaves. The
+strict join correctly failed. This was not the scheduled February renewal.
+
+[Transport-aware baseline 47351574627](https://github.com/alchemmist/homelab/actions/runs/47351574627)
+at `f43389bd8`: 36/36 baseline names, 108/108 exact SNI/site matches against
+current issued CertificateRequest leaves using `--wire-report`, no transport
+errors. The observer retains its five-second socket timeout and does not retry;
+a future miss records its TCP/TLS classification separately from null leaf
+observations. The two NL misses in 47351281397 have no retroactive phase
+evidence. This is still revision one, not a renewal or a production repair.
+
+Cold-return preflight found a real blocker on socrat-4: the timer dispatched
+to release 923148527, but effective `k3s-agent` ExecCondition called a legacy
+controller that allowed only `warming` with native active when fenced. It
+would reject the direct controller's `cold-agent-boot` with native stopped.
+Pinned binary hash and native offline config validation passed; management
+relay and reviewed mesh route were present. At 14:15 UTC installed the
+`790e18f38` boot condition by exact old-content comparison and atomic replace,
+then daemon-reload only. Effective condition now invokes the pinned watchdog;
+current agent-allowed passed, worker PID remained 716253 and independent
+hostport-status verified direct ownership across a successful public probe.
+62 relay tests passed. This removes a confirmed boot blocker; it does not
+exercise actual fenced cold start or supply the independent deadline executor.
+
+Native-return deadline preparation: the candidate
+`ansible/scripts/moscow-native-return-deadline.py` is intentionally **not
+installed or armed**. After explicit preparation on the pinned healthy direct
+owner it consumes one same-boot ticket in a 60-second interval after 240 s.
+Only a fresh, accepted native marker with both watchdog timer and service
+fenced may enter the existing coordinated cold return. Busy lock, deferred
+return, wrong boot, mixed policy or intermediate mode require inspection; it
+never deletes the claim or starts a second listener. It is not a recovery
+executor for a failed partial withdrawal, loss of the coordinator or a reboot.
+Test those paths separately before any live worker-loss exercise.
+
+At 14:17 UTC a separate transient systemd timer on Moscow ran only the installed
+read-only `relay hostport-status` after the scheduling SSH session exited.
+The unit journal confirmed the exact direct owner, successful public HTTP 101
+probe and successful exit. This verifies independent timer execution on the
+running node, not deployment of the candidate or recovery of service.
+
+On-node deadline executor rehearsal, observation authority only: separate
+`prepare-observe` / `fire-observe` path, purpose and directory. Native or partial
+withdrawal cannot invoke a transition from this ticket. First systemd firing
+(`541a92bc0`) failed before ticket consumption because the scheduled watchdog
+held the local tree lock. Retained that failed ticket separately. In `c9dcf7172`
+only the observer can wait up to eight seconds for the lock; real return still
+fails immediately on contention. A fresh same-boot observation ticket fired
+from systemd after the management SSH session exited, validated the pinned
+release and live owner/probe, returned `already-direct` and exited successfully.
+73 deadline/relay tests passed. No operational return ticket was created; no
+controller, timer policy, native unit, worker or cluster owner was switched.
+
+At 14:21 UTC socrat-4 load1 was 2.36 on two CPUs; the pinned cold-return
+controller would have deferred under those conditions. The deadline's real
+prepare now checks the same memory, disk and load headroom **before** issuing
+a window ticket, and verifies the effective worker boot condition. At a later
+sample load1 was 1.65 and the new read-only preflight passed. The external
+authenticated VPN probe exited zero; worker PID stayed 716253. A pass at
+prepare is not a reservation: the controller must still recheck on return.
+
+Offline interruption test drives the actual relay withdrawal code through a
+worker-stop timeout, reloads persisted state in a fresh Controller and calls
+the deadline. Mode stayed hostport-withdrawal, both permits absent, marker
+retained, no second systemctl action and no worker boot permission. 79 tests
+passed; no live failure injected, no production return ticket created.
+
+At 14:28 UTC tested the actual Moscow forced-command coordinator connection
+without transferring traffic: NL and Moscow were in cluster mode with native
+units inactive, and privileged inspection on socrat-1 found no claim. The
+configured Moscow SSH identity received exact `LOCKED` then `RELEASED` for
+an explicit `ABORT` (exit 0); independent post-check on socrat-1 again found
+no claim. No claim was deleted manually and no second lock was used.
+
+Moscow's live containerd was a child of the k3s-agent PID in that unit's
+cgroup; there was no active independent containerd service. KillMode=process
+therefore proves neither continued CRI access nor socket release when k3s
+itself exits. Nine running Pods were assigned to the worker in this sample,
+not just the public owner. New fault tests drive the actual withdrawal code
+past a confirmed agent stop with an occupied public port; timeout of the exact
+CRI claim, empty ID and replacement ID each leave both permits absent and the
+fallback marker intact, without stopping any sandbox or starting native.
+82 controller/deadline tests passed. These cases are safe refusal, not
+availability. Before deliberate production loss, rehearse post-stop CRI access
+and restoration of the *same* direct owner on an isolated matching worker;
+never substitute `kill`, guessed sandbox IDs or an unfenced second bind.
+
+[Disposable amd64 worker stop/restore 47355230284](https://github.com/alchemmist/homelab/actions/runs/47355230284):
+standalone k3s v1.36.5+k3s1 matched the SHA-256 of Moscow's installed binary.
+A separate fixture server remained available. The systemd agent used
+KillMode=process and Restart=always. After explicit stop and inactive-unit
+confirmation, CRI was unreachable while the original host-network Pod still
+served the exact loopback response. Restarting the same agent restored CRI,
+the original 64-hex sandbox ID, ready worker and serving listener. No alternate
+listener was started. Two earlier attempts failed during fixture setup, before
+any worker-stop result (47354556300, 47355060892).
+
+This is positive evidence *against* relying on CRI after worker stop to
+withdraw a retained socket owner. The current direct fallback needs that CRI
+claim to stop an occupied sandbox. Do not exercise it on public Moscow yet.
+Next rehearse permit revocation plus exact conditional withdrawal while CRI
+is still available, accounting for replacement/reconciliation before worker
+shutdown, and independent post-stop release verification. Never infer release
+from an unreachable runtime. No production service or permit was changed.
+
+[Reversed-order disposable worker rehearsal 47355563179](https://github.com/alchemmist/homelab/actions/runs/47355563179)
+repeated the original failure control (unreachable CRI, listener still serving).
+With CRI restored, removed the fixture admission file, confirmed existing
+payload, rechecked the original ready sandbox ID and Pod UID, then stopped only
+that sandbox. The still-running worker created a distinct replacement; without
+permission it did not occupy the loopback TCP port. A fresh bind/listen passed
+both before and after stopping the worker. After worker start the port was
+still free until explicit admission, after which the verified replacement
+served the exact test payload. No production cluster credentials or settings.
+This covers reconciliation during withdrawal with a synthetic one-port gate,
+not eight production sockets, VPN payload or systemd native ownership.
+
+[Real direct-gate rehearsal 47356168241](https://github.com/alchemmist/homelab/actions/runs/47356168241):
+compiled the unchanged C gate, launched the pinned Traefik image without a
+network interface other than private loopback. The production-shaped address
+existed only inside that namespace. All nine listener inodes belonged to the
+non-root controller (UID 65532, zero effective caps), including after permit
+revocation. After stopping the verified fixture controller, its replacement
+gate waited without binding; all nine addresses could be bound simultaneously,
+including TCP listen. Fresh admission restored nine verified owned sockets.
+Earlier 47355967434 failed on the Docker process-list output format, after
+initial ownership checks and before release verification. The worker/CRI and
+nine-socket checks are separate phases, not a single production handoff, a
+systemd native start, or a test of authentic VPN payload. No production change.
+
+Candidate relay change (not installed): direct activation revokes admission,
+re-verifies the exact live sandbox and stops it before stopping the worker.
+Requires release on both sides of worker stop; stale claims, occupied ports,
+active worker/native or a returned permit cannot authorize native startup.
+Legacy CNI-owner sequencing is unchanged. 86 relay/deadline tests passed;
+this is not sudden-worker-loss recovery when CRI was already unavailable.
+The [Dec 4 external TLS observation](https://github.com/alchemmist/homelab/actions/runs/47358200488)
+passed without requesting issuance. Ordinary renewal remains a future gate.
+
+[Disposable tunnel handoff 47358904258](https://github.com/alchemmist/homelab/actions/runs/47358904258):
+three new WireGuard client identities, each with a fresh authenticated handshake
+and a 1000-byte echo reply, through gated Traefik, a systemd-controlled native
+kernel WG fixture on UDP 32085, and readmitted Traefik. Verified release of all
+nine sockets before each new owner, and removed each fixture peer afterwards.
+This native fixture is not Moscow Xray, the worker stop phase still runs
+separately, and no production credentials or network routes were used. Earlier
+47358666845 stopped on the first direct payload without a useful trace; adding
+bounded header diagnostics yielded a passing run, not proof of a timing fix.
+
+[Native Xray and coordinated fixture return 47359425153](https://github.com/alchemmist/homelab/actions/runs/47359425153):
+verified the upstream release executable against the production Xray SHA-256.
+A systemd unit ran that binary with a fixture-only fixed UDP forward to the
+isolated WG backend. Fresh authenticated 1000-byte payload passed through
+Traefik, native Xray and returned Traefik. The real coordinator implementation
+acknowledged its persisted local fixture claim before Xray was stopped; COMMIT
+and RELEASED occurred only after the returned payload, with claim absence
+verified. This did not use production transit configuration or a real SSH
+coordinator. Worker stop/restart remains a separate phase from socket handoff;
+no production release or ownership state changed.
+
+[Integrated worker/Xray handoff 47360360363](https://github.com/alchemmist/homelab/actions/runs/47360360363):
+a real hostNetwork Pod on the disposable worker served the direct tunnel.
+After verifying its Pod UID, full ready sandbox ID and nine owned inodes,
+withdrew the permit and stopped that sandbox. Fresh bind/listen checks passed
+both before and after the systemd worker stopped. With the worker inactive,
+pinned native Xray served fresh WG payload. Held the fixture coordinator
+claim across native stop, admission, worker start and confirmed payload via
+the replacement sandbox of the same Pod before COMMIT. Each phase carried a
+fresh 1000-byte reply. Only the gate's public-address constant was replaced
+with 127.0.0.77 in the integrated worker path; the unmodified private-netns
+fixture also passed. An earlier run (47360025518) failed when Kubernetes
+reported Ready before the restarted worker CRI socket was available. Fixed
+the harness to observe startup inside its original bounded wait, without
+repeating failed payloads. Fixture sequencing is still scripted, not a live
+controller invocation, an abrupt crash, production SSH or a site-loss test.
+
+[Controller-driven disposable recovery 47360963521](https://github.com/alchemmist/homelab/actions/runs/47360963521):
+ran the repository Controller.activate and Controller._cold_handoff bodies,
+not a shell reimplementation of the handoff. Persisted state was reopened by
+a fresh controller at native acceptance. Verified nine-socket release and the
+real CNI NAT gate, actual systemd worker stop/start and native Xray, fresh WG
+payload, same-boot worker admission, replacement sandbox and final claim
+release. Fixture adapters supplied paths/unit names, local identity and
+payload probes, and local coordinator transport. This does not test the live
+SSH warm_return preflight, automatic fault diagnosis, native production
+configuration or an already-unreachable CRI. No live ownership change.
+
+Staged candidate relay and matching return-deadline source (not activated)
+under the operator-only Moscow directory `/var/tmp/ingress-relay-6531d9e8e.AR7niT3c`. Both source checksums
+matched and compiled on host. Active entrypoint still resolves to 923148527;
+its relay digest matches the old Git object. Native inactive, worker PID
+716253, watchdog timer active. Operational deadline source now explicitly
+requires 6531d9e8e; it refuses to arm against the still-active older release.
+Privileged installer access was unavailable in this session. No symlink,
+scheduler, production permit or return ticket was changed.
+
+Pre-upgrade independent baselines disagree on availability, not on observed
+certificate identity: [client isolation 47361926935](https://github.com/alchemmist/homelab/actions/runs/47361926935)
+passed 36/36 through each sole entrance in one matrix, but [public wire
+47361884807](https://github.com/alchemmist/homelab/actions/runs/47361884807)
+recorded fixed-address TLS timeouts for auth on NL and netbird on Moscow;
+Harbor and Rancher on NL timed out before TLS in the direct HTTPS matrix.
+Advertised paths HOME/Moscow 72/72 each, NL 68/72; ordinary first-choice TLS
+and authoritative DNS gate passed. No retry or timeout extension. Not a clean
+production transition baseline; no release was activated or fallback induced.
+
+[Targeted external correlation 47363001198](https://github.com/alchemmist/homelab/actions/runs/47363001198):
+ran the same strict fixed-address checks once, without retry. NL auth TLS,
+Moscow netbird TLS and all NL Harbor paths matched. NL Rancher again timed
+out before TLS completion at 4.01 s. The runner saw SYN-ACK after 83 ms;
+its FIN sequence advanced by 517 client payload bytes, but its cumulative
+ACK still covered only the server SYN. The later remote FIN acknowledged the
+client payload and FIN with no server sequence advance. This distinguishes
+TCP establishment from TLS completion, not the physical location of a drop.
+Concurrent unprivileged `ss` filtered on the runner egress IP saw the Moscow
+socket but no NL rows even for successful NL requests. That observation point
+is not proof of missing NL ingress packets. Next correlate external eth0
+headers on NL by sequence numbers, not runner source ports or an assumed
+host-namespace socket. No production service, network or timeout change.
+
+[Targeted observer validation 47363585781](https://github.com/alchemmist/homelab/actions/runs/47363585781):
+confirmed the live NL externalIP Service maps public TCP/443 to the listening
+10.250.0.2:19444. Sampling host `ss` for the announced runner IP on *19444*
+observed six distinct established connections over the three NL checks. During
+Rancher's exclusive window two connections showed 808/788 bytes received and
+4292/4318 bytes sent at last sample; the runner matched the strict Rancher
+paths. Auth, netbird and Harbor also matched. This explains why sampling
+only local :443 was unsuitable. It is an application-side socket witness,
+not an eth0 packet capture or a reproduction of the preceding failure. The
+unprivileged NL account cannot capture eth0, and non-interactive sudo was
+unavailable. No settings changed; do not clear the earlier timeout.
+
+[Independent paired endpoint observation 47364221926](https://github.com/alchemmist/homelab/actions/runs/47364221926):
+one bounded sample each of the runner peer at the NL translated :19444 and
+Moscow :443. All four targeted contracts matched, including Rancher through
+NL in 1.87 seconds. This is a successful control, not a diagnosis of the
+previous timeout. Added an unprivileged NL socket sampling helper and split
+future client timestamps by path index for attribution without logging paths,
+response data or headers. No acceptance budget or production setting changed.
+
+[Path-index observation 47364844187](https://github.com/alchemmist/homelab/actions/runs/47364844187):
+all seven TLS/path checks passed, including both Rancher paths. Used the NL
+translated-listener sampler within the announced window. This does not resolve
+the earlier timeout. Further successful repeats alone add no acceptance gate.
+
+Prepared `ansible/scripts/moscow-direct-release.py` for the privileged
+923148527 -> 6531d9e8e CLI release step. Run the reviewed script from a
+trusted root-owned copy with the staged `relay.py` as the sole positional
+argument; default mode verifies the old direct baseline without installation.
+`--apply` requires the same old release, the pinned old/new relay digests,
+an unused target directory, an active timer and exclusive relay lock.
+Checks both releases against the same socket owner/HTTP 101 before publishing
+the link atomically and checks the owner after publication. A failed
+postcondition restores the old link and verifies ownership again; a retained
+candidate directory requires inspection, not blind replay. This changes no
+unit, permit or fallback state and does not arm a return. 89 release/relay/
+deadline tests passed; the privileged operation has not been run on Moscow.
+
+Operator TTY release handoff: from the trusted local checkout run
+`tools/operations/moscow-direct-release check` (no installation). Only if it
+exits zero, run `tools/operations/moscow-direct-release apply`. The helper
+extracts the reviewed blobs from an exact Git object, uses strict SSH host
+checking and permits sudo authentication only via the operator's remote TTY.
+The privileged shell hashes private root-owned copies before executing them.
+`stage` rehearsed upload, hashes and scratch cleanup on socrat-4 without sudo;
+this **does not** count as a privileged baseline, installation or failover.
+Neither check nor apply arms the operational deadline or initiates native mode.

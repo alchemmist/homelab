@@ -1,15 +1,15 @@
 """Observe trusted TLS leaves without API access, issuer calls or private keys."""
 
 import argparse
-import hashlib
 import json
-import socket
+import re
 import ssl
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
 
+from ci.quality.public_tls_wire import wire
 from ci.quality.public_web_catalog import CATALOG
 
 BASE = Path("docs/records/handoffs/public-entrance-revision-1.json")
@@ -60,24 +60,21 @@ def main():
 
     def observe(pair):
         h, site = pair
-        try:
-            with (
-                socket.create_connection((sites[site], 443), 5) as raw,
-                ctx.wrap_socket(raw, server_hostname=h) as c,
-            ):
-                leaf = hashlib.sha256(c.getpeercert(binary_form=True)).hexdigest()
-        except OSError:
-            leaf = None
-        return h, site, leaf
+        return h, site, wire(h, sites[site], timeout=5, context=ctx)
 
     observed = {h: {} for h in sorted(names)}
+    failures = {}
     with ThreadPoolExecutor(max_workers=5) as workers:
-        for h, site, leaf in workers.map(
+        for h, site, outcome in workers.map(
             observe, [(h, s) for h in sorted(names) for s in sites]
         ):
-            observed[h][site] = leaf
+            if re.fullmatch(r"[0-9a-f]{64}", outcome):
+                observed[h][site] = outcome
+            else:
+                observed[h][site] = None
+                failures.setdefault(h, {})[site] = outcome
     verdict = evaluate(before, sites, observed)
-    print(json.dumps({"publicLeaves": observed, "verdict": verdict}, sort_keys=True))
+    print(json.dumps({"publicLeaves": observed, "verdict": verdict, "wireFailures": failures}, sort_keys=True))
     allowed = {"changed"} if a.require_change else {"baseline", "changed"}
     return int(not set(verdict.values()) <= allowed)
 
