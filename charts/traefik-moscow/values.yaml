@@ -1,6 +1,7 @@
 ---
 rehearsal: false
 localMonoriPassthrough: false
+managedWebFront: false
 # Offline handoff candidate. Never enable while the legacy relay owns these ports.
 publicHostPorts: false
 # Empty denies external probes. Only one approved client address may be admitted.

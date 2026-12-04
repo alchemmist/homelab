@@ -64,6 +64,31 @@ def test_moscow_private_rehearsal() -> None:
 
     (cm,) = [d for d in docs if d["kind"] == "ConfigMap"]
     tcp = yaml.safe_load(cm["data"]["monori.yaml"])["tcp"]
+    from pathlib import Path
+
+    cat = yaml.safe_load(
+        (
+            Path(__file__).resolve().parents[1] / "deploy/public-web/entrances.yaml"
+        ).read_text()
+    )
+    hosts = {
+        h
+        for entries in cat["hosts"].values()
+        for h, row in entries.items()
+        if row["dns"] == "managed"
+    }
+    assert tcp["routers"].pop("managed-web") == {
+        "entryPoints": ["sharedweb"],
+        "tls": {"passthrough": True},
+        "service": "local-monori",
+        "rule": " || ".join(sorted(f"HostSNI(`{h}`)" for h in hosts)),
+    }
+    assert tcp["routers"].pop("vpn-sni") == {
+        "entryPoints": ["sharedweb"],
+        "tls": {"passthrough": True},
+        "service": "private-vpn",
+        "rule": "HostSNI(`vpn.alchemmist.xyz`)",
+    }
     assert tcp["routers"] == {
         "local-monori": {
             "rule": "HostSNI(`monori.alchemmist.xyz`)",
@@ -172,7 +197,7 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
     ip = yaml.safe_load(catalog.read_text())["replicas"]["moscow"]["publicIP"]
     expected = {
         ("TCP", 80, 8080),
-        ("TCP", 443, 8443),
+        ("TCP", 443, 10443),
         ("UDP", 443, 8443),
         ("TCP", 32053, 32053),
         ("TCP", 32083, 32083),
