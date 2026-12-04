@@ -1,0 +1,58 @@
+---
+name: Source-independent synthetic PostgreSQL recovery
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  recipient:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - run: bash ci/rehearsal/pg18-recovery.sh recipient
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: public
+          path: ${{ runner.temp }}/fixture/public.crt
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: disposable-test-key
+          path: ${{ runner.temp }}/fixture/disposable.key
+          retention-days: 1
+          if-no-files-found: error
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [recipient]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: public
+          path: ${{ runner.temp }}/fixture
+      - run: bash ci/rehearsal/pg18-recovery.sh source
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ciphertext
+          path: ${{ runner.temp }}/fixture/bundle.cms
+          retention-days: 1
+          if-no-files-found: error
+  restore:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    needs: [source]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: ciphertext
+          path: ${{ runner.temp }}/fixture
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: disposable-test-key
+          path: ${{ runner.temp }}/fixture
+      - run: bash ci/rehearsal/pg18-recovery.sh restore
