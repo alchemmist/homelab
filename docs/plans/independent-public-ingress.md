@@ -1902,3 +1902,5 @@ The OpenHands probe previously folded every incomplete request into the same
 verdict. Future observations distinguish the two redirect requests and the
 anonymous denial, with bounded transport categories; never log the Location,
 state, response body or curl diagnostics. No change to acceptance or deadlines.
+
+[External matrix 47343890655](https://github.com/alchemmist/homelab/actions/runs/47343890655) on the corrected pin passed all four gates: trusted TLS, system-first TLS, advertised/native routes and the independent 432/432 DNS snapshot. The simultaneous isolated-client failures above remain open.
