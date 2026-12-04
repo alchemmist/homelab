@@ -1880,3 +1880,13 @@ activation nor cold return was executed; these are sampled steady-state facts.
 The independent `relay hostport-status` subsequently verified the same direct
 sandbox on both sides of the successful public TCP/443 VPN probe. No owner
 transition was requested. This is not a WG/AWG payload or worker-loss test.
+
+[External matrix 47343069046](https://github.com/alchemmist/homelab/actions/runs/47343069046)
+passed trusted TLS, system-first and the separate strict DNS snapshot (432/432).
+Direct routes matched 103/108: NL timed out before TLS for RustFS and socrat
+apex; Wishlist failed its static pin on all three. In the combined sample NL
+self-IP matched 70/72, distinct from the later complete snapshot. The current
+Wishlist Pod running image b048a4bc served 23,325 CSS bytes; a direct Pod
+port-forward and three fixed-IP checks from HOME independently matched the
+same SHA-256. HOME checks can traverse Service translation and are not an
+external wire result. Update only the pin/length; keep negative controls.
