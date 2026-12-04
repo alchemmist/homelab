@@ -560,3 +560,20 @@ def test_system_lookup_uses_reported_order_without_fallback_or_unknown_dials(mon
     addresses.append("2001:db8::1")
     assert system.first_choice("fixture.invalid", peers) == {"result": "empty-or-unreviewed-answer"}
     assert calls == [("fixture.invalid", "192.0.2.2")]
+
+
+@pytest.mark.parametrize("connected", [False, True])
+def test_catalog_timeout_identifies_transport_phase(monkeypatch, connected):
+    from unittest.mock import MagicMock
+
+    from ci.quality import public_tls_wire as fleet
+
+    dial = MagicMock(side_effect=None if connected else TimeoutError())
+    context = MagicMock()
+    context.wrap_socket.side_effect = TimeoutError()
+    monkeypatch.setattr(fleet.socket, "create_connection", dial)
+    monkeypatch.setattr(fleet.ssl, "create_default_context", lambda: context)
+    assert fleet.wire("example.test", "192.0.2.1") == (
+        "tls-timeout" if connected else "tcp-timeout"
+    )
+    assert context.wrap_socket.call_count == int(connected)

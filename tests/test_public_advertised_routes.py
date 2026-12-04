@@ -65,7 +65,7 @@ OPENHANDS_AUTHORIZE_CALL = 3
 STATUS_ROUTE_COUNT = 2
 REAL_CURL_TIMEOUT_SECONDS = 3.0
 SERVER_JOIN_TIMEOUT_SECONDS = 3
-WISHLIST_CSS_LENGTH = 22680
+WISHLIST_CSS_LENGTH = 23325
 
 
 class RunArgs(TypedDict, total=False):
@@ -717,9 +717,9 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(
 @pytest.mark.parametrize(
     ("length", "want"),
     [
-        (22679, "unexpected-static-response"),
-        (22680, "matched"),
-        (22681, "unexpected-static-response"),
+        (23324, "unexpected-static-response"),
+        (23325, "matched"),
+        (23326, "unexpected-static-response"),
     ],
 )
 def test_wishlist_size_pin_is_independent_of_digest(
@@ -1168,3 +1168,13 @@ def test_survivor_client_never_follows_mixed_or_stale_dns(
     monkeypatch.setattr(client, "check", fake_check)
     assert client.sample("example.invalid", "192.0.2.1") == expected
     assert calls == [("example.invalid", "192.0.2.1")] * count
+
+
+def test_openhands_transport_failure_does_not_report_redirect(monkeypatch):
+    from ci.quality import openhands_public_auth as probe
+
+    def timeout(args, **kwargs):
+        return subprocess.CompletedProcess(args, 28, b"sensitive redirect", b"sensitive error")
+
+    monkeypatch.setattr(subprocess, "run", timeout)
+    assert probe.check(FIXED_PEER) == "first-redirect-request-timeout"
