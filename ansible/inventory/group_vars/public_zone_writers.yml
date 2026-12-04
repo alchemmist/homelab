@@ -36,7 +36,4 @@ public_dns_self_ip_owners:
   - wiki.socrat
   - wishlist
   - www
-
-# The numbered private GUI and its validation zone are retired.
-public_dns_private_gui_dns01: false
 ...

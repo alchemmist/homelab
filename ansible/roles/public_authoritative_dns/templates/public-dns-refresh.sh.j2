@@ -7,7 +7,7 @@ export PUBLIC_DNS_SELF_IP_OWNERS={{ public_dns_self_ip_owners | sort | join(',')
 {% endif %}
 python3 /usr/local/libexec/public_dns_zone.py \
   --serial "$serial"{{ ' --moscow-canary' if public_dns_moscow_canary is sameas true else '' }} \
-  {{ '--private-gui-dns01 ' if public_dns_private_gui_dns01 | default(false) is sameas true else '' }}--output "$out" \
+  --output "$out" \
   --home-target {{ public_dns_local_probe[inventory_hostname] if inventory_hostname in ['socrat-0', 'socrat-1'] else public_dns_home_address }} \
   --vps-target {{ '127.0.0.1' if inventory_hostname == 'socrat-2' else public_dns_vps_address }}
 chown knot:knot "$out"

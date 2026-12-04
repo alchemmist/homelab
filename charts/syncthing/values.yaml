@@ -30,11 +30,6 @@ privateGui:
   extraVirtualHosts: []
   editorAuthSecret: ""
   tlsSecret: syncthing-private-ui-tls
-  certificate:
-    enabled: false
-    commonName: 0.socrat.alchemmist.xyz
-    issuerKind: Issuer
-    clusterIssuer: private-gui-dns01-production
   listenPort: 18443
   healthPort: 18444
   gatewayOnlyNodes:

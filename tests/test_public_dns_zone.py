@@ -360,17 +360,11 @@ def test_published_inventory_cohort_has_only_the_four_authority_writers():
 @pytest.mark.parametrize(
     "home,vps", [(False, False), (False, True), (True, False), (True, True)]
 )
-def test_gui_delegation_is_additive_only(node, home, vps):
+def test_numbered_owners_and_validation_stay_retired(node, home, vps):
     answers = zone.local_web_answers("sync.socrat", node)
-    before = zone.render(1, home, vps, web_answers=answers).splitlines()
-    after = zone.render(
-        1, home, vps, web_answers=answers, private_gui_dns01=True
-    ).splitlines()
-    expected = {
-        "sync-validation IN NS ns3.alchemmist.xyz.",
-        "_acme-challenge.0.socrat IN CNAME node0.sync-validation.alchemmist.xyz.",
-        "_acme-challenge.1.socrat IN CNAME node1.sync-validation.alchemmist.xyz.",
-    }
-    assert len(after) == len(before) + 3
-    assert set(after) - set(before) == expected
-    assert [rr for rr in after if rr not in expected] == before
+    text = zone.render(1, home, vps, web_answers=answers)
+    assert "sync-validation" not in text
+    owners = {line.split()[0] for line in text.splitlines() if line.strip()}
+    for number in (0, 1):
+        assert f"{number}.socrat" not in owners
+        assert f"_acme-challenge.{number}.socrat" not in owners

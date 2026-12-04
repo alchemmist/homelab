@@ -8,7 +8,6 @@ CHART = ROOT / "charts/syncthing"
 VALUES = (CHART / "values.yaml").read_text()
 DEPLOYMENT = (CHART / "templates/deployment.yaml").read_text()
 NGINX = (CHART / "templates/private-nginx.yaml").read_text()
-CERTIFICATE = (CHART / "templates/certificate.yaml").read_text()
 AUTH = (CHART / "templates/basic-auth.yaml").read_text()
 SERVICE = (CHART / "templates/service.yaml").read_text()
 
@@ -55,14 +54,6 @@ class SyncthingPrivateGuiTests(unittest.TestCase):
         assert "location = /healthz" in NGINX
         assert "/rest/noauth/health;" in NGINX
         assert "proxy_read_timeout 5s;" in NGINX
-
-    def test_certificate_is_shared_and_covers_all_private_hosts(self) -> None:
-        """Require one certificate covering every private Syncthing host."""
-        assert "secretName: {{ .Values.privateGui.tlsSecret }}" in CERTIFICATE
-        assert "clusterIssuer: private-gui-dns01-production" in VALUES
-        assert "issuerKind: Issuer" in VALUES
-        assert "range .Values.privateGui.nodes" in CERTIFICATE
-        assert "kind: {{ .Values.privateGui.certificate.issuerKind | quote }}" in CERTIFICATE
 
     def test_basic_auth_middleware_is_only_public_ingress_resource(self) -> None:
         """Require basic auth in the private GUI and ingress only when enabled."""

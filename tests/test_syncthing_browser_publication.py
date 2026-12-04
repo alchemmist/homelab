@@ -27,6 +27,16 @@ def render(*overrides):
 def test_single_publication():
     result = render("--set", "browserOIDC.publish=true")
     assert result.returncode == 0, result.stderr
+    documents = [doc for doc in yaml.safe_load_all(result.stdout) if doc]
+    assert not any(
+        doc["kind"] == "Certificate"
+        and doc["metadata"]["name"] == "syncthing-private-ui-tls"
+        for doc in documents
+    )
+    assert any(
+        doc["kind"] == "Service" and doc["metadata"]["name"] == "public-web-syncthing-0"
+        for doc in documents
+    )
     hosts = {
         rule["host"]: (rule, doc["spec"]["tls"])
         for doc in yaml.safe_load_all(result.stdout)
