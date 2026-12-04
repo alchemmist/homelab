@@ -2107,3 +2107,14 @@ reported Ready before the restarted worker CRI socket was available. Fixed
 the harness to observe startup inside its original bounded wait, without
 repeating failed payloads. Fixture sequencing is still scripted, not a live
 controller invocation, an abrupt crash, production SSH or a site-loss test.
+
+[Controller-driven disposable recovery 47360963521](https://github.com/alchemmist/homelab/actions/runs/47360963521):
+ran the repository Controller.activate and Controller._cold_handoff bodies,
+not a shell reimplementation of the handoff. Persisted state was reopened by
+a fresh controller at native acceptance. Verified nine-socket release and the
+real CNI NAT gate, actual systemd worker stop/start and native Xray, fresh WG
+payload, same-boot worker admission, replacement sandbox and final claim
+release. Fixture adapters supplied paths/unit names, local identity and
+payload probes, and local coordinator transport. This does not test the live
+SSH warm_return preflight, automatic fault diagnosis, native production
+configuration or an already-unreachable CRI. No live ownership change.
