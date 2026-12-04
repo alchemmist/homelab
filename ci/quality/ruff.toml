@@ -278,6 +278,13 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # as the deployed file it snapshots, so its residual mirror checks are
 # intentionally identical to the services adapter line above.
 "services/spi/tests/fixtures/pre_snapshot_integrations.py" = ["S310", "PLC0415", "C901", "PLR0912", "PLR0913", "PLR0915", "TRY301"]
+# The node consumer-parity test: like ci/quality/npm_smoke it must run the
+# same node binary the deployed consumer runs, loading the deployed copy of
+# integrations/n8n/extensions/SpiEventIdentity from the repository root;
+# the audited dispatcher cannot reproduce the consumer's module resolution,
+# and the only non-constant argv element is this reviewed fixture payload
+# serialized as data for the fixed script.
+"services/spi/tests/backend/test_delivery_integration.py" = ["S603", "S607"]
 # The telemetry collector is one reviewed bounded-read contract: the window
 # clipper, the trace-span projector, and the per-source request gate are pinned
 # digest-exactly by the spi_triage suite (probe order, budget gaps, truncation
