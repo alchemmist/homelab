@@ -1408,3 +1408,26 @@ public leaf in a higher Ready revision under its original Certificate UID. Use
 that result as `leaves` for the hosted witness on each of `home`, `nl`, and
 `moscow`. Successful issuance alone does not demonstrate listener reload. A
 recreated Certificate requires separate investigation, not a rewritten baseline.
+
+### All public names on all three addresses, 4 December 2026 UTC
+
+Moscow's existing socket owner now passes TCP/80 and TCP/443 to the verified
+node-local front. Managed TLS terminates locally; only the distinct VPN SNI
+continues to NL. The other six TCP/UDP bindings retain their previous fixed
+VPN destinations. This intermediate owner arrangement is **not** the final
+Traefik hostPort handoff or a change to the native fallback configuration.
+After rollout, the authenticated Trojan witness passed. Fresh WG/AWG handshakes
+on the original public fixed tuples passed HTTPS 200 and authoritative SOA
+over both UDP and TCP against ns3. All 108 address-pinned system-trust leaf
+and anonymous native response checks passed on hosted runners:
+[HOME](https://github.com/alchemmist/homelab/actions/runs/47308628908),
+[NL](https://github.com/alchemmist/homelab/actions/runs/47308633510),
+[Moscow](https://github.com/alchemmist/homelab/actions/runs/47308638460).
+
+Only then were all four Knot writers switched, one at a time, to the 36 exact
+relative owners. Each verified its prior renderer digest, saved its zone and
+refresh files in `/var/lib/homelab-public-self-ip-20261204`, and resumed its
+timer. At each writer all 36 local A RRsets matched exactly; every non-target
+record matched its snapshot apart from the SOA serial. No registrar, external
+Schoolbot zone, AAAA or VPN record change. These checks do not prove complete
+backend survival or natural certificate renewal.

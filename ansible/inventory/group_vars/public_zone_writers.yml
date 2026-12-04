@@ -1,0 +1,40 @@
+---
+# Wire-admitted managed cohort, identical on all four Knot writers.
+public_dns_self_ip_owners:
+  - 0.socrat
+  - 1.socrat
+  - "@"
+  - argocd.socrat
+  - auth.socrat
+  - bot.socrat
+  - cats
+  - chat
+  - fq
+  - grafana-mcp.socrat
+  - grafana.socrat
+  - harbor.socrat
+  - img
+  - kuma.socrat
+  - litellm.socrat
+  - llm
+  - llm.socrat
+  - lms
+  - monori
+  - n8n.socrat
+  - netbird.socrat
+  - openhands.socrat
+  - pr-agent.socrat
+  - rancher.socrat
+  - remark42
+  - rustfs.socrat
+  - search.socrat
+  - socrat
+  - spi-evidence.socrat
+  - spi.socrat
+  - status
+  - umami
+  - venice.socrat
+  - wiki.socrat
+  - wishlist
+  - www
+...

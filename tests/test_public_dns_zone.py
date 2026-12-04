@@ -338,3 +338,15 @@ def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():
         assert zone.local_web_answers("@,monori,www", node) == dict.fromkeys(
             ("@", "monori", "www"), ip
         )
+
+
+def test_published_inventory_cohort_has_only_the_four_authority_writers():
+    import yaml
+
+    inventory = SCRIPT.parents[1] / "inventory"
+    groups = yaml.safe_load((inventory / "hosts.yml").read_text())["all"]["children"]
+    assert set(groups["public_zone_writers"]["hosts"]) == set(zone.SELF_IP_BY_NODE)
+    variables = yaml.safe_load(
+        (inventory / "group_vars/public_zone_writers.yml").read_text()
+    )
+    assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
