@@ -62,3 +62,24 @@ an authenticated outside-HOME API path independent of HOME, in addition to
 backend/data placement and tested restores. These are prerequisites for
 cluster reconciliation, not proof that every already-running data path stops
 on loss of quorum. No etcd membership or endpoint was changed.
+
+### Persistent storage failure domains (read-only cluster-wide snapshot)
+
+Of 80 PersistentVolumes, 74 were Bound and six Released. Among Bound PVs:
+
+| Current serving dependency | Bound PVs |
+|---|---:|
+| HOME local or hostPath, hostname affinity socrat-0 / -1 / -3 / -5 | 15 / 11 / 3 / 29 |
+| NFS exported at 192.168.0.23 (socrat-0) | 15 |
+| NL local, hostname affinity socrat-2 | 1 |
+| Moscow local | 0 |
+
+Thus **73 of 74 bound volumes** rely directly on a HOME node or its NFS
+export. Moving a Pod off-site does not make an NFS export independent of
+its server, nor can a scheduler move a node-local disk. This is a count of
+volume objects across all namespaces, not datasets or the 36 public apps.
+It does not inspect contents, rule out application replication or off-site
+backups, or prove that any backup can be restored. Released volumes were
+excluded, not pruned: release is not evidence that the data is disposable.
+Before a site-loss exercise, demonstrate an outside-HOME restore or a
+verified independent replica for each required stateful dependency.
