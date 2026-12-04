@@ -15,7 +15,9 @@ spec:
     helm:
       releaseName: traefik-edge
       valueFiles: [../../deploy/public-web/entrances.yaml]
-      valuesObject: {nlLoopback: {enabled: true, port: 19443}}
+      valuesObject:
+        nlLoopback: {enabled: true, port: 19443}
+        nlPublicTCP: {stage: true, publish: false}
       parameters: []
   destination:
     namespace: traefik-edge

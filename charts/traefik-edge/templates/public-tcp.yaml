@@ -1,0 +1,13 @@
+{{- if and .Values.nlPublicTCP.stage (not .Values.nlLoopback.enabled) }}{{ fail "stage requires the verified SNI routes" }}{{ end }}
+{{- if .Values.nlPublicTCP.publish }}
+{{- if not .Values.nlPublicTCP.stage }}{{ fail "cannot publish unstaged NL TCP" }}{{ end }}
+apiVersion: v1
+kind: Service
+metadata: {name: nl-public-web-tcp, namespace: {{ .Release.Namespace }}}
+spec:
+  type: ClusterIP
+  externalIPs: [{{ .Values.publicIP | quote }}]
+  externalTrafficPolicy: Local
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}}
+  ports: [{name: tls, protocol: TCP, port: 443, targetPort: 19444}]
+{{- end }}

@@ -15,13 +15,13 @@ data:
     tcp:
       routers:
         nl-managed:
-          entryPoints: [nl-loopback]
+          entryPoints: [nl-loopback{{ if .Values.nlPublicTCP.stage }}, nl-public{{ end }}]
           rule: {{ keys $rules | sortAlpha | join " || " }}
           service: local-entrance
           tls:
             passthrough: true
         legacy-sni:
-          entryPoints: [nl-loopback]
+          entryPoints: [nl-loopback{{ if .Values.nlPublicTCP.stage }}, nl-public{{ end }}]
           rule: HostSNI(`*`)
           priority: 1
           service: legacy-sni

@@ -57,6 +57,9 @@ spec:
             - --providers.file.watch=true
             - --entrypoints.nl-loopback.address=127.0.0.1:{{ .Values.nlLoopback.port }}/tcp
             - --entrypoints.nl-loopback.asdefault=false
+{{- if .Values.nlPublicTCP.stage }}
+            - --entrypoints.nl-public.address={{ .Values.backendIP }}:19444/tcp
+{{- end }}
             - --entrypoints.websecure.proxyprotocol.trustedips=127.0.0.1/32
 {{- end }}
             - --entrypoints.websecure.http.tls=true
