@@ -2018,3 +2018,21 @@ fallback marker intact, without stopping any sandbox or starting native.
 availability. Before deliberate production loss, rehearse post-stop CRI access
 and restoration of the *same* direct owner on an isolated matching worker;
 never substitute `kill`, guessed sandbox IDs or an unfenced second bind.
+
+[Disposable amd64 worker stop/restore 47355230284](https://github.com/alchemmist/homelab/actions/runs/47355230284):
+standalone k3s v1.36.5+k3s1 matched the SHA-256 of Moscow's installed binary.
+A separate fixture server remained available. The systemd agent used
+KillMode=process and Restart=always. After explicit stop and inactive-unit
+confirmation, CRI was unreachable while the original host-network Pod still
+served the exact loopback response. Restarting the same agent restored CRI,
+the original 64-hex sandbox ID, ready worker and serving listener. No alternate
+listener was started. Two earlier attempts failed during fixture setup, before
+any worker-stop result (47354556300, 47355060892).
+
+This is positive evidence *against* relying on CRI after worker stop to
+withdraw a retained socket owner. The current direct fallback needs that CRI
+claim to stop an occupied sandbox. Do not exercise it on public Moscow yet.
+Next rehearse permit revocation plus exact conditional withdrawal while CRI
+is still available, accounting for replacement/reconciliation before worker
+shutdown, and independent post-stop release verification. Never infer release
+from an unreachable runtime. No production service or permit was changed.
