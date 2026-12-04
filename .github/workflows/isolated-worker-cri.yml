@@ -10,3 +10,5 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {persist-credentials: false}
       - run: bash ci/rehearsal/moscow-worker-cri.sh
+      - name: Exercise the exact gate and nine sockets in a private network namespace
+        run: bash ci/rehearsal/direct-gate-netns.sh
