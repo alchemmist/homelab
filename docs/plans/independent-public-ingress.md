@@ -2070,3 +2070,13 @@ Legacy CNI-owner sequencing is unchanged. 86 relay/deadline tests passed;
 this is not sudden-worker-loss recovery when CRI was already unavailable.
 The [Dec 4 external TLS observation](https://github.com/alchemmist/homelab/actions/runs/47358200488)
 passed without requesting issuance. Ordinary renewal remains a future gate.
+
+[Disposable tunnel handoff 47358904258](https://github.com/alchemmist/homelab/actions/runs/47358904258):
+three new WireGuard client identities, each with a fresh authenticated handshake
+and a 1000-byte echo reply, through gated Traefik, a systemd-controlled native
+kernel WG fixture on UDP 32085, and readmitted Traefik. Verified release of all
+nine sockets before each new owner, and removed each fixture peer afterwards.
+This native fixture is not Moscow Xray, the worker stop phase still runs
+separately, and no production credentials or network routes were used. Earlier
+47358666845 stopped on the first direct payload without a useful trace; adding
+bounded header diagnostics yielded a passing run, not proof of a timing fix.
