@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 d=$(mktemp -d); ns=fixture-direct-gate; name=fixture-direct-controller
-cleanup(){ sudo systemctl stop fixture-native-wg.service >/dev/null 2>&1 || true; sudo ip netns del fixture-wg-client >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true; sudo ip netns del "$ns" || true; sudo rm -rf "$d"; }; trap cleanup EXIT
+cleanup(){ sudo systemctl stop fixture-native-xray.service >/dev/null 2>&1 || true; sudo ip netns del fixture-wg-client >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true; sudo ip netns del "$ns" || true; sudo rm -rf "$d"; }; trap cleanup EXIT
 img=rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
 docker pull "$img" >/dev/null
 cc -static -O2 -Wall -Wextra -Werror tools/watchdog/direct-gate/main.c -o "$d/gate"
@@ -56,8 +56,20 @@ vpn_payload(){
 start; wait_owner; check owned "$p"; vpn_payload direct; sudo rm "$d/owner/direct"; check owned "$p"; [[ $(owner) == "$p" ]]; sudo kill -TERM "$p"
 for _ in {1..40}; do [[ -z $(owner) ]] && break; sleep .3; done; [[ -z $(owner) ]]; start; sleep 1
 [[ $(docker top "$name" -eo pid,comm|awk '$2=="gate"{n++} END{print n+0}') == 1 ]]; check free 0
-# Native fixture uses kernel WireGuard itself, not the production Xray relay.
-sudo systemd-run --unit fixture-native-wg --property=Type=oneshot --property=RemainAfterExit=yes --property="NetworkNamespacePath=/run/netns/$ns" --property="ExecStop=/usr/bin/wg set vpnfixture listen-port 49885" /usr/bin/wg set vpnfixture listen-port 32085
-[[ $(in_ns wg show vpnfixture listen-port) == 32085 ]]; vpn_payload native
-sudo systemctl stop fixture-native-wg.service; [[ $(in_ns wg show vpnfixture listen-port) == 49885 ]]; check free 0
+# Use only the public release if its executable matches production byte-for-byte.
+curl -qfsSL --proto '=https' --max-time 60 https://github.com/XTLS/Xray-core/releases/download/v26.10.21/Xray-linux-64.zip -o "$d/xray.zip"
+unzip -p "$d/xray.zip" xray > "$d/xray"; chmod 755 "$d/xray"
+echo "a27e3f95ab6ce270956d0cecd32eda4686a811afc71c64a6a734a3dede14883e  $d/xray" | sha256sum --check
+cat > "$d/native.json" <<'JSON'
+{"inbounds":[{"listen":"91.189.82.238","port":32085,"protocol":"dokodemo-door","settings":{"address":"127.0.0.1","port":49885,"network":"udp"}}],"outbounds":[{"protocol":"freedom"}]}
+JSON
+sudo systemd-run --unit fixture-native-xray --property=Type=exec --property="NetworkNamespacePath=/run/netns/$ns" "$d/xray" run -config "$d/native.json"
+for _ in {1..20}; do [[ $(in_ns ss -Hlun 'sport = :32085' |wc -l) == 1 ]] && break; sleep .1; done
+vpn_payload native-xray
+mkdir "$d/coordinator"
+coproc WITNESS { python3 -u -c 'import sys; from pathlib import Path; from tools.watchdog.runtime.coordinator import serve; sys.exit(serve(Path(sys.argv[1]),"socrat-4",sys.stdin.buffer,sys.stdout.buffer))' "$d/coordinator"; }
+witness_pid=$WITNESS_PID; read -r -t 5 ack <&"${WITNESS[0]}"; [[ $ack == LOCKED && $(cat "$d/coordinator/transition.claim") == socrat-4 ]]
+sudo systemctl stop fixture-native-xray.service; check free 0
 sudo touch "$d/owner/direct"; wait_owner; check owned "$p"; vpn_payload returned-direct
+printf 'COMMIT\n' >&"${WITNESS[1]}"; read -r -t 5 ack <&"${WITNESS[0]}"; [[ $ack == RELEASED ]]; wait "$witness_pid"; [[ ! -e $d/coordinator/transition.claim ]]
+echo 'fixture coordinator released after confirmed direct payload'
