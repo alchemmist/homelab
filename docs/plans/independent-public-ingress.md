@@ -1365,3 +1365,21 @@ through the intended entrance without changing monitor configuration. Record
 which dependencies remained reachable. For rollback, revert desired placement,
 verify the two-site endpoints and repeat both status-name checks. Neither
 rollback nor a survivor test has been performed by the Helm rehearsal.
+
+### NL public TCP/443 transition (2026-12-04)
+
+`a9facfb6a` selects the local SNI front through a TCP-only Service for
+109.120.141.60:443 with `externalTrafficPolicy: Local`. The selected ready
+endpoint was socrat-2, 10.250.0.2:19444. UDP/443 and mesh TCP/443 were not
+published by this Service. A non-allowlisted source received 403 on the VPN
+transport path through the staged front. This is not an authenticated VPN test.
+
+Rollback removed only `traefik-edge/nl-public-web-tcp` after Git disabled its
+publication (auto-prune is off). From HOME, 36/36 native responses matched on
+the old owner, but 0/36 leaves matched the new CertificateRequests. After
+republication the same source matched 36/36 leaves **and** native responses.
+[Hosted runner 47241125335](https://github.com/alchemmist/homelab/actions/runs/47241125335)
+independently passed the address-pinned NL checks. The workstation timed out
+before TLS during the first attempt; these observations do not diagnose or
+resolve its network path. No self-IP DNS publication or Moscow handoff is
+implied by this transition.
