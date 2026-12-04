@@ -1,0 +1,63 @@
+"""Compile an alternative fixed-destination Moscow relay; no node/API transport."""
+
+import argparse
+import json
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+FRONT = "10.43.83.244"  # Fixed by moscow-owner-service.yaml; node DNS has no svc zone.
+TCP = (80, 443, 32053, 32083, 32084)
+UDP = (443, 32085, 32086)
+PREVIEW = {
+    80: 48080,
+    443: 48443,
+    32053: 42053,
+    32083: 42083,
+    32084: 42084,
+    32085: 42085,
+    32086: 42086,
+}
+
+
+def render(preview: bool) -> dict:
+    """Keep the old eight socket/protocol pairs; only web TCP changes destination."""
+    old = json.loads((ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text())
+    tcp, udp = old["inbounds"]
+    expected = "10.250.0.2"
+    assert tcp["settings"]["rewriteAddress"] == udp["settings"]["rewriteAddress"] == expected
+    assert tcp["port"] == ",".join(map(str, TCP)) and udp["port"] == ",".join(map(str, UDP))
+    assert old["outbounds"] == [
+        {"tag": "fixed-destination", "protocol": "freedom", "sendThrough": "10.250.0.40"}
+    ]
+    ib = []
+    web = []
+    for proto, ports, model in [("tcp", TCP, tcp), ("udp", UDP, udp)]:
+        for port in ports:
+            local = proto == "tcp" and port in (80, 443)
+            tag = f"{proto}-{port}"
+            cfg = {
+                **model,
+                "tag": tag,
+                "listen": "127.0.0.1" if preview else model["listen"],
+                "port": PREVIEW[port] if preview else port,
+                "settings": {
+                    **model["settings"],
+                    "rewriteAddress": FRONT if local else expected,
+                    "rewritePort": port,
+                },
+            }
+            ib.append(cfg)
+            if local:
+                web.append(tag)
+    return {
+        **old,
+        "inbounds": ib,
+        "outbounds": [*old["outbounds"], {"tag": "local-web", "protocol": "freedom"}],
+        "routing": {"rules": [{"type": "field", "inboundTag": web, "outboundTag": "local-web"}]},
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=("preview", "live-candidate"))
+    print(json.dumps(render(parser.parse_args().mode == "preview"), sort_keys=True, indent=2))

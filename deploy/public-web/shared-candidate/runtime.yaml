@@ -13,7 +13,7 @@ kind: Deployment
 metadata: {name: shared-entry-moscow, namespace: public-entry-private}
 spec:
   # Keep the existing object/immutable selector; site is placement, not routing policy.
-  replicas: 3
+  replicas: 4
   strategy:
     type: RollingUpdate
     rollingUpdate: {maxSurge: 0, maxUnavailable: 1}
@@ -30,7 +30,7 @@ spec:
               - matchExpressions:
                   - key: kubernetes.io/hostname
                     operator: In
-                    values: [socrat-0, socrat-2, socrat-4]
+                    values: [socrat-0, socrat-1, socrat-2, socrat-4]
         podAntiAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
             - labelSelector: {matchLabels: {app: shared-entry-moscow}}
@@ -45,6 +45,7 @@ spec:
         runAsNonRoot: true
         runAsUser: 65532
         runAsGroup: 65532
+        fsGroup: 65532
         seccompProfile: {type: RuntimeDefault}
         sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "0"}]
       containers:
@@ -70,4 +71,177 @@ spec:
           volumeMounts: [{name: graph, mountPath: /dynamic, readOnly: true}]
       volumes:
         - name: graph
-          configMap: {name: shared-entry-config}
+          projected:
+            defaultMode: 288  # 0440
+            sources:
+              - configMap: {name: shared-entry-config}
+              - secret:
+                  name: entrance-monori-tls
+                  items:
+                    - {key: tls.crt, path: monori.crt}
+                    - {key: tls.key, path: monori.key}
+              - secret:
+                  name: entrance-blog-tls
+                  items:
+                    - {key: tls.crt, path: blog.crt}
+                    - {key: tls.key, path: blog.key}
+              - secret:
+                  name: entrance-afbbccedce61ac9c-tls
+                  items:
+                    - {key: tls.crt, path: entrance-afbbccedce61ac9c.crt}
+                    - {key: tls.key, path: entrance-afbbccedce61ac9c.key}
+              - secret:
+                  name: entrance-5acaf311f363e178-tls
+                  items:
+                    - {key: tls.crt, path: entrance-5acaf311f363e178.crt}
+                    - {key: tls.key, path: entrance-5acaf311f363e178.key}
+              - secret:
+                  name: entrance-e205ccfdb7e6c254-tls
+                  items:
+                    - {key: tls.crt, path: entrance-e205ccfdb7e6c254.crt}
+                    - {key: tls.key, path: entrance-e205ccfdb7e6c254.key}
+              - secret:
+                  name: entrance-735b9a847f8844ba-tls
+                  items:
+                    - {key: tls.crt, path: entrance-735b9a847f8844ba.crt}
+                    - {key: tls.key, path: entrance-735b9a847f8844ba.key}
+              - secret:
+                  name: entrance-5b9ddcffe32cd4a8-tls
+                  items:
+                    - {key: tls.crt, path: entrance-5b9ddcffe32cd4a8.crt}
+                    - {key: tls.key, path: entrance-5b9ddcffe32cd4a8.key}
+              - secret:
+                  name: entrance-161f63e2cd647a51-tls
+                  items:
+                    - {key: tls.crt, path: entrance-161f63e2cd647a51.crt}
+                    - {key: tls.key, path: entrance-161f63e2cd647a51.key}
+              - secret:
+                  name: entrance-ea5c8fdda905e8ee-tls
+                  items:
+                    - {key: tls.crt, path: entrance-ea5c8fdda905e8ee.crt}
+                    - {key: tls.key, path: entrance-ea5c8fdda905e8ee.key}
+              - secret:
+                  name: entrance-af7b4320eaaef514-tls
+                  items:
+                    - {key: tls.crt, path: entrance-af7b4320eaaef514.crt}
+                    - {key: tls.key, path: entrance-af7b4320eaaef514.key}
+              - secret:
+                  name: entrance-7d911137493dd290-tls
+                  items:
+                    - {key: tls.crt, path: entrance-7d911137493dd290.crt}
+                    - {key: tls.key, path: entrance-7d911137493dd290.key}
+              - secret:
+                  name: entrance-e4256b984dd3f9f4-tls
+                  items:
+                    - {key: tls.crt, path: entrance-e4256b984dd3f9f4.crt}
+                    - {key: tls.key, path: entrance-e4256b984dd3f9f4.key}
+              - secret:
+                  name: entrance-3a33873695aa4e71-tls
+                  items:
+                    - {key: tls.crt, path: entrance-3a33873695aa4e71.crt}
+                    - {key: tls.key, path: entrance-3a33873695aa4e71.key}
+              - secret:
+                  name: entrance-fceed8ff103468e3-tls
+                  items:
+                    - {key: tls.crt, path: entrance-fceed8ff103468e3.crt}
+                    - {key: tls.key, path: entrance-fceed8ff103468e3.key}
+              - secret:
+                  name: entrance-2d9921fc94e1166a-tls
+                  items:
+                    - {key: tls.crt, path: entrance-2d9921fc94e1166a.crt}
+                    - {key: tls.key, path: entrance-2d9921fc94e1166a.key}
+              - secret:
+                  name: entrance-95875a53fe16fa7e-tls
+                  items:
+                    - {key: tls.crt, path: entrance-95875a53fe16fa7e.crt}
+                    - {key: tls.key, path: entrance-95875a53fe16fa7e.key}
+              - secret:
+                  name: entrance-b0594e201b2f871d-tls
+                  items:
+                    - {key: tls.crt, path: entrance-b0594e201b2f871d.crt}
+                    - {key: tls.key, path: entrance-b0594e201b2f871d.key}
+              - secret:
+                  name: entrance-387e22383419baeb-tls
+                  items:
+                    - {key: tls.crt, path: entrance-387e22383419baeb.crt}
+                    - {key: tls.key, path: entrance-387e22383419baeb.key}
+              - secret:
+                  name: entrance-560c3a11f8ae2160-tls
+                  items:
+                    - {key: tls.crt, path: entrance-560c3a11f8ae2160.crt}
+                    - {key: tls.key, path: entrance-560c3a11f8ae2160.key}
+              - secret:
+                  name: entrance-81640ea2fdbdea95-tls
+                  items:
+                    - {key: tls.crt, path: entrance-81640ea2fdbdea95.crt}
+                    - {key: tls.key, path: entrance-81640ea2fdbdea95.key}
+              - secret:
+                  name: entrance-5b682b4ae7f4eb3e-tls
+                  items:
+                    - {key: tls.crt, path: entrance-5b682b4ae7f4eb3e.crt}
+                    - {key: tls.key, path: entrance-5b682b4ae7f4eb3e.key}
+              - secret:
+                  name: entrance-099c8385608181c8-tls
+                  items:
+                    - {key: tls.crt, path: entrance-099c8385608181c8.crt}
+                    - {key: tls.key, path: entrance-099c8385608181c8.key}
+              - secret:
+                  name: entrance-91bfb402a7732b51-tls
+                  items:
+                    - {key: tls.crt, path: entrance-91bfb402a7732b51.crt}
+                    - {key: tls.key, path: entrance-91bfb402a7732b51.key}
+              - secret:
+                  name: entrance-21ce7a852a4ab14c-tls
+                  items:
+                    - {key: tls.crt, path: entrance-21ce7a852a4ab14c.crt}
+                    - {key: tls.key, path: entrance-21ce7a852a4ab14c.key}
+              - secret:
+                  name: entrance-6e4a8e1c9db64575-tls
+                  items:
+                    - {key: tls.crt, path: entrance-6e4a8e1c9db64575.crt}
+                    - {key: tls.key, path: entrance-6e4a8e1c9db64575.key}
+              - secret:
+                  name: entrance-b02bb7752a91c713-tls
+                  items:
+                    - {key: tls.crt, path: entrance-b02bb7752a91c713.crt}
+                    - {key: tls.key, path: entrance-b02bb7752a91c713.key}
+              - secret:
+                  name: entrance-ec687acd38c69c0c-tls
+                  items:
+                    - {key: tls.crt, path: entrance-ec687acd38c69c0c.crt}
+                    - {key: tls.key, path: entrance-ec687acd38c69c0c.key}
+              - secret:
+                  name: entrance-c6888f27c0aef6e6-tls
+                  items:
+                    - {key: tls.crt, path: entrance-c6888f27c0aef6e6.crt}
+                    - {key: tls.key, path: entrance-c6888f27c0aef6e6.key}
+              - secret:
+                  name: entrance-02510c87f8e140a6-tls
+                  items:
+                    - {key: tls.crt, path: entrance-02510c87f8e140a6.crt}
+                    - {key: tls.key, path: entrance-02510c87f8e140a6.key}
+              - secret:
+                  name: entrance-30cbaef44b7dbdfa-tls
+                  items:
+                    - {key: tls.crt, path: entrance-30cbaef44b7dbdfa.crt}
+                    - {key: tls.key, path: entrance-30cbaef44b7dbdfa.key}
+              - secret:
+                  name: entrance-be4e8b4ac1cd9c1f-tls
+                  items:
+                    - {key: tls.crt, path: entrance-be4e8b4ac1cd9c1f.crt}
+                    - {key: tls.key, path: entrance-be4e8b4ac1cd9c1f.key}
+              - secret:
+                  name: entrance-5670fdf922e167bd-tls
+                  items:
+                    - {key: tls.crt, path: entrance-5670fdf922e167bd.crt}
+                    - {key: tls.key, path: entrance-5670fdf922e167bd.key}
+              - secret:
+                  name: entrance-7398efef1ad2d175-tls
+                  items:
+                    - {key: tls.crt, path: entrance-7398efef1ad2d175.crt}
+                    - {key: tls.key, path: entrance-7398efef1ad2d175.key}
+              - secret:
+                  name: entrance-4aeb5258ffa615bd-tls
+                  items:
+                    - {key: tls.crt, path: entrance-4aeb5258ffa615bd.crt}
+                    - {key: tls.key, path: entrance-4aeb5258ffa615bd.key}

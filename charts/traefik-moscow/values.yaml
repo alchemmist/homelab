@@ -1,7 +1,11 @@
 ---
 rehearsal: false
+localMonoriPassthrough: false
+managedWebFront: false
 # Offline handoff candidate. Never enable while the legacy relay owns these ports.
 publicHostPorts: false
+# Admit only the eight intended data sockets after the public owner is fenced.
+publicDataIngress: false
 # Empty denies external probes. Only one approved client address may be admitted.
 httpWitnessCIDR: ""
 image: >-

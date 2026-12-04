@@ -1,5 +1,22 @@
+{{- if not (kindIs "bool" .Values.localMonoriPassthrough) }}{{ fail "localMonoriPassthrough requires a boolean" }}{{ end }}
 {{- if not (kindIs "bool" .Values.publicHostPorts) }}{{ fail "publicHostPorts requires a boolean" }}{{ end }}
 {{- if and .Values.publicHostPorts (not .Values.rehearsal) }}{{ fail "publicHostPorts requires the controller" }}{{ end }}
+{{- $front := .Values.managedWebFront }}
+{{- if not (kindIs "bool" $front) }}{{ fail "managedWebFront requires a boolean" }}{{ end }}
+{{- $sni := dict }}
+{{- $http := dict }}
+{{- if $front }}
+{{- if not (and .Values.rehearsal .Values.localMonoriPassthrough) }}{{ fail "private file provider required" }}{{ end }}
+{{- range $ns, $rows := .Values.hosts }}{{- range $host, $policy := $rows }}
+{{- if and (eq $policy.dns "managed") (eq (default "web" $policy.route) "web") }}
+{{- if not (regexMatch `^([a-z0-9-]+\.)*alchemmist\.xyz$` $host) }}{{ fail "invalid managed hostname" }}{{ end }}
+{{- $_ := set $sni (printf "HostSNI(`%s`)" $host) true }}
+{{- $_ := set $http (printf "Host(`%s`)" $host) true }}
+{{- end }}{{- end }}{{- end }}
+{{- if not $sni }}{{ fail "managed entrance catalog required" }}{{ end }}
+{{- end }}
+{{- if not (kindIs "bool" .Values.publicDataIngress) }}{{ fail "publicDataIngress requires a boolean" }}{{ end }}
+{{- if and .Values.publicDataIngress (not (and $front .Values.publicHostPorts)) }}{{ fail "publicDataIngress requires the managed public front" }}{{ end }}
 {{- $witness := .Values.httpWitnessCIDR }}
 {{- if not (kindIs "string" $witness) }}{{ fail "httpWitnessCIDR requires a string" }}{{ end }}
 {{- if $witness }}
@@ -30,6 +47,10 @@ spec:
         - name: traefik
           image: {{ .Values.image | quote }}
           args:
+{{- if .Values.localMonoriPassthrough }}
+            - --providers.file.filename=/entry/monori.yaml
+            - --providers.file.watch=true
+{{- end }}
             - --providers.kubernetesingress=true
             - --providers.kubernetesingress.ingressclass=traefik
             - --providers.kubernetesingress.namespaces={{ join "," .Values.watchNamespaces }}
@@ -44,6 +65,9 @@ spec:
             - --entrypoints.web.asdefault=true
             - --entrypoints.websecure.address=:8443/tcp
             - --entrypoints.websecure.asdefault=true
+{{- if $front }}
+            - --entrypoints.sharedweb.address=:10443/tcp
+{{- end }}
             - --entrypoints.websecure.http.tls=true
             - --entrypoints.health.address=:19090/tcp
             - --ping=true
@@ -56,7 +80,7 @@ spec:
           ports:
             - {name: health, containerPort: 19090, protocol: TCP}
 {{- if .Values.publicHostPorts }}
-{{- range $proto, $bindings := dict "TCP" (list (list 80 8080) (list 443 8443) (list 32053 32053) (list 32083 32083) (list 32084 32084)) "UDP" (list (list 443 8443) (list 32085 32085) (list 32086 32086)) }}
+{{- range $proto, $bindings := dict "TCP" (list (list 80 8080) (list 443 (ternary 10443 8443 $front)) (list 32053 32053) (list 32083 32083) (list 32084 32084)) "UDP" (list (list 443 8443) (list 32085 32085) (list 32086 32086)) }}
 {{- range $bindings }}
             - {containerPort: {{ index . 1 }}, hostPort: {{ index . 0 }}, hostIP: 91.189.82.238, protocol: {{ $proto }}}
 {{- end }}
@@ -66,6 +90,93 @@ spec:
           livenessProbe: {httpGet: {path: /ping, port: health}, initialDelaySeconds: 10}
           resources: {requests: {cpu: 50m, memory: 64Mi}, limits: {memory: 192Mi}}
           securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+{{- if .Values.localMonoriPassthrough }}
+          volumeMounts: [{name: local-sni, mountPath: /entry, readOnly: true}]
+      volumes:
+        - name: local-sni
+          configMap: {name: moscow-local-sni}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: moscow-local-sni, namespace: traefik-moscow}
+data:
+  monori.yaml: |
+    http:
+      routers:
+{{- if $front }}
+        managed-http01:
+          rule: ({{ keys $http | sortAlpha | join " || " }}) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
+          priority: 50
+          entryPoints: [web]
+          service: managed-http01
+        managed-redirect:
+          rule: {{ keys $http | sortAlpha | join " || " }}
+          priority: 2
+          entryPoints: [web]
+          middlewares: [managed-redirect]
+          service: noop@internal
+{{- range $id, $host := dict "apex" "alchemmist.xyz" "www" "www.alchemmist.xyz" }}
+        blog-{{ $id }}-http01:
+          rule: Host(`{{ $host }}`) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
+          priority: 100
+          entryPoints: [web]
+          service: blog-{{ $id }}-http01
+{{- end }}
+{{- end }}
+        monori-http01:
+          priority: 100
+          rule: Host(`monori.alchemmist.xyz`) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
+          entryPoints: [web]
+          service: monori-http01
+{{- if $front }}
+      middlewares:
+        managed-redirect:
+          redirectScheme: {scheme: https, permanent: true}
+{{- end }}
+      services:
+{{- if $front }}
+        managed-http01:
+          loadBalancer:
+            servers: [{url: 'http://entrance-fleet-challenge.traefik-edge.svc.cluster.local:8080'}]
+{{- range $id := list "apex" "www" }}
+        blog-{{ $id }}-http01:
+          loadBalancer:
+            servers: [{url: 'http://entrance-blog-{{ $id }}-challenge.blog.svc.cluster.local:8080'}]
+{{- end }}
+{{- end }}
+        monori-http01:
+          loadBalancer:
+            passHostHeader: true
+            servers: [{url: 'http://entrance-monori-challenge.monori.svc.cluster.local:8080'}]
+    tcp:
+      routers:
+{{- if $front }}
+        managed-web:
+          rule: {{ keys $sni | sortAlpha | join " || " }}
+          entryPoints: [sharedweb]
+          tls: {passthrough: true}
+          service: local-monori
+        vpn-sni:
+          rule: HostSNI(`vpn.alchemmist.xyz`)
+          entryPoints: [sharedweb]
+          tls: {passthrough: true}
+          service: private-vpn
+{{- end }}
+        local-monori:
+          rule: HostSNI(`monori.alchemmist.xyz`)
+          entryPoints: [websecure]
+          tls: {passthrough: true}
+          service: local-monori
+      services:
+{{- if $front }}
+        private-vpn:
+          loadBalancer:
+            servers: [{address: 'vpn-transit.vpn-transit.svc.cluster.local:443'}]
+{{- end }}
+        local-monori:
+          loadBalancer:
+            servers: [{address: 'local-entrance.public-entry-private.svc.cluster.local:443'}]
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -94,6 +205,14 @@ spec:
   ingress:
     - from:
         - podSelector: {matchLabels: {homelab.alchemmist.xyz/moscow-probe: "true"}}
+{{- if .Values.publicDataIngress }}
+    - from: [{ipBlock: {cidr: 0.0.0.0/0}}]
+      ports:
+{{- range $net, $ports := dict "TCP" (list 8080 10443 32053 32083 32084) "UDP" (list 8443 32085 32086) }}
+{{- range $ports }}
+        - {protocol: {{ $net }}, port: {{ . }}}
+{{- end }}{{- end }}
+{{- end }}
 {{- if $witness }}
     - from: [{ipBlock: {cidr: {{ $witness | quote }}}}]
       ports: [{protocol: TCP, port: 8080}]
