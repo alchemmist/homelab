@@ -3,11 +3,11 @@ name: Source-independent synthetic PostgreSQL recovery
 on: workflow_dispatch
 permissions: {contents: read}
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: pg18-disposable-recovery
+  cancel-in-progress: true
 jobs:
   recipient:
-    name: Recipient
+    name: Generate disposable keypair and certificate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -27,7 +27,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   source:
-    name: Source
+    name: Encrypt synthetic payload with disposable certificate
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     needs: [recipient]
@@ -46,7 +46,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
   restore:
-    name: Restore
+    name: Decrypt and verify synthetic recovery bundle
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     needs: [source]

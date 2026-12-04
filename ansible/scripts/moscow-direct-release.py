@@ -5,10 +5,10 @@ import argparse
 import fcntl
 import hashlib
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 OLD = Path("/usr/local/lib/homelab-watchdog-923148527")
 NEW = OLD.with_name("homelab-watchdog-6531d9e8e")
