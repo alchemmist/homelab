@@ -1671,3 +1671,26 @@ External wire 47323860469/47323864950/47323869969: trusted leaves 108/108;
 matched native responses 36+36+32. Moscow: Monori, n8n and PR Agent pre-TLS
 timeouts, OpenHands unverified authorization flow. Renewal observation
 47322117951 classified all 36 names as baseline on all three sites.
+
+### Matched failed request and tokenless direct-owner render
+
+Captured only test-client packet lengths at HOME, the exact authorized public
+Moscow tuple and a dedicated copy of the Xray relay. In the **same failed AWG
+UDP SOA interval**, 35 outbound and 22 returning lengths matched in order at
+all three observation points including both sides of Xray. HTTPS 200 and TCP
+SOA passed. This is not a full-payload comparison and does not localize loss
+beyond the measured interfaces. In two further tagged AWG trials all 12 UDP
+transactions appeared as matching questions and answers on NL and ns3; the
+one failing WG transaction per trial was *not* tagged. An independent NL→ns3
+fixed-tuple UDP control passed 24/24. No conclusion that Knot, Xray or the
+provider dropped the earlier query. External run 47323942881: authoritative
+432/432 and system-first TLS passed; the separate complete TLS step failed.
+
+The direct socket pair now has an opt-in Helm Deployment (disabled by default)
+with parked/mesh/public modes, unchanged managed web graph and dedicated VPN
+routes to the ordinary private Service. Kubernetes admission dry-run accepted
+all three modes. A pinned CRI/inode verifier required all eight mesh listeners
+plus the one explicitly local compatibility socket on the real fixture; public
+mode correctly rejected that same Pod. Competing wildcard/duplicate/extra
+sockets, incomplete claims and UID/process changes fail closed. Chart rendering
+and ownership inspection do not activate the owner or replace a recovery drill.

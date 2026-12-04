@@ -28,7 +28,17 @@ def test_moscow_private_rehearsal() -> None:
     ]
     # Rehearsal must not alter the single public owner; compare with the
     # same production gate enabled, without any rehearsal resources.
-    gated = render({**relay, **no_overrides, "inline_values": {"warmReturnGate": True}})
+    gated = [
+        d
+        for d in render(
+            {
+                **relay,
+                **no_overrides,
+                "inline_values": {"warmReturnGate": True, "localWebDestination": True},
+            }
+        )
+        if d["kind"] == "Deployment"
+    ]
     assert matching == gated and len(gated) == 1
     assert matching[0]["spec"]["template"]["spec"]["containers"][0]["command"] == [
         "/run/relay-gate"
