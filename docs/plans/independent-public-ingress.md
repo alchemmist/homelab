@@ -2171,3 +2171,21 @@ NL in 1.87 seconds. This is a successful control, not a diagnosis of the
 previous timeout. Added an unprivileged NL socket sampling helper and split
 future client timestamps by path index for attribution without logging paths,
 response data or headers. No acceptance budget or production setting changed.
+
+[Path-index observation 47364844187](https://github.com/alchemmist/homelab/actions/runs/47364844187):
+all seven TLS/path checks passed, including both Rancher paths. Used the NL
+translated-listener sampler within the announced window. This does not resolve
+the earlier timeout. Further successful repeats alone add no acceptance gate.
+
+Prepared `ansible/scripts/moscow-direct-release.py` for the privileged
+923148527 -> 6531d9e8e CLI release step. Run the reviewed script from a
+trusted root-owned copy with the staged `relay.py` as the sole positional
+argument; default mode verifies the old direct baseline without installation.
+`--apply` requires the same old release, the pinned old/new relay digests,
+an unused target directory, an active timer and exclusive relay lock.
+Checks both releases against the same socket owner/HTTP 101 before publishing
+the link atomically and checks the owner after publication. A failed
+postcondition restores the old link and verifies ownership again; a retained
+candidate directory requires inspection, not blind replay. This changes no
+unit, permit or fallback state and does not arm a return. 89 release/relay/
+deadline tests passed; the privileged operation has not been run on Moscow.
