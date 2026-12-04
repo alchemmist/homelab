@@ -300,7 +300,7 @@ def policies(resource: Mapping[str, object]) -> list[tuple[str, str]]:
     ):
         errors.append(
             (
-                "cluster-admin-binding",
+                "cluster-admin-role-binding",
                 "Cluster admin requires an explicit owner-reviewed exception",
             )
         )
@@ -314,6 +314,11 @@ RELEASE_PEERS = {
     "litellm-2": ("litellm-0", "Service", "litellm"),
     "open-terminal-0": ("open-webui-0", "Deployment", "open-webui"),
     "rustfs-0": ("authentik-0", "Service", "authentik-server"),
+}
+
+FOUNDATION_STUB: dict[str, object] = {
+    "id": "authentik-foundation",
+    "source": "deploy/authentik/foundation.yaml",
 }
 
 
@@ -469,12 +474,23 @@ def schema_findings(
     return findings
 
 
-def policy_findings(*, target: RenderTarget, resource: RenderedObject, key: str) -> list[Finding]:
-    """Return Homelab ownership/data/image policy findings for one object."""
-    return [
-        finding(rule, target["source"], 1, message, key + "|" + message)
-        for rule, message in policies(resource)
-    ]
+def policy_findings(
+    *,
+    target: RenderTarget,
+    resource: RenderedObject,
+    key: str,
+) -> list[Finding]:
+    """Return Homelab ownership/data/image policy findings for one object.
+
+    Every contract is reported from the rendered object itself. Nothing here is
+    pinnable: an immutable image reference, a retaining PersistentVolume and a
+    cluster-admin binding are facts the object must carry, not facts an
+    out-of-band provider can assert.
+    """
+    findings: list[Finding] = []
+    for rule, message in policies(resource):
+        findings.append(finding(rule, target["source"], 1, message, key + "|" + message))
+    return findings
 
 
 def library_consumer(target: RenderTarget, selected: list[RenderTarget]) -> RenderTarget | None:
@@ -599,13 +615,10 @@ def check(*, validate: bool = True) -> tuple[list[Finding], int, list[str]]:
             continue
         peers = context_peers(target, selected, renders)
         if target["id"] == "authentik-0":
-            peers = authentik_accounts()
+            accounts = authentik_accounts()
+            peers = accounts
             # Do not discard the foundation accounts' own lint diagnostics.
-            foundation: dict[str, object] = {
-                "id": "authentik-foundation",
-                "source": "deploy/authentik/foundation.yaml",
-            }
-            findings.extend(kube_lint(foundation, peers) if peers else [])
+            findings.extend(kube_lint(FOUNDATION_STUB, accounts) if accounts else [])
         findings.extend(kube_lint(target, resources, peers))
         object_findings_results = object_findings(
             target=target, resources=resources, validate=validate
