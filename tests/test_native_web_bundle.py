@@ -214,3 +214,18 @@ def test_observed_idp_does_not_promote_pending_wall_or_shadow_password_owner() -
             and router["service"] == "idp-password-self-service"
         )
     assert all("middlewares" not in router for router in routers.values())
+
+
+def test_staged_syncthing_gateway_has_no_public_bypass():
+    docs = bundle.manifests("syncthing")
+    gateway = [d for d in docs if d["metadata"]["name"] == "syncthing-browser-oidc"]
+    assert {d["kind"] for d in gateway} == {"Deployment", "Service"}
+    service = next(d["spec"] for d in gateway if d["kind"] == "Service")
+    assert service.get("type", "ClusterIP") == "ClusterIP"
+    pod = next(d for d in gateway if d["kind"] == "Deployment")["spec"]["template"]
+    assert service["selector"] == pod["metadata"]["labels"]
+    args = pod["spec"]["containers"][0]["args"]
+    assert "--allowed-group=syncthing-web-admins" in args
+    assert "--code-challenge-method=S256" in args
+    assert "--redirect-url=https://sync.socrat.alchemmist.xyz/oauth2/callback" in args
+    assert not any(a.startswith("--skip-auth-") for a in args)
