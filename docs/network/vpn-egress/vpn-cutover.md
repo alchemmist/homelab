@@ -242,3 +242,17 @@ DNS transport passed. Removed both witness directories. No public socket owner,
 DNS publication or host routing change. This proves private authenticated
 payload and fresh-handshake revocation, not existing-session termination,
 fixed-tuple public continuity, rollback, or sole-survivor acceptance.
+
+### Old public Moscow owner baseline — 4 December 2026 UTC
+
+Two fresh, individually enrolled synthetic clients from HOME used fixed outer
+UDP ports 49085/49086 to Moscow 32085/32086. Each established a fresh encrypted
+handshake and received verified HTTPS 200 from example.com through its tunnel.
+Both also returned the expected authoritative alchemmist.xyz SOA over UDP and
+TCP from ns3 (serial 1796377065). The encrypted UDP socket was opened before
+entering a disposable network namespace; only the proof interface had the /32
+routes to the selected HTTPS and DNS destinations. No host routing change.
+The original HOME SOA target failed on both transports through both tunnels;
+the same target also timed out when queried directly from NL. The ns3 result
+is a separate positive control, not a HOME success or a provider diagnosis.
+These are pre-handoff observations only, not post-cutover or revocation proof.
