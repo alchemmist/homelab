@@ -105,7 +105,8 @@ data:
       routers:
 {{- if $front }}
         managed-http01:
-          rule: ({{ keys $http | sortAlpha | join " || " }}) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
+          {{- /* ACME bootstrap only; do not enable browser SNI or redirects before issuance. */}}
+          rule: ({{ keys (merge (dict "Host(`sync.socrat.alchemmist.xyz`)" true) $http) | sortAlpha | join " || " }}) && PathPrefix(`/.well-known/acme-challenge/`) && Method(`GET`)
           priority: 50
           entryPoints: [web]
           service: managed-http01
