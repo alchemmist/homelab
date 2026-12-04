@@ -27,8 +27,6 @@ from test_triage import event, report
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from importlib.abc import Loader
-    from importlib.machinery import ModuleSpec
     from sqlite3 import Connection
     from typing import TypedDict
 
@@ -122,8 +120,11 @@ class EngineStorageTests(unittest.TestCase):
             "public_link_gateway",
             Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py",
         )
-        gateway = importlib.util.module_from_spec(cast("ModuleSpec", spec))
-        cast("Loader", cast("ModuleSpec", spec).loader).exec_module(gateway)
+        if spec is None or spec.loader is None:
+            msg = "MISSING_GATEWAY_MODULE"
+            raise Failure(msg)
+        gateway = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(gateway)
         urls = re.findall(
             r"\]\((https://(?:rustfs|spi-evidence)\.socrat\.alchemmist\.xyz/[^\s)]+)\)",
             body,
