@@ -19,7 +19,7 @@ from urllib.parse import parse_qsl, urlsplit
 
 import yaml
 
-from ci.quality import openhands_public_auth
+from ci.quality import openhands_public_auth, syncthing_browser_wire
 from ci.quality.public_dns_snapshot import observe, questions
 from ci.quality.public_web_catalog import CATALOG
 
@@ -128,6 +128,7 @@ JSON_FIELDS = {
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
 PATHS = {
+    syncthing_browser_wire.HOST: "/",
     SPI: "/",
     BOT: "/",
     MCP: "/mcp",
@@ -162,6 +163,7 @@ PATHS = {
 }
 MONORI_MODE = "/api/auth/oidc/status"
 ADDITIONAL = {
+    syncthing_browser_wire.HOST: ("/rest/system/config", "/sync/rest/system/config"),
     SPI: ("/login",),
     WEBUI_ALIAS: ("/api/models",),
     N8N: ("/rest/workflows",),
@@ -332,7 +334,7 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         "\\n%{response_code} %{content_type}"
         + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
         + ("\\n%header{www-authenticate}" if registry or host == MCP else "")
-        + ("\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE) else "")
+        + ("\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE, syncthing_browser_wire.HOST) else "")
         + CURL_PHASES + (" local-port=%{local_port}" if correlate else ""),
         url,
     ]
@@ -357,6 +359,19 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
             63: "oversize",
         }.get(r.returncode, "transfer-failed")
     output = r.stdout
+    if host == syncthing_browser_wire.HOST:
+        frame, sep, location = output.rpartition(b"\n")
+        body, meta_sep, meta = frame.rpartition(b"\n")
+        if not (sep and meta_sep):
+            return "invalid-response"
+        if path == "/":
+            try:
+                ok = meta.startswith(b"302 ") and syncthing_browser_wire.valid_login(location.decode("ascii"))
+            except ValueError:
+                ok = False
+        else:
+            ok = (meta, body, location) == (b"401 application/json", b"{}", b"")
+        return "matched" if ok else "unexpected-application-response"
     if host in (SPI, BOT, EVIDENCE, MCP):
         output, sep, header = output.rpartition(b"\n")
         body, frame, meta = output.rpartition(b"\n")
@@ -627,7 +642,7 @@ def main() -> int:
     if (
         set(ips) != EXPECTED_SITES
         or len(set(ips.values())) != len(EXPECTED_SITES)
-        or not set(PATHS) <= set(questions(catalog))
+        or set(PATHS) != set(questions(catalog))
     ):
         msg = "unreviewed inventory"
         raise ValueError(msg)
