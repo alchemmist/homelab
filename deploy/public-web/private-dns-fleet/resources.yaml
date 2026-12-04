@@ -94,6 +94,7 @@ data:
     spi-evidence.socrat IN A 109.173.40.247
     spi.socrat IN A 109.173.40.247
     status IN A 109.173.40.247
+    sync.socrat IN A 109.173.40.247
     umami IN A 109.173.40.247
     venice.socrat IN A 109.173.40.247
     wiki.socrat IN A 109.173.40.247
@@ -135,7 +136,7 @@ spec:
         app.kubernetes.io/instance: authority-home
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          c1b2833824e9e526517b2c2ceab458ee839d154162fecafa16e9b7b94b2c320e
+          eeadc3257c4355afec6bbe82b66b021f095537b41244de42909880297caafed5
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-0
@@ -277,6 +278,7 @@ data:
     spi-evidence.socrat IN A 91.189.82.238
     spi.socrat IN A 91.189.82.238
     status IN A 91.189.82.238
+    sync.socrat IN A 91.189.82.238
     umami IN A 91.189.82.238
     venice.socrat IN A 91.189.82.238
     wiki.socrat IN A 91.189.82.238
@@ -318,7 +320,7 @@ spec:
         app.kubernetes.io/instance: authority-moscow
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          b5dafb002d6a7ba4bfdf1085ec0bd2deb1f9fa10098a8a7e6b813bc301feae5b
+          a1c681372dfb13ed0a30281329ebf7226d3f3bf9fffcd3595bf5ab229b3f4977
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-4
@@ -460,6 +462,7 @@ data:
     spi-evidence.socrat IN A 109.120.141.60
     spi.socrat IN A 109.120.141.60
     status IN A 109.120.141.60
+    sync.socrat IN A 109.120.141.60
     umami IN A 109.120.141.60
     venice.socrat IN A 109.120.141.60
     wiki.socrat IN A 109.120.141.60
@@ -501,7 +504,7 @@ spec:
         app.kubernetes.io/instance: authority-nl
       annotations:
         homelab.alchemmist.xyz/zone-hash: >-
-          dc41a37da6807073d723bbba2da0b8e89678f9fa0cbc6fea80d4fbbcf402eeea
+          f8824857def6c2d6fc70d424ed82dff77e578d505b063afb82b4b97ef5f3cfec
     spec:
       nodeSelector:
         kubernetes.io/hostname: socrat-2

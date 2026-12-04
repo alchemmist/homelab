@@ -40,7 +40,7 @@ PINS = {
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "0d29c2dd71d477fb60601f99746689d7ea43d34fe17abc40046cc2ebb9c0826f",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
-    "syncthing": "e6cfb5e808d13faed24b34be262d329d85ea81a3d8bbb50333ced298957fb928",
+    "syncthing": "1d32106e215678181e4c875a8673b488741a5a4164faf7f5bb6d4659679ad970",
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
     "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
@@ -71,7 +71,13 @@ TARGETS = {
     "syncthing": (
         "syncthing",
         80,
-        {f"{n}.socrat.alchemmist.xyz": f"public-web-syncthing-{n}-tls" for n in (0, 1)},
+        {
+            **{
+                f"{n}.socrat.alchemmist.xyz": f"public-web-syncthing-{n}-tls"
+                for n in (0, 1)
+            },
+            "sync.socrat.alchemmist.xyz": "public-web-syncthing-browser-oidc-tls",
+        },
     ),
     "cats": ("cats", 80, {"cats.alchemmist.xyz": "cats-tls"}),
     "open-webui": (
@@ -158,6 +164,8 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
             service = f"public-web-{owner}-proxy"
         if owner == "syncthing":
             service = "public-web-syncthing-" + host.split(".")[0]
+        if host == "sync.socrat.alchemmist.xyz":
+            service = "syncthing-browser-oidc"
         if owner == "grafana-mcp":
             rule = f"Host(`{host}`) && (Path(`/mcp`) || PathPrefix(`/mcp/`))"
         services[service] = {
@@ -173,7 +181,7 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
             "priority": 160 if owner == "spi-triage" else len(rule.encode()),
             "service": service,
         }
-        if owner in {"openhands", "spi-triage"}:
+        if owner in {"openhands", "spi-triage"} or host == "sync.socrat.alchemmist.xyz":
             routers[host.replace(".", "-")]["observability"] = {
                 "accessLogs": False,
                 "tracing": False,

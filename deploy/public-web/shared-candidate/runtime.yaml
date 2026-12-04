@@ -86,6 +86,11 @@ spec:
                     - {key: tls.crt, path: blog.crt}
                     - {key: tls.key, path: blog.key}
               - secret:
+                  name: entrance-syncthing-browser-tls
+                  items:
+                    - {key: tls.crt, path: entrance-syncthing-browser.crt}
+                    - {key: tls.key, path: entrance-syncthing-browser.key}
+              - secret:
                   name: entrance-afbbccedce61ac9c-tls
                   items:
                     - {key: tls.crt, path: entrance-afbbccedce61ac9c.crt}
