@@ -2375,3 +2375,12 @@ PID file in sticky /tmp before jq printed the report. Do not infer either
 route success or failure from that step. Keep the PID file runner-owned in a
 private directory. Moscow's privileged external VPN witness exited zero;
 no ownership transfer or deadline was armed.
+
+[Restored full-matrix report 47400337685](https://github.com/alchemmist/homelab/actions/runs/47400337685):
+all 108 fixed HTTPS paths for the pre-cutover catalog matched; both TLS steps
+and the separate authoritative DNS snapshot passed. The combined advertised
+check still failed: HOME 71/72, one `dns-changed` before/after comparison;
+NL and Moscow each 72/72. The summary did not retain the HOME hostname or the
+two observations; this does not establish that the zone contents changed.
+No failed HTTPS source ports to correlate. Do not retry until green or count
+this as acceptance for the new Syncthing name or the Moscow failover drill.

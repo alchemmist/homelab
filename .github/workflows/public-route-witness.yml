@@ -85,6 +85,11 @@ jobs:
           # Keep only bounded decisions in the log, never headers, bodies or tokens.
           jq -e '{direct:.allDirectMatched, target:.sampledTargetMatched,
             https:.https,
+            dnsMisses:([.selfIP | to_entries[] as $site | $site.value | to_entries[]
+              | select(.value == false) | [$site.key,.key]] as $misses
+              | . as $r | {count:($misses|length),first:[$misses[:12][] as $k
+                | {site:$k[0],nameProtocol:$k[1],before:($r.before|getpath($k)),
+                   after:($r.after|getpath($k)),decision:($r.cases|getpath($k))}]}),
             selfIP:(.selfIP|map_values({matched:(map(select(.==true))|length),total:length})),
             advertised:(.cases|map_values(to_entries|group_by(.value)
               |map({key:.[0].value,value:length})|from_entries))}' "${report}"
