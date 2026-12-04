@@ -6,8 +6,12 @@ on:
       site: {description: Entrance, required: true, type: choice, options: [home, nl, moscow]}
       leaves: {description: Public SHA-256 leaf inventory, required: true, type: string}
 permissions: {contents: read}
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
 jobs:
   wire:
+    name: Witness the selected entrance leaf inventory
     runs-on: ubuntu-24.04
     timeout-minutes: 8
     steps:
