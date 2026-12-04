@@ -10,12 +10,18 @@ case ${1:-} in
 esac
 d=$(mktemp -d); chain=ENTRANCE_LOSS; attached=false
 cleanup() {
+  # Disposable hosted runner: best-effort teardown that must always run to
+  # the end, tolerating both a trap before the chain exists and a stale
+  # chain left by an aborted earlier run.
   sudo systemctl stop unbound || true
   sudo rm -f /etc/unbound/unbound.conf.d/entrance-loss.conf
-  if ${attached}; then sudo iptables -D OUTPUT -j "${chain}"; fi
-  sudo iptables -F "${chain}"; sudo iptables -X "${chain}"; rm -rf "${d}"
+  if ${attached}; then sudo iptables -D OUTPUT -j "${chain}" || true; fi
+  sudo iptables -F "${chain}" 2>/dev/null || true
+  sudo iptables -X "${chain}" 2>/dev/null || true
+  rm -rf "${d}"
 }
-sudo iptables -N "${chain}"; trap cleanup EXIT
+trap cleanup EXIT
+sudo iptables -N "${chain}"
 for addr in "${lost[@]}"; do
   for proto in tcp udp; do
     sudo iptables -A "${chain}" -d "${addr}/32" -p "${proto}" -m multiport --dports 53,80,443 -j REJECT
