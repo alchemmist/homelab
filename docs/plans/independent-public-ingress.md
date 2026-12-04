@@ -1984,3 +1984,17 @@ from systemd after the management SSH session exited, validated the pinned
 release and live owner/probe, returned `already-direct` and exited successfully.
 73 deadline/relay tests passed. No operational return ticket was created; no
 controller, timer policy, native unit, worker or cluster owner was switched.
+
+At 14:21 UTC socrat-4 load1 was 2.36 on two CPUs; the pinned cold-return
+controller would have deferred under those conditions. The deadline's real
+prepare now checks the same memory, disk and load headroom **before** issuing
+a window ticket, and verifies the effective worker boot condition. At a later
+sample load1 was 1.65 and the new read-only preflight passed. The external
+authenticated VPN probe exited zero; worker PID stayed 716253. A pass at
+prepare is not a reservation: the controller must still recheck on return.
+
+Offline interruption test drives the actual relay withdrawal code through a
+worker-stop timeout, reloads persisted state in a fresh Controller and calls
+the deadline. Mode stayed hostport-withdrawal, both permits absent, marker
+retained, no second systemctl action and no worker boot permission. 79 tests
+passed; no live failure injected, no production return ticket created.
