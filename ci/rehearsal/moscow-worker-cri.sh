@@ -22,17 +22,22 @@ docker exec "$server" cat /var/lib/rancher/k3s/server/node-token > "$private/tok
 sudo systemd-run --unit="$unit" --property=KillMode=process --property=RemainAfterExit=no --property=Restart=always "$private/k3s" agent --server "https://$addr:6443" --token-file "$private/token" --node-name fixture-worker --flannel-iface docker0
 for _ in {1..60}; do if k get node fixture-worker >/dev/null 2>&1; then break; fi; sleep 2; done
 k wait --for=condition=Ready node/fixture-worker --timeout=90s
-docker exec -i "$server" kubectl create -f - <<'YAML'
+mkdir "$private/gate"; touch "$private/gate/permit"
+docker exec -i "$server" kubectl create -f - <<YAML
 apiVersion: v1
 kind: Pod
 metadata: {name: pinned-listener}
 spec:
   nodeName: fixture-worker
   hostNetwork: true
+  volumes:
+    - name: gate
+      hostPath: {path: "$private/gate", type: Directory}
   containers:
     - name: listener
       image: busybox:1.36.1
-      command: [sh, -ec, 'mkdir -p /tmp/site; echo isolated > /tmp/site/index.html; exec httpd -f -p 127.0.0.1:49444 -h /tmp/site']
+      volumeMounts: [{name: gate, mountPath: /gate, readOnly: true}]
+      command: [sh, -ec, 'while [ ! -f /gate/permit ]; do sleep 0.1; done; mkdir -p /tmp/site; echo isolated > /tmp/site/index.html; exec httpd -f -p 127.0.0.1:49444 -h /tmp/site']
 YAML
 k wait --for=condition=Ready pod/pinned-listener --timeout=120s
 probe(){ [[ $(curl -qfsS --noproxy '*' --max-time 2 http://127.0.0.1:49444/) == isolated ]]; }
@@ -47,3 +52,28 @@ echo "agent stopped: CRI=$state original listener serving=$serving"
 sudo systemctl start "$unit"; for _ in {1..45}; do if restored=$(cri 2>/dev/null) && [[ -n $restored ]] && probe; then break; fi; sleep 2; done
 restored=$(cri); [[ $restored =~ ^[0-9a-f]{64}$ ]]; probe; k wait --for=condition=Ready node/fixture-worker --timeout=60s
 [[ $restored == "$original" ]] && echo 'restored: original sandbox' || echo 'restored: replacement sandbox'
+# Second phase: exercise a replacement race with kubelet still active. Identity
+# and authorization below are fixture-only, not a production verifier.
+uid=$(k get pod pinned-listener -o jsonpath='{.metadata.uid}')
+rm "$private/gate/permit"; probe # revocation gates NEW listeners, not the current process
+[[ $(cri) == "$restored" ]]
+sudo "$private/k3s" crictl inspectp "$restored" | jq -e --arg uid "$uid" --arg sid "$restored" \
+  '.status.id==$sid and .status.metadata.uid==$uid and .status.metadata.name=="pinned-listener" and .status.state=="SANDBOX_READY"' >/dev/null
+sudo timeout 20 "$private/k3s" crictl stopp "$restored" >/dev/null
+for _ in {1..60}; do replacement=$(cri); if [[ $replacement =~ ^[0-9a-f]{64}$ && $replacement != "$restored" ]]; then break; fi; sleep 1; done
+[[ $replacement =~ ^[0-9a-f]{64}$ && $replacement != "$restored" ]]
+free_listener(){ python3 - <<'PY'
+import socket
+with socket.socket() as s:
+    s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+    s.bind(('127.0.0.1',49444)); s.listen(1)
+PY
+}
+free_listener; sudo systemctl stop "$unit"; [[ $(systemctl show "$unit" -p ActiveState --value) == inactive ]]
+free_listener; echo 'revoked replacement; fresh TCP listen succeeded before and after worker stop'
+sudo systemctl start "$unit"
+for _ in {1..45}; do if fresh=$(cri 2>/dev/null) && [[ $fresh =~ ^[0-9a-f]{64}$ ]]; then break; fi; sleep 1; done
+[[ $(cri) == "$fresh" && $fresh != "$restored" ]]; free_listener
+touch "$private/gate/permit"
+for _ in {1..30}; do if probe 2>/dev/null; then break; fi; sleep 1; done
+probe; [[ $(cri) == "$fresh" ]]; echo 'restored payload on verified replacement after explicit permit'
