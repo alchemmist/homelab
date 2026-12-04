@@ -56,6 +56,8 @@
       "tests/test_dashboard_descriptions.py",
       "tests/test_deployment_ownership.py",
       "tests/test_rancher_manifest_residuals.py",
+      "tests/test_manifest_pinning_removed.py",
+      "tests/test_schema_projection_unions.py",
       "tests/test_gateway_readonly.py",
       "tests/test_grafana_alert_links.py",
       "tests/test_grafana_mcp_credentials.py",
