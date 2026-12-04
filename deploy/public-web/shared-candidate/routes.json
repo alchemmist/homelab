@@ -659,6 +659,19 @@
         "service": "status-policy",
         "tls": {}
       },
+      "sync-socrat-alchemmist-xyz": {
+        "entryPoints": [
+          "websecure"
+        ],
+        "observability": {
+          "accessLogs": false,
+          "tracing": false
+        },
+        "priority": 53,
+        "rule": "Host(`sync.socrat.alchemmist.xyz`) && PathPrefix(`/`)",
+        "service": "syncthing-browser-oidc",
+        "tls": {}
+      },
       "umami-root": {
         "entryPoints": [
           "websecure"
@@ -1099,6 +1112,16 @@
           "servers": [
             {
               "url": "http://public-web-kuma-proxy.uptime-kuma.svc.cluster.local:80"
+            }
+          ]
+        }
+      },
+      "syncthing-browser-oidc": {
+        "loadBalancer": {
+          "passHostHeader": true,
+          "servers": [
+            {
+              "url": "http://syncthing-browser-oidc.syncthing.svc.cluster.local:80"
             }
           ]
         }
