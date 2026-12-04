@@ -1876,3 +1876,7 @@ to release 923148527. `relay status` reported kubernetes mode, agent active,
 native inactive, zero current failures and data_path_healthy=true. Its stored
 older upstream TLS diagnosis is not a failure of this tick. Neither native
 activation nor cold return was executed; these are sampled steady-state facts.
+
+The independent `relay hostport-status` subsequently verified the same direct
+sandbox on both sides of the successful public TCP/443 VPN probe. No owner
+transition was requested. This is not a WG/AWG payload or worker-loss test.
