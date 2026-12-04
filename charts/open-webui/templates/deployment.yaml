@@ -44,6 +44,10 @@ spec:
               url = pathlib.Path('/run/migration-db/url').read_bytes().decode('utf-8')
               with psycopg.connect(url, connect_timeout=8) as db:
                   assert db.execute('SELECT EXISTS (SELECT FROM "user"), EXISTS (SELECT FROM alembic_version)').fetchone() == (True, True)
+          # Migration gate is read-only: reads two files from readOnly mounts and opens a DB
+          # connection; it writes nothing to the root filesystem, so the root is sealable.
+          securityContext:
+            readOnlyRootFilesystem: true
           volumeMounts:
             - {name: migration-db, mountPath: /run/migration-db, readOnly: true}
             - {name: data, mountPath: /data, readOnly: true}
