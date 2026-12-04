@@ -387,7 +387,7 @@ class EngineStorageTests(unittest.TestCase):
         with self.store.db() as c:
             if getattr(self.store, "pg_url", None):
                 c.execute(
-                    "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql "
+                    "CREATE OR REPLACE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql "
                     "AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$"
                 )
                 c.execute(
