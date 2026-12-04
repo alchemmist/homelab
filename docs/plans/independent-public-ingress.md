@@ -1383,3 +1383,14 @@ independently passed the address-pinned NL checks. The workstation timed out
 before TLS during the first attempt; these observations do not diagnose or
 resolve its network path. No self-IP DNS publication or Moscow handoff is
 implied by this transition.
+
+[Hosted HOME acceptance](https://github.com/alchemmist/homelab/actions/runs/47241216759)
+also passed all 36 issued fingerprints and native routes. Before Moscow public
+handoff, checked its actual local port-80 front: all 36 temporary per-domain
+solver tokens returned the expected body, neighboring tokens returned 404 and
+withdrawn tokens returned 404. The fixtures were removed. All 34 entrance
+certificates were Ready at revision 1, with renewal scheduled on 2027-02-01
+22:59:53–23:20:37 UTC; this is not a production rotation. The Kubernetes API
+was accessible over verified TLS via HOME without Moscow, and SSH to Moscow's
+mesh address via HOME verified the existing pinned host key. Neither check is
+a provider console or an authenticated public client tunnel.
