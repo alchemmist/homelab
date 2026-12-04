@@ -106,12 +106,25 @@ def test_helm_owner_matches_exercised_mesh_shape_and_public_fence():
             for s in pod["spec"]["containers"][0]["args"]
             if s.startswith("--entrypoints.")
         }
-        if value == "public":
+        if value in ("public", "parked"):
             want = {"--entrypoints.websecure.address=127.0.0.1:49544/tcp"} | {
                 f"--entrypoints.{name}.address=91.189.82.238:{public}/{proto}"
                 for name, (proto, _, public) in m["PORTS"].items()
             }
         assert sockets == want
+    parked = mode("parked")["Deployment"]["spec"]
+    live = mode("public")["Deployment"]["spec"]
+    assert {**parked, "replicas": 1} == live
+    c = live["template"]["spec"]["containers"][0]
+    assert (
+        c["command"] == ["/run/vpn-direct-gate"]
+        and c["securityContext"]["allowPrivilegeEscalation"] is False
+    )
+    assert set(c["securityContext"]["capabilities"]["add"]) == {
+        "SETUID",
+        "SETGID",
+        "NET_BIND_SERVICE",
+    }
     assert mode("public", publicHostPorts=True) is None
 
 

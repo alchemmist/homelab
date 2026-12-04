@@ -3,7 +3,8 @@
 {{- if ne $mode "disabled" }}
 {{- if not (and .Values.rehearsal .Values.managedWebFront .Values.localMonoriPassthrough (eq .Release.Namespace "traefik-moscow")) }}{{ fail "directOwner needs the Moscow managed graph" }}{{ end }}
 {{- if or .Values.publicHostPorts .Values.publicDataIngress .Values.httpWitnessCIDR }}{{ fail "directOwner cannot accompany a CNI public owner or witness opening" }}{{ end }}
-{{- $public := eq $mode "public" }}
+{{- /* Park the exact public template, so both forward and inverse can be scale-only CAS. */}}
+{{- $public := has $mode (list "public" "parked") }}
 {{- $ip := ternary "91.189.82.238" "10.250.0.40" $public }}
 {{- $bindings := list (list "web" "tcp" 49580 80) (list "sharedweb" "tcp" 49543 443) (list "dns-tcp" "tcp" 49553 32053) (list "vpn-tcp-a" "tcp" 49583 32083) (list "vpn-tcp-b" "tcp" 49584 32084) (list "vpn-udp-443" "udp" 49543 443) (list "wg" "udp" 49585 32085) (list "awg" "udp" 49586 32086) }}
 apiVersion: v1
