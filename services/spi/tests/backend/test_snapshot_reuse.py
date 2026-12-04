@@ -138,6 +138,9 @@ class ReviewReuseTests(unittest.TestCase):
         self,
     ) -> None:
         """Verify partitions survive updates, inserts, deletes and reordering."""
+        # The mutation matrix below maps every index to exactly one mutation;
+        # the reordered-receipt else branch is only the final index.
+        assert PREPARED_JOB_COUNT == REORDER_JOB + 1
         original = self.issues()
         for index in range(PREPARED_JOB_COUNT):
             stamp = f"2026-11-03T13:00:0{index}Z"
@@ -540,6 +543,8 @@ class ChurnPublicationTests(unittest.TestCase):
                 harness.engine.run("collect", key)
                 harness.engine.run("analyze", key)
             harness.engine.run("publish", key)
+            finished = self.store.get(key)
+            assert finished["state"] == "complete"
             harness.engine.run("publish", key)
             finished = self.store.get(key)
             assert finished["state"] == "complete"
@@ -563,6 +568,8 @@ class ChurnPublicationTests(unittest.TestCase):
             harness.links.request.assert_called_once()
             for object_key, raw in storage_objects(self._churn_bundle(key)):
                 assert self.stored[object_key] == raw
+            self.store = Store(self.store.path)
+            harness.engine.store = self.store
         return publications
 
     def _churn_bundle(self, key: str) -> dict[str, object]:
