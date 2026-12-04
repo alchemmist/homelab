@@ -148,4 +148,7 @@ def test_effective_moscow_public_owner_is_exclusive():
         for c in private["template"]["spec"]["containers"]
         for p in c.get("ports", [])
     )
-    assert direct["replicas"] == 0 and legacy["replicas"] == 1
+    assert direct["replicas"] == 1 and legacy["replicas"] == 0
+    assert direct["template"]["spec"]["containers"][0]["command"] == [
+        "/run/vpn-direct-gate"
+    ]

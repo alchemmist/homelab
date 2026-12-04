@@ -17,7 +17,12 @@ def test_moscow_private_rehearsal() -> None:
             "inline_values": {**moscow["inline_values"], "directOwner": "disabled"},
         }
     )
-    backend = render(relay)
+    backend = render(
+        {
+            **relay,
+            "inline_values": {**relay["inline_values"], "legacyPortOwner": "serving"},
+        }
+    )
     assert docs and backend
     baseline = render({**relay, **no_overrides})
     assert baseline and len(baseline) == 1
@@ -259,6 +264,10 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
     edge = {
         **edge,
         "inline_values": {**edge["inline_values"], "directOwner": "disabled"},
+    }
+    relay = {
+        **relay,
+        "inline_values": {**relay["inline_values"], "legacyPortOwner": "serving"},
     }
     baseline = render(edge) + render(relay)
     previous = None
