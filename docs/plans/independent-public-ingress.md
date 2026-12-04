@@ -1523,3 +1523,24 @@ rewrote local ports; match its address and nonoverlapping intervals, not its
 requested source ports. This is evidence of missing ACK progress on the public
 TCP leg, not proof of a particular dropping device, direction, or MTU cause.
 No production MTU, MSS, application auth or routing change was made.
+
+### Private Moscow VPN backend isolation, after the public rollback
+
+Tested the existing private `traefik-moscow` Service `10.43.141.219` on
+UDP 32085/32086 without moving any listener on the public IP. The same two
+synthetic peers ran in fresh HOME client namespaces. Their keys never left
+HOME. First, only encrypted datagrams were framed over the management SSH
+connections to a bounded Moscow UDP client. WG and AWG both established new
+handshakes, fetched HTTPS 200 through their tunnels and received the ns3 SOA
+on both UDP and TCP. Second, replaced that framed transport with real UDP over
+the management mesh: listeners only on `10.250.0.40:49885/49886`, connected
+to the single HOME source `10.250.0.1:49085/49086`, forwarding to the same
+private Service. All three trials per peer passed the same strict gates. AWG
+datagrams up to 1470 bytes inbound and 1442 outbound were observed. On two
+instrumented trials the late socket errors were ECONNREFUSED on the HOME leg,
+not EMSGSIZE. The short-lived listeners expired and release was verified.
+No route, policy, MTU or public owner changed. This exercises the real Traefik,
+pod Xray and NL backend; it does not exercise public UDP, CNI hostPort DNAT,
+public source preservation, or public-path PMTU. Do not equate private success
+with clearance for a new handoff. Retain the old owner until independent
+rollback and that last path segment have been exercised.
