@@ -25,7 +25,7 @@ jobs:
           # timeout/tcpdump itself and its exit code (incl. 124) stays observable.
           sudo sh -c 'exec timeout 16 tcpdump "$@" >"$0" 2>&1' "${trace}" \
             -l -nn -S -tt -s 96 -i "${iface}" \
-            'host 109.120.141.60 and tcp port 443 and tcp port 49361 '\
+            'host 109.120.141.60 and tcp port 443 and tcp port 49361 and '\
             'tcp[tcpflags] & tcp-syn != 0' \
             &
           capture=$!
