@@ -352,3 +352,23 @@ def test_published_inventory_cohort_has_only_the_four_authority_writers():
         (inventory / "group_vars/public_zone_writers.yml").read_text()
     )
     assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
+
+
+@pytest.mark.parametrize("node", ["socrat-0", "socrat-1", "socrat-2", "socrat-4"])
+@pytest.mark.parametrize(
+    "home,vps", [(False, False), (False, True), (True, False), (True, True)]
+)
+def test_gui_delegation_is_additive_only(node, home, vps):
+    answers = zone.local_web_answers("0.socrat,1.socrat,sync.socrat", node)
+    before = zone.render(1, home, vps, web_answers=answers).splitlines()
+    after = zone.render(
+        1, home, vps, web_answers=answers, private_gui_dns01=True
+    ).splitlines()
+    expected = {
+        "sync-validation IN NS ns3.alchemmist.xyz.",
+        "_acme-challenge.0.socrat IN CNAME node0.sync-validation.alchemmist.xyz.",
+        "_acme-challenge.1.socrat IN CNAME node1.sync-validation.alchemmist.xyz.",
+    }
+    assert len(after) == len(before) + 3
+    assert set(after) - set(before) == expected
+    assert [rr for rr in after if rr not in expected] == before
