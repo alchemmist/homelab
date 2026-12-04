@@ -1,0 +1,50 @@
+[
+  {
+    "id": 11,
+    "title": "MARIADB / QUERIES PER SECOND",
+    "expr": "rate(mysql_global_status_questions{job=~\"mariadb-fleet-.*\"}[2m]) and on(job) (mysql_global_variables_read_only{job=~\"mariadb-fleet-.*\"} == 0)",
+    "unit": "ops"
+  },
+  {
+    "id": 12,
+    "title": "MARIADB / SLOW QUERIES PER MINUTE",
+    "expr": "60 * rate(mysql_global_status_slow_queries{job=~\"mariadb-fleet-.*\"}[2m]) and on(job) (mysql_global_variables_read_only{job=~\"mariadb-fleet-.*\"} == 0)",
+    "unit": "short"
+  },
+  {
+    "id": 13,
+    "title": "MARIADB / BUFFER POOL HIT RATE",
+    "expr": "100 * (1 - rate(mysql_global_status_innodb_buffer_pool_reads{job=~\"mariadb-fleet-.*\"}[2m]) / rate(mysql_global_status_innodb_buffer_pool_read_requests{job=~\"mariadb-fleet-.*\"}[2m])) and on(job) (mysql_global_variables_read_only{job=~\"mariadb-fleet-.*\"} == 0)",
+    "unit": "percent"
+  },
+  {
+    "id": 14,
+    "title": "MARIADB / REPLICA LAG",
+    "expr": "mysql_slave_status_seconds_behind_master{job=~\"mariadb-fleet-.*\"} and on(job) (mysql_slave_status_slave_io_running{job=~\"mariadb-fleet-.*\"} == 1) and on(job) (mysql_slave_status_slave_sql_running{job=~\"mariadb-fleet-.*\"} == 1)",
+    "unit": "s"
+  },
+  {
+    "id": 21,
+    "title": "REDIS / COMMANDS PER SECOND",
+    "expr": "rate(redis_commands_processed_total{job=\"redis-fleet\"}[2m])",
+    "unit": "ops"
+  },
+  {
+    "id": 22,
+    "title": "REDIS / KEYSPACE HIT RATE",
+    "expr": "100 * rate(redis_keyspace_hits_total{job=\"redis-fleet\"}[2m]) / (rate(redis_keyspace_hits_total{job=\"redis-fleet\"}[2m]) + rate(redis_keyspace_misses_total{job=\"redis-fleet\"}[2m]))",
+    "unit": "percent"
+  },
+  {
+    "id": 23,
+    "title": "REDIS / MAXMEMORY USED",
+    "expr": "100 * redis_memory_used_bytes{job=\"redis-fleet\"} / redis_memory_max_bytes{job=\"redis-fleet\"}",
+    "unit": "percent"
+  },
+  {
+    "id": 24,
+    "title": "REDIS / WORST REPLICA LAG",
+    "expr": "max(redis_master_repl_offset{job=\"redis-fleet\"}) - min(redis_connected_slave_offset_bytes{job=\"redis-fleet\",slave_state=\"online\"})",
+    "unit": "bytes"
+  }
+]
