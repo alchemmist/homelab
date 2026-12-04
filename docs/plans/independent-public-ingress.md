@@ -1470,3 +1470,24 @@ mappings absent after normal pod deletion. The generic CNI hook survived
 deallocation, so its presence is not itself an ownership verdict. Conversely,
 `ss` cannot establish that CNI has released a public hostPort. No production
 hostPort claim, watchdog failover, or host-wide conntrack operation was tested.
+
+### Unplanned loss of one HOME voter, 4 December 2026 UTC
+
+Paused disruptive transfer before fencing either child or stopping either VPN
+timer. `socrat-0` Ready became Unknown at 09:57:25 UTC. The local k3s unit
+repeatedly exited with status 2; logs opening `etcd-tmp/member/snap/db` showed
+a bbolt multiple-reference freepages panic. This identifies the startup error,
+not its root cause. The verified API via socrat-1 returned `readyz` including
+etcd readiness. Of three API-reported voters, socrat-1 and socrat-2 were Ready.
+A fresh snapshot on socrat-1 (`pre-socrat0-inspection-20261204`) passed ZIP CRC
+validation; this is not a test restore. No membership change, local database
+removal, cluster reset or snapshot restore was performed.
+
+Fresh external checks during the incident matched **108/108 issued leaves** but
+only **82/108 native responses**: [HOME 27/36](https://github.com/alchemmist/homelab/actions/runs/47313070390),
+[NL 29/36](https://github.com/alchemmist/homelab/actions/runs/47313075452),
+[Moscow 26/36](https://github.com/alchemmist/homelab/actions/runs/47313079939).
+RustFS had only a non-ready socrat-0 endpoint. Do not equate public entry TLS
+survival with backend HA or label this an entire HOME site outage. Restore a
+healthy third voter before resuming the Moscow owner transition. Both new
+hostPort watchdog directions are opt-in, tested offline, not live handoffs.
