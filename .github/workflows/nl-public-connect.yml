@@ -1,0 +1,31 @@
+---
+name: NL external TCP correlation
+on: workflow_dispatch
+permissions: {}
+jobs:
+  connect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Trace one fixed-IP apex transfer without retries
+        shell: bash
+        run: |
+          set -eu
+          ip=109.120.141.60
+          iface=$(ip -4 route get "$ip" | awk '{for(i=1;i<NF;i++) if($i=="dev") print $(i+1)}')
+          trace=$(mktemp)
+          trap 'rm -f "$trace"' EXIT
+          sudo timeout 16 tcpdump -l -nn -S -tt -s 96 -i "$iface" \
+            'host 109.120.141.60 and tcp port 443 and tcp port 49361 and tcp[tcpflags] & tcp-syn != 0' \
+            > "$trace" 2>&1 &
+          capture=$!
+          for _ in {1..30}; do grep -q 'listening on' "$trace" && break; sleep 0.1; done
+          grep -q 'listening on' "$trace"
+          rc=0
+          curl -q --noproxy '*' --resolve "alchemmist.xyz:443:$ip" --local-port 49361 \
+            --max-time 10 --fail --silent --show-error --output /dev/null \
+            --write-out 'status=%{http_code} bytes=%{size_download} tcp=%{time_connect} tls=%{time_appconnect}\n' \
+            https://alchemmist.xyz/ || rc=$?
+          wait "$capture" || test "$?" = 124
+          grep -F 'Flags [S' "$trace"
+          exit "$rc"

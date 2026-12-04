@@ -25,6 +25,9 @@ spec:
     namespace: traefik-moscow
     server: https://kubernetes.default.svc
   syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
     syncOptions:
       - CreateNamespace=true
 ...
