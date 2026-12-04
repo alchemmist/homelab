@@ -32,6 +32,7 @@ spec:
   ingress:
     - from:
         - ipBlock: {cidr: 10.42.0.0/32}
+        - ipBlock: {cidr: 10.42.7.0/32}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
@@ -187,6 +188,7 @@ spec:
   ingress:
     - from:
         - ipBlock: {cidr: 10.42.0.0/32}
+        - ipBlock: {cidr: 10.42.7.0/32}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: traefik-moscow}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}

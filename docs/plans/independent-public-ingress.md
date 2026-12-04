@@ -1730,3 +1730,32 @@ the real controller with UID/GID 65532, empty supplementary groups, zero caps,
 NoNewPrivs=1. Validated VPN SNI TLS 1.3 to the actual relay with a temporary
 namespace/Pod-specific TCP/443 rule, after a no-rule negative. Fixture and
 rule removed. No host IP reassignment, sysctl change or public transfer.
+
+### Actual direct public round trip, 4 December 11:58–12:01 UTC
+
+Installed SHA-verified direct-gate/watchdog `923148527`, kept the public
+template parked and captured both live Deployment UIDs/spec hashes. Verified
+both independent systemd executors with an inert rollback first. With only
+the two children and timers fenced, declared the trial in Git (`b9c406102`).
+Armed HOME and Moscow deadlines before removing the old permit. Old Pod absent,
+all public binds and CNI released, then admitted exact public direct Traefik.
+Verified pinned CRI/inodes, no CNI DNAT, authenticated Trojan, fresh WG/AWG
+HTTPS 200 and authoritative SOA on UDP/TCP. The workstation fixed check matched
+all 36. Simultaneous hosted runs 47329959991/47329963772/47329967986: HOME/NL
+36/36, Moscow 35/36 (apex blog identity body timeout), leaves 108/108.
+
+HTTP/80 redirected but four distinct HTTP-01 bridge targets returned 502 for
+an absent token, not expected 404. Observed the direct controller's SYN to the
+fleet bridge `10.42.3.177:8080` sourced from the Moscow overlay address
+`10.42.7.0`; bridge policies previously admitted the NL overlay /32 and the
+private controller Pod selector, neither matches the new host socket source.
+Add only this /32 to ingress TCP/8080 on the four token-only bridges. Do not
+widen access to solver pods, change egress, or declare renewal proven.
+
+Rollback was performed by the two actual independent deadline units, both
+exit 0; HOME CAS-withdrew the direct Deployment and requested old Xray;
+Moscow revoked direct and verified absence/release before restoring its saved
+permit. Actual external Trojan and WG passed; the first AWG HTTPS/TCP SOA
+failed with fresh handshake, the repeated full AWG control passed. Git and
+both child policies/timers were restored, direct standby zero, legacy serving.
+This was a real public transfer and rollback, not final direct-owner acceptance.
