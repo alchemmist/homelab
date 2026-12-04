@@ -2,17 +2,20 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
 
-HOST = "www.alchemmist.xyz"
+HOSTS = ("alchemmist.xyz", "www.alchemmist.xyz")
 IPS = ("109.173.40.247", "109.120.141.60", "91.189.82.238")
 MARKER = b"<title>Personal blog of Anton Grishin</title>"
 LIMIT = 131072
 
 
-def sample(ip, mode):
+def sample(ip, mode, host="www.alchemmist.xyz"):
+    if host not in HOSTS:
+        raise ValueError("unexpected blog hostname")
     args = [
         "curl",
         "--disable",
@@ -22,7 +25,7 @@ def sample(ip, mode):
         "--proto",
         "=https",
         "--resolve",
-        f"{HOST}:443:{ip}",
+        f"{host}:443:{ip}",
         "--connect-timeout",
         "4",
         "--max-time",
@@ -41,7 +44,7 @@ def sample(ip, mode):
     args += [
         "--write-out",
         "%{stderr}%{http_code} %{http_version} %{size_download} %{time_starttransfer} %{time_total}\\n%header{content-range}\\n%header{content-encoding}",
-        f"https://{HOST}/",
+        f"https://{host}/",
     ]
     r = subprocess.run(args, timeout=18, capture_output=True, check=False)
     m = re.fullmatch(
@@ -60,6 +63,7 @@ def sample(ip, mode):
     full = status == b"200" and MARKER in r.stdout
     ok = not r.returncode and (full or partial) and len(r.stdout) <= LIMIT
     return {
+        "host": host,
         "ip": ip,
         "mode": mode,
         "result": "complete" if ok else "incomplete",
@@ -75,10 +79,11 @@ def sample(ip, mode):
 
 
 def main():
+    host = os.environ.get("BLOG_HOST", "www.alchemmist.xyz")
     rows = []
     with ThreadPoolExecutor(3) as pool:
         for mode in ("h2", "range", "h1", "gzip"):
-            rows.extend(pool.map(lambda ip: sample(ip, mode), IPS))
+            rows.extend(pool.map(lambda ip: sample(ip, mode, host), IPS))
     print(json.dumps({"blogTransfers": rows}, sort_keys=True))
     return int(any(r["result"] != "complete" for r in rows))
 
