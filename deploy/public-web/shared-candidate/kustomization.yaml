@@ -9,6 +9,7 @@ resources:
   - monori-challenge-path.yaml
   - blog-challenge-paths.yaml
   - fleet-challenges.yaml
+  - fleet-issuers.yaml
   - blog-issuer.yaml
   - local-client.yaml
 configMapGenerator:

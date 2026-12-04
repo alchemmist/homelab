@@ -1,0 +1,168 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-afbbccedce61ac9c
+  namespace: public-entry-private
+spec:
+  secretName: entrance-afbbccedce61ac9c-tls
+  dnsNames:
+    - argocd.socrat.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-5acaf311f363e178
+  namespace: public-entry-private
+spec:
+  secretName: entrance-5acaf311f363e178-tls
+  dnsNames:
+    - n8n.socrat.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-e205ccfdb7e6c254
+  namespace: public-entry-private
+spec:
+  secretName: entrance-e205ccfdb7e6c254-tls
+  dnsNames:
+    - spi.socrat.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-735b9a847f8844ba
+  namespace: public-entry-private
+spec:
+  secretName: entrance-735b9a847f8844ba-tls
+  dnsNames:
+    - cats.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-5b9ddcffe32cd4a8
+  namespace: public-entry-private
+spec:
+  secretName: entrance-5b9ddcffe32cd4a8-tls
+  dnsNames:
+    - grafana-mcp.socrat.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-161f63e2cd647a51
+  namespace: public-entry-private
+spec:
+  secretName: entrance-161f63e2cd647a51-tls
+  dnsNames:
+    - rancher.socrat.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-ea5c8fdda905e8ee
+  namespace: public-entry-private
+spec:
+  secretName: entrance-ea5c8fdda905e8ee-tls
+  dnsNames:
+    - fq.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: entrance-af7b4320eaaef514
+  namespace: public-entry-private
+spec:
+  secretName: entrance-af7b4320eaaef514-tls
+  dnsNames:
+    - harbor.socrat.alchemmist.xyz
+  issuerRef:
+    group: cert-manager.io
+    kind: ClusterIssuer
+    name: letsencrypt-http01
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  usages:
+    - digital signature
+    - server auth
