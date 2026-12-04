@@ -12,6 +12,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
 data:
   routes.yaml: |
+    # Catalog entries are TLS passthrough; only unmatched SNI uses the legacy listener.
     tcp:
       routers:
         nl-managed:
