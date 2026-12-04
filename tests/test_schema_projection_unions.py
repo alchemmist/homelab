@@ -67,12 +67,19 @@ def test_int_or_string_leaf_keeps_its_explicit_type() -> None:
     assert result["x-kubernetes-int-or-string"] is True
 
 
+def mapping(value: object) -> dict[str, object]:
+    assert isinstance(value, dict)
+    return value
+
+
 def test_crd_projection_accepts_a_nullable_union() -> None:
     """The whole projection path must survive a union nested inside properties."""
     result = crd_projection(union_fixture(), "example.test/v1alpha1", "Union")
-    port = result["properties"]["spec"]["properties"]["port"]
-    assert isinstance(port["anyOf"], list)
-    assert {"type": "null"} in port["anyOf"]
+    spec = mapping(mapping(result["properties"])["spec"])
+    port = mapping(spec["properties"])["port"]
+    branches = mapping(port)["anyOf"]
+    assert isinstance(branches, list)
+    assert {"type": "null"} in branches
 
 
 def test_strict_still_rejects_a_non_mapping_schema_node() -> None:
