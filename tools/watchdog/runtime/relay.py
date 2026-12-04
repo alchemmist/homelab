@@ -9,6 +9,7 @@ failover. Native mode is sticky until explicit failback.
 import argparse
 import base64
 import contextlib
+import errno
 import fcntl
 import hashlib
 import json
@@ -253,12 +254,15 @@ class Controller:
         owner = self.config.get("cluster_public_owner", "legacy-relay")
         if owner == "legacy-relay":
             return False
-        if owner != "traefik-hostport" or not all(
+        if owner not in ("traefik-hostport", "traefik-direct") or not all(
             self.config.get(k) is True
             for k in ("verify_cni_release", "persistent_witness", "warm_return_enabled")
         ):
             raise RuntimeError("Invalid cluster owner or missing coordinated CNI gates")
         return True
+
+    def direct_owner(self) -> bool:
+        return self.config.get("cluster_public_owner") == "traefik-direct"
 
     def cni_gate(self, mode: str) -> None:
         """Never infer CNI release from an empty socket table or a successful bind."""
@@ -295,9 +299,15 @@ class Controller:
         return self._claimed_probe()
 
     def _claimed_probe(self) -> dict[str, object]:
-        self.cni_gate("claimed")
+        sid = self._sandbox_owner() if self.direct_owner() else None
+        if sid is None:
+            self.cni_gate("claimed")
         detail: dict[str, object] = {}
         probe(self.config, host="91.189.82.238", detail=detail)
+        if sid is not None:
+            if self._sandbox_owner() != sid:
+                raise RuntimeError("Direct socket owner changed during probe")
+            return {"verified_direct_owner": sid, "public_vpn_probe": detail}
         self.cni_gate("claimed")
         return {"verified_cluster_hostports": True, "public_vpn_probe": detail}
 
@@ -351,18 +361,71 @@ class Controller:
 
     def _sandbox_owner(self) -> str:
         verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
-        sid = run(
-            [sys.executable, "-I", str(verifier), "claim-id"], timeout=35
-        ).stdout.strip()
+        args = [sys.executable, "-I", str(verifier), "claim-id"]
+        if self.direct_owner():
+            if not self.hostport_owner():
+                raise RuntimeError("Incomplete direct-owner policy")
+            self.cni_gate("released")
+            args = [
+                sys.executable,
+                "-I",
+                str(verifier.with_name("direct_sockets.py")),
+                "public",
+                "claim-id",
+            ]
+        sid = run(args, timeout=35).stdout.strip()
         if not re.fullmatch("[0-9a-f]{64}", sid):
             raise RuntimeError("Invalid CNI sandbox identity")
         return sid
+
+    def _direct_sandbox_absent(self, original: str) -> None:
+        rows = json.loads(
+            run(["k3s", "crictl", "pods", "-o", "json"], timeout=10).stdout
+        )["items"]
+        if any(
+            r["state"] == "SANDBOX_READY"
+            and (
+                r["id"] == original
+                or (
+                    r["metadata"]["namespace"] == "traefik-moscow"
+                    and r["labels"].get("app.kubernetes.io/name")
+                    == "moscow-direct-owner"
+                )
+            )
+            for r in rows
+        ):
+            raise RuntimeError("Direct sandbox remains eligible to bind")
+
+    @property
+    def direct_permit(self) -> pathlib.Path:
+        return self.permit.with_name("direct")
+
+    def revoke_direct(self) -> None:
+        self.direct_permit.unlink(missing_ok=True)
+        fd = os.open(self.direct_permit.parent, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
 
     def _withdraw_sandbox(self, original: str) -> None:
         # Never stop any workload by name, free occupied ports by killing PIDs, or
         # infer success when CRI is unavailable but the NAT rules are still present.
         if active(AGENT) or active(NATIVE):
             raise RuntimeError("Expected both schedulers fenced during CNI release")
+        if self.direct_owner():
+            self.cni_gate("released")
+            try:
+                free_ports()
+            except OSError as err:
+                if err.errno != errno.EADDRINUSE:
+                    raise
+                if self._sandbox_owner() != original:
+                    raise RuntimeError("Direct owner changed while fencing") from None
+                run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
+            self._direct_sandbox_absent(original)
+            self.released()
+            return
         try:
             self.cni_gate("released")
         except RuntimeError:
@@ -391,6 +454,8 @@ class Controller:
             return_after=time.monotonic() + 1800,
         )
         self.permit.unlink(missing_ok=True)
+        if self.direct_owner():
+            self.revoke_direct()
         run(["systemctl", "stop", AGENT], timeout=75)
         self._withdraw_sandbox(sid)
         run(["systemctl", "start", NATIVE])
@@ -398,7 +463,14 @@ class Controller:
             raise RuntimeError("Native relay did not pass its local path check")
         run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
         self.save(mode="native", failures=0, healthy=True)
-        self.receipt("native-accepted-after-cni-release", reason=reason)
+        self.receipt(
+            (
+                "native-accepted-after-direct-release"
+                if self.direct_owner()
+                else "native-accepted-after-cni-release"
+            ),
+            reason=reason,
+        )
 
     def activate(self, reason: str) -> None:
         """Enter the xray fallback mode after all prerequisites pass."""
@@ -568,6 +640,13 @@ class Controller:
                 self.state.get("mode") == "cold-agent-boot"
                 and self.state.get("cold_boot") == boot_id()
                 and not self.permit.exists()
+                and (
+                    not self.direct_owner()
+                    or (
+                        self.direct_permit.is_file()
+                        and not self.direct_permit.is_symlink()
+                    )
+                )
                 and not active(NATIVE)
             )
         return (
@@ -670,6 +749,7 @@ class Controller:
             or active(AGENT)
             or not active(NATIVE)
             or self.permit.exists()
+            or (self.direct_owner() and os.path.lexists(self.direct_permit))
         ):
             raise RuntimeError("Expected fenced native owner")
         if not self.healthy():
@@ -684,6 +764,10 @@ class Controller:
                 raise RuntimeError("Native listener still active")
             self.released()
             locked()
+            if self.direct_owner():
+                atomic(
+                    self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()}
+                )
             self.save(mode="cold-agent-boot", cold_boot=boot_id())
             if not self.agent_allowed():
                 raise RuntimeError("Agent boot gate refused cold return")
@@ -694,7 +778,7 @@ class Controller:
                 if active(NATIVE) or not active(AGENT):
                     raise RuntimeError("Unexpected service ownership")
                 try:
-                    self._claimed_probe()
+                    claim = self._claimed_probe()
                     break
                 except (OSError, RuntimeError, subprocess.TimeoutExpired):
                     if time.monotonic() >= deadline:
@@ -702,7 +786,11 @@ class Controller:
                     time.sleep(1)
             authenticated()
             locked()
-            self.cni_gate("claimed")
+            if self.direct_owner():
+                if self._sandbox_owner() != claim["verified_direct_owner"]:
+                    raise RuntimeError("Direct owner changed during external check")
+            else:
+                self.cni_gate("claimed")
             self.save(mode="cold-committing", cold_boot=boot_id())
             self.marker.unlink()
             fd = os.open(ROOT, os.O_DIRECTORY)
@@ -711,10 +799,16 @@ class Controller:
             finally:
                 os.close(fd)
             self.save(mode="kubernetes", failures=0, healthy=True)
-            self.receipt("cold-hostport-return-accepted")
+            self.receipt(
+                "cold-direct-return-accepted"
+                if self.direct_owner()
+                else "cold-hostport-return-accepted"
+            )
         except Exception:
             # Never restart native over uncertain DNAT or permit another unattended
             # boot. A coordinator disconnect retains the durable claim for inspection.
+            if self.direct_owner():
+                self.revoke_direct()
             self.save(mode="cold-return-needs-inspection", healthy=False)
             raise
 
