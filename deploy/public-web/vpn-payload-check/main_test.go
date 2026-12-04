@@ -26,3 +26,15 @@ func TestAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestBoundTargets(t *testing.T) {
+	for _, tc := range []struct {
+		args    []string
+		address string
+	}{{[]string{"wg-proof"}, "109.173.40.247:53"}, {[]string{"awg-proof", "ns3"}, "91.189.82.238:53"}, {[]string{"eth0", "ns3"}, ""}, {[]string{"wg-proof", "127.0.0.1"}, ""}, {nil, ""}, {[]string{"wg-proof", "ns3", "other"}, ""}} {
+		_, addr, ok := target(tc.args)
+		if ok != (tc.address != "") || addr != tc.address {
+			t.Fatal(tc)
+		}
+	}
+}

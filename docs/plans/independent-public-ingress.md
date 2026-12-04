@@ -1640,3 +1640,34 @@ is not cert-manager revision evidence: compare the hashes to a same-UID higher
 Ready revision using `entrance_revision_inventory --previous` before declaring
 ordinary renewal and reload complete. No Kubernetes or issuer credentials on
 the runner and no issuance triggered by the schedule.
+
+### Persistent client and isolated relay evidence
+
+A disposable, label-isolated copy of the exact Moscow Xray pod/config and a
+private UDP Service allowed header-only observation without sampling customers.
+In a four-round run including a failed AWG HTTPS request, all 129 client→NL
+UDP lengths into the pod matched its outgoing lengths in order, as did all 96
+in reverse, including 1470/1442-byte maxima. This locates no datagram loss at
+the measured relay boundaries; it is not content equality or proof of NL/HOME
+delivery. A second run passed four rounds; the HOME capture was unavailable,
+so do not report an end-to-end trace.
+
+Held **the same client processes, namespaces and UDP source tuples** through a
+public high-port host-socket → pinned direct Traefik → host-socket reversal.
+An initial fixture forwarding thread terminated on expected ECONNREFUSED while
+neither socket was bound; that trial cannot assess recovery. After explicitly
+reporting that transient error without killing the thread, both unchanged
+clients resumed payload traffic across both transitions without restarting or
+removing conntrack. The fully post-return checks passed AWG 12/12 and WG 20/21.
+There were failed samples, including during candidate ownership: this is not
+hitless migration or preservation of individual application TCP connections.
+All transient public filters/owners were withdrawn. Also rendered and exercised
+the combined mesh-only 5 TCP / 3 UDP direct pair (existing catalog, service DNS,
+no token/Secret); WG passed, AWG HTTPS and TCP SOA passed but UDP SOA did not.
+The tracked bound DNS witness now permits exact `ns3` instead of a locally
+patched binary; it passed both protocols in both production tunnel controls.
+
+External wire 47323860469/47323864950/47323869969: trusted leaves 108/108;
+matched native responses 36+36+32. Moscow: Monori, n8n and PR Agent pre-TLS
+timeouts, OpenHands unverified authorization flow. Renewal observation
+47322117951 classified all 36 names as baseline on all three sites.
