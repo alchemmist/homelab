@@ -1563,3 +1563,35 @@ Client-isolated survivor run [47317636635](https://github.com/alchemmist/homelab
 Moscow 32/36 (three pre-TLS timeouts and unverified OpenHands auth flow).
 This does not invalidate the separate simultaneous fixed-IP 108/108 checks,
 nor does that fixed-IP pass establish survival or physical site-loss behavior.
+
+### Independent timer and public CNI UDP rehearsal (synthetic high ports only)
+
+Used only HOME's disposable peers with an exact connected outer socket; the
+CNI canary additionally admitted HOME's /32 on its two UDP ports only. The
+pod had no account token, a pinned cached image, non-root/no capabilities,
+a deadline and egress limited to the Moscow controller's two UDP ports.
+No production owner, VPN profiles, DNS or watchdog timers changed.
+
+* A host-socket public canary feeding the private Traefik Service passed WG and
+  AWG HTTPS 200, UDP/TCP SOA and handshake. A real portmap pod on alternate
+  ports passed WG twice, but AWG twice received no return datagrams. A fresh
+  port pair passed AWG despite one reported MTU error. Header-only correlation
+  showed 32 datagrams at eth0 and 31 at cni0: a 1470-byte UDP datagram wasn't
+  observed on the bridge. This does not establish that it caused the earlier
+  failure, nor justify changing global MTU. A separate host→CNI transition on
+  the same synthetic AWG tuple passed before and after the mapping change.
+* Armed independent transient systemd timers: HOME verified the unique fixture
+  Pod UID and withdrew it at 14 s; Moscow checked both NAT implementations for
+  release before binding its exact synthetic socket at/after 16 s. Neither
+  depended on the operator session, Git or Argo history. AWG passed on CNI,
+  but **failed on the rebound socket**, including fresh handshake on the same
+  outer tuple. Its ASSURED conntrack entry still had retired Pod `10.42.7.71`
+  as reply source with 108 s remaining. With the verified host socket in place,
+  deletion matched BOTH directions of just that disposable high-port tuple;
+  exactly one entry was removed. The unchanged client tuple immediately passed
+  handshake, HTTPS 200 and SOA UDP/TCP. No other entries were touched.
+* All fixture Pods, policies, bindings and portmap rules were withdrawn. Public
+  production Trojan, WG and AWG authenticated controls passed afterward. The
+  fixture timers do not prove a bounded production recovery time. In particular
+  a successful bind plus release is insufficient evidence of service to existing
+  clients. Do not extrapolate a synthetic-entry deletion to unknown clients.
