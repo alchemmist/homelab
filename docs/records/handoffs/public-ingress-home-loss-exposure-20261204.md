@@ -97,3 +97,22 @@ objects cluster-wide. That is not an exhaustive audit of off-cluster backups.
 Require a current PostgreSQL recovery point, independently preserved n8n key
 and file state, and an isolated restore with outbound execution disabled.
 No database, credentials, workflow or backup archive was read or replayed.
+
+### First outside-HOME content restoration: the three required LiteLLM branding assets
+
+On socrat-4, fetched only the public light/dark SVGs and PNG icon from the
+GitHub raw tree pinned at `a74987161` into a temporary directory. Served the
+restored files on an ephemeral loopback HTTP listener, read every byte and
+compared SHA-256 with the independent local checkout and trusted HTTPS GETs
+of the current production `/branding/` paths through the fixed HOME address.
+All three matched: 2,566,162 bytes per SVG, 2,202,042 bytes for the icon.
+These are exactly the three files checked by the branding Deployment. The
+listener closed and the temporary directory was removed. No production PVC,
+Ingress, VPN, application database or secret was used to reconstruct content.
+This verifies recovery of the required static files from off-site Git, not
+LiteLLM runtime, database, full PVC, public failover, or a physical outage.
+
+The PostgreSQL runbook explicitly records no independent recurring backup
+or PITR for pg-common. Bounded named systemd timer checks on 0, 1, 2 and 4
+found no PostgreSQL backup timer; this does not exclude other schedulers.
+No production n8n data or encryption key was copied to either VPS.
