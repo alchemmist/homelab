@@ -1922,3 +1922,15 @@ transfer failure was fixed. No production transport setting was changed.
 [Prior comparison](https://github.com/alchemmist/homelab/actions/runs/47350262635)
 showed 3/3 complete Moscow apex downloads with default client MSS and 3/3
 narrowed. There is no demonstrated gain from deploying a global MSS change.
+
+Renewal acceptance now supports an exact join: extract the JSON object with
+`publicLeaves` from the external renewal run and supply its path to
+`python -m ci.quality.entrance_revision_inventory --previous docs/records/handoffs/public-entrance-revision-1.json --wire-report REPORT.json --leaves`.
+The platform operator must check both same-UID revision advancement and that
+every trusted external SNI leaf equals the current issued leaf at every site.
+A merely different trusted leaf is insufficient. No forced issuance.
+
+[December baseline comparison](https://github.com/alchemmist/homelab/actions/runs/47351281397):
+106/108 external observations exactly matched issued leaves, two NL samples
+(status and umami) were unobserved, zero observed conflicting leaves. The
+strict join correctly failed. This was not the scheduled February renewal.

@@ -4,6 +4,7 @@ import argparse
 import base64
 import hashlib
 import json
+import re
 import ssl
 import subprocess
 from pathlib import Path
@@ -61,6 +62,20 @@ def advanced(before, after):
     )
 
 
+def wire_matches(issued, report):
+    """Join independent wire evidence to issued leaves; changed alone is insufficient."""
+    rows = report.get("publicLeaves") if isinstance(report, dict) else None
+    if not issued or not isinstance(rows, dict) or set(rows) != set(issued):
+        return False
+    return all(
+        isinstance(row, dict)
+        and set(row) == {"home", "nl", "moscow"}
+        and re.fullmatch(r"[0-9a-f]{64}", issued[name]["leaf"])
+        and all(value == issued[name]["leaf"] for value in row.values())
+        for name, row in rows.items()
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -73,6 +88,7 @@ def main():
         action="store_true",
         help="Emit only public fingerprints for the hosted observer",
     )
+    parser.add_argument("--wire-report", type=Path, help="Require exact public leaves at all three sites")
     args = parser.parse_args()
 
     def get(resource):
@@ -103,6 +119,8 @@ def main():
     )
     if args.previous and not advanced(json.loads(args.previous.read_text()), data):
         raise SystemExit("Fleet renewal not yet observed")
+    if args.wire_report and not wire_matches(data, json.loads(args.wire_report.read_text())):
+        raise SystemExit("Wire leaves do not match the issued inventory")
     print(
         json.dumps({h: v["leaf"] for h, v in data.items()} if args.leaves else data, sort_keys=True)
     )
