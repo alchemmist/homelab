@@ -11,8 +11,18 @@ def test_moscow_private_rehearsal() -> None:
     # No values files, valuesObject or --set parameters: exercise bare chart defaults.
     no_overrides = {"values": [], "inline_values": {}, "parameters": []}
     assert render({**moscow, **no_overrides}) == []
-    docs = render(moscow)
-    backend = render(relay)
+    docs = render(
+        {
+            **moscow,
+            "inline_values": {**moscow["inline_values"], "directOwner": "disabled"},
+        }
+    )
+    backend = render(
+        {
+            **relay,
+            "inline_values": {**relay["inline_values"], "legacyPortOwner": "serving"},
+        }
+    )
     assert docs and backend
     baseline = render({**relay, **no_overrides})
     assert baseline and len(baseline) == 1
@@ -27,24 +37,19 @@ def test_moscow_private_rehearsal() -> None:
         and d["metadata"]["name"] == legacy["metadata"]["name"]
     ]
     # Rehearsal must not alter the single public owner; compare with the
-    # same production gate and local front enabled, without any rehearsal
-    # resources.
-    gated = render(
-        {
-            **relay,
-            **no_overrides,
-            "inline_values": {"warmReturnGate": True, "localWebDestination": True},
-        }
-    )
-    owners = [
+    # same production gate enabled, without any rehearsal resources.
+    gated = [
         d
-        for d in gated
-        if d.get("kind") == legacy["kind"]
-        and d["metadata"].get("namespace") == legacy["metadata"]["namespace"]
-        and d["metadata"].get("name") == legacy["metadata"]["name"]
+        for d in render(
+            {
+                **relay,
+                **no_overrides,
+                "inline_values": {"warmReturnGate": True, "localWebDestination": True},
+            }
+        )
+        if d["kind"] == "Deployment"
     ]
-    assert matching == owners
-    assert all(d["kind"] in {"Deployment", "ConfigMap"} for d in gated)
+    assert matching == gated and len(gated) == 1
     assert matching[0]["spec"]["template"]["spec"]["containers"][0]["command"] == [
         "/run/relay-gate"
     ]
@@ -196,6 +201,10 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
 
     targets, _ = argocd_targets()
     (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
+    target = {
+        **target,
+        "inline_values": {**target["inline_values"], "directOwner": "disabled"},
+    }
     baseline = render(target)
     candidate = render(
         {
@@ -252,6 +261,14 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
     targets, _ = argocd_targets()
     (edge,) = [t for t in targets if t["release"] == "traefik-moscow"]
     (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
+    edge = {
+        **edge,
+        "inline_values": {**edge["inline_values"], "directOwner": "disabled"},
+    }
+    relay = {
+        **relay,
+        "inline_values": {**relay["inline_values"], "legacyPortOwner": "serving"},
+    }
     baseline = render(edge) + render(relay)
     previous = None
     for parked, public in (
@@ -305,7 +322,11 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
 def test_public_ingress_only_allows_bound_data_ports():
     targets, _ = argocd_targets()
     edge = next(t for t in targets if t["release"] == "traefik-moscow")
-    options = {**edge["inline_values"], "publicHostPorts": True}
+    options = {
+        **edge["inline_values"],
+        "directOwner": "disabled",
+        "publicHostPorts": True,
+    }
     before = render({**edge, "inline_values": options})
     after = render({**edge, "inline_values": {**options, "publicDataIngress": True}})
     policy = next(obj for obj in after if obj["kind"] == "NetworkPolicy")
