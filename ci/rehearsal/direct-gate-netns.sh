@@ -62,6 +62,13 @@ vpn_payload(){
   client ip link del vpnclient; in_ns wg set vpnfixture peer "$pub" remove
   echo "fresh authenticated 1000-byte tunnel payload: $1"
 }
+# Use only the public release if its executable matches production byte-for-byte.
+curl -qfsSL --proto '=https' --max-time 60 https://github.com/XTLS/Xray-core/releases/download/v26.10.21/Xray-linux-64.zip -o "$d/xray.zip"
+unzip -p "$d/xray.zip" xray > "$d/xray"; chmod 755 "$d/xray"
+echo "a27e3f95ab6ce270956d0cecd32eda4686a811afc71c64a6a734a3dede14883e  $d/xray" | sha256sum --check
+cat > "$d/native.json" <<JSON
+{"inbounds":[{"listen":"$addr","port":32085,"protocol":"dokodemo-door","settings":{"address":"127.0.0.1","port":49885,"network":"udp"}}],"outbounds":[{"protocol":"freedom"}]}
+JSON
 if [[ ${INTEGRATED_WORKER:-0} == 1 ]]; then
   # Separate evidence from the unchanged public-address fixture. Only the
   # compile-time public address changes, to loopback on this disposable VM.
@@ -72,23 +79,28 @@ if [[ ${INTEGRATED_WORKER:-0} == 1 ]]; then
   owner(){ local cid; cid=$(cr ps --pod "$(sand)" --name '^direct$' -q); [[ -n $cid ]] && cr inspect "$cid" | jq -er '.info.pid'; }
   k wait --for=condition=Ready pod/fixture-direct --timeout=120s
   uid=$(k get pod fixture-direct -o jsonpath='{.metadata.uid}'); sid=$(sand); [[ $sid =~ ^[0-9a-f]{64}$ ]]
-  wait_owner; check owned "$p"; vpn_payload direct; sudo rm "$d/owner/direct"
-  check owned "$p"; [[ $(owner) == "$p" && $(sand) == "$sid" ]]
-  cr inspectp "$sid" | jq -e --arg uid "$uid" '.status.metadata.uid==$uid and .status.state=="SANDBOX_READY"' >/dev/null
-  cr stopp "$sid"; check free 0; sudo systemctl stop fixture-k3s-worker
-  [[ $(systemctl show fixture-k3s-worker -p ActiveState --value) == inactive ]]; check free 0
+  wait_owner; check owned "$p"; vpn_payload direct
+  # Only fixture boundary adapters vary; Python drives both ownership changes.
+  { echo '#!/usr/bin/env bash'; echo 'set -euo pipefail'; declare -p d addr server_key FIXTURE_K3S uid; declare -f cr sand owner check in_ns client vpn_payload; cat <<'SH'
+case "$1" in
+payload) vpn_payload controller ;;
+free) check free 0 ;;
+claim) s=$(sand); [[ $s =~ ^[0-9a-f]{64}$ ]]; p=$(owner); check owned "$p" >&2
+       cr inspectp "$s" | jq -e --arg uid "$uid" '.status.metadata.uid==$uid and .status.state=="SANDBOX_READY"' >/dev/null
+       [[ $(sand) == "$s" && $(owner) == "$p" ]]; echo "$s" ;;
+*) exit 2;;
+esac
+SH
+  } > "$d/fixture-io"; chmod 700 "$d/fixture-io"
+  printf '[Service]\nType=exec\nExecStart=%s/xray run -config %s/native.json\n' "$d" "$d" | sudo tee /run/systemd/system/fixture-native-xray.service >/dev/null
+  sudo systemctl daemon-reload
+  sudo env RUNNER_ENVIRONMENT=github-hosted python3 ci/rehearsal/worker-relay-controller.py "$d" "$FIXTURE_K3S"
+  sudo rm /run/systemd/system/fixture-native-xray.service; sudo systemctl daemon-reload; exit 0
 else
 start; wait_owner; check owned "$p"; vpn_payload direct; sudo rm "$d/owner/direct"; check owned "$p"; [[ $(owner) == "$p" ]]; sudo kill -TERM "$p"
 for _ in {1..40}; do [[ -z $(owner) ]] && break; sleep .3; done; [[ -z $(owner) ]]; start; sleep 1
 [[ $(docker top "$name" -eo pid,comm|awk '$2=="gate"{n++} END{print n+0}') == 1 ]]; check free 0
 fi
-# Use only the public release if its executable matches production byte-for-byte.
-curl -qfsSL --proto '=https' --max-time 60 https://github.com/XTLS/Xray-core/releases/download/v26.10.21/Xray-linux-64.zip -o "$d/xray.zip"
-unzip -p "$d/xray.zip" xray > "$d/xray"; chmod 755 "$d/xray"
-echo "a27e3f95ab6ce270956d0cecd32eda4686a811afc71c64a6a734a3dede14883e  $d/xray" | sha256sum --check
-cat > "$d/native.json" <<JSON
-{"inbounds":[{"listen":"$addr","port":32085,"protocol":"dokodemo-door","settings":{"address":"127.0.0.1","port":49885,"network":"udp"}}],"outbounds":[{"protocol":"freedom"}]}
-JSON
 nsprop=(); if [[ ${INTEGRATED_WORKER:-0} != 1 ]]; then nsprop+=(--property="NetworkNamespacePath=/run/netns/$ns"); fi
 sudo systemd-run --unit fixture-native-xray --property=Type=exec "${nsprop[@]}" "$d/xray" run -config "$d/native.json"
 for _ in {1..20}; do [[ $(in_ns ss -Hlun 'sport = :32085' |wc -l) == 1 ]] && break; sleep .1; done
