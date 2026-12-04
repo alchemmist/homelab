@@ -15,8 +15,9 @@ addr=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end
 k(){ docker exec "$server" kubectl --request-timeout=5s "$@"; }
 for _ in {1..60}; do if k get --raw=/readyz >/dev/null 2>&1; then break; fi; sleep 2; done
 k get --raw=/readyz >/dev/null
-docker cp "$server:/bin/k3s" "$private/k3s"
-echo "d73847bcd3c5fccef0115b372e2f9a91f3032dc84bbf71518a4617565294d313  $private/k3s" | sha256sum --check --status
+curl -qfLsS --proto "=https" --max-time 90 https://github.com/k3s-io/k3s/releases/download/v1.36.5%2Bk3s1/k3s -o "$private/k3s"
+chmod 700 "$private/k3s"
+echo "d73847bcd3c5fccef0115b372e2f9a91f3032dc84bbf71518a4617565294d313  $private/k3s" | sha256sum --check
 docker exec "$server" cat /var/lib/rancher/k3s/server/node-token > "$private/token"; chmod 600 "$private/token"
 sudo systemd-run --unit="$unit" --property=KillMode=process --property=RemainAfterExit=no --property=Restart=always "$private/k3s" agent --server "https://$addr:6443" --token-file "$private/token" --node-name fixture-worker --flannel-iface docker0
 for _ in {1..60}; do if k get node fixture-worker >/dev/null 2>&1; then break; fi; sleep 2; done
