@@ -142,3 +142,37 @@ This tests transport and retrieval, **not** durability of /var/tmp, independent
 key escrow, a PostgreSQL restore or a production backup policy. The live n8n
 main selects S3 binary mode; the running RustFS data Pod was on socrat-0.
 Do not treat that HOME endpoint as an off-site attachment backup.
+
+Synthetic logical recovery follow-up (`ci/rehearsal/offsite-postgres-fixture.sh`):
+created an isolated Unix-socket-only PostgreSQL 16.16 database locally with
+an identity column and a reference to a synthetic attachment. Bundled the
+custom-format dump, attachment and random application-key bytes; only encrypted
+CMS went to Moscow. Removed the original cluster, dump and local ciphertext,
+retrieved the remote object, authenticated/decrypted it and verified the archive
+hash. In a newly initialized cluster, single-transaction pg_restore succeeded;
+restored row matched the attachment checksum, key bytes matched, and a fresh
+insert obtained identity 2. Both temporary locations were removed. The live
+CNPG image is PostgreSQL 18.7, not 16.16. This validates the fixture packaging
+and logical restore path, not production permissions, cross-store consistency,
+n8n credential decryption, independent key escrow, durable retention or RPO.
+
+[18.7 synthetic recovery 47368229447](https://github.com/alchemmist/homelab/actions/runs/47368229447):
+three separate disposable runners generated a recipient, produced a custom
+dump and restored it, respectively. Both databases used the exact deployed
+CNPG image digest and asserted server_version_num 180007; neither had a
+network interface for database clients. The source job downloaded only the
+public cert. After that job ended, the restore job recovered the fixture in a
+fresh cluster, verified attachment and application-key digests against the
+restored row, and verified the next identity value. The disposable recipient
+and ciphertext shared a CI artifact trust domain: this demonstrates recovery
+without the source machine, **not** confidential production escrow. Deleted
+the three test artifacts after verification. No production data was involved.
+
+Capacity preflight, not destination approval: a read-only pg_database_size
+query on the current pg-common primary reported 111,449,791 bytes for n8n
+(no rows exported). The Moscow operator home was on the root ext4 filesystem
+with 51,628,367,872 bytes available. Database size is neither pg_dump size nor
+RustFS object size. Do not select retention or fill a VPN worker's root disk
+based on this comparison. For the first real encrypted backup require a named
+durable target with capacity limits and an independently recoverable public
+encryption recipient; no private key should be sent to chat or to the target.
