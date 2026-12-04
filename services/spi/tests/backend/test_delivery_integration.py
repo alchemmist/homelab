@@ -27,11 +27,6 @@ def _link_row(links: Links, episode: str) -> dict[str, object]:
     return row
 
 
-# Per-copy Telegram link edits use a longer budget than the discovery loop.
-_LINK_EDIT_TIMEOUT_SECONDS = 180
-_DISCOVERY_TIMEOUT_SECONDS = 30
-
-
 class DeliveryIntegrationTests(unittest.TestCase):
     """Integration tests for delivery linking, receipts and reconciliation."""
 
@@ -71,7 +66,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         result = cast("dict[str, object]", r["result"])
         assert cast("dict[str, object]", result["primary_publication"])["kind"] == "issue"
         assert (
-            cast("dict[str, object]", self.links.snapshot(cast("str", r["episode"])))["url"]
+            _link_row(self.links, cast("str", r["episode"]))["url"]
             == self.github.request.return_value["html_url"]
         )
 
@@ -372,7 +367,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         }
         assert d.backfill()
         d.github.request.assert_not_called()
-        assert cast("dict[str, object]", d.links.snapshot(episode))["url"] == url
+        assert _link_row(d.links, episode)["url"] == url
         assert self.store.get(key)["state"] == "complete"
         assert self.store.get(key)["stage"] == _COMPLETED_STAGE
 

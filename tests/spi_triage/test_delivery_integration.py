@@ -94,7 +94,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         result = cast("dict[str, object]", r["result"])
         assert cast("dict[str, object]", result["primary_publication"])["kind"] == "issue"
         assert (
-            cast("dict[str, object]", self.links.snapshot(cast("str", r["episode"])))["url"]
+            _link_row(self.links, cast("str", r["episode"]))["url"]
             == self.github.request.return_value["html_url"]
         )
 
@@ -307,10 +307,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         # Missing receipt backs off independently; ready episode is then eligible.
         for _ in range(2):
             d.links.once()
-        assert (
-            cast("dict[str, object]", d.links.snapshot(cast("str", other["episode"])))["state"]
-            == "applied"
-        )
+        assert _link_row(d.links, cast("str", other["episode"]))["state"] == "applied"
 
     def test_fallback_ingress_identity_matches_python_including_unicode_and_microseconds(
         self,
@@ -385,7 +382,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         }
         assert d.backfill()
         d.github.request.assert_not_called()
-        assert cast("dict[str, object]", d.links.snapshot(episode))["url"] == url
+        assert _link_row(d.links, episode)["url"] == url
         assert self.store.get(key)["state"] == "complete"
         assert self.store.get(key)["stage"] == COMPLETE_STAGE
 
