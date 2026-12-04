@@ -17,10 +17,13 @@ spec.loader.exec_module(m)
 def fixture() -> tuple[str, dict[str, list[str]]]:
     """Build a fixture wg-quick config and the expected per-peer routes."""
     peers: dict[str, list[str]] = {
-        key: [addr + "/32"] for key, addr in zip(m.PEERS, ["10.250.0.1", "10.250.0.3"], strict=True)
+        key: [addr + "/32"]
+        for key, addr in zip(m.PEERS, ["10.250.0.1", "10.250.0.3"], strict=True)
     }
     peers["other"] = ["10.250.0.2/32"]
-    text = "[Interface]\nPrivateKey = fixture-not-a-real-key\nAddress = 10.250.0.40/24\n"
+    text = (
+        "[Interface]\nPrivateKey = fixture-not-a-real-key\nAddress = 10.250.0.40/24\n"
+    )
     for key, nets in peers.items():
         text += (
             "[Peer]\nPublicKey = "
@@ -32,7 +35,9 @@ def fixture() -> tuple[str, dict[str, list[str]]]:
     return text, peers
 
 
-def test_only_two_allowedip_lines_change_preserving_private_key_and_other_peers() -> None:
+def test_only_two_allowedip_lines_change_preserving_private_key_and_other_peers() -> (
+    None
+):
     """Keep every non-AllowedIPs line and the unrelated peer."""
     text, peers = fixture()
     new, after = m.candidate(text, peers)
@@ -59,14 +64,33 @@ def test_rejects_runtime_drift_and_conflicting_cryptokey_owner() -> None:
 
 def test_inventory_keeps_exact_api_host_routes_and_no_default() -> None:
     """Keep the committed socrat-4 peer routes and refuse live route mutation."""
-    host = yaml.safe_load((ROOT / "ansible/inventory/host_vars/socrat-4.yml").read_text())
+    host = yaml.safe_load(
+        (ROOT / "ansible/inventory/host_vars/socrat-4.yml").read_text()
+    )
     assert host["wg_socrat_extra_allowed_peer_ips"] == {
         "socrat-4": {"socrat-0": ["192.168.0.23/32"], "socrat-1": ["192.168.0.24/32"]}
     }
     source = (ROOT / "ansible/scripts/moscow-api-routes-repair.py").read_text()
-    assert "'route','add'" in source
+    import ast
+
+    literals = {
+        n.value
+        for n in ast.walk(ast.parse(source))
+        if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    }
+    calls = [
+        n
+        for n in ast.walk(ast.parse(source))
+        if isinstance(n, ast.Call)
+        and isinstance(n.func, ast.Name)
+        and n.func.id == "run"
+    ]
+    assert any(
+        [getattr(arg, "value", None) for arg in call.args[:3]] == ["ip", "route", "add"]
+        for call in calls
+    )
     assert "wg-quick" not in source
-    assert "'systemctl'" not in source
+    assert "systemctl" not in literals
     assert "private-key" not in source
 
 
