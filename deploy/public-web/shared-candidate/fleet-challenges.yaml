@@ -504,6 +504,8 @@ spec:
     - from:
         - ipBlock:
             cidr: 10.42.0.0/32
+        - ipBlock:
+            cidr: 10.42.7.0/32
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: traefik-moscow

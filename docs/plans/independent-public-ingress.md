@@ -1671,3 +1671,91 @@ External wire 47323860469/47323864950/47323869969: trusted leaves 108/108;
 matched native responses 36+36+32. Moscow: Monori, n8n and PR Agent pre-TLS
 timeouts, OpenHands unverified authorization flow. Renewal observation
 47322117951 classified all 36 names as baseline on all three sites.
+
+### Matched failed request and tokenless direct-owner render
+
+Captured only test-client packet lengths at HOME, the exact authorized public
+Moscow tuple and a dedicated copy of the Xray relay. In the **same failed AWG
+UDP SOA interval**, 35 outbound and 22 returning lengths matched in order at
+all three observation points including both sides of Xray. HTTPS 200 and TCP
+SOA passed. This is not a full-payload comparison and does not localize loss
+beyond the measured interfaces. In two further tagged AWG trials all 12 UDP
+transactions appeared as matching questions and answers on NL and ns3; the
+one failing WG transaction per trial was *not* tagged. An independent NL→ns3
+fixed-tuple UDP control passed 24/24. No conclusion that Knot, Xray or the
+provider dropped the earlier query. External run 47323942881: authoritative
+432/432 and system-first TLS passed; the separate complete TLS step failed.
+
+The direct socket pair now has an opt-in Helm Deployment (disabled by default)
+with parked/mesh/public modes, unchanged managed web graph and dedicated VPN
+routes to the ordinary private Service. Kubernetes admission dry-run accepted
+all three modes. A pinned CRI/inode verifier required all eight mesh listeners
+plus the one explicitly local compatibility socket on the real fixture; public
+mode correctly rejected that same Pod. Competing wildcard/duplicate/extra
+sockets, incomplete claims and UID/process changes fail closed. Chart rendering
+and ownership inspection do not activate the owner or replace a recovery drill.
+
+### Independent direct-socket rollback drill (mesh ports)
+
+Exercised the Helm Deployment itself, not just a similarly named Pod. Verified
+its single CRI container, exact socket ownership and sandbox ID. A pre-armed
+systemd timer on HOME withdrew it using a Deployment UID/resourceVersion/scale
+CAS. An independently armed timer on Moscow waited for both the captured
+sandbox to cease being Ready and all eight mesh listeners plus loopback to
+vanish before binding the replacement fixture's two UDP sockets. WG and AWG
+passed fresh HTTPS 200 and SOA UDP/TCP on the candidate and on the rebound
+sockets, same source tuples, without conntrack deletion. First observation
+missed the rebound because of whitespace in `ss` output; the repeated drill
+verified transport rather than inferring it from a timer result. Both temporary
+units completed successfully; chart fixture removed, working public owners
+and their scheduled supervision were not interrupted. This is not a native
+systemd public VPN failover drill or an existing TCP session guarantee.
+
+### Staged live standby; privilege and dual-permit proof
+
+GitOps reconciled `directOwner: parked` on Moscow (`2cd9a4a32`): candidate
+Deployment present at zero, no direct listeners; private front and legacy
+relay UIDs/generations unchanged. Standalone watchdog release `3add772b6`
+was installed with the **legacy** owner policy and later passed its scheduled
+tick and authenticated public controls. Do not equate parked rollout with
+an accepted public transfer.
+
+In a disposable non-host network namespace with the literal Moscow IPv4 on
+its own loopback and privileged-port threshold 1024, the original non-root
+NET_BIND_SERVICE plan failed on 443 (bounding but not effective capability).
+Replaced it with a fixed, permit-gated FD bootstrap. Both competing markers
+present → zero bound sockets. With only direct permitted → all eight correct
+TCP/UDP sockets plus declared loopback compatibility socket; same PID execed
+the real controller with UID/GID 65532, empty supplementary groups, zero caps,
+NoNewPrivs=1. Validated VPN SNI TLS 1.3 to the actual relay with a temporary
+namespace/Pod-specific TCP/443 rule, after a no-rule negative. Fixture and
+rule removed. No host IP reassignment, sysctl change or public transfer.
+
+### Actual direct public round trip, 4 December 11:58–12:01 UTC
+
+Installed SHA-verified direct-gate/watchdog `923148527`, kept the public
+template parked and captured both live Deployment UIDs/spec hashes. Verified
+both independent systemd executors with an inert rollback first. With only
+the two children and timers fenced, declared the trial in Git (`b9c406102`).
+Armed HOME and Moscow deadlines before removing the old permit. Old Pod absent,
+all public binds and CNI released, then admitted exact public direct Traefik.
+Verified pinned CRI/inodes, no CNI DNAT, authenticated Trojan, fresh WG/AWG
+HTTPS 200 and authoritative SOA on UDP/TCP. The workstation fixed check matched
+all 36. Simultaneous hosted runs 47329959991/47329963772/47329967986: HOME/NL
+36/36, Moscow 35/36 (apex blog identity body timeout), leaves 108/108.
+
+HTTP/80 redirected but four distinct HTTP-01 bridge targets returned 502 for
+an absent token, not expected 404. Observed the direct controller's SYN to the
+fleet bridge `10.42.3.177:8080` sourced from the Moscow overlay address
+`10.42.7.0`; bridge policies previously admitted the NL overlay /32 and the
+private controller Pod selector, neither matches the new host socket source.
+Add only this /32 to ingress TCP/8080 on the four token-only bridges. Do not
+widen access to solver pods, change egress, or declare renewal proven.
+
+Rollback was performed by the two actual independent deadline units, both
+exit 0; HOME CAS-withdrew the direct Deployment and requested old Xray;
+Moscow revoked direct and verified absence/release before restoring its saved
+permit. Actual external Trojan and WG passed; the first AWG HTTPS/TCP SOA
+failed with fresh handshake, the repeated full AWG control passed. Git and
+both child policies/timers were restored, direct standby zero, legacy serving.
+This was a real public transfer and rollback, not final direct-owner acceptance.
