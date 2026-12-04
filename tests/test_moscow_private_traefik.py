@@ -285,3 +285,21 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
             assert len(delta) == 1 and delta[0]["kind"] == "Deployment"
         previous = docs
     assert previous == baseline
+
+
+def test_public_ingress_only_allows_bound_data_ports():
+    targets, _ = argocd_targets()
+    edge = next(t for t in targets if t["release"] == "traefik-moscow")
+    options = {**edge["inline_values"], "publicHostPorts": True}
+    before = render({**edge, "inline_values": options})
+    after = render({**edge, "inline_values": {**options, "publicDataIngress": True}})
+    policy = next(obj for obj in after if obj["kind"] == "NetworkPolicy")
+    admitted = policy["spec"]["ingress"].pop()
+    assert admitted["from"] == [{"ipBlock": {"cidr": "0.0.0.0/0"}}]
+    ports = next(obj for obj in after if obj["kind"] == "Deployment")["spec"][
+        "template"
+    ]["spec"]["containers"][0]["ports"]
+    assert {(p["protocol"], p["port"]) for p in admitted["ports"]} == {
+        (p["protocol"], p["containerPort"]) for p in ports if "hostPort" in p
+    }
+    assert after == before
