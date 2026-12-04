@@ -259,6 +259,8 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
         for h, row in names.items()
         if row.get("route", "web") == "web" and row["dns"] == "managed"
     }
+    # HTTP-01 bootstrap precedes admission to the HTTPS catalog.
+    expected |= {"sync.socrat"}
     assert expected == zone.SELF_IP_OWNERS
     for node, ip in zone.SELF_IP_BY_NODE.items():
         for owners in [{"monori"}, expected]:
