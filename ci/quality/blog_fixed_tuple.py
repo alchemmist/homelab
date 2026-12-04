@@ -13,6 +13,7 @@ HOST = "alchemmist.xyz"
 def main():
     good = True
     for port in range(48951, 48957):
+        host = HOST if port % 2 else "www." + HOST
         start = time.time()
         p = subprocess.run(
             [
@@ -24,7 +25,7 @@ def main():
                 "=https",
                 "--http2",
                 "--resolve",
-                f"{HOST}:443:91.189.82.238",
+                f"{host}:443:91.189.82.238",
                 "--local-port",
                 str(port),
                 "--connect-timeout",
@@ -38,7 +39,7 @@ def main():
                 "--silent",
                 "-w",
                 "%{stderr}%{http_code} %{http_version} %{size_download} %{time_starttransfer} %{time_total}",
-                f"https://{HOST}/",
+                f"https://{host}/",
             ],
             capture_output=True,
             timeout=15,
@@ -49,6 +50,7 @@ def main():
             json.dumps(
                 {
                     "port": port,
+                    "host": host,
                     "start": start,
                     "end": time.time(),
                     "curl": p.returncode,

@@ -1,0 +1,31 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: redis-common-metrics}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: redis-common-metrics}}
+  template:
+    metadata: {labels: {app: redis-common-metrics}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: exporter
+          image: quay.io/oliver006/redis_exporter:v1.86.0
+          env:
+            - {name: REDIS_ADDR, value: 'rediss://redis-common-haproxy.redis.svc.cluster.local:6379'}
+            - {name: REDIS_USER, value: db-metrics}
+            - name: REDIS_PASSWORD
+              valueFrom: {secretKeyRef: {name: redis-common-metrics, key: password}}
+            - {name: REDIS_EXPORTER_TLS_CA_CERT_FILE, value: /trust/ca.crt}
+          ports: [{name: metrics, containerPort: 9121}]
+          resources: {requests: {cpu: 10m, memory: 16Mi}, limits: {cpu: 100m, memory: 64Mi}}
+          volumeMounts: [{name: ca, mountPath: /trust, readOnly: true}]
+      volumes: [{name: ca, secret: {secretName: redis-common-public-ca}}]
+---
+apiVersion: v1
+kind: Service
+metadata: {name: redis-common-metrics}
+spec:
+  selector: {app: redis-common-metrics}
+  ports: [{name: metrics, port: 9121, targetPort: metrics}]

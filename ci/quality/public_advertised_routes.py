@@ -11,6 +11,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from typing import cast
@@ -298,7 +299,9 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     names the closest matching review so a reader can tell "not published here"
     from "answered something we did not review".
     """
-    correlate = os.environ.get("SITE") == "nl" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    site = os.environ.get("SITE")
+    full = os.environ.get("FULL_WIRE_CORRELATE") == "1" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    correlate = full or site in {"nl", "moscow"} and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
@@ -342,7 +345,10 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         if correlate:
             phase, _, port = phase.partition(b" local-port=")
             if re.fullmatch(rb"[0-9]{1,5}", port):
-                print(f"nl-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
+                if full:
+                    print(f"catalog-wire-failure host={host} peer={ip} source={int(port)} curl={r.returncode}", file=sys.stderr, flush=True)
+                else:
+                    print(f"{site}-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
         return {
             7: "connect-failed",
             28: timeout_phase(phase),
