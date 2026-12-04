@@ -98,7 +98,7 @@ ROOT_TITLES = {
 }
 # Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
 JSON_FIELDS = {
-    (SYNC, SYNC_HEALTH): (b"200", {"status": "OK"}),
+    (SYNC, SYNC_HEALTH): (b"410", {"error": "numbered public Syncthing GUI retired"}),
     (GATEWAY, SYNC_HEALTH): (
         b"410",
         {"error": "socrat-1 is gateway-only; no Syncthing device is enrolled here"},

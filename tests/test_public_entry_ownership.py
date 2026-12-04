@@ -161,11 +161,14 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
     }:
         current = (ROOT / "charts/syncthing/files/syncthing-policy.conf").read_bytes()
         insertion = (
+            b"    server_name sync.socrat.alchemmist.xyz;\n"
             b"    # Keep the browser on its public HTTPS origin behind the OIDC gateway.\n"
             b"    absolute_redirect off;\n"
         )
         assert current.count(b"    listen 8080;\n" + insertion) == 1
-        original = current.replace(insertion, b"")
+        retired = b'  server {\n    listen 8080 default_server;\n    default_type application/json;\n    return 410 \'{"error":"numbered public Syncthing GUI retired"}\';\n  }\n'
+        assert current.count(retired) == 1
+        original = current.replace(insertion, b"").replace(retired, b"")
         result = copy.deepcopy(resource)
         if resource["kind"] == "ConfigMap":
             _project_field(
