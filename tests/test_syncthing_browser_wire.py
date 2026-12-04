@@ -21,3 +21,22 @@ def test_exact_oidc_admission():
     assert not valid_login(
         base + urlencode(query) + "&redirect_uri=https://example.invalid/"
     )
+
+
+def test_catalog_witness_requires_reviewed_denial(monkeypatch):
+    from subprocess import CompletedProcess
+    from ci.quality import public_advertised_routes as witness
+
+    for data, matched in [
+        (b"{}\n401 application/json\n", True),
+        (b"{}\n200 application/json\n", False),
+        (b"private\n401 application/json\n", False),
+        (b"{}\n401 application/json\n/login", False),
+    ]:
+        monkeypatch.setattr(
+            witness.subprocess,
+            "run",
+            lambda *a, **k: CompletedProcess([], 0, data, b""),
+        )
+        for path in witness.ADDITIONAL[HOST]:
+            assert (witness.probe_path(HOST, "192.0.2.1", path) == "matched") == matched
