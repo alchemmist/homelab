@@ -2367,3 +2367,11 @@ values equalled the Git routes.json bytes:
 This verifies the projected graph, not in-memory routing, and covers the old
 36-name catalog only. Repeat after replacing the numbered publications. No
 operator entitlement inferred from an empty Syncthing administrator group.
+
+Pre-transfer baseline [47399464603](https://github.com/alchemmist/homelab/actions/runs/47399464603):
+NL NetBird fixed TLS timed out. First-choice TLS and full authoritative DNS
+passed. HTTPS verdict unavailable: the runner could not unlink root's tcpdump
+PID file in sticky /tmp before jq printed the report. Do not infer either
+route success or failure from that step. Keep the PID file runner-owned in a
+private directory. Moscow's privileged external VPN witness exited zero;
+no ownership transfer or deadline was armed.
