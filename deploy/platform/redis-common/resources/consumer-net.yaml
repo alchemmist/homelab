@@ -17,5 +17,6 @@ spec:
           podSelector:
             matchLabels: {app: n8n-worker}
         - podSelector: {matchLabels: {app: redis-common-write-probe}}
+        - podSelector: {matchLabels: {app: redis-common-metrics}}
       ports: [{port: 6379, protocol: TCP}]
 ...
