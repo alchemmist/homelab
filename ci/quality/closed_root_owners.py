@@ -155,7 +155,7 @@ def eligible(
                 (
                     "Deployment",
                     name,
-                ): "5e18c67d00cd1ec14d59f710a47e48fe5c05d580f6fcc5367f7188c0d7c4e7ea",
+                ): "51dfa00f9ecbd05f2ee51de8ea31a5dc25adc162ab0a690aaacd4b8c3326a106",
                 (
                     "ConfigMap",
                     name + "-service-vpn",
