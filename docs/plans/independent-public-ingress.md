@@ -1904,3 +1904,10 @@ anonymous denial, with bounded transport categories; never log the Location,
 state, response body or curl diagnostics. No change to acceptance or deadlines.
 
 [External matrix 47343890655](https://github.com/alchemmist/homelab/actions/runs/47343890655) on the corrected pin passed all four gates: trusted TLS, system-first TLS, advertised/native routes and the independent 432/432 DNS snapshot. The simultaneous isolated-client failures above remain open.
+
+[Independent isolated clients 47349071698](https://github.com/alchemmist/homelab/actions/runs/47349071698)
+matched HOME 36/36, NL 36/36, Moscow 35/36. Only the Moscow apex blog timed
+out after body start. Previous PR Agent and OpenHands failures did not recur;
+no corresponding production fix was deployed. The existing diagnostic blog
+transfer used www SNI only; include the exact failed apex SNI as a separate
+sample, not a retry or a substitute for the original seven-second gate.
