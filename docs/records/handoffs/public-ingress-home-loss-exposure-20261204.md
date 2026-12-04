@@ -116,3 +116,15 @@ The PostgreSQL runbook explicitly records no independent recurring backup
 or PITR for pg-common. Bounded named systemd timer checks on 0, 1, 2 and 4
 found no PostgreSQL backup timer; this does not exclude other schedulers.
 No production n8n data or encryption key was copied to either VPS.
+
+Follow-up: checked named systemd timers on socrat-3 and socrat-5 as well;
+only dpkg database backup matched there. The VolumeSnapshotClass API is not
+served. CNPG pg-common reports two ready instances, no first recoverability
+point and no last successful backup. This bounds the search but cannot rule
+out independent external scheduling. Current n8n and n8n-worker Deployment
+specs both mount `emptyDir` at `/home/node/.n8n`, with no PVC volumes; the
+main deployment obtains N8N_ENCRYPTION_KEY by secretKeyRef (no values read).
+Do not treat the November non-database PVC as an authoritative live mount or
+export all Kubernetes Secrets. A database-only restore would still lack the
+required matching key. Record an independent encryption/escrow destination
+and restoration access before transferring any real credential-bearing dump.
