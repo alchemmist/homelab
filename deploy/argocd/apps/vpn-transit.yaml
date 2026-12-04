@@ -14,15 +14,12 @@ spec:
     path: charts/vpn-transit
     helm:
       releaseName: vpn-transit
-      valuesObject: {podRehearsal: true, warmReturnGate: true, localWebDestination: true}
+      valuesObject: {podRehearsal: true, warmReturnGate: true, localWebDestination: true, legacyPortOwner: parked}
       parameters: []
   destination:
     namespace: vpn-transit
     server: https://kubernetes.default.svc
   syncPolicy:
-    automated:
-      prune: false
-      selfHeal: true
     syncOptions:
       - CreateNamespace=true
 ...
