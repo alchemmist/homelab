@@ -38,7 +38,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -87,7 +87,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -108,6 +108,159 @@ jobs:
     needs:
       - graph
     timeout-minutes: 10
+  ingress-parity:
+    name: Rendered public entrance parity
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          fetch-depth: "0"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: make ingress-parity
+        name: Run Rendered public entrance parity
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Rendered public entrance parity result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: ingress-parity
+          title: Rendered public entrance parity
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Rendered public entrance parity result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-ingress-parity-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/ingress-parity.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Rendered public entrance parity result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
+    timeout-minutes: 10
+  observer-policy:
+    name: Observer access regression tests
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: make observer-policy
+        name: Run Observer access regression tests
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Observer access regression tests result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: observer-policy
+          title: Observer access regression tests
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Observer access regression tests result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-observer-policy-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/observer-policy.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Observer access regression tests result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
+    timeout-minutes: 5
+  tests-cluster:
+    name: Cluster lifecycle
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          fetch-depth: "0"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: uv run python -m ci.quality.install_tools --tools kind kubectl
+      - run: make tests-cluster
+        name: Run Cluster lifecycle
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Cluster lifecycle result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: tests-cluster
+          title: Cluster lifecycle
+          adapter: junit
+          report-path: reports/tests-cluster.xml
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Cluster lifecycle result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-tests-cluster-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/tests-cluster.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Cluster lifecycle result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
+    timeout-minutes: 15
   docs-language:
     name: Documentation language
     runs-on: ubuntu-24.04
@@ -134,7 +287,7 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -181,7 +334,7 @@ jobs:
           adapter: native
           report-path: reports/yaml.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -228,7 +381,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -275,7 +428,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -322,7 +475,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -370,7 +523,7 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -420,7 +573,7 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -471,7 +624,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -521,7 +674,7 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -569,7 +722,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -619,7 +772,7 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -671,7 +824,7 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -718,7 +871,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -769,7 +922,7 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -829,7 +982,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -880,7 +1033,7 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d
+          graph-digest: c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"

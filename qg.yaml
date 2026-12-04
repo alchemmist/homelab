@@ -125,6 +125,26 @@ nodes:
       - graph
     policy: *id001
     run: make public-https
+  ingress-parity:
+    title: Rendered public entrance parity
+    profile: quality-helm
+    needs: [graph]
+    policy: *id001
+    run: make ingress-parity
+  observer-policy:
+    title: Observer access regression tests
+    profile: infrastructure
+    needs: [graph]
+    policy: *id001
+    run: make observer-policy
+  tests-cluster:
+    title: Cluster lifecycle
+    profile: quality-cluster
+    needs: [graph]
+    policy: *id001
+    run: make tests-cluster
+    results:
+      junit: reports/tests-cluster.xml
   docs-language:
     title: Documentation language
     profile: default

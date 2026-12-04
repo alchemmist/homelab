@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "bc5261b787cd5e7270201987f12fe3600ed9dfa4df5239ba307d9085d1f78b0d",
+  "graphDigest": "c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -64,6 +64,88 @@
       },
       "timeoutMinutes": 10,
       "title": "Public HTTPS coverage"
+    },
+    {
+      "env": {},
+      "id": "ingress-parity",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make ingress-parity"
+      },
+      "timeoutMinutes": 10,
+      "title": "Rendered public entrance parity"
+    },
+    {
+      "env": {},
+      "id": "observer-policy",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "infrastructure",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make observer-policy"
+      },
+      "timeoutMinutes": 5,
+      "title": "Observer access regression tests"
+    },
+    {
+      "env": {},
+      "id": "tests-cluster",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-cluster",
+      "result": {
+        "adapter": "junit",
+        "path": "reports/tests-cluster.xml"
+      },
+      "step": {
+        "run": "make tests-cluster"
+      },
+      "timeoutMinutes": 15,
+      "title": "Cluster lifecycle"
     },
     {
       "env": {},

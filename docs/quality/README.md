@@ -4,12 +4,13 @@
 
 ## What runs here
 
-Our [graph declaration](../../qg.yaml) defines 17 blocking nodes. Read `needs` as a prerequisite, not a suggested order. Cheap checks fan out from `graph`; later nodes join several of those branches, the same shape as the monori review flow and the lazy-tmux packaging gate.
+Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` as a prerequisite, not a suggested order. Cheap checks fan out from `graph`; later nodes join several of those branches, the same shape as the monori review flow and the lazy-tmux packaging gate.
 
 | Prerequisite | Nodes | What they check |
 | --- | --- | --- |
 | None | `graph` | Generated workflows and manifest match their sources; repository contracts, strict policy and selected Python checks pass. |
 | `graph` | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
+| `graph` | `ingress-parity`, `observer-policy`, `tests-cluster` | Compare the three rendered entrance routes, verify observer access policy, and exercise the Kind cluster lifecycle. |
 | `python-scopes` | `scripts-q000`, `deploy-i001` | Quotes and docstrings (Q000, D300), then import order (I001) and unused imports (F401). |
 | `deploy-i001` and `scripts-q000` | `rustfs-return-types` | Public return types in the RustFS gateway, after the shared Python static gates. |
 | `python-scopes`, `scripts-q000`, `deploy-i001` | `ownership` | Infrastructure contracts, source pointers, operational entrypoints, vendor boundaries and alert definitions. |
@@ -19,7 +20,7 @@ Our [graph declaration](../../qg.yaml) defines 17 blocking nodes. Read `needs` a
 | `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
 | `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-`tests-fast`, `manifests`, the full `python` audit and `tests-cluster` stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. A green PR graph does not certify a Kind run, a production rollout or checks that were skipped.
+`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. A green PR graph does not certify a Kind run, a production rollout or checks that were skipped.
 
 ## From declaration to PR result
 
@@ -33,3 +34,25 @@ Our [graph declaration](../../qg.yaml) defines 17 blocking nodes. Read `needs` a
 - **Reproduce one job:** `uv sync --locked`, then `make <node>` (for example, `make ownership`). Check that node's `profile` in `qg.yaml` for its tools, history depth and runner requirements. The medium suite needs full Git history; the fast and medium CI suites use Linux network isolation.
 - **Change a gate:** edit its owning recipe or policy. For a new scoped Python rule, add a [scope declaration](../../ci/quality/python-scopes/) and run `make python-scopes`. If the graph declaration changed, run `make graph-generate` and `make graph-validate`. Validation checks generated-file freshness, not whether the underlying checks pass.
 - **Investigate a policy or exception:** read the [enforcement policy](strict-policy.md). For earlier integration decisions and results, use the [CI enablement record](ci-enablement.md) or [historical evidence](strict-status.md), not those records' old node lists.
+
+## Public ingress: candidate versus deployed state
+
+`ingress-parity` compares reviewed HOME SNI rules with the rendered NL and
+Moscow charts using their Argo source values. Each managed hostname must reach
+the shared TLS passthrough Service. A negative fixture drops the canonical
+Syncthing name on NL. The node also checks the backend render and OIDC boundary.
+`observer-policy` and `tests-cluster` replace the standalone PR workflows.
+
+The five transitional production witnesses (route matrix, client isolation,
+issued leaves, renewal and Syncthing browser) are inventoried by `graph`.
+They are **not PR checks**. Keep the 105-route and three 35-route receipts
+separate from candidate parity. A main push is not Argo rollout completion.
+The pinned provider (0.2.5) has no general post-deployment or cron check
+projection. Its scheduled publisher processes publication commands, not
+production tests. Migrate those triggers before removing the witnesses;
+never dispatch them with production authority from untrusted PR code.
+
+Historical one-shot capture and rehearsal recipes are available at Git
+revision `2c6749e90` under `.github/workflows/`; the standalone worker and
+PostgreSQL rehearsals are not ingress regression gates. Reusable payload
+and diagnostic code remains in `ci/quality` and `ci/rehearsal`.
