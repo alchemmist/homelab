@@ -1491,3 +1491,35 @@ RustFS had only a non-ready socrat-0 endpoint. Do not equate public entry TLS
 survival with backend HA or label this an entire HOME site outage. Restore a
 healthy third voter before resuming the Moscow owner transition. Both new
 hostPort watchdog directions are opt-in, tested offline, not live handoffs.
+
+### Moscow public owner rehearsal and rollback (4 December)
+
+Immediately before the handoff the independent HOME/NL/Moscow runs
+47314413028/47314417710/47314422446 passed all 108 native and leaf checks.
+With only the two child policies and both relay timers fenced, legacy was
+parked (`51d37a898`); binds and CNI release were verified before candidate
+claim (`070b9941f`). After an initial TLS EOF the claimed probe returned 101,
+external authenticated Trojan and WG payloads passed, and local fixed-IP web
+matched 36/36. AWG fresh handshake was insufficient: HTTPS failed twice.
+Withdrawal (`f9446adb7`) released the bindings even though Argo failed to
+record sync history. The rollback commit alone did *not* restore service:
+with automation fenced an explicit sync was required. This caused an actual
+VPN outage. Verified release, applied `aa62aaa99`, then confirmed fresh WG
+and AWG HTTPS 200 and SOA over both transports, and external authenticated
+Trojan. Both timers and child policies were restored (`cb9c6292e`). Do not
+repeat a disruptive handoff to diagnose AWG. Require a pre-positioned,
+independently executable, deadline-bound rollback and private equivalent
+packet-path tests before another attempt. The disposable witness exit gate
+must require HTTPS exit zero AND status 200 as well as both SOAs and handshake.
+
+Post-rollback hosted native score: HOME 36, NL 36, Moscow 32 (47315904209,
+47315909027, 47315913626). In a separate matched client/server experiment
+[47316173187](https://github.com/alchemmist/homelab/actions/runs/47316173187),
+four Moscow h2 identity responses completed 38200 bytes, two stalled at 28672.
+On BOTH failing client intervals the public Xray socket had a nonempty send
+queue, 5857 retransmitted bytes and retransmission backoff 4 while established;
+ACK progress stopped at 33945/33946 bytes. The disposable runner's NAT
+rewrote local ports; match its address and nonoverlapping intervals, not its
+requested source ports. This is evidence of missing ACK progress on the public
+TCP leg, not proof of a particular dropping device, direction, or MTU cause.
+No production MTU, MSS, application auth or routing change was made.
