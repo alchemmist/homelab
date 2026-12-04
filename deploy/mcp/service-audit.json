@@ -31,19 +31,29 @@
       "reason": "Our own application; no existing maintained native management MCP identified. Do not manufacture REST/OpenAPI wrappers or let infrastructure diagnostics read application databases."
     },
     {
-      "application": "closed-health",
-      "decision": "infrastructure-covered",
-      "reason": "Private entrance health listeners, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per listener deployment."
-    },
-    {
       "application": "cert-manager",
       "decision": "infrastructure-covered",
       "reason": "Controller/exporter/instrumentation/gateway, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per YAML/controller sidecar."
     },
     {
+      "application": "closed-health",
+      "decision": "infrastructure-covered",
+      "reason": "Private entrance health listeners, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per listener deployment."
+    },
+    {
       "application": "cnpg-operator",
       "decision": "infrastructure-covered",
       "reason": "Controller/exporter/instrumentation/gateway, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per YAML/controller sidecar."
+    },
+    {
+      "application": "deeperseeker",
+      "decision": "no-client",
+      "reason": "Source-only owner web-bridge service inventory: no dedicated reviewed read-only operational MCP endpoint is declared. Browser/provider/session workers are not routine diagnostic tools; no new client, credential access or runtime execution is authorized."
+    },
+    {
+      "application": "descheduler",
+      "decision": "no-client",
+      "reason": "charts/descheduler renders a kube-system pod-eviction CronJob with policy and RBAC, not a read-only MCP service. Do not grant agent clients eviction authority."
     },
     {
       "application": "format-quorum",
@@ -102,6 +112,16 @@
       "connector": "socrat-grafana"
     },
     {
+      "application": "mariadb-operator",
+      "decision": "infrastructure-covered",
+      "reason": "Helm chart 26.10.2 deploying the MariaDB operator; a CRD controller with no agent-facing business API. Desired/live state is read with Argo CD and telemetry with Grafana; the values enable only the cluster-scoped controller, no MCP sidecar."
+    },
+    {
+      "application": "mariadb-platform",
+      "decision": "infrastructure-covered",
+      "reason": "Argo CD synchronized MariaDB tenant and phpMyAdmin manifests; a database/data plane serving internal applications, not a management MCP. Access stays inside the cluster boundary governed by the existing private network policy."
+    },
+    {
       "application": "monitoring-k3s",
       "decision": "infrastructure-covered",
       "reason": "Controller/exporter/instrumentation/gateway, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per YAML/controller sidecar."
@@ -115,6 +135,11 @@
       "application": "monori",
       "decision": "own-app-no-new-wrapper",
       "reason": "Our own application; no existing maintained native management MCP identified. Do not manufacture REST/OpenAPI wrappers or let infrastructure diagnostics read application databases."
+    },
+    {
+      "application": "moscow-ingress-canary",
+      "decision": "infrastructure-covered",
+      "reason": "Fail-closed Traefik route canary in vpn-transit: a NetworkPolicy plus a patched IngressRoute serving only the private ingress check probe. It deploys no workload, management API, or MCP server at all."
     },
     {
       "application": "n8n",
@@ -151,9 +176,29 @@
       "reason": "Upstream MCP integration is a tool consumer/proxy or model tool-calling interface, not a first-party management MCP for this deployed service."
     },
     {
+      "application": "openhands",
+      "decision": "no-client",
+      "reason": "Source-only Canvas/Agent Server review: no deployed read-only operational MCP endpoint is declared. Agent tools/automation are not routine read-only diagnostics; no client, credential access, model invocation or runtime acceptance is authorized. Upstream MCP capabilities and authorization remain unverified."
+    },
+    {
+      "application": "password-self-service",
+      "decision": "no-client",
+      "reason": "Source-only review: no dedicated deployed read-only MCP endpoint is declared for this Application; no client or credential access authorized."
+    },
+    {
+      "application": "postgres-platform",
+      "decision": "no-client",
+      "reason": "charts/postgres-platform declares CNPG clusters, volumes, NetworkPolicies and metrics Services. SQL and primary metrics are not MCP endpoints; no database credential or new client is authorized."
+    },
+    {
       "application": "pr-agent",
       "decision": "no-first-party-runtime-mcp-identified",
       "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
+    },
+    {
+      "application": "private-dns-fleet",
+      "decision": "infrastructure-covered",
+      "reason": "Isolated authoritative DNS rehearsal; no new agent connector, API token or public endpoint."
     },
     {
       "application": "private-gateway",
@@ -220,6 +265,11 @@
       "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
     },
     {
+      "application": "shared-entry-private",
+      "decision": "infrastructure-covered",
+      "reason": "Private staging of the shared Traefik entry candidate in namespace public-entry-private; internal-only state for the Moscow handoff. Desired/live state is read with Argo CD; no MCP or agent-facing API is introduced."
+    },
+    {
       "application": "socrat-bot",
       "decision": "own-app-no-new-wrapper",
       "reason": "Our own application; no existing maintained native management MCP identified. Do not manufacture REST/OpenAPI wrappers or let infrastructure diagnostics read application databases."
@@ -235,9 +285,19 @@
       "reason": "Our own application; no existing maintained native management MCP identified. Do not manufacture REST/OpenAPI wrappers or let infrastructure diagnostics read application databases."
     },
     {
+      "application": "storage-tiers",
+      "decision": "no-client",
+      "reason": "deploy/storage/tiers defines StorageClasses, the local provisioner and its configuration/RBAC. This is volume lifecycle infrastructure with no declared diagnostic MCP endpoint."
+    },
+    {
       "application": "syncthing",
       "decision": "no-first-party-runtime-mcp-identified",
       "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
+    },
+    {
+      "application": "tavrik",
+      "decision": "own-app-no-new-wrapper",
+      "reason": "Native photo-capture pilot with application-scoped corporate VPN; no management MCP is introduced. Live VPN, user and backup acceptance remain separate from automatic deployment."
     },
     {
       "application": "tempo",
@@ -252,24 +312,14 @@
       "connector": "socrat-grafana"
     },
     {
-      "application": "private-dns-fleet",
+      "application": "traefik-edge",
       "decision": "infrastructure-covered",
-      "reason": "Isolated authoritative DNS rehearsal; no new agent connector, API token or public endpoint."
+      "reason": "Controller/exporter/instrumentation/gateway, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per YAML/controller sidecar."
     },
     {
       "application": "traefik-moscow",
       "decision": "infrastructure-covered",
       "reason": "Private ingress rehearsal, not a separate business API. Inspect desired state and telemetry through the existing platform tools; no new agent connector or credentials."
-    },
-    {
-      "application": "tavrik",
-      "decision": "own-app-no-new-wrapper",
-      "reason": "Native photo-capture pilot with application-scoped corporate VPN; no management MCP is introduced. Live VPN, user and backup acceptance remain separate from automatic deployment."
-    },
-    {
-      "application": "traefik-edge",
-      "decision": "infrastructure-covered",
-      "reason": "Controller/exporter/instrumentation/gateway, not a separate agent-facing business API. Read desired/live state with Argo CD and telemetry with Grafana; no MCP per YAML/controller sidecar."
     },
     {
       "application": "umami",
@@ -285,29 +335,14 @@
       "upstream": "https://github.com/louislam/uptime-kuma/blob/master/server/routers/mcp-router.ts"
     },
     {
-      "application": "vllm",
-      "decision": "no-first-party-runtime-mcp-identified",
-      "reason": "Upstream MCP integration is a tool consumer/proxy or model tool-calling interface, not a first-party management MCP for this deployed service."
-    },
-    {
-      "application": "wiki-runtime",
-      "decision": "existing-project-access-preserved",
-      "reason": "Existing homelab-wiki global MCP access is preserved; this task adds no new custom wiki adapter."
-    },
-    {
-      "application": "x-ui",
-      "decision": "no-first-party-runtime-mcp-identified",
-      "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
-    },
-    {
-      "application": "password-self-service",
-      "decision": "no-client",
-      "reason": "Source-only review: no dedicated deployed read-only MCP endpoint is declared for this Application; no client or credential access authorized."
-    },
-    {
       "application": "venice-api",
       "decision": "no-client",
       "reason": "Source-only review: no dedicated deployed read-only MCP endpoint is declared for this Application; no client or credential access authorized."
+    },
+    {
+      "application": "vllm",
+      "decision": "no-first-party-runtime-mcp-identified",
+      "reason": "Upstream MCP integration is a tool consumer/proxy or model tool-calling interface, not a first-party management MCP for this deployed service."
     },
     {
       "application": "vpn-transit",
@@ -315,34 +350,19 @@
       "reason": "Source-only review: no dedicated deployed read-only MCP endpoint is declared for this Application; no client or credential access authorized."
     },
     {
+      "application": "wiki-runtime",
+      "decision": "existing-project-access-preserved",
+      "reason": "Existing homelab-wiki global MCP access is preserved; this task adds no new custom wiki adapter."
+    },
+    {
       "application": "wishlist",
       "decision": "no-client",
       "reason": "Source-only review: no dedicated deployed read-only MCP endpoint is declared for this Application; no client or credential access authorized."
     },
     {
-      "application": "openhands",
-      "decision": "no-client",
-      "reason": "Source-only Canvas/Agent Server review: no deployed read-only operational MCP endpoint is declared. Agent tools/automation are not routine read-only diagnostics; no client, credential access, model invocation or runtime acceptance is authorized. Upstream MCP capabilities and authorization remain unverified."
-    },
-    {
-      "application": "descheduler",
-      "decision": "no-client",
-      "reason": "charts/descheduler renders a kube-system pod-eviction CronJob with policy and RBAC, not a read-only MCP service. Do not grant agent clients eviction authority."
-    },
-    {
-      "application": "postgres-platform",
-      "decision": "no-client",
-      "reason": "charts/postgres-platform declares CNPG clusters, volumes, NetworkPolicies and metrics Services. SQL and primary metrics are not MCP endpoints; no database credential or new client is authorized."
-    },
-    {
-      "application": "storage-tiers",
-      "decision": "no-client",
-      "reason": "deploy/storage/tiers defines StorageClasses, the local provisioner and its configuration/RBAC. This is volume lifecycle infrastructure with no declared diagnostic MCP endpoint."
-    },
-    {
-      "application": "deeperseeker",
-      "decision": "no-client",
-      "reason": "Source-only owner web-bridge service inventory: no dedicated reviewed read-only operational MCP endpoint is declared. Browser/provider/session workers are not routine diagnostic tools; no new client, credential access or runtime execution is authorized."
+      "application": "x-ui",
+      "decision": "no-first-party-runtime-mcp-identified",
+      "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
     }
   ],
   "workloads": [

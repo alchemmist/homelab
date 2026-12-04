@@ -27,9 +27,23 @@ def test_moscow_private_rehearsal() -> None:
         and d["metadata"]["name"] == legacy["metadata"]["name"]
     ]
     # Rehearsal must not alter the single public owner; compare with the
-    # same production gate enabled, without any rehearsal resources.
-    gated = render({**relay, **no_overrides, "inline_values": {"warmReturnGate": True}})
-    assert matching == gated and len(gated) == 1
+    # same production gate and local front enabled, without any rehearsal
+    # resources.
+    gated = render(
+        {
+            **relay,
+            **no_overrides,
+            "inline_values": {"warmReturnGate": True, "localWebDestination": True},
+        }
+    )
+    owners = [
+        d
+        for d in gated
+        if d.get("kind") == legacy["kind"]
+        and d["metadata"].get("namespace") == legacy["metadata"]["namespace"]
+        and d["metadata"].get("name") == legacy["metadata"]["name"]
+    ]
+    assert matching == owners and len(gated) == 2
     assert matching[0]["spec"]["template"]["spec"]["containers"][0]["command"] == [
         "/run/relay-gate"
     ]
