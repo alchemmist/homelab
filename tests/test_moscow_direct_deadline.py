@@ -1,7 +1,7 @@
 import json
-from pathlib import Path
 import runpy
 import types
+from pathlib import Path
 
 import pytest
 
