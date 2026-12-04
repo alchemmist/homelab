@@ -155,3 +155,15 @@ insert obtained identity 2. Both temporary locations were removed. The live
 CNPG image is PostgreSQL 18.7, not 16.16. This validates the fixture packaging
 and logical restore path, not production permissions, cross-store consistency,
 n8n credential decryption, independent key escrow, durable retention or RPO.
+
+[18.7 synthetic recovery 47368229447](https://github.com/alchemmist/homelab/actions/runs/47368229447):
+three separate disposable runners generated a recipient, produced a custom
+dump and restored it, respectively. Both databases used the exact deployed
+CNPG image digest and asserted server_version_num 180007; neither had a
+network interface for database clients. The source job downloaded only the
+public cert. After that job ended, the restore job recovered the fixture in a
+fresh cluster, verified attachment and application-key digests against the
+restored row, and verified the next identity value. The disposable recipient
+and ciphertext shared a CI artifact trust domain: this demonstrates recovery
+without the source machine, **not** confidential production escrow. Deleted
+the three test artifacts after verification. No production data was involved.
