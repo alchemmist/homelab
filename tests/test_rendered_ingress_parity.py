@@ -64,6 +64,8 @@ def test_rendered_entrance_parity():
         for name, row in hosts.items()
         if row["dns"] == "managed" and row.get("route", "web") == "web"
     }
+    assert names, "Public entrance catalog has no managed web hosts"
+
     home = next(
         yaml.safe_load_all(
             (CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text()
