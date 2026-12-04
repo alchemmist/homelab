@@ -21,10 +21,13 @@ jobs:
             <<<"${route_line}")"
           trace="$(mktemp)"
           trap 'rm -f "${trace}"' EXIT
-          sudo timeout 16 tcpdump -l -nn -S -tt -s 96 -i "${iface}" \
+          # Root-owned redirection inside sh -c so the waited process is
+          # timeout/tcpdump itself and its exit code (incl. 124) stays observable.
+          sudo sh -c 'exec timeout 16 tcpdump "$@" >"$0" 2>&1' "${trace}" \
+            -l -nn -S -tt -s 96 -i "${iface}" \
             'host 109.120.141.60 and tcp port 443 and tcp port 49361 ' \
             'tcp[tcpflags] & tcp-syn != 0' \
-            2>&1 | sudo tee "${trace}" >/dev/null &
+            &
           capture=$!
           for _ in {1..30}; do grep -q 'listening on' "${trace}" && break; sleep 0.1; done
           grep -q 'listening on' "${trace}"
