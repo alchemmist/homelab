@@ -7,7 +7,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   transfer:
-    name: Correlate the served Moscow identity bodies
+    name: Transfer
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -16,13 +16,10 @@ jobs:
       - name: Identify only this disposable client's source address
         run: |
           set -eu
-          : "${RUNNER_TEMP:?missing runner temp}"
-          addr_path="${RUNNER_TEMP}/runner-ipv4"
-          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org \
-            > "${addr_path}"
-          addr="$(cat "${addr_path}")"
-          python3 -c \
-            'import ipaddress,sys;assert ipaddress.IPv4Address(sys.argv[1]).is_global' "${addr}"
+          : "${RUNNER_TEMP:?set by the Actions runner}"
+          ip="$(curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org)"
+          printf '%s\n' "${ip}" > "${RUNNER_TEMP}/runner-ipv4"
+          python3 -c 'import ipaddress; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "${ip}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: observer-address

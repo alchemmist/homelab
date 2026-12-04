@@ -1,0 +1,10 @@
+apiVersion: k8s.mariadb.com/v1alpha1
+kind: Grant
+metadata: {name: pma-alchemmist-tavrik-read, namespace: mariadb}
+spec:
+  mariaDbRef: {name: mariadb-common}
+  username: pma_alchemmist
+  database: tavrik
+  table: "*"
+  privileges: [SELECT]
+  grantOption: false
