@@ -509,6 +509,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "shell": ["graph"],
         "docker": ["graph"],
         "secrets": ["graph"],
+        "public-https": ["graph"],
         "python-scopes": ["graph"],
         "scripts-q000": ["python-scopes"],
         "deploy-i001": ["python-scopes"],
@@ -723,7 +724,20 @@ def test_duplicate_issuer_alias_fails(tmp_path: Path) -> None:
 
     infra = _load_checker("check_infrastructure_contracts.py")
     _copy_rels(tmp_path, _infra_files())
-    path = tmp_path / "deploy/lms/values.yaml"
+    # The live registry closed its consumer list when both Rancher aliases were
+    # retired, so a synthetic registration keeps duplicate-alias detection
+    # covered without reopening the real exception list.
+    contract_path = tmp_path / "deploy/contracts/infrastructure.json"
+    contract = json.loads(contract_path.read_text())
+    route = contract["issuerTransport"]
+    consumer = "deploy/demo-issuer/values.yaml"
+    route["consumers"] = [{"file": consumer, "path": ["hostAliases"]}]
+    contract_path.write_text(json.dumps(contract))
+    path = tmp_path / consumer
+    path.parent.mkdir(parents=True)
+    entry = {"ip": route["ip"], "hostnames": [route["hostname"]]}
+    path.write_text(yaml.safe_dump({"hostAliases": [entry]}))
+    assert infra.check(tmp_path) == 1
     value = yaml.safe_load(path.read_text())
     value["hostAliases"].append(dict(value["hostAliases"][0]))
     path.write_text(yaml.safe_dump(value))
