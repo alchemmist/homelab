@@ -387,6 +387,16 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: syncthing
+          podSelector:
+            matchLabels:
+              app: syncthing-browser-oidc
+      ports:
+        - protocol: TCP
+          port: 4180
+    - to:
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: umami
           podSelector:
             matchLabels:
