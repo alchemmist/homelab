@@ -2317,3 +2317,17 @@ No evidence here of a bulk blog transfer losing ACK progress. Do not infer a
 specific backend, payload contents or common cause for NL's TLS timeout.
 Fixed capture teardown to signal tcpdump itself rather than waiting for its
 wrapper's 600-second lifetime. No production changes or probe timeout change.
+
+[Timed 1.socrat Moscow gateway-only check 47382344357](https://github.com/alchemmist/homelab/actions/runs/47382344357):
+matched the exact native 410 JSON in 1.254s. This is a fixed nginx policy
+response, not a Syncthing device health call. On the Moscow capture the local
+entrance Pod (10.42.7.61) opened a connection to the HOME proxy endpoint
+10.42.2.69:8081 at 1796403740.295531. On flannel.1 the request data left at
+.307189 and 223 response bytes arrived at .318714 (11.5ms including network).
+The local TLS frontend emitted 82 and 105 bytes on public eth0 at .319191
+and .319254. The public TLS front was not waiting on client ACKs at this
+point. Most elapsed time in this successful control preceded the backend dial;
+no corresponding inner-hop capture exists for the earlier 7s failure. HOME
+host lacks tcpdump, so these times are Moscow-side, not server CPU times.
+No production change or deadline relaxation. Next isolate pre-dial work at
+the shared entry, including lookup of the Syncthing policy Service itself.
