@@ -50,7 +50,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: backup
-              image: {{ .Values.image | quote }}
+              image: {{ include "n8n.image" . | quote }}
               command: [node, /scripts/backup.cjs]
               env:
                 - name: N8N_BACKUP_SOURCE_NODE
