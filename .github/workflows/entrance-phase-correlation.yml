@@ -1,0 +1,44 @@
+---
+name: Targeted external TLS phase correlation
+on: workflow_dispatch
+permissions: {contents: read}
+jobs:
+  witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 4
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Announce observer and UTC window for filtered server socket samples
+        run: |
+          curl -qfsS --max-time 6 https://api.ipify.org > "$RUNNER_TEMP/ip"
+          date -u -d '+55 seconds' +%s > "$RUNNER_TEMP/start"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: observer-window
+          path: |
+            ${{ runner.temp }}/ip
+            ${{ runner.temp }}/start
+          retention-days: 1
+      - name: Sample the four previously failing strict checks once
+        shell: bash
+        run: |
+          set -eu
+          ip=$(cat "$RUNNER_TEMP/ip"); python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' "$ip"
+          start=$(cat "$RUNNER_TEMP/start"); sleep "$((start-$(date +%s)))"
+          trace=$(mktemp); trap 'rm -f "$trace"' EXIT
+          sudo timeout 42 tcpdump -l -nn -S -tt -s 96 -i any 'tcp port 443 and (host 109.120.141.60 or host 91.189.82.238) and tcp[tcpflags] & (tcp-syn|tcp-rst|tcp-fin) != 0' > "$trace" 2>&1 & cap=$!
+          for _ in {1..20}; do grep -q 'listening on' "$trace" && break; sleep .1; done; grep -q 'listening on' "$trace"
+          rc=0
+          /usr/bin/python3 - <<'PY' || rc=$?
+          import time, re
+          from ci.quality.public_tls_wire import wire
+          from ci.quality.public_advertised_routes import check
+          ok=True
+          for service, ip, tls in [('auth','109.120.141.60',True),('netbird','91.189.82.238',True),('harbor','109.120.141.60',False),('rancher','109.120.141.60',False)]:
+              begin=time.time(); result=(wire if tls else check)(service+'.socrat.alchemmist.xyz',ip)
+              passed=bool(re.fullmatch('[0-9a-f]{64}',result)) if tls else result=='matched'
+              print(service,begin,time.time(),'matched' if passed else result,flush=True); ok &= passed
+          raise SystemExit(not ok)
+          PY
+          wait "$cap" || test "$?" = 124; cat "$trace"; exit "$rc"
