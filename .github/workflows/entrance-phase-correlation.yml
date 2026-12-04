@@ -3,11 +3,11 @@ name: Targeted external TLS phase correlation
 on: workflow_dispatch
 permissions: {contents: read}
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: entrance-phase-correlation
+  cancel-in-progress: true
 jobs:
   witness:
-    name: Witness
+    name: Correlate reviewed routes with NL sockets
     runs-on: ubuntu-24.04
     timeout-minutes: 4
     steps:
@@ -15,10 +15,8 @@ jobs:
         with: {persist-credentials: false}
       - name: Announce observer and UTC window for filtered server socket samples
         run: |
-          set -eu
-          : "${RUNNER_TEMP:?set by the Actions runner}"
-          ip="$(curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org)"
-          printf '%s\n' "${ip}" > "${RUNNER_TEMP}/ip"
+          : "${RUNNER_TEMP:?}"
+          curl -qfsS --max-time 6 https://api.ipify.org > "${RUNNER_TEMP}/ip"
           date -u -d '+55 seconds' +%s > "${RUNNER_TEMP}/start"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -31,46 +29,60 @@ jobs:
         shell: bash
         run: |
           set -eu
-          : "${RUNNER_TEMP:?set by the Actions runner}"
-          ip="$(cat "${RUNNER_TEMP}/ip")"
-          python3 -c 'import ipaddress,sys; assert ipaddress.IPv4Address(sys.argv[1]).is_global' \
-            "${ip}"
-          start="$(cat "${RUNNER_TEMP}/start")"
-          now="$(date +%s)"
-          sleep "$(( start - now ))"
-          trace="$(mktemp)"
-          trace_path="${trace}"
-          trap 'rm -f "${trace_path}"' EXIT
-          {
-            sudo -n timeout 42 tcpdump -l -nn -S -tt -s 96 -i any \
-              'tcp port 443 and (host 109.120.141.60 or host 91.189.82.238)' \
-              'and tcp[tcpflags] & (tcp-syn|tcp-rst|tcp-fin) != 0'
-          } > "${trace_path}" 2>&1 &
-          cap=$!
-          for _ in {1..20}; do grep -q 'listening on' "${trace_path}" && break; sleep .1; done
-          grep -q 'listening on' "${trace_path}"
+          : "${RUNNER_TEMP:?}"
+          ip=$(cat "${RUNNER_TEMP}/ip")
+          python3 -c "import ipaddress,sys; \
+            assert ipaddress.IPv4Address(sys.argv[1]).is_global" "${ip}"
+          start=$(cat "${RUNNER_TEMP}/start")
+          now=$(date +%s)
+          sleep "$((start-now))"
+          trace="${RUNNER_TEMP}/tcpdump.trace"
+          trap 'rm -f "${trace}"' EXIT
+          { sudo timeout 42 tcpdump \
+              -l -nn -S -tt -s 96 -i any \
+            'tcp port 443 and (host 109.120.141.60
+             or host 91.189.82.238)
+             and tcp[tcpflags] & (tcp-syn|tcp-rst|tcp-fin) != 0'; \
+          } > "${trace}" 2>&1 & cap=$!
+          for _ in {1..20}; do
+            grep -q 'listening on' "${trace}" && break; sleep .1
+          done
+          grep -q 'listening on' "${trace}"
           rc=0
           /usr/bin/python3 - <<'PY' || rc=$?
-          import re, time
+          import time, re
           from ci.quality.public_tls_wire import wire
-          from ci.quality.public_advertised_routes import ADDITIONAL, PATHS, probe_path
-          ok=True
-          for service, ip, tls in [('auth','109.120.141.60',True),
-                                   ('netbird','91.189.82.238',True),
-                                   ('harbor','109.120.141.60',False),
-                                   ('rancher','109.120.141.60',False)]:
-              host=service+'.socrat.alchemmist.xyz'
-              paths=(None,) if tls else (PATHS[host], *ADDITIONAL.get(host, ()))
-              for index,path in enumerate(paths):
-                  begin=time.time()
-                  result=wire(host,ip) if tls else probe_path(host,ip,path)
-                  passed=bool(re.fullmatch('[0-9a-f]{64}',result)) if tls else result=='matched'
-                  print(service,index,begin,time.time(),'matched' if passed else result,flush=True)
+          from ci.quality.public_advertised_routes import (
+              PATHS, ADDITIONAL, probe_path,
+          )
+          ok = True
+          routes = [
+              ('auth', '109.120.141.60', True),
+              ('netbird', '91.189.82.238', True),
+              ('harbor', '109.120.141.60', False),
+              ('rancher', '109.120.141.60', False),
+          ]
+          for service, ip, tls in routes:
+              host = service + '.socrat.alchemmist.xyz'
+              paths = (None,) if tls else (PATHS[host], *ADDITIONAL.get(host, ()))
+              for index, path in enumerate(paths):
+                  begin = time.time()
+                  if tls:
+                      result = wire(host, ip)
+                  else:
+                      result = probe_path(host, ip, path)
+                  if tls:
+                      passed = bool(re.fullmatch('[0-9a-f]{64}', result))
+                  else:
+                      passed = result == 'matched'
+                  status = 'matched' if passed else result
+                  print(service, index, begin, time.time(),
+                        status, flush=True)
                   ok &= passed
                   if not passed:
                       break  # same first failure as the catalog check
           raise SystemExit(not ok)
           PY
-          wait "${cap}" || test "$?" = 124
-          cat "${trace_path}"
+          wait "${cap}" || { got=$?; test "${got}" = 124; }
+          cat "${trace}"
           exit "${rc}"
