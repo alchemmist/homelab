@@ -2,6 +2,10 @@ PREFIX ?= /usr/local
 LIBDIR = $(PREFIX)/lib/homelab-watchdog
 .PHONY: install gate check
 install:
+	@cli="$(DESTDIR)$(PREFIX)/bin/homelab-watchdog"; \
+	if test -L "$$cli"; then \
+	  test "$$(readlink "$$cli")" = ../lib/homelab-watchdog/watchdog || { echo "Refusing to replace managed watchdog link" >&2; exit 1; }; \
+	elif test -e "$$cli"; then echo "Refusing to replace unmanaged watchdog entrypoint" >&2; exit 1; fi
 	install -d "$(DESTDIR)$(LIBDIR)/runtime" "$(DESTDIR)$(PREFIX)/bin"
 	install -m755 watchdog "$(DESTDIR)$(LIBDIR)/watchdog"
 	install -m644 runtime/*.py "$(DESTDIR)$(LIBDIR)/runtime/"
