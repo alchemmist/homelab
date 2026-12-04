@@ -29,7 +29,7 @@
       syncthing_private_ui_namespace}}, 'spec': {'secretName': syncthing_private_ui_tls_secret,
       'commonName': syncthing_private_ui_nodes[0].host, 'dnsNames': syncthing_private_ui_nodes
       | map(attribute='host') | list, 'issuerRef': {'name': syncthing_private_ui_cluster_issuer,
-      'kind': 'ClusterIssuer'}}} | to_nice_yaml }}
+      'kind': syncthing_private_ui_issuer_kind}}} | to_nice_yaml }}
     mode: "0600"
 
 - name: Request the certificate without publishing the private UI
