@@ -44,3 +44,21 @@ Read-only sequential snapshot of class `traefik` routes for the 36 managed names
 | `www.alchemmist.xyz` | 0/2 |
 
 A zero numerator means loss of all current direct endpoints for that host if HOME disappears, before any rescheduling. Nonzero rows may still depend on HOME for storage, authentication, upstreams or control-plane recovery. Two of three etcd voters are at HOME: do not infer continued scheduling after that loss. Physical failure and recovery remain untested.
+
+### Control-plane dependency checked separately
+
+All six Nodes reported Ready in the read-only follow-up. Only socrat-0, -1
+and -5 had control-plane roles; the current etcd roles were on -0, -1 and
+-2. The default/kubernetes EndpointSlice advertised four ready addresses:
+10.250.0.1 and 192.168.0.23 (socrat-0), 10.250.0.3 (socrat-1), and
+10.250.0.41 (socrat-5). Four addresses do not represent four independent
+hosts; none is a VPS address. NL did have TCP listeners on 6443, 2379 and
+2380, but its documented role is etcd-only plus agent. A listening port is
+not an independent API server, and its single vote cannot form a quorum.
+
+Do not inject complete HOME loss expecting rescheduling to save the workloads.
+Before such an exercise require both a verified outside-HOME write quorum and
+an authenticated outside-HOME API path independent of HOME, in addition to
+backend/data placement and tested restores. These are prerequisites for
+cluster reconciliation, not proof that every already-running data path stops
+on loss of quorum. No etcd membership or endpoint was changed.
