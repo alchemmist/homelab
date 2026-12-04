@@ -741,12 +741,13 @@ def test_hostport_status_requires_owner_before_and_after_public_probe(ctl, monke
 @pytest.mark.parametrize(
     "fault", ["none", "before-stop", "unreleased", "claim-lost", "external-reject"]
 )
+@pytest.mark.parametrize("owner", ["traefik-hostport", "traefik-direct"])
 def test_coordinated_cold_return_order_and_fail_closed(
-    ctl, monkeypatch, tmp_path, fault
+    ctl, monkeypatch, tmp_path, fault, owner
 ):
     m, c = ctl
     c.config.update(
-        cluster_public_owner="traefik-hostport",
+        cluster_public_owner=owner,
         verify_cni_release=True,
         persistent_witness=True,
         warm_return_enabled=True,
@@ -791,7 +792,14 @@ def test_coordinated_cold_return_order_and_fail_closed(
     monkeypatch.setattr(c, "healthy", lambda: True)
     monkeypatch.setattr(c, "released", released)
     monkeypatch.setattr(c, "cni_gate", gate)
-    monkeypatch.setattr(c, "_claimed_probe", lambda: calls.append("public-probe"))
+    monkeypatch.setattr(
+        c,
+        "_claimed_probe",
+        lambda: calls.append("public-probe") or {"verified_direct_owner": "a" * 64},
+    )
+    monkeypatch.setattr(
+        c, "_sandbox_owner", lambda: calls.append("claimed") or "a" * 64
+    )
     if fault == "none":
         c._cold_handoff(Lock())
         assert calls == [
@@ -868,3 +876,99 @@ def test_withdraw_only_verified_hostport_sandbox(ctl, monkeypatch, fault):
     )
     if fault in ("none", "already-released", "stale"):
         assert calls[-1] == "bind+cni"
+
+
+@pytest.mark.parametrize(
+    "fault", ["none", "dnat", "replaced", "released", "bind-error", "still-busy"]
+)
+def test_direct_withdrawal_never_stops_a_different_owner(ctl, monkeypatch, fault):
+    import errno
+
+    m, c = ctl
+    sid = "1" * 64
+    calls = []
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    monkeypatch.setattr(m, "active", lambda _: False)
+
+    def cni(mode):
+        assert mode == "released"
+        calls.append("no-dnat")
+        if fault == "dnat":
+            raise RuntimeError("ambiguous mapping")
+
+    def bind():
+        if fault == "bind-error":
+            raise OSError(errno.EACCES, "denied")
+        if fault != "released":
+            raise OSError(errno.EADDRINUSE, "busy")
+
+    def release():
+        calls.append("verified-release")
+        if fault == "still-busy":
+            raise RuntimeError("busy after withdrawal")
+
+    monkeypatch.setattr(c, "cni_gate", cni)
+    monkeypatch.setattr(c, "released", release)
+    monkeypatch.setattr(c, "_direct_sandbox_absent", lambda sid: None)
+    monkeypatch.setattr(m, "free_ports", bind)
+    monkeypatch.setattr(
+        c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid
+    )
+    monkeypatch.setattr(m, "run", lambda cmd, timeout: calls.append(cmd))
+    if fault in ("none", "released"):
+        c._withdraw_sandbox(sid)
+    else:
+        with pytest.raises((RuntimeError, OSError)):
+            c._withdraw_sandbox(sid)
+    assert [v for v in calls if isinstance(v, list)] == (
+        [["k3s", "crictl", "--timeout=15s", "stopp", sid]]
+        if fault in ("none", "still-busy")
+        else []
+    )
+    assert ("verified-release" in calls) == (
+        fault in ("none", "released", "still-busy")
+    )
+
+
+def test_direct_claim_change_across_wire_probe(ctl, monkeypatch):
+    m, c = ctl
+    c.config["cluster_public_owner"] = "traefik-direct"
+    ids = iter(["a", "b"])
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: next(ids))
+    monkeypatch.setattr(m, "probe", lambda *args, **kw: None)
+    with pytest.raises(RuntimeError, match="changed"):
+        c._claimed_probe()
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_no_new_direct_sandbox_before_native(ctl, monkeypatch, changed):
+    import json
+    import types
+
+    m, c = ctl
+    old = "a" * 64
+    rows = [
+        {
+            "state": "SANDBOX_NOTREADY",
+            "id": old,
+            "metadata": {"namespace": "traefik-moscow"},
+            "labels": {"app.kubernetes.io/name": "moscow-direct-owner"},
+        }
+    ]
+    if changed:
+        rows.append({**rows[0], "state": "SANDBOX_READY", "id": "b" * 64})
+    monkeypatch.setattr(
+        m,
+        "run",
+        lambda *args, **kw: types.SimpleNamespace(stdout=json.dumps({"items": rows})),
+    )
+    if changed:
+        with pytest.raises(RuntimeError, match="eligible"):
+            c._direct_sandbox_absent(old)
+    else:
+        c._direct_sandbox_absent(old)
