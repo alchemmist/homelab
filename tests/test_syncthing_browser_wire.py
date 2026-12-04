@@ -1,6 +1,6 @@
 from urllib.parse import urlencode
 
-from ci.quality.syncthing_browser_wire import HOST, valid_login
+from ci.quality.syncthing_browser_wire import HOST, REST_PATHS, valid_login
 
 
 def test_exact_oidc_admission():
@@ -25,6 +25,7 @@ def test_exact_oidc_admission():
 
 def test_catalog_witness_requires_reviewed_denial(monkeypatch):
     from subprocess import CompletedProcess
+
     from ci.quality import public_advertised_routes as witness
 
     for data, matched in [
@@ -38,5 +39,22 @@ def test_catalog_witness_requires_reviewed_denial(monkeypatch):
             "run",
             lambda *a, **k: CompletedProcess([], 0, data, b""),
         )
-        for path in witness.ADDITIONAL[HOST]:
+        for path in REST_PATHS:
             assert (witness.probe_path(HOST, "192.0.2.1", path) == "matched") == matched
+
+
+def test_gui_deep_link_cannot_pass_as_rest_denial(monkeypatch):
+    from subprocess import CompletedProcess
+    from ci.quality import public_advertised_routes as witness
+
+    assert "/sync/" in witness.ADDITIONAL[HOST]
+    for frame in (
+        b"{}\n401 application/json\n",
+        b"\n302 text/html\nhttp://sync.socrat.alchemmist.xyz:8080/sync/",
+    ):
+        monkeypatch.setattr(
+            witness.subprocess,
+            "run",
+            lambda *a, **k: CompletedProcess([], 0, frame, b""),
+        )
+        assert witness.probe_path(HOST, "192.0.2.1", "/sync/") != "matched"

@@ -71,7 +71,6 @@ spec:
         envFrom: [{ secretRef: { name: {{ .Values.secretName }} } }]
         volumeMounts:
         - { name: data, mountPath: /srv/var, subPath: data }
-        - { name: data, mountPath: /srv/web/remark.css, subPath: remark42/custom.css }
         resources: {{ toYaml .Values.resources | nindent 10 }}
       volumes:
       - name: data
