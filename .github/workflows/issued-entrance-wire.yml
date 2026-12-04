@@ -7,7 +7,7 @@ on:
       leaves: {description: Public SHA-256 leaf inventory, required: true, type: string}
 permissions: {contents: read}
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ inputs.site }}
   cancel-in-progress: false
 jobs:
   wire:
