@@ -1955,3 +1955,20 @@ current agent-allowed passed, worker PID remained 716253 and independent
 hostport-status verified direct ownership across a successful public probe.
 62 relay tests passed. This removes a confirmed boot blocker; it does not
 exercise actual fenced cold start or supply the independent deadline executor.
+
+Native-return deadline preparation: the candidate
+`ansible/scripts/moscow-native-return-deadline.py` is intentionally **not
+installed or armed**. After explicit preparation on the pinned healthy direct
+owner it consumes one same-boot ticket in a 60-second interval after 240 s.
+Only a fresh, accepted native marker with both watchdog timer and service
+fenced may enter the existing coordinated cold return. Busy lock, deferred
+return, wrong boot, mixed policy or intermediate mode require inspection; it
+never deletes the claim or starts a second listener. It is not a recovery
+executor for a failed partial withdrawal, loss of the coordinator or a reboot.
+Test those paths separately before any live worker-loss exercise.
+
+At 14:17 UTC a separate transient systemd timer on Moscow ran only the installed
+read-only `relay hostport-status` after the scheduling SSH session exited.
+The unit journal confirmed the exact direct owner, successful public HTTP 101
+probe and successful exit. This verifies independent timer execution on the
+running node, not deployment of the candidate or recovery of service.

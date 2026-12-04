@@ -1,0 +1,65 @@
+import importlib.util
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+spec = importlib.util.spec_from_file_location(
+    "deadline",
+    Path(__file__).resolve().parents[1]
+    / "ansible/scripts/moscow-native-return-deadline.py",
+)
+d = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(d)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "none",
+        "expired",
+        "old-boot",
+        "legacy",
+        "uncertain",
+        "busy",
+        "deferred",
+        "prior-marker",
+    ],
+)
+def test_deadline_never_forces_a_return(tmp_path, fault):
+    c = Mock(
+        permit=tmp_path / "cluster",
+        direct_permit=tmp_path / "direct",
+        marker=tmp_path / "marker",
+        state={"mode": "native"},
+    )
+    c.marker.touch()
+    relay = SimpleNamespace(
+        boot_id=lambda: "boot",
+        NATIVE="native",
+        AGENT="agent",
+        active=lambda unit: unit == "native" or fault == "busy",
+    )
+    t = {
+        "boot": "other" if fault == "old-boot" else "boot",
+        "due": 50,
+        "armed_ns": c.marker.stat().st_mtime_ns + int(fault == "prior-marker"),
+    }
+    if fault == "legacy":
+        c.permit.touch()
+    if fault == "uncertain":
+        c.state["mode"] = "cold-return-needs-inspection"
+
+    def finish():
+        if fault != "deferred":
+            c.state["mode"] = "kubernetes"
+            c.marker.unlink()
+
+    c.warm_return.side_effect = finish
+    if fault == "none":
+        assert d.execute(c, relay, t, 52) == "direct-return-verified"
+    else:
+        with pytest.raises(RuntimeError):
+            d.execute(c, relay, t, 111 if fault == "expired" else 52)
+    assert c.warm_return.call_count == int(fault in ("none", "deferred"))
