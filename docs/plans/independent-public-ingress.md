@@ -1617,3 +1617,26 @@ setup was 1.02–1.23 s vs 0.14–0.38 s respectively. No production MTU change:
 small samples, and no failed original-MTU request in the paired series. Both
 private test Pods and temporary configs were removed. The production web and
 VPN owners remained unchanged throughout.
+
+### Public direct socket comparison and ordinary renewal observation
+
+On exact alternate public UDP sockets 49585/49586, a temporary raw input guard
+admitted only the two disposable HOME address/port tuples before listener
+startup; the dedicated chain was removed only after listener release. Pinned
+host-network Traefik forwarding to the real pod relay passed WG in all three
+initial rounds, AWG in two (one UDP SOA missing). On a fixed HTTPS destination,
+bypassing the pod relay to NL as a diagnostic passed both peers 4/4; repeating
+through the pod relay passed WG 4/4, AWG 2/4 (UDP SOA, then HTTPS/TCP SOA).
+Both paths could handshake. Baseline fixture results also fluctuated. A
+same-tuple public rollback passed both peers without conntrack modification in
+the final comparison. This neither authorizes bypassing the required relay nor
+establishes consistent AWG behavior on the target. No production ports, client
+MTUs, persistent firewall rules or NL ACLs were changed.
+
+The `Observe public entrance renewal` workflow records public leaf hashes with
+system trust at all three fixed addresses. Scheduled observations Feb 2–4
+require a changed, uniform leaf for every revision-one Certificate group. This
+is not cert-manager revision evidence: compare the hashes to a same-UID higher
+Ready revision using `entrance_revision_inventory --previous` before declaring
+ordinary renewal and reload complete. No Kubernetes or issuer credentials on
+the runner and no issuance triggered by the schedule.
