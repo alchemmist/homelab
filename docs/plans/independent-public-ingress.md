@@ -1408,3 +1408,190 @@ public leaf in a higher Ready revision under its original Certificate UID. Use
 that result as `leaves` for the hosted witness on each of `home`, `nl`, and
 `moscow`. Successful issuance alone does not demonstrate listener reload. A
 recreated Certificate requires separate investigation, not a rewritten baseline.
+
+### All public names on all three addresses, 4 December 2026 UTC
+
+Moscow's existing socket owner now passes TCP/80 and TCP/443 to the verified
+node-local front. Managed TLS terminates locally; only the distinct VPN SNI
+continues to NL. The other six TCP/UDP bindings retain their previous fixed
+VPN destinations. This intermediate owner arrangement is **not** the final
+Traefik hostPort handoff or a change to the native fallback configuration.
+After rollout, the authenticated Trojan witness passed. Fresh WG/AWG handshakes
+on the original public fixed tuples passed HTTPS 200 and authoritative SOA
+over both UDP and TCP against ns3. All 108 address-pinned system-trust leaf
+and anonymous native response checks passed on hosted runners:
+[HOME](https://github.com/alchemmist/homelab/actions/runs/47308628908),
+[NL](https://github.com/alchemmist/homelab/actions/runs/47308633510),
+[Moscow](https://github.com/alchemmist/homelab/actions/runs/47308638460).
+
+Only then were all four Knot writers switched, one at a time, to the 36 exact
+relative owners. Each verified its prior renderer digest, saved its zone and
+refresh files in `/var/lib/homelab-public-self-ip-20261204`, and resumed its
+timer. At each writer all 36 local A RRsets matched exactly; every non-target
+record matched its snapshot apart from the SOA serial. No registrar, external
+Schoolbot zone, AAAA or VPN record change. These checks do not prove complete
+backend survival or natural certificate renewal.
+
+### Post-publication rollback and client isolation observations
+
+Moscow's existing socket-owner destination was reverted and restored through
+Git (42fc37169, 0fda8a856). Old and new public Monori leaves distinguished the
+routes. Trojan and both fresh WG/AWG payload controls passed in each state.
+The cycle does not demonstrate a Traefik hostPort transfer or surviving sessions.
+
+Self-IP publication revealed an issuer egress omission: in the running SPI UI,
+HOME discovery returned 200, but Moscow and the translated NL TCP endpoint were
+refused. After exact pod-scoped allowances for Moscow TCP/443 and the selected
+NL InternalIP TCP/19444, all three returned 200; Moscow again matched 36/36
+leaf and native contracts. RustFS gateway showed the same before/after result;
+the RustFS container also fetched its native discovery document at every IP.
+
+[Hosted client isolation](https://github.com/alchemmist/homelab/actions/runs/47309930923)
+kept the recursive resolver running while rejecting two public entrances for
+the test client only. HOME-only and NL-only clients matched all 36; Moscow-only
+matched 34/36, with both blog names timing out after body start. This is not a
+physical site outage. A [separate transfer comparison](https://github.com/alchemmist/homelab/actions/runs/47310338817)
+received HTTP 200 on Moscow HTTP/2 identity but stopped at 25437/38200 bytes in
+15 seconds. The HTTP/1.1 identity, range, and gzip controls completed. Do not
+infer a permanent fix, provider fault or MTU cause from these observations.
+
+On the next [external DNS/HTTPS audit](https://github.com/alchemmist/homelab/actions/runs/47310198304),
+all 432 direct authority checks passed (36 names, three authorities, A/AAAA,
+UDP/TCP). System first-choice TLS also passed. The combined workflow still
+failed: Remark42 and Status timed out before TLS at Moscow in its native-route
+step. This is separate from the observed incomplete blog response after TLS.
+
+Read-only CNI inspection on socrat-4 confirmed flannel + portmap with
+`portMappings: true`. Two disposable loopback-only TCP/UDP hostPort trials
+left public traffic untouched. In the second trial the new verifier matched
+both DNAT destinations to the exact ready CRI sandbox ID and IP, checked both
+PREROUTING and OUTPUT hooks and both iptables NAT backends, then observed both
+mappings absent after normal pod deletion. The generic CNI hook survived
+deallocation, so its presence is not itself an ownership verdict. Conversely,
+`ss` cannot establish that CNI has released a public hostPort. No production
+hostPort claim, watchdog failover, or host-wide conntrack operation was tested.
+
+### Unplanned loss of one HOME voter, 4 December 2026 UTC
+
+Paused disruptive transfer before fencing either child or stopping either VPN
+timer. `socrat-0` Ready became Unknown at 09:57:25 UTC. The local k3s unit
+repeatedly exited with status 2; logs opening `etcd-tmp/member/snap/db` showed
+a bbolt multiple-reference freepages panic. This identifies the startup error,
+not its root cause. The verified API via socrat-1 returned `readyz` including
+etcd readiness. Of three API-reported voters, socrat-1 and socrat-2 were Ready.
+A fresh snapshot on socrat-1 (`pre-socrat0-inspection-20261204`) passed ZIP CRC
+validation; this is not a test restore. No membership change, local database
+removal, cluster reset or snapshot restore was performed.
+
+Fresh external checks during the incident matched **108/108 issued leaves** but
+only **82/108 native responses**: [HOME 27/36](https://github.com/alchemmist/homelab/actions/runs/47313070390),
+[NL 29/36](https://github.com/alchemmist/homelab/actions/runs/47313075452),
+[Moscow 26/36](https://github.com/alchemmist/homelab/actions/runs/47313079939).
+RustFS had only a non-ready socrat-0 endpoint. Do not equate public entry TLS
+survival with backend HA or label this an entire HOME site outage. Restore a
+healthy third voter before resuming the Moscow owner transition. Both new
+hostPort watchdog directions are opt-in, tested offline, not live handoffs.
+
+### Moscow public owner rehearsal and rollback (4 December)
+
+Immediately before the handoff the independent HOME/NL/Moscow runs
+47314413028/47314417710/47314422446 passed all 108 native and leaf checks.
+With only the two child policies and both relay timers fenced, legacy was
+parked (`51d37a898`); binds and CNI release were verified before candidate
+claim (`070b9941f`). After an initial TLS EOF the claimed probe returned 101,
+external authenticated Trojan and WG payloads passed, and local fixed-IP web
+matched 36/36. AWG fresh handshake was insufficient: HTTPS failed twice.
+Withdrawal (`f9446adb7`) released the bindings even though Argo failed to
+record sync history. The rollback commit alone did *not* restore service:
+with automation fenced an explicit sync was required. This caused an actual
+VPN outage. Verified release, applied `aa62aaa99`, then confirmed fresh WG
+and AWG HTTPS 200 and SOA over both transports, and external authenticated
+Trojan. Both timers and child policies were restored (`cb9c6292e`). Do not
+repeat a disruptive handoff to diagnose AWG. Require a pre-positioned,
+independently executable, deadline-bound rollback and private equivalent
+packet-path tests before another attempt. The disposable witness exit gate
+must require HTTPS exit zero AND status 200 as well as both SOAs and handshake.
+
+Post-rollback hosted native score: HOME 36, NL 36, Moscow 32 (47315904209,
+47315909027, 47315913626). In a separate matched client/server experiment
+[47316173187](https://github.com/alchemmist/homelab/actions/runs/47316173187),
+four Moscow h2 identity responses completed 38200 bytes, two stalled at 28672.
+On BOTH failing client intervals the public Xray socket had a nonempty send
+queue, 5857 retransmitted bytes and retransmission backoff 4 while established;
+ACK progress stopped at 33945/33946 bytes. The disposable runner's NAT
+rewrote local ports; match its address and nonoverlapping intervals, not its
+requested source ports. This is evidence of missing ACK progress on the public
+TCP leg, not proof of a particular dropping device, direction, or MTU cause.
+No production MTU, MSS, application auth or routing change was made.
+
+### Private Moscow VPN backend isolation, after the public rollback
+
+Tested the existing private `traefik-moscow` Service `10.43.141.219` on
+UDP 32085/32086 without moving any listener on the public IP. The same two
+synthetic peers ran in fresh HOME client namespaces. Their keys never left
+HOME. First, only encrypted datagrams were framed over the management SSH
+connections to a bounded Moscow UDP client. WG and AWG both established new
+handshakes, fetched HTTPS 200 through their tunnels and received the ns3 SOA
+on both UDP and TCP. Second, replaced that framed transport with real UDP over
+the management mesh: listeners only on `10.250.0.40:49885/49886`, connected
+to the single HOME source `10.250.0.1:49085/49086`, forwarding to the same
+private Service. All three trials per peer passed the same strict gates. AWG
+datagrams up to 1470 bytes inbound and 1442 outbound were observed. On two
+instrumented trials the late socket errors were ECONNREFUSED on the HOME leg,
+not EMSGSIZE. The short-lived listeners expired and release was verified.
+No route, policy, MTU or public owner changed. This exercises the real Traefik,
+pod Xray and NL backend; it does not exercise public UDP, CNI hostPort DNAT,
+public source preservation, or public-path PMTU. Do not equate private success
+with clearance for a new handoff. Retain the old owner until independent
+rollback and that last path segment have been exercised.
+
+### Independent inverse patch preparation (no public write)
+
+`ansible/scripts/moscow-owner-inverse.py capture FILE` (use a private directory
+and `umask 077`) snapshots the two Ready Deployment UIDs/specs while the old
+owner is healthy. Candidate withdrawal changes only the container port list;
+legacy restore changes only replicas 0→1. For either inverse, any unexpected
+binding or spec, namespace/name or UID drift refuses the action. The script
+only prints an API-dry-run-validated JSON patch with resourceVersion checks;
+it does not apply it, fence operators, authorize a claim or verify release.
+Both forward/inverse pairs were exercised on the actual Deployments using
+Kubernetes server dry-run, with unchanged live specs. Nine offline cases passed.
+Still require a separately armed deadline executor, exact physical release,
+external authenticated postconditions and Git reconciliation before acceptance.
+
+Client-isolated survivor run [47317636635](https://github.com/alchemmist/homelab/actions/runs/47317636635): HOME 36/36; NL 32/36 (four pre-TLS timeouts);
+Moscow 32/36 (three pre-TLS timeouts and unverified OpenHands auth flow).
+This does not invalidate the separate simultaneous fixed-IP 108/108 checks,
+nor does that fixed-IP pass establish survival or physical site-loss behavior.
+
+### Independent timer and public CNI UDP rehearsal (synthetic high ports only)
+
+Used only HOME's disposable peers with an exact connected outer socket; the
+CNI canary additionally admitted HOME's /32 on its two UDP ports only. The
+pod had no account token, a pinned cached image, non-root/no capabilities,
+a deadline and egress limited to the Moscow controller's two UDP ports.
+No production owner, VPN profiles, DNS or watchdog timers changed.
+
+* A host-socket public canary feeding the private Traefik Service passed WG and
+  AWG HTTPS 200, UDP/TCP SOA and handshake. A real portmap pod on alternate
+  ports passed WG twice, but AWG twice received no return datagrams. A fresh
+  port pair passed AWG despite one reported MTU error. Header-only correlation
+  showed 32 datagrams at eth0 and 31 at cni0: a 1470-byte UDP datagram wasn't
+  observed on the bridge. This does not establish that it caused the earlier
+  failure, nor justify changing global MTU. A separate host→CNI transition on
+  the same synthetic AWG tuple passed before and after the mapping change.
+* Armed independent transient systemd timers: HOME verified the unique fixture
+  Pod UID and withdrew it at 14 s; Moscow checked both NAT implementations for
+  release before binding its exact synthetic socket at/after 16 s. Neither
+  depended on the operator session, Git or Argo history. AWG passed on CNI,
+  but **failed on the rebound socket**, including fresh handshake on the same
+  outer tuple. Its ASSURED conntrack entry still had retired Pod `10.42.7.71`
+  as reply source with 108 s remaining. With the verified host socket in place,
+  deletion matched BOTH directions of just that disposable high-port tuple;
+  exactly one entry was removed. The unchanged client tuple immediately passed
+  handshake, HTTPS 200 and SOA UDP/TCP. No other entries were touched.
+* All fixture Pods, policies, bindings and portmap rules were withdrawn. Public
+  production Trojan, WG and AWG authenticated controls passed afterward. The
+  fixture timers do not prove a bounded production recovery time. In particular
+  a successful bind plus release is insufficient evidence of service to existing
+  clients. Do not extrapolate a synthetic-entry deletion to unknown clients.

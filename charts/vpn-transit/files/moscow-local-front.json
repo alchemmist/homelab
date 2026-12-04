@@ -1,0 +1,141 @@
+{
+  "inbounds": [
+    {
+      "listen": "0.0.0.0",
+      "port": 80,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "tcp",
+        "followRedirect": false,
+        "rewriteAddress": "10.43.83.244",
+        "rewritePort": 80
+      },
+      "sniffing": {
+        "enabled": false
+      },
+      "tag": "tcp-80"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 443,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "tcp",
+        "followRedirect": false,
+        "rewriteAddress": "10.43.83.244",
+        "rewritePort": 443
+      },
+      "sniffing": {
+        "enabled": false
+      },
+      "tag": "tcp-443"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 32053,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "tcp",
+        "followRedirect": false,
+        "rewriteAddress": "10.250.0.2",
+        "rewritePort": 32053
+      },
+      "sniffing": {
+        "enabled": false
+      },
+      "tag": "tcp-32053"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 32083,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "tcp",
+        "followRedirect": false,
+        "rewriteAddress": "10.250.0.2",
+        "rewritePort": 32083
+      },
+      "sniffing": {
+        "enabled": false
+      },
+      "tag": "tcp-32083"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 32084,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "tcp",
+        "followRedirect": false,
+        "rewriteAddress": "10.250.0.2",
+        "rewritePort": 32084
+      },
+      "sniffing": {
+        "enabled": false
+      },
+      "tag": "tcp-32084"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 443,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "udp",
+        "followRedirect": false,
+        "rewriteAddress": "10.250.0.2",
+        "rewritePort": 443
+      },
+      "tag": "udp-443"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 32085,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "udp",
+        "followRedirect": false,
+        "rewriteAddress": "10.250.0.2",
+        "rewritePort": 32085
+      },
+      "tag": "udp-32085"
+    },
+    {
+      "listen": "0.0.0.0",
+      "port": 32086,
+      "protocol": "tunnel",
+      "settings": {
+        "allowedNetwork": "udp",
+        "followRedirect": false,
+        "rewriteAddress": "10.250.0.2",
+        "rewritePort": 32086
+      },
+      "tag": "udp-32086"
+    }
+  ],
+  "log": {
+    "loglevel": "warning"
+  },
+  "outbounds": [
+    {
+      "protocol": "freedom",
+      "sendThrough": "10.250.0.40",
+      "tag": "fixed-destination"
+    },
+    {
+      "protocol": "freedom",
+      "tag": "local-web"
+    }
+  ],
+  "routing": {
+    "rules": [
+      {
+        "inboundTag": [
+          "tcp-80",
+          "tcp-443"
+        ],
+        "outboundTag": "local-web",
+        "type": "field"
+      }
+    ]
+  }
+}
