@@ -80,3 +80,8 @@ spec:
                   items:
                     - {key: tls.crt, path: monori.crt}
                     - {key: tls.key, path: monori.key}
+              - secret:
+                  name: entrance-blog-tls
+                  items:
+                    - {key: tls.crt, path: blog.crt}
+                    - {key: tls.key, path: blog.key}

@@ -7,3 +7,5 @@ tls:
   certificates:
     - certFile: /dynamic/monori.crt
       keyFile: /dynamic/monori.key
+    - certFile: /dynamic/blog.crt
+      keyFile: /dynamic/blog.key
