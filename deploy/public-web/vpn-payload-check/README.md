@@ -22,3 +22,10 @@ temporary node binaries and server were removed. The fixture proves explicitly
 bound I/O and parser behavior, not a tunnel handshake or end-to-end availability.
 For acceptance also verify fresh peer traffic, fixed outer source port across
 rollback, direct-path negative control and revocation of both synthetic peers.
+
+An optional second argument `ns3` selects the exact Moscow authority instead
+of HOME (`home`, also the default). The witness namespace must have the
+corresponding /32 via the test interface. No free-form endpoint is accepted.
+The negative output distinguishes timeout, refusal, invalid answer and other
+I/O failure; none counts as success. Do not equate an authority timeout alone
+with loss of a tunnel when the independently bound HTTPS request succeeded.
