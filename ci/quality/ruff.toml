@@ -51,6 +51,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # cannot move behind a shared helper without weakening the review), and its
 # fixed-argv helm render is the reviewed execution site like the drivers above.
 "ci/quality/closed_root_owners.py" = ["S603", "C901", "PLR0911", "PLR0912", "PLR0913"]
+# The reviewed Moscow-rehearsal Argo observer: observe() is one exhaustive
+# guard chain by design (each of its returns pins one distinct reviewed
+# verdict, exactly like the closed-root admission compiler above), and the
+# fixed kubectl argv is the reviewed read-only execution site for the named
+# child manifests (no untrusted input, no shell, request/path-timeouts pinned).
+"ci/quality/moscow_marker_adoption.py" = ["S603", "S607", "PLR0911"]
 # Copy-deployed VPN operational programs (persist() ships these single files
 # to hosts without a repo checkout): reviewed fixed-operand subprocess calls
 # are their documented function, and routing them through ci.quality.common
