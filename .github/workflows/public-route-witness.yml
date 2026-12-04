@@ -17,8 +17,15 @@ jobs:
           persist-credentials: false
       - name: Identify the disposable observer for server-side header correlation
         run: |
-          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org > "$RUNNER_TEMP/runner-ipv4"
-          python3 -c 'import ipaddress,pathlib,sys; assert ipaddress.IPv4Address(pathlib.Path(sys.argv[1]).read_text().strip()).is_global' "$RUNNER_TEMP/runner-ipv4"
+          : "${RUNNER_TEMP:?set by the Actions runner}"
+          path="${RUNNER_TEMP}/runner-ipv4"
+          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org \
+            >"${path}"
+          check="$(printf '%s%s%s' \
+            'import ipaddress, pathlib, sys; ' \
+            'assert ipaddress.IPv4Address(' \
+            'pathlib.Path(sys.argv[1]).read_text().strip()).is_global')"
+          python3 -c "${check}" "${path}"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: public-wire-observer
@@ -34,26 +41,41 @@ jobs:
         shell: bash
         run: |
           set -eu
+          : "${RUNNER_TEMP:?set by the Actions runner}"
           command -v dig >/dev/null
           /usr/bin/python3 -c 'import yaml'
           report=$(mktemp)
-          trap 'rm -f "${report}"' EXIT
           rc=0
           trace=$(mktemp)
-          trap 'rm -f "$trace" "$report"' EXIT
-          sudo -n bash -c 'echo $$ > "$1"; exec tcpdump -p -nn -S -tt -s 96 -l -i any "$2"' capture "${trace}.pid" 'tcp port 443 and (host 91.189.82.238 or host 109.120.141.60)' >"$trace" 2>&1 & cap=$!
-          for _ in {1..20}; do grep -q 'listening on' "$trace" && break; sleep .1; done
-          grep -q 'listening on' "$trace"
-          FULL_WIRE_CORRELATE=1 /usr/bin/python3 -m ci.quality.public_advertised_routes > "${report}" 2> "$RUNNER_TEMP/wire-errors" || rc=$?
-          grep -E '^catalog-wire-failure ' "$RUNNER_TEMP/wire-errors" || true
-          sudo kill -INT "$(cat "${trace}.pid")"
+          trap 'rm -f "${trace}" "${report}"' EXIT
+          {
+            sudo -n bash -c \
+              'echo $$ >"$1"; exec tcpdump -p -nn -S -tt -s 96 -l -i any "$2"' \
+              capture "${trace}.pid" \
+              'tcp port 443 and (host 91.189.82.238
+               or host 109.120.141.60)'
+          } >"${trace}" 2>&1 & cap=$!
+          for _ in {1..20}; do
+            grep -q 'listening on' "${trace}" && break
+            sleep .1
+          done
+          grep -q 'listening on' "${trace}"
+          err="${RUNNER_TEMP}/wire-errors"
+          FULL_WIRE_CORRELATE=1 /usr/bin/python3 -m ci.quality.public_advertised_routes \
+            >"${report}" 2>"${err}" || rc=$?
+          grep -E '^catalog-wire-failure ' "${err}" || true
+          pid=$(cat "${trace}.pid")
+          sudo kill -INT "${pid}"
           rm -f "${trace}.pid"
-          wait "$cap" || true
+          wait "${cap}" || true
           # Emit only TCP summaries for failed probes; do not dump the full trace.
-          python3 - "$trace" "$RUNNER_TEMP/wire-errors" <<'PY'
+          python3 - "${trace}" "${err}" <<'PY'
           import pathlib,re,sys
-          errors=pathlib.Path(sys.argv[2]); data=pathlib.Path(sys.argv[1]).read_text().splitlines()
-          for ip,port in re.findall(r'peer=([0-9.]+) source=(\d+)',errors.read_text() if errors.exists() else ''):
+          errors=pathlib.Path(sys.argv[2])
+          data=pathlib.Path(sys.argv[1]).read_text().splitlines()
+          text=errors.read_text() if errors.exists() else ''
+          hits=re.findall(r'peer=([0-9.]+) source=(\d+)', text)
+          for ip,port in hits:
               for line in data:
                   if ip+'.443' in line and re.search(r'\.'+port+r'[: ]',line): print(line)
           PY
