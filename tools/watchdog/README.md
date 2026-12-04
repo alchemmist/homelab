@@ -20,3 +20,5 @@ Run from source with `./watchdog` instead. `server tick` and `relay tick` each r
 | Relay container gate | `gate/main.go` | Build `make gate` on Linux or cross-build for the target; hostPath mounts supplied by the deployment |
 
 Provisioning helpers are in `provision/`; `compat/` contains the obsolete lock protocol, not an alternative coordinator. Keep credentials, database snapshots and ownership/lock state outside this tree. Existing Ansible source paths are compatibility symlinks, not additional implementations. Helm and Ansible remain deployment integrations, not runtime dependencies.
+
+The generic installer refuses to overwrite a release-pinned or otherwise foreign CLI entrypoint, including a dangling symlink. Stage a detached install with `DESTDIR` and follow the release-specific handoff instead. The installer does not change host failover policy.
