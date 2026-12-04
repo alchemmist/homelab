@@ -2091,3 +2091,19 @@ and RELEASED occurred only after the returned payload, with claim absence
 verified. This did not use production transit configuration or a real SSH
 coordinator. Worker stop/restart remains a separate phase from socket handoff;
 no production release or ownership state changed.
+
+[Integrated worker/Xray handoff 47360360363](https://github.com/alchemmist/homelab/actions/runs/47360360363):
+a real hostNetwork Pod on the disposable worker served the direct tunnel.
+After verifying its Pod UID, full ready sandbox ID and nine owned inodes,
+withdrew the permit and stopped that sandbox. Fresh bind/listen checks passed
+both before and after the systemd worker stopped. With the worker inactive,
+pinned native Xray served fresh WG payload. Held the fixture coordinator
+claim across native stop, admission, worker start and confirmed payload via
+the replacement sandbox of the same Pod before COMMIT. Each phase carried a
+fresh 1000-byte reply. Only the gate's public-address constant was replaced
+with 127.0.0.77 in the integrated worker path; the unmodified private-netns
+fixture also passed. An earlier run (47360025518) failed when Kubernetes
+reported Ready before the restarted worker CRI socket was available. Fixed
+the harness to observe startup inside its original bounded wait, without
+repeating failed payloads. Fixture sequencing is still scripted, not a live
+controller invocation, an abrupt crash, production SSH or a site-loss test.
