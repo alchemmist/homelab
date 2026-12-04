@@ -2243,3 +2243,21 @@ the SNI forwarder's selected upstream connection. HOME and Moscow failures
 require separate attribution. Do not inject a production worker outage on
 this baseline. Curl error logging is bounded to host/source-port/exit-code;
 follow-up compatibility fix passed 137 public route tests.
+
+[Translated socket and local endpoint sample 47372924151](https://github.com/alchemmist/homelab/actions/runs/47372924151):
+HOME 36/36, NL 32/36, Moscow 32/36. NL bot, chat, auth and cats each timed
+out before TLS in overlapping 4-second windows starting 16:11:32 UTC. Matched
+each runner SYN sequence to NL eth0 and the translated peer port on :19444.
+The established listener-side sockets repeatedly showed zero receive and
+send queues (including near timeout). Managed SNI routes specify TCP
+passthrough to `local-entrance.public-entry-private.svc.cluster.local:443`;
+live Service address 10.43.25.232 with internalTrafficPolicy Local, local Pod
+10.42.0.127. No new SYN to that Pod appeared anywhere in the complete chat,
+auth or cats windows. One SYN at +0.055s in the bot window led to a 1538-byte
+first upstream write, not a match for the runner's 517-byte first write;
+concurrent unrelated flows cannot be assigned by time alone. Capture reported
+zero kernel drops. These observations prioritize the front's pre-dial path
+(including Service-name resolution) over the application handler. They do
+not prove DNS failure or uniquely identify a userspace read. Next sample only
+the upstream Service-name DNS question/response times and distinguish slow
+resolution from proxy queueing. No restart, DNS edit or timeout change.
