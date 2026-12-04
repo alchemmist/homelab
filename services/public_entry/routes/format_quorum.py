@@ -36,6 +36,9 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     # Pin the complete Deployment returned by owner_render(owner="format-quorum").
     # Recompute only after reviewing the Git/Helm workload diff, using the
     # sorted compact JSON UTF-8 bytes below (no live/defaulted API fields).
+    # Reviewed workload diff: handoff-gate init container gained
+    # securityContext.readOnlyRootFilesystem=true (proven non-writing: `test -s`
+    # over three readOnly mounts), which drops one no-read-only-root-fs finding.
     (deployment,) = [o for o in objects if o["kind"] == "Deployment"]
     if view(deployment["metadata"]).get("namespace") != "format-quorum":
         message = "unreviewed formatter owner set"
@@ -44,7 +47,7 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
         hashlib.sha256(
             json.dumps(deployment, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        != "f285adf091035ae63bec5aa09f04c74f0ce9ad55e2e8d9d4d9525256aae76cf9"
+        != "de0d6b7384792a66020f1b9fd067370ccb940104e5a231fbfeafe2f3cfbadda2"
     ):
         message = "unsupported Format Quorum owner render"
         raise ValueError(message)
