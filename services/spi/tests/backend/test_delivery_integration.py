@@ -14,16 +14,22 @@ from service import Engine
 from telegram_delivery import Delivery
 from telegram_links import Links
 
-
 # Pinned expectations: the second applied link revision of an episode and the
 # completed publish stage captured by the store.
-def _link_row(links: Links, episode: str) -> dict[str, object]:
-    """Narrow the links snapshot to a row present by the surrounding assertion."""
-    return cast("dict[str, object]", links.snapshot(episode))
-
-
 _SECOND_REVISION = 2
 _COMPLETED_STAGE = 4
+
+
+def _link_row(links: Links, episode: str) -> dict[str, object]:
+    """Return one published snapshot row the surrounding assertion requires."""
+    row = links.snapshot(episode)
+    assert row is not None
+    return row
+
+
+# Per-copy Telegram link edits use a longer budget than the discovery loop.
+_LINK_EDIT_TIMEOUT_SECONDS = 180
+_DISCOVERY_TIMEOUT_SECONDS = 30
 
 
 class DeliveryIntegrationTests(unittest.TestCase):

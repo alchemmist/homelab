@@ -48,8 +48,10 @@ DISCOVERY_TIMEOUT_SECONDS = 30
 
 
 def _link_row(links: Links, episode: str) -> dict[str, object]:
-    """Narrow the links snapshot to a row present by the surrounding assertion."""
-    return cast("dict[str, object]", links.snapshot(episode))
+    """Return one published snapshot row the surrounding assertion requires."""
+    row = links.snapshot(episode)
+    assert row is not None
+    return row
 
 
 class DeliveryIntegrationTests(unittest.TestCase):
