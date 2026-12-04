@@ -82,3 +82,52 @@ A oneshot service normally becomes inactive after success: inspect `systemctl sh
 The canonical standalone distribution is [tools/watchdog](../../../tools/watchdog/README.md): `runtime/server.py`, `relay.py`, `witness.py`, `coordinator.py`, the SSH wrapper, Go relay gate and systemd drop-ins. Follow its detached install/test instructions. No checkout or Ansible is needed to execute the installed CLI. `make install` alone does not provision keys, VPN assets, gates, timer policy or host configuration. Do not run two schedulers. Ansible compatibility paths are not independent implementations. Check effective units with `systemctl cat` and the installed entrypoint with `readlink -f /usr/local/bin/homelab-watchdog`; a Git merge is not a live upgrade.
 
 For a planned change: preserve configs and state privately; verify a single owner and a baseline tunnel; test both controllers and the detached CLI; roll out compatible coordinator/clients together; verify actual gated workloads before enabling automated returns. After handoff require the expected mode, correct single owner, working timer, released global claim and fresh end-to-end tunnel. See [backend recovery assets and historical evidence](vpn-failover.md), [Moscow incident](../../records/incidents/moscow-relay-recovery-20261112.md) and [transport topology](vpn-hardening.md). Historical live transitions demonstrated new connections in each mode, not continuity of existing sessions, automatic timing under all faults or full-site disaster recovery.
+
+`cluster_public_owner: traefik-direct` is a distinct, opt-in Moscow cold-owner
+policy. It requires persistent coordination, `warm_return_enabled` and
+`verify_cni_release` just like the CNI alternative; legacy configuration is
+unchanged. For direct ownership the CNI result must be **released even while
+serving**. Claim instead comes from the unique ready `moscow-direct-owner`
+CRI sandbox, its single container, the pinned image and exact host socket
+inodes. Public VPN SNI is checked between two claims for the same sandbox.
+After fencing the agent, only EADDRINUSE and re-verification of the same ID
+permit stopping that specific sandbox. Any other bind error, changed identity,
+unknown NAT or incomplete release blocks native start. Agent return is cold
+under the persistent coordinator; verify the same sandbox again after the
+external VPN control and before clearing the marker. Never set direct owner
+policy while the legacy public owner is serving.
+
+In public direct mode **two different startup permits** exist under `port-owner/`:
+`cluster` admits the old Xray and `direct` admits only the pinned Traefik
+bootstrap when `cluster` is absent. Never grant both. Removing a permit does
+not terminate an existing process. Retain the independent UID, CRI sandbox,
+CNI release, socket and authenticated wire gates. Cold return grants `direct`
+only under the existing coordinator after native release. A failed return
+revokes that permit before recording inspection-required state. Native fallback
+also verifies the captured direct sandbox and any possible replacement are no
+longer Ready before attempting to start native.
+
+The public bootstrap is `tools/watchdog/direct-gate/main.c`, built statically
+on Linux. With a 1024 unprivileged-port threshold, asking containerd for only
+NET_BIND_SERVICE on a non-root exec did **not** make it effective. Instead this
+small, single-threaded bootstrap binds only the compiled IPs/ports under an
+exclusive permit, drops supplementary groups and all three UID/GID identities,
+clears capabilities, and execs the fixed controller with named socket activation
+FDs. No configuration argument can select a different socket or binary. Only
+the bootstrap has NET_BIND_SERVICE/SETUID/SETGID; verify UID/GID 65532, empty
+groups, zero effective/permitted/inheritable/ambient caps and NoNewPrivs on
+the serving Traefik PID. No change to host sysctls or application permissions.
+
+For an intentional public **round trip**, pre-position both rollback executors
+before removing the Xray permit. `ansible/scripts/moscow-direct-rollback.py`
+captures the exact live template hashes and Deployment UIDs; its HOME rollback
+checks both child fences and CAS-scales only the reviewed templates. It waits
+for observed zero and actual direct Pod absence before requesting gated Xray.
+`moscow-direct-permits.py` is the complementary root-only Moscow operation
+under the normal watchdog lock. Its unique transaction records the original
+permit and a monotonic expiry tied to the boot ID. On rollback it first revokes
+direct, then checks CRI, fresh binds and both NAT implementations before it
+restores that original Xray permit. Neither helper establishes authenticated
+service; require independent external controls and reconciliation afterwards.
+Do not treat a timer as armed until verified by systemd on its own host. If
+using the explicit early rollback flag, it can only shorten the window.
