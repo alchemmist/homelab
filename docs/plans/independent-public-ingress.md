@@ -2425,3 +2425,43 @@ reader configured with the live Kubernetes Ingress, CRD and file providers
 on spare loopback ports also served the entrance leaf. No new status publisher.
 An exact higher-priority SNI route in the live file did not change :19444
 after verified projection; reverted the redundant rule. No listener restart.
+
+Renewal observer baseline for the 37-name transition: all 36 historical
+UID/revision/leaf rows were unchanged. The new row is the first issued
+Syncthing entrance leaf, not the native application certificate. Verified all
+37 per-site expected digests against the identical issued inventory in
+[HOME](https://github.com/alchemmist/homelab/actions/runs/47403832217),
+[Moscow](https://github.com/alchemmist/homelab/actions/runs/47403846592) and
+[NL after the TCP switch](https://github.com/alchemmist/homelab/actions/runs/47406517159).
+These were separate site observations. The Moscow route verdict for blog
+apex was a body timeout; certificate equality neither overrides it nor proves
+renewal. Keep the 36-name historical file intact. The planned removal of two
+names requires another explicit cohort change after human GUI acceptance.
+
+[After NL TCP transfer](https://github.com/alchemmist/homelab/actions/runs/47406726456),
+fixed trusted TLS, first-choice TLS and the separate DNS snapshot passed.
+110/111 direct HTTPS: Moscow RustFS timed out before TLS. Runner port 33488
+completed TCP, sent 517 bytes acknowledged by Moscow, received no server
+payload before FIN at +4s. No simultaneous edge trace for that request.
+Five HOME bracket misses (four UDP, one TCP) each had one unavailable parsed
+A/AAAA value opposite a correct value, not two conflicting address sets.
+[Exclusive clients](https://github.com/alchemmist/homelab/actions/runs/47406732487):
+HOME and NL 37/37; Moscow 32/37 (SPI evidence, SPI, Status and Syncthing
+before TLS; www after body start). This is distinct from the later dedicated
+Syncthing GUI-path success, and neither is authenticated GUI acceptance.
+
+Pre-retirement dependency check (no writes): do not equate the two public
+Ingress objects with all resources whose names contain a node number. The new
+OIDC gateway forwards to Service `public-web-syncthing-0`, whose proxy uses
+`syncthing-sync-0`; both must survive retirement of the old browser hostnames.
+Separately, both Ready `syncthing/private-gateway` Pods mount
+`syncthing-private-ui-tls`. Its Certificate covers exactly the two numbered
+names, uses `letsencrypt-http01`, and reports renewal at 2026-12-23 09:25:48Z
+(expiry 2027-01-22 09:25:48Z). Only an HTTP-01 ClusterIssuer was found.
+Keeping that Secret alone would preserve today's certificate but not future
+renewal after public A removal. Before removing DNS, demonstrate a renewable
+private recovery identity or explicitly retire only those private vhosts after
+checking recovery consumers. Do not remove the whole DaemonSet, its other
+virtual hosts, the device Service or any stored data. Public browser-route
+withdrawal and authoritative A withdrawal are distinct changes. Human success
+at the canonical HTTPS GUI is still required before either withdrawal.
