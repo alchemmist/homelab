@@ -39,6 +39,7 @@ def fleet_http01(doc: dict) -> bool:
             if p["dns"] == "managed"
         }
         - {"alchemmist.xyz", "www.alchemmist.xyz", "monori.alchemmist.xyz"}
+        | {"sync.socrat.alchemmist.xyz"}  # HTTP-01 only until browser cutover
     )
     assert doc["spec"] == {
         "ingressClassName": "traefik",
