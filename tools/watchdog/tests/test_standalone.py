@@ -30,3 +30,19 @@ class StandaloneTests(unittest.TestCase):
                     capture_output=True,
                 )
                 assert result.returncode == 0, result.stderr
+
+    def test_generic_install_preserves_pinned_release(self):
+        with tempfile.TemporaryDirectory() as temp:
+            prefix = Path(temp) / "usr/local"
+            cli = prefix / "bin/homelab-watchdog"
+            cli.parent.mkdir(parents=True)
+            target = "../lib/homelab-watchdog-923148527/watchdog"
+            cli.symlink_to(target)
+            result = subprocess.run(
+                ["make", "install", "DESTDIR=" + temp],
+                cwd=Path(__file__).resolve().parents[1],
+                capture_output=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(os.readlink(cli), target)
+            self.assertFalse((prefix / "lib").exists())
