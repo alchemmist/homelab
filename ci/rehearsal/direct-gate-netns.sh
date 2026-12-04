@@ -4,7 +4,7 @@
 set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 d=$(mktemp -d); ns=fixture-direct-gate; name=fixture-direct-controller
-cleanup(){ docker rm -f "$name" >/dev/null 2>&1 || true; sudo ip netns del "$ns" || true; sudo rm -rf "$d"; }; trap cleanup EXIT
+cleanup(){ sudo systemctl stop fixture-native-wg.service >/dev/null 2>&1 || true; sudo ip netns del fixture-wg-client >/dev/null 2>&1 || true; docker rm -f "$name" >/dev/null 2>&1 || true; sudo ip netns del "$ns" || true; sudo rm -rf "$d"; }; trap cleanup EXIT
 img=rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf
 docker pull "$img" >/dev/null
 cc -static -O2 -Wall -Wextra -Werror tools/watchdog/direct-gate/main.c -o "$d/gate"
@@ -21,7 +21,37 @@ start(){ docker exec -d "$name" /run/gate "${flags[@]}"; }
 check(){ in_ns python3 ci/rehearsal/direct-gate-netns.py "$1" "$2"; }
 owner(){ docker top "$name" -eo pid,comm |awk '$2=="traefik"{print $1}'; }
 wait_owner(){ for _ in {1..30}; do p=$(owner); if [[ $p =~ ^[0-9]+$ ]] && check owned "$p" >/dev/null 2>&1; then return; fi; sleep .3; done; return 1; }
-start; wait_owner; check owned "$p"; sudo rm "$d/owner/direct"; check owned "$p"; [[ $(owner) == "$p" ]]; sudo kill -TERM "$p"
+# Kernel WireGuard with disposable peers: the client UDP socket is born in
+# the isolated relay namespace, but its plaintext interface lives separately.
+command -v wg >/dev/null || { sudo apt-get -qq update; sudo apt-get -qq install -y wireguard-tools; }
+umask 077; wg genkey > "$d/server.key"; server_key=$(wg pubkey < "$d/server.key")
+cat > "$d/entry/wg.yml" <<'YAML'
+udp:
+  routers:
+    tunnel: {entryPoints: [wg], service: tunnel}
+  services:
+    tunnel: {loadBalancer: {servers: [{address: '127.0.0.1:49885'}]}}
+YAML
+chmod 644 "$d/entry/wg.yml"
+in_ns ip link add vpnfixture type wireguard; in_ns wg set vpnfixture private-key "$d/server.key" listen-port 49885
+in_ns ip addr add 192.0.2.1/24 dev vpnfixture; in_ns ip link set vpnfixture up
+sudo ip netns add fixture-wg-client; client(){ sudo ip netns exec fixture-wg-client "$@"; }
+vpn_payload(){
+  wg genkey > "$d/client.key"; local pub; pub=$(wg pubkey < "$d/client.key")
+  in_ns ip link add vpnclient type wireguard; in_ns ip link set vpnclient netns fixture-wg-client
+  client wg set vpnclient private-key "$d/client.key" peer "$server_key" allowed-ips 192.0.2.1/32 endpoint 91.189.82.238:32085
+  in_ns wg set vpnfixture peer "$pub" allowed-ips 192.0.2.2/32
+  client ip addr add 192.0.2.2/24 dev vpnclient; client ip link set vpnclient up
+  client ping -n -c 1 -W 4 -s 1000 192.0.2.1 >/dev/null
+  client wg show vpnclient latest-handshakes | awk 'NF==2 && $2>0{ok++} END{exit ok!=1}'
+  client ip link del vpnclient; in_ns wg set vpnfixture peer "$pub" remove
+  echo "fresh authenticated 1000-byte tunnel payload: $1"
+}
+start; wait_owner; check owned "$p"; vpn_payload direct; sudo rm "$d/owner/direct"; check owned "$p"; [[ $(owner) == "$p" ]]; sudo kill -TERM "$p"
 for _ in {1..40}; do [[ -z $(owner) ]] && break; sleep .3; done; [[ -z $(owner) ]]; start; sleep 1
 [[ $(docker top "$name" -eo pid,comm|awk '$2=="gate"{n++} END{print n+0}') == 1 ]]; check free 0
-sudo touch "$d/owner/direct"; wait_owner; check owned "$p"
+# Native fixture uses kernel WireGuard itself, not the production Xray relay.
+sudo systemd-run --unit fixture-native-wg --property=Type=oneshot --property=RemainAfterExit=yes --property="NetworkNamespacePath=/run/netns/$ns" --property="ExecStop=/usr/bin/wg set vpnfixture listen-port 49885" /usr/bin/wg set vpnfixture listen-port 32085
+[[ $(in_ns wg show vpnfixture listen-port) == 32085 ]]; vpn_payload native
+sudo systemctl stop fixture-native-wg.service; [[ $(in_ns wg show vpnfixture listen-port) == 49885 ]]; check free 0
+sudo touch "$d/owner/direct"; wait_owner; check owned "$p"; vpn_payload returned-direct
