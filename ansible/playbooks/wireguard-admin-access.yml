@@ -17,6 +17,7 @@
         homelab_private_dns_records: >-
           {{ homelab_private_dns_records + [{'name': item.key.split('-')[-1] ~ '.' ~
           homelab_ssh_public_host, 'address': item.value.address}] }}
+      when: item.key not in ['socrat-0', 'socrat-1']
       loop: "{{ wg_socrat_nodes | dict2items }}"
       loop_control:
         label: "{{ item.key }}"

@@ -31,7 +31,7 @@ privateGui:
   editorAuthSecret: ""
   tlsSecret: syncthing-private-ui-tls
   certificate:
-    enabled: true
+    enabled: false
     commonName: 0.socrat.alchemmist.xyz
     issuerKind: Issuer
     clusterIssuer: private-gui-dns01-production

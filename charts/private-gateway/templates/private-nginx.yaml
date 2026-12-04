@@ -60,6 +60,12 @@ data:
           return 404;
         }
       }
+      {{- else }}
+      server {
+        listen {{ $node.wgIP }}:{{ $.Values.listenPort }} ssl default_server;
+        ssl_reject_handshake on;
+        return 444;
+      }
       {{- end }}
       {{- range $.Values.extraVirtualHosts }}
       {{- if eq .nodeName $node.nodeName }}

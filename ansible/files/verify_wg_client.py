@@ -69,8 +69,8 @@ def _verify_ssh_banners(expected_keys: dict[str, str]) -> None:
 def _verify_dns_resolvers() -> None:
     for resolver in ADDRESSES[:3]:
         for name, expected in [
-            ("0.socrat.alchemmist.xyz", "10.250.0.1"),
-            ("1.socrat.alchemmist.xyz", "10.250.0.3"),
+            ("0.socrat.alchemmist.xyz", ""),
+            ("1.socrat.alchemmist.xyz", ""),
             ("2.socrat.alchemmist.xyz", "10.250.0.2"),
             ("3.socrat.alchemmist.xyz", "10.250.0.5"),
         ]:

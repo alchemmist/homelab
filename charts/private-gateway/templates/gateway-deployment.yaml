@@ -45,6 +45,7 @@ spec:
             - -ec
             - |
               cp "/etc/nginx/nodes/${NODE_NAME}.conf" /etc/nginx/nginx.conf
+              {{- if .Values.syncthingGui.enabled }}
               # A projected Secret changes atomically, but nginx retains the
               # previous leaf until a successful graceful reload. Watch only
               # the primary private GUI certificate, not private keys.
@@ -59,6 +60,9 @@ spec:
                   if nginx -t && nginx -s reload; then previous=$current; fi
                 done
               ) &
+              {{- else }}
+              nginx -t
+              {{- end }}
               exec nginx -g 'daemon off;'
           env:
             - name: NODE_NAME
@@ -89,9 +93,11 @@ spec:
             - name: private-nginx-config
               mountPath: /etc/nginx/nodes
               readOnly: true
+            {{- if .Values.syncthingGui.enabled }}
             - name: private-tls
               mountPath: /etc/nginx/tls
               readOnly: true
+            {{- end }}
             {{- range .Values.extraVirtualHosts }}
             - name: extra-tls-{{ .name }}
               mountPath: /etc/nginx/extra-tls/{{ .name }}
@@ -112,9 +118,11 @@ spec:
         - name: private-nginx-config
           configMap:
             name: {{ .Chart.Name }}-private-nginx
+        {{- if .Values.syncthingGui.enabled }}
         - name: private-tls
           secret:
             secretName: {{ .Values.tlsSecret }}
+        {{- end }}
         {{- range .Values.extraVirtualHosts }}
         - name: extra-tls-{{ .name }}
           secret:
