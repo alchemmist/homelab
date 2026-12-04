@@ -2199,3 +2199,15 @@ The privileged shell hashes private root-owned copies before executing them.
 `stage` rehearsed upload, hashes and scratch cleanup on socrat-4 without sudo;
 this **does not** count as a privileged baseline, installation or failover.
 Neither check nor apply arms the operational deadline or initiates native mode.
+
+Production release receipt: `check` and `apply` completed on socrat-4. The
+active entrypoint resolves to 6531d9e8e; the same verified direct socket
+owner passed before and after the link change, k3s-agent PID remained 716253,
+the scheduled watchdog reported success and the authenticated external VPN
+witness passed. The older staged deadline script failed digest comparison
+and was not executed. The current reviewed preflight separately refused its
+cold return load limit. No return ticket armed or ownership transfer attempted.
+[Post-install client isolation](https://github.com/alchemmist/homelab/actions/runs/47369823900):
+Moscow and HOME 36/36, NL 28/36. [Full public wire](https://github.com/alchemmist/homelab/actions/runs/47369817379)
+failed fixed-address TLS, advertised route and authoritative self-IP checks.
+Do not treat a successful CLI upgrade as a clean drill baseline.
