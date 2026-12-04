@@ -1,11 +1,10 @@
 """End-to-end delivery integration: durable links, receipts and reconciliation."""
 
 import json
-import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol, cast, override
+from typing import cast, override
 from unittest.mock import Mock
 
 import pytest
@@ -15,39 +14,15 @@ from service import Engine
 from telegram_delivery import Delivery
 from telegram_links import Links
 
-
-class LinkSnapshots(Protocol):
-    """Published-link snapshot store used by the delivery fixtures."""
-
-    def snapshot(self, episode: str) -> dict[str, object] | None:
-        """Return the published snapshot record for one episode."""
-        ...
+# Pinned expectations: the second applied link revision of an episode and the
+# completed publish stage captured by the store.
+_SECOND_REVISION = 2
+_COMPLETED_STAGE = 4
 
 
-class DeliveryHandle(Protocol):
-    """Duck-type of telegram_delivery.Delivery returned by the pair fixture."""
-
-    github: Mock
-    links: LinkSnapshots
-
-    def backfill(self) -> bool:
-        """Re-run delivery for completed jobs."""
-        ...
-
-    def receipt(self, event: object, payload: dict[str, object]) -> bool:
-        """Ingest one delivery receipt event."""
-        ...
-
-
-# A repeated resolved episode settles on its second revision; a backfilled
-# completed job lands on the fourth stage.
-SECOND_REVISION = 2
-COMPLETE_STAGE = 4
-
-
-def _link_row(links: LinkSnapshots, episode: object) -> dict[str, object]:
+def _link_row(links: Links, episode: str) -> dict[str, object]:
     """Return one published snapshot row the surrounding assertion requires."""
-    row = links.snapshot(cast("str", episode))
+    row = links.snapshot(episode)
     assert row is not None
     return row
 
@@ -76,9 +51,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
         fixture.EngineTests.tearDown(cast("fixture.EngineTests", self))
 
     def process(self, e: dict[str, object] | None = None, through: int = 4) -> str:
-        """Advance the engine through its fixture stages and return the key."""
-        key: str = fixture.EngineTests.process(cast("fixture.EngineTests", self), e, through)
-        return key
+        """Record a processed job key and return it unchanged."""
+        return fixture.EngineTests.process(cast("fixture.EngineTests", self), e, through)
 
     def test_new_issue_is_durably_linked_before_artifacts(self) -> None:
         """A new issue persists its primary link before artifacts are sent."""
@@ -92,7 +66,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         result = cast("dict[str, object]", r["result"])
         assert cast("dict[str, object]", result["primary_publication"])["kind"] == "issue"
         assert (
-            _link_row(self.links, r["episode"])["url"]
+            _link_row(self.links, cast("str", r["episode"]))["url"]
             == self.github.request.return_value["html_url"]
         )
 
@@ -150,9 +124,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
             )
         assert self.store.get(key)["result"] == before
 
-    def test_orphan_resolved_is_analyzed_instead_of_dropped_when_links_required(
-        self,
-    ) -> None:
+    def test_orphan_resolved_is_analyzed_instead_of_dropped_when_links_required(self) -> None:
         """Required links keep an orphan resolved event queued for analysis."""
         self.github.request.return_value = {
             "number": 7,
@@ -162,7 +134,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         key = self.process(fixture.event("resolved"))
         self.model.analyze.assert_called_once()
         row = _link_row(self.links, cast("str", self.store.get(key)["episode"]))
-        assert row["revision"] == SECOND_REVISION
+        assert row["revision"] == _SECOND_REVISION
 
     def test_lost_receipt_callback_recovers_by_immutable_episode(self) -> None:
         """A lost receipt callback recovers delivery through the immutable episode key."""
@@ -199,10 +171,9 @@ class DeliveryIntegrationTests(unittest.TestCase):
         )
         delivery.discover()
         with self.store.db() as c:
-            row = c.execute(
+            assert c.execute(
                 "SELECT receipt FROM spi_card_receipts WHERE episode=?", (episode,)
             ).fetchone()
-            assert row
 
     def test_discovery_repairs_existing_empty_receipt(self) -> None:
         """Discovery repairs an existing receipt that arrived empty."""
@@ -234,11 +205,9 @@ class DeliveryIntegrationTests(unittest.TestCase):
         )
         assert delivery.discover()
         with self.store.db() as c:
-            row = c.execute(
+            stored = c.execute(
                 "SELECT receipt FROM spi_card_receipts WHERE episode=?", (episode,)
-            ).fetchone()
-            assert row is not None
-            stored = row[0]
+            ).fetchone()[0]
         assert json.loads(stored)["copies"] == copies
         assert not delivery.discover()
 
@@ -326,12 +295,14 @@ class DeliveryIntegrationTests(unittest.TestCase):
         # Missing receipt backs off independently; ready episode is then eligible.
         for _ in range(2):
             d.links.once()
-        assert _link_row(d.links, other["episode"])["state"] == "applied"
+        assert _link_row(d.links, cast("str", other["episode"]))["state"] == "applied"
 
     def test_fallback_ingress_identity_matches_python_including_unicode_and_microseconds(
         self,
     ) -> None:
         """Fallback ingress identity matches Python formatting, unicode and microseconds."""
+        import subprocess
+
         for start in [
             "2026-11-03T13:00:00Z",
             "2026-11-03T13:00:00.123456Z",
@@ -355,8 +326,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
                     [
                         "node",
                         "-e",
-                        "const {identity}=require('"
-                        "./integrations/n8n/extensions/SpiEventIdentity');"
+                        "const {identity}=require("
+                        "'./integrations/n8n/extensions/SpiEventIdentity');"
                         "const x=JSON.parse(process.argv[1]);"
                         "console.log(JSON.stringify(identity('test',x)))",
                         json.dumps(raw),
@@ -398,11 +369,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
         d.github.request.assert_not_called()
         assert _link_row(d.links, episode)["url"] == url
         assert self.store.get(key)["state"] == "complete"
-        assert self.store.get(key)["stage"] == COMPLETE_STAGE
+        assert self.store.get(key)["stage"] == _COMPLETED_STAGE
 
-    def historical_pair(self) -> tuple[DeliveryHandle, dict[str, object]]:
+    def historical_pair(self) -> tuple[Delivery, dict[str, object]]:
         """Build a delivery plus event seeded with firing and resolved history."""
-        d: DeliveryHandle = cast("DeliveryHandle", Delivery(self.store, "test", enabled=True))
+        d = Delivery(self.store, "test", enabled=True)
         d.github = Mock()
         for status in ["firing", "resolved"]:
             e = fixture.event(status)
@@ -443,13 +414,13 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 "UPDATE jobs SET created=created+10 WHERE id=?",
                 (fixture.event("resolved")["event_key"],),
             )
-        d.github.primary_reference.side_effect = reference
+        cast("Mock", d.github).primary_reference.side_effect = reference
         d.backfill()
         d.backfill()
-        assert _link_row(d.links, e["episode"])["revision"] == 1
-        d.github.primary_reference.side_effect = None
+        assert _link_row(d.links, cast("str", e["episode"]))["revision"] == 1
+        cast("Mock", d.github).primary_reference.side_effect = None
         url = "https://github.com/alchemmist/homelab/issues/7#issuecomment-100"
-        d.github.primary_reference.return_value = {
+        cast("Mock", d.github).primary_reference.return_value = {
             "kind": "comment",
             "role": "primary",
             "issue_number": 7,
@@ -459,8 +430,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
         with self.store.db() as c:
             c.execute("UPDATE spi_primary_backfill SET available=0")
         d.backfill()
-        assert _link_row(d.links, e["episode"])["revision"] == SECOND_REVISION
-        assert _link_row(d.links, e["episode"])["url"] == url
+        assert _link_row(d.links, cast("str", e["episode"]))["revision"] == _SECOND_REVISION
+        assert _link_row(d.links, cast("str", e["episode"]))["url"] == url
         assert not d.backfill()  # late firing cannot downgrade revision2
 
     def test_historical_resolved_becomes_complete_after_firing(self) -> None:
@@ -469,7 +440,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         resolved = fixture.event("resolved")
         with self.store.db() as c:
             c.execute("UPDATE jobs SET state='retry' WHERE id=?", (resolved["event_key"],))
-        d.github.primary_reference.return_value = {
+        cast("Mock", d.github).primary_reference.return_value = {
             "kind": "issue",
             "role": "primary",
             "issue_number": 7,
@@ -477,11 +448,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
             "html_url": "https://github.com/alchemmist/homelab/issues/7",
         }
         d.backfill()
-        assert _link_row(d.links, e["episode"])["revision"] == 1
+        assert _link_row(d.links, cast("str", e["episode"]))["revision"] == 1
         with self.store.db() as c:
             c.execute("UPDATE jobs SET state='complete' WHERE id=?", (resolved["event_key"],))
         url = "https://github.com/alchemmist/homelab/issues/7#issuecomment-100"
-        d.github.primary_reference.return_value = {
+        cast("Mock", d.github).primary_reference.return_value = {
             "kind": "comment",
             "role": "primary",
             "issue_number": 7,
@@ -489,8 +460,8 @@ class DeliveryIntegrationTests(unittest.TestCase):
             "html_url": url,
         }
         d.backfill()
-        assert _link_row(d.links, e["episode"])["url"] == url
-        assert _link_row(d.links, e["episode"])["revision"] == SECOND_REVISION
+        assert _link_row(d.links, cast("str", e["episode"]))["url"] == url
+        assert _link_row(d.links, cast("str", e["episode"]))["revision"] == _SECOND_REVISION
 
     def test_historical_resolved_without_publication_keeps_valid_firing(self) -> None:
         """A resolved event without publication keeps the firing record valid."""
@@ -514,7 +485,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 "html_url": "https://github.com/alchemmist/homelab/issues/7",
             }
 
-        d.github.primary_reference.side_effect = reference
+        cast("Mock", d.github).primary_reference.side_effect = reference
         d.backfill()
         d.backfill()
-        assert _link_row(d.links, e["episode"])["revision"] == 1
+        assert _link_row(d.links, cast("str", e["episode"]))["revision"] == 1
