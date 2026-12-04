@@ -1934,3 +1934,11 @@ A merely different trusted leaf is insufficient. No forced issuance.
 106/108 external observations exactly matched issued leaves, two NL samples
 (status and umami) were unobserved, zero observed conflicting leaves. The
 strict join correctly failed. This was not the scheduled February renewal.
+
+[Transport-aware baseline 47351574627](https://github.com/alchemmist/homelab/actions/runs/47351574627)
+at `f43389bd8`: 36/36 baseline names, 108/108 exact SNI/site matches against
+current issued CertificateRequest leaves using `--wire-report`, no transport
+errors. The observer retains its five-second socket timeout and does not retry;
+a future miss records its TCP/TLS classification separately from null leaf
+observations. The two NL misses in 47351281397 have no retroactive phase
+evidence. This is still revision one, not a renewal or a production repair.
