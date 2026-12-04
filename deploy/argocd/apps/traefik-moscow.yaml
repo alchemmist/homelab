@@ -15,15 +15,12 @@ spec:
     helm:
       releaseName: traefik-moscow
       valueFiles: [../../deploy/public-web/entrances.yaml]
-      valuesObject: {rehearsal: true, localMonoriPassthrough: true, managedWebFront: true}
+      valuesObject: {rehearsal: true, localMonoriPassthrough: true, managedWebFront: true, directOwner: public}
       parameters: []
   destination:
     namespace: traefik-moscow
     server: https://kubernetes.default.svc
   syncPolicy:
-    automated:
-      prune: false
-      selfHeal: true
     syncOptions:
       - CreateNamespace=true
 ...
