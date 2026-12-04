@@ -142,3 +142,16 @@ This tests transport and retrieval, **not** durability of /var/tmp, independent
 key escrow, a PostgreSQL restore or a production backup policy. The live n8n
 main selects S3 binary mode; the running RustFS data Pod was on socrat-0.
 Do not treat that HOME endpoint as an off-site attachment backup.
+
+Synthetic logical recovery follow-up (`ci/rehearsal/offsite-postgres-fixture.sh`):
+created an isolated Unix-socket-only PostgreSQL 16.16 database locally with
+an identity column and a reference to a synthetic attachment. Bundled the
+custom-format dump, attachment and random application-key bytes; only encrypted
+CMS went to Moscow. Removed the original cluster, dump and local ciphertext,
+retrieved the remote object, authenticated/decrypted it and verified the archive
+hash. In a newly initialized cluster, single-transaction pg_restore succeeded;
+restored row matched the attachment checksum, key bytes matched, and a fresh
+insert obtained identity 2. Both temporary locations were removed. The live
+CNPG image is PostgreSQL 18.7, not 16.16. This validates the fixture packaging
+and logical restore path, not production permissions, cross-store consistency,
+n8n credential decryption, independent key escrow, durable retention or RPO.
