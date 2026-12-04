@@ -8,10 +8,11 @@ case ${1:-} in
   moscow) survivor=91.189.82.238; lost=(109.173.40.247 109.120.141.60);;
   *) exit 2;;
 esac
-d=$(mktemp -d); chain=ENTRANCE_LOSS; resolver=''
+d=$(mktemp -d); chain=ENTRANCE_LOSS; attached=false
 cleanup() {
-  [[ -z $resolver ]] || kill "$resolver" 2>/dev/null || true
-  sudo iptables -D OUTPUT -j "$chain" || true
+  sudo systemctl stop unbound || true
+  sudo rm -f /etc/unbound/unbound.conf.d/entrance-loss.conf
+  if $attached; then sudo iptables -D OUTPUT -j "$chain"; fi
   sudo iptables -F "$chain"; sudo iptables -X "$chain"; rm -rf "$d"
 }
 sudo iptables -N "$chain"; trap cleanup EXIT
@@ -24,21 +25,18 @@ done
 cat >"$d/unbound.conf" <<EOF
 server:
   interface: 127.0.0.1@15353
-  username: ""
-  chroot: ""
-  directory: "$d"
-  pidfile: ""
   do-ip6: no
-  module-config: "validator iterator"
-  trust-anchor-file: /usr/share/dns/root.key
   serve-expired: no
   prefetch: no
 EOF
-unbound -d -c "$d/unbound.conf" >"$d/resolver.log" 2>&1 & resolver=$!
+# Use the packaged unit, privilege drop, DNSSEC anchor and AppArmor paths.
+sudo install -m 0644 "$d/unbound.conf" /etc/unbound/unbound.conf.d/entrance-loss.conf
+sudo unbound-checkconf
+sudo systemctl restart unbound
 for _ in {1..15}; do dig @127.0.0.1 -p 15353 +time=1 +tries=1 monori.alchemmist.xyz A +short | grep -Eq '^[0-9.]+$' && break;sleep 1;done
-before=$(dig @127.0.0.1 -p 15353 +tries=1 +time=4 monori.alchemmist.xyz A +short)
-case $before in 109.173.40.247|109.120.141.60|91.189.82.238) ;; *) cat "$d/resolver.log"; exit 1;; esac
-sudo iptables -I OUTPUT 1 -j "$chain"
+before=$(dig @127.0.0.1 -p 15353 +tries=1 +time=4 monori.alchemmist.xyz A +short || true)
+case $before in 109.173.40.247|109.120.141.60|91.189.82.238) ;; *) sudo journalctl -u unbound -n 25 --no-pager; exit 1;; esac
+sudo iptables -I OUTPUT 1 -j "$chain"; attached=true
 for addr in "${lost[@]}"; do
   if dig @"$addr" +time=1 +tries=1 monori.alchemmist.xyz A +short >/dev/null 2>&1; then exit 1; fi
   if timeout 2 bash -c "exec 3<>/dev/tcp/$addr/443" 2>/dev/null; then exit 1; fi
