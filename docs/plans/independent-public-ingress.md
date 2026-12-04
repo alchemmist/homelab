@@ -1595,3 +1595,25 @@ No production owner, VPN profiles, DNS or watchdog timers changed.
   fixture timers do not prove a bounded production recovery time. In particular
   a successful bind plus release is insufficient evidence of service to existing
   clients. Do not extrapolate a synthetic-entry deletion to unknown clients.
+
+### Direct socket alternative, mesh only
+
+Rehearsed the **actual pinned Traefik binary** with host networking, no API
+token, exact mesh IP listeners and ClusterFirstWithHostNet. The existing managed
+front ConfigMap was mounted unchanged. From HOME: 36/36 validated issued
+leaves, 36/36 exact redirects, and 36/36 reviewed native responses using the
+original URLs/SNI over a private forward. This is not a public-IP scoreboard.
+See `deploy/public-web/moscow-direct-socket-check/`. No public rules changed.
+
+The companion mesh UDP test forwarded directly to the existing VPN transit
+ClusterIP. Same source ports before/after: the baseline relay fixture passed
+both peers, pinned Traefik passed WG but AWG timed out on HTTPS and TCP SOA
+despite a handshake, then the restored baseline passed both **without deleting
+any conntrack entry**. This demonstrates fixed-tuple recovery for this private
+socket transition, not continuity of live public sessions. In a separate
+interleaved AWG test with a single pinned external HTTPS destination, 3/3
+passed at the profile MTU 1420 and 3/3 at synthetic namespace MTU 1280. TLS
+setup was 1.02–1.23 s vs 0.14–0.38 s respectively. No production MTU change:
+small samples, and no failed original-MTU request in the paired series. Both
+private test Pods and temporary configs were removed. The production web and
+VPN owners remained unchanged throughout.
