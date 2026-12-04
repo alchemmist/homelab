@@ -34,7 +34,10 @@ def test_exact_owner_and_alias_set(owner: str) -> None:
             assert route["priority"] == (
                 160 if owner == "spi-triage" else len(route["rule"].encode())
             )
-        if owner == "syncthing":
+        if host == "sync.socrat.alchemmist.xyz":
+            assert route["service"] == "syncthing-browser-oidc"
+            assert route["observability"] == {"accessLogs": False, "tracing": False}
+        elif owner == "syncthing":
             assert route["service"] == "public-web-syncthing-" + host.split(".")[0]
     drift = deepcopy(docs)
     next(obj for obj in drift if obj["kind"] == "Ingress")["metadata"]["annotations"][
