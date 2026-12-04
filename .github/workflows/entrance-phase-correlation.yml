@@ -59,6 +59,7 @@ jobs:
           routes = [
               ('auth', '109.120.141.60', True),
               ('netbird', '91.189.82.238', True),
+              ('rustfs', '91.189.82.238', True),
               ('1', '91.189.82.238', False),
               ('harbor', '109.120.141.60', False),
               ('rancher', '109.120.141.60', False),

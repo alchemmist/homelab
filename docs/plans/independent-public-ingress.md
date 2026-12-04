@@ -2437,3 +2437,15 @@ These were separate site observations. The Moscow route verdict for blog
 apex was a body timeout; certificate equality neither overrides it nor proves
 renewal. Keep the 36-name historical file intact. The planned removal of two
 names requires another explicit cohort change after human GUI acceptance.
+
+[After NL TCP transfer](https://github.com/alchemmist/homelab/actions/runs/47406726456),
+fixed trusted TLS, first-choice TLS and the separate DNS snapshot passed.
+110/111 direct HTTPS: Moscow RustFS timed out before TLS. Runner port 33488
+completed TCP, sent 517 bytes acknowledged by Moscow, received no server
+payload before FIN at +4s. No simultaneous edge trace for that request.
+Five HOME bracket misses (four UDP, one TCP) each had one unavailable parsed
+A/AAAA value opposite a correct value, not two conflicting address sets.
+[Exclusive clients](https://github.com/alchemmist/homelab/actions/runs/47406732487):
+HOME and NL 37/37; Moscow 32/37 (SPI evidence, SPI, Status and Syncthing
+before TLS; www after body start). This is distinct from the later dedicated
+Syncthing GUI-path success, and neither is authenticated GUI acceptance.
