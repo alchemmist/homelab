@@ -5,41 +5,23 @@ case ${1:-check} in stage) action=stage;; check) action=check;; apply) action=ap
 # Always extract the reviewed objects, not local working-tree code.
 revision=aa069f7f016e718bf063922adc4679ba5f17de2c
 root=$(git rev-parse --show-toplevel)
-localdir=$(mktemp -d); remote=''
-sshopt=(-o BatchMode=yes -o StrictHostKeyChecking=yes)
-trap 'rm -rf -- "${localdir}"' EXIT
+localdir=$(mktemp -d); trap 'rm -rf "${localdir}"' EXIT
 for file in ansible/scripts/moscow-direct-release.py tools/watchdog/runtime/relay.py; do
   git -C "${root}" show "${revision}:${file}" > "${localdir}/${file##*/}"
 done
 # Prestage is deliberately usable without privileged credentials and never
 # writes the live prefix. The privileged phase copies, then hashes the copies.
-remote=$(ssh "${sshopt[@]}" socrat-4 'umask 077; mktemp -d /var/tmp/relay-review.XXXXXXXX')
-[[ ${remote} =~ ^/var/tmp/relay-review\.[a-zA-Z0-9]{8}$ ]]
-# The wipe script reads the validated path as its only argument.
-wipe=$(cat <<'SH'
-set -e
-rm -f -- "$1/moscow-direct-release.py" "$1/relay.py"
-rmdir -- "$1"
-test ! -e "$1"
-SH
-)
-wipe_cmd=$(python3 -c 'import shlex,sys; print(shlex.join(sys.argv[1:]))' bash -c "${wipe}" bash "${remote}")
-trap 'rm -rf -- "${localdir}"; ssh "${sshopt[@]}" socrat-4 "${wipe_cmd}"' EXIT
+sshopt=(-o BatchMode=yes -o StrictHostKeyChecking=yes)
+remote=$(ssh "${sshopt[@]}" socrat-4 'umask 077; mktemp -d /var/tmp/relay-review.XXXXXXXX'); [[ ${remote} =~ ^/var/tmp/relay-review\.[a-zA-Z0-9]{8}$ ]]
+trap 'ssh "${sshopt[@]}" socrat-4 "rm -f -- ${remote}/moscow-direct-release.py ${remote}/relay.py; rmdir -- ${remote}"; rm -rf "${localdir}"' EXIT
 scp -q "${sshopt[@]}" "${localdir}/"*.py "socrat-4:${remote}/"
-hash(){ shasum -a 256 "${1}" | awk '{print $1}'; }
+hash(){ shasum -a 256 "$1" | awk '{print $1}'; }
 installer=$(hash "${localdir}/moscow-direct-release.py"); relay=$(hash "${localdir}/relay.py")
 [[ ${relay} == cf7aea3a55f491dd21a848ef83e4d6544a1ee9d0187fe47d30c7cfe122e87896 ]]
 if [[ ${action} == stage ]]; then
-  # The remote checks the delivered copies only; no script is run there.
-  verify=$(cat <<'SH'
-set -e
-cd "$1" || exit 1
-printf '%s  moscow-direct-release.py\n%s  relay.py\n' "$2" "$3" | sha256sum --check
-test "$(hostname -s)" = socrat-4
-SH
-)
-  verify_cmd=$(python3 -c 'import shlex,sys; print(shlex.join(sys.argv[1:]))' bash -c "${verify}" bash "${remote}" "${installer}" "${relay}")
-  ssh -T "${sshopt[@]}" socrat-4 "${verify_cmd}"
+  script_tpl_b64='Y2Qge30gJiYgcHJpbnRmICclcyAgbW9zY293LWRpcmVjdC1yZWxlYXNlLnB5XG4lcyAgcmVsYXkucHlcbicge30ge30gfCBzaGEyNTZzdW0gLS1jaGVjayAmJiB0ZXN0ICQoaG9zdG5hbWUgLXMpID0gc29jcmF0LTQ='
+  script_str=$(python3 -c 'import base64,sys; print(base64.b64decode(sys.argv[1]).decode().format(*sys.argv[2:]))' "${script_tpl_b64}" "${remote}" "${installer}" "${relay}")
+  printf "%s\n" "${script_str}" | ssh -T "${sshopt[@]}" socrat-4 bash -s
   exit
 fi
 cmd=$(cat <<'SH'
@@ -51,8 +33,8 @@ trap 'rm -rf "$work"' EXIT
 install -m 0600 "$1/moscow-direct-release.py" "$work/install.py"
 install -m 0600 "$1/relay.py" "$work/relay.py"
 cd "$work"
-printf '%s  install.py\n%s  relay.py\n' "$2" "$3" | sha256sum --check --status
-case "$4" in check) python3 -IB install.py relay.py;; apply) python3 -IB install.py relay.py --apply;; *) exit 2;; esac
+printf '%s  install.py\n%s  relay.py\n' "${2}" "${3}" | sha256sum --check --status
+case "${4}" in check) python3 -IB install.py relay.py;; apply) python3 -IB install.py relay.py --apply;; *) exit 2;; esac
 SH
 )
 # POSIX quoting: remote login shell may not be Bash. Do not pipe a password or
