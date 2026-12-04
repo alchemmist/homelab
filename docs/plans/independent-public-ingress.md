@@ -2465,3 +2465,14 @@ checking recovery consumers. Do not remove the whole DaemonSet, its other
 virtual hosts, the device Service or any stored data. Public browser-route
 withdrawal and authoritative A withdrawal are distinct changes. Human success
 at the canonical HTTPS GUI is still required before either withdrawal.
+
+[Classified HOME DNS miss 47409700326](https://github.com/alchemmist/homelab/actions/runs/47409700326):
+all 111 direct HTTPS contracts and both TLS steps passed. The bracketed HOME
+UDP A read for Wishlist returned dig exit 9 after the HTTPS sweep (no reply),
+not an alternate address or a parser rejection. The earlier A was the HOME
+self-IP; AAAA was authoritative NODATA on both reads, and the separate strict
+DNS snapshot passed. The HOME VIP was observed on socrat-1 wlan0. A bounded
+non-promiscuous capture filtered to both the runner's HTTP-discovered egress
+IP and the VIP observed zero packets, including positive controls. It cannot
+establish where the missing UDP reply was lost. Establish the post-NAT tuple
+using a known successful question before attributing failure to Knot or Wi-Fi.
