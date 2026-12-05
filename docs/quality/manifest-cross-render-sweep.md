@@ -22,8 +22,8 @@ Each row is a defect class a reasonable reader would expect to be real. None is.
 | numeric probe port outside `containerPort` | **0** | same, first-party charts only |
 | exec probe on a container that declares no port | 3, valid | `closed-health` uses `exec` + `wget` against localhost, which needs no declared port |
 | `readinessProbe` without `livenessProbe` on a ported container | 0 | remaining `no-liveness-probe` are Jobs, CronJobs and portless sidecars |
-| `secretKeyRef` key absent from a chart-owned Secret | **0** | all keys exist |
-| `serviceAccountName` with no ServiceAccount in the render | 2 | both `authentik-0`, both from `deploy/authentik/foundation.yaml`, which `FOUNDATION_STUB` already composes |
+| `secretKeyRef` key existence | **not measured** | retracted, see "Corrections" |
+| `serviceAccountName` with no ServiceAccount in the render | **not measured** | retracted, see "Corrections" |
 | Service `targetPort` that no matching workload exposes | 152 flagged, **all false** | matching by `spec.selector` alone crosses releases and sidecars in shared namespaces (`llm`, `cattle-monitoring-system`); numeric `targetPort` is legal without a matching `containerPort` |
 | `resources.requests` above `limits` | **0** | — |
 | Egress-denying NetworkPolicy while the spec uses `.svc.cluster.local` | 1 | vendored `charts/litellm/charts/redis` |
@@ -49,18 +49,70 @@ The cluster-wide baseline lives in `deploy/kubernetes/bundle.d/`, which this
 harness does not render, so 225 in-chart automount settings are the norm and this
 pod is the deliberate exception, not the other way round.
 
-## Categories deliberately not re-derived
+## Corrections
+
+Two claims in the first draft of this note were wrong, and one whole method was
+broken. Recorded here rather than quietly rewritten, because the same traps will
+be reachable again.
+
+1. **`OBSERVER_IDP_READ_TOKEN_FILE` and `WIKI_BOOTSTRAP_SECRET_FILE` are not
+   `read-secret-from-env-var` findings.** Both are plain `value:` strings holding a
+   mount path (`deploy/wiki-runtime/chart/templates/deployment.yaml:107,118`), and the
+   rule only fires on `valueFrom.secretKeyRef` / `envFrom.secretRef`. The rule never
+   touches path-valued variables. Any argument that this rule is inflated by
+   path variables is false.
+2. **There is no ExternalSecret, SOPS, SealedSecret or SecretProviderClass layer in
+   this repository.** `grep -rln 'ExternalSecret|SecretStore|SealedSecret|sops'
+   --include='*.yaml' deploy/` returns nothing. Secret objects are created out of band;
+   the vendored `charts/litellm/README.md` states the contract plainly: "Create the
+   Secret under the name the chart expects". So the value shape of these Secret
+   **keys** is not knowable from the repository at all — not "not rendered here".
+3. **A target filter of `"/charts/" in str(target["chart"])` matches nothing useful
+   and discards almost everything.** `target["chart"]` is an absolute path
+   (`/private/tmp/mz/morning/charts/authentik`), so the substring `/charts/` is present
+   in every first-party chart too. That filter reduced 66 auditable targets to 8 and
+   silently produced the "0 findings" rows for `secretKeyRef` keys and
+   `serviceAccountName` resolution. Those two rows are retracted, not re-confirmed.
+   Compare with `os.path.relpath(chart, ROOT)` instead; `charts/litellm/charts/*` and
+   `charts/uptime-kuma/charts/gatus` are the real vendored subtrees.
+
+## Method that produced the trustworthy numbers
+
+`sys.path.insert(0, ROOT)`, iterate `ci.quality.charts.targets()`, skip vendored
+subtrees by **relative** path, and treat `render()` returning `None` as "render
+failed" (5 targets do fail, all vendored or umbrella parents) rather than "empty".
+Note `if not res: continue` and `if res is None: continue` differ, and the first one
+drops valid single-document renders. Expect 66 own-chart targets, 134 workloads
+carrying Secret references, 141 references in total.
+
 
 These were measured before this pass and are recorded elsewhere; the numbers
 below are the current inventory so a future pass can start from them.
 
-- `read-secret-from-env-var` 125. Of the references resolvable offline, 115
-  point at Secrets the chart does not create (ExternalSecret / SOPS), so the
-  value's shape cannot be inspected here, and 10 are plain scalars that are
-  genuinely secrets. The rule fires on file-path variables too
-  (`OBSERVER_IDP_READ_TOKEN_FILE`, `WIKI_BOOTSTRAP_SECRET_FILE`), where the
-  env var holds a **path**, not a value. See
-  `docs/quality/strict-policy.md` and the per-release residuals notes.
+- `read-secret-from-env-var` **125 findings across 46 distinct workload names** (one
+  row per Secret-bearing container, and a container repeats once per Secret it
+  references, so rows outnumber workloads). Corrected split, measured with the method
+  above: **120 references carry the secret value itself via `secretKeyRef`** and **21
+  inject a whole Secret with `envFrom`** — 141 references over 54 containers — and **0
+  are path-valued**. Of the **69 distinct Secret names** those reference, **65 are
+  created by no chart in the repository**; only 4 are chart-owned (`harbor-trivy`,
+  `monori-env`, `quality-check-grafana`, `remark42-env`). There is no secret-automation
+  layer (see Corrections 2). Consequences, stated honestly:
+  - The rule is firing on real secrets delivered the ordinary Kubernetes way, so it is
+    **not** a false positive, and the per-workload fix (mount the Secret as a file and
+    point the app at the file) requires per-application proof that a file-based path
+    exists. `gatus` is the documented counter-example:
+    `charts/uptime-kuma/charts/gatus/files/config.yaml:4` interpolates
+    `${GATUS_DATABASE_URL}`, and `templates/workload.yaml:37` records that "the upstream
+    binary offers no" file alternative. At least one workload cannot be converted.
+  - There is **no suppression path for it.** `ci/quality/common.py:344` `classify()`
+    returns `(numbered, [])` for any check other than `secrets`/`workflow`, so
+    `ci/quality/secret-false-positives.json` cannot reach kube-linter findings, and
+    `strict-policy.md:89` forbids inline suppressions. So this class is either fixed
+    workload by workload or it stays blocking; "accept as debt" has no mechanism here.
+  - It is heavily concentrated: `litellm` 17, `harbor` 12, `n8n` 12, `grafana` 10,
+    `tavrik` 8 — **59 of the 125 rows, 47%, sit in those five Argo applications**.
+    A per-workload conversion programme should start there, not spread evenly.
 - `non-isolated-pod` 89. 92 pods match no NetworkPolicy at all, 7 match an
   Ingress-only policy. Closing the class means authoring policies per workload,
   which is a placement decision, not a lint fix.
