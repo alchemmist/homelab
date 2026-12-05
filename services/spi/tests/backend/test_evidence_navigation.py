@@ -2,14 +2,19 @@
 
 import json
 import os
+import pathlib
 import stat
+import sys
 import unittest
+from typing import cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "backend"))
 import graph_evidence as graphs
 import pytest
 import test_graph_evidence as fixture
+from core import Failure
 from evidence_bundle import (
     grafana_panel_url,
     navigation_markdown,
@@ -21,9 +26,24 @@ from graph_contract import GraphError
 from telemetry import TelemetryCollector, grafana_explore_url
 from test_triage import event
 
+# The fair budget spreads twelve artifacts under the reviewed 360k ceiling.
+FAIR_LOG_ARTIFACTS = 12
+FAIR_STORED_CHAR_CAP = 360000
+# Spool permission pins: the tight fsgroup mode stays, a world-open mode is
+# rejected as-is instead of being silently repaired, and group+world bits must
+# be absent after repair.
+TIGHT_SPOOL_MODE = 0o770
+OPEN_SPOOL_MODE = 0o777
+GROUP_WORLD_BITS = 0o77
+# A bounded telemetry probe window: a failed legend probe adds no live calls.
+MAX_TELEMETRY_REQUESTS = 10
+
 
 class NavigationTests(unittest.TestCase):
-    def test_s3_path_publishes_collected_explore_links_and_explicit_gaps(self):
+    """Tests for published navigation links and bounded artifacts."""
+
+    def test_s3_path_publishes_collected_explore_links_and_explicit_gaps(self) -> None:
+        """The S3 markdown publishes explore links plus explicit capture gaps."""
         url = grafana_explore_url(
             "https://grafana.socrat.alchemmist.xyz", "loki", '{namespace="api"}', 100, 200, "expr"
         )
@@ -43,10 +63,14 @@ class NavigationTests(unittest.TestCase):
         assert "GRAPH_CAPTURE_FAILED" in text
         assert "logs.json" in text
         assert "sign" in text.lower()
-        panes = json.loads(parse_qs(urlsplit(url).query)["panes"][0])
-        assert panes["spi"]["range"] == {"from": "100000", "to": "200000"}
+        panes = cast("dict[str, object]", json.loads(parse_qs(urlsplit(url).query)["panes"][0]))
+        spi = cast("dict[str, object]", panes["spi"])
+        assert spi["range"] == {"from": "100000", "to": "200000"}
 
-    def test_navigation_rejects_external_origin_userinfo_fragment_and_host_suffix(self):
+    def test_navigation_rejects_external_origin_userinfo_fragment_and_host_suffix(
+        self,
+    ) -> None:
+        """External origins, userinfo, fragments and host suffixes never render."""
         for url in (
             "https://evil.example/explore?x=1",
             "https://grafana.socrat.alchemmist.xyz.evil/explore?x=1",
@@ -59,7 +83,8 @@ class NavigationTests(unittest.TestCase):
                 {"links": [{"title": "bad", "url": url}]}
             )
 
-    def test_panel_url_keeps_absolute_png_range_and_variables(self):
+    def test_panel_url_keeps_absolute_png_range_and_variables(self) -> None:
+        """Panel URLs keep the absolute PNG range and rendered variables."""
         source = {
             "dashboard_uid": "api-panel",
             "panel_id": 12,
@@ -74,83 +99,105 @@ class NavigationTests(unittest.TestCase):
         assert q["var-node"] == ["a b"]
         assert q["forceLogin"] == ["true"]
 
-    def test_oversize_json_is_a_valid_explicit_envelope_not_chopped_json(self):
+    def test_oversize_json_is_a_valid_explicit_envelope_not_chopped_json(self) -> None:
+        """Oversize JSON becomes a bounded explicit envelope, never chopped JSON."""
         b = prepare_bundle(
             event(), {}, [{"name": "logs.json", "content": {"lines": ["x" * 10000] * 30}}]
         )
-        for key, raw in storage_objects(b):
+        for _key, raw in storage_objects(b):
             assert json.loads(raw) is not None
-        assert b["manifest"]["artifacts"][0]["truncated"]
+        manifest = cast("dict[str, object]", b["manifest"])
+        artifacts = cast("list[dict[str, object]]", manifest["artifacts"])
+        assert artifacts[0]["truncated"]
         value = json.loads(storage_objects(b)[1][1])
         assert value["representation"] == "bounded_json_excerpt"
         assert "sanitized_sha256" in value
 
-    def test_fair_budget_keeps_later_logs_parseable_and_redacts_response(self):
+    def test_fair_budget_keeps_later_logs_parseable_and_redacts_response(self) -> None:
+        """The fair budget keeps later logs parseable and redacts responses."""
         rows = [
             {
                 "name": "logs-" + str(i) + ".json",
                 "content": {"password": "private-value", "lines": ["x" * 90000]},
             }
-            for i in range(12)
+            for i in range(FAIR_LOG_ARTIFACTS)
         ]
         b = prepare_bundle(event(), {}, rows)
         objects = storage_objects(b)
-        assert len(b["manifest"]["artifacts"]) == 12
-        for key, raw in objects:
+        manifest = cast("dict[str, object]", b["manifest"])
+        artifacts = cast("list[dict[str, object]]", manifest["artifacts"])
+        assert len(artifacts) == FAIR_LOG_ARTIFACTS
+        for _key, raw in objects:
             json.loads(raw)
             assert b"private-value" not in raw
-        assert sum(r["stored_chars"] for r in b["manifest"]["artifacts"]) <= 360000
+        stored_chars = (cast("int", record["stored_chars"]) for record in artifacts)
+        assert sum(stored_chars) <= FAIR_STORED_CHAR_CAP
 
 
 class PrivateSpoolTests(unittest.TestCase):
+    """Tests for the private graph spool permissions and window links."""
+
+    # Declared at class level so the shared GraphEvidenceTests fixtures type-check.
+    event: dict[str, object]
+    raw: bytes
+    client: Mock
+
     setUp = fixture.GraphEvidenceTests.setUp
 
-    def test_fsgroup_modes_are_tightened_without_re_render_or_content_change(self):
+    def test_fsgroup_modes_are_tightened_without_re_render_or_content_change(self) -> None:
+        """Fsgroup modes tighten without re-render or content change."""
         captured, _ = graphs.collect(self.event, self.client)
         ref = captured[0]["reference"]
         root = graphs.ARTIFACT_ROOT
         d = root / ref["event_key"]
         png = d / (ref["render_digest"] + ".png")
-        os.chmod(root, 0o2770)
-        os.chmod(d, 0o2770)
-        os.chmod(d / "capture.json", 0o660)
-        os.chmod(png, 0o660)
+        root.chmod(0o2770)
+        d.chmod(0o2770)
+        (d / "capture.json").chmod(0o660)
+        png.chmod(0o660)
         again, missing = graphs.collect(self.event, self.client)
         assert not missing
         assert again == captured
         assert self.client.render.call_count == 1
         assert graphs.read_artifact(ref) == self.raw
         for path in (root, d, d / "capture.json", png):
-            assert stat.S_IMODE(path.stat().st_mode) & 63 == 0
+            assert stat.S_IMODE(path.stat().st_mode) & GROUP_WORLD_BITS == 0
 
-    def test_world_access_is_rejected_not_silently_repaired(self):
+    def test_world_access_is_rejected_not_silently_repaired(self) -> None:
+        """World-accessible spools are rejected, never silently repaired."""
         root = graphs.ARTIFACT_ROOT
         root.mkdir()
-        os.chmod(root, 0o777)
+        root.chmod(OPEN_SPOOL_MODE)
         with pytest.raises(GraphError):
             graphs.collect(self.event, self.client)
-        assert stat.S_IMODE(root.stat().st_mode) == 511
+        assert stat.S_IMODE(root.stat().st_mode) == OPEN_SPOOL_MODE
         self.client.render.assert_not_called()
 
-    def test_foreign_group_access_is_rejected(self):
+    def test_foreign_group_access_is_rejected(self) -> None:
+        """Foreign-group directories are rejected untouched."""
         root = graphs.ARTIFACT_ROOT
         root.mkdir()
-        os.chmod(root, 0o770)
-        with patch.object(graphs.os, "getegid", return_value=os.getegid() + 1):
-            with pytest.raises(GraphError):
-                graphs.collect(self.event, self.client)
-        assert stat.S_IMODE(root.stat().st_mode) == 504
+        root.chmod(TIGHT_SPOOL_MODE)
+        with (
+            patch.object(graphs.os, "getegid", return_value=os.getegid() + 1),
+            pytest.raises(GraphError),
+        ):
+            graphs.collect(self.event, self.client)
+        assert stat.S_IMODE(root.stat().st_mode) == TIGHT_SPOOL_MODE
 
-    def test_png_and_dashboard_links_use_the_same_captured_window(self):
+    def test_png_and_dashboard_links_use_the_same_captured_window(self) -> None:
+        """PNG and dashboard links stay on the single captured window."""
         captured, missing = graphs.collect(self.event, self.client)
         b = graphs.attach(prepare_bundle(self.event, {}, []), captured, missing)
         text = storage_markdown(storage_objects(b))
         assert "Open Grafana panel" in text
         assert "(PNG)" in text
-        assert str(captured[0]["source"]["from_ms"]) in text
-        assert str(captured[0]["source"]["to_ms"]) in text
+        source = cast("dict[str, object]", captured[0]["source"])
+        assert str(source["from_ms"]) in text
+        assert str(source["to_ms"]) in text
 
-    def test_failed_render_keeps_a_panel_link_and_visible_failure(self):
+    def test_failed_render_keeps_a_panel_link_and_visible_failure(self) -> None:
+        """A failed render leaves a panel link and a visible failure."""
         self.client.render.side_effect = GraphError("RENDER_TIMEOUT")
         captured, missing = graphs.collect(self.event, self.client)
         assert not captured
@@ -162,7 +209,12 @@ class PrivateSpoolTests(unittest.TestCase):
 
 
 class SnapshotTests(unittest.TestCase):
-    def collect(self, labels=None, fail=False):
+    """Tests for the telemetry snapshot receipt contract."""
+
+    def collect(
+        self, labels: dict[str, object] | None = None, *, fail: bool = False
+    ) -> tuple[dict[str, object], Mock]:
+        """Collect one telemetry snapshot, optionally failing the upstream read."""
         e = event(start="2026-11-11T09:00:00Z")
         e["labels"] = labels or {
             "alertname": "Test",
@@ -172,8 +224,6 @@ class SnapshotTests(unittest.TestCase):
         }
         h = Mock()
         if fail:
-            from core import Failure
-
             h.request.side_effect = Failure("UPSTREAM_TIMEOUT")
         else:
             h.request.return_value = {
@@ -184,24 +234,31 @@ class SnapshotTests(unittest.TestCase):
             result = TelemetryCollector(h, "http://grafana.internal", "test-only").collect(e, {})
         return result, h
 
-    def test_baseline_snapshot_exists_without_error_anchor_or_matching_lines(self):
+    def test_baseline_snapshot_exists_without_error_anchor_or_matching_lines(self) -> None:
+        """The baseline snapshot exists without an error anchor or matching lines."""
         r, h = self.collect()
-        rows = [a for a in r["artifacts"] if "baseline-logs" in a["name"]]
+        artifacts = cast("list[dict[str, object]]", r["artifacts"])
+        rows = [a for a in artifacts if "baseline-logs" in cast("str", a["name"])]
         assert len(rows) == 1
-        c = rows[0]["content"]
-        assert c["response"]["status"] == "success"
+        c = cast("dict[str, object]", rows[0]["content"])
+        response = cast("dict[str, object]", c["response"])
+        assert response["status"] == "success"
         assert c["stored_lines"] == 0
-        assert "error|exception" not in c["query"]
-        assert h.request.call_count <= 10
+        assert "error|exception" not in cast("str", c["query"])
+        assert h.request.call_count <= MAX_TELEMETRY_REQUESTS
 
-    def test_failed_read_is_a_receipt_not_an_empty_successful_snapshot(self):
-        r, h = self.collect(fail=True)
-        rows = [a for a in r["artifacts"] if "receipt" in a["name"]]
+    def test_failed_read_is_a_receipt_not_an_empty_successful_snapshot(self) -> None:
+        """A failed read yields a receipt, not an empty successful snapshot."""
+        r, _h = self.collect(fail=True)
+        artifacts = cast("list[dict[str, object]]", r["artifacts"])
+        rows = [a for a in artifacts if "receipt" in cast("str", a["name"])]
         assert rows
-        assert rows[0]["content"]["status"] == "failed"
-        assert "response" not in rows[0]["content"]
+        content = cast("dict[str, object]", rows[0]["content"])
+        assert content["status"] == "failed"
+        assert "response" not in content
 
-    def test_unverified_scrape_exporter_is_not_used_as_affected_pod(self):
+    def test_unverified_scrape_exporter_is_not_used_as_affected_pod(self) -> None:
+        """Unverified scrape exporters are never treated as the affected pod."""
         r, h = self.collect(
             {
                 "alertname": "Test",
@@ -210,12 +267,15 @@ class SnapshotTests(unittest.TestCase):
                 "container": "kube-state-metrics",
             }
         )
-        assert any(x["reason"] == "EXPORTER_POD_NOT_VERIFIED" for x in r["missing"])
+        missing = cast("list[dict[str, object]]", r["missing"])
+        assert any(x["reason"] == "EXPORTER_POD_NOT_VERIFIED" for x in missing)
         assert not any("/loki/" in c.args[1] for c in h.request.call_args_list)
 
-    def test_invalid_pod_does_not_widen_to_namespace_only(self):
+    def test_invalid_pod_does_not_widen_to_namespace_only(self) -> None:
+        """Invalid pod labels never widen the query to the whole namespace."""
         r, h = self.collect(
             {"alertname": "Test", "namespace": "api", "pod": "invalid pod!", "container": "api"}
         )
-        assert any(x["reason"] == "UNSAFE_LABEL" for x in r["missing"])
+        missing = cast("list[dict[str, object]]", r["missing"])
+        assert any(x["reason"] == "UNSAFE_LABEL" for x in missing)
         assert not any("/loki/" in c.args[1] for c in h.request.call_args_list)
