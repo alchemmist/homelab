@@ -405,3 +405,16 @@ Maintenance ordering (not an instruction to start production changes):
    then admit only the explicitly selected legacy owner. Do not disable the
    writer check while a competing process could restart. If a verified owner
    still serves, preserve it rather than bouncing K3s or guessing a rollback.
+
+NL rollback mechanics, synthetic data only (`nl-synthetic-writer-restore.sh`):
+booted the chart-pinned 3x-ui image in a private network namespace with a new
+empty DB directory; checked panel HTTP and actual x-ui executable. With source
+running in WAL mode, committed a fresh synthetic sentinel after checkpoint. A
+main-file-only copy lacked that sentinel. SQLite online backup retained it and
+passed integrity_check. Started the restored DB in a separate private network
+namespace on a different inode using the same pinned image, verified panel,
+sentinel and integrity, then independently wrote the restored DB. The source
+remained available and did not see the restored write. Embedded voter PID
+unchanged. No real database, subscriber material, private keys or certificates
+used. This demonstrates a WAL-safe DB procedure, not an accepted production
+recovery point, complete asset restore or authenticated VPN client recovery.
