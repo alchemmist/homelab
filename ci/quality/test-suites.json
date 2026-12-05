@@ -221,6 +221,7 @@
       "tests/test_nginx_safe_access_logging.py",
       "tests/test_nl_source_preserving_fallback.py",
       "tests/test_nvidia_device_plugin_chart.py",
+      "tests/test_open_webui_helper_resources.py",
       "tests/test_otel_application_leaf_rotation.py",
       "tests/test_owned_chart_logging.py",
       "tests/test_password_self_service_network_policy.py",

@@ -48,6 +48,14 @@ spec:
           # connection; it writes nothing to the root filesystem, so the root is sealable.
           securityContext:
             readOnlyRootFilesystem: true
+          # A 45-line script: two file reads plus one psycopg connection asserting two
+          # EXISTS queries, with connect_timeout=8 bounding the wait. Bounds are
+          # monori-schema's migrate container (100m/256Mi -> 500m/1Gi), the same
+          # interpreter and same Postgres server, so the effective Pod request and
+          # peak stay the main container's 250m/1Gi.
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 1Gi}
           volumeMounts:
             - {name: migration-db, mountPath: /run/migration-db, readOnly: true}
             - {name: data, mountPath: /data, readOnly: true}
@@ -58,6 +66,13 @@ spec:
           image: {{ .Values.image | quote }}
           command: [python, /guard/patch_tool_guard.py]
           args: [/app/backend/open_webui/utils/middleware.py, /patched/middleware.py]
+          # One text patch: reads one module, writes one file. Both bounds are
+          # the sibling open-webui-gateway container's own bound, so the added
+          # peak is at most that container's and the effective Pod request
+          # stays the main container's 250m/512Mi.
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 250m, memory: 128Mi}
           volumeMounts:
             - name: tool-guard
               mountPath: /guard
