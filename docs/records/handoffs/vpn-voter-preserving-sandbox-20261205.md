@@ -365,3 +365,43 @@ test; list calls made separately, not an atomic cluster snapshot. This screens
 Pod templates and actual Pods, not host symlinks, bind aliases, CSI, static
 manifests not represented in the API, future manifests or other host actors.
 Do not enable enforcement while the current ungated primary may need to restart.
+
+NL production, metadata-only preflight (no sudo, no Pod exec): verified strict
+SSH over the inventory mesh route to socrat-2. At observation time the canonical
+`/srv/x-ui-lab/db` directory and DB/WAL/SHM were on device 2049, inodes
+128021/128177/128185/128186 respectively. The three files were 0600, single
+link. `/proc/locks` showed POSIX READ locks on DB and SHM attributed to x-ui
+PID 793121; its mountinfo reported `/srv/x-ui-lab/db` mounted at `/etc/x-ui`.
+This identifies a serving DB user, **not** absence of other writers, a backup,
+or continuous writer ownership. Permit directory inode 128293; neither the
+proposed `writer.lock` nor `/usr/local/libexec/vpn-writer-gate` existed. No
+inodes created or database contents read. Do not reuse these ephemeral IDs as
+commissioning pins; capture fresh evidence under the maintenance fence.
+
+Maintenance ordering (not an instruction to start production changes):
+
+1. Require an accepted cold workload outage window and approved, restore-tested
+   rollback of DB/keys/config. Identify exact active Pod and all native units,
+   kubelet/CRI sandboxes, controller revisions and independent reconciliation
+   sources. Keep quorum service out of every stop/restart operation.
+2. Stage verified gate binary and stable root-owned lifetime inode without
+   granting a second writer. Preserve exact prior settings. Before draining,
+   inhibit legacy native starts and reconcile loops; demonstrate actual named
+   denials for new ungated Pods. Pod admission alone does not stop kubelet
+   restarting a container in the existing sandbox. Confirm old serving owner
+   remains sole writer until the acknowledged drain. If pre-drain evidence or
+   backup is missing, do not drain or start native.
+3. Drain only the workload; require positive old process/sandbox withdrawal,
+   idle DB/WAL/SHM/journal inode audit and verified exclusion of future legacy
+   starts. Admit one gated writer, verify its exact DB + flock ownership,
+   listeners, authenticated VPN traffic and independent API write. Restore
+   reconciliation only against the reviewed gated revision with stale rollback
+   denied. Verify return under the same coordinator before removing any
+   maintenance-only inhibition; retain the permanent interlock and policy.
+4. On ambiguity after drain, keep permits closed to new owners; do not unlock
+   by age, overwrite DB or reactivate the old ReplicaSet. Reversion to an
+   ungated binary needs its own exclusive maintenance handoff: inhibit both
+   restarters, prove gated owner exit, prove DB idle and rollback compatibility,
+   then admit only the explicitly selected legacy owner. Do not disable the
+   writer check while a competing process could restart. If a verified owner
+   still serves, preserve it rather than bouncing K3s or guessing a rollback.
