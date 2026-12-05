@@ -323,3 +323,19 @@ real reconciling ReplicaSet and systemd start attempt, not Argo reverting the
 new template, unmanaged writers, reboot during commissioning or a live NL
 upgrade. The temporary namespace-wide fence and its removal are not a production
 recipe. Production still requires lasting rejection of stale ungated variants.
+
+NL stale-template replay: extended `nl-legacy-restarters.sh` with an independent
+namespace-selected validating policy kept active through handback. First test
+stopped before withdrawing the freeze because the API reported only the freeze's
+denial, not the second policy's verdict. Added a disposable control namespace
+matched by the same second binding but not by the freeze: required its named
+denial before moving on. After removing the freeze, reverted the real fixture
+Deployment to its previously working ungated command and requested one replica.
+The resulting ReplicaSet FailedCreate cited the lasting gated-primary policy;
+no Pod existed, and gated native retained the DB. Restored the gated Deployment
+with policy still in force: Pod creation succeeded, writer contention refused
+startup, and after native stopped, kubepods held DB and lock. API readback and
+voter PID unchanged. Namespace, both policies and VM fixture cleaned. This
+replayed a stale Pod template, not an actual Argo sync or production chart;
+production namespace contains other workload shapes, so do not apply this
+fixture-wide allowlist there or treat it as a complete hostPath security policy.

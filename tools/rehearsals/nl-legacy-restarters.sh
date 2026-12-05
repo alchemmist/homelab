@@ -95,12 +95,56 @@ n patch deploy primary --type=json -p='[{"op":"replace","path":"/spec/template/s
 systemd-run --collect --unit=nl-commission-native -p "RootDirectory=${d}/root" -p PrivateNetwork=yes -p MountAPIVFS=yes -p WorkingDirectory=/app -p "BindPaths=${d}/db:/etc/x-ui" -p "BindReadOnlyPaths=${lab}/gate:/writer-gate ${d}/lock:/run/vpn-owner/writer.lock" /writer-gate native
 await_writer gated; ! flock -n "${d}/lock" true || exit 1
 n create cm migration-write --from-literal=value=native-active
-# Only the explicitly reviewed fixture Deployment remains. Never generalize this
-# removal to production admission where stale manifests may be reconciled.
+# Independently owned fixture policy: reverting the Deployment cannot remove it.
+k create ns nl-policy-control
+cat <<EOF | k apply -f -
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: nl-migration-gated}
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules: [{apiGroups: [''], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods, pods/ephemeralcontainers]}]
+  validations:
+    - expression: >-
+        size(object.spec.containers) == 1 &&
+        (!has(object.spec.initContainers) || size(object.spec.initContainers) == 0) &&
+        (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0) &&
+        object.spec.containers.all(c, c.name == 'primary' && c.image == '${img}' &&
+          has(c.command) && c.command == ['/writer-gate','cluster'] && (!has(c.args) || size(c.args) == 0) &&
+          c.volumeMounts.exists(m, m.name == 'gate' && m.mountPath == '/writer-gate' && has(m.readOnly) && m.readOnly && !has(m.subPath) && !has(m.subPathExpr)) &&
+          c.volumeMounts.exists(m, m.name == 'lock' && m.mountPath == '/run/vpn-owner/writer.lock' && has(m.readOnly) && m.readOnly && !has(m.subPath) && !has(m.subPathExpr))) &&
+        object.spec.volumes.exists(v, v.name == 'gate' && has(v.hostPath) && v.hostPath.path == '${lab}/gate' && v.hostPath.type == 'File') &&
+        object.spec.volumes.exists(v, v.name == 'lock' && has(v.hostPath) && v.hostPath.path == '${d}/lock' && v.hostPath.type == 'File')
+      message: nl-migration-requires-gated-primary
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: nl-migration-gated}
+spec:
+  policyName: nl-migration-gated
+  validationActions: [Deny]
+  matchResources:
+    namespaceSelector: {matchExpressions: [{key: kubernetes.io/metadata.name, operator: In, values: [nl-migration, nl-policy-control]}]}
+EOF
+# Require the lasting policy's own denial while freeze still applies.
+for _ in {1..30}; do
+  k -n nl-policy-control run fence-test --image="${img}" --restart=Never --dry-run=server >/dev/null 2>"${d}/guard-deny" || :
+  grep -q nl-migration-requires-gated-primary "${d}/guard-deny" && break
+  sleep 1
+done
+grep -q nl-migration-requires-gated-primary "${d}/guard-deny"
 k delete validatingadmissionpolicybinding nl-migration-freeze;k delete validatingadmissionpolicy nl-migration-freeze
+# Replay the previously valid legacy command as a reconciler would. No pod labels
+# are used for matching the protection. A new ReplicaSet must fail Pod CREATE.
+n patch deploy primary --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/app/DockerEntrypoint.sh"]}]'
 n scale deploy/primary --replicas=1
+for _ in {1..45};do n get events --field-selector reason=FailedCreate -o json | grep -q nl-migration-requires-gated-primary && break;sleep 1;done
+n get events --field-selector reason=FailedCreate -o json | grep -q nl-migration-requires-gated-primary
+[[ -z $(n get pods -o name) ]]; await_writer gated
+n patch deploy primary --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/writer-gate","cluster"]}]'
 for _ in {1..60};do n logs deploy/primary 2>/dev/null|grep -q 'writer interlock not acquired' && break;sleep 1;done
 n logs deploy/primary|grep -q 'writer interlock not acquired';await_writer gated
 systemctl stop nl-commission-native;n rollout status deploy/primary --timeout=120s;await_writer gated
 p=$(writer);grep -q kubepods "/proc/${p%% *}/cgroup";[[ $(systemctl show migration-voter -p MainPID --value) == "$pid" && $(n get cm migration-write -o jsonpath='{.data.value}') == native-active ]];k get --raw=/readyz
-k delete ns nl-migration --wait=true;rm "${unit}";systemctl daemon-reload;k3s ctr images unmount "${d}/root" >/dev/null;systemctl stop migration-voter;rm -rf -- "${d}";echo ' legacy restarters denied, gated handback verified, voter unchanged'
+k delete ns nl-migration nl-policy-control --wait=true;k delete validatingadmissionpolicybinding nl-migration-gated;k delete validatingadmissionpolicy nl-migration-gated;rm "${unit}";systemctl daemon-reload;k3s ctr images unmount "${d}/root" >/dev/null;systemctl stop migration-voter;rm -rf -- "${d}";echo ' legacy restarters denied, gated handback verified, voter unchanged'
