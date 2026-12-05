@@ -539,6 +539,36 @@ order **and** a paired same-session base run. Order alone removes most of the
 noise; without pairing, the residual difference is measurement drift, not the
 change.
 
+### Addendum: a pre-existing CI break blocks the PR anyway
+
+Rebased onto `2af601aa0`, the counts above become **35 failed, 4043 passed** once
+main's `tests/test_voter_cycle.py` lands. The rebase also exposed a different kind
+of pre-existing problem: Quality Graph failed Q000 with 46 errors in
+`tests/test_vpn_transit_failover.py`.
+
+Same investigation, same verdict of "not ours" - the branch never touches that file,
+a clean `origin/main` checkout reproduces all 46 through the repo's own
+`check_q000_d300`, the file's history puts them in `11974025c` whose parent
+`1996748fc` is clean, and `origin/main`'s own check-runs report the check as
+`completed/failure`. So main is red on its own account.
+
+Fixed it here regardless, because a PR cannot go green while main is broken, and for
+a CI break "not mine" is a diagnosis rather than a delivery state. The safety proof is
+the part worth copying: ruff's autofix touched 17 lines in one test, and the full
+`ast.dump` of the file is byte-identical before and after, while mapping single quotes
+to double quotes on each changed line leaves zero residual differences and the line
+count stays 1282. A quote-only edit proven at the syntax-tree level cannot change what
+the voter readmission assertions assert. Measured on the rebased tree, same session,
+fixed order: **35 failed, 4043 passed** both before and after, so the change is
+test-neutral against the baseline; the file's own 89 tests pass; `strict_guard` still
+reports `suppressions=0`, so nothing was silenced to get Q000 green; and the manifests
+gate is unchanged at 762.
+
+The distinction between the two classes matters for what to do about them. The 35 test
+failures are a baseline this branch is measured against and not charged with. The Q000
+break was a gate that blocked this PR regardless of authorship, so it had to be
+repaired even though it was inherited.
+
 ## Gate state
 
 `make manifests` at `11974025c` with the defaults-target namespace change:
