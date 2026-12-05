@@ -32,7 +32,7 @@ class ReadWaitTests(IntegrationTests):
         self.now = cast("int", response["due_at"])
         result = self.engine.run_v1("match", response)
         assert result["stage"] == "collect"
-        assert self.store.get(cast("str", self.key))["attempts"] == 1
+        assert self.store.get(self.key)["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
 
