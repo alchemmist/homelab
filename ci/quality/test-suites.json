@@ -54,6 +54,7 @@
       "tests/test_metrics_disk.py",
       "tests/test_monori_discovery.py",
       "tests/test_monori_issuer_endpoints.py",
+      "tests/test_monori_service_account.py",
       "tests/test_moscow_cni_ownership.py",
       "tests/test_moscow_direct_deadline.py",
       "tests/test_moscow_direct_pair.py",
