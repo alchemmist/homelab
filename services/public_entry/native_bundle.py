@@ -36,7 +36,22 @@ MULTI = {
 }
 PINS = {
     "openhands": "e23fc87599cfcddf6cf621dcb1209ce2ad0b028b4b44b07296e3d7feca317401",
-    "spi-triage": "e073ecff868b0dc9a3efddd76c2447c9e720e917e39894fa0a09a91f7faab779",
+    # Both initContainers of the spi-triage worker StatefulSet ran with no resources
+    # block, so kube-linter read their effective request as zero and reported
+    # unset-cpu-requirements / unset-memory-requirements on retarget-bot and
+    # require-existing-spi. Each now requests 10m/16Mi under a 200m/64Mi cap: the
+    # request matches the sibling `ui` container this chart already states
+    # (charts/spi-triage/templates/queue-ui.yaml) and the 64Mi memory cap reuses that
+    # container's ceiling, so the bounds come from a review already in this chart.
+    # The worker's own 50m/96Mi request exceeds both gates' combined 20m/32Mi, so
+    # kubelet's max(sum(containers), max_init + sum(earlier_inits)) per dimension
+    # stays 50m/96Mi: scheduling is unchanged and only the unstated numbers became
+    # explicit. Diff is those two resources blocks and their comments only; no image,
+    # arg, command, env, envFrom, volumeMount, securityContext, replica, selector,
+    # Service, Ingress or object-set change. Pre-edit digest 92b2ced87f890282003daa9
+    # 898190e6115a3a3bf7bfaa69720b5069b57cc8d5c; refreshed by rendering the chart at
+    # this commit, never from cluster discovery or a blind recompute.
+    "spi-triage": "626353ad8c22f57db24856ddf44c4772f0af7aa47a20b5511c79e54e37cc1d3a",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "0d29c2dd71d477fb60601f99746689d7ea43d34fe17abc40046cc2ebb9c0826f",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
