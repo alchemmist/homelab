@@ -66,15 +66,49 @@ an owner decision rather than an automated commit. Two defensible outcomes:
   actual destination namespace, or an Application whose `destination.namespace` can be
   read. Note this chart is the one case where the finding is *also* a real defect: the
   objects are unpinned, so the two causes overlap.
-- **`charts/litellm` (1) — upstream half-pinning, held for the vendored-chart
-  decision.** Upstream `litellm-helm` 1.105.1 states `metadata.namespace` on some
-  objects (the `-helm-test` ServiceAccount, the Ingress, the Service) and omits it on
-  others (the main ServiceAccount, the Deployment). In-tree precedent says pin the
-  whole chart or none of it, because kube-linter links objects on (name, namespace)
-  and a half-pinned release invents `dangling-service`/`dangling-ingress`; see the
-  `charts/syncthing` measurements below. Doing the same here means editing upstream
-  templates, so it belongs with `docs/quality/litellm-vendored-dependency-decisions.md`
-  and is detailed in `docs/quality/litellm-infra-manifest-followup.md`.
+- **`charts/litellm` (1) — the release Deployment's namespace, addable only via the
+  fork patch, and deliberately not taken.** An earlier version of this note said
+  this was "held for the vendored-chart decision". There is no such open decision
+  blocking it: `charts/litellm` is a **tracked in-tree fork** with its own reviewed
+  patch, `deploy/platform/litellm/fork/helm-tests-and-namespace.patch`, whose very name
+  covers namespace pinning, and which already adds
+  `namespace: {{ .Release.Namespace | quote }}` to `ingress.yaml`, `service.yaml`, the
+  `-helm-test` ServiceAccount and both test Pods. Extending it is routine, not blocked.
+
+  Measured with the harness's own `render()`/`kube_lint()` on target `litellm-0`
+  (namespace `llm`, 8 objects, 5 of them stating no namespace):
+
+  | mutation | `use-namespace` | total lint findings |
+  | --- | --- | --- |
+  | as-is | 1 | 38 |
+  | pin `ServiceAccount/litellm` only | 1 | **39 (new `non-existent-service-account`)** |
+  | pin `ConfigMap/litellm-config` only | 1 | 38 |
+  | pin `Deployment/litellm` only | **0** | 38 |
+  | pin all three | 0 | 37 |
+
+  Three corrections to what was assumed here. First, the finding is attached to the
+  **Deployment**, not the main ServiceAccount. Second, `kube-linter` resolves namespace
+  per object by falling back to the render namespace, so it reports the literal string
+  `"default"` **only for defaults targets**: rendering this chart into `llm` gives 0 even
+  though `Deployment/litellm` states no namespace. So this is not a pod-level defect and
+  a `Pod`/`Deployment` fix is not what the rule is asking for. Third, pinning the
+  ServiceAccount **alone is a regression**: it breaks kube-linter's ServiceAccount→Pod
+  name match and adds `non-existent-service-account`. Only the Deployment-only or
+  whole-chart variants are clean.
+
+  The honest reason this stays is that it is a **test-infrastructure** change, not a
+  chart fix: the patch is asserted byte-exact against
+  `charts/litellm/upstream-file-sha256.json` by
+  `test_vendor_preserves_every_upstream_file_after_reversing_local_extensions`, and
+  `templates/deployment.yaml` is in that 165-file manifest, so the patch, the reversed-
+  digest test and the `27b15dba…` render pin in `services/public_entry/litellm_fixture.py`
+  must move together. That is defensible and small, but it buys one finding whose only
+  observable effect is a harness render context, and it touches a production LLM proxy's
+  pod spec (`metadata.namespace` on the Deployment is a real emitted field). Authoring
+  an upstream-template edit plus a contract change for a lint-only gain is the same
+  counter-chasing this branch already rejected for `unset-*-requirements`, so it is left
+  for an owner call rather than done unilaterally. `README.vm105.md` already tells future
+  upgraders to "review the remaining local extensions", which is where this belongs.
 
 ## Half-pinning is the trap this rule punishes
 
