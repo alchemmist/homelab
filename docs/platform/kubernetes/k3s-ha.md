@@ -193,3 +193,24 @@ All six Kubernetes nodes became Ready; RustFS on its original local volume
 and all four shared-entry endpoints recovered. No cluster reset, snapshot
 restore, token rotation, application data repair or peer restart was performed.
 The primary's inventory now selects the rejoin seed instead of cluster-init.
+
+## Target topology qualification (2026-12-05; not deployed)
+
+The target is 0/2/4 voting, with a routable, authenticated API outside HOME.
+`tools/rehearsals/quorum-site-loss.py` exercised the transition in a disposable
+Linux VM with separate mount/network namespaces, K3s v1.36.5+k3s1 and etcd
+v3.6.5 processes on distinct loopback addresses. Used synthetic cluster state
+only. The harness kept the new node a learner until applied-index catch-up,
+promoted it, required healthy endpoints and common leadership over a window,
+then removed 1 before stopping it. With 0 also stopped and only 2/4 running,
+the simulated external API accepted a ConfigMap write and read pre-loss data.
+A snapshot from 4 was restored into a separate one-member datastore after
+stopping the original processes. The API read the post-loss object from the
+restore and accepted a fresh write. Temporary state removed after shutdown.
+
+This is an external-etcd harness, not a procedure for manually editing live K3s
+embedded membership. It does not certify the production token/snapshots,
+physical VPS links, access paths or VPN ownership. Initial strict member-add
+refusal on the newly started fixture was not overridden: an endpoint-health
+point sample is not sustained peer health. Do not retry membership mutations
+until lucky or disable etcd strict reconfiguration checks.
