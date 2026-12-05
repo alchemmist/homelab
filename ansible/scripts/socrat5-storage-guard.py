@@ -8,7 +8,7 @@ import os
 import subprocess
 import time
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
 
 NAME = "homelab-socrat5-local-storage"
 KINDS = ("ValidatingAdmissionPolicy", "ValidatingAdmissionPolicyBinding")
@@ -47,21 +47,27 @@ def apply_missing(
         actual = kub(["create", "-f", "-", "-o", "json"], o)
         (receipt / (o["kind"] + ".accepted.json")).write_text(json.dumps(actual))
         if o["kind"] == KINDS[0]:
-            current = None
+            current: dict[str, object] | None = None
             for _ in range(15):
                 current = kub(["get", KINDS[0], NAME, "-o", "json"])
-                if "typeChecking" in current.get("status", {}):
+                if current is not None and "typeChecking" in cast(
+                    "dict[str, object]", current.get("status", {})
+                ):
                     break
                 time.sleep(1)
-            if "typeChecking" not in current.get("status", {}):
+            checked = cast("dict[str, object]", current)
+            status = cast("dict[str, object]", checked.get("status", {}))
+            if "typeChecking" not in status:
                 msg = "CEL type checking not complete; binding not created"
                 raise ValueError(msg)
-            if current.get("status", {}).get("typeChecking", {}).get("expressionWarnings"):
+            type_checking = cast("dict[str, object]", status.get("typeChecking", {}))
+            if type_checking.get("expressionWarnings"):
                 msg = "CEL type warnings; binding not created"
                 raise ValueError(msg)
 
 
-def kub(args, document=None):
+def kub(args: list[str], document: ManifestDoc | None = None) -> dict[str, object] | None:
+    """Run one reviewed kubectl read/create operation and return its parsed object."""
     p = subprocess.run(
         [
             "env",
@@ -75,6 +81,7 @@ def kub(args, document=None):
         text=True,
         capture_output=True,
         timeout=30,
+        check=False,
     )
     if p.returncode:
         msg = "Kubernetes operation failed; inspect privately, do not replay writes"
@@ -82,7 +89,8 @@ def kub(args, document=None):
     return json.loads(p.stdout) if p.stdout.strip() else None
 
 
-def canonical(spec):
+def canonical(spec: object) -> object:
+    """Return the server-comparable form of one admission-policy spec."""
     s = json.loads(json.dumps(spec))
     c = s.get("matchConstraints")
     if c:
@@ -97,8 +105,10 @@ def canonical(spec):
     return s
 
 
-def validate_existing(want, have) -> None:
-    if have["metadata"].get("labels", {}).get("homelab.io/owner") != "socrat5-worker":
+def validate_existing(want: ManifestDoc, have: ManifestDoc) -> None:
+    """Refuse adopting a foreign object or reconciling guard drift by overwrite."""
+    labels = cast("dict[str, object]", have["metadata"].get("labels", {}))
+    if labels.get("homelab.io/owner") != "socrat5-worker":
         msg = "Foreign ownership; refuse adoption"
         raise ValueError(msg)
     if canonical(want["spec"]) != canonical(have["spec"]):
@@ -107,16 +117,19 @@ def validate_existing(want, have) -> None:
 
 
 def main() -> None:
+    """Audit or create the owned admission objects from their reviewed manifest."""
     p = argparse.ArgumentParser(__doc__)
     p.add_argument("--manifest", type=Path, required=True)
     p.add_argument("--apply", action="store_true")
     args = p.parse_args()
     docs = json.loads(args.manifest.read_text())
     require_expected_scope(docs)
-    before = [kub(["get", o["kind"], NAME, "--ignore-not-found", "-o", "json"]) for o in docs]
+    before: list[object] = [
+        kub(["get", o["kind"], NAME, "--ignore-not-found", "-o", "json"]) for o in docs
+    ]
     for want, have in zip(docs, before, strict=False):
         if have:
-            validate_existing(want, have)
+            validate_existing(want, cast("ManifestDoc", have))
     missing = [o for o, have in zip(docs, before, strict=False) if not have]
     if before[1] and not before[0]:
         msg = "Partial live binding: inspect first"
