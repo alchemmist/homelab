@@ -1,0 +1,3 @@
+"""Typed surface of the n8n private native API helper (sys.path sibling)."""
+
+def api(method: str, path: str, body: dict[str, object] | None = None) -> dict[str, object]: ...
