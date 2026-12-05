@@ -272,6 +272,81 @@ def expect_spi_cutover(
     # The static Service selector in the pinned render is already the final one.
 
 
+def _only_gate(
+    pod: dict[str, object], container_name: str, key: tuple[str, str], side: str
+) -> dict[str, object]:
+    """Return the one named container of a rendered Pod, failing loudly otherwise."""
+    matches = [
+        _mapping(container)
+        for container in _sequence(pod.get("initContainers", pod["containers"]))
+        if _mapping(container)["name"] == container_name
+    ]
+    assert len(matches) == 1, (key, container_name, side, len(matches))
+    return matches[0]
+
+
+def expect_monori_hardening(
+    expected: dict[tuple[str, str], dict[str, object]],
+    values: str,
+    deployments: tuple[str, ...],
+    sealed: tuple[tuple[tuple[str, str], str], ...],
+) -> None:
+    """Extend the historical Monori render by the two chart changes this branch owns.
+
+    Both are derived from the candidate rather than typed as literals, so a renamed
+    account, a re-enabled token projection or a moved seal fails the comparison
+    instead of being hidden behind a stale expectation:
+
+    - the release ServiceAccount and the bind on every workload, read out of the
+      candidate's own render; and
+    - the sealed root of each gate container, copied from that container's rendered
+      securityContext and asserted to be the readOnlyRootFilesystem field alone.
+
+    The candidate is rendered with the deployed values because the gates are
+    value-gated: `require-existing-sync` only exists under requireExistingData and
+    `require-monori-ledger` only under postgresEnabled.
+    """
+    now = render(R, "charts/monori", values, "monori", "monori")
+    account = _mapping(now[("ServiceAccount", "monori")])
+    account_meta = _mapping(account["metadata"])
+    assert account["kind"] == "ServiceAccount", account
+    assert account_meta["name"] == "monori", account_meta
+    assert account_meta["namespace"] == "monori", account_meta
+    assert account["automountServiceAccountToken"] is False, account
+    for name in deployments:
+        pod = _mapping(_mapping(_mapping(expected[("Deployment", name)]["spec"])["template"])["spec"])
+        assert "serviceAccountName" not in pod, name
+        assert "automountServiceAccountToken" not in pod, name
+        pod["serviceAccountName"] = account_meta["name"]
+        pod["automountServiceAccountToken"] = account["automountServiceAccountToken"]
+    # The account carries nothing beyond identity and the token policy: no imagePullSecrets
+    # merge, no automount override, and no RBAC next to it.
+    assert set(account) == {
+        "apiVersion",
+        "kind",
+        "metadata",
+        "automountServiceAccountToken",
+    }, account
+    assert not [key for key in now if key[0] in {"Role", "RoleBinding", "ClusterRole"}], sorted(
+        str(key) for key in now
+    )
+    expected[("ServiceAccount", "monori")] = copy.deepcopy(account)
+    for key, container_name in sealed:
+        # A gate the pinned revision did not render has no historical seal to model,
+        # but the candidate's seal on it must still be exactly the root policy.
+        now_pod = _mapping(_mapping(_mapping(now[key]["spec"])["template"])["spec"])
+        candidate_gate = _only_gate(now_pod, container_name, key, "candidate")
+        context = _mapping(candidate_gate["securityContext"])
+        # The seal is exactly the root filesystem policy and nothing else.
+        assert context == {"readOnlyRootFilesystem": True}, (key, container_name, context)
+        if key not in expected:
+            continue
+        old_pod = _mapping(_mapping(_mapping(expected[key]["spec"])["template"])["spec"])
+        historical_gate = _only_gate(old_pod, container_name, key, "historical")
+        assert "securityContext" not in historical_gate, (key, container_name)
+        historical_gate["securityContext"] = copy.deepcopy(context)
+
+
 def assert_monori_release_images(
     documents: Mapping[tuple[str, str], object], images: dict[str, dict[str, str]]
 ) -> None:
@@ -536,6 +611,19 @@ class StatefulBoundaries(unittest.TestCase):
                             .replace("[('0021',)]", "[(target,)]")
                         )
                         init["args"] = args
+                        # Two later commits own the remaining Monori deltas, and both
+                        # are derived from the candidate rather than pinned as literals:
+                        # the sealed gate roots, and the release ServiceAccount the three
+                        # workloads now bind instead of the namespace default account.
+                        expect_monori_hardening(
+                            expected,
+                            _text(values),
+                            ("monori", "monori-back", "monori-sync"),
+                            (
+                                (("Deployment", "monori-sync"), "require-existing-sync"),
+                                (("Deployment", "monori-back"), "require-monori-ledger"),
+                            ),
+                        )
                     if chart == "charts/spi-triage":
                         expect_spi_cutover(expected, postgres=True)
                     if chart == "charts/litellm-infra":
@@ -583,6 +671,23 @@ class StatefulBoundaries(unittest.TestCase):
                     added_identity = ("ServiceAccount", "format-quorum")
                     service_account = _mapping(after[added_identity])
                     assert not service_account.get("automountServiceAccountToken", True)
+                if chart == "charts/monori":
+                    # The chart declared no account at all at either historical
+                    # revision, so the release ServiceAccount fb3f4fe01 added is new
+                    # current state rather than part of the placement handoff.
+                    service_account = _mapping(current[("ServiceAccount", "monori")])
+                    assert service_account["automountServiceAccountToken"] is False
+                    assert not [k for k in current if k[0].endswith("Role")], sorted(
+                        str(k) for k in current
+                    )
+                    for name in ("monori", "monori-back", "monori-sync"):
+                        pod = _mapping(
+                            _mapping(
+                                _mapping(current[("Deployment", name)]["spec"])["template"]
+                            )["spec"]
+                        )
+                        assert pod["serviceAccountName"] == "monori", name
+                        assert pod["automountServiceAccountToken"] is False, name
                 assert before.keys() == after.keys() - (
                     {added_identity} if added_identity else set()
                 )
