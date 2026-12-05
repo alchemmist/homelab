@@ -30,9 +30,11 @@ class SpanKind(Enum):
     PRODUCER = 3
     CONSUMER = 4
 
-class TraceFlags:
+class TraceFlags(int):
     DEFAULT: int
     SAMPLED: int
+
+    def __new__(cls, flags: int = 0) -> "TraceFlags": ...
 
 class TraceState: ...
 
