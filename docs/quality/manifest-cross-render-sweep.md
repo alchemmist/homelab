@@ -316,6 +316,40 @@ contain the listening-port truth, and no offline change can assert it. That one
 is genuinely owner-only.
 
 
+### vpn-transit: port 443 is load-bearing, and the chart already knows it
+
+I had `vpn-transit` written up as "uses port 443 despite being hardened", filed
+as if it might be another port move. It is not movable, and the chart says so in
+places the lint report cannot see.
+
+The `relay` container binds 443 because it **is** the public front door for
+`109.120.141.60`: the xray inbound in `files/moscow-local-front.json` listens on
+`0.0.0.0:443`, the pod runs `hostNetwork: true` on `socrat-4`, and `private-dns`
+points roughly twenty hostnames at that IP. Moving it to 8443 means moving every
+client. Meanwhile the pod is already doing the thing `privileged-ports` is
+usually a proxy for - `drop: [ALL]` with only `NET_BIND_SERVICE` added,
+`readOnlyRootFilesystem`, `allowPrivilegeEscalation: false`, `seccompProfile:
+RuntimeDefault` - and the two remaining sharp edges, `runAsUser: 0` and
+`imagePullPolicy: Never` from a `localhost/` build, are both documented in
+`values.yaml` as fenced-owner constraints ("Do not change in the live Application
+outside the fenced handoff window").
+
+There is also a live conflict in the same release that argues for leaving it
+alone: `deploy/public-web/shared-candidate/moscow-owner-service.yaml` publishes
+`port: 443, targetPort: 10443`, i.e. a staged path that routes 443 through a
+Service on a non-privileged target. So the repo simultaneously carries a
+host-network root listener on 443 and a staged replacement that is not yet
+cutover, with `legacyPortOwner: serving` selecting which one owns the port.
+Editing the listener or the probe port while both exist risks two owners of the
+same host port, which the chart warns about by name ("never start competing port
+owners").
+
+Disposition: `privileged-ports` on `vpn-transit/relay` is **accepted as-is**, not
+deferred for lack of a fix. The finding is real, the port is required by external
+clients, the compensating hardening is already present, and the repo has an
+unfinished migration that would be the right moment to move the port. Disposition
+here, revisit at cutover.
+
 ### The Harbor digests were never blocked on credentials, and one pin is broken
 
 `harbor.socrat.alchemmist.xyz` serves anonymous pulls and anonymous
