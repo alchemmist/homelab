@@ -756,24 +756,31 @@ def test_wishlist_missing_file_pins_bytes_but_not_mime_parameters(
     assert path_verdict(checks.WISHLIST, checks.WISHLIST_MISSING) == want
 
 
-@pytest.mark.parametrize("error,ok", [
-    ({"code": "UNAUTHORIZED"}, True),
-    ({"code": "UNAUTHORIZED", "message": "authentication required", "detail": None}, True),
-    ({"code": "UNAUTHORIZED", "repositories": ["private"]}, False),
-    ({"code": "UNAUTHORIZED", "message": []}, False),
-    ({"code": "UNAUTHORIZED", "detail": {"token": "fixture"}}, False),
-])
-def test_registry_challenge_does_not_mask_unexpected_payload(monkeypatch, error, ok):
+@pytest.mark.parametrize(
+    ("error", "ok"),
+    [
+        ({"code": "UNAUTHORIZED"}, True),
+        ({"code": "UNAUTHORIZED", "message": "authentication required", "detail": None}, True),
+        ({"code": "UNAUTHORIZED", "repositories": ["private"]}, False),
+        ({"code": "UNAUTHORIZED", "message": []}, False),
+        ({"code": "UNAUTHORIZED", "detail": {"token": "fixture"}}, False),
+    ],
+)
+def test_registry_challenge_does_not_mask_unexpected_payload(
+    monkeypatch: pytest.MonkeyPatch, error: dict[str, object], *, ok: bool
+) -> None:
     import json
 
-    def run(args, **kwargs):
+    def run(args: Argv, **_process_options: object) -> Completed:
         assert args[-1] == "https://" + checks.HARBOR + "/v2/"
         assert "--location" not in args
         assert "--user" not in args
         return subprocess.CompletedProcess(
-            args, 0,
+            args,
+            0,
             json.dumps({"errors": [error]}).encode()
-            + b"\n401 application/json\n" + checks.CHALLENGE,
+            + b"\n401 application/json\n"
+            + checks.CHALLENGE,
         )
 
     stub_process(monkeypatch, checks, run)
@@ -1053,7 +1060,7 @@ def test_extra_public_read_contracts(
 
 
 @pytest.mark.parametrize(
-    "suffix,matched",
+    ("suffix", "matched"),
     [
         (b"206 image/png\nbytes 0-31/121274", True),
         (b"200 image/png\nbytes 0-31/121274", False),
@@ -1061,7 +1068,7 @@ def test_extra_public_read_contracts(
     ],
 )
 def test_reader_requires_exact_partial_content(
-    monkeypatch: pytest.MonkeyPatch, suffix: bytes, matched: bool
+    monkeypatch: pytest.MonkeyPatch, suffix: bytes, *, matched: bool
 ) -> None:
     prefix = bytes(range(32))
     monkeypatch.setattr(checks, "PREFIX_SHA", hashlib.sha256(prefix).hexdigest())
@@ -1097,7 +1104,7 @@ def test_native_login_validates_host_binding_and_pkce() -> None:
 
 
 @pytest.mark.parametrize(
-    "status,expected",
+    ("status", "expected"),
     [
         (b"502 text/plain", "unexpected-login-http-502"),
         (b"302 ", "unexpected-login-contract"),
@@ -1111,7 +1118,8 @@ def test_login_diagnostic_never_echoes_redirect_or_body(
 
     def run(args: Argv, **_process_options: object) -> Completed:
         assert "%header{location}" in args[args.index("--write-out") + 1]
-        assert "--location" not in args and "-L" not in args
+        assert "--location" not in args
+        assert "-L" not in args
         return SimpleNamespace(stdout=frame, returncode=0)
 
     monkeypatch.setattr(checks.subprocess, "run", run)
@@ -1120,7 +1128,7 @@ def test_login_diagnostic_never_echoes_redirect_or_body(
 
 
 @pytest.mark.parametrize(
-    "frame,verdict",
+    ("frame", "verdict"),
     [
         (b"0.000000 0.000000 0.000000 0", "timeout-before-tcp"),
         (b"0.100000 0.000000 0.000000 0", "timeout-before-tls"),
@@ -1136,7 +1144,7 @@ def test_timeout_milestones_never_emit_remote_text(frame: bytes, verdict: Verdic
 
 
 @pytest.mark.parametrize(
-    "answers,expected,count",
+    ("answers", "expected", "count"),
     [
         ([[]], "not-exclusive", 0),
         ([["192.0.2.1", "::1"]], "not-exclusive", 0),
@@ -1170,10 +1178,12 @@ def test_survivor_client_never_follows_mixed_or_stale_dns(
     assert calls == [("example.invalid", "192.0.2.1")] * count
 
 
-def test_openhands_transport_failure_does_not_report_redirect(monkeypatch):
+def test_openhands_transport_failure_does_not_report_redirect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from ci.quality import openhands_public_auth as probe
 
-    def timeout(args, **kwargs):
+    def timeout(args: Argv, **_process_options: object) -> Completed:
         return subprocess.CompletedProcess(args, 28, b"sensitive redirect", b"sensitive error")
 
     monkeypatch.setattr(subprocess, "run", timeout)
