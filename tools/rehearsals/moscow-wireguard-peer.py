@@ -142,3 +142,11 @@ def peer(public):
     finally:
         proc.terminate()
         proc.wait()
+
+
+if __name__ == "__main__":
+    with peer("91.189.82.238") as verify:
+        try:
+            verify()
+        finally:
+            command("ip", "link", "del", "wgtest")

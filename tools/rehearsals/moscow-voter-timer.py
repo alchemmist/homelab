@@ -62,6 +62,21 @@ def tick():
                 ):
                     raise RuntimeError("challenge rejected")
 
+            if self.config.get("fixture_udp_witness") is True:
+                r.run(
+                    [
+                        "ip",
+                        "netns",
+                        "exec",
+                        "voter-udp",
+                        sys.executable,
+                        "-I",
+                        "/tmp/moscow-wireguard-peer.py",
+                    ],
+                    timeout=30,
+                )
+                self.receipt("fixture-tunnels-verified", phase=self.state["mode"])
+
         def native_pid(self):
             pid = r.run(
                 ["systemctl", "show", r.NATIVE, "--value", "-p", "MainPID"]

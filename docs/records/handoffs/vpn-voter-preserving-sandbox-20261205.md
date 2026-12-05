@@ -293,3 +293,16 @@ witness restart, state edit, grant change or coordinator intervention during the
 cycle. Read-only negative control after return: altered only the verifier's
 in-memory inode pin; same serving PID failed verification, then passed with the
 original pin. Not a WAN, external WG/AWG, production upgrade or HA quorum test.
+
+UDP-gated automatic timer cycle: `moscow-voter-udp-stage.sh` adds a backend
+namespace and isolated fresh client namespaces to the lifetime-owner voter lab.
+Initial direct, native acceptance, native precommit and final direct admission
+all passed fresh kernel WireGuard and user-space AmneziaWG handshakes and ping
+through UDP 32085/32086. The last three phases were required by the timer's
+wire callback alongside its TCP HMAC, with ordered `fixture-tunnels-verified`
+receipts (`voter-checking-native`, `native`, `voter-direct-admitting`). No
+operator restarts or permit edits after stopping the observed container.
+Native accepted +29.2s, direct +45.9s including 12s lab cooldown; native API
+write survived, same voter PID and new direct container/same sandbox, no claim
+or marker. Host UDP ingress exception restricted to synthetic veth client,
+removed at cleanup. No WAN outage, subscriber keys or session migration test.
