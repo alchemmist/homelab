@@ -949,7 +949,7 @@ def test_direct_withdrawal_never_stops_a_different_owner(
 
     monkeypatch.setattr(c, "cni_gate", cni)
     monkeypatch.setattr(c, "released", release)
-    monkeypatch.setattr(c, "_direct_sandbox_absent", lambda _sandbox_id: None)
+    monkeypatch.setattr(c, "direct_sandbox_absent", lambda _sandbox_id: None)
     monkeypatch.setattr(m, "free_ports", bind)
     monkeypatch.setattr(c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid)
     monkeypatch.setattr(m, "run", lambda cmd, **_options: calls.append(cmd))
@@ -1006,7 +1006,7 @@ def test_no_new_direct_sandbox_before_native(
         "run",
         lambda *_args, **_kw: types.SimpleNamespace(stdout=json.dumps({"items": rows})),
     )
-    absent_slot = "_direct_sandbox_absent"
+    absent_slot = "direct_sandbox_absent"
     sandbox_absent = getattr(c, absent_slot)
     if changed:
         with pytest.raises(RuntimeError, match="eligible"):
