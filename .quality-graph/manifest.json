@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "647d91b57dfc1908e11f5a04056642169605f8da1f44d2853f103df40f4c45e7",
+  "graphDigest": "cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -42,6 +42,7 @@
       "env": {},
       "id": "public-https",
       "needs": [
+        "graph",
         "yaml"
       ],
       "policy": {
@@ -123,6 +124,7 @@
       "env": {},
       "id": "observer-policy",
       "needs": [
+        "graph",
         "yaml"
       ],
       "policy": {
@@ -178,9 +180,7 @@
     {
       "env": {},
       "id": "docs-language",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,
@@ -206,9 +206,7 @@
     {
       "env": {},
       "id": "yaml",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,
@@ -234,9 +232,7 @@
     {
       "env": {},
       "id": "python-scopes",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,
@@ -315,9 +311,7 @@
     {
       "env": {},
       "id": "secrets",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,
@@ -343,9 +337,7 @@
     {
       "env": {},
       "id": "javascript",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,
@@ -372,6 +364,7 @@
       "env": {},
       "id": "ownership",
       "needs": [
+        "graph",
         "yaml"
       ],
       "policy": {
@@ -398,9 +391,7 @@
     {
       "env": {},
       "id": "docker",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,
@@ -487,9 +478,7 @@
     {
       "env": {},
       "id": "shell",
-      "needs": [
-        "graph"
-      ],
+      "needs": [],
       "policy": {
         "approvals": {
           "files": false,

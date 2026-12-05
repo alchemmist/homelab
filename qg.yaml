@@ -121,7 +121,7 @@ nodes:
   public-https:
     title: Public HTTPS coverage
     profile: quality-helm
-    needs: [yaml]
+    needs: [graph, yaml]
     policy: *id001
     run: make public-https
   production-witness-contracts:
@@ -139,7 +139,7 @@ nodes:
   observer-policy:
     title: Observer access regression tests
     profile: infrastructure
-    needs: [yaml]
+    needs: [graph, yaml]
     policy: *id001
     run: make observer-policy
   tests-cluster:
@@ -155,8 +155,6 @@ nodes:
     profile: default
     run: make docs-language
     policy: *id001
-    needs:
-      - graph
     results:
       native: reports/docs-language.json
   yaml:
@@ -164,15 +162,11 @@ nodes:
     profile: default
     run: make yaml
     policy: *id001
-    needs:
-      - graph
     results:
       native: reports/yaml.json
   python-scopes:
     title: Scoped Python rules
     profile: default
-    needs:
-      - graph
     policy: *id001
     run: make python-scopes
   scripts-q000:
@@ -194,8 +188,6 @@ nodes:
     profile: quality-secrets
     run: make secrets
     policy: *id001
-    needs:
-      - graph
     results:
       native: reports/secrets.json
   javascript:
@@ -203,21 +195,17 @@ nodes:
     profile: quality-javascript
     run: make javascript
     policy: *id001
-    needs:
-      - graph
     results:
       native: reports/javascript.json
   ownership:
     title: Ownership contracts
     profile: quality-helm
-    needs: [yaml]
+    needs: [graph, yaml]
     policy: *id001
     run: make ownership
   docker:
     title: Container recipes
     profile: quality-docker
-    needs:
-      - graph
     policy: *id001
     run: make docker
     results:
@@ -244,8 +232,6 @@ nodes:
   shell:
     title: Shell safety
     profile: quality-shell
-    needs:
-      - graph
     policy: *id001
     run: make shell
     results:

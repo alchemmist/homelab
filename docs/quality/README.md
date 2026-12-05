@@ -4,13 +4,13 @@
 
 ## What runs here
 
-Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` as a prerequisite, not a suggested order. Cheap checks fan out from `graph`; later nodes join several of those branches, the same shape as the monori review flow and the lazy-tmux packaging gate.
+Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` as a prerequisite, not a suggested order. Independent static checks start alongside `graph`; consumers join the relevant branches, the same shape as the monori review flow and the lazy-tmux packaging gate.
 
 | Prerequisite | Nodes | What they check |
 | --- | --- | --- |
 | None | `graph` | Generated workflows and manifest match their sources; repository contracts, strict policy and selected Python checks pass. |
-| `graph` | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
-| `yaml` | `ownership`, `public-https`, `observer-policy` | Separate consumers of structured infrastructure, catalog and access-policy inputs. An unrelated style failure no longer stalls ownership. |
+| None | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
+| `graph` and `yaml` | `ownership`, `public-https`, `observer-policy` | Separate consumers of structured infrastructure, catalog and access-policy inputs. An unrelated style failure no longer stalls ownership. |
 | `public-https` | `ingress-parity`, `production-witness-contracts` | Validate catalog coverage before exercising its rendered routes and offline observer verdicts; neither consumer waits for the other. |
 | `observer-policy` and `docker` | `tests-cluster` | Gate the disposable Kind runtime (including real application-reader RBAC) on static access policy and container checks, not public ingress or the integration suite. |
 | `python-scopes` | `scripts-q000`, `deploy-i001`, `rustfs-return-types` | Independent Python rule families; return annotations do not consume import or quote findings. |

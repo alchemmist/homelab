@@ -504,21 +504,21 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
         "production-witness-contracts": ["public-https"],
-        "docs-language": ["graph"],
-        "yaml": ["graph"],
-        "javascript": ["graph"],
-        "shell": ["graph"],
-        "docker": ["graph"],
-        "secrets": ["graph"],
-        "public-https": ["yaml"],
-        "observer-policy": ["yaml"],
+        "docs-language": [],
+        "yaml": [],
+        "javascript": [],
+        "shell": [],
+        "docker": [],
+        "secrets": [],
+        "public-https": ["graph", "yaml"],
+        "observer-policy": ["graph", "yaml"],
         "ingress-parity": ["public-https"],
         "tests-cluster": ["observer-policy", "docker"],
-        "python-scopes": ["graph"],
+        "python-scopes": [],
         "scripts-q000": ["python-scopes"],
         "deploy-i001": ["python-scopes"],
         "rustfs-return-types": ["python-scopes"],
-        "ownership": ["yaml"],
+        "ownership": ["graph", "yaml"],
         "image-cves": ["docker"],
         "workflow": ["secrets", "shell"],
         "ansible": ["ownership", "shell"],
@@ -544,7 +544,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "approvals": {"files": False, "findings": False, "node": False},
     }
     for name, prerequisites in needs.items():
-        assert graph[name]["needs"] == prerequisites
+        assert graph[name].get("needs", []) == prerequisites
         assert graph[name]["policy"] == policy
     assert "uv run python -m ci.quality.strict_guard" in recipe("graph")
     assert recipe("python-scopes") == "uv run --locked python -m ci.quality.python_scopes"
