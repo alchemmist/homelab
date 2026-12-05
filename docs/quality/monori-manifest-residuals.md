@@ -127,7 +127,11 @@ None is safely fixed by guessing a template value.
   stateful node. Obtain measured floors from representative sync, ledger-check,
   and page-load runs before setting values; the image-cache Job's small bounds
   are not evidence for the app containers. A change needs a candidate render
-  checked against the node's allocatable resources.
+  checked against the node's allocatable resources. Note also that the deployed
+  Pods already carry budgets that are absent from this render: a cluster-wide
+  `MutatingAdmissionPolicy` injects them at admission, and the charts are not
+  where they belong. See
+  `docs/quality/unset-resource-requirements-admission-policy.md`.
 - **`no-liveness-probe` and `no-readiness-probe`.** Only `monori-back` carries a
   readiness probe, and only under `postgresEnabled`. Before adding probes to
   `monori` (front) or `monori-sync`, or a liveness probe anywhere, verify each

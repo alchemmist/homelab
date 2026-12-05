@@ -577,3 +577,59 @@ repaired even though it was inherited.
 `chart or manifest or quality or namespace or render`: 680 passed; one failure
 (`test_netbird_host_router`) and one collection error reproduce on clean
 `origin/main` in this sandbox and are unrelated to manifests.
+
+### The 50 unset-CPU/memory findings are owned by an admission policy, not the charts
+
+`kube-linter-unset-cpu-requirements` and `kube-linter-unset-memory-requirements` are
+the largest un-dispositioned pair in the report: 50 findings, 21 distinct workloads.
+They are the only large class in this sweep that is *not* a false positive and also not
+chart-fixable, and the reason is structural.
+
+`ci/quality/charts.py` lints the `helm template` output, which is the object as it
+exists **before admission**. Resource budgets in this cluster are not applied by charts.
+`ansible/roles/container_resource_policy/templates/resource-policy.yaml.j2` installs a
+`MutatingAdmissionPolicy` on `pods`/`CREATE` whose binding
+(`resource-policy-binding.yaml.j2`) carries no `matchResources`, `namespaceSelector` or
+`objectSelector` at all, so it matches every namespaced Pod. The
+`ApplyConfiguration` mutation writes `requests` and `limits` for every entry of
+`containers` *and* `initContainers`; containers not named in a profile fall back to the
+role defaults `cpu: 10m`, `memory: 32Mi`, `limits.memory: 1Gi` with the CPU limit
+dropped. `ansible/vars/container-resources.yml` holds 65 measured per-container profiles
+that override those.
+
+Three measurements, all in `docs/quality/unset-resource-requirements-admission-policy.md`:
+
+- The `umami` Deployment as charted yields `unset-cpu-requirements` and
+  `unset-memory-requirements`; the identical Deployment carrying the role defaults yields
+  zero. Re-run with the project config, not the linter default set.
+- `check_profiles.py` already tests this contract: for every profile it submits a
+  `--dry-run=server` Pod containing a deliberately resource-less `unprofiled` container
+  and `_verify_unprofiled_fallback()` fails the role run unless admission injected
+  positive requests and limits and dropped the CPU limit. `main()` additionally refuses
+  to activate any profile with no live owner to probe.
+- The checks read less than they appear to. The memory diagnostic is literally *"has
+  memory limit 0"*, so an unset memory *request* is not flagged, and neither is the
+  deliberately absent `limits.cpu`. The fallback supplies exactly the two fields the two
+  checks read.
+
+So the report is measuring a pre-admission render, and no Pod in this cluster is
+scheduled with a zero CPU request. Editing `charts/monori`, `charts/umami`,
+`charts/remark42`, `charts/wishlist`, `charts/spi-triage` and the litellm hooks to add
+`resources:` would replace one cluster-wide authority with six per-chart guesses, would
+need the measured floors that `docs/quality/monori-manifest-residuals.md` already demands
+for the single pinned node those workloads sit on, and would set CPU limits that
+admission deletes on the next Pod creation — `removeCpuLimit: true` covers 75 of the 79
+profiled containers, and the unprofiled fallback drops the CPU limit outright. That is a
+new divergence, not a fix.
+
+The genuinely open residue is narrower than the headline: profile matching is by
+namespace plus controller kind plus controller name, so a `Job` can never match a
+`ReplicaSet` pattern. The `format-quorum` and `litellm-branding` gate Jobs, and the
+rancher `pre-upgrade`/`post-delete` hook Pods, are covered only at the generic floor
+rather than a measured budget. `quality-check-grafana`, `quality-check-postgresql` and
+`quality-check-redis-*` come from `default_targets()` rendering vendored subcharts that
+are never deployed.
+
+No finding is suppressed here and the count stays at 762; changing how the harness
+attributes a pre-admission render would move a CI metric, which the source-boundary
+checkpoint puts outside this sweep.
