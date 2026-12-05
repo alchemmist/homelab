@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "c2eabaad3d967c2a1e38b6037e8758bf68219506047ffaa104d01127dd4ad485",
+  "graphDigest": "647d91b57dfc1908e11f5a04056642169605f8da1f44d2853f103df40f4c45e7",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -42,7 +42,7 @@
       "env": {},
       "id": "public-https",
       "needs": [
-        "graph"
+        "yaml"
       ],
       "policy": {
         "approvals": {
@@ -69,7 +69,7 @@
       "env": {},
       "id": "production-witness-contracts",
       "needs": [
-        "graph"
+        "public-https"
       ],
       "policy": {
         "approvals": {
@@ -96,7 +96,7 @@
       "env": {},
       "id": "ingress-parity",
       "needs": [
-        "graph"
+        "public-https"
       ],
       "policy": {
         "approvals": {
@@ -123,7 +123,7 @@
       "env": {},
       "id": "observer-policy",
       "needs": [
-        "graph"
+        "yaml"
       ],
       "policy": {
         "approvals": {
@@ -150,7 +150,8 @@
       "env": {},
       "id": "tests-cluster",
       "needs": [
-        "graph"
+        "observer-policy",
+        "docker"
       ],
       "policy": {
         "approvals": {
@@ -371,9 +372,7 @@
       "env": {},
       "id": "ownership",
       "needs": [
-        "python-scopes",
-        "scripts-q000",
-        "deploy-i001"
+        "yaml"
       ],
       "policy": {
         "approvals": {
@@ -517,8 +516,7 @@
       "env": {},
       "id": "rustfs-return-types",
       "needs": [
-        "deploy-i001",
-        "scripts-q000"
+        "python-scopes"
       ],
       "policy": {
         "approvals": {
@@ -576,8 +574,7 @@
       "needs": [
         "ownership",
         "docker",
-        "workflow",
-        "shell"
+        "workflow"
       ],
       "policy": {
         "approvals": {

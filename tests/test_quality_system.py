@@ -503,26 +503,27 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
+        "production-witness-contracts": ["public-https"],
         "docs-language": ["graph"],
         "yaml": ["graph"],
         "javascript": ["graph"],
         "shell": ["graph"],
         "docker": ["graph"],
         "secrets": ["graph"],
-        "public-https": ["graph"],
-        "observer-policy": ["graph"],
-        "ingress-parity": ["graph"],
-        "tests-cluster": ["graph"],
+        "public-https": ["yaml"],
+        "observer-policy": ["yaml"],
+        "ingress-parity": ["public-https"],
+        "tests-cluster": ["observer-policy", "docker"],
         "python-scopes": ["graph"],
         "scripts-q000": ["python-scopes"],
         "deploy-i001": ["python-scopes"],
-        "rustfs-return-types": ["deploy-i001", "scripts-q000"],
-        "ownership": ["python-scopes", "scripts-q000", "deploy-i001"],
+        "rustfs-return-types": ["python-scopes"],
+        "ownership": ["yaml"],
         "image-cves": ["docker"],
         "workflow": ["secrets", "shell"],
         "ansible": ["ownership", "shell"],
         "dependencies": ["ownership", "javascript"],
-        "tests-medium": ["ownership", "docker", "workflow", "shell"],
+        "tests-medium": ["ownership", "docker", "workflow"],
     }
     assert set(graph) == {"graph", *needs}
     assert graph["dependencies"]["policy"]["blocking"] is True

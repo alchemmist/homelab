@@ -37,7 +37,7 @@ graph:
 	uv run python -m ci.quality.contracts
 	uv run python -m ci.quality.strict_guard
 	uv run python -m ci.quality.check_sim300
-	uv run pytest -q tests/test_quality_python_policy.py
+	uv run pytest -q tests/test_quality_python_policy.py tests/test_quality_system.py::test_graph_is_cost_layered_and_titles_are_semantic
 
 ownership:
 	uv run python -m ci.check_infrastructure_contracts

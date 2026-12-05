@@ -121,32 +121,31 @@ nodes:
   public-https:
     title: Public HTTPS coverage
     profile: quality-helm
-    needs:
-      - graph
+    needs: [yaml]
     policy: *id001
     run: make public-https
   production-witness-contracts:
     title: External witness verdict contracts (offline)
     profile: default
-    needs: [graph]
+    needs: [public-https]
     policy: *id001
     run: make production-witness-contracts
   ingress-parity:
     title: Rendered public entrance parity
     profile: quality-helm
-    needs: [graph]
+    needs: [public-https]
     policy: *id001
     run: make ingress-parity
   observer-policy:
     title: Observer access regression tests
     profile: infrastructure
-    needs: [graph]
+    needs: [yaml]
     policy: *id001
     run: make observer-policy
   tests-cluster:
     title: Cluster lifecycle
     profile: quality-cluster
-    needs: [graph]
+    needs: [observer-policy, docker]
     policy: *id001
     run: make tests-cluster
     results:
@@ -211,10 +210,7 @@ nodes:
   ownership:
     title: Ownership contracts
     profile: quality-helm
-    needs:
-      - python-scopes
-      - scripts-q000
-      - deploy-i001
+    needs: [yaml]
     policy: *id001
     run: make ownership
   docker:
@@ -257,9 +253,7 @@ nodes:
   rustfs-return-types:
     title: RustFS gateway public return types
     profile: default
-    needs:
-      - deploy-i001
-      - scripts-q000
+    needs: [python-scopes]
     policy: *id001
     run: make rustfs-return-types
   dependencies:
@@ -277,11 +271,7 @@ nodes:
     profile: quality-integration
     run: make tests-medium
     policy: *id001
-    needs:
-      - ownership
-      - docker
-      - workflow
-      - shell
+    needs: [ownership, docker, workflow]
     results:
       junit: reports/tests-medium.xml
   ansible:
