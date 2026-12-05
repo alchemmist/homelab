@@ -6,12 +6,13 @@ umask 077
 d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
 bridge=qg-vps-lab
 ip link add "$bridge" type bridge
-cleanup(){ for i in 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 9;do ip netns del "qg-vps-$i" || :;done;ip link del "$bridge";rm -rf -- "$d"; }
+agent_unit="qg-agent-${d##*.}"
+cleanup(){ systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 8 9;do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;ip link del "$bridge";rm -rf -- "$d"; }
 trap cleanup EXIT
 ip link set "$bridge" up
 ns(){ local i=$1;shift;ip netns exec "qg-vps-$i" "$@"; }
 addr(){ echo "192.0.2.$(($1+10))"; }
-for i in 0 2 4 9;do
+for i in 0 2 4 8 9;do
  ip netns add "qg-vps-$i";ip link add "qgeb$i" type veth peer name "qge$i";ip link set "qge$i" netns "qg-vps-$i";ip link set "qgeb$i" master "$bridge";ip link set "qgeb$i" up
  ns "$i" ip link set lo up;ns "$i" ip link set "qge$i" up;ns "$i" ip addr add "$(addr "$i")/24" dev "qge$i";ns "$i" ip route add default dev "qge$i"
 done
@@ -31,13 +32,43 @@ voters(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sy
 start 0 --cluster-init;ready 0
 for i in 2 4;do flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
  start "$i" --server="https://$(addr 0):6443" --token-file="$d/0/server/token" "${flags[@]}"
- for _ in {1..75};do if voters 0 "$((i/2+1))" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$((i/2+1))";et "$i" endpoint health;done
+ for _ in {1..75};do if voters 0 "$((i/2+1))" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$((i/2+1))";# Membership on 0 can precede the joining server exposing its own TLS
+ # client listener. Wait for local read readiness before the health window.
+ for _ in {1..45};do if et "$i" endpoint status >/dev/null 2>&1;then break;fi;sleep 1;done
+ for _ in {1..3};do et "$i" endpoint health;sleep 1;done;done
 ready 4;k 4 create cm before-loss --from-literal=value=original
+# Agent uses a dedicated systemd cgroup: stopping it destroys the old tunnel,
+# kubelet and containerd, while the registered identity remains on synthetic disk.
+mkdir -p "$d/agent/etc" "$d/agent/kubelet"
+cat >"$d/agent-start" <<'AGENT'
+set -eu
+base=$1;shift
+mount --make-rprivate /
+# ip netns exec remounts sysfs and hides its cgroup2 submount.
+mountpoint -q /sys/fs/cgroup || mount -t cgroup2 none /sys/fs/cgroup
+for p in /run/k3s /run/flannel;do mkdir -p "$p";mount -t tmpfs tmpfs "$p";done
+mkdir -p /etc/rancher /var/lib/rancher /var/lib/kubelet
+mount --bind "$base/etc" /etc/rancher
+mount -t tmpfs tmpfs /var/lib/rancher
+mount --bind "$base/kubelet" /var/lib/kubelet
+exec k3s agent "$@"
+AGENT
+agent(){ systemd-run --collect --unit="$agent_unit" -p KillMode=control-group -p Delegate=yes ip netns exec qg-vps-8 unshare -m bash "$d/agent-start" "$d/agent" --server="https://$(addr 4):6443" --token-file="$d/0/server/token" --node-name=fixture-agent --node-ip="$(addr 8)" --flannel-iface=qge8 --snapshotter=native --data-dir="$d/agent/data"; }
+node_uid(){ k 4 get node fixture-agent -o jsonpath='{.metadata.uid}'; }
+lease(){ k 4 get lease -n kube-node-lease fixture-agent -o jsonpath='{.spec.renewTime}'; }
+agent_ready(){ for _ in {1..100};do if [[ $(k 4 get node fixture-agent -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null) == True ]] && [[ -n $(lease 2>/dev/null) ]];then return;fi;sleep 1;done;echo 'Agent did not become Ready' >&2;return 1; }
+agent;agent_ready;uid=$(node_uid);oldpid=$(systemctl show "$agent_unit" -p MainPID --value);[[ $oldpid -gt 1 && -n $uid ]]
 for i in 4 9;do wg genkey >"$d/key$i";wg pubkey <"$d/key$i" >"$d/pub$i";ns "$i" ip link add testwg type wireguard;ns "$i" ip addr add "198.18.11.$i/24" dev testwg;ns "$i" wg set testwg private-key "$d/key$i" listen-port 32085;ns "$i" ip link set testwg up;done
 ns 4 wg set testwg peer "$(cat "$d/pub9")" allowed-ips 198.18.11.9/32;ns 9 wg set testwg peer "$(cat "$d/pub4")" endpoint "$(addr 4):32085" allowed-ips 198.18.11.4/32
 ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
 ip link set qgeb0 down
 if ns 9 ping -c1 -W1 "$(addr 0)" >/dev/null;then exit 1;fi
+systemctl stop "$agent_unit";[[ ! -e /proc/$oldpid ]];ready 4;baseline=$(lease);[[ -n $baseline ]]
+agent;newpid=$(systemctl show "$agent_unit" -p MainPID --value);[[ $newpid -gt 1 && $newpid != "$oldpid" ]]
+for _ in {1..85};do current=$(lease 2>/dev/null || :);if [[ -n $current && $current != "$baseline" ]];then break;fi;sleep 1;done
+[[ -n $current && $current != "$baseline" && $(node_uid) == "$uid" ]];agent_ready
+ns 8 ss -Htn state established | grep -F "$(addr 4):6443" >/dev/null
+echo 'New K3s agent PID, same Node UID, fresh Lease and established VPS API connection after HOME isolation'
 ready 4;[[ $(k 4 get cm before-loss -o jsonpath='{.data.value}') == original ]];k 4 create cm after-loss --from-literal=value=survived
 [[ $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]];et 2 endpoint health;et 4 endpoint health;voters 4 3
 ns 9 ping -c3 -W2 198.18.11.4 >/dev/null;for i in 2 4;do kill -0 "${pid[$i]}";done

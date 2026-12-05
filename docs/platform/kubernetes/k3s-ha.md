@@ -257,3 +257,21 @@ quorum, production snapshot recovery or a live `0/1/2` migration. It qualifies
 the target shape, not conversion of existing workload-bearing nodes. In
 particular, registered agents must not depend solely on HOME for rediscovery
 and a new API on 4 needs an independently reachable, authenticated address.
+
+Agent reconnect extension: a fourth namespace ran a real K3s agent, kubelet
+and embedded containerd with its own data, retained node password and **explicit
+VPS registration URL**. Registered Ready before the partition. With the HOME
+link down, stopped its entire transient service cgroup and confirmed previous
+PID gone. After surviving API readiness, sampled the Lease, restarted the
+agent and required a different PID, same Kubernetes Node UID, changed renewal
+time, Ready status and an established connection from agent namespace to the
+VPS address on 6443. Post-loss API write/read, both etcd proposals and separate
+WG tunnel pings passed. This is not a claim that agents configured solely for
+HOME will rediscover this URL, or that kubelet preserved running sessions.
+
+Fixture qualification exposed distinct startup boundaries: promoted membership
+can precede local etcd-client readiness, network namespaces need cgroup2 and
+systemd visibility for a real kubelet, and immediate API reads at partition
+can time out. Wait for readiness before a bounded assertion; do not treat a
+failed sample as evidence to restart a voting server. The final run used
+three consecutive successful local proposals on each newly joined member.
