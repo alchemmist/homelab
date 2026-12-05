@@ -18,6 +18,13 @@ spec:
         app.kubernetes.io/name: {{ .Chart.Name }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      # The chart uses no Kubernetes API: every input is a mounted Secret or a
+      # secretKeyRef credential. The Pod therefore names a dedicated zero-RBAC
+      # account whose API-token automount is disabled, instead of relying on the
+      # namespace default account. Identity, mounts, probes and placement are
+      # untouched.
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       affinity:
         nodeAffinity:
           {{- with .Values.preferredWebNode }}
