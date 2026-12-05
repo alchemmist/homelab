@@ -138,3 +138,26 @@ passed strict TLS/Trojan and wrong-credential controls. Used the real coordinato
 and RELEASED only after direct tunnel success. Same K3s PID and successful API
 update/read after the exercise. Not a real SSH coordinator session, CRI-driven
 withdrawal, unattended watchdog tick, or continuity proof. Production unchanged.
+
+CRI + SSH follow-up: in a disposable single-voter K3s VM rendered the real
+Moscow direct Deployment, adapting nodeSelector and route ConfigMap only for
+the fixture and using the cached pinned image. Its gate bound the eight public
+sockets plus loopback. Used both portmap tables and `direct_sockets.py public
+claim-id`, including exact image/process/socket ownership before stopping just
+the verified CRI sandbox. The worker remained running. A separate systemd Xray
+served a fresh challenge/response over a forwarded TCP path and the API accepted
+a ConfigMap write under native ownership. Used the watchdog SSH transport with
+strict pinned host key, ephemeral restricted key, no forwarding, loopback-only
+sshd and forced coordinator command. Voter readmission stopped only native,
+verified release, admitted a different sandbox, repeated wire/ownership checks,
+and required COMMIT/RELEASED. The K3s MainPID did not change. This candidate
+method is not yet a production tick policy. WG/AWG were verified in the prior
+namespace fixture, not in this CRI/SSH test.
+
+Two informative refusals: an executable coordinator script on noexec /run gave
+no LOCKED acknowledgement and left native serving (corrected the fixture to
+invoke the script via the interpreter, not by changing mount permissions).
+During disposable teardown/recreation, rollout Ready coexisted briefly with two
+Ready CRI sandboxes. Exact claim verification refused to select either. Never
+use Deployment Ready alone as confirmed socket or sandbox ownership. Unknown
+post-stop states revoke the grant and retain the transaction for inspection.

@@ -1176,3 +1176,46 @@ def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(ctl, 
     monkeypatch.setattr(c, "released", c.direct_permit.touch)
     with pytest.raises(RuntimeError, match="Admission reopened"):
         c._release_direct_workload(original)
+
+
+@pytest.mark.parametrize("fault", ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"])
+def test_voter_return_never_controls_node_service(ctl, tmp_path, monkeypatch, fault):
+    import contextlib
+
+    m, c = ctl
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
+    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
+                    persistent_witness=True, warm_return_enabled=True)
+    c.marker.touch(); c.save(mode="native")
+    old = "a" * 64
+    calls = []
+    monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE and not calls)
+    monkeypatch.setattr(m, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(m, "boot_id", lambda: "fixture")
+    monkeypatch.setattr(c, "cni_gate", lambda _: None)
+    monkeypatch.setattr(c, "released", lambda: None)
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b"*64)
+
+    def witness():
+        if (fault == "preflight" and not calls) or (fault == "post-wire" and calls):
+            raise RuntimeError("wire denied")
+
+    def lock():
+        if fault == "after-stop" and calls:
+            raise RuntimeError("claim lost")
+
+    @contextlib.contextmanager
+    def barrier():
+        yield
+        if fault == "barrier-exit":
+            raise RuntimeError("inode changed")
+
+    if fault == "none":
+        c._readmit_direct_workload(old, lock, barrier, witness)
+        assert c.state["mode"] == "kubernetes" and not c.marker.exists()
+    else:
+        with pytest.raises(RuntimeError):
+            c._readmit_direct_workload(old, lock, barrier, witness)
+        assert c.marker.exists() and not c.direct_permit.exists()
+        assert c.state["mode"] == ("native" if fault == "preflight" else "voter-return-needs-inspection")
+    assert calls == ([] if fault == "preflight" else [["systemctl", "stop", m.NATIVE]])

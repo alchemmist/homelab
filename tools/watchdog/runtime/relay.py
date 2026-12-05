@@ -8,6 +8,7 @@ failover. Native mode is sticky until explicit failback.
 
 import argparse
 import base64
+from collections.abc import Callable
 import contextlib
 import errno
 import fcntl
@@ -717,9 +718,10 @@ class Controller:
 
     def warm_return(self) -> None:
         """Coordinate the witnessed return to the kubernetes data path."""
-        # A separate SSH identity invokes a fixed flock command on socrat-0.
-        # EOF releases it, including after a controller crash. Never substitute
-        # a failed/queued lock with a local-only decision.
+        self._coordinated_return(self._handoff)
+
+    def _coordinated_return(self, handoff: Callable[[subprocess.Popen[bytes]], None]) -> None:
+        """Use the one durable socrat-1 claim; EOF never authorizes release."""
         with subprocess.Popen(
             [
                 "ssh",
@@ -760,7 +762,7 @@ class Controller:
                             ssh_status=lock.poll(),
                         )
                         return
-                self._handoff(lock)
+                handoff(lock)
                 mode_value = self.state["mode"]
                 if self.config.get("persistent_witness"):
                     stdin.write(
@@ -773,6 +775,61 @@ class Controller:
             finally:
                 stdin.close()
                 lock.terminate()
+
+    def _readmit_direct_workload(self, old: str, locked: Callable[[], None],
+                                 barrier, authenticate: Callable[[], None]) -> None:
+        """Live-node candidate; caller owns local transaction and remote claim.
+
+        Not dispatched by tick. Caller must have commissioned every restart path
+        and verified the fenced native owner. Never start, stop or restart K3s.
+        """
+        locked()
+        if not (self.direct_owner() and self.hostport_owner() and self.state.get("mode") == "native"
+                and self.marker.is_file() and not self.marker.is_symlink() and active(NATIVE)
+                and re.fullmatch(r"[0-9a-f]{64}", old)):
+            raise RuntimeError("Unverified native-to-direct precondition")
+        def fenced() -> None:
+            if os.path.lexists(self.direct_permit) or os.path.lexists(self.permit):
+                raise RuntimeError("Cluster admission already open")
+        fenced()
+        authenticate()
+        try:
+            with barrier():
+                locked()
+                fenced()
+                self.cni_gate("released")
+                self.save(mode="voter-stopping-native", healthy=False)
+                run(["systemctl", "stop", NATIVE])
+                if active(NATIVE):
+                    raise RuntimeError("Native owner still active")
+                self.released()
+                locked()
+                self.save(mode="voter-direct-admitting")
+                atomic(self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()})
+            deadline = time.monotonic() + 90
+            while True:
+                locked()
+                try:
+                    sandbox = self._sandbox_owner()
+                    break
+                except RuntimeError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.3)
+            if sandbox == old or active(NATIVE):
+                raise RuntimeError("Expected an exclusive replacement sandbox")
+            authenticate()
+            locked()
+            if self._sandbox_owner() != sandbox or active(NATIVE):
+                raise RuntimeError("Direct owner changed during acceptance")
+            self.save(mode="voter-direct-committing")
+            self.marker.unlink()
+            self.save(mode="kubernetes", failures=0, healthy=True)
+            self.receipt("voter-direct-return-accepted", sandbox=sandbox)
+        except Exception:
+            self.revoke_direct()
+            self.save(mode="voter-return-needs-inspection", healthy=False)
+            raise
 
     def _cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:
         """Called exclusively under the acknowledged durable coordinator claim."""
