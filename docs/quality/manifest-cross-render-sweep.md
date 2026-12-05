@@ -29,6 +29,25 @@ Each row is a defect class a reasonable reader would expect to be real. None is.
 | Egress-denying NetworkPolicy while the spec uses `.svc.cluster.local` | 1 | vendored `charts/litellm/charts/redis` |
 | cross-chart `X.svc` reference to a Service no render creates | 5 | 3 are `closed-health` probing external hosts, 2 match a `<ns>.svc` form, not a Service name |
 | probe timeout/failureThreshold arithmetic contradictions | 0 | first-party charts |
+| NodePort collisions in the kube-linter-checked set | 0 | no first-party Service uses `type: NodePort` |
+| hard-coded nodePort in the `30000-32767` range | 1 | `wiki-runtime` static ConfigMap, offline data, not a Service |
+| pod missing `automountServiceAccountToken` | 1, **must stay** | see below |
+| `default-service-account` | 0 | no pod runs on the namespace default account |
+
+### The one pod without automount disabled is correct
+
+`observer-membership` (`rancher-2`) is the only first-party pod that omits
+`automountServiceAccountToken: false`. It is not an oversight and must not be
+"hardened". `deploy/platform/rancher/public-entry/files/observer_membership.py`
+reads `/var/run/secrets/kubernetes.io/serviceaccount/token` and uses it as a
+Bearer token to `get`/`patch` `management.cattle.io` UserAttributes; the
+projected token **is** the workload's credential, and the ClusterRole it binds
+grants exactly those verbs. Setting the flag `false` would silently stop
+observer revocation, the same failure `docs/records/handoffs/storage-followup-20261120.md`
+had to diagnose once already (`Existing scheduled Jobs succeeded after the fix`).
+The cluster-wide baseline lives in `deploy/kubernetes/bundle.d/`, which this
+harness does not render, so 225 in-chart automount settings are the norm and this
+pod is the deliberate exception, not the other way round.
 
 ## Categories deliberately not re-derived
 
