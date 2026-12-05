@@ -14,8 +14,9 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     except (KeyError, TypeError, IndexError, AttributeError) as exc:
         message = "invalid wiki owner observations"
         raise ValueError(message) from exc
-    # The chart omits namespace on these six objects; owner_render validates the
-    # Argo destination. Bind the full known render, including runtime config.
+    # The chart used to omit namespace on these six objects; owner_render validates
+    # the Argo destination instead. Every object now states the release namespace
+    # literally, so the full known render is bound here including runtime config.
     if not accepted or any(
         o.get("kind") not in {"ConfigMap", "Deployment", "Service", "Ingress"} for o in objects
     ):
@@ -26,9 +27,15 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
         sort_keys=True,
         separators=(",", ":"),
     ).encode()
+    # Reviewed digest. Delta from the previous value is exactly the namespace pinning:
+    # metadata.namespace on all six objects, plus the three Deployment checksum/*
+    # annotations that hash the ConfigMap templates those namespaces were added to
+    # (checksum/config, checksum/observer-membership, checksum/static). No other key,
+    # value, image, port, label, annotation or replica count moved, and the object
+    # set, kinds and names are unchanged.
     if (
         hashlib.sha256(payload).hexdigest()
-        != "6894119aac016d4cd50224be24b733120d7c52bd90f8b603ec8eadfd65916ff0"
+        != "c7536ee66bc70331879f1c01a779ccbe7d4acf1c903056581913f8ef0955aa8b"
     ):
         message = "unsupported wiki owner semantics"
         raise ValueError(message)

@@ -2,6 +2,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
+  namespace: {{ .Release.Namespace | quote }}
   name: {{ include "wiki.name" . }}-observer-membership
 data:
   oidc.py: |

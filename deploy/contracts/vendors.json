@@ -241,19 +241,19 @@
         "files/observer_membership.py": "e7a3806e41f88af5a5c5a7f7f10ecc9b30a00a1d7b18fbc6ea5b47b4d503af15",
         "files/observer_oidc.py": "cc716e7a60c68010610a07092678d7da1652af3c49f6184613f2cf819b912b01",
         "templates/_helpers.tpl": "156c1eb1f18643779370c8bb893f13ce779da5b64fe241040b5294b38d371134",
-        "templates/configmap.yaml": "b679f734fffc06ce22b1c0fd3ea19f9f4c52c8f508ac7695c813b2ec8393ff6c",
-        "templates/deployment.yaml": "137bb9ad5a0d57ed5a47ae5dd26320a57e09e542bdbb9faf0ad032cf6a37970e",
-        "templates/ingress.yaml": "6254a0ed96b4b9843d47f8a3be0a8398b4d185a16877fe0b280dff4f9e13cc54",
-        "templates/observer-membership.yaml": "d04644adb33a1f61b8f629f0956320f90b75cb5d766aeb941cbd8b5a5e98c35f",
-        "templates/pvc.yaml": "bdb4db3c583a66a4470e33c6429695f2c8fffb6712be0c6146d5071eaff74283",
-        "templates/service.yaml": "52798d714f53903df59b81202fc5f57d5a9c9aa28bcabee91f80aaa8f5bfe4fd",
-        "templates/static.yaml": "f754333d3103003beb5096e0078877021e11f084ea1553a63187ce295d0556b2",
+        "templates/configmap.yaml": "510dc1017dfca73e63b8e9d63a669c2d2e2759c4c06348ccb4b327c7bdf81534",
+        "templates/deployment.yaml": "05af51ec51b4da1f19633b31a8862954a42e3d17bcc9173851e089f2a6a450e1",
+        "templates/ingress.yaml": "2215f142fcbf346d6b161d7d90013f32d37a048a50f7a19dd16138843f2cdaaf",
+        "templates/observer-membership.yaml": "3c03ec26d75d76856c21f9cb14aa90fafaa30c9525946ec185315c004e7ccb04",
+        "templates/pvc.yaml": "164c488f96a127d1a55b2d82b671883250a7b181112bf990defecbe4773c9126",
+        "templates/service.yaml": "91b9eed84731036136c98f5e9ffe34d4612376370c49c647a4333687b989307d",
+        "templates/static.yaml": "af7d7f57befc5c1777b6ac462aa0d3911b26b12b668689bb6a24f72ebf1a4f18",
         "values.schema.json": "48a6cbec8c715eabf89febe70b2b55d67767c1d463c5d054dba35bc801686513",
         "values.yaml": "7ed7b5a3099b86144d97ef4593c5a61e7d037daba6d75ae8fd6ff3088b0fe0a0"
       },
       "path": "deploy/wiki-runtime/chart",
-      "provenanceNote": "Existing local chart/identity guards retained. See deploy/wiki-runtime/oidc/README.md and docs/wiki-upgrade-20261107.md; no claim that all local files equal a tagged upstream release. Reviewed local PostgreSQL cutover guard, credential reference and CA mounts from 729cc6c6. Exact public wiki hostname selection delta at 2c23f16a3; private releases stay unselected. Validate the local hostname pin in values.schema.json.",
-      "reviewedCommit": "f9daa14022cf91c88a2cb89fef7be39f5db3bf1e"
+      "provenanceNote": "Existing local chart/identity guards retained. See deploy/wiki-runtime/oidc/README.md and docs/wiki-upgrade-20261107.md; no claim that all local files equal a tagged upstream release. Reviewed local PostgreSQL cutover guard, credential reference and CA mounts from 729cc6c6. Exact public wiki hostname selection delta at 2c23f16a3; private releases stay unselected. Validate the local hostname pin in values.schema.json. Explicit release namespace on every rendered template; reviewed against the Application destination namespace, not assumed. Pre-edit template digests were configmap b679f734, deployment 137bb9ad, ingress 6254a0ed, observer-membership d04644ad, pvc bdb4db3c, service 52798d71, static f754333d; the only edit to each is one metadata.namespace line, which also rotates the Deployment checksum/config, checksum/observer-membership and checksum/static annotations.",
+      "reviewedCommit": "a7a49e4a01cc16edfa24c2f40a5aaaf64871c5b4"
     },
     {
       "basis": "reviewed-git-baseline",
