@@ -1,0 +1,55 @@
+#!/bin/bash
+# Disposable Lima VM only. Fresh embedded etcd and synthetic SQLite; no live assets.
+set -euo pipefail
+[[ $(hostname) == lima-ingress-cni-evening && $(id -u) == 0 ]]
+! systemctl is-active --quiet k3s || exit 1
+[[ ! -e /etc/homelab-vpn-failover && ! -e /srv/x-ui-lab/db ]]
+d=$(mktemp -d /var/tmp/writer-lab.XXXXXXXX); export KUBECONFIG="$d/k"
+k(){ k3s kubectl --request-timeout=8s "$@"; }
+cleanup(){ systemctl stop writer-lab-native.service 2>/dev/null || :; systemctl stop writer-lab.service || :; }
+trap cleanup EXIT
+mkdir "$d/owner" "$d/data"; touch "$d/owner/cluster"
+cat >"$d/data/test.py" <<'PY'
+import sqlite3, sys, time
+root, role = sys.argv[1:]
+with sqlite3.connect(root + '/fixture.db') as db:
+    db.execute('create table if not exists events(role text not null)')
+    while True:
+        db.execute('insert into events values (?)', (role,)); db.commit(); time.sleep(.2)
+PY
+systemd-run --collect --unit=writer-lab k3s server --cluster-init --data-dir "$d/k3s" --write-kubeconfig "$d/k" --node-name writer-lab --disable traefik --disable servicelb --disable metrics-server --disable coredns --disable local-storage --disable-network-policy
+for i in {1..60};do k get --raw=/readyz >/dev/null 2>&1 && break;sleep 1;done
+k create namespace writer-lab
+cat <<YAML | k apply -f -
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: primary, namespace: writer-lab}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: primary}}
+  template:
+    metadata: {labels: {app: primary}}
+    spec:
+      terminationGracePeriodSeconds: 1
+      containers:
+      - name: primary
+        image: python:3.12-alpine
+        command: [/bin/sh, -ec, 'until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec python /db/test.py /db cluster']
+        volumeMounts: [{name: owner, mountPath: /run/vpn-owner, readOnly: true}, {name: data, mountPath: /db}]
+      volumes: [{name: owner, hostPath: {path: $d/owner, type: Directory}}, {name: data, hostPath: {path: $d/data, type: Directory}}]
+YAML
+rows(){ python3 -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("select count(*) from events where role=?",(sys.argv[2],)).fetchone()[0])' "$d/data/fixture.db" "$1"; }
+wait_writer(){ for i in {1..60}; do [[ $(rows "$1" 2>/dev/null || echo 0) -gt "$2" ]] && return; sleep 1;done;return 1; }
+k -n writer-lab rollout status deploy/primary --timeout=120s; wait_writer cluster 0
+pid=$(systemctl show writer-lab -p MainPID --value); uid=$(k -n writer-lab get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}')
+rm "$d/owner/cluster"; k -n writer-lab delete pod -l app=primary --wait=true
+k -n writer-lab rollout status deploy/primary --timeout=60s
+next=$(k -n writer-lab get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}'); [[ -n $next && $next != "$uid" ]]
+c=$(rows cluster);systemd-run --collect --unit=writer-lab-native python3 "$d/data/test.py" "$d/data" native;wait_writer native 0
+# Also replace the held pod while the native writer is already active.
+k -n writer-lab delete pod -l app=primary --wait=true; k -n writer-lab rollout status deploy/primary --timeout=60s
+k -n writer-lab create configmap voter-write --from-literal=value=native-active
+sleep 2; [[ $(rows cluster) == "$c" && $(rows native) -gt 1 ]]
+pod=$(k -n writer-lab get pod -l app=primary -o name); k -n writer-lab exec "$pod" -- sh -ec 'test ! -e /run/vpn-owner/cluster; for f in /proc/[0-9]*/fd/*; do case "$(readlink "$f" || :)" in /db/fixture.db*) exit 1;; esac; done'
+systemctl stop writer-lab-native; n=$(rows native); touch "$d/owner/cluster"; wait_writer cluster "$c"; [[ $(rows native) == "$n" && $(systemctl show writer-lab -p MainPID --value) == "$pid" ]]; k -n writer-lab get cm voter-write -o jsonpath='{.data.value}'; k get --raw=/readyz; echo ' synthetic writer exclusion passed'

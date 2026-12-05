@@ -18,3 +18,13 @@ crash recovery at every transition, and on NL exclusive database writer fencing.
 The current NL fence stops K3s and traverses Kubernetes processes; it is not
 voter-preserving. Do not simply skip its fence() or retarget Moscow's agent
 start/stop to k3s.service. Verify offsite quorum and API access separately.
+
+Follow-up NL writer rehearsal: `tools/rehearsals/nl-voter-writer.sh` ran against
+fresh single-voter K3s with a Recreate Deployment, read-only host permit and a
+synthetic SQLite writer. First revoked the permit and replaced the active pod;
+then replaced its held successor again while the native writer was inserting.
+The replacement ran but did not open the fixture database; only native rows
+advanced. A Kubernetes API write succeeded, remained readable after readmission,
+and the server PID was unchanged. After native stop and readmission only cluster
+rows advanced. This proves admission on normal replacement, not crash fencing of
+an unacknowledged old writer, real 3x-ui identity, or a production failover.
