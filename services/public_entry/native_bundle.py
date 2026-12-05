@@ -40,7 +40,17 @@ PINS = {
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "0d29c2dd71d477fb60601f99746689d7ea43d34fe17abc40046cc2ebb9c0826f",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
-    "syncthing": "c5ff8cdf6e2bdf1c91c68d4a0b5a81abb339f538c334ee74de3f51c473707e19",
+    # Both containers in syncthing-browser-oidc ran with no resources block, so
+    # kube-linter read their effective request as zero and reported
+    # unset-cpu-requirements / unset-memory-requirements. oauth2-proxy is now bounded
+    # exactly as charts/openhands/templates/socrat-oidc.yaml bounds the byte-identical
+    # image (v7.15.6@sha256:01da265f): 50m/64Mi/16Mi requests, 500m/256Mi/128Mi caps.
+    # gui-bridge reuses the 10m/16Mi requests and 500m/64Mi caps that
+    # public-entry-syncthing-policy.yaml already applies to this same stock nginx
+    # image in this same release. No image, port, probe, arg, env, mount, selector,
+    # replica, securityContext or object-set change: the resources map is the only
+    # delta, so the render digest moves on nothing else.
+    "syncthing": "748bebc3d51f98784727b946a9accfe27670ed2748933c5ec286dbd0e98d9e2f",
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
     "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
