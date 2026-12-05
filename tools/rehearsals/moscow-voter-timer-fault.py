@@ -70,6 +70,51 @@ s = wait(
 assert not list(root.glob("*voter-native-accepted.json"))
 t0 = time.monotonic()
 run("k3s", "crictl", "stop", cid)
+if sys.argv[1:] == ["--interrupt-after-condition"]:
+    # The disposable native unit's ExecStartPre signals entry and waits for release.
+    lab = pathlib.Path("/run/relay-timer-test")
+    s = wait(
+        lambda state: (
+            state.get("mode") == "voter-starting-native" and (lab / "prestart").exists()
+        )
+    )
+    starter = int(
+        run("systemctl", "show", "exit-watch.service", "--value", "-p", "MainPID")
+    )
+    assert starter > 1 and starter == s["voter_start_pid"]
+    assert not r.active(r.NATIVE) and r.Controller().marker.is_file()
+    run("systemctl", "stop", "exit-watch.timer")
+    run(
+        "systemctl",
+        "kill",
+        "--signal=SIGKILL",
+        "--kill-whom=main",
+        "exit-watch.service",
+    )
+    wait(lambda _: not pathlib.Path(f"/proc/{starter}").exists())
+    (lab / "continue").touch()
+    wait(lambda _: r.active(r.NATIVE))
+    native = run("systemctl", "show", r.NATIVE, "--value", "-p", "MainPID")
+    assert pathlib.Path(f"/proc/{native}/exe").samefile(
+        "/run/cri-xray/app/bin/xray-linux-arm64"
+    )
+    wait(
+        lambda _: any(
+            f"pid={native}," in row and "91.189.82.238:443" in row
+            for row in run("ss", "-Hlnpt", "sport", "=", ":443").splitlines()
+        )
+    )
+    assert status()["mode"] == "voter-starting-native" and not os.path.lexists(
+        r.Controller().direct_permit
+    )
+    run(*k, "create", "cm", "interrupted-api-write", "--from-literal=value=held")
+    assert (
+        run("systemctl", "show", "relay-voter-lab", "--value", "-p", "MainPID") == pid
+    )
+    print(
+        "Unsafe commissioning boundary confirmed: native bound TCP/443 after starter exit; grant remained revoked and voter accepted write"
+    )
+    sys.exit(0)
 s = wait(lambda s: s.get("mode") == "native")
 tn = time.monotonic()
 run(*k, "create", "cm", "timer-native-write", "--from-literal=value=native-active")

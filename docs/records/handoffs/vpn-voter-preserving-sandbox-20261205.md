@@ -240,3 +240,20 @@ executable matched the mounted waiting gate inode. No public socket or private
 systemd admission with a sentinel, not a production Xray restart or automatic
 service restoration after an ambiguous handoff. The guard is not installed on
 either VPS. Earlier timer timing observations predate this guard.
+
+**Commissioning blocker: systemd start condition is only a point-in-time check.**
+With the candidate ExecCondition on the real pinned Xray fixture unit, a normal
+timer round trip accepted native at +28.8s and direct at +45.2s (API write,
+unchanged voter PID, same sandbox with a new container, coordinator released).
+In a separate crash run, a disposable ExecStartPre signalled `prestart` and
+waited for `continue` in `/run/relay-timer-test`, strictly after ExecCondition.
+`moscow-voter-timer-fault.py --interrupt-after-condition` killed the exact
+transaction process and verified its exit before releasing that prestart hook.
+Systemd then launched real Xray and its PID bound public TCP/443, although the
+transaction no longer held the barrier. State remained `voter-starting-native`,
+no direct permit, no automatic acceptance, voter API write and PID preserved.
+This is not evidence of duplicate owners, nor does the earlier reboot test
+exclude this in-flight job. Do not commission the unit. Require an exclusion
+mechanism retained by the actual owner across exec and bind, with reciprocal
+admission and a return path that cannot deadlock on native's lifetime lock;
+rechecking once in another short-lived prestart hook is insufficient.

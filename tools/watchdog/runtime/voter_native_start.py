@@ -1,4 +1,4 @@
-"""Candidate systemd start condition. Authorize only a live commissioning transaction."""
+"""Preflight only: a passed condition cannot fence an already queued systemd job."""
 
 import json
 import os
