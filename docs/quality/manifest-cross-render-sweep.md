@@ -306,7 +306,7 @@ Two checks still gate it: upstream also says `NGINX_SSL_PORT` "changes the port
 that Nginx listens to", which reads as the SSL listener, not the HTTP one, so the
 8080 claim rests on the README rather than a config knob; and the pinned digest
 `sha256:340b13c0...` has to be resolved for the `-rootless` tag before the
-image-digest rule stays satisfied.
+image-digest rule stays satisfied. Both are resolved below.
 
 `netbird` `server` is different. `NB_PORT` exists, but the process is the
 combined server whose port semantics are not documented per-subsystem, and its
@@ -315,6 +315,54 @@ that is not in this repository. `deploy/netbird/values.yaml` therefore does not
 contain the listening-port truth, and no offline change can assert it. That one
 is genuinely owner-only.
 
+
+### Why the netbird dashboard fix is not a one-line change
+
+The `-rootless` swap verifies cleanly against the **actually deployed** tag
+(`deploy/netbird/values.yaml` pins `v2.98.0`, not the `v2.96.0` in the chart
+defaults; the rootless digest is `sha256:717f1cfb...`, and inspecting that image
+directly gives `USER 10001:0`, `EXPOSE 8080/tcp`, `-g pid /tmp/nginx.pid`, a
+final layer whose `default.conf` says `listen 8080 default_server`, and a
+`rootless.conf` that relocates every temp path to `/tmp/nginx/`). Applying it in
+`deploy/netbird/values.yaml` alone takes the gate from 762 to **761** and clears
+the `dashboard` privileged-ports finding.
+
+It is still wrong to ship that, because one render in isolation hides a
+cross-object dependency. `deny-cluster-signup` in the same release has
+`podSelector: {}` — it selects **every** pod in `netbird-pilot`, dashboard
+included — and its only allowed ingress ports are **80** and 9000. Moving the
+container to 8080 without widening that policy makes the dashboard unreachable
+with no error anywhere: the Service still resolves, kube-linter goes quiet, and
+the readiness probe is the only thing that would notice.
+
+A sweep over all 72 renders shows this is the only such trap in the repository:
+`deny-cluster-signup` is the single `NetworkPolicy` with an empty `podSelector`,
+and no policy selects `socrat-home` pods at all. So the two findings that look
+identical are not equally safe, and the port-80 class cannot be dispositioned by
+counting findings.
+
+A complete netbird change touches five places, and three of them are outside the
+linted render:
+
+| file | what must change | verified? |
+| --- | --- | --- |
+| `deploy/netbird/values.yaml` | tag + digest, `containerPort`, probe port | yes, gate drops to 761 |
+| `deploy/netbird/values.yaml` | `deny-cluster-signup` allowed port 80 to 8080 | derived here |
+| `deploy/netbird/images.lock.json` | `dashboard` tag/digest + both per-platform digests | digests fetched |
+| `scripts/netbird-pilot.py:515,534,568` | hardcoded port 80 in the shared server+dashboard loop | not changed |
+| `scripts/netbird-public-entry.py:50,83,96` | Service/endpoint port 80 | not changed |
+
+The pilot is why a values-only edit is unsafe to leave on its own: it regenerates
+the same `dashboard` object from `image("dashboard")` and a literal `80`, so the
+two paths drift the moment only one is updated. That is also why `netbird/server`
+cannot be fixed the same way even though it shares the loop - `server` is a Go
+process whose listening port lives in the `netbird-runtime-pg` Secret, so it has
+no chart-side answer at all.
+
+This is a real, verifiable, owner-sized change with a live restart in it, so it
+stays unshipped here: it needs the `deny-cluster-signup` widening reviewed at the
+same time as the port move, which is a routing decision about who may reach the
+dashboard, not a lint cleanup.
 
 ## Gate state
 
