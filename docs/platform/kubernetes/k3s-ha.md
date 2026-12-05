@@ -236,3 +236,24 @@ proof during HOME isolation. Point-in-time available memory was about 489 MiB
 on NL and 2.58 GiB on Moscow, filesystem available about 7.8/48 GiB. Free disk
 space is not WAL fsync evidence. Do not infer sufficient capacity to add an API
 server to NL solely from its existing listening port or from etcd membership.
+
+### Embedded target-shape rehearsal (not a deployed-state receipt)
+
+`tools/rehearsals/embedded-vps-quorum.sh` formed a fresh three-member **embedded**
+K3s datastore in isolated VM namespaces: 0 bootstrapped; 2 joined etcd-only;
+4 joined with API. K3s performed joining/promotion; checked member counts and
+non-learner state after each join. A separate client namespace verified the
+API on 4 using the synthetic cluster CA/client cert and created a ConfigMap.
+Disconnected the simulated HOME bridge port in both directions, confirmed HOME
+unreachable from the client, read the original object, created/read a new one
+through 4, and committed etcd health proposals locally on 2 and 4. Both K3s
+processes remained alive and a synthetic kernel WG peer on 4 answered tunnel
+pings before and after the partition. No production config, keys or workload
+used. VM cleanup removed namespace links and synthetic datastore/credentials.
+
+This used agentless servers and a separate WG dataplane; it is not proof of
+subscriber traffic through Moscow→NL, kubelet re-registration, physical WAN
+quorum, production snapshot recovery or a live `0/1/2` migration. It qualifies
+the target shape, not conversion of existing workload-bearing nodes. In
+particular, registered agents must not depend solely on HOME for rediscovery
+and a new API on 4 needs an independently reachable, authenticated address.

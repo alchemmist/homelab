@@ -1,0 +1,44 @@
+#!/bin/bash
+# Fresh isolated target topology, not a production migration or restore command.
+set -euo pipefail
+[[ $(hostname) == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
+umask 077
+d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
+bridge=qg-vps-lab
+ip link add "$bridge" type bridge
+cleanup(){ for i in 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 9;do ip netns del "qg-vps-$i" || :;done;ip link del "$bridge";rm -rf -- "$d"; }
+trap cleanup EXIT
+ip link set "$bridge" up
+ns(){ local i=$1;shift;ip netns exec "qg-vps-$i" "$@"; }
+addr(){ echo "192.0.2.$(($1+10))"; }
+for i in 0 2 4 9;do
+ ip netns add "qg-vps-$i";ip link add "qgeb$i" type veth peer name "qge$i";ip link set "qge$i" netns "qg-vps-$i";ip link set "qgeb$i" master "$bridge";ip link set "qgeb$i" up
+ ns "$i" ip link set lo up;ns "$i" ip link set "qge$i" up;ns "$i" ip addr add "$(addr "$i")/24" dev "qge$i";ns "$i" ip route add default dev "qge$i"
+done
+ctl=$(find /var/tmp/etcd-tools.* -name etcdctl -type f |head -1);[[ -x $ctl ]]
+cat >"$d/ns-start" <<'SHNS'
+set -eu
+mount --make-rprivate /
+mount -t tmpfs tmpfs /run
+for p in /etc/rancher /var/lib/rancher;do mkdir -p "$p";mount -t tmpfs tmpfs "$p";done
+exec k3s server "$@"
+SHNS
+start(){ local i=$1;shift;mkdir "$d/$i";setsid ip netns exec "qg-vps-$i" unshare -m bash "$d/ns-start" --disable-agent --node-name="fixture-$i" --node-ip="$(addr "$i")" --advertise-address="$(addr "$i")" --tls-san="$(addr "$i")" --data-dir="$d/$i" --write-kubeconfig="$d/k$i" --disable=traefik,servicelb,metrics-server,coredns,local-storage "$@" >"$d/log$i" 2>&1 & pid[$i]=$!; }
+k(){ local i=$1;shift;ns 9 k3s kubectl --server="https://$(addr "$i"):6443" --kubeconfig="$d/k0" --request-timeout=4s "$@"; }
+et(){ local i=$1;shift;local cert="$d/$i/server/tls/etcd";ns "$i" "$ctl" --endpoints=https://127.0.0.1:2379 --cacert="$cert/server-ca.crt" --cert="$cert/client.crt" --key="$cert/client.key" --command-timeout=4s "$@"; }
+ready(){ local i=$1; for _ in {1..70};do if [[ $(k "$i" get --raw=/readyz 2>/dev/null) == ok ]];then return;fi;sleep 1;done;echo "API $i not ready" >&2;return 1; }
+voters(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==int(sys.argv[1]) and all(not x.get("isLearner") and x["name"] for x in r)' "$2"; }
+start 0 --cluster-init;ready 0
+for i in 2 4;do flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
+ start "$i" --server="https://$(addr 0):6443" --token-file="$d/0/server/token" "${flags[@]}"
+ for _ in {1..75};do if voters 0 "$((i/2+1))" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$((i/2+1))";et "$i" endpoint health;done
+ready 4;k 4 create cm before-loss --from-literal=value=original
+for i in 4 9;do wg genkey >"$d/key$i";wg pubkey <"$d/key$i" >"$d/pub$i";ns "$i" ip link add testwg type wireguard;ns "$i" ip addr add "198.18.11.$i/24" dev testwg;ns "$i" wg set testwg private-key "$d/key$i" listen-port 32085;ns "$i" ip link set testwg up;done
+ns 4 wg set testwg peer "$(cat "$d/pub9")" allowed-ips 198.18.11.9/32;ns 9 wg set testwg peer "$(cat "$d/pub4")" endpoint "$(addr 4):32085" allowed-ips 198.18.11.4/32
+ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
+ip link set qgeb0 down
+if ns 9 ping -c1 -W1 "$(addr 0)" >/dev/null;then exit 1;fi
+ready 4;[[ $(k 4 get cm before-loss -o jsonpath='{.data.value}') == original ]];k 4 create cm after-loss --from-literal=value=survived
+[[ $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]];et 2 endpoint health;et 4 endpoint health;voters 4 3
+ns 9 ping -c3 -W2 198.18.11.4 >/dev/null;for i in 2 4;do kill -0 "${pid[$i]}";done
+echo 'Embedded target: three voters; HOME isolated; VPS API read/write, both surviving etcd endpoints and separate WG tunnel passed'
