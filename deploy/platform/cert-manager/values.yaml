@@ -69,6 +69,7 @@ resources:
 startupapicheck:
   image:
     digest: sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2
+  ttlSecondsAfterFinished: 3600
   resources:
     limits:
       memory: 128Mi
