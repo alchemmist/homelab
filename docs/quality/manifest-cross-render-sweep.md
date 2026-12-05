@@ -145,9 +145,14 @@ below are the current inventory so a future pass can start from them.
   `476ebbd2e`; kube-linter does not treat that as anti-affinity. Silencing the
   rule means adding a redundant `podAntiAffinity` block, which is counter
   chasing against a documented placement design.
-- `image-digest` 7: `harbor.socrat.alchemmist.xyz` answers 401 to an anonymous
-  pull, `nvcr.io` 403, and `localhost/homelab/vpn-transit` is a node-local build
-  artifact unreachable from this environment. Digests cannot be resolved offline.
+- `image-digest` 7: all seven are **missing** digests, none is a wrong one, and they are
+  not all unresolvable for the same reason. My first pass lumped them together as
+  "Harbor answers 401", which was wrong and is corrected further down - Harbor serves the
+  `homelab` project anonymously. The actual split: two vendored bitnami defaults that
+  reference a tag Bitnami deleted upstream (see the dead-bitnami-tags section), `authwall`
+  which is a non-existent tag (see the Harbor section), `nvidia` where `nvcr.io` really
+  does return `403 Forbidden` on the registry ping, and `vpn-transit` x2 which is
+  `localhost/homelab/vpn-transit`, a node-local build artifact with no remote to resolve.
 - `charts/litellm` Deployment namespace pin: metadata-only, and the only clean
   variant (pin the Deployment, or all three objects) needs
   `deploy/platform/litellm/fork/helm-tests-and-namespace.patch`, the byte-exact
@@ -633,3 +638,61 @@ are never deployed.
 No finding is suppressed here and the count stays at 762; changing how the harness
 attributes a pre-admission render would move a CI metric, which the source-boundary
 checkpoint puts outside this sweep.
+
+### The dead-bitnami-tags row in the gate is a defaults-path artifact, and the repo already fixed it
+
+Two of the seven `image-digest` findings are `charts/litellm/charts/postgresql` and
+`charts/litellm/charts/redis` (x2). Both render a tag that no longer exists anywhere:
+
+```console
+$ skopeo inspect --override-os linux --override-arch amd64 \
+    docker://bitnami/postgresql:16.2.0-debian-12-r6
+reading manifest ...: manifest unknown
+$ curl -s https://hub.docker.com/v2/repositories/bitnami/postgresql/tags/16.2.0-debian-12-r6
+{"message":"httperror 404: tag '16.2.0-debian-12-r6' not found", ...}
+```
+
+That is an authoritative 404 from Docker Hub, not a network restriction, and it is
+upstream behaviour: Bitnami retired the versioned tags under `docker.io/bitnami` on 29
+September 2025 and moved the archived builds to `docker.io/bitnamilegacy`, leaving only a
+floating `latest` behind. `bitnami/redis:7.2.4-debian-12-r9`, `bitnami/os-shell:12-debian-12-r16`
+and `bitnami/kafka:3-debian-12-r0` 404 the same way while `:latest` still resolves — the
+signature of the catalog change rather than a typo.
+
+I nearly filed this as a live ImagePullBackOff bug and then as a fix. Both readings are
+wrong, and checking is cheap:
+
+1. **The deployed render contains no bundled database at all.**
+   `deploy/platform/litellm/values.yaml` sets `db.deployStandalone: false` (Postgres comes
+   from `pg-common-rw.postgres.svc.cluster.local`) and `redis.enabled: false`. Both
+   subcharts are conditional in `charts/litellm/Chart.yaml` (`condition:
+   db.deployStandalone`, `condition: redis.enabled`). Rendering the two real targets
+   `litellm-0` and `litellm-infra-0` through the harness's own `render()` yields **zero
+   StatefulSets**. The dead tags are unreachable from production.
+2. **The fix already exists, with tests.** `charts/litellm/values.yaml` overrides the
+   subchart image repositories to `bitnamilegacy/postgresql:16.2.0-debian-12-r6`,
+   `bitnamilegacy/os-shell:12-debian-12-r16`, `bitnamilegacy/postgres-exporter` and
+   `bitnamilegacy/kubectl`, and `charts/litellm/tests/bundled_db_images_tests.yaml`
+   asserts each rendered image string *and* refuses to render an unpinned Postgres tag,
+   with a documented reason: a newer major against an existing data directory is
+   unrecoverable in place. `charts/litellm/README.md` documents the catalog change too.
+
+So the finding is a **vendor-internal default** that no Argo CD Application selects, while
+the parent chart already carries the correct override. Editing
+`charts/litellm/charts/{postgresql,redis}/values.yaml` to chase the gate count would mean
+hand-editing vendored upstream chart internals that `helm dependency` would overwrite on
+the next `Chart.lock` bump, duplicating an override that already lives in the right place.
+It closes a lint row by adding a maintenance liability.
+
+The residual that *is* real is small and specific: if an operator ever flips
+`db.deployStandalone` or `redis.enabled` outside the parent override path (for example
+rendering a subchart standalone, which is exactly what the `defaults-*` targets do), the
+subchart's own default is the dead one. That is already mitigated for the supported path
+by the parent override and by the tag-pinning guard test. Verified digest values, should
+the owner want the subchart defaults pinned as well: `bitnamilegacy/postgresql:
+16.2.0-debian-12-r6` is `sha256:ea55532b6f75afbc97f617d91ec5efae17609c8eb825a31845fa9cb9e4aa13e1`
+and `bitnamilegacy/redis:7.2.4-debian-12-r9` is
+`sha256:c1843bcdb2f413d2aff67adbaf482082673cd40ec602fa9fefad74ec685cb813`; for both, the
+OCI index digest equals the `linux/amd64` child digest reported by `skopeo inspect
+--override-os linux --override-arch amd64`, which is the value a kubelet on an amd64 node
+resolves to.
