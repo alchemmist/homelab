@@ -306,3 +306,20 @@ Native accepted +29.2s, direct +45.9s including 12s lab cooldown; native API
 write survived, same voter PID and new direct container/same sandbox, no claim
 or marker. Host UDP ingress exception restricted to synthetic veth client,
 removed at cleanup. No WAN outage, subscriber keys or session migration test.
+
+NL legacy writer with actual restarters (`nl-legacy-restarters.sh`): isolated
+arm64 embedded K3s voter, real pinned 3x-ui Recreate Deployment, synthetic DB.
+Observed ungated x-ui holding DB while interlock was free. Masked fixture legacy
+systemd start, namespace-selected deny-all Pod CREATE admission (fixture only),
+confirmed server-side denial, drained the existing pod, then requested one
+replica of the unchanged legacy template. ReplicaSet FailedCreate contained the
+exact freeze denial; no pod, no observed writer, inode idle verifier passed.
+Staged gated template at zero replicas. Native gated x-ui held DB and lifetime
+lock; API accepted a ConfigMap. After explicit fixture admission withdrawal,
+real kubelet launched gated primary but it refused the occupied lock. Stopped
+native; gated x-ui with DB and lock appeared in kubepods; API readback and voter
+PID unchanged. VM stopped and fixture removed. This covers migration with a
+real reconciling ReplicaSet and systemd start attempt, not Argo reverting the
+new template, unmanaged writers, reboot during commissioning or a live NL
+upgrade. The temporary namespace-wide fence and its removal are not a production
+recipe. Production still requires lasting rejection of stale ungated variants.
