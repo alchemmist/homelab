@@ -58,6 +58,21 @@ def use_project_tools() -> None:
         os.environ["PATH"] = prefix + (os.pathsep + current if current else "")
 
 
+def raw_command(
+    argv: Sequence[str | os.PathLike[str]],
+    *,
+    timeout: float | None = 120,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run a bounded source tool keeping stdout bytes; never raise on exit codes."""
+    return subprocess.run(
+        argv,
+        capture_output=True,
+        cwd=ROOT,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def command(
     argv: Sequence[str | os.PathLike[str]],
     *,
