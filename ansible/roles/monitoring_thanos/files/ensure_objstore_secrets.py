@@ -5,36 +5,46 @@ import json
 import secrets
 import subprocess
 import sys
+from typing import cast
 
 
-def kubectl(binary, kubeconfig, namespace, args, payload=None):
+def kubectl(
+    binary: str,
+    kubeconfig: str,
+    namespace: str,
+    args: "list[str]",
+    payload: "str | None" = None,
+) -> str:
     """Execute the kubectl operation."""
     command = [binary, "kubectl", "--kubeconfig", kubeconfig, "-n", namespace, *args]
-    result = subprocess.run(command, input=payload, text=True, capture_output=True)
+    result = subprocess.run(command, input=payload, text=True, capture_output=True, check=False)
     if result.returncode != 0:
         sys.stderr.write(result.stderr)
         raise SystemExit(result.returncode)
     return result.stdout
 
 
-def exists(binary, kubeconfig, namespace, name):
+def exists(binary: str, kubeconfig: str, namespace: str, name: str) -> bool:
     """Execute the exists operation."""
     result = subprocess.run(
         [binary, "kubectl", "--kubeconfig", kubeconfig, "-n", namespace, "get", "secret", name],
         text=True,
         capture_output=True,
+        check=False,
     )
     return result.returncode == 0
 
 
-def read_secret(binary, kubeconfig, namespace, name):
+def read_secret(binary: str, kubeconfig: str, namespace: str, name: str) -> dict[str, str]:
     """Execute the read_secret operation."""
     raw = kubectl(binary, kubeconfig, namespace, ["get", "secret", name, "-o", "json"])
-    data = json.loads(raw)["data"]
+    data = cast("dict[str, str]", json.loads(raw)["data"])
     return {key: base64.b64decode(value).decode() for key, value in data.items()}
 
 
-def apply_secret(binary, kubeconfig, namespace, name, data) -> None:
+def apply_secret(
+    binary: str, kubeconfig: str, namespace: str, name: str, data: dict[str, str]
+) -> None:
     """Execute the apply_secret operation."""
     body = {
         "apiVersion": "v1",
@@ -46,14 +56,14 @@ def apply_secret(binary, kubeconfig, namespace, name, data) -> None:
     kubectl(binary, kubeconfig, namespace, ["apply", "-f", "-"], json.dumps(body))
 
 
-def filesystem_config(directory):
+def filesystem_config(directory: str) -> str:
     """Execute the filesystem_config operation."""
     return "type: FILESYSTEM\nconfig:\n  directory: " + directory + "\n"
 
 
-def ensure(binary, kubeconfig, namespace):
+def ensure(binary: str, kubeconfig: str, namespace: str) -> "list[str]":
     """Execute the ensure operation."""
-    created = []
+    created: list[str] = []
     if not exists(binary, kubeconfig, namespace, "thanos-objstore-raw"):
         apply_secret(
             binary,
