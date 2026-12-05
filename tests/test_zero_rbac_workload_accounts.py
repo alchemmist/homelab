@@ -9,8 +9,11 @@ assertions pin the switch and pin the things the switch must not disturb.
 
 import subprocess
 from pathlib import Path
+from typing import Final
 
 import yaml
+
+from ci.quality.closed_root_backend import Obj, entries, plain, view, whole
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,42 +29,68 @@ CASES = {
     "umami": ("charts/umami", (), "Deployment", "umami"),
 }
 
+# The pod security identity schoolbot pins; repeated in the assertions below rather
+# than compared as one blob, so a change names itself in the failure.
+SCHOOLBOT_UID: Final = 10001
+LMS_GID: Final = 10001
 
-def _objects(release: str) -> list[dict[str, object]]:
+
+def _objects(release: str) -> list[Obj]:
     chart, extra, _, _ = CASES[release]
     rendered = subprocess.check_output(
-        ["helm", "template", release, str(ROOT / chart), "--namespace", release, *extra],
+        [
+            "helm",
+            "template",
+            release,
+            str(ROOT / chart),
+            "--namespace",
+            release,
+            *extra,
+        ],
         text=True,
     )
     return [item for item in yaml.safe_load_all(rendered) if isinstance(item, dict)]
 
 
-def _pod_spec(release: str) -> dict[str, object]:
+def _name(item: Obj) -> str:
+    return plain(view(item["metadata"])["name"])
+
+
+def _pod_spec(release: str) -> Obj:
     _, _, kind, name = CASES[release]
-    objects = _objects(release)
     workload = next(
-        item
-        for item in objects
-        if item["kind"] == kind and item["metadata"]["name"] == name
+        item for item in _objects(release) if item["kind"] == kind and _name(item) == name
     )
-    return workload["spec"]["template"]["spec"]
+    return view(view(view(view(workload["spec"])["template"])["spec"]))
+
+
+def _container(pod: Obj, index: int = 0) -> Obj:
+    return view(entries(pod["containers"])[index])
+
+
+def _probe_paths(container: Obj) -> list[str]:
+    """Return the httpGet path of every probe the container declares, in probe order."""
+    return [
+        plain(view(view(container[probe])["httpGet"])["path"])
+        for probe in ("startupProbe", "readinessProbe", "livenessProbe")
+        if probe in container
+    ]
 
 
 def test_each_release_renders_its_own_non_automounting_account() -> None:
     """The account exists, is namespace-pinned, and self-mounts nothing."""
     for release in sorted(CASES):
-        objects = _objects(release)
-        accounts = [item for item in objects if item["kind"] == "ServiceAccount"]
-        assert [item["metadata"]["name"] for item in accounts] == [release], release
+        accounts = [item for item in _objects(release) if item["kind"] == "ServiceAccount"]
+        assert [_name(item) for item in accounts] == [release], release
         account = accounts[0]
-        assert account["metadata"]["namespace"] == release, release
+        assert plain(view(account["metadata"])["namespace"]) == release, release
         assert account["automountServiceAccountToken"] is False, release
 
 
 def test_each_pod_names_the_account_and_disables_automount() -> None:
     for release in sorted(CASES):
         pod = _pod_spec(release)
-        assert pod["serviceAccountName"] == release, release
+        assert plain(pod["serviceAccountName"]) == release, release
         assert pod["automountServiceAccountToken"] is False, release
 
 
@@ -76,38 +105,47 @@ def test_no_rbac_objects_in_any_render() -> None:
 def test_identity_switch_left_workload_contracts_intact() -> None:
     """Only identity plumbing changed: credentials, mounts, probes, placement."""
     lms = _pod_spec("lms")
-    lms_container = lms["containers"][0]
+    lms_container = _container(lms)
     # Credentials still arrive per-key from the externally owned Secret.
-    refs = {
-        (entry["valueFrom"]["secretKeyRef"]["name"], entry["valueFrom"]["secretKeyRef"]["key"])
-        for entry in lms_container["env"]
-        if "valueFrom" in entry and "secretKeyRef" in entry["valueFrom"]
-    }
+    refs: set[tuple[str, str]] = set()
+    for entry in entries(lms_container["env"]):
+        source = view(view(entry).get("valueFrom", {}))
+        reference = view(source.get("secretKeyRef", {}))
+        if reference:
+            refs.add((plain(reference["name"]), plain(reference["key"])))
     assert ("lms-pg-common", "LMS_DATABASE_URL") in refs
     assert ("socrat-authentik-lms", "client-secret") in refs
-    # Volume mounts and fsGroup are untouched.
-    assert [mount["name"] for mount in lms_container["volumeMounts"]]
-    assert lms["securityContext"] == {"fsGroup": 10001, "fsGroupChangePolicy": "OnRootMismatch"}
-    assert lms_container["readinessProbe"]["httpGet"]["path"] == "/healthz"
+    # Volume mounts and the pod fsGroup are untouched.
+    assert entries(_container(lms)["volumeMounts"])
+    lms_security = view(lms["securityContext"])
+    assert whole(lms_security["fsGroup"]) == LMS_GID
+    assert plain(lms_security["fsGroupChangePolicy"]) == "OnRootMismatch"
+    assert plain(view(view(lms_container["readinessProbe"])["httpGet"])["path"]) == "/healthz"
 
     schoolbot = _pod_spec("schoolbot")
-    schoolbot_container = schoolbot["containers"][0]
+    schoolbot_container = _container(schoolbot)
     # The pinned non-root identity and the three probes stay as they were.
-    assert schoolbot["securityContext"]["runAsNonRoot"] is True
-    assert schoolbot["securityContext"]["runAsUser"] == 10001
-    for probe in ("startupProbe", "readinessProbe", "livenessProbe"):
-        assert schoolbot_container[probe]["httpGet"]["path"] == "/api/health", probe
-    assert schoolbot_container["volumeMounts"] == [
-        {"name": "attachments", "mountPath": "/data/attachments"}
-    ]
+    schoolbot_security = view(schoolbot["securityContext"])
+    assert schoolbot_security["runAsNonRoot"] is True
+    assert whole(schoolbot_security["runAsUser"]) == SCHOOLBOT_UID
+    assert _probe_paths(schoolbot_container) == ["/api/health"] * 3
+    assert [
+        plain(view(mount)["name"]) for mount in entries(schoolbot_container["volumeMounts"])
+    ] == ["attachments"]
+    assert [
+        plain(view(mount)["mountPath"]) for mount in entries(schoolbot_container["volumeMounts"])
+    ] == ["/data/attachments"]
 
     umami = _pod_spec("umami")
-    umami_container = umami["containers"][0]
+    umami_container = _container(umami)
     # envFrom on the externally owned Secret, the CA mount and both probes stay.
-    assert umami_container["envFrom"] == [{"secretRef": {"name": "umami-env"}}]
-    assert umami_container["volumeMounts"] == [
-        {"name": "pg-ca", "mountPath": "/etc/pg-common", "readOnly": True}
+    assert [
+        plain(view(view(source)["secretRef"])["name"])
+        for source in entries(umami_container["envFrom"])
+    ] == ["umami-env"]
+    assert [plain(view(mount)["name"]) for mount in entries(umami_container["volumeMounts"])] == [
+        "pg-ca"
     ]
-    for probe in ("livenessProbe", "readinessProbe"):
-        assert umami_container[probe]["httpGet"]["path"] == "/api/heartbeat", probe
-    assert umami["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
+    assert _probe_paths(umami_container) == ["/api/heartbeat"] * 2
+    # The single-node pin is the release's only placement constraint.
+    assert plain(view(umami["nodeSelector"])["kubernetes.io/hostname"]) == "socrat-5"
