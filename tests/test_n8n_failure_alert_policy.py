@@ -14,6 +14,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("failure_policy", ROOT / "ci/check_failure_alerts.py")
+assert spec is not None
+assert spec.loader is not None
 policy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(policy)
 
@@ -51,14 +53,14 @@ class WorkflowPolicyTests(unittest.TestCase):
         self.put(policy.POLICY, self.config)
         (self.root / "workflows").mkdir()
 
-    def put(self, path, data) -> Path:
+    def put(self, path: str, data: object) -> Path:
         """Write a JSON fixture under the per-test policy root."""
         p: Path = self.root / path
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(data, indent=2) + "\n")
         return p
 
-    def workflow(self, **settings) -> dict[str, object]:
+    def workflow(self, **settings: object) -> dict[str, object]:
         """Build an example workflow document with optional extra settings."""
         return {
             "name": "Example",
@@ -74,7 +76,7 @@ class WorkflowPolicyTests(unittest.TestCase):
             "settings": {"executionTimeout": 60, **settings},
         }
 
-    def run_policy(self, fix=False) -> int:
+    def run_policy(self, *, fix: bool = False) -> int:
         """Run the policy checker over the per-test policy root."""
         with (
             contextlib.redirect_stdout(io.StringIO()),
@@ -90,12 +92,12 @@ class WorkflowPolicyTests(unittest.TestCase):
         before = p.read_bytes()
         assert self.run_policy() == 1
         assert p.read_bytes() == before
-        assert self.run_policy(True) == 0
+        assert self.run_policy(fix=True) == 0
         expected = copy.deepcopy(w)
         _mapping(expected["settings"])["errorWorkflow"] = "handler1"
         assert json.loads(p.read_text()) == expected
         fixed = p.read_bytes()
-        assert self.run_policy(True) == 0
+        assert self.run_policy(fix=True) == 0
         assert p.read_bytes() == fixed
 
     def test_missing_settings_can_be_generated(self) -> None:
@@ -103,7 +105,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         w = self.workflow()
         del w["settings"]
         p = self.put("workflows/new.json", w)
-        assert self.run_policy(True) == 0
+        assert self.run_policy(fix=True) == 0
         assert json.loads(p.read_text())["settings"] == {"errorWorkflow": "handler1"}
 
     def test_discovery_includes_new_nested_files(self) -> None:
@@ -118,7 +120,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         missing = self.put("workflows/missing.json", self.workflow())
         other = self.put("workflows/other.json", self.workflow(errorWorkflow="another"))
         before = (missing.read_bytes(), other.read_bytes())
-        assert self.run_policy(True) == 1
+        assert self.run_policy(fix=True) == 1
         assert (missing.read_bytes(), other.read_bytes()) == before
 
     def test_array_exports(self) -> None:
@@ -127,7 +129,7 @@ class WorkflowPolicyTests(unittest.TestCase):
             "workflows/export.json",
             [self.workflow(), self.workflow(errorWorkflow="handler1")],
         )
-        assert self.run_policy(True) == 0
+        assert self.run_policy(fix=True) == 0
         assert all(w["settings"]["errorWorkflow"] == "handler1" for w in json.loads(p.read_text()))
 
     def handler(self) -> Path:
@@ -155,7 +157,7 @@ class WorkflowPolicyTests(unittest.TestCase):
         w = json.loads(p.read_text())
         w["settings"]["errorWorkflow"] = "handler1"
         self.put("workflows/handler.json", w)
-        assert self.run_policy(True) == 1
+        assert self.run_policy(fix=True) == 1
         assert json.loads(p.read_text())["settings"]["errorWorkflow"] == "handler1"
 
     def test_handler_identity_and_presence_fail_closed(self) -> None:
@@ -172,32 +174,32 @@ class WorkflowPolicyTests(unittest.TestCase):
         """Duplicate keys and invalid JSON fail closed."""
         p = self.put("workflows/bad.json", self.workflow())
         p.write_text('{"name":"one","name":"two"}')
-        assert self.run_policy(True) == 1
+        assert self.run_policy(fix=True) == 1
         p.write_text("{invalid")
-        assert self.run_policy(True) == 1
+        assert self.run_policy(fix=True) == 1
 
     def test_bad_settings_or_missing_connections_is_not_silently_skipped(self) -> None:
         """Bad settings or connections are never skipped silently."""
         w = self.workflow()
         w["settings"] = None
         self.put("workflows/bad.json", w)
-        assert self.run_policy(True) == 1
+        assert self.run_policy(fix=True) == 1
         w = self.workflow()
         del w["connections"]
         self.put("workflows/bad.json", w)
-        assert self.run_policy(True) == 1
+        assert self.run_policy(fix=True) == 1
 
     def test_symlink_and_path_traversal_rejected(self) -> None:
         """Symlinks and path traversal are rejected."""
         self.put("workflows/valid.json", self.workflow(errorWorkflow="handler1"))
         (self.root / "workflows/link.json").symlink_to(self.root / policy.POLICY)
-        with pytest.raises(ValueError):
-            self.run_policy(True)
+        with pytest.raises(ValueError, match="symlink"):
+            self.run_policy(fix=True)
         (self.root / "workflows/link.json").unlink()
         self.config["workflow_roots"] = ["../outside"]
         self.put(policy.POLICY, self.config)
-        with pytest.raises(ValueError):
-            self.run_policy(True)
+        with pytest.raises(ValueError, match="repository-relative"):
+            self.run_policy(fix=True)
 
     def test_symlinked_subdirectory_cannot_hide_unchecked_templates(self) -> None:
         """A symlinked subdirectory cannot hide templates."""
@@ -206,8 +208,8 @@ class WorkflowPolicyTests(unittest.TestCase):
         (self.root / "workflows/hidden").symlink_to(
             self.root / "elsewhere", target_is_directory=True
         )
-        with pytest.raises(ValueError):
-            self.run_policy(True)
+        with pytest.raises(ValueError, match="symlinked workflow JSON is forbidden"):
+            self.run_policy(fix=True)
 
     def test_empty_discovery_is_not_a_green_check(self) -> None:
         """An empty discovery is not a green check."""
