@@ -247,6 +247,30 @@
       "apiVersion": "apiextensions.k8s.io/v1",
       "kind": "CustomResourceDefinition",
       "component": "io.k8s.apiextensions-apiserver.pkg.apis.apiextensions.v1.CustomResourceDefinition"
+    },
+    {
+      "path": "ingressroute-traefik-v1alpha1.json",
+      "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_ingressroutes.yaml",
+      "inputSha256": "b925ea261f5c124a37cfc6b20dd27e2c747184d5c023bd45a8f0bda9b1d8e9a2",
+      "sha256": "ab78d66efc61c4f32418f1465cd4f5022bb14f1cea5df16e7dfb6cff38b2af31",
+      "apiVersion": "traefik.io/v1alpha1",
+      "kind": "IngressRoute"
+    },
+    {
+      "path": "ingressroutetcp-traefik-v1alpha1.json",
+      "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_ingressroutetcps.yaml",
+      "inputSha256": "69791950caa98e4da16b8631ce5ef050a8e9cfcb686dc674ac4250ebbf3452d0",
+      "sha256": "d7f34b9b333d0d372abf0f6d6a0c325e1ca385e8931aff4bc56278299ce37757",
+      "apiVersion": "traefik.io/v1alpha1",
+      "kind": "IngressRouteTCP"
+    },
+    {
+      "path": "ingressrouteudp-traefik-v1alpha1.json",
+      "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_ingressrouteudps.yaml",
+      "inputSha256": "0641db7fc47dc8d50fadd319cc82ff9ac026bc343122afe42f5a3eddce7c4b12",
+      "sha256": "9bfb79e823393dfce57fbc60e1f69efd8ec28d1bdeb59b163c869f2e123cefc5",
+      "apiVersion": "traefik.io/v1alpha1",
+      "kind": "IngressRouteUDP"
     }
   ],
   "unavailable": [

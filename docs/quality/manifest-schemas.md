@@ -12,7 +12,11 @@ raw file URLs in the lock. The Traefik CRD comes from the K3s v1.36.5+k3s1
 bundled chart, not from guessing based on a Traefik container tag:
 `https://k3s.io/k3s-charts/assets/traefik-crd/traefik-crd-40.1.5+up40.1.0.tgz`
 (SHA-256 `749676684b53240c9024578b8e211053d4e6881c3d54dccb66d5308a01bcb489`).
-Acquisition is separate from CI. Verify the input digest, then run locally:
+Acquisition is separate from CI. Render with the pinned Helm 3.19.0, not a newer
+major: the projected schema bytes are Helm-version independent, but the rendered CRD
+input bytes are not (Helm 4 emits them two bytes longer), so the lock records the
+pinned-toolchain `inputSha256` that CI reproduces. Verify the input digest, then run
+locally:
 
 ```sh
 uv run python scripts/quality/project_schema.py INPUT API_VERSION KIND > output.json
