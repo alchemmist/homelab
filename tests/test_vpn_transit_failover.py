@@ -1155,3 +1155,24 @@ def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(ctl, mon
     for _ in range(5):
         c.tick()
     assert c.state["failures"] == 0 and not c.marker.exists()
+
+
+def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(ctl, tmp_path, monkeypatch):
+    m, c = ctl
+    original = "a" * 64
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
+    c.config.update(cluster_public_owner="traefik-direct")
+    c.save(mode="hostport-withdrawal")
+    c.marker.touch()
+    c.direct_permit.touch()
+    monkeypatch.setattr(c, "cni_gate", lambda mode: None)
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: original)
+    monkeypatch.setattr(m, "active", lambda unit: unit != m.NATIVE)
+    calls = []
+    monkeypatch.setattr(m, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(c, "released", lambda: None)
+    c._release_direct_workload(original)
+    assert calls == [["k3s", "crictl", "--timeout=15s", "stopp", original]]
+    monkeypatch.setattr(c, "released", c.direct_permit.touch)
+    with pytest.raises(RuntimeError, match="Admission reopened"):
+        c._release_direct_workload(original)

@@ -452,6 +452,21 @@ class Controller:
             run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
         self.released()
 
+    def _release_direct_workload(self, sid: str) -> None:
+        """Withdraw only the verified workload; never stop or start a node service."""
+        if not (self.direct_owner() and self.state.get("mode") == "hostport-withdrawal"
+                and self.marker.is_file() and not self.marker.is_symlink()
+                and not os.path.lexists(self.permit)):
+            raise RuntimeError("Expected durable withdrawal fence")
+        self.revoke_direct()
+        self.cni_gate("released")
+        if active(NATIVE) or self._sandbox_owner() != sid:
+            raise RuntimeError("Direct owner changed before withdrawal")
+        run(["k3s", "crictl", "--timeout=15s", "stopp", sid], timeout=20)
+        self.released()
+        if os.path.lexists(self.direct_permit) or os.path.lexists(self.permit):
+            raise RuntimeError("Admission reopened during workload withdrawal")
+
     def _activate_from_hostport(self, reason: str) -> None:
         if (
             self.state.get("mode") != "kubernetes"
@@ -473,15 +488,7 @@ class Controller:
         )
         self.permit.unlink(missing_ok=True)
         if self.direct_owner():
-            self.revoke_direct()
-            # With embedded containerd, stopping k3s first can leave listeners
-            # alive but their CRI identity unreachable. Fence new admission and
-            # re-verify the exact live sandbox while CRI is still available.
-            self.cni_gate("released")
-            if active(NATIVE) or self._sandbox_owner() != sid:
-                raise RuntimeError("Direct owner changed before withdrawal")
-            run(["k3s", "crictl", "--timeout=15s", "stopp", sid], timeout=20)
-            self.released()
+            self._release_direct_workload(sid)
         run(["systemctl", "stop", AGENT], timeout=75)
         if self.direct_owner():
             if (active(AGENT) or active(NATIVE) or os.path.lexists(self.direct_permit)
