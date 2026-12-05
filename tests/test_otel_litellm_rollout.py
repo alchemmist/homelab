@@ -19,6 +19,9 @@ def load() -> types.ModuleType:
     spec = importlib.util.spec_from_file_location(
         "litellm_rollout", ROOT / "ansible/scripts/otel-litellm-sdk-rollout.py"
     )
+    if spec is None or spec.loader is None:
+        failure = "rollout helper unavailable for test"
+        raise SystemExit(failure)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -55,7 +58,9 @@ class LiteLLMRolloutTests(unittest.TestCase):
 
     def test_missing_existing_metrics_callback_is_rejected(self) -> None:
         """Reject a configuration that drops the Prometheus callback."""
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError, match=r"^Existing authenticated Prometheus callback must be preserved$"
+        ):
             load().configuration({"litellm_settings": {"callbacks": []}})
 
     def test_sdk_does_not_create_second_metrics_or_log_owner(self) -> None:
@@ -86,6 +91,6 @@ class LiteLLMRolloutTests(unittest.TestCase):
                 patch.object(module.BOOTSTRAP, "kube") as kube,
             ):
                 with pytest.raises(ValueError, match="renewable SDK credential reload"):
-                    module.run(output, True)
+                    module.run(output, apply=True)
                 kube.assert_not_called()
             assert not output.exists()
