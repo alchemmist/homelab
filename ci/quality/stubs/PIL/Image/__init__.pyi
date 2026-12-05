@@ -152,6 +152,12 @@ class Image:
         # `save(buf, WEBP_FORMAT, lossless=True, ...)`, which is valid Pillow.
         ...
 
+def new(mode: str, size: Sequence[int], color: object = ...) -> Image:
+    # Create a fresh image in the given mode, filled with the given colour. The
+    # authwall tests call it with a flat RGB tuple to synthesise PNG uploads; the
+    # gallery itself never creates images, so colour stays the untyped parameter.
+    ...
+
 def open(
     fp: Destination,
     mode: str = ...,
