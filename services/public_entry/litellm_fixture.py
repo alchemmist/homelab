@@ -32,17 +32,12 @@ RENDERS = (
         "litellm-infra",
         "charts/litellm-infra",
         None,
-        # Refreshed for the `require-existing-branding` initContainer resource bound.
-        # Sole rendered delta: that initContainer gained
-        # `resources: {requests: {cpu: 5m, memory: 16Mi}, limits: {cpu: 100m, memory: 64Mi}}`.
-        # Old digest `11389a8fe87472f67b588a6625626bb1f2437ad01054890908facf1c6feb822d`.
-        "9f0f3dae0a9a11afbb06c5847a55b57c0dc9aebd3b8bdda62a16ee4704b0eaa1",
+        "11389a8fe87472f67b588a6625626bb1f2437ad01054890908facf1c6feb822d",
     ),
 )
 
 
 def digest(obj: object) -> str:
-    """Canonicalise an already-parsed object so key order never affects the digest."""
     return hashlib.sha256(
         json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
@@ -51,8 +46,15 @@ def digest(obj: object) -> str:
 def render() -> dict:
     """Never run the migration Job, sync either Application or retrieve credentials."""
     for app, pin in APPS.items():
-        spec = yaml.safe_load((ROOT / f"deploy/argocd/apps/{app}.yaml").read_text())["spec"]
-        if digest({k: spec[k] for k in ("source", "sources", "destination") if k in spec}) != pin:
+        spec = yaml.safe_load((ROOT / f"deploy/argocd/apps/{app}.yaml").read_text())[
+            "spec"
+        ]
+        if (
+            digest(
+                {k: spec[k] for k in ("source", "sources", "destination") if k in spec}
+            )
+            != pin
+        ):
             raise ValueError(DRIFT)
     for release, chart, values, pin in RENDERS:
         args = ["helm", "template", release, str(ROOT / chart), "-n", "llm"]
@@ -88,7 +90,9 @@ def render() -> dict:
                 s: {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [{"url": f"http://{s}.llm.svc.cluster.local:{port}"}],
+                        "servers": [
+                            {"url": f"http://{s}.llm.svc.cluster.local:{port}"}
+                        ],
                     }
                 }
                 for s, port in [("litellm", 4000), ("litellm-branding", 8080)]
