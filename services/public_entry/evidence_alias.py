@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+from typing import cast
 
 import yaml
 
@@ -13,13 +14,19 @@ CANONICAL = "rustfs.socrat.alchemmist.xyz"
 DRIFT = "unreviewed RustFS evidence alias"
 
 
-def render(catalog: dict) -> dict:
+def render(catalog: "dict[str, object]") -> "dict[str, object]":
     """Keep the shared SAN ownership intact while publishing just the alias route."""
-    pins = catalog["hosts"]["identity"]
-    if {
-        h for h, p in pins.items() if p.get("tlsSourceName") == "rustfs-browser-tls"
-    } != {HOST, CANONICAL} or any(
-        pins[h].get("dns") != "managed" for h in (HOST, CANONICAL)
+    pins = cast(
+        "dict[str, dict[str, object]]",
+        cast("dict[str, object]", catalog["hosts"])["identity"],
+    )
+    rustfs_hosts = {
+        h
+        for h, p in pins.items()
+        if str(p.get("tlsSourceName")) == "rustfs-browser-tls"
+    }
+    if rustfs_hosts != {HOST, CANONICAL} or any(
+        str(pins[h].get("dns")) != "managed" for h in (HOST, CANONICAL)
     ):
         raise ValueError(DRIFT)
     verify_rustfs_owner()
@@ -53,7 +60,10 @@ def render(catalog: dict) -> dict:
 
 def verify_rustfs_owner() -> None:
     """Verify the complete reviewed release, including protected and public readers."""
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/rustfs.yaml").read_text())["spec"]
+    spec = cast(
+        "dict[str, object]",
+        yaml.safe_load((ROOT / "deploy/argocd/apps/rustfs.yaml").read_text())["spec"],
+    )
     if (
         "sources" in spec
         or spec["destination"]

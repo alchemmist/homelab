@@ -13,7 +13,7 @@ HOST = "n8n.socrat.alchemmist.xyz"
 DRIFT = "unreviewed n8n release"
 
 
-def render() -> dict:
+def render() -> "dict[str, object]":
     """Pin the owner, including both native password guards and every machine path."""
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     if (

@@ -38,23 +38,17 @@ RENDERS = (
 
 
 def digest(obj: object) -> str:
+    """Hash the canonical compact-JSON form used by every LiteLLM pin."""
     return hashlib.sha256(
         json.dumps(obj, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
-def render() -> dict:
+def render() -> "dict[str, object]":
     """Never run the migration Job, sync either Application or retrieve credentials."""
     for app, pin in APPS.items():
-        spec = yaml.safe_load((ROOT / f"deploy/argocd/apps/{app}.yaml").read_text())[
-            "spec"
-        ]
-        if (
-            digest(
-                {k: spec[k] for k in ("source", "sources", "destination") if k in spec}
-            )
-            != pin
-        ):
+        spec = yaml.safe_load((ROOT / f"deploy/argocd/apps/{app}.yaml").read_text())["spec"]
+        if digest({k: spec[k] for k in ("source", "sources", "destination") if k in spec}) != pin:
             raise ValueError(DRIFT)
     for release, chart, values, pin in RENDERS:
         args = ["helm", "template", release, str(ROOT / chart), "-n", "llm"]
@@ -90,9 +84,7 @@ def render() -> dict:
                 s: {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [
-                            {"url": f"http://{s}.llm.svc.cluster.local:{port}"}
-                        ],
+                        "servers": [{"url": f"http://{s}.llm.svc.cluster.local:{port}"}],
                     }
                 }
                 for s, port in [("litellm", 4000), ("litellm-branding", 8080)]
