@@ -1091,3 +1091,27 @@ def test_direct_release_before_and_after_worker_stop(ctl, tmp_path, monkeypatch,
     else:
         with pytest.raises(RuntimeError): c.activate("fixture")
         assert "start" not in events and c.state["mode"] == "hostport-withdrawal"
+
+
+def test_cold_witness_denial_before_stop_returns_to_abort_protocol(ctl, monkeypatch, tmp_path):
+    m, c = ctl
+    c.save(mode="native")
+    c.marker.touch()
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "absent"))
+    monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE)
+    monkeypatch.setattr(c, "healthy", lambda: True)
+    calls = []
+
+    def deny(cmd, **kwargs):
+        calls.append(cmd)
+        raise RuntimeError("witness denied")
+
+    monkeypatch.setattr(m, "run", deny)
+    from unittest.mock import Mock
+
+    lock = Mock()
+    lock.poll.return_value = None
+    c._cold_handoff(lock)
+    assert calls == [["/usr/local/sbin/homelab-vpn-external-probe"]]
+    assert c.state["mode"] == "native" and c.marker.exists()
+    assert list(tmp_path.glob("*-return-deferred.json"))

@@ -694,7 +694,11 @@ class Watchdog:
             or not self.guarded_workloads()
         ):
             return {"mode": "fallback", "return_deferred": True}
-        self.confirm_return_path(probe)
+        try:
+            self.confirm_return_path(probe)
+        except (RuntimeError, subprocess.SubprocessError, OSError):
+            # Precommit only: coordinated_return will ABORT on the same live session.
+            return {"mode": "fallback", "return_deferred": True, "reason": "native-witness-precommit-failed"}
         self.owner_permit.unlink(missing_ok=True)
         self.write("warming", {"started": time.time()})
         try:

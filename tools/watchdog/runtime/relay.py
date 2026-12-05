@@ -473,6 +473,9 @@ class Controller:
         else:
             self._withdraw_sandbox(sid)
         run(["systemctl", "start", NATIVE])
+        if self.direct_owner():
+            # Persist only after the verified withdrawal, worker stop and native start.
+            self.save(mode="direct-native-verifying", native_boot=boot_id())
         if not active(NATIVE) or not self.healthy():
             raise RuntimeError("Native relay did not pass its local path check")
         run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
@@ -768,7 +771,14 @@ class Controller:
             raise RuntimeError("Expected fenced native owner")
         if not self.healthy():
             raise RuntimeError("Native control failed before cold return")
-        authenticated()
+        try:
+            authenticated()
+        except (RuntimeError, subprocess.TimeoutExpired):
+            # Ownership has NOT changed. Return normally to warm_return, which
+            # sends ABORT on this very session and requires RELEASED.
+            locked()
+            self.receipt("return-deferred", reason="native-witness-precommit-failed")
+            return
         self.cni_gate("released")
         locked()
         self.save(mode="cold-stopping-native", cold_boot=boot_id(), healthy=False)
@@ -914,6 +924,37 @@ class Controller:
             self.activate("interrupted or failed warm return")
             raise
 
+    def _verify_late_direct_native(self) -> None:
+        """Never promote an interrupted withdrawal or infer ownership from a bind."""
+        def owner() -> str:
+            self.prerequisites()
+            if not (self.direct_owner() and self.hostport_owner()
+                    and self.state.get("native_boot") == boot_id()
+                    and self.marker.is_file() and not self.marker.is_symlink()
+                    and not active(AGENT) and active(NATIVE)
+                    and not os.path.lexists(self.direct_permit)
+                    and not os.path.lexists(self.permit)):
+                raise RuntimeError("Late native fence not verified")
+            self.cni_gate("released")
+            pid = run(["systemctl", "show", NATIVE, "--value", "-p", "MainPID"]).stdout.strip()
+            if not pid.isdigit() or int(pid) <= 1 or pathlib.Path("/proc", pid, "exe").resolve() != pathlib.Path("/usr/local/libexec/xray-transit"):
+                raise RuntimeError("Native executable mismatch")
+            for proto, ports in (("t", TCP), ("u", UDP)):
+                for port in ports:
+                    rows = run(["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]).stdout.splitlines()
+                    if len(rows) != 1 or re.findall(r"pid=(\d+)", rows[0]) != [pid]:
+                        raise RuntimeError("Native socket owner mismatch")
+            if not self.healthy():
+                raise RuntimeError("Native data path not verified")
+            return pid
+
+        pid = owner()
+        run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
+        if pid != owner():
+            raise RuntimeError("Native owner changed during witness")
+        self.save(mode="native", failures=0, healthy=True)
+        self.receipt("direct-native-late-verified")
+
     def tick(self) -> None:
         """Run one supervision cycle of probe, decide and act."""
         if self.config.get("warm_return_enabled") and self.state["mode"] in (
@@ -921,6 +962,9 @@ class Controller:
             "committing",
         ):
             self.activate("recover interrupted warm return")
+            return
+        if self.state["mode"] == "direct-native-verifying":
+            self._verify_late_direct_native()
             return
         if self.state["mode"] == "prepared":
             return
