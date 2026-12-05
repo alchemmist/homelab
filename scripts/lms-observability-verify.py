@@ -17,9 +17,12 @@ import urllib.request
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
+from string import Template
 from typing import NotRequired, TypedDict, cast
 
 ROOT = Path(__file__).resolve().parents[1]
+HTTP_NOT_FOUND = 404
+MIN_CORRELATED_LOG_LINES = 2
 
 
 class _Metadata(TypedDict):
@@ -43,6 +46,7 @@ class _Pod(_Node):
 
 
 def ready_canary_pod(pods: dict[str, object], nodes: dict[str, object]) -> str:
+    """Return the newest ready LMS pod on a ready node."""
     ready_nodes = {
         node["metadata"]["name"]
         for node in cast("list[_Node]", nodes["items"])
@@ -71,12 +75,16 @@ def ready_canary_pod(pods: dict[str, object], nodes: dict[str, object]) -> str:
 
 
 def kubepython(code: str) -> dict[str, object]:
+    """Run one Python script inside a ready LMS pod and parse its JSON output."""
+
     def inspect(command: str) -> dict[str, object]:
+        """Run one kubectl discovery command and parse its JSON output."""
         result = subprocess.run(
             ["ssh", "-o", "BatchMode=yes", "socrat-0", command],
             text=True,
             capture_output=True,
             timeout=30,
+            check=False,
         )
         if result.returncode:
             msg = "Canary pod discovery failed; sensitive output suppressed"
@@ -96,7 +104,9 @@ def kubepython(code: str) -> dict[str, object]:
         "socrat-0",
         "kubectl -n lms exec -i " + pod + " -- python -",
     ]
-    result = subprocess.run(command, input=code, text=True, capture_output=True, timeout=60)
+    result = subprocess.run(
+        command, input=code, text=True, capture_output=True, timeout=60, check=False
+    )
     if result.returncode:
         msg = "LMS canary operation failed; sensitive output suppressed"
         raise RuntimeError(msg)
@@ -104,12 +114,14 @@ def kubepython(code: str) -> dict[str, object]:
 
 
 def get_json(url: str) -> dict[str, object]:
+    """Fetch one JSON document over HTTPS."""
     request = urllib.request.Request(url, headers={"Accept": "application/json"})
     with urllib.request.urlopen(request, timeout=30) as response:
         return cast("dict[str, object]", json.load(response))
 
 
 def hex_id(value: str) -> str:
+    """Return the hex form of one raw or base64 span id."""
     if len(value) in (16, 32) and all(c in "0123456789abcdef" for c in value):
         return value
     return base64.b64decode(value).hex()
@@ -140,24 +152,21 @@ class _SpanRecord(TypedDict):
 
 
 def summarize_trace(document: dict[str, object]) -> list[_SpanRecord]:
+    """Summarize one Tempo trace into plain span records."""
     records: list[_SpanRecord] = []
     batches = document.get("batches", document.get("resourceSpans", []))
     for batch in cast("list[_Batch]", batches):
         for scope in batch.get("scopeSpans", batch.get("instrumentationLibrarySpans", [])):
-            for span in scope.get("spans", []):
-                records.append(
-                    {
-                        "name": span["name"],
-                        "id": hex_id(span["spanId"]),
-                        "parent": hex_id(span["parentSpanId"])
-                        if span.get("parentSpanId")
-                        else None,
-                        "durationMs": (
-                            int(span["endTimeUnixNano"]) - int(span["startTimeUnixNano"])
-                        )
-                        / 1e6,
-                    }
-                )
+            records.extend(
+                {
+                    "name": span["name"],
+                    "id": hex_id(span["spanId"]),
+                    "parent": hex_id(span["parentSpanId"]) if span.get("parentSpanId") else None,
+                    "durationMs": (int(span["endTimeUnixNano"]) - int(span["startTimeUnixNano"]))
+                    / 1e6,
+                }
+                for span in scope.get("spans", [])
+            )
     return records
 
 
@@ -180,6 +189,7 @@ def _run_browser_canary(args: argparse.Namespace, cookie: str) -> tuple[_Browser
         text=True,
         capture_output=True,
         timeout=100,
+        check=False,
     )
     if browser.returncode:
         raise RuntimeError("Browser canary failed: " + browser.stderr[-2500:])
@@ -203,7 +213,7 @@ def _await_trace(grafana_url: object, trace_id: str) -> dict[str, object]:
             if summarize_trace(trace):
                 break
         except urllib.error.HTTPError as error:
-            if error.code != 404:
+            if error.code != HTTP_NOT_FOUND:
                 raise
         time.sleep(5)
     if trace is None:
@@ -257,7 +267,7 @@ def _verify_loki_correlation(grafana_url: object, trace_id: str) -> int:
     data = cast("dict[str, object]", logs["data"])
     streams = cast("list[_LokiStream]", data["result"])
     count = sum(len(stream["values"]) for stream in streams)
-    if count < 2:
+    if count < MIN_CORRELATED_LOG_LINES:
         msg = "Correlated real LMS Loki log lines missing"
         raise ValueError(msg)
     return count
@@ -288,6 +298,7 @@ def _verify_dashboard(
         text=True,
         capture_output=True,
         timeout=150,
+        check=False,
     )
     if ui.returncode:
         raise RuntimeError("Live Grafana browser verification failed: " + ui.stderr[-2500:])
@@ -310,22 +321,55 @@ def _verify_dashboard(
     return dashboard_url, ui_proof, link_verified
 
 
-def run(args: argparse.Namespace) -> None:
-    if not args.create_canary_session:
-        msg = "Explicit --create-canary-session required; temporary privileged test identity will be deleted"
-        raise ValueError(msg)
-    issuer, subject = "urn:homelab:lms-telemetry-canary", str(uuid.uuid4())
-    try:
-        result = kubepython(f"""
+_CREATE_SCRIPT = Template(
+    """
 from app.config import Settings
 from app.store import Store, digest
 import json, time
 store = Store(Settings.from_env().database_url)
-cookie = store.create_session({issuer!r}, {subject!r}, 'Telemetry canary', '', role='teacher')
+cookie = store.create_session('$issuer', '$subject', 'Telemetry canary', '', role='teacher')
 with store.connect() as db:
-    db.execute('UPDATE sessions SET expires_at=%s WHERE token_hash=%s', (int(time.time())+900, digest(cookie)))
+    db.execute(
+        'UPDATE sessions SET expires_at=%s WHERE token_hash=%s',
+        (int(time.time()) + 900, digest(cookie)),
+    )
 print(json.dumps(dict(cookie=cookie)))
-""")
+"""
+)
+
+_CLEANUP_SCRIPT = Template(
+    """
+from app.config import Settings
+from app.store import Store
+import json
+store = Store(Settings.from_env().database_url)
+with store.connect() as db:
+    db.execute(
+        'DELETE FROM users WHERE issuer=%s AND subject=%s',
+        ('$issuer', '$subject'),
+    )
+    count = (
+        db.execute(
+            'SELECT count(*) AS n FROM users WHERE issuer=%s AND subject=%s',
+            ('$issuer', '$subject'),
+        ).fetchone()["n"]
+    )
+print(json.dumps(dict(deleted=count == 0)))
+"""
+)
+
+
+def run(args: argparse.Namespace) -> None:
+    """Create the canary session and verify the full observability chain."""
+    if not args.create_canary_session:
+        msg = (
+            "Explicit --create-canary-session required; "
+            "temporary privileged test identity will be deleted"
+        )
+        raise ValueError(msg)
+    issuer, subject = "urn:homelab:lms-telemetry-canary", str(uuid.uuid4())
+    try:
+        result = kubepython(_CREATE_SCRIPT.substitute(issuer=issuer, subject=subject))
         cookie = cast("str", result["cookie"])
         observation, trace_id = _run_browser_canary(args, cookie)
         trace = _await_trace(args.grafana_url, trace_id)
@@ -353,16 +397,7 @@ print(json.dumps(dict(cookie=cookie)))
             "authentikLoginTested": False,
         }
     finally:
-        cleanup = kubepython(f"""
-from app.config import Settings
-from app.store import Store
-import json
-store=Store(Settings.from_env().database_url)
-with store.connect() as db:
-    db.execute('DELETE FROM users WHERE issuer=%s AND subject=%s', ({issuer!r}, {subject!r}))
-    count=db.execute('SELECT count(*) AS n FROM users WHERE issuer=%s AND subject=%s', ({issuer!r}, {subject!r})).fetchone()['n']
-print(json.dumps(dict(deleted=count==0)))
-""")
+        cleanup = kubepython(_CLEANUP_SCRIPT.substitute(issuer=issuer, subject=subject))
         if not cleanup["deleted"]:
             msg = "Canary profile cleanup failed"
             raise RuntimeError(msg)
