@@ -231,29 +231,6 @@ def expect_spi_cutover(
         {**patch, "image": worker["image"]},
         *_sequence(pod["initContainers"]),
     ]
-    # ca3a866c predates resource bounds on these initContainers, so the candidate adds
-    # them and the historical side receives the same map. The bound is read from the
-    # `ui` container this same chart already states rather than typed as a literal
-    # here: each gate takes the ui request verbatim and the ui 64Mi memory cap, so the
-    # review of that container is what is being asserted. A later change to the ui
-    # bound moves this expression with it, and a gate that no longer matches then fails
-    # the render comparison instead of quietly keeping a stale number.
-    ui_spec = _mapping(
-        _mapping(_mapping(expected["Deployment", "spi-queue-ui"]["spec"])["template"])["spec"]
-    )
-    (ui_container,) = [
-        c for c in map(_mapping, _sequence(ui_spec["containers"])) if c["name"] == "ui"
-    ]
-    ui_resources = _mapping(ui_container["resources"])
-    gate = {
-        "requests": dict(_mapping(ui_resources["requests"])),
-        "limits": {"cpu": "200m", "memory": _mapping(ui_resources["limits"])["memory"]},
-    }
-    for init in map(_mapping, _sequence(pod["initContainers"])):
-        # The historical render must genuinely lack the block; otherwise this would be
-        # overwriting a real value instead of modelling the candidate's addition.
-        assert "resources" not in init, init["name"]
-        init["resources"] = copy.deepcopy(gate)
     pod["volumes"] = [*_sequence(pod["volumes"]), {"name": "bot-base", "emptyDir": {}}]
     worker["volumeMounts"] = [
         *_sequence(worker["volumeMounts"]),

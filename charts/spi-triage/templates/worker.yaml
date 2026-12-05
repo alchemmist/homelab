@@ -77,14 +77,6 @@ spec:
                   raise SystemExit("telegram bot base not found")
               Path("/patch/telegram_delivery.py").write_text(text.replace(old, new, 1))
               {{- end }}
-          # Reads one module, rewrites one line, writes one file to a tmpfs-backed
-          # patch volume. The request matches the sibling `ui` container in this same
-          # chart (queue-ui.yaml) and stays under this worker's own 50m/96Mi, so the
-          # StatefulSet's effective request does not move; the cap reuses the ui
-          # container's 64Mi memory ceiling and a cpu headroom under the worker's.
-          resources:
-            requests: {cpu: 10m, memory: 16Mi}
-            limits: {cpu: 200m, memory: 64Mi}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           volumeMounts: [{name: bot-base, mountPath: /patch}]
         {{- if .Values.requireExistingData }}
@@ -103,13 +95,6 @@ spec:
               p=Path('/data/spi.sqlite');
               assert p.is_file() and p.open('rb').read(16)==b'SQLite format 3\x00', 'Existing SPI job database required'
               {{ end }}
-          # Existence gate: either one bounded psycopg query with connect_timeout=5
-          # or a 16-byte sqlite header read, and it writes nothing. Same bound as the
-          # retarget-bot gate above, both under this worker's own 50m/96Mi request, so
-          # neither initContainer changes the StatefulSet's effective request.
-          resources:
-            requests: {cpu: 10m, memory: 16Mi}
-            limits: {cpu: 200m, memory: 64Mi}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
           {{- if .Values.postgresEnabled }}
           envFrom: [{secretRef: {name: spi-triage-postgres}}]

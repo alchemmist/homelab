@@ -264,7 +264,6 @@
       "tests/test_spi_queue_ui_english.py",
       "tests/test_spi_s3_chart.py",
       "tests/test_spi_unified_origin.py",
-      "tests/test_spi_worker_gate_resources.py",
       "tests/test_static_vm105_placement.py",
       "tests/test_syncthing_browser_oidc_resources.py",
       "tests/test_syncthing_browser_publication.py",
