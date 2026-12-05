@@ -8,6 +8,7 @@ concurrency:
 jobs:
   survivor:
     name: Survivor
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     strategy:
@@ -18,17 +19,7 @@ jobs:
         with: {persist-credentials: false}
       - name: Identify the disposable VPS observer for bilateral sampling
         if: matrix.site != 'home'
-        run: |
-          set -eu
-          : "${RUNNER_TEMP:?}"
-          observed="${RUNNER_TEMP}/runner-ipv4"
-          verify='import ipaddress, pathlib, sys'
-          verify+='; sys.exit(not ipaddress.IPv4Address('
-          verify+='pathlib.Path(sys.argv[1]).read_text().strip()).is_global)'
-          curl -q --proto '=https' -4fsS --max-time 6 https://api.ipify.org \
-            >"${observed}"
-          test -s "${observed}"
-          python3 -c "${verify}" "${observed}"
+        run: python3 -m ci.quality.production_witness observer
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: matrix.site != 'home'
         with:
@@ -41,4 +32,4 @@ jobs:
         run: sudo apt-get -qq update && sudo apt-get -qq install -y unbound dns-root-data dnsutils
       - name: Isolate two public entrances for this client only
         env: {SURVIVOR: "${{ matrix.site }}"}
-        run: bash ci/quality/runner_entrance_loss.sh "${SURVIVOR:?set by the step env}"
+        run: /usr/bin/python3 -m ci.quality.production_witness survivor

@@ -184,6 +184,7 @@
       "tests/test_zero_rbac_workload_accounts.py"
     ],
     "medium": [
+      "tests/test_production_witness_commands.py",
       "tests/test_rendered_ingress_parity.py",
       "tests/openhands/test_oidc.py",
       "tests/openhands/test_upgrade.py",
