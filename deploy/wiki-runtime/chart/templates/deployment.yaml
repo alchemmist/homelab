@@ -62,6 +62,17 @@ spec:
               assert p.is_file() and p.open('rb').read(16)==b'SQLite format 3\x00', 'Existing wiki accounts required';
               {{ end }}
               assert Path('/data/repository/.git').is_dir() and Path('/data/live/current').is_dir(), 'Existing repository/publication required'
+          # Existence gate: reads 16 bytes of the sqlite header, or two bounded
+          # metadata queries with connect_timeout=5, plus two is_dir() checks, and
+          # writes nothing. Its request is the same 10m/32Mi the sibling
+          # preserve-native-oidc gate in this Pod already asks for, well under the
+          # wiki container's own 100m/256Mi request, so the Pod's effective request
+          # stays pinned by the wiki container and does not move. The 100m/128Mi cap
+          # is that same sibling's ceiling, keeping the peak a startup gate can add
+          # inside the gate class already reviewed for this workload.
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {cpu: 100m, memory: 128Mi}
           {{- if .Values.postgresEnabled }}
           envFrom: [{secretRef: {name: wiki-postgres}}]
           {{- end }}

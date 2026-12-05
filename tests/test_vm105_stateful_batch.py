@@ -564,7 +564,23 @@ class StatefulBoundaries(unittest.TestCase):
                             "requests": {"cpu": "5m", "memory": "16Mi"},
                         }
                     if chart == "deploy/wiki-runtime/chart":
-                        expect_ordinary_issuer_dns(expected["Deployment", "wiki-runtime-wiki"])
+                        wiki_deployment = expected["Deployment", "wiki-runtime-wiki"]
+                        wiki_pod = _mapping(
+                            _mapping(_mapping(wiki_deployment["spec"])["template"])["spec"]
+                        )
+                        # The wiki-readiness gate ran without a resource bound, so
+                        # kube-linter read its effective request as zero and the Pod's
+                        # real request was whatever the kubelet admitted for it. The
+                        # bound below is the sibling gate `preserve-native-oidc` from
+                        # this same Pod, byte for byte, so the Pod's effective request
+                        # is unchanged; the initContainer only gains the field it lacked.
+                        wiki_init_first = _mapping(_sequence(wiki_pod["initContainers"])[0])
+                        assert wiki_init_first["name"] == "preserve-native-oidc"
+                        wiki_init_second = _mapping(_sequence(wiki_pod["initContainers"])[1])
+                        assert wiki_init_second["name"] == "require-existing-wiki"
+                        assert "resources" not in wiki_init_second
+                        wiki_init_second["resources"] = copy.deepcopy(wiki_init_first["resources"])
+                        expect_ordinary_issuer_dns(wiki_deployment)
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
                         wiki_rules = _sequence(_mapping(wiki["spec"])["rules"])
                         first_rule = _mapping(wiki_rules[0])
