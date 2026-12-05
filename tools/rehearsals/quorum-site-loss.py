@@ -176,7 +176,9 @@ def main():
             return json.loads(ctl(2, "member", "list", "-w", "json"))["members"]
 
         wait(
-            lambda: any(m.get("name") == "n4" and m.get("isLearner") for m in membership())
+            lambda: any(
+                m.get("name") == "n4" and m.get("isLearner") for m in membership()
+            )
         )
 
         def member_id(name):
