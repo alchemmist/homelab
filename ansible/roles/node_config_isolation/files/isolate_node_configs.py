@@ -32,8 +32,8 @@ CONFIG_FILES = (
 )
 
 
-def inside(path, home):
-    """Execute the inside operation."""
+def inside(path: Path, home: Path) -> Path:
+    """Resolve a configuration target and refuse anything outside the home."""
     resolved = path.resolve(strict=True)
     if resolved != home and home not in resolved.parents:
         msg = f"Configuration target is outside account home: {path}"
@@ -41,8 +41,8 @@ def inside(path, home):
     return resolved
 
 
-def inspect_tree(path, home, ancestors=()):
-    """Execute the inspect_tree operation."""
+def inspect_tree(path: Path, home: Path, ancestors: tuple[Path, ...] = ()) -> bool:
+    """Return whether any configuration entry resolves through a symlink."""
     resolved = inside(path, home)
     mode = resolved.stat().st_mode
     if stat.S_ISREG(mode):
@@ -59,8 +59,8 @@ def inspect_tree(path, home, ancestors=()):
     return linked
 
 
-def check_parents(path, home) -> None:
-    """Execute the check_parents operation."""
+def check_parents(path: Path, home: Path) -> None:
+    """Refuse config paths that pass through a symlinked parent directory."""
     for parent in path.parents:
         if parent == home:
             return
@@ -71,8 +71,8 @@ def check_parents(path, home) -> None:
     raise ValueError(msg)
 
 
-def isolate(home, check=False):
-    """Execute the isolate operation."""
+def isolate(home: str | Path, *, check: bool = False) -> dict[str, object]:
+    """Plan or apply materializing every symlinked per-node config path."""
     home = Path(home).resolve(strict=True)
     paths = list(CONFIG_DIRECTORIES) + list(CONFIG_FILES)
     if (home / "scripts").is_symlink():
@@ -89,7 +89,7 @@ def isolate(home, check=False):
             planned.append(relative)
     backup_parent = home / ".local/state/homelab/config-isolation"
     check_parents(backup_parent / "placeholder", home)
-    result = {"changed": bool(planned), "paths": planned, "backup": None}
+    result: dict[str, object] = {"changed": bool(planned), "paths": planned, "backup": None}
     if not planned or check:
         return result
     backup_parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -100,7 +100,10 @@ def isolate(home, check=False):
     for relative in planned:
         original = home / relative
         metadata.append(
-            {"path": relative, "symlink": os.readlink(original) if original.is_symlink() else None}
+            {
+                "path": relative,
+                "symlink": str(original.readlink()) if original.is_symlink() else None,
+            }
         )
     (backup / "manifest.json").write_text(json.dumps(metadata, indent=2) + "\n")
     for relative in planned:
@@ -123,7 +126,7 @@ def isolate(home, check=False):
 
 
 def main() -> None:
-    """Execute the main operation."""
+    """Audit or materialize per-node config files under the given account home."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True)
     parser.add_argument("--user", required=True)
@@ -136,7 +139,7 @@ def main() -> None:
     ):
         msg = "Run as the configured account with its actual home directory"
         raise ValueError(msg)
-    print(json.dumps(isolate(args.home, args.check)))
+    print(json.dumps(isolate(args.home, check=args.check)))
 
 
 if __name__ == "__main__":
