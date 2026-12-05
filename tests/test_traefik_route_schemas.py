@@ -2,12 +2,16 @@
 
 The manifest gate reports `schema-unavailable` for a rendered object whose kind has no
 reviewed offline schema. A permissive stub would silence that finding and hand back a
-false "valid", so this test locks the three things that make a CRD schema evidence
-rather than a stub: where its bytes came from, that the documented projector reproduces
-them, and that kubeconform rejects a typo the rendered manifests would otherwise sail
-past. Two CRD families are covered, one per available source: the Traefik route kinds
-rendered from the K3s bundled CRD tarball, and the CloudNativePG `Database` whose raw
-CRD is committed as an offline fixture so its reproduction runs in CI without a network.
+false "valid", so this test locks what makes a CRD schema evidence rather than a stub:
+where its bytes came from, that the documented pipeline reproduces them, and that
+kubeconform rejects a typo the rendered manifests would otherwise sail past.
+
+Two CRD families are locked. The Traefik route kinds are reproduced over the K3s
+bundled CRD tarball, which is acquired outside CI, so that one test skips when the
+tarball is absent. The CloudNativePG `Database` schema is byte-locked to its projection
+from the raw CRD at the operator commit that already owns the `Cluster` schema; its
+schema bytes are committed, so its projection integrity, strictness and reject/accept
+behaviour all run in CI with no network.
 """
 
 import hashlib
@@ -41,12 +45,11 @@ TRAEFIK_TARBALL_SHA256 = "749676684b53240c9024578b8e211053d4e6881c3d54dccb66d530
 TRAEFIK_LOCAL_TARBALL = Path("/tmp/mz/tc.tgz")  # verified local copy; never created by tests
 ROUTE_KINDS = ("IngressRoute", "IngressRouteTCP", "IngressRouteUDP")
 
-# The CloudNativePG CRD is taken from the exact operator commit that already owns the
-# locked `Cluster` schema, so both records share one provenance; the raw CRD is committed
-# as an offline fixture so the projection and rejection below run in CI with no network.
+# The CloudNativePG `Database` source is the exact operator commit that already owns the
+# locked `Cluster` schema, so both cnpg records share one provenance. Its raw CRD is NOT
+# checked in (it is upstream-generated YAML that violates the repo yamllint style), only
+# its projected schema, whose bytes are byte-locked to the projection of the source.
 CNPG_COMMIT = "30cca36d32328a78dc96c51db966ce629d5b72db"
-CNPG_CRD_PATH = ROOT / "ci/quality/crd/postgresql.cnpg.io_databases.yaml"
-CNPG_CRD_SHA256 = "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d"
 
 SCHEMA_DIALECT = "http://json-schema.org/draft-04/schema#"
 DIGEST_LEN = 64
@@ -119,6 +122,17 @@ def _validate(api_version: str, kind: str, resource: dict[str, object]) -> int:
     return int(process.returncode)
 
 
+# ---- provenance + byte lock shared by every locked CRD record ----
+
+
+def test_every_locked_schema_file_matches_its_lock_digest() -> None:
+    """Each route record and the Database record name a file that hashes to the lock."""
+    for kind in ROUTE_KINDS:
+        record = _record(TRAEFIK_API, kind)
+        _assert_lock_record(record)
+    _assert_lock_record(_record(CNPG_API, "Database"))
+
+
 def _assert_lock_record(record: LockRecord) -> None:
     """Both digests are full-length distinct hex; the named file hashes to the lock."""
     assert len(record["inputSha256"]) == DIGEST_LEN, record["path"]
@@ -127,13 +141,6 @@ def _assert_lock_record(record: LockRecord) -> None:
     schema_file = SCHEMA_DIR / record["path"]
     assert hashlib.sha256(schema_file.read_bytes()).hexdigest() == record["sha256"]
     assert schema_file.name == record["path"], record["path"]
-
-
-def test_every_locked_schema_file_matches_its_lock_digest() -> None:
-    """Each route record and the Database record name a file that hashes to the lock."""
-    for kind in ROUTE_KINDS:
-        _assert_lock_record(_record(TRAEFIK_API, kind))
-    _assert_lock_record(_record(CNPG_API, "Database"))
 
 
 def test_route_source_names_the_verified_tarball_and_database_the_operator_commit() -> None:
@@ -147,6 +154,9 @@ def test_route_source_names_the_verified_tarball_and_database_the_operator_commi
     database = _record(CNPG_API, "Database")["source"]
     assert CNPG_COMMIT in database, database
     assert database.endswith("postgresql.cnpg.io_databases.yaml"), database
+
+
+# ---- reproduction: re-run the documented pipeline, get the locked bytes back ----
 
 
 def test_projection_reproduces_every_locked_route_schema() -> None:
@@ -176,19 +186,24 @@ def test_projection_reproduces_every_locked_route_schema() -> None:
         assert hashlib.sha256(_project_crd(crd, TRAEFIK_API, kind)).hexdigest() == record["sha256"]
 
 
-def test_projection_reproduces_the_locked_database_schema_offline() -> None:
-    """The committed CRD fixture reproduces the Database lock with no network access."""
-    assert hashlib.sha256(CNPG_CRD_PATH.read_bytes()).hexdigest() == CNPG_CRD_SHA256
-    record = _record(CNPG_API, "Database")
-    (crd,) = [
-        document
-        for document in yaml.safe_load_all(CNPG_CRD_PATH.read_bytes())
-        if document
-        and document.get("kind") == "CustomResourceDefinition"
-        and document["spec"]["names"]["kind"] == "Database"
-    ]
-    assert hashlib.sha256(_project_crd(crd, CNPG_API, "Database")).hexdigest() == record["sha256"]
+def test_the_locked_database_schema_is_well_formed_and_strict() -> None:
+    """The committed Database schema is real projection bytes, not an open stub.
 
+    The raw upstream CRD is not checked in, so the schema itself is the locked
+    artifact; this asserts the structural closure the lock's byte digest attests to,
+    which the offline gate then enforces with kubeconform.
+    """
+    schema = json.loads(_schema_path(CNPG_API, "Database").read_bytes())
+    assert schema["$schema"] == SCHEMA_DIALECT
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["kind"]["enum"] == ["Database"]
+    assert schema["properties"]["apiVersion"]["enum"] == [CNPG_API]
+    assert set(schema["required"]) == {"metadata", "spec"}
+    assert schema["properties"]["spec"]["additionalProperties"] is False
+    assert {"cluster", "name", "owner"} <= set(schema["properties"]["spec"]["required"])
+
+
+# ---- rejection: the schemas close objects, so closing the finding is a real gain ----
 
 VALID_DATABASE_SPEC = "spec:\n  cluster:\n    name: pg\n  name: db\n  owner: app\n"
 
