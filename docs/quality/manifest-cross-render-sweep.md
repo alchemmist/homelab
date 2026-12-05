@@ -316,6 +316,42 @@ contain the listening-port truth, and no offline change can assert it. That one
 is genuinely owner-only.
 
 
+### The Harbor digests were never blocked on credentials, and one pin is broken
+
+`harbor.socrat.alchemmist.xyz` serves anonymous pulls and anonymous
+`skopeo list-tags` / `skopeo inspect`. Everything below was obtained without a
+token, so the `image-digest` items I filed under "needs Harbor credentials" were
+misfiled - the registry answers on its own. Two results matter.
+
+**`charts/authwall` pins a tag that does not exist.** The values file says
+`harbor.socrat.alchemmist.xyz/homelab/authwall:0.2.1`. The registry reports
+`unknown: artifact homelab/authwall:0.2.1 not found`, and the only tag published
+for that repository is `0.2.0`, whose linux/amd64 manifest is
+`sha256:f9aef71fd0ead8fc242104c5a039d16ab4bff7fc33ab2d2e76e18e0123727623`. This
+is not a lint complaint, it is a deploy bug: whatever is running the image was
+built and pushed under a different tag than the chart asks for, so a fresh node
+or a re-pull cannot fetch it today.
+
+I am deliberately not "fixing" this to `0.2.0`. `0.2.0` and `0.2.1` are different
+builds, and PR #872 already established that the authwall image is under a
+fixture-pin constraint; silently moving the chart back a version to make a check
+go green is exactly the kind of change that turns a loud failure into a quiet
+one. The owner has to say which is real: retag the current build as `0.2.1`, or
+confirm `0.2.0` is what should ship and then pin
+`0.2.0@sha256:f9aef71f...` in the same commit.
+
+**`socrat-home` is `@latest` plus a digest that currently agrees with it.** The
+values file pins `sha256:41e26b08...`; the live `:latest` resolves to the same
+digest right now, so the digest pin is doing its job. It will not keep doing it -
+the repository has exactly one tag, `latest`, so the next build silently moves
+what `latest` means while the pin holds the old bytes, and the two will drift
+without any check noticing. The pinned digest is the safe half; the mutable tag
+next to it is the part worth a decision.
+
+`nvcr.io` genuinely is blocked: `403 Forbidden` on the ping, so
+`nvidia/k8s-device-plugin:v0.20.2` still needs an API key. That one stays where
+it was.
+
 ### socrat-home: the port-80 fix I proposed is not possible from chart side
 
 I had recorded this as "likely a one-line `service.targetPort` change, pending
