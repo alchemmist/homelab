@@ -145,7 +145,7 @@ def eligible(
             (
                 "ConfigMap",
                 name + "-service-vpn",
-            ): "c679e1c46e48fb0cd201e54e8f73ad46ebb1ca6c9fd5dfc9626d12d9e8877b33",
+            ): "77ed5cc4f5f9c0f448191628c8ba9afa13423d3e5fbd657287d7bc02eb23af12",
         }
         extras = {("ServiceAccount", name)}
         if owner == "remark42":
@@ -159,7 +159,7 @@ def eligible(
                 (
                     "ConfigMap",
                     name + "-service-vpn",
-                ): "a0e3137c4dd6ce5da7941a42ae00f47450b7df3d824a2480905ce242472e6d48",
+                ): "144fe8f290d44da8f93e4d430fdc6950c5fed3cbfbc70d9337fa14670c4a8214",
             }
             extras = {("Secret", name + "-env"), ("PersistentVolumeClaim", name + "-data")}
         keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
