@@ -3,6 +3,37 @@
   ansible.builtin.assert:
     that: inventory_hostname == 'socrat-2'
 
+- name: Validate commissioned NL writer assets before any role changes
+  when: vpn_failover_writer_interlock | bool
+  block:
+    - name: Inspect preinstalled writer launcher
+      ansible.builtin.stat:
+        path: /usr/local/libexec/vpn-writer-gate
+        checksum_algorithm: sha256
+      register: vpn_failover_writer_gate_stat
+
+    - name: Inspect persistent writer interlock without creating or replacing it
+      ansible.builtin.stat:
+        path: /var/lib/homelab-vpn-owner/writer.lock
+        get_checksum: false
+      register: vpn_failover_writer_lock_stat
+
+    - name: Require commissioned digest and exact lock identity
+      ansible.builtin.assert:
+        that:
+          - vpn_failover_warm_return | default(false) | bool
+          - vpn_failover_workloads | map(attribute='name') | list == ['primary']
+          - vpn_failover_writer_gate_stat.stat.isreg | default(false)
+          - vpn_failover_writer_gate_stat.stat.uid == 0
+          - vpn_failover_writer_gate_stat.stat.mode == '0755'
+          - vpn_failover_writer_gate_stat.stat.checksum == vpn_failover_writer_gate_sha256
+          - vpn_failover_writer_lock_stat.stat.isreg | default(false)
+          - vpn_failover_writer_lock_stat.stat.uid == 0
+          - vpn_failover_writer_lock_stat.stat.mode == '0444'
+          - vpn_failover_writer_lock_stat.stat.nlink == 1
+          - vpn_failover_writer_lock_stat.stat.dev == vpn_failover_writer_lock_device
+          - vpn_failover_writer_lock_stat.stat.inode == vpn_failover_writer_lock_inode
+
 - name: Inspect recovery latch
   ansible.builtin.stat:
     path: "{{ vpn_failover_state }}/active"

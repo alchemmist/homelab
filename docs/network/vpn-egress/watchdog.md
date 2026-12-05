@@ -146,3 +146,23 @@ both local workload listener and VPN handshake failures, absent self-repair and
 confirmation; unavailable HOME evidence does not increment its counter.
 Neither policy authorizes making the supervised k3s unit an etcd voter: first
 separate VPN port withdrawal from stopping the k3s server process.
+
+### NL writer interlock (uncommissioned; defaults off)
+
+`writerInterlock` (Helm) and `vpn_failover_writer_interlock` (host) are a
+paired maintenance migration, not independent rollout toggles. The old writer
+never acquired this lock: success of `flock` alone cannot authorize adoption.
+Do not enable on a live owner or replace `writer.lock` to resolve contention.
+
+Before either side is admitted, retain the existing full fence, arrange the
+maintenance window and rollback, inhibit automated starts on both sides, drain
+the old owner, verify service/cgroup termination and database inode idleness.
+Hold admission closed across staging both launch paths. Provision the reviewed
+static launcher and one stable root-owned regular file (0444, one link);
+record launcher SHA-256, filesystem device and inode independently for host
+validation. Neither the chart nor role creates the lock. Inspect rendered and
+installed commands, mount identities, and every automatic restart path before
+admitting exactly one owner. Validate the running x-ui holds both inodes,
+then require authenticated VPN acceptance. On ambiguity stay fenced; never
+roll one side back to direct exec while the other can still start. Existing
+whole-K3s fencing remains mandatory even with these options enabled.

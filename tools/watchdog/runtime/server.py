@@ -67,6 +67,7 @@ class WatchdogConfig(TypedDict, total=False):
     listen_ports: list[ListenPort]
     native_unit_ports: dict[str, list[ListenPort]]
     preflight_files: list[str]
+    writer_interlock: bool
     databases: list[str]
     tcp_endpoints: list[tuple[str, int]]
     websocket: WebSocketProbe
@@ -626,6 +627,16 @@ class Watchdog:
                 return False
             c = spec["containers"][0]
             target = "/app/DockerEntrypoint.sh" if ns == "x-ui" else '/entrypoint.sh "$@"'
+            if ns == "x-ui" and self.config.get("writer_interlock"):
+                target = "/writer-gate cluster"
+                for key, source, dest in (
+                    ("writer-gate", "/usr/local/libexec/vpn-writer-gate", "/writer-gate"),
+                    ("writer-lock", "/var/lib/homelab-vpn-owner/writer.lock", "/run/vpn-owner/writer.lock"),
+                ):
+                    if not any(v.get("name") == key and v.get("hostPath") == {"path": source, "type": "File"} for v in spec["volumes"]):
+                        return False
+                    if not any(v == {"name": key, "mountPath": dest, "readOnly": True} for v in c["volumeMounts"]):
+                        return False
             if c.get("command") != [
                 "/bin/sh",
                 "-ec",
