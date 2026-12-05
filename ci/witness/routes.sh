@@ -3,8 +3,8 @@
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]] || exit 2
 set -eu
 : "${RUNNER_TEMP:?set by the Actions runner}"
-command -v dig >/dev/null
-/usr/bin/python3 -c 'import yaml'
+command -v dig >/dev/null || { echo "dig is required" >&2; exit 1; }
+/usr/bin/python3 -c 'import yaml' || { echo 'System Python requires PyYAML' >&2; exit 1; }
 report=$(mktemp)
 rc=0
 # Private runner-owned directory: root capture cannot strand its PID in sticky /tmp.
