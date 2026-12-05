@@ -272,39 +272,18 @@ def expect_spi_cutover(
     # The static Service selector in the pinned render is already the final one.
 
 
-def _only_gate(
-    pod: dict[str, object], container_name: str, key: tuple[str, str], side: str
-) -> dict[str, object]:
-    """Return the one named container of a rendered Pod, failing loudly otherwise."""
-    matches = [
-        _mapping(container)
-        for container in _sequence(pod.get("initContainers", pod["containers"]))
-        if _mapping(container)["name"] == container_name
-    ]
-    assert len(matches) == 1, (key, container_name, side, len(matches))
-    return matches[0]
-
-
 def expect_monori_hardening(
     expected: dict[tuple[str, str], dict[str, object]],
     values: str,
     deployments: tuple[str, ...],
-    sealed: tuple[tuple[tuple[str, str], str], ...],
 ) -> None:
-    """Extend the historical Monori render by the two chart changes this branch owns.
+    """Extend the historical Monori render by the ServiceAccount change this branch owns.
 
-    Both are derived from the candidate rather than typed as literals, so a renamed
-    account, a re-enabled token projection or a moved seal fails the comparison
-    instead of being hidden behind a stale expectation:
-
-    - the release ServiceAccount and the bind on every workload, read out of the
-      candidate's own render; and
-    - the sealed root of each gate container, copied from that container's rendered
-      securityContext and asserted to be the readOnlyRootFilesystem field alone.
-
-    The candidate is rendered with the deployed values because the gates are
-    value-gated: `require-existing-sync` only exists under requireExistingData and
-    `require-monori-ledger` only under postgresEnabled.
+    Derived from the candidate rather than typed as a literal, so a renamed account or a
+    re-enabled token projection fails the comparison instead of hiding behind a stale
+    expectation. Root-filesystem seals are deliberately **not** modelled here: none was
+    approved, so the historical render and the candidate must agree by simply not having
+    one (see docs/quality/monori-manifest-residuals.md).
     """
     now = render(R, "charts/monori", values, "monori", "monori")
     account = _mapping(now[("ServiceAccount", "monori")])
@@ -314,7 +293,9 @@ def expect_monori_hardening(
     assert account_meta["namespace"] == "monori", account_meta
     assert account["automountServiceAccountToken"] is False, account
     for name in deployments:
-        pod = _mapping(_mapping(_mapping(expected[("Deployment", name)]["spec"])["template"])["spec"])
+        expected_deployment = _mapping(expected[("Deployment", name)]["spec"])
+        expected_template = _mapping(expected_deployment["template"])
+        pod = _mapping(expected_template["spec"])
         assert "serviceAccountName" not in pod, name
         assert "automountServiceAccountToken" not in pod, name
         pod["serviceAccountName"] = account_meta["name"]
@@ -331,20 +312,28 @@ def expect_monori_hardening(
         str(key) for key in now
     )
     expected[("ServiceAccount", "monori")] = copy.deepcopy(account)
-    for key, container_name in sealed:
-        # A gate the pinned revision did not render has no historical seal to model,
-        # but the candidate's seal on it must still be exactly the root policy.
-        now_pod = _mapping(_mapping(_mapping(now[key]["spec"])["template"])["spec"])
-        candidate_gate = _only_gate(now_pod, container_name, key, "candidate")
-        context = _mapping(candidate_gate["securityContext"])
-        # The seal is exactly the root filesystem policy and nothing else.
-        assert context == {"readOnlyRootFilesystem": True}, (key, container_name, context)
-        if key not in expected:
+    # No gate container may seal its root filesystem: that needs a reviewed writable-path
+    # proof per image (docs/quality/monori-manifest-residuals.md), and none exists. If a
+    # seal reappears, the historical/candidate comparison below would also fail; this
+    # names the container instead of leaving the mismatch to be decoded from a diff.
+    for key in sorted(now):
+        if key[0] not in {"Deployment", "StatefulSet", "Job"}:
             continue
-        old_pod = _mapping(_mapping(_mapping(expected[key]["spec"])["template"])["spec"])
-        historical_gate = _only_gate(old_pod, container_name, key, "historical")
-        assert "securityContext" not in historical_gate, (key, container_name)
-        historical_gate["securityContext"] = copy.deepcopy(context)
+        pod_spec = _mapping(_mapping(_mapping(now[key]["spec"])["template"])["spec"])
+        for raw in _sequence(pod_spec.get("initContainers", [])):
+            body = _mapping(raw)
+            gate = body.get("name")
+            context = body.get("securityContext")
+            sealed = (
+                _mapping(context).get("readOnlyRootFilesystem")
+                if isinstance(context, dict)
+                else None
+            )
+            assert not (
+                isinstance(gate, str)
+                and gate.startswith(("require-", "migrate-"))
+                and sealed is True
+            ), (key, gate, context)
 
 
 def assert_monori_release_images(
@@ -619,10 +608,6 @@ class StatefulBoundaries(unittest.TestCase):
                             expected,
                             _text(values),
                             ("monori", "monori-back", "monori-sync"),
-                            (
-                                (("Deployment", "monori-sync"), "require-existing-sync"),
-                                (("Deployment", "monori-back"), "require-monori-ledger"),
-                            ),
                         )
                     if chart == "charts/spi-triage":
                         expect_spi_cutover(expected, postgres=True)
