@@ -1,22 +1,29 @@
 #!/usr/bin/env python3
-"""Фоновый рефрешер номера PR (review-request) Arcanum для starship.
+"""Background Arcanum PR (review-request) number refresher for starship.
 
-Промпт НЕ вызывает это на render-пути. zsh precmd-хук (см. ~/.zshrc) считает
-root/branch в шелле и, если кэш протух, запускает это отцепленно. Скрипт пишет
-готовый к печати файл, который starship-модуль просто `cat`-ает.
+The prompt never calls this on the render path. A zsh precmd hook (see ~/.zshrc)
+tracks the root/branch in the shell and, when the cache is stale, launches this
+detached. The script writes a ready-to-print file that the starship module
+simply `cat`s.
 
   arc-pr.py refresh <root> <branch> <base>
-    пишет <base>.pr -> "(#14031057)" либо пусто
+    writes <base>.pr -> "(#14031057)" or empty
 """
 
 import json
-import os
 import subprocess
 import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+USAGE_MINIMUM_ARGS = 5
 
 
-def arc(args, cwd=None):
-    """Execute the arc operation."""
+def arc(args: "Sequence[str]", cwd: str | None = None) -> str:
+    """Run one arc operation and return its stdout, or empty text on failure."""
     try:
         return subprocess.run(
             ["arc", *args],
@@ -24,39 +31,41 @@ def arc(args, cwd=None):
             capture_output=True,
             text=True,
             timeout=15,
+            check=False,
         ).stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return ""
 
 
-def write_atomic(path, content) -> None:
-    """Execute the write_atomic operation."""
-    tmp = f"{path}.tmp.{os.getpid()}"
-    with open(tmp, "w") as f:
-        f.write(content)
-    os.replace(tmp, path)
+def write_atomic(path: Path, content: str) -> None:
+    """Write the content through a temporary file so readers never see a partial write."""
+    tmp = path.with_name(f"{path.name}.tmp")
+    tmp.write_text(content)
+    tmp.replace(path)
 
 
-def refresh(root, branch, base) -> None:
-    """Execute the refresh operation."""
-    os.makedirs(os.path.dirname(base), exist_ok=True)
+def refresh(root: str, branch: str, base: str) -> None:
+    """Refresh the cached PR number for the branch into <base>.pr."""
+    base_path = Path(base + ".pr")
+    base_path.parent.mkdir(parents=True, exist_ok=True)
     pr_out = ""
-    # arc pr status резолвит локальную ветку -> remote -> review-request.
-    # На ветке без PR (в т.ч. trunk) вывод — текст, не JSON, отсюда try/except.
+    # arc pr status resolves the local branch -> remote -> review-request.
+    # On a branch without a PR (including trunk) the output is plain text, not
+    # JSON; that case lands in the except branch below and clears the cache.
     out = arc(["pr", "status", branch or "", "--json"], cwd=root)
     try:
-        j = json.loads(out)
-        num = j.get("id")
-        if num and j.get("status") not in ("merged", "discarded", "closed"):
+        payload = json.loads(out)
+        num = payload.get("id")
+        if num and payload.get("status") not in ("merged", "discarded", "closed"):
             pr_out = f"(#{num})"
-    except Exception:
+    except (ValueError, TypeError):
         pr_out = ""
-    write_atomic(base + ".pr", pr_out)
+    write_atomic(base_path, pr_out)
 
 
 def main() -> None:
-    """Execute the main operation."""
-    if len(sys.argv) >= 5 and sys.argv[1] == "refresh":
+    """Dispatch the refresh command line."""
+    if len(sys.argv) >= USAGE_MINIMUM_ARGS and sys.argv[1] == "refresh":
         refresh(sys.argv[2], sys.argv[3], sys.argv[4])
 
 
