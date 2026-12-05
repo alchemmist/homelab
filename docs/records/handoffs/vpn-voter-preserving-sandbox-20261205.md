@@ -161,3 +161,12 @@ During disposable teardown/recreation, rollout Ready coexisted briefly with two
 Ready CRI sandboxes. Exact claim verification refused to select either. Never
 use Deployment Ready alone as confirmed socket or sandbox ownership. Unknown
 post-stop states revoke the grant and retain the transaction for inspection.
+
+Timer trigger negative controls: ran the candidate relay tick via a real systemd
+timer in an isolated Linux network namespace. The actual strict TLS probe saw
+403s at the public address, a single refusal, another 403, then sustained
+refusals while the direct upstream TLS/WebSocket control returned 101. Confirmed
+no activation credit for the 403 series, reset after the isolated refusal,
+explicit single deferral on four refusals without an exact owner, and clearing
+on recovery. No fallback marker or owner transfer. This tests the real timer's
+non-destructive decisions, not unattended activation after an owner disappears.

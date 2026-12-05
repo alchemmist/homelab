@@ -1219,3 +1219,33 @@ def test_voter_return_never_controls_node_service(ctl, tmp_path, monkeypatch, fa
         assert c.marker.exists() and not c.direct_permit.exists()
         assert c.state["mode"] == ("native" if fault == "preflight" else "voter-return-needs-inspection")
     assert calls == ([] if fault == "preflight" else [["systemctl", "stop", m.NATIVE]])
+
+
+def test_direct_mixed_failures_cannot_accumulate_fencing_credit(ctl, monkeypatch):
+    import errno
+
+    m, c = ctl
+    c.config.update(cluster_public_owner="traefik-direct")
+    c.save(mode="kubernetes", boot_id="local", failures=4)
+    monkeypatch.setattr(m, "boot_id", lambda: "local")
+    events = iter(["timeout", "timeout", "refused", "timeout", "refused", "refused", "refused", "refused", "ok"])
+    def local():
+        event = next(events)
+        c.last_probe = dict(address="91.189.82.238", stage="tcp", port=443,
+                            errno=errno.ECONNREFUSED if event == "refused" else None)
+        return event == "ok"
+    monkeypatch.setattr(c, "public_vpn_responds", local)
+    diagnoses = []
+    def diagnose():
+        diagnoses.append(True)
+        return {"scope": "public-vpn-refused-upstream-healthy", "recover_local": True}
+    monkeypatch.setattr(c, "recovery_scope", diagnose)
+    def ambiguous():
+        raise RuntimeError("no exact CRI owner")
+    monkeypatch.setattr(c, "_sandbox_owner", ambiguous)
+    monkeypatch.setattr(c, "activate", lambda *_: pytest.fail("must preserve owner"))
+    for count in (0,0,1,0,1,2,3):
+        c.tick(); assert c.state["direct_refusals"] == count and not diagnoses
+    c.tick(); assert len(diagnoses)==1 and c.state["activation_hold"]=="withdrawal-deferred-owner-unverified"
+    assert c.state["mode"]=="kubernetes" and not c.marker.exists()
+    c.tick(); assert c.state["activation_hold"] is None and c.state["direct_refusals"]==0

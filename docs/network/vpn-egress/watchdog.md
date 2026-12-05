@@ -166,3 +166,10 @@ admitting exactly one owner. Validate the running x-ui holds both inodes,
 then require authenticated VPN acceptance. On ambiguity stay fenced; never
 roll one side back to direct exec while the other can still start. Existing
 whole-K3s fencing remains mandatory even with these options enabled.
+
+In the candidate Moscow timer, `failures` measures failed path samples;
+`direct_refusals` counts only consecutive ECONNREFUSED at the actual public
+TCP/443 connect stage. HTTP 403, TLS errors and timeouts cannot build fencing
+credit. The old counter is not adopted across upgrade. A failed exact ownership
+precheck records `withdrawal-deferred-owner-unverified` once per hold and leaves
+the worker, marker and permits unchanged. The hold is evidence, not a bypass.

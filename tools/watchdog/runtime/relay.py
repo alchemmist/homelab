@@ -1086,7 +1086,7 @@ class Controller:
         boot = boot_id()
         if self.state.get("boot_id") != boot:
             self.save(
-                boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0
+                boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0, direct_refusals=0
             )
         ok = self.public_vpn_responds() if self.direct_owner() else self.healthy()
         if not ok and time.time() < persistent_number(self.state.get("grace_until", 0)):
@@ -1095,15 +1095,29 @@ class Controller:
         if ok:
             self.save(grace_until=0)
         n = 0 if ok else int(persistent_number(self.state.get("failures", 0))) + 1
+        # Keep health telemetry separate from consecutive evidence that can fence.
+        # Do not inherit a mixed failure counter from an older controller release.
+        eligible = n
+        evidence: dict[str, int] = {}
+        if self.direct_owner():
+            detail = getattr(self, "last_probe", {})
+            refused = (
+                not ok and detail.get("address") == "91.189.82.238"
+                and detail.get("stage") == "tcp" and detail.get("port") == 443
+                and detail.get("errno") == errno.ECONNREFUSED
+            )
+            eligible = (1 + int(persistent_number(self.state.get("direct_refusals", 0)))) if refused else 0
+            evidence["direct_refusals"] = min(eligible, FAILURE_THRESHOLD)
         self.save(
             healthy=ok,
             failures=min(n, FAILURE_THRESHOLD),
             last_probe=getattr(self, "last_probe", {}),
+            **evidence,
         )
         if ok:
-            if self.state.get("failure_scope"):
-                self.save(failure_scope=None)
-        elif n >= FAILURE_THRESHOLD:
+            if self.state.get("failure_scope") or self.state.get("activation_hold"):
+                self.save(failure_scope=None, activation_hold=None)
+        elif eligible >= FAILURE_THRESHOLD:
             diagnosis = self.recovery_scope()
             if self.state.get("failure_scope") != diagnosis["scope"]:
                 self.receipt(
@@ -1112,7 +1126,20 @@ class Controller:
                     local_probe=getattr(self, "last_probe", {}),
                 )
             self.save(failure_scope=diagnosis["scope"], failure_diagnosis=diagnosis)
+            if self.direct_owner() and diagnosis["scope"] in ("public-vpn-recovered", "public-vpn-inconclusive"):
+                self.save(direct_refusals=0, last_probe=self.last_probe, activation_hold=None)
             if diagnosis["recover_local"]:
+                if self.direct_owner():
+                    # No valid claim is a deferral, not authority to stop a worker.
+                    # activate independently checks identity again before mutation.
+                    try:
+                        self._sandbox_owner()
+                    except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
+                        reason = "withdrawal-deferred-owner-unverified"
+                        if self.state.get("activation_hold") != reason:
+                            self.receipt(reason, error=type(err).__name__, local_probe=self.last_probe)
+                        self.save(activation_hold=reason)
+                        return
                 self.activate("four data-path failures; " + diagnosis["scope"])
 
     def status(self) -> dict[str, object]:
