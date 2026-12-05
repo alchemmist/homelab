@@ -180,7 +180,8 @@
       "tests/test_wg_peer15_relay.py",
       "tests/test_wishlist_images.py",
       "tests/test_wishlist_observability.py",
-      "tests/test_yaml_stream_policy.py"
+      "tests/test_yaml_stream_policy.py",
+      "tests/test_zero_rbac_workload_accounts.py"
     ],
     "medium": [
       "tests/test_rendered_ingress_parity.py",

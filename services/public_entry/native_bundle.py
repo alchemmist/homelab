@@ -44,7 +44,13 @@ PINS = {
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
     "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
-    "schoolbot": "fc42741cac6e9f8773baca15ceb9f053148570330ab09ee8227d85ef0c6c5acc",
+    # Moved onto a dedicated zero-RBAC ServiceAccount: the render gains the bare
+    # "schoolbot" ServiceAccount (automountServiceAccountToken: false), the Pod's
+    # serviceAccountName/automount pair, and explicit metadata.namespace on the
+    # Deployment, Service, Ingress and PVC. No image, replica, port, probe, resource,
+    # credential reference, mount or selector changed. See
+    # docs/quality/schoolbot-manifest-residuals.md.
+    "schoolbot": "65f54105f2a2c9af5d8d6fa160ad4fbd053593fa38074cafb639b56b8a52c1f3",
 }
 TARGETS = {
     "openhands": (
