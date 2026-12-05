@@ -8,9 +8,14 @@ import json
 import struct
 import textwrap
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
-from types import ModuleType, SimpleNamespace
+from types import CodeType, FunctionType, ModuleType, SimpleNamespace
+from typing import TYPE_CHECKING, cast
+
+from defusedxml.ElementTree import fromstring as xml_fromstring
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,9 +24,24 @@ def controller() -> ModuleType:
     """Import the committed LiteLLM OIDC helper as a module."""
     path = ROOT / "ansible/roles/identity_integrations/files/litellm_oidc.py"
     spec = importlib.util.spec_from_file_location("litellm_oidc", path)
+    if spec is None or spec.loader is None:
+        failure = "litellm oidc helper missing or unloadable"
+        raise SystemExit(failure)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+def mapping_fn(
+    expression: str, namespace: "dict[str, object]"
+) -> "Callable[[], dict[str, object]]":
+    """Compile the rendered mapping like the Authentik python policy engine."""
+    code: CodeType = compile(
+        "def mapping():\n" + textwrap.indent(expression, "    "), "<mapping>", "exec"
+    )
+    namespace["__builtins__"] = {"str": str}
+    body = code.co_consts[0]
+    return cast("Callable[[], dict[str, object]]", FunctionType(cast("CodeType", body), namespace))
 
 
 class LiteLLMIdentityTests(unittest.TestCase):
@@ -32,20 +52,15 @@ class LiteLLMIdentityTests(unittest.TestCase):
         module = controller()
         owner = "ad03842b-12a5-41e1-b875-fb712657e326"
         expression = module.identity_expression(owner, "owner@example.org")
-        namespace = {
-            "request": SimpleNamespace(
-                user=SimpleNamespace(uuid=owner, email="different@example.org")
-            )
-        }
-        exec("def mapping():\n" + textwrap.indent(expression, "    "), namespace)
-        assert namespace["mapping"]()["litellm_user_id"] == "socrat-admin"
-        assert namespace["mapping"]()["litellm_user_role"] == "proxy_admin"
-        assert namespace["mapping"]()["litellm_user_email"] == "owner@example.org"
+        request = SimpleNamespace(user=SimpleNamespace(uuid=owner, email="different@example.org"))
+        namespace: dict[str, object] = {"request": request}
+        mapping = mapping_fn(expression, namespace)
+        assert mapping()["litellm_user_id"] == "socrat-admin"
+        assert mapping()["litellm_user_role"] == "proxy_admin"
+        assert mapping()["litellm_user_email"] == "owner@example.org"
         other = "ed03842b-12a5-41e1-b875-fb712657e326"
-        namespace["request"].user = SimpleNamespace(
-            uuid=other, email="owner@example.org", username="alchemmist"
-        )
-        result = namespace["mapping"]()
+        request.user = SimpleNamespace(uuid=other, email="owner@example.org", username="alchemmist")
+        result = mapping()
         assert result["litellm_user_id"] == "authentik:" + other
         assert result["litellm_user_role"] == "internal_user_viewer"
         assert result["litellm_user_email"] != "owner@example.org"
@@ -56,35 +71,34 @@ class LiteLLMIdentityTests(unittest.TestCase):
         owner = "ad03842b-12a5-41e1-b875-fb712657e326"
         member = "ed03842b-12a5-41e1-b875-fb712657e326"
         expression = module.identity_expression(owner, "owner@example.org", [member])
-        namespace = {
-            "request": SimpleNamespace(user=SimpleNamespace(uuid=member, email="owner@example.org"))
-        }
-        exec("def mapping():\n" + textwrap.indent(expression, "    "), namespace)
-        assert namespace["mapping"]()["litellm_user_role"] == "internal_user"
-        assert namespace["mapping"]()["litellm_user_id"] == "authentik:" + member
-        namespace["request"].user.uuid = owner
-        assert namespace["mapping"]()["litellm_user_role"] == "proxy_admin"
-        namespace["request"].user.uuid = "00000000-0000-0000-0000-000000000001"
-        assert namespace["mapping"]()["litellm_user_role"] == "internal_user_viewer"
+        request = SimpleNamespace(user=SimpleNamespace(uuid=member, email="owner@example.org"))
+        namespace: dict[str, object] = {"request": request}
+        mapping = mapping_fn(expression, namespace)
+        assert mapping()["litellm_user_role"] == "internal_user"
+        assert mapping()["litellm_user_id"] == "authentik:" + member
+        request.user.uuid = owner
+        assert mapping()["litellm_user_role"] == "proxy_admin"
+        request.user.uuid = "00000000-0000-0000-0000-000000000001"
+        assert mapping()["litellm_user_role"] == "internal_user_viewer"
 
     def test_app_group_controls_role_without_per_user_uuid_grant(self) -> None:
         """Let the reviewed group grant internal_user without a per-user UUID."""
         module = controller()
         owner = "ad03842b-12a5-41e1-b875-fb712657e326"
         other = "ed03842b-12a5-41e1-b875-fb712657e326"
-        memberships = []
+        memberships: list[SimpleNamespace] = []
         user = SimpleNamespace(uuid=other, ak_groups=SimpleNamespace(all=lambda: memberships))
-        namespace = {"request": SimpleNamespace(user=user)}
+        namespace: dict[str, object] = {"request": SimpleNamespace(user=user)}
         expression = module.identity_expression(owner, "owner@example.org", (), "app-litellm-user")
-        exec("def mapping():\n" + textwrap.indent(expression, "    "), namespace)
-        assert namespace["mapping"]()["litellm_user_role"] == "internal_user_viewer"
+        mapping = mapping_fn(expression, namespace)
+        assert mapping()["litellm_user_role"] == "internal_user_viewer"
         memberships.append(SimpleNamespace(name="app-litellm-user"))
-        assert namespace["mapping"]()["litellm_user_role"] == "internal_user"
-        assert namespace["mapping"]()["litellm_user_id"] == "authentik:" + other
+        assert mapping()["litellm_user_role"] == "internal_user"
+        assert mapping()["litellm_user_id"] == "authentik:" + other
         memberships.clear()
-        assert namespace["mapping"]()["litellm_user_role"] == "internal_user_viewer"
+        assert mapping()["litellm_user_role"] == "internal_user_viewer"
         user.uuid = owner
-        assert namespace["mapping"]()["litellm_user_role"] == "proxy_admin"
+        assert mapping()["litellm_user_role"] == "proxy_admin"
 
     def test_catalog_is_owner_only_and_explicit_native_oidc(self) -> None:
         """Keep the catalog on the owner group and the explicit native OIDC mapping."""
@@ -139,7 +153,7 @@ class LiteLLMIdentityTests(unittest.TestCase):
                 hashlib.sha256((ROOT / record["source"]).read_bytes()).hexdigest()
                 == record["source_sha256"]
             )
-            svg = ET.fromstring((ROOT / "assets/service-icons" / (slug + ".svg")).read_bytes())
+            svg = xml_fromstring((ROOT / "assets/service-icons" / (slug + ".svg")).read_bytes())
             image = next(iter(svg))
             content = base64.b64decode(
                 image.attrib["{http://www.w3.org/1999/xlink}href"].split(",", 1)[1]
@@ -157,7 +171,7 @@ class LiteLLMIdentityTests(unittest.TestCase):
         content = (ROOT / "assets/service-icons/litellm.svg").read_bytes()
         assert hashlib.sha256(content).hexdigest() == record["sha256"]
         assert record["sha256"] != sources["wiki.svg"]["sha256"]
-        svg = ET.fromstring(content)
+        svg = xml_fromstring(content)
         assert svg.attrib["viewBox"] == "0 0 372.14 371.53"
         assert any(n.tag.endswith("path") for n in svg)
         assert not any(
@@ -185,7 +199,8 @@ class LiteLLMIdentityTests(unittest.TestCase):
             and n.args[0].value == "PATCH"
         ]
         assert len(patches) == 1
-        assert [key.value for key in patches[0].args[2].keys] == ["meta_icon"]
+        bodies = [arg for arg in patches[0].args if isinstance(arg, ast.Dict)]
+        assert [getattr(key, "value", None) for key in bodies[0].keys] == ["meta_icon"]
 
 
 if __name__ == "__main__":
