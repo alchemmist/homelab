@@ -2,6 +2,7 @@
 # Fresh isolated target topology, not a production migration or restore command.
 set -euo pipefail
 [[ $(hostname) == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
+[[ $# == 0 || ( $# == 1 && $1 == --restart-voters ) ]] || exit 2
 umask 077
 d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
 bridge=qg-vps-lab
@@ -24,14 +25,15 @@ mount -t tmpfs tmpfs /run
 for p in /etc/rancher /var/lib/rancher;do mkdir -p "$p";mount -t tmpfs tmpfs "$p";done
 exec k3s server "$@"
 SHNS
-start(){ local i=$1;shift;mkdir "$d/$i";setsid ip netns exec "qg-vps-$i" unshare -m bash "$d/ns-start" --disable-agent --node-name="fixture-$i" --node-ip="$(addr "$i")" --advertise-address="$(addr "$i")" --tls-san="$(addr "$i")" --data-dir="$d/$i" --write-kubeconfig="$d/k$i" --disable=traefik,servicelb,metrics-server,coredns,local-storage "$@" >"$d/log$i" 2>&1 & pid[$i]=$!; }
+start(){ local i=$1;shift;mkdir -p "$d/$i";setsid ip netns exec "qg-vps-$i" unshare -m bash "$d/ns-start" --disable-agent --node-name="fixture-$i" --node-ip="$(addr "$i")" --advertise-address="$(addr "$i")" --tls-san="$(addr "$i")" --data-dir="$d/$i" --write-kubeconfig="$d/k$i" --disable=traefik,servicelb,metrics-server,coredns,local-storage "$@" >"$d/log$i" 2>&1 & pid[$i]=$!; }
 k(){ local i=$1;shift;ns 9 k3s kubectl --server="https://$(addr "$i"):6443" --kubeconfig="$d/k0" --request-timeout=4s "$@"; }
 et(){ local i=$1;shift;local cert="$d/$i/server/tls/etcd";ns "$i" "$ctl" --endpoints=https://127.0.0.1:2379 --cacert="$cert/server-ca.crt" --cert="$cert/client.crt" --key="$cert/client.key" --command-timeout=4s "$@"; }
 ready(){ local i=$1; for _ in {1..70};do if [[ $(k "$i" get --raw=/readyz 2>/dev/null) == ok ]];then return;fi;sleep 1;done;echo "API $i not ready" >&2;return 1; }
 voters(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==int(sys.argv[1]) and all(not x.get("isLearner") and x["name"] for x in r)' "$2"; }
 start 0 --cluster-init;ready 0
 for i in 2 4;do flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
- start "$i" --server="https://$(addr 0):6443" --token-file="$d/0/server/token" "${flags[@]}"
+ install -m0600 "$d/0/server/token" "$d/join$i"
+ start "$i" --server="https://$(addr 0):6443" --token-file="$d/join$i" "${flags[@]}"
  for _ in {1..75};do if voters 0 "$((i/2+1))" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$((i/2+1))";# Membership on 0 can precede the joining server exposing its own TLS
  # client listener. Wait for local read readiness before the health window.
  for _ in {1..45};do if et "$i" endpoint status >/dev/null 2>&1;then break;fi;sleep 1;done
@@ -73,3 +75,37 @@ ready 4;[[ $(k 4 get cm before-loss -o jsonpath='{.data.value}') == original ]];
 [[ $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]];et 2 endpoint health;et 4 endpoint health;voters 4 3
 ns 9 ping -c3 -W2 198.18.11.4 >/dev/null;for i in 2 4;do kill -0 "${pid[$i]}";done
 echo 'Embedded target: three voters; HOME isolated; VPS API read/write, both surviving etcd endpoints and separate WG tunnel passed'
+
+[[ $# == 1 ]] || exit 0
+member_ids(){ et "$1" member list -w json | python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==3 and all(not x.get("isLearner") for x in r);print(sorted((x["name"],x["ID"],x["peerURLs"]) for x in r))'; }
+members=$(member_ids 4)
+for i in 2 4;do
+ old=${pid[$i]};db="$d/$i/server/db/etcd/member/snap/db";[[ -s $db ]];before=$(stat -c '%d:%i' "$db")
+ kill -TERM -- "-$old";wait "$old" || :;unset 'pid[$i]';[[ ! -e /proc/$old ]]
+ # HOME plus either VPS unavailable leaves only one vote. An independent
+ # kernel tunnel is not a quorum or API health signal.
+ survivor=$((6-i));if et "$survivor" endpoint health >/dev/null 2>&1;then echo 'Unexpected quorum with one voter' >&2;exit 1;fi
+ ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
+ flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
+ start "$i" --server="https://$(addr 0):6443" --token-file="$d/join$i" "${flags[@]}"
+ [[ ${pid[$i]} != "$old" ]];if ! ready 4;then
+  python3 - "$d/log$i" <<'PYLOG'
+from pathlib import Path
+import sys
+s=Path(sys.argv[1]).read_text().lower()
+for term in ('failed to get ca certs','cacerts','192.0.2.10:6443','bootstrap','datastore','deadline exceeded','connection refused','no route to host','i/o timeout','managed etcd cluster membership','etcdserver: no leader'):
+ print(f'{term}: {s.count(term)}')
+PYLOG
+  # Change only the partition. Do not retry membership operations or change
+  # tokens, peers, datastore files, the API endpoint or the starter PID.
+  ip link set qgeb0 up;ready 4;for v in 0 2 4;do et "$v" endpoint health;[[ $(member_ids "$v") == "$members" ]];done
+  [[ $(stat -c '%d:%i' "$db") == "$before" ]];kill -0 "${pid[$i]}"
+  k 4 create cm home-restored-control --from-literal=value=control
+  echo "Negative result: HOME reconnection restored API writes and all three existing votes without another process restart" >&2
+  exit 1
+ fi
+ for v in 2 4;do et "$v" endpoint health;[[ $(member_ids "$v") == "$members" ]];done
+ [[ $(stat -c '%d:%i' "$db") == "$before" && $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]]
+ k 4 create cm "restarted-$i" --from-literal=value=recovered;[[ $(k 4 get cm "restarted-$i" -o jsonpath='{.data.value}') == recovered ]]
+ echo "Restarted initialized voter $i with HOME still isolated: IDs unchanged; quorum and external API write recovered"
+done

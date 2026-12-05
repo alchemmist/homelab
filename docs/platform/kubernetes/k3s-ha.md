@@ -302,3 +302,23 @@ independent routing checks. The external-agent test does not establish how an
 already initialized embedded voter or an API server restarts while its original
 join URL is down. Test that case with preserved node identities in isolation
 before deciding whether any server registration config must change.
+
+### Initialized server restart during the partition: not qualified
+
+The optional `embedded-vps-quorum.sh --restart-voters` is a fault experiment,
+not a passing acceptance test. In the 0/2/4 embedded fixture, after proved
+external API writes with HOME isolated, stopped only the etcd-only K3s process
+on 2. With one available vote a health proposal failed as expected, while the
+independent kernel WG ping still worked. Restarted 2 with the same data dir,
+name, IP, local token file and original HOME registration URL. The external API
+on 4 **did not return Ready within the test window**. A diagnostic repeat
+reported bootstrap and connection/timeout messages but no specific failed CA
+fetch. In the control run, reconnecting HOME's bridge port alone **also did not
+restore API 4 readiness in the observation window**. Consequently neither the
+registration URL nor HOME reachability is established as the sole cause; full
+membership recovery and an independent restart of 4 were not verified. Do not
+reset etcd, alter quorum rules or change production join URLs on this evidence.
+The earlier successful continuously running voter / separately restarted agent
+tests stand and do not imply server-restart recovery. Next discriminate component
+failures via per-member status/leader/term/applied index, process liveness,
+actual link reachability and local API readiness on 0 and 4 during recovery.
