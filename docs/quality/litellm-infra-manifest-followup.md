@@ -46,6 +46,26 @@ justification to widen either policy.
    CPU and memory floors for the actual image/asset check, then an owner-approved
    request that preserves startup under node pressure. No limit/request was
    fabricated.
+   The `require-existing-branding` gate was bounded from the Nginx container once
+   and reverted (`e5ce24c1c` -> `8543070a5`) precisely because this instruction had
+   already declined to fabricate the value; the finding is unchanged.
+4. **`use-namespace` on the `litellm` release, and the `unset-*-requirements`
+   pair on its Helm test Pods:** `charts/litellm` is upstream `litellm-helm` 1.105.1
+   (`charts/litellm/Chart.yaml`), not a Homelab-authored chart, and upstream states
+   `metadata.namespace` on some objects (the `-helm-test` ServiceAccount, the
+   Ingress, the Service) and omits it on others (the main ServiceAccount, the
+   Deployment). That half-pinning is what the finding reports. In-tree precedent
+   (`charts/syncthing`, `deploy/wiki-runtime/chart`) is to pin the whole chart or
+   none of it, because kube-linter links objects on (name, namespace) and a
+   half-pinned release invents `dangling-service`/`dangling-ingress`; verified on
+   `charts/syncthing`, where pinning one template alone was net zero and pinning
+   all of it closed three findings. Applying that here means editing upstream
+   templates, so it is held for the same fork-vs-upgrade decision as
+   `litellm-vendored-dependency-decisions.md`. The `unset-*-requirements` findings
+   name `litellm-test-connection` and `litellm-env-test` under `templates/tests/`,
+   which are `helm test` Pods off the deploy path. See
+   `docs/quality/use-namespace-residuals.md` for the render-context half of this
+   rule, which is not a chart defect at all.
 
 These residuals preserve the current working service contract and are not
 claims that the remaining findings have been resolved.
