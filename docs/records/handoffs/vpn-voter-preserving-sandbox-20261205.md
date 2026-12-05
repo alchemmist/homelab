@@ -39,3 +39,19 @@ or in-container filename. A missing database or unreadable process table blocks
 admission. This check is an additional veto, **not** a lifetime interlock: a
 process can close/reopen a database, and a snapshot does not fence future opens.
 Do not remove the service fence based on this evidence.
+
+Lifetime writer interlock candidate: `tools/watchdog/writer-gate/main.go`
+opens one preprovisioned root-owned inode read-only (no creation or truncation),
+requires exclusive nonblocking flock, then execs only the designated entrypoint.
+Isolated arm64 containerd trial (`tools/rehearsals/nl-writer-image-lock.sh`):
+used the primary chart's pinned multiarch image, an empty fixture directory,
+no host network, no production data. Both the shell entrypoint path and native
+`/app/x-ui` entrypoint produced a real x-ui process holding **both** the SQLite
+inode and lock inode. In both directions a separate contender exited at lock
+acquisition. On termination of the owner task and children the lock released.
+Also cross-built linux/amd64; did not run that variant. No production chart or
+service references the candidate. Keep the existing permit, process fence and
+socket/witness checks. Rollout requires pinning one stable, never replaced lock
+inode into both roots, verifying all start/restart paths, draining legacy
+ungated processes, and checking lock retention on upgrades and reloads. A busy
+lock is not authority to terminate a process or replace the lock file.
