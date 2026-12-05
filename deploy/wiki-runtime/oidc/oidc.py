@@ -15,17 +15,36 @@ from fastapi.responses import RedirectResponse
 
 if TYPE_CHECKING:
     import sqlite3
+    from contextlib import AbstractContextManager
+
+    from fastapi import FastAPI
+
+MAX_SUBJECT_LENGTH = 512
+SESSION_SECRET_BYTES = 32
 
 
 class WikiStore(Protocol):
     """Minimal storage facade needed by the OIDC flows."""
 
+    oidc_enabled: bool
+    local_owners: "set[str]"
+    lock: "AbstractContextManager[None]"
+    session_seconds: int
+
     def validate(self, username: str, password: str, role: str) -> object:
         """Verify credentials; ties into the legacy account store."""
         ...
 
+    def connect(self) -> "sqlite3.Connection":
+        """Open one storage connection as a context manager."""
+        ...
 
-def configure_store(store) -> None:
+    def digest(self, token: str) -> str:
+        """Return the storage-side digest of a session token."""
+        ...
+
+
+def configure_store(store: "WikiStore") -> None:
     """Install OIDC config; verify emergency owners exist before enabling."""
     store.oidc_enabled = bool(os.getenv("WIKI_OIDC_ISSUER"))
     store.local_owners = set(json.loads(os.getenv("WIKI_OIDC_LOCAL_OWNER_IDS", "[]")))
@@ -89,9 +108,16 @@ def create_account(store: "WikiStore", db: object, username: str, role: str) -> 
     return user_id
 
 
-def external_login(store, issuer, subject, username, role, links):
+def external_login(
+    store: "WikiStore",
+    issuer: str,
+    subject: object,
+    username: str,
+    role: str,
+    links: "dict[str, str]",
+) -> str:
     """Adopt a reviewed federated identity into a wiki session."""
-    if not subject or not isinstance(subject, str) or len(subject) > 512:
+    if not subject or not isinstance(subject, str) or len(subject) > MAX_SUBJECT_LENGTH:
         raise HTTPException(403, "Invalid identity subject")
     if role not in ("reader", "editor", "admin"):
         raise HTTPException(403, "No admitted role")
@@ -146,7 +172,14 @@ def request_role(
     return overrides.get(cast("str", claims_dict["sub"]), role)
 
 
-def install_oidc(app, store, origin, prefix, cookie_path, session_seconds) -> None:
+def install_oidc(
+    app: "FastAPI",
+    store: "WikiStore",
+    origin: str,
+    prefix: str,
+    cookie_path: str,
+    session_seconds: int,
+) -> None:
     """Mount the OIDC routes onto the given FastAPI application."""
     from authlib.integrations.starlette_client import OAuth
     from starlette.middleware.sessions import SessionMiddleware
@@ -156,7 +189,7 @@ def install_oidc(app, store, origin, prefix, cookie_path, session_seconds) -> No
         message = "OIDC issuer must be a fixed HTTPS URL"
         raise RuntimeError(message)
     secret = os.environ["WIKI_OIDC_SESSION_SECRET"]
-    if len(secret) < 32:
+    if len(secret) < SESSION_SECRET_BYTES:
         message = "OIDC state signing key is too short"
         raise RuntimeError(message)
     groups = json.loads(os.environ["WIKI_OIDC_GROUP_ROLES"])
@@ -184,7 +217,8 @@ def install_oidc(app, store, origin, prefix, cookie_path, session_seconds) -> No
     )
 
     @app.get("/api/auth/oidc/login")
-    async def start(request: Request):
+    async def start(request: Request) -> "RedirectResponse":
+        """Redirect the browser to the provider with PKCE state."""
         response = await client.authorize_redirect(
             request, origin + prefix + "/api/auth/oidc/callback"
         )
@@ -192,19 +226,26 @@ def install_oidc(app, store, origin, prefix, cookie_path, session_seconds) -> No
         return response
 
     @app.get("/api/auth/oidc/callback")
-    async def callback(request: Request):
+    async def callback(request: Request) -> "RedirectResponse":
+        """Exchange the authorization code and open the wiki session."""
         try:
             token = await client.authorize_access_token(request)
-            claims = token.get("userinfo")
+            claims = cast("dict[str, object]", token.get("userinfo"))
             role = request_role(claims, issuer, groups, overrides)
             raw = external_login(
-                store, issuer, claims["sub"], claims.get("preferred_username", ""), role, links
+                store,
+                issuer,
+                claims["sub"],
+                cast("str", claims.get("preferred_username", "")),
+                role,
+                links,
             )
         except HTTPException:
             raise
-        except Exception:
-            # Do not expose codes, JWTs, credentials or provider exception URLs.
-            raise HTTPException(401, "OIDC verification failed") from None
+        except Exception as error:
+            # Never surface codes, JWTs, credentials or provider exception URLs:
+            # the cause stays on the 401 path, FastAPI answers with JSON only.
+            raise HTTPException(401, "OIDC verification failed") from error
         request.session.clear()
         response = RedirectResponse(
             prefix + "/admin",
