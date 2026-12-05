@@ -68,3 +68,51 @@ def test_coordinated_voter_deferral_keeps_ambiguity_fenced(
         with pytest.raises(RuntimeError):
             advance()
         c.receipt.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "mode",
+    [
+        "voter-closing-admission",
+        "voter-starting-native",
+        "voter-stopping-native",
+        "voter-direct-admitting",
+        "voter-direct-committing",
+        "voter-return-needs-inspection",
+    ],
+)
+@pytest.mark.parametrize("reboot", [True, False])
+def test_interrupted_transaction_is_not_replayed(tmp_path, monkeypatch, mode, reboot):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    v = importlib.import_module("voter_cycle")
+    c = Mock()
+    monkeypatch.setattr(v.r, "boot_id", lambda: "new" if reboot else "old")
+    run = Mock()
+    monkeypatch.setattr(v.r, "run", run)
+    c.config = {"observe_direct_exit": True}
+    c.state = {
+        "mode": mode,
+        "serving_identity": {"sid": "original"},
+        "voter_boot": "old",
+        "voter_generation": "generation",
+    }
+    c.marker = tmp_path / "marker"
+    c.permit = tmp_path / "cluster"
+    c.direct_permit = tmp_path / "direct"
+    c.marker.write_text(json.dumps({"generation": "generation", "boot": "old"}))
+    barrier, auth, pid = Mock(), Mock(), Mock()
+    with pytest.raises(RuntimeError, match="reboot|interrupted handoff"):
+        v.advance(c, barrier, auth, pid)
+    for operation in (
+        barrier,
+        auth,
+        pid,
+        run,
+        c.save,
+        c.revoke_direct,
+        c._coordinated_return,
+    ):
+        operation.assert_not_called()
+    assert c.marker.is_file() and not c.direct_permit.exists()
