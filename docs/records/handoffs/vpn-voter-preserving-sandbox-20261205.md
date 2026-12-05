@@ -66,3 +66,28 @@ while native owned the lock failed at the gate. After native stop Kubernetes
 reacquired ownership. API write/read succeeded across native ownership, K3s
 PID unchanged, /readyz OK. Deleted the disposable VM. This tests the two launch
 paths, not the live controller, a new image version, VPN availability or HA.
+
+Legacy conversion negative control (`tools/rehearsals/nl-legacy-writer.sh`):
+started the pinned 3x-ui entrypoint without the gate in an isolated Linux VM.
+While the real x-ui held the synthetic DB, the proposed file lock was freely
+acquirable. The candidate database inode check correctly vetoed admission.
+After explicit old-task/children removal (no restarter in this fixture) the
+DB check passed. The gated native process then opened that same DB and excluded
+a competing flock; the single embedded voter accepted a write with unchanged
+server PID. After owner exit the DB and lock were free. This does not model an
+asynchronous legacy kubelet/systemd restart and is not live migration authority.
+
+Read-only production baseline (Dec 5): six Ready nodes; APIs advertised at
+10.250.0.1, 10.250.0.3, 10.250.0.41 and 192.168.0.23, none on either VPS.
+K3s snapshot inventory reports ready local snapshots at 09:00 UTC on nodes
+0/1/2; no restore performed. Both VPS route to each other's mesh address via
+wg-socrat, which is not an isolated HOME-loss test. NL CLI remains release
+48b0fb288, Moscow 16d400b23. Do not equate Git defaults with live releases.
+
+Additional Moscow blocker: in direct mode admission to withdrawal uses the
+full `direct_sockets.py public claim-id` check. A missing public TCP/443 socket
+can itself make the required full claim unprovable. An inconclusive claim must
+not be interpreted as permission to stop the sandbox. A future workload-only
+handoff needs separately rehearsed evidence for an already-gone owner, with
+replacement admission fenced and all potential competing sockets accounted for;
+never relax the full positive claim used for acceptance.
