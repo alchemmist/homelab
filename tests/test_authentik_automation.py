@@ -23,6 +23,8 @@ SIGNING_KEY = "unit-signing-key"
 ROOT = Path(__file__).resolve().parents[1]
 FILES = ROOT / "ansible/roles/authentik/files"
 spec = importlib.util.spec_from_file_location("automation", FILES / "automation.py")
+assert spec is not None
+assert spec.loader is not None
 a = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(a)
 
@@ -31,6 +33,7 @@ class Fake:
     """Fake application state driven by the automation module's API."""
 
     def __init__(self) -> None:
+        """Seed the fake Authentik state with one active owner."""
         self.users = [
             {
                 "pk": 5,
@@ -44,8 +47,15 @@ class Fake:
         self.tokens: list[dict[str, object]] = []
         self.writes: list[tuple[str, str, object]] = []
 
-    def __call__(self, token, method, path, data=None) -> object:
+    def __call__(
+        self,
+        token: object,
+        method: str,
+        path: str,
+        data: "dict[str, object] | None" = None,
+    ) -> object:
         """Serve a fake Authentik API call from the in-memory fixtures."""
+        del token
         endpoint, _, query = path.partition("?")
         parts = endpoint.strip("/").split("/")
         # Paths like "tokens/<pk>/view_key/" have more than two segments.
@@ -61,21 +71,10 @@ class Fake:
             return {"results": []}
         rows = {"users": self.users, "groups": self.groups, "tokens": self.tokens}[parts[1]]
         if method == "DELETE":
-            row = next(r for r in rows if str(r.get("pk")) == parts[2])
-            rows.remove(row)
-            self.tokens[:] = [t for t in self.tokens if t["user"] != row["pk"]]
+            self._delete(rows, parts)
             return None
         if method == "POST":
-            if parts[1] == "groups":
-                r = dict(pk="group-machine", users=[], **data)
-            elif parts[1] == "users":
-                r = dict(pk=7, uuid="machine-uuid", is_superuser=True, **data)
-                # The fake group rows always carry their member-list under "users".
-                cast("list[object]", self.groups[0]["users"]).append(r["pk"])
-            else:
-                r = dict(data)
-            rows.append(r)
-            return r
+            return self._post(rows, parts, data)
         if len(parts) > id_path_depth:
             if parts[-1] == "view_key":
                 return {"key": BOOTSTRAP_CREDENTIAL}
@@ -90,6 +89,31 @@ class Fake:
                 rows = [r for r in rows if r.get(key) == values[0]]
         return {"results": rows}
 
+    def _delete(self, rows: "list[dict[str, object]]", parts: "list[str]") -> None:
+        """Remove one row by pk and drop its tokens."""
+        row = next(r for r in rows if str(r.get("pk")) == parts[2])
+        rows.remove(row)
+        self.tokens[:] = [t for t in self.tokens if t["user"] != row["pk"]]
+
+    def _post(
+        self,
+        rows: "list[dict[str, object]]",
+        parts: "list[str]",
+        data: "dict[str, object] | None",
+    ) -> "dict[str, object]":
+        """Create one row; machine data always carries the reviewed defaults."""
+        payload = cast("dict[str, object]", data)
+        if parts[1] == "groups":
+            row: dict[str, object] = dict(pk="group-machine", users=[], **payload)
+        elif parts[1] == "users":
+            row = dict(pk=7, uuid="machine-uuid", is_superuser=True, **payload)
+            # The fake group rows always carry their member-list under "users".
+            cast("list[object]", self.groups[0]["users"]).append(row["pk"])
+        else:
+            row = dict(payload)
+        rows.append(row)
+        return row
+
 
 class BootstrapManifest(TypedDict):
     """Manifest captured by bootstrap.py via stdin."""
@@ -100,7 +124,7 @@ class BootstrapManifest(TypedDict):
 class AutomationTests(unittest.TestCase):
     """Validate the Authentik automation playbook behaviour on fake state."""
 
-    def root(self, d) -> Path:
+    def root(self, d: str) -> Path:
         """Create a 0700 root with fixture bootstrap credentials."""
         p = Path(d)
         p.chmod(0o700)
@@ -188,7 +212,7 @@ class AutomationTests(unittest.TestCase):
             with patch.object(a, "api", fake), pytest.raises(RuntimeError):
                 a.migrate(p, "check")
 
-    def bootstrap(self, p) -> BootstrapManifest:
+    def bootstrap(self, p: Path) -> BootstrapManifest:
         """Run bootstrap.py against a patched kubectl and return its manifest."""
         with (
             patch("sys.argv", ["bootstrap.py", str(p)]),
@@ -225,7 +249,7 @@ class AutomationTests(unittest.TestCase):
             with pytest.raises(SystemExit):
                 self.bootstrap(p)
 
-    def ready_retirement(self, p, fake) -> None:
+    def ready_retirement(self, p: Path, fake: "Fake") -> None:
         """Complete migration and record recovery evidence for retirement."""
         with patch.object(a, "api", fake), contextlib.redirect_stdout(io.StringIO()):
             a.migrate(p, "apply")
@@ -239,7 +263,7 @@ class AutomationTests(unittest.TestCase):
         a.save(p / "automation-api.json", j)
         (p / "bootstrap.py").write_text((FILES / "bootstrap.py").read_text())
 
-    def kube_read(self, args, **_kwargs):
+    def kube_read(self, args: "list[str]", **_kwargs: object) -> bytes:
         """Fake kubectl reads returning an empty secret or deployment."""
         if "secret" in args:
             return json.dumps({"data": {}, "metadata": {"annotations": {}}}).encode()
@@ -366,17 +390,21 @@ def test_bootstrap_source_guard_rejects_real_boundary_mutations(mutation: str) -
         for node in tree.body
         if isinstance(node, ast.If) and ast.unparse(node.test) == "automation_path.exists()"
     )
-    load, guard, removal = conditional.body
+    load_stmt, guard, removal = conditional.body
+    assert isinstance(load_stmt, ast.Assign)
+    assert isinstance(guard, ast.If)
+    assert isinstance(removal, ast.For)
+    assert isinstance(removal.iter, ast.List)
     if mutation == "password-key":
         removal.iter.elts.pop()
     elif mutation == "removal":
         removal.body = [ast.Pass()]
     elif mutation == "guard":
-        guard.test = ast.Constant(False)
+        guard.test = ast.Constant(value=False)
     elif mutation == "refusal":
         guard.body = [ast.Pass()]
     elif mutation == "journal":
-        load.value = ast.Constant(None)
+        load_stmt.value = ast.Constant(value=None)
     elif mutation == "manifest":
         manifest = next(
             node
@@ -386,6 +414,7 @@ def test_bootstrap_source_guard_rejects_real_boundary_mutations(mutation: str) -
                 isinstance(target, ast.Name) and target.id == "manifest" for target in node.targets
             )
         )
+        assert isinstance(manifest.value, ast.Dict)
         for index, key in enumerate(manifest.value.keys):
             if isinstance(key, ast.Constant) and key.value == "stringData":
                 manifest.value.values[index] = ast.Name(id="values", ctx=ast.Load())
