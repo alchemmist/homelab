@@ -203,3 +203,24 @@ HMAC path probe, the API accepted a write under native ownership, K3s retained
 its PID, and the fixture SSH coordinator acknowledged release only after the
 readmitted path passed. Fault tests deny ambiguous old exit, changed waiter,
 PID replacement before and container replacement after the wire check.
+
+Automatic timer cycle (lab only): `runtime/voter_cycle.py` is not dispatched by
+any production timer. Its disposable systemd adapter used a real K3s Deployment,
+barrier, loopback-only forced-command SSH coordinator, pinned Traefik and native
+Xray. The injector added a 24-second replacement startup delay and stopped only
+the positively observed serving container. From that point the injector only
+observed state and performed an API write. No manual permit removal, failback
+command, boot ticket or rewritten timer deadline. Four refusals, upstream TLS/WS
+101 and the exact terminal CRI receipt preceded barrier-protected withdrawal.
+The independently verified waiting process, release, same-boot marker generation,
+native socket PID and HMAC traffic check gated native acceptance. After the lab
+12-second cooldown the timer returned via the SSH coordinator; exact same-sandbox
+successor carried traffic. On the final run native acceptance was observed at
++52.1s, direct at +68.2s from fault injection; not downtime measurements. K3s
+PID unchanged, API write readable, durable claim and marker clear. Runtime
+default cooldown is 1800 seconds, not 12. This combined test did not simulate a
+real HOME outage or use production accounts. A production entrypoint must pin
+unit/gate provenance, prevent all competing start paths and qualify crash/reboot
+handling before enabling this policy. Ambiguous intermediate states are held,
+not replayed. Precommit witness unavailability is an acknowledged abort only
+if native identity, marker, permits and SSH session still agree.

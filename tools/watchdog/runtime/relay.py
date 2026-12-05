@@ -43,6 +43,10 @@ def persistent_number(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
 
 
+class PrecommitWitnessUnavailable(RuntimeError):
+    """Independent authentication failed before native withdrawal began."""
+
+
 class Diagnosis(TypedDict, total=False):
     """Autonomous classification of why four data-path failures occurred."""
 
@@ -795,6 +799,8 @@ class Controller:
                 handoff(lock)
                 mode_value = self.state["mode"]
                 if self.config.get("persistent_witness"):
+                    if mode_value not in ("kubernetes", "native"):
+                        raise RuntimeError("Unknown outcome; retaining coordinator claim")
                     stdin.write(
                         b"COMMIT\n" if mode_value == "kubernetes" else b"ABORT\n"
                     )
@@ -834,7 +840,10 @@ class Controller:
             if os.path.lexists(self.direct_permit) or os.path.lexists(self.permit):
                 raise RuntimeError("Cluster admission already open")
         fenced()
-        authenticate()
+        try:
+            authenticate()
+        except (RuntimeError, OSError, subprocess.SubprocessError) as err:
+            raise PrecommitWitnessUnavailable("Native precommit witness unavailable") from err
         try:
             with barrier():
                 locked()
@@ -1129,6 +1138,10 @@ class Controller:
                     self.save(return_after=now + 1800)
                     self.warm_return()
             return
+        self._supervise_cluster()
+
+    def _supervise_cluster(self, *, preserve_worker: bool = False) -> None:
+        """Classify serving-path samples, optionally without worker-level activation."""
         if self.state["mode"] != "kubernetes":
             msg = "Uncertain transition; inspect receipts, do not replay"
             raise RuntimeError(msg)
@@ -1192,6 +1205,9 @@ class Controller:
                             self.receipt(reason, error=type(err).__name__, local_probe=self.last_probe, previous_owner_exit=evidence)
                         self.save(activation_hold=reason, previous_owner_exit=evidence)
                         return
+                if preserve_worker:
+                    self.save(activation_hold="existing-owner-preserved", previous_owner_exit=None)
+                    return
                 self.activate("four data-path failures; " + diagnosis["scope"])
 
     def status(self) -> dict[str, object]:

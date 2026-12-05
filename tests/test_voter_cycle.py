@@ -1,0 +1,70 @@
+"""Pin the distinction between an acknowledged precommit abort and an ambiguous hold."""
+
+import importlib
+import json
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "unchanged",
+        "owner-changed",
+        "permit-reappeared",
+        "marker-changed",
+        "after-mutation",
+    ],
+)
+def test_coordinated_voter_deferral_keeps_ambiguity_fenced(
+    tmp_path, monkeypatch, fault
+):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    v = importlib.import_module("voter_cycle")
+    c = Mock()
+    monkeypatch.setattr(v.r, "boot_id", lambda: "fixture")
+    c.config = {"observe_direct_exit": True}
+    c.state = {
+        "mode": "native",
+        "serving_identity": {"sid": "original"},
+        "voter_boot": "fixture",
+        "voter_generation": "generation",
+        "return_after": 0,
+        "native_pid": "42",
+    }
+    c.marker = tmp_path / "marker"
+    c.permit = tmp_path / "cluster"
+    c.direct_permit = tmp_path / "direct"
+    c.marker.write_text(json.dumps({"generation": "generation", "boot": "fixture"}))
+    session = Mock()
+    session.poll.return_value = None
+    c._coordinated_return.side_effect = lambda cb: cb(session)
+
+    def readmit(*args, **kwargs):
+        if fault == "permit-reappeared":
+            c.direct_permit.touch()
+        if fault == "marker-changed":
+            c.marker.write_text("{}")
+        if fault == "after-mutation":
+            raise RuntimeError("postcommit failure")
+        raise v.r.PrecommitWitnessUnavailable("fixture")
+
+    c._readmit_direct_workload.side_effect = readmit
+    ids = iter(("42", "43" if fault == "owner-changed" else "42"))
+
+    def advance():
+        v.advance(c, Mock(), Mock(), lambda: next(ids))
+
+    if fault == "unchanged":
+        advance()
+        c.receipt.assert_called_once_with(
+            "return-deferred", reason="voter-native-witness-unavailable"
+        )
+    else:
+        with pytest.raises(RuntimeError):
+            advance()
+        c.receipt.assert_not_called()
