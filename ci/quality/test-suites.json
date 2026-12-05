@@ -269,6 +269,7 @@
       "tests/test_syncthing_browser_publication.py",
       "tests/test_syncthing_browser_wire.py",
       "tests/test_syncthing_namespace_pinning.py",
+      "tests/test_traefik_edge_selectorless_backing.py",
       "tests/test_syncthing_scheduling.py",
       "tests/test_tavrik_chart.py",
       "tests/test_tavrik_cleanup.py",
