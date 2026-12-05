@@ -316,6 +316,48 @@ contain the listening-port truth, and no offline change can assert it. That one
 is genuinely owner-only.
 
 
+### socrat-home: the port-80 fix I proposed is not possible from chart side
+
+I had recorded this as "likely a one-line `service.targetPort` change, pending
+image verification". The verification says no, and the reason is worth writing
+down because it is not obvious from any file in the repository.
+
+`skopeo` reaches `harbor.socrat.alchemmist.xyz` **anonymously** - no credentials
+were ever needed for this registry, which means the digests I filed under "needs
+Harbor credentials" have been resolvable the whole time. Reading the pinned
+config and every one of the 9 layers of
+`harbor.socrat.alchemmist.xyz/homelab/socrat-home@sha256:41e26b08...` (the digest
+the values file already carries) gives:
+
+```
+etc/nginx/nginx.conf:      user  nginx;          # root master, drops to nginx
+etc/nginx/conf.d/default.conf:  listen  80;      # layer 1, no later layer overrides it
+```
+
+So nginx really does listen on 80, and the container still needs a root master to
+bind it. But the fix I proposed cannot work. The chart mounts only
+`/etc/nginx/conf.d/00-access-logging.conf` and four static assets, every one of
+them `readOnly: true` with a `subPath` - so there is no way to override
+`default.conf`, and even if the mount were writable, nginx binds `listen 80` from
+the baked config before it reads anything the chart controls. Setting
+`service.targetPort: 8080` would not move the listen port; it would repoint the
+Service and the readiness probe at a socket nothing is bound to. That is the same
+silent-breakage shape as netbird, caught here before anyone shipped it.
+
+`privileged-ports` on `socrat-home` is therefore **not fixable in the manifests at
+all** in this repository. It needs either a rebuilt image (nginx listening 8080
+with a non-root `user`/`pid`, i.e. the same shape as the netbird `-rootless`
+variant, which upstream ships and this one does not) or an accepted disposition.
+Building the image is a container-build decision, not a chart edit, so it is not
+mine to make.
+
+One correction to the note above: `deny-cluster-signup` is the *only* barrier for
+netbird precisely because netbird has a writable-config-free image with a rootless
+variant published. socrat-home has neither the variant nor a writable config
+mount, which is why two findings that both read "container uses port 80" land in
+different buckets: netbird is a five-file coordinated change, socrat-home is not
+fixable from source at all.
+
 ### Why the netbird dashboard fix is not a one-line change
 
 The `-rootless` swap verifies cleanly against the **actually deployed** tag
