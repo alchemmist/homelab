@@ -25,20 +25,22 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 
 ### Parallel route and evidence lanes
 
-Two independent roots (`route-format` and `dns-baseline`) start alongside
-`graph`. The following edges are fail-fast prerequisites, not artifact transfers.
+`graph` is the only root. After it passes, `route-format` and `dns-baseline`
+start independently alongside the existing first-wave checks. The following edges are fail-fast prerequisites, not artifact transfers.
 The new jobs promote selected formerly local fast-suite fixtures; they never
 probe production. Existing required nodes retain their trusted contracts.
 
 ```mermaid
 flowchart LR
-  format[route-format] --> content[route-content]
+  graph --> format[route-format]
+  graph --> dns[dns-baseline]
+  format --> content[route-content]
   format --> services[route-services]
   content --> assembly[route-assembly]
   services --> assembly
   graph --> parity[ingress-parity] --> assembly
   graph --> witness[production-witness-contracts] --> health[route-health]
-  dns[dns-baseline] --> health
+  dns --> health
   assembly --> survivor[survivor-evidence]
   health --> survivor --> freeze[reconciliation-evidence] --> decision[canary-decision]
 ```

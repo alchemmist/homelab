@@ -505,8 +505,8 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     needs = {
         "canary-decision": ["reconciliation-evidence"],
         "production-witness-contracts": ["graph"],
-        "route-format": [],
-        "dns-baseline": [],
+        "route-format": ["graph"],
+        "dns-baseline": ["graph"],
         "route-content": ["route-format"],
         "route-services": ["route-format"],
         "route-assembly": ["route-content", "route-services", "ingress-parity"],
@@ -534,6 +534,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "dependencies": ["ownership", "javascript"],
         "tests-medium": ["ownership", "docker", "workflow", "shell"],
     }
+    assert {name for name, node in graph.items() if not node.get("needs")} == {"graph"}
     assert set(graph) == {"graph", *needs}
     assert graph["dependencies"]["policy"]["blocking"] is True
     assert graph["tests-medium"]["policy"]["blocking"] is True

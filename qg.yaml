@@ -295,11 +295,13 @@ nodes:
     results:
       native: reports/ansible.json
   route-format:
+    needs: [graph]
     title: Route bundle invariants
     profile: default
     policy: *id001
     run: make route-format
   dns-baseline:
+    needs: [graph]
     title: DNS baseline provenance
     profile: default
     policy: *id001
