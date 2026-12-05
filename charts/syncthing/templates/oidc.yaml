@@ -1,7 +1,9 @@
 {{- if .Values.browserOIDC.enabled }}
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: syncthing-browser-oidc}
+metadata:
+  name: syncthing-browser-oidc
+  namespace: {{ .Release.Namespace | quote }}
 spec:
   replicas: 1
   selector: {matchLabels: {app: syncthing-browser-oidc}}
@@ -92,7 +94,9 @@ spec:
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: syncthing-oidc-bridge}
+metadata:
+  name: syncthing-oidc-bridge
+  namespace: {{ .Release.Namespace | quote }}
 data:
   nginx.conf: |
     pid /tmp/nginx.pid;
@@ -120,7 +124,9 @@ data:
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: syncthing-browser-oidc}
+metadata:
+  name: syncthing-browser-oidc
+  namespace: {{ .Release.Namespace | quote }}
 spec:
   selector: {app: syncthing-browser-oidc}
   ports: [{name: http, port: 80, targetPort: http}]

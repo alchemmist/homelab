@@ -50,7 +50,22 @@ PINS = {
     # image in this same release. No image, port, probe, arg, env, mount, selector,
     # replica, securityContext or object-set change: the resources map is the only
     # delta, so the render digest moves on nothing else.
-    "syncthing": "748bebc3d51f98784727b946a9accfe27670ed2748933c5ec286dbd0e98d9e2f",
+    #
+    # Second delta, metadata.namespace only. Six of the fourteen rendered objects
+    # carried no metadata.namespace while eight did, so kube-linter's resolver could
+    # not always link them: it reported use-namespace x2 on the unpinned
+    # syncthing-browser-oidc Deployment/Service, plus dangling-ingress for the Ingress
+    # whose backend Service it could not resolve. Pinning only templates/oidc.yaml was
+    # net zero - use-namespace closed and dangling-service appeared, the half-pinned
+    # resolver breakage seen on wiki-runtime. Pinning all objects the chart renders
+    # (oidc.yaml x3, the selector-less Endpoints in service.yaml, the basicAuth Secret)
+    # closes use-namespace x2 and dangling-ingress with no new finding; the 2 residual
+    # dangling-service findings predate this change and are the selector-less
+    # syncthing-sync Services, which are correct by design (each Service is pinned to
+    # one node-local instance via its matching Endpoints object) and unresolvable by a
+    # single-release linter. Each of the six gains exactly one namespace line and
+    # nothing else; the digested object set, names, and every spec field are unchanged.
+    "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
     "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
