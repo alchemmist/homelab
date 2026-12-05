@@ -4,7 +4,6 @@ import contextlib
 import importlib.util
 import io
 import json
-import os
 import sqlite3
 import subprocess
 import sys
@@ -15,6 +14,8 @@ from types import ModuleType
 from unittest.mock import patch
 
 import pytest
+
+from ci.quality.closed_root_backend import entries
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +30,9 @@ RECEIVED_BYTES_SENTINEL = 40000
 def load(name: str, filename: str) -> ModuleType:
     """Test behavior for load."""
     spec = importlib.util.spec_from_file_location(name, ROOT / "ci/vpn" / filename)
+    if spec is None or spec.loader is None:
+        failure = "vpn helper missing or unloadable"
+        raise SystemExit(failure)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -44,11 +48,14 @@ class HardeningTests(unittest.TestCase):
     def fixture(self, path: Path) -> sqlite3.Connection:
         con = sqlite3.connect(path)
         con.executescript("""
-        CREATE TABLE inbounds(id INTEGER, port INTEGER, protocol TEXT, enable INTEGER,
-          stream_settings TEXT, settings TEXT, up INTEGER, down INTEGER, last_traffic_reset_time INTEGER);
+        CREATE TABLE inbounds(
+          id INTEGER, port INTEGER, protocol TEXT, enable INTEGER,
+          stream_settings TEXT, settings TEXT, up INTEGER, down INTEGER,
+          last_traffic_reset_time INTEGER);
         CREATE TABLE clients(id INTEGER, secret TEXT);
         CREATE TABLE client_inbounds(client_id INTEGER, inbound_id INTEGER);
-        CREATE TABLE hosts(id INTEGER, address TEXT, inbound_id INTEGER, is_disabled INTEGER);
+        CREATE TABLE hosts(
+          id INTEGER, address TEXT, inbound_id INTEGER, is_disabled INTEGER);
         INSERT INTO clients VALUES(1,'PRIVATE_TEST_SENTINEL');
         INSERT INTO client_inbounds VALUES(1,1);
         INSERT INTO hosts VALUES(1,'192.0.2.1',1,0);
@@ -138,7 +145,7 @@ class HardeningTests(unittest.TestCase):
                     backup.execute("SELECT COUNT(*) FROM clients").fetchone()[0]
                     == FIXTURE_IDENTITY_COUNT
                 )
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Backup state must be empty"):
                 inventory.inspect(path, state)
             con.close()
 
@@ -149,12 +156,12 @@ class HardeningTests(unittest.TestCase):
             self.fixture(path).close()
             link = root / "link"
             link.symlink_to(path)
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Symlinks are not allowed"):
                 inventory.inspect(link)
             state = root / "state"
             state.mkdir(mode=0o755)
             state.chmod(0o755)
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="caller-owned, mode 0700"):
                 inventory.inspect(path, state)
 
     def test_rules_only_count_two_ports(self) -> None:
@@ -185,7 +192,7 @@ class HardeningTests(unittest.TestCase):
         left = [{"rule": {"handle": 1, "expr": [{"counter": {"packets": 1, "bytes": 20}}]}}]
         right = [{"rule": {"handle": 2, "expr": [{"counter": {"packets": 7, "bytes": 80}}]}}]
         assert audit.plan(left) == audit.plan(right)
-        right[0]["rule"]["expr"].append({"drop": None})
+        entries(right[0]["rule"]["expr"]).append({"drop": None})
         assert audit.plan(left) != audit.plan(right)
 
     def test_unowned_table_refused(self) -> None:
@@ -200,9 +207,11 @@ class HardeningTests(unittest.TestCase):
                 }
             ]
         }
-        with patch.object(audit, "run", return_value=json.dumps(payload)):
-            with pytest.raises(ValueError):
-                audit.read_table()
+        with (
+            patch.object(audit, "run", return_value=json.dumps(payload)),
+            pytest.raises(ValueError, match="Unowned table comment"),
+        ):
+            audit.read_table()
 
     def test_nft_106_missing_comment_requires_exact_policy(self) -> None:
         objects = audit.expected_objects()
@@ -210,8 +219,8 @@ class HardeningTests(unittest.TestCase):
         objects[-1]["rule"]["expr"][0]["match"]["right"]["set"].reverse()
         objects[-1]["rule"]["expr"][-1]["counter"] = {"packets": 5, "bytes": 100}
         audit.validate_objects(objects)
-        objects[-1]["rule"]["expr"].append({"drop": None})
-        with pytest.raises(ValueError):
+        entries(objects[-1]["rule"]["expr"]).append({"drop": None})
+        with pytest.raises(ValueError, match="not the exact owned counter policy"):
             audit.validate_objects(objects)
 
     def test_readback_finalizes_without_any_remote_write(self) -> None:
@@ -234,26 +243,25 @@ class HardeningTests(unittest.TestCase):
                 assert not (state / "uncertain.json").exists()
 
     def test_apply_refuses_wrong_host_and_bad_hash(self) -> None:
-        with patch.object(audit.socket, "gethostname", return_value="socrat-0"):
-            with pytest.raises(ValueError):
-                audit.apply("bad", None)
+        with (
+            patch.object(audit.socket, "gethostname", return_value="socrat-0"),
+            pytest.raises(ValueError, match="Apply requires root on socrat-2"),
+        ):
+            audit.apply("bad", None)
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp).resolve() / "state"
+            # Root is checked independently of the current CI uid.
             with (
                 patch.object(audit.socket, "gethostname", return_value="socrat-2"),
-                patch.object(audit.os, "geteuid", return_value=os.geteuid()),
+                patch.object(audit.os, "geteuid", return_value=0),
                 patch.object(audit, "read_table", return_value=None),
+                patch.object(audit.helpers, "private_directory", side_effect=lambda _: state),
                 patch.object(audit, "run") as run,
             ):
-                # Root is checked independently of the current CI uid.
-                with (
-                    patch.object(audit.os, "geteuid", return_value=0),
-                    patch.object(audit.helpers, "private_directory", side_effect=lambda _: state),
-                ):
-                    state.mkdir(mode=0o700)
-                    with pytest.raises(ValueError):
-                        audit.apply("wrong", state)
-                    run.assert_not_called()
+                state.mkdir(mode=0o700)
+                with pytest.raises(ValueError, match="Fresh exact plan hash required"):
+                    audit.apply("wrong", state)
+                run.assert_not_called()
 
     def test_cli_renders_expected_counter_policy(self) -> None:
         """Exercise the real entrypoint, not just its importable main function."""
@@ -299,18 +307,21 @@ class PathCheckTests(unittest.TestCase):
             "https://vpn.alchemmist.xyz/sub/secret",
             "https://wiki.socrat.alchemmist.xyz:444/",
         ):
-            with pytest.raises(ValueError):
+            with pytest.raises(
+                ValueError,
+                match=r"Only approved public HTTPS endpoints|VPN subscription/panel",
+            ):
                 probe.endpoint(url)
 
     def test_address_control_cannot_scan_arbitrary_destinations(self) -> None:
         probe = load("path_check_address", "vpn-path-check.py")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Explicit controls are limited to the two approved"):
             probe.check(
                 "https://wiki.socrat.alchemmist.xyz/",
                 "control",
                 control_address="192.0.2.1",
             )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Explicit controls are limited to the two approved"):
             probe.check(
                 "https://wiki.socrat.alchemmist.xyz/",
                 "control",
@@ -432,12 +443,12 @@ class RealityPlanTests(unittest.TestCase):
             stream = json.loads(_text(changed["inbounds"][0]["stream_settings"]))
             stream[field] = value
             changed["inbounds"][0]["stream_settings"] = json.dumps(stream)
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Unexpected transport or disabled inbound"):
                 planner.build(changed, policy)
         stream = json.loads(_text(config["inbounds"][0]["stream_settings"]))
         stream["realitySettings"]["serverNames"] = ["www.sony.com"]
         config["inbounds"][0]["stream_settings"] = json.dumps(stream)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unexpected client-visible SNI"):
             planner.build(config, policy)
 
     def test_ambiguous_target_and_scope_changes_stop(self) -> None:
@@ -445,8 +456,8 @@ class RealityPlanTests(unittest.TestCase):
         stream = json.loads(_text(config["inbounds"][0]["stream_settings"]))
         stream["realitySettings"]["dest"] = "www.intel.com:443"
         config["inbounds"][0]["stream_settings"] = json.dumps(stream)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Ambiguous REALITY target schema"):
             planner.build(config, policy)
         policy["newVpsOrPublicIp"] = True
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unsupported scope"):
             planner.build(config, policy)
