@@ -152,6 +152,11 @@ class Image:
         # `save(buf, WEBP_FORMAT, lossless=True, ...)`, which is valid Pillow.
         ...
 
+def frombytes(mode: str, size: Sequence[int], data: bytes) -> Image:
+    # Pillow's module-level raw-image factory: build an image from a flat byte buffer.
+    # Only the shape check-llm-vision's noise-bitmap path uses is declared.
+    ...
+
 def new(mode: str, size: Sequence[int], color: object = ...) -> Image:
     # Create a fresh image in the given mode, filled with the given colour. The
     # authwall tests call it with a flat RGB tuple to synthesise PNG uploads; the
