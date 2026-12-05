@@ -9,7 +9,6 @@ import argparse
 import hashlib
 import ipaddress
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -25,12 +24,19 @@ UPSTREAM_IP = "10.250.0.3"
 UPSTREAM_PORT = 443
 SSH_ADDR = "10.250.0.2"
 SSH_PORTS = {22, 2222}
+IPv4_VERSION = 4
+MIN_OVERLAY_PREFIXLEN = 16
+MAX_OVERLAY_PREFIXLEN = 24
+MIN_CLIENT_MEM_MIB = 32
+MIN_FRONTEND_MEM_MIB = 16
+DISTINCT_FAILURE_DOMAINS = 2
+MAX_COMBINED_MEM_MIB = 128
 CLIENT_MEM = "96m"
 FRONTEND_MEM = "32m"
 HEADROOM_MIB = 256
 VPS_OBSERVED_KIB = 455948
-OVERLAY_TOKEN = "__NB_OVERLAY_IP__"
-URL_TOKEN = "__MANAGEMENT_URL__"
+OVERLAY_PLACEHOLDER = "__NB_OVERLAY_IP__"
+URL_PLACEHOLDER = "__MANAGEMENT_URL__"
 FORBIDDEN_IFACES = {
     "wg-socrat",
     "cni0",
@@ -199,11 +205,14 @@ def validate(facts: dict[str, object]) -> dict[str, object]:
         "hosts",
     }
     require(ok=set(facts) == allowed, message="unexpected or missing fact keys")
-    overlay = ipaddress.ip_network(cast("str", facts["overlay_cidr"]), strict=True)
+    overlay = cast(
+        "ipaddress.IPv4Network",
+        ipaddress.ip_network(cast("str", facts["overlay_cidr"]), strict=True),
+    )
     require(
-        ok=overlay.version == 4
+        ok=overlay.version == IPv4_VERSION
         and overlay.subnet_of(ipaddress.IPv4Network("100.64.0.0/10"))
-        and 16 <= overlay.prefixlen <= 24,
+        and MIN_OVERLAY_PREFIXLEN <= overlay.prefixlen <= MAX_OVERLAY_PREFIXLEN,
         message="overlay must be a CGNAT IPv4 /16 through /24",
     )
     for prefix in PROTECTED:
@@ -268,16 +277,16 @@ def validate(facts: dict[str, object]) -> dict[str, object]:
             message="management_url must be https://hostname",
         )
     require(
-        ok=parse_mib(cast("str", facts["client_memory"])) >= 32,
+        ok=parse_mib(cast("str", facts["client_memory"])) >= MIN_CLIENT_MEM_MIB,
         message="client memory cap too small",
     )
     require(
-        ok=parse_mib(cast("str", facts["frontend_memory"])) >= 16,
+        ok=parse_mib(cast("str", facts["frontend_memory"])) >= MIN_FRONTEND_MEM_MIB,
         message="frontend memory cap too small",
     )
     hosts = _host_map(facts)
     require(
-        ok=len({hosts[name]["failure_domain"] for name in HOSTS}) == 2,
+        ok=len({hosts[name]["failure_domain"] for name in HOSTS}) == DISTINCT_FAILURE_DOMAINS,
         message="failure domains must differ",
     )
     for host in hosts.values():
@@ -370,25 +379,24 @@ def blockers_for(facts: dict[str, object]) -> tuple[list[str], list[str]]:
     if vps["mem_available_kib"] == VPS_OBSERVED_KIB:
         notes.append("socrat-2 MemAvailable is 446 MiB (455948 KiB)")
     else:
-        notes.append(
-            "socrat-2 MemAvailable is %.0f MiB (%d KiB)"
-            % (avail, cast("int", vps["mem_available_kib"]))
-        )
+        vps_kib = cast("int", vps["mem_available_kib"])
+        notes.append(f"socrat-2 MemAvailable is {avail:.0f} MiB ({vps_kib} KiB)")
     notes.append(
-        "client cap %s plus frontend cap %s; %d MiB headroom required on the VPS"
-        % (facts["client_memory"], facts["frontend_memory"], HEADROOM_MIB)
+        f"client cap {facts['client_memory']} plus frontend cap {facts['frontend_memory']}; "
+        f"{HEADROOM_MIB} MiB headroom required on the VPS"
     )
-    if need > 128 or avail < need + HEADROOM_MIB:
+    if need > MAX_COMBINED_MEM_MIB or avail < need + HEADROOM_MIB:
         blockers.append(
-            "socrat-2: memory caps do not fit inside 446 MiB with %d MiB headroom" % HEADROOM_MIB
+            f"socrat-2: memory caps do not fit inside 446 MiB with {HEADROOM_MIB} MiB headroom"
         )
+    ssh_port = cast("int", facts["ssh_port"])
     notes.append(
-        "SSH %s:%d is INPUT on socrat-2 and FORWARD only on socrat-0; route HA is false"
-        % (SSH_ADDR, cast("int", facts["ssh_port"]))
+        f"SSH {SSH_ADDR}:{ssh_port} is INPUT on socrat-2 and FORWARD only on socrat-0; "
+        "route HA is false"
     )
     notes.append(
-        "Grafana listeners are separate overlay destinations on TCP %d, upstream %s:%d"
-        % (FRONTEND_PORT, UPSTREAM_IP, UPSTREAM_PORT)
+        f"Grafana listeners are separate overlay destinations on TCP {FRONTEND_PORT}, "
+        f"upstream {UPSTREAM_IP}:{UPSTREAM_PORT}"
     )
     return blockers, notes
 
@@ -404,10 +412,7 @@ def bind_allowed(address: object, overlay_cidr: object) -> bool:
         return False
     if addr not in overlay:
         return False
-    for prefix in PROTECTED:
-        if addr in ipaddress.ip_network(prefix):
-            return False
-    return True
+    return all(addr not in ipaddress.ip_network(prefix) for prefix in PROTECTED)
 
 
 def roles(facts: dict[str, object]) -> dict[str, dict[str, object]]:
@@ -432,43 +437,41 @@ def _nft(host: dict[str, object], facts: dict[str, object]) -> str:
         f"add table ip {TABLE}",
         f"add chain ip {TABLE} input {{ type filter hook input priority -50; policy accept; }}",
         f"add chain ip {TABLE} forward {{ type filter hook forward priority -50; policy accept; }}",
-        f"add chain ip {TABLE} postrouting {{ type nat hook postrouting priority 90; policy accept; }}",
-        'add rule ip %s input iifname "%s" ip daddr %s tcp dport %d ct state new,established accept'
-        % (TABLE, iface, OVERLAY_TOKEN, port),
+        (
+            f"add chain ip {TABLE} postrouting "
+            "{ type nat hook postrouting priority 90; policy accept; }"
+        ),
+        (
+            f'add rule ip {TABLE} input iifname "{iface}" ip daddr {OVERLAY_PLACEHOLDER} '
+            f"tcp dport {port} ct state new,established accept"
+        ),
         f'add rule ip {TABLE} input iifname "{iface}" ct state established,related accept',
         f'add rule ip {TABLE} input iifname "{iface}" drop',
-        'add rule ip %s input iifname != "%s" tcp dport %d drop' % (TABLE, iface, port),
+        (f'add rule ip {TABLE} input iifname != "{iface}" tcp dport {port} drop'),
     ]
     if host["name"] == "socrat-0":
         lines.append(
-            'add rule ip %s forward iifname "%s" oifname "%s" ip daddr %s tcp dport %d ct state new,established accept'
-            % (
-                TABLE,
-                iface,
-                host["egress_iface"],
-                facts["ssh_address"],
-                cast("int", facts["ssh_port"]),
-            )
+            f'add rule ip {TABLE} forward iifname "{iface}" '
+            f'oifname "{cast("str", host["egress_iface"])}" '
+            f"ip daddr {cast('str', facts['ssh_address'])} "
+            f"tcp dport {cast('int', facts['ssh_port'])} "
+            "ct state new,established accept"
         )
         lines.append(
             f'add rule ip {TABLE} forward oifname "{iface}" ct state established,related accept'
         )
         lines.append(
-            'add rule ip %s postrouting iifname "%s" oifname "%s" ip daddr %s tcp dport %d snat to %s'
-            % (
-                TABLE,
-                iface,
-                host["egress_iface"],
-                facts["ssh_address"],
-                cast("int", facts["ssh_port"]),
-                host["snat_address"],
-            )
+            f'add rule ip {TABLE} postrouting iifname "{iface}" '
+            f'oifname "{cast("str", host["egress_iface"])}" '
+            f"ip daddr {cast('str', facts['ssh_address'])} "
+            f"tcp dport {cast('int', facts['ssh_port'])} "
+            f"snat to {cast('str', host['snat_address'])}"
         )
     lines.append(f'add rule ip {TABLE} forward iifname "{iface}" drop')
     body = "\n".join(lines) + "\n"
     return f"""#!/bin/sh
 set -eu
-if grep -F -q '{OVERLAY_TOKEN}' "$0"; then
+if grep -F -q '{OVERLAY_PLACEHOLDER}' "$0"; then
     echo 'refusing to load {TABLE} before the overlay address is enrolled' >&2
     exit 1
 fi
@@ -488,19 +491,20 @@ def assign_overlay(script: str, address: object, overlay_cidr: object) -> str:
         ok=bind_allowed(address, overlay_cidr),
         message="overlay address is not a dedicated NetBird address",
     )
-    require(ok=script.count(OVERLAY_TOKEN) >= 1, message="firewall script lost its overlay token")
+    require(
+        ok=script.count(OVERLAY_PLACEHOLDER) >= 1,
+        message="firewall script lost its overlay token",
+    )
     concrete = str(ipaddress.ip_address(cast("str", address)))
-    concrete_script: str = script.replace(OVERLAY_TOKEN, concrete)
+    concrete_script: str = script.replace(OVERLAY_PLACEHOLDER, concrete)
     return concrete_script
 
 
 def firewall_rules(script: str, chain: str) -> list[str]:
     """Extract the rules declared for the given nftables chain from the script."""
-    rules = []
-    for line in script.splitlines():
-        if line.startswith(f"add rule ip {TABLE} {chain} "):
-            rules.append(line)
-    return rules
+    return [
+        line for line in script.splitlines() if line.startswith(f"add rule ip {TABLE} {chain} ")
+    ]
 
 
 def _up_script(facts: dict[str, object]) -> str:
@@ -550,12 +554,13 @@ set -- \
     --enable-ssh-local-port-forwarding=false \
     --enable-ssh-remote-port-forwarding=false \
     --disable-ipv6=true
-if [ "${{NB_DISABLE_SERVER_ROUTES:-}}" = true ]; then
+if [ "${{NB_DISABLE_SERVER_ROUTES:-}}" = true ]
+then
     set -- "$@" --disable-server-routes=true
 fi
 "$NB" up "$@"
 wait "$pid"
-""".format(facts["interface"], forbidden, URL_TOKEN)
+""".format(facts["interface"], forbidden, URL_PLACEHOLDER)
 
 
 def _frontend_source(facts: dict[str, object]) -> str:
@@ -566,14 +571,14 @@ import socket
 import ssl
 import sys
 
-NAME = %r
-PORT = %d
-UPSTREAM_IP = %r
-UPSTREAM_PORT = %d
-OVERLAY = %r
+NAME = {name!r}
+PORT = {port}
+UPSTREAM_IP = {upstream_ip!r}
+UPSTREAM_PORT = {upstream_port}
+OVERLAY = {overlay!r}
 CERT = "/etc/netbird-host-router/frontend.crt"
 KEY = "/etc/netbird-host-router/frontend.key"
-PROTECTED = %r
+PROTECTED = {protected!r}
 
 
 def bind_allowed(address):
@@ -614,7 +619,12 @@ def header_host(payload):
 def admit(sni, host_header):
     if not isinstance(sni, str) or sni.lower() != NAME:
         return False
-    return header_host(b"GET / HTTP/1.1\\r\\nHost: " + host_header.encode("ascii", "replace") + b"\\r\\n\\r\\n") == NAME
+    payload = (
+        b"GET / HTTP/1.1\\r\\nHost: "
+        + host_header.encode("ascii", "replace")
+        + b"\\r\\n\\r\\n"
+    )
+    return header_host(payload) == NAME
 
 
 def sni_callback(sock, server_name, _ctx):
@@ -668,7 +678,10 @@ def handle(conn, ctx):
             return
         payload = read_headers(tls)
         if payload is None or header_host(payload) != NAME:
-            tls.sendall(b"HTTP/1.1 421 Misdirected Request\\r\\nContent-Length: 0\\r\\nConnection: close\\r\\n\\r\\n")
+            tls.sendall(
+                b"HTTP/1.1 421 Misdirected Request\\r\\nContent-Length: 0\\r\\n"
+                b"Connection: close\\r\\n\\r\\n"
+            )
             return
         raw = socket.create_connection((UPSTREAM_IP, UPSTREAM_PORT), timeout=10)
         upstream = upstream_context().wrap_socket(raw, server_hostname=NAME)
@@ -704,13 +717,13 @@ def serve(address):
 
 if __name__ == "__main__":
     serve(os.environ.get("NB_OVERLAY_IP", ""))
-""" % (
-        facts["frontend_name"],
-        cast("int", facts["frontend_port"]),
-        facts["upstream_address"],
-        cast("int", facts["upstream_port"]),
-        facts["overlay_cidr"],
-        PROTECTED,
+""".format(
+        name=cast("str", facts["frontend_name"]),
+        port=cast("int", facts["frontend_port"]),
+        upstream_ip=cast("str", facts["upstream_address"]),
+        upstream_port=cast("int", facts["upstream_port"]),
+        overlay=cast("str", facts["overlay_cidr"]),
+        protected=PROTECTED,
     )
 
 
@@ -733,7 +746,8 @@ def _unit(host: dict[str, object], facts: dict[str, object], image: str, runtime
             "ExecStart=/usr/bin/docker run --rm --name netbird-host-router "
             "--cap-drop=ALL --cap-add=NET_ADMIN --cap-add=NET_RAW --cap-add=BPF "
             "--security-opt=no-new-privileges:true --memory={} --memory-swap={} --pids-limit=64 "
-            "--read-only --tmpfs=/tmp:rw,noexec,nosuid,size=16m --network=host --device=/dev/net/tun "
+            "--read-only --tmpfs=/tmp:rw,noexec,nosuid,size=16m "
+            "--network=host --device=/dev/net/tun "
             "-e NB_LOG_FILE=console -e NB_DISABLE_SERVER_ROUTES={} "
             "-v /var/lib/netbird-host-router:/var/lib/netbird "
             "-v /etc/netbird-host-router/setup.key:/etc/netbird-host-router/setup.key:ro "
@@ -796,14 +810,26 @@ def _playbook(host: dict[str, object]) -> str:
         dest: "{{{{ item.dest }}}}"
         mode: "{{{{ item.mode }}}}"
       loop:
-        - {{src: netbird-host-router.service, dest: /etc/systemd/system/netbird-host-router.service, mode: "0644"}}
-        - {{src: netbird-grafana-frontend.service, dest: /etc/systemd/system/netbird-grafana-frontend.service, mode: "0644"}}
-        - {{src: table.nft.sh, dest: /usr/local/libexec/netbird-host-router/table.nft.sh, mode: "0755"}}
-        - {{src: netbird-up.sh, dest: /usr/local/libexec/netbird-host-router/netbird-up.sh, mode: "0755"}}
-        - {{src: grafana-frontend.py, dest: /usr/local/libexec/netbird-host-router/grafana-frontend.py, mode: "0644"}}
+        - src: netbird-host-router.service
+          dest: /etc/systemd/system/netbird-host-router.service
+          mode: "0644"
+        - src: netbird-grafana-frontend.service
+          dest: /etc/systemd/system/netbird-grafana-frontend.service
+          mode: "0644"
+        - src: table.nft.sh
+          dest: /usr/local/libexec/netbird-host-router/table.nft.sh
+          mode: "0755"
+        - src: netbird-up.sh
+          dest: /usr/local/libexec/netbird-host-router/netbird-up.sh
+          mode: "0755"
+        - src: grafana-frontend.py
+          dest: /usr/local/libexec/netbird-host-router/grafana-frontend.py
+          mode: "0644"
 """.format(host["name"], host["name"])
     if host["name"] == "socrat-0":
-        tasks += """        - {src: 99-netbird-host-router.conf, dest: /etc/sysctl.d/99-netbird-host-router.conf, mode: "0644"}
+        tasks += """        - src: 99-netbird-host-router.conf
+          dest: /etc/sysctl.d/99-netbird-host-router.conf
+          mode: "0644"
 """
     tasks += """    - name: Load only the owned firewall table
       ansible.builtin.command: /usr/local/libexec/netbird-host-router/table.nft.sh
@@ -812,7 +838,7 @@ def _playbook(host: dict[str, object]) -> str:
 
 
 def _client_env(facts: dict[str, object]) -> str:
-    url = facts["management_url"] or URL_TOKEN
+    url = facts["management_url"] or URL_PLACEHOLDER
     return f"NB_MANAGEMENT_URL={url}\n"
 
 
@@ -883,7 +909,7 @@ def render_host(host: dict[str, object], facts: dict[str, object], image: str) -
         require(
             ok=any(
                 cast("str", facts["ssh_address"]) in line
-                and "dport %d" % cast("int", facts["ssh_port"]) in line
+                and f"dport {cast('int', facts['ssh_port'])}" in line
                 and line.endswith("accept")
                 for line in forward
             ),
@@ -891,7 +917,7 @@ def render_host(host: dict[str, object], facts: dict[str, object], image: str) -
         )
         require(
             ok=not any(
-                "dport %d" % cast("int", facts["ssh_port"]) in line
+                f"dport {cast('int', facts['ssh_port'])}" in line
                 for line in firewall_rules(files["table.nft.sh"], "input")
             ),
             message="socrat-0 must not accept SSH on INPUT",
@@ -933,7 +959,9 @@ def build(facts: dict[str, object]) -> tuple[dict[str, object], dict[str, dict[s
             "mode": "separate-overlay-destinations",
             "port": facts["frontend_port"],
             "name": facts["frontend_name"],
-            "upstream": "%s:%d" % (facts["upstream_address"], cast("int", facts["upstream_port"])),
+            "upstream": (
+                f"{cast('str', facts['upstream_address'])}:{cast('int', facts['upstream_port'])}"
+            ),
             "shared_vip_published": False,
             "policies": ["overlay-peer:socrat-0", "overlay-peer:socrat-2"],
         },
@@ -961,7 +989,7 @@ def write_plan(out: str, plan: dict[str, object], rendered: dict[str, dict[str, 
         for filename, content in files.items():
             path = host_dir / filename
             path.write_text(content)
-            if filename.endswith(".sh") or filename.endswith(".py"):
+            if filename.endswith((".sh", ".py")):
                 path.chmod(0o755 if filename.endswith(".sh") else 0o644)
 
 
@@ -1032,11 +1060,11 @@ def apply_tree(
         require(ok=not dest.is_symlink(), message="refusing symlink destination")
         dest.parent.mkdir(parents=True, exist_ok=True)
         dest.write_text(files[filename])
-        os.chmod(dest, mode)
+        dest.chmod(mode)
         written.append(str(rel_path))
     state = root / "var/lib/netbird-host-router"
     state.mkdir(parents=True, exist_ok=True)
-    os.chmod(state, 0o700)
+    state.chmod(0o700)
     return written
 
 

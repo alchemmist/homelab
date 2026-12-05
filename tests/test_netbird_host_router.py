@@ -421,7 +421,7 @@ class HostRouterTests(unittest.TestCase):
             assert applied.returncode == 0, applied.stderr
             installed = (root / "usr/local/libexec/netbird-host-router/table.nft.sh").read_text()
             assert "100.96.8.8" in installed
-            assert hr.OVERLAY_TOKEN not in installed
+            assert hr.OVERLAY_PLACEHOLDER not in installed
             assert (root / "etc/systemd/system/netbird-host-router.service").is_file()
             assert (root / "etc/sysctl.d/99-netbird-host-router.conf").is_file()
             assert not (root / "etc/wireguard").exists()
