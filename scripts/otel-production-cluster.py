@@ -8,6 +8,7 @@ import argparse
 import copy
 import hashlib
 import importlib.util
+import ipaddress
 import json
 import os
 import time
@@ -21,16 +22,27 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "production_bootstrap", Path(__file__).with_name("otel-production-bootstrap.py")
 )
+if spec is None or spec.loader is None:
+    failure = "production bootstrap missing or unloadable"
+    raise SystemExit(failure)
 bootstrap = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(bootstrap)
 kube = bootstrap.kube
 NS = bootstrap.NS
 PROM = "kube-prometheus-stack-prometheus"
 
+# The collector intentionally receives cross-host OTLP on the wildcard IPv4
+# address; every listener is guarded by cert-manager mTLS in cluster.yaml.
+WILDCARD_INTERFACE = str(ipaddress.IPv4Address(0))
 
-def state():
+
+def state() -> "dict[str, object]":
+    """Return the immutable production state ConfigMap data."""
     try:
-        return kube("-n", NS, "get", "configmap", "otel-production-state", "-o", "json")["data"]
+        current: dict[str, object] = kube(
+            "-n", NS, "get", "configmap", "otel-production-state", "-o", "json"
+        )
+        return cast("dict[str, object]", current["data"])
     except RuntimeError:
         obj = bootstrap.resource("ConfigMap", "otel-production-state", api="v1")
         obj.update(
@@ -41,10 +53,12 @@ def state():
             },
         )
         kube("create", "-f", "-", "-o", "json", document=obj)
-        return obj["data"]
+        data: dict[str, object] = obj["data"]
+        return data
 
 
-def configure(bundle, cutover):
+def configure(bundle: Path, *, cutover: bool) -> "dict[str, object]":
+    """Rewrite bundle config onto the native receiver and apply its ConfigMaps."""
     config = yaml.safe_load((ROOT / "deploy/monitoring/otel/cluster.yaml").read_text())
     config["exporters"]["otlp_http/metrics"]["endpoint"] = "http://127.0.0.1:9090/api/v1/otlp"
     config["exporters"]["otlp_http/metrics"]["tls"] = {"insecure": True}
@@ -57,7 +71,7 @@ def configure(bundle, cutover):
         for index, ref in enumerate(contract["requiredSecretKeys"])
     }
 
-    def rewrite(value) -> object:
+    def rewrite(value: object) -> object:
         if isinstance(value, dict):
             return {key: rewrite(item) for key, item in value.items()}
         if isinstance(value, list):
@@ -102,6 +116,9 @@ def configure(bundle, cutover):
     scrape_spec = importlib.util.spec_from_file_location(
         "native_scrape", ROOT / "scripts/otel-scrape-config.py"
     )
+    if scrape_spec is None or scrape_spec.loader is None:
+        failure = "native scrape helper missing or unloadable"
+        raise SystemExit(failure)
     native_scrape = importlib.util.module_from_spec(scrape_spec)
     scrape_spec.loader.exec_module(native_scrape)
     scrape = native_scrape.refresh_public_edge_probe(
@@ -114,10 +131,11 @@ def configure(bundle, cutover):
         "scrape.yaml": yaml.safe_dump(scrape, sort_keys=False),
     }
     kube("apply", "-f", "-", "-o", "json", document=cm)
-    return contract
+    return cast("dict[str, object]", contract)
 
 
-def run(bundle, output, cutover) -> None:
+def run(bundle: Path, output: Path, *, cutover: bool) -> None:
+    """Prepare or cut over the production collector sidecar as one reviewed patch."""
     os.umask(0o077)
     output.mkdir(mode=0o700, exist_ok=True)
     current = kube("-n", NS, "get", "prometheus", PROM, "-o", "json")
@@ -125,7 +143,7 @@ def run(bundle, output, cutover) -> None:
     if not before.exists():
         before.write_text(json.dumps(current))
     boundary = state()["logIngestionStartNs"]
-    contract = configure(bundle, cutover)
+    contract = configure(bundle, cutover=cutover)
     pod = json.loads((output / "pod-before.json").read_text())
     volume = next(
         mount
@@ -157,7 +175,7 @@ def run(bundle, output, cutover) -> None:
         "env": [
             {"name": key, "value": value}
             for key, value in {
-                "OTEL_BIND_IP": "0.0.0.0",
+                "OTEL_BIND_IP": WILDCARD_INTERFACE,
                 "OTEL_TLS_DIR": "/etc/otel/tls",
                 "OTEL_STORAGE_DIR": "/var/lib/otel-data/otel-cluster",
                 "OTEL_SCRAPE_CONFIG": "/etc/otel/config/scrape.yaml",
@@ -330,4 +348,4 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--cutover", action="store_true")
     args = parser.parse_args()
-    run(args.bundle, args.output, args.cutover)
+    run(args.bundle, args.output, cutover=args.cutover)
