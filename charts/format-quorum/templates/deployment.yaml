@@ -34,10 +34,6 @@ spec:
           command: [/bin/sh, -ec]
           args:
             - 'for p in /app/clang_versions /app/tests /app/config_history; do test -s "$p/.homelab-handoff-ready" || exit 1; done'
-          # Handoff gate is read-only: `test -s` and /bin/sh need no root-fs writes, and every
-          # mount is readOnly. Proven non-writing, so the root filesystem is sealed here.
-          securityContext:
-            readOnlyRootFilesystem: true
           volumeMounts:
           {{- range $name, $cfg := .Values.persistence }}
             - name: {{ $name }}
