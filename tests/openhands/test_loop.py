@@ -12,8 +12,14 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "demo_validation", ROOT / "scripts/validate-openhands-demo.py"
 )
+assert spec is not None
 m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+module_loader = spec.loader
+assert module_loader is not None
+module_loader.exec_module(m)
+
+DEMO_TIMEOUT_SECONDS = 300
+REVIEW_DEADLINE_SECONDS = 45
 
 
 class LoopSetup(unittest.TestCase):
@@ -24,10 +30,11 @@ class LoopSetup(unittest.TestCase):
         p = json.loads((ROOT / "deploy/openhands/integration/mcp/package-lock.json").read_text())
         fs = p["packages"]["node_modules/@modelcontextprotocol/server-filesystem"]
         assert fs["version"] == "2.4.0"
-        assert (
-            fs["integrity"]
-            == "sha512-BoT8Gws5MsetfAey4vDyuzy8WYQES6mGYLSShuqSNGAC0X0NBV4p78/R78KfW4RkxtWz+zxhS9jwhzJrQUTt2Q=="
+        integrity = (
+            "sha512-BoT8Gws5MsetfAey4vDyuzy8WYQES6mGYLSShuqSNGAC0X0NBV4p78/"
+            "R78KfW4RkxtWz+zxhS9jwhzJrQUTt2Q=="
         )
+        assert fs["integrity"] == integrity
 
     def test_local_scheduler_callbacks_do_not_cross_browser_oidc(self) -> None:
         """Verify local scheduler callbacks cannot cross the browser OIDC path."""
@@ -44,7 +51,7 @@ class LoopSetup(unittest.TestCase):
         )
         assert not c["enabled"]
         assert not c["keep_alive"]
-        assert c["timeout"] == 300
+        assert c["timeout"] == DEMO_TIMEOUT_SECONDS
         assert c["trigger"]["timezone"] == "Europe/Moscow"
         assert c["runtime"] == {
             "setup_script_path": None,
@@ -67,7 +74,7 @@ class LoopSetup(unittest.TestCase):
         assert not m.selector_matches(
             {"matchExpressions": [{"key": "app", "operator": "DoesNotExist"}]}, labels
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unknown label selector operator"):
             m.selector_matches(
                 {"matchExpressions": [{"key": "app", "operator": "Unknown"}]}, labels
             )
@@ -86,7 +93,7 @@ class LoopSetup(unittest.TestCase):
         assert c["volumeMounts"][0]["readOnly"]
         assert pod["volumes"] == [{"name": "snapshot", "configMap": {"name": "fixture-name"}}]
         assert job["spec"]["backoffLimit"] == 0
-        assert job["spec"]["activeDeadlineSeconds"] == 45
+        assert job["spec"]["activeDeadlineSeconds"] == REVIEW_DEADLINE_SECONDS
 
 
 if __name__ == "__main__":
