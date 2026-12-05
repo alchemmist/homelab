@@ -34,7 +34,7 @@ sudo kill -INT "${pid}"
 rm -f "${trace}.pid"
 wait "${cap}" || true
 # Emit only TCP summaries for failed probes; do not dump the full trace.
-python3 - "${trace}" "${err}" <<'PY'
+/usr/bin/python3 - "${trace}" "${err}" <<'PY'
 import pathlib,re,sys
 errors=pathlib.Path(sys.argv[2])
 data=pathlib.Path(sys.argv[1]).read_text().splitlines()
