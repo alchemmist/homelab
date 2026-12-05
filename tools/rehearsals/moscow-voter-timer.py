@@ -16,16 +16,24 @@ PUBLIC = "91.189.82.238"
 
 
 def answer():
-    with socket.socket() as listener:
-        listener.bind((PUBLIC, 31943))
-        listener.listen()
-        while True:
-            with listener.accept()[0] as conn, conn.makefile("rb") as stream:
-                nonce = stream.read(32)
-                if len(nonce) == 32:
-                    conn.sendall(
-                        hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256")
-                    )
+    import socketserver
+
+    class Challenge(socketserver.StreamRequestHandler):
+        timeout = 3
+
+        def handle(self):
+            nonce = self.rfile.read(32)
+            if len(nonce) == 32:
+                self.wfile.write(
+                    hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256")
+                )
+
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+        allow_reuse_address = True
+
+    with Server((PUBLIC, 31943), Challenge) as listener:
+        listener.serve_forever()
 
 
 def tick():
@@ -77,6 +85,19 @@ def tick():
                         or f"{PUBLIC}:{port}" not in rows[0]
                     ):
                         raise RuntimeError("native socket mismatch")
+            policy = self.config["direct_voter_gate"]
+            if "owner_inode" in policy:
+                from direct_sockets import parent_owns_barrier
+
+                if not parent_owns_barrier(
+                    Path("/proc/locks").read_text().splitlines(),
+                    int(pid),
+                    policy["owner_device"],
+                    policy["owner_inode"],
+                ):
+                    raise RuntimeError(
+                        "Native process does not own the lifetime interlock"
+                    )
             return pid
 
     with (r.ROOT / "lock").open("a") as lock:

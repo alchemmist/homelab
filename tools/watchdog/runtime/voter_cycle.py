@@ -66,6 +66,17 @@ def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
                 },
             )
             r.run(["systemctl", "start", r.NATIVE])
+            # Type=simple reports started before a launcher has even run. Keep
+            # authorization live until actual native ownership has been observed.
+            deadline = time.monotonic() + 15
+            while True:
+                try:
+                    native_pid()
+                    break
+                except (RuntimeError, OSError):
+                    if not r.active(r.NATIVE) or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
             c.save(mode="voter-checking-native")
         return
     if not c.marker.is_file() or c.marker.is_symlink():

@@ -257,3 +257,26 @@ exclude this in-flight job. Do not commission the unit. Require an exclusion
 mechanism retained by the actual owner across exec and bind, with reciprocal
 admission and a return path that cannot deadlock on native's lifetime lock;
 rechecking once in another short-lived prestart hook is insufficient.
+
+Opt-in lifetime-owner candidate: the barrier-aware direct launcher can now
+inherit an exclusive `serving.lock` outside its socket activation FD range;
+`voter_native_exec.py` takes the same lock nonblocking, rechecks transaction
+admission and execs only fixed Xray/user.json. The transaction barrier remains
+separate (return can acquire it before stopping native). Initial Type=simple
+run exposed early systemctl success: the starter dropped authorization before
+native exec. Candidate now waits under the barrier for native owner proof. The
+isolated voter verified Xray PID, full public sockets and kernel lifetime flock;
+API write succeeded. An idle connection blocked the fixture's single-threaded
+HMAC responder; return correctly aborted and kept native until the corrected
+concurrent responder was running. Subsequent coordinated direct return receipt
+and cleared claim observed. Not an uninterrupted unattended full-window pass.
+Repeating the exact post-condition SIGKILL with `--interrupt-lifetime` now
+vetoed exec, left all sockets released and the direct grant closed; voter PID
+unchanged and API write succeeded. Separate explicitly readmitted lab direct
+process had full socket proof and held the exact lifetime flock after exec;
+competing nonblocking acquisition failed. Production gate builds, services,
+settings and host permits unchanged. Deployment needs two-sided inode and image
+commissioning, proof on both steady owners and at return, durable admission
+and restart exclusion across all paths. A kill after final native admission may
+leave an unaccepted but exclusively locked owner: do not infer acceptance or
+reopen direct admission from transaction death.

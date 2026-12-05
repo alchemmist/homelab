@@ -70,7 +70,7 @@ s = wait(
 assert not list(root.glob("*voter-native-accepted.json"))
 t0 = time.monotonic()
 run("k3s", "crictl", "stop", cid)
-if sys.argv[1:] == ["--interrupt-after-condition"]:
+if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
     # The disposable native unit's ExecStartPre signals entry and waits for release.
     lab = pathlib.Path("/run/relay-timer-test")
     s = wait(
@@ -93,6 +93,25 @@ if sys.argv[1:] == ["--interrupt-after-condition"]:
     )
     wait(lambda _: not pathlib.Path(f"/proc/{starter}").exists())
     (lab / "continue").touch()
+    if sys.argv[1:] == ["--interrupt-lifetime"]:
+        wait(
+            lambda _: (
+                run("systemctl", "show", r.NATIVE, "--value", "-p", "Result")
+                == "exit-code"
+            )
+        )
+        assert not r.active(r.NATIVE) and status()["mode"] == "voter-starting-native"
+        assert not os.path.lexists(r.Controller().direct_permit)
+        r.Controller().released()
+        run(*k, "create", "cm", "interrupted-api-write", "--from-literal=value=held")
+        assert (
+            run("systemctl", "show", "relay-voter-lab", "--value", "-p", "MainPID")
+            == pid
+        )
+        print(
+            "Native exec vetoed after starter exit; no serving ports, no grant, voter accepted write"
+        )
+        sys.exit(0)
     wait(lambda _: r.active(r.NATIVE))
     native = run("systemctl", "show", r.NATIVE, "--value", "-p", "MainPID")
     assert pathlib.Path(f"/proc/{native}/exe").samefile(
