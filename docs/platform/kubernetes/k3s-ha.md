@@ -214,3 +214,25 @@ physical VPS links, access paths or VPN ownership. Initial strict member-add
 refusal on the newly started fixture was not overridden: an endpoint-health
 point sample is not sustained peer health. Do not retry membership mutations
 until lucky or disable etcd strict reconfiguration checks.
+
+### Live external API and peer-route preflight (read-only)
+
+Do **not** use the NL TCP listener as an external Kubernetes API today. From
+an administrative client `10.250.0.2:6443` presented a cluster-CA-valid TLS
+certificate for the address, but the explicit authenticated `/readyz` request
+returned `ServiceUnavailable: apiserver disabled`. The regular Socrat endpoint
+returned `ok`. On Moscow no TCP 6443 listener was observed. The live Kubernetes
+Service EndpointSlice advertised `10.250.0.1`, `.3`, `.41` and `192.168.0.23`,
+not NL or Moscow. A load balancer pointing only to those HOME endpoints would
+not repair HOME loss. Require local API service backed by surviving quorum and
+verified through an independently reachable client route before publishing a
+new endpoint. Do not copy admin credentials onto either VPS to perform this test.
+
+Node roles reported 0/1/2 etcd, 0/1/5 control plane; all six Ready. Short
+bidirectional VPS probes selected `wg-socrat` with the expected source: NL→Moscow
+5/5, average 49.6 ms; Moscow→NL 5/5, average 50.2 ms. No peer-key or credential
+material collected. These probes are not WAN stability, HA or physical routing
+proof during HOME isolation. Point-in-time available memory was about 489 MiB
+on NL and 2.58 GiB on Moscow, filesystem available about 7.8/48 GiB. Free disk
+space is not WAL fsync evidence. Do not infer sufficient capacity to add an API
+server to NL solely from its existing listening port or from etcd membership.
