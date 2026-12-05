@@ -1,20 +1,50 @@
 """Offline regressions for the two reported executions. No external requests."""
 
+import contextlib
+import io
 import json
 import tempfile
 import time
 import unittest
+import urllib.error
+from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import OWNER_CONTEXT, REPORT_SCHEMA, Failure, Store
-from integrations import Model
+from core import OWNER_CONTEXT, REPORT_SCHEMA, Failure, Store, digest
+from integrations import HTTP, GitHub, Model
+
+if TYPE_CHECKING:
+    from service import GitHubApi, ModelApi
+from test_large_spi_catalog import LargeCatalogTests
 from test_wait_integration import IntegrationTests
+
+# Catalog/iteration budgets pinned by these recovery regressions.
+CATALOG_ISSUE_COUNT = 151
+MIN_REMAINING_SECONDS = 1799
+MAX_RESTART_ITERATIONS = 30
+FRESH_CATALOG_BATCHES = 13
+NOMINEE_CATALOG_BATCHES = 25
+CHECKPOINT_BATCH_PREFIX = 13
+# Paid-call counts verified by the fingerprint/repair flows.
+FRESH_FAILURE_CALLS = 2
+CONSUMED_REPAIR_CALLS = 2
+
+
+class InstrumentedModel(Protocol):
+    """Duck-type of integrations.Model with an instrumented batch call."""
+
+    call: Mock
+    store: Store | None
 
 
 class ReadWaitTests(IntegrationTests):
-    def test_read_timeout_replays_receipt_then_resumes_after_restart(self):
+    """Restart/replay regressions for read waits and collection budgets."""
+
+    def test_read_timeout_replays_receipt_then_resumes_after_restart(self) -> None:
+        """A read timeout replays the receipt once and resumes after restart."""
         self.github.snapshot.side_effect = [Failure("GITHUB_READ_TIMEOUT", 60), []]
         sent = self.data
         response = self.engine.run_v1("match", sent)
@@ -25,19 +55,15 @@ class ReadWaitTests(IntegrationTests):
         assert self.github.snapshot.call_count == 1
         self.engine.store = Store(self.store.path)
         self.engine.store.recover_on_start()
-        self.now = response["due_at"]
+        self.now = cast("int", response["due_at"])
         result = self.engine.run_v1("match", response)
         assert result["stage"] == "collect"
-        assert self.store.get(self.key)["attempts"] == 1
+        assert self.store.get(cast("str", self.key))["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
 
-    def test_github_network_error_waits_with_same_owner_and_survives_restart(self):
-        import urllib.error
-        from pathlib import Path
-
-        from integrations import HTTP, GitHub
-
+    def test_github_network_error_waits_with_same_owner_and_survives_restart(self) -> None:
+        """A network error waits on the same owner and never leaks private text."""
         token = Path(self.tmp.name) / "github-token"
         token.write_text("local-fixture-only")
         http = HTTP()
@@ -45,7 +71,7 @@ class ReadWaitTests(IntegrationTests):
         http.opener.open.side_effect = urllib.error.URLError(
             ConnectionResetError("private text must not escape")
         )
-        self.engine.github = GitHub(http, str(token))
+        self.engine.github = cast("GitHubApi", GitHub(http, str(token)))
         sent = self.data
         response = self.engine.run_v1("match", sent)
         assert response["code"] == "GITHUB_READ_NETWORK_ERROR"
@@ -59,20 +85,21 @@ class ReadWaitTests(IntegrationTests):
         assert self.store.claim() == {"job_id": ""}
         self.engine.store = Store(self.store.path)
         self.engine.store.recover_on_start()
-        self.now = response["due_at"]
+        self.now = cast("int", response["due_at"])
         self.engine.github = Mock()
         self.engine.github.snapshot.return_value = []
         result = self.engine.run_v1("match", response)
         assert result["stage"] == "collect"
         self.model.match.assert_called_once()
-        assert self.store.get(self.key)["attempts"] == 1
+        assert self.store.get(cast("str", self.key))["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
             assert c.execute("SELECT count(*) FROM llm_admission").fetchone()[0] == 0
         with pytest.raises(Failure):
             self.engine.run_v1("match", sent)
 
-    def test_github_network_wait_does_not_extend_absolute_deadline(self):
+    def test_github_network_wait_does_not_extend_absolute_deadline(self) -> None:
+        """A network wait never pushes an absolute deadline further out."""
         with self.store.db() as c:
             c.execute(
                 "UPDATE workflow_wait_owner SET deadline=? WHERE job_id=?",
@@ -90,7 +117,8 @@ class ReadWaitTests(IntegrationTests):
             )
         self.model.match.assert_not_called()
 
-    def test_graph_capture_budget_resumes_same_collect_owner_without_paid_replay(self):
+    def test_graph_capture_budget_resumes_same_collect_owner_without_paid_replay(self) -> None:
+        """A graph-capture budget deferral resumes collect without a paid replay."""
         sent = self.engine.run_v1("match", self.data)
         self.evidence.collect.side_effect = [Failure("GRAPH_CAPTURE_DEFERRED", 1), {"missing": []}]
         waiting = self.engine.run_v1("collect", sent)
@@ -101,7 +129,7 @@ class ReadWaitTests(IntegrationTests):
         assert self.evidence.collect.call_count == 1
         self.engine.store = Store(self.store.path)
         self.engine.store.recover_on_start()
-        self.now = waiting["due_at"]
+        self.now = cast("int", waiting["due_at"])
         result = self.engine.run_v1("collect", waiting)
         assert result["stage"] == "analyze"
         assert self.model.match.call_count == 1
@@ -111,22 +139,26 @@ class ReadWaitTests(IntegrationTests):
 
 
 class MatchSliceTests(IntegrationTests):
-    def exercise(self, nominees=False):
-        from test_large_spi_catalog import LargeCatalogTests
+    """Checkpointed bounded matching over a large catalog, offline."""
 
-        rows = LargeCatalogTests.issues(151)
+    def exercise(self, *, nominees: bool = False) -> None:
+        """Drive match to completion with restarts between bounded paid calls."""
+        rows = LargeCatalogTests.issues(CATALOG_ISSUE_COUNT)
         self.github.snapshot.return_value = rows
-        self.github.open_signature.return_value = f.digest(
+        self.github.open_signature.return_value = digest(
             [(x["number"], x["updated_at"]) for x in rows]
         )
-        model = Model(Mock(), "fixture-only", store=self.store)
-        batches = []
+        model = cast("InstrumentedModel", Model(Mock(), "fixture-only", store=self.store))
+        batches: list[list[object]] = []
 
-        def paid(task, data, schema, deadline):
+        def paid(
+            _task: str, data: dict[str, object], _schema: object, deadline: float
+        ) -> dict[str, object]:
+            """Record one bounded paid batch and return its verdict."""
             # A single paid batch is fast enough; the whole catalog is not.
-            assert deadline - self.now >= 1799
+            assert deadline - self.now >= MIN_REMAINING_SECONDS
             self.now += 200
-            ids = [x["number"] for x in data["open_issues"]]
+            ids = [x["number"] for x in cast("list[dict[str, object]]", data["open_issues"])]
             batches.append(ids)
             return {
                 "issue_number": ids[0] if nominees else 0,
@@ -135,7 +167,7 @@ class MatchSliceTests(IntegrationTests):
             }
 
         model.call = Mock(side_effect=paid)
-        self.engine.model = model
+        self.engine.model = cast("ModelApi", model)
         deadline = self.data["deadline"]
         waits = 0
         with patch("time.monotonic", lambda: self.now):
@@ -154,33 +186,35 @@ class MatchSliceTests(IntegrationTests):
                 self.store = Store(self.store.path)
                 self.store.recover_on_start()
                 self.engine.store = model.store = self.store
-                self.now = self.data["due_at"]
-                assert waits < 30
+                self.now = cast("int", self.data["due_at"])
+                assert waits < MAX_RESTART_ITERATIONS
         assert self.data["stage"] == "collect"
-        assert [n for batch in batches[:13] for n in batch] == list(range(1, 152))
-        assert len(batches) == (25 if nominees else 13)
+        assert [n for batch in batches[:CHECKPOINT_BATCH_PREFIX] for n in batch] == list(
+            range(1, CATALOG_ISSUE_COUNT + 1)
+        )
+        assert len(batches) == (NOMINEE_CATALOG_BATCHES if nominees else FRESH_CATALOG_BATCHES)
         assert waits == len(batches) - 1
         self.github.snapshot.assert_called_once()  # no repeated per-issue comments
-        assert self.store.get(self.key)["attempts"] == 1
+        assert self.store.get(cast("str", self.key))["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
 
-    def test_large_match_uses_fresh_bounded_requests_without_repaying_reviews(self):
+    def test_large_match_uses_fresh_bounded_requests_without_repaying_reviews(self) -> None:
+        """Large-match progress reuses fresh bounded requests without repayments."""
         self.exercise()
 
-    def test_pairwise_nominee_reduction_is_also_checkpointed_between_calls(self):
+    def test_pairwise_nominee_reduction_is_also_checkpointed_between_calls(self) -> None:
+        """Pairwise nominee reduction checkpoints between paid calls too."""
         self.exercise(nominees=True)
 
-    def test_model_timeout_requeues_once_without_paging(self):
-        import contextlib
-        import io
-
+    def test_model_timeout_requeues_once_without_paging(self) -> None:
+        """A model timeout requeues once, without paging or a failure budget."""
         self.model.match.side_effect = Failure("LLM_UPSTREAM_TIMEOUT")
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             result = self.engine.run_v1("match", self.data)
         assert result == {"contract": 1, "status": "empty", "job_id": ""}
-        assert self.store.get(self.key)["state"] == "retry"
+        assert self.store.get(cast("str", self.key))["state"] == "retry"
         records = [json.loads(x) for x in output.getvalue().splitlines()]
         assert "stage_failed" not in [x["event"] for x in records]
         deferred = next(x for x in records if x["event"] == "stage_deferred")
@@ -195,32 +229,34 @@ class MatchSliceTests(IntegrationTests):
                 == "failed"
             )
 
-    def test_changed_fingerprint_fetches_fresh_snapshot_instead_of_cached_excerpts(self):
-        from test_large_spi_catalog import LargeCatalogTests
-
+    def test_changed_fingerprint_fetches_fresh_snapshot_instead_of_cached_excerpts(self) -> None:
+        """A changed snapshot fingerprint fetches fresh data, not cached excerpts."""
         rows = LargeCatalogTests.issues(24)
         self.github.snapshot.return_value = rows
         self.github.open_signature.return_value = "changed"
-        model = Model(Mock(), "fixture-only", store=self.store)
+        model = cast("InstrumentedModel", Model(Mock(), "fixture-only", store=self.store))
         model.call = Mock(
             return_value={"issue_number": 0, "reason": "fixture", "confidence": "low"}
         )
-        self.engine.model = model
+        self.engine.model = cast("ModelApi", model)
         self.data = self.engine.run_v1("match", self.data)
-        self.now = self.data["due_at"]
+        self.now = cast("int", self.data["due_at"])
         self.data = self.engine.run_v1("match", self.data)
-        assert self.github.snapshot.call_count == 2
-        assert model.call.call_count == 2
+        assert self.github.snapshot.call_count == FRESH_FAILURE_CALLS
+        assert model.call.call_count == FRESH_FAILURE_CALLS
         assert self.data["stage"] == "collect"
 
 
 @patch.dict("os.environ", {"SPI_TOKEN_ACCOUNTING_MODE": "byte-bound-v1"})
 class RepairTests(unittest.TestCase):
-    def test_repair_budget_survives_admission_and_restart(self):
+    """Repair-budget regressions for analysis outputs across restarts."""
+
+    def test_repair_budget_survives_admission_and_restart(self) -> None:
+        """A failed output spends one repair budget and never repeats it."""
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(tmp + "/db")
             key = store.enqueue(f.event())["job_id"]
-            OWNER_CONTEXT.binding = (key, "test-fence")
+            OWNER_CONTEXT.binding = (cast("str", key), "test-fence")
             bad = f.report()
             bad["facts"] = ["Unknown [E999]"]
             good = f.report()
@@ -234,11 +270,11 @@ class RepairTests(unittest.TestCase):
                         store, "reserve_llm", side_effect=[1, Failure("LLM_ADMISSION_DEFERRED", 61)]
                     ),
                     patch.object(store, "finish_llm"),
+                    pytest.raises(Failure, match="LLM_ADMISSION_DEFERRED"),
                 ):
-                    with pytest.raises(Failure, match="LLM_ADMISSION_DEFERRED"):
-                        Model(http, "fake", store=store).call(
-                            "analysis", data, REPORT_SCHEMA, time.monotonic() + 20
-                        )
+                    Model(http, "fake", store=store).call(
+                        "analysis", data, REPORT_SCHEMA, time.monotonic() + 20
+                    )
                 assert http.request.call_count == 1
                 store = Store(store.path)
                 with store.db() as c:
@@ -269,6 +305,10 @@ class RepairTests(unittest.TestCase):
                     Model(http, "fake", store=store).call(
                         "analysis", data, REPORT_SCHEMA, time.monotonic() + 20
                     )
-                assert http.request.call_count == 2
+                assert http.request.call_count == CONSUMED_REPAIR_CALLS
             finally:
                 del OWNER_CONTEXT.binding
+
+
+if __name__ == "__main__":
+    unittest.main()

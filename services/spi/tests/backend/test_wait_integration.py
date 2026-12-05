@@ -4,7 +4,7 @@ import json
 import tempfile
 import time
 import unittest
-from typing import override
+from typing import cast, override
 from unittest.mock import Mock, patch
 
 import pytest
@@ -35,7 +35,7 @@ class IntegrationTests(unittest.TestCase):
         self.evidence = Mock()
         self.evidence.collect.return_value = {"missing": ["logs"]}
         self.engine = Engine(self.store, self.github, self.model, self.evidence, write=True)
-        self.key = self.store.enqueue(f.event())["job_id"]
+        self.key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.identity = {"execution_id": "1234", "workflow_revision": "durable-v1"}
         self.data = self.engine.claim(self.identity)
 
