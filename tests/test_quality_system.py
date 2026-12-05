@@ -554,7 +554,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "approvals": {"files": False, "findings": False, "node": False},
     }
     for name, prerequisites in needs.items():
-        assert graph[name].get("needs", []) == prerequisites
+        assert graph[name]["needs"] == prerequisites
         assert graph[name]["policy"] == policy
     assert "uv run python -m ci.quality.strict_guard" in recipe("graph")
     assert recipe("python-scopes") == "uv run --locked python -m ci.quality.python_scopes"
