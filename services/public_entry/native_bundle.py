@@ -67,15 +67,20 @@ PINS = {
     # nothing else; the digested object set, names, and every spec field are unchanged.
     "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
-    # Sealed the require-verified-migration init container's root filesystem
-    # (commit 39c27ad35): its python -c only reads two readOnly-mounted files and
-    # opens a psycopg connection, writing nothing to the rootfs, so the root is
-    # provably non-written and can be sealed. The rendered Deployment gains exactly
-    # one field -- the init container's securityContext.readOnlyRootFilesystem: true
-    # -- and nothing else. Image, replicas, ports, probes, resources, mounts, the
-    # main/nginx/prepare-tool-guard containers and every selector are unchanged.
-    # See docs/quality/open-webui-manifest-residuals.md.
-    "open-webui": "114ebf8d783d2753e6ecce63047c00ed3e13c659298cc219c8cebc01853606df",
+    # Reverted the require-verified-migration root-filesystem seal (39c27ad35), so the
+    # render loses exactly one field -- the init container's
+    # securityContext.readOnlyRootFilesystem: true -- and nothing else. Measured: the
+    # 11-object render differs from the previous pin at that single path only; image,
+    # replicas, ports, probes, resources, mounts, the main/nginx/prepare-tool-guard
+    # containers and every selector are unchanged.
+    # The seal was removed because docs/quality/open-webui-manifest-findings.md defers
+    # read-only-root-fs until there is "writable-path evidence for the app, both
+    # init-container roles, and nginx, plus disposable startup/restart/rollback tests
+    # preserving the data volume". That gate covers this init container by name, and the
+    # seal shipped on static analysis of its python -c alone, with no disposable test.
+    # It is the same category as the three reverted unset-*-requirements fixes.
+    # See docs/quality/open-webui-manifest-findings.md.
+    "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
     # Moved onto a dedicated zero-RBAC ServiceAccount: the render gains the bare
     # "schoolbot" ServiceAccount (automountServiceAccountToken: false), the Pod's
