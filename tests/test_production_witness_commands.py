@@ -32,3 +32,9 @@ def test_renewal_gate_preserved():
     ):
         with pytest.raises(ValueError):
             command("renewal", env)
+
+
+@pytest.mark.parametrize("op", ["observer", "unknown"])
+def test_inline_and_unknown_operations_are_not_subprocesses(op):
+    with pytest.raises(ValueError, match="Not a subprocess witness"):
+        command(op, {})

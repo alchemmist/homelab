@@ -25,6 +25,8 @@ def command(operation, env):
         if site not in SITES:
             raise ValueError("Expected one isolated survivor per job")
         return ["bash", "ci/quality/runner_entrance_loss.sh", site]
+    if operation not in MODULES:
+        raise ValueError(f"Not a subprocess witness: {operation}")
     if operation == "issued" and env.get("SITE") not in SITES:
         raise ValueError("Expected an issued-leaf site")
     args = [sys.executable, "-m", "ci.quality." + MODULES[operation]]
