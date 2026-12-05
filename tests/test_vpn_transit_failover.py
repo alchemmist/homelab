@@ -1251,32 +1251,32 @@ def test_direct_mixed_failures_cannot_accumulate_fencing_credit(ctl, monkeypatch
     c.tick(); assert c.state["activation_hold"] is None and c.state["direct_refusals"]==0
 
 
-@pytest.mark.parametrize('fault', ['missing-proof','replaced-at-grant','new-pid-before-wire','new-cid-after-wire','accepted'])
+@pytest.mark.parametrize("fault", ["missing-proof","replaced-at-grant","new-pid-before-wire","new-cid-after-wire","accepted"])
 def test_same_sandbox_requires_the_exact_gate_process_across_exec(ctl, monkeypatch, tmp_path, fault):
     import contextlib
     m,c=ctl
-    old='a'*64
-    monkeypatch.setattr(m.Controller,'permit',property(lambda _:tmp_path/'cluster'))
-    c.config.update(cluster_public_owner='traefik-direct',verify_cni_release=True,persistent_witness=True,warm_return_enabled=True)
-    c.marker.touch();c.save(mode='native')
+    old="a"*64
+    monkeypatch.setattr(m.Controller,"permit",property(lambda _:tmp_path/"cluster"))
+    c.config.update(cluster_public_owner="traefik-direct",verify_cni_release=True,persistent_witness=True,warm_return_enabled=True)
+    c.marker.touch();c.save(mode="native")
     commands=[]; witnessed=[]
-    monkeypatch.setattr(m,'active',lambda unit:unit==m.NATIVE and not commands)
-    monkeypatch.setattr(m,'run',lambda cmd,**kw:commands.append(cmd));monkeypatch.setattr(m,'boot_id',lambda:'boot')
-    monkeypatch.setattr(c,'cni_gate',lambda _:None);monkeypatch.setattr(c,'released',lambda:None);monkeypatch.setattr(c,'_sandbox_owner',lambda:old)
-    genuine={'boot':'boot','cid':'b'*64,'sid':old,'uid':'pod','pid':9,'start':'22'}
+    monkeypatch.setattr(m,"active",lambda unit:unit==m.NATIVE and not commands)
+    monkeypatch.setattr(m,"run",lambda cmd,**kw:commands.append(cmd));monkeypatch.setattr(m,"boot_id",lambda:"boot")
+    monkeypatch.setattr(c,"cni_gate",lambda _:None);monkeypatch.setattr(c,"released",lambda:None);monkeypatch.setattr(c,"_sandbox_owner",lambda:old)
+    genuine={"boot":"boot","cid":"b"*64,"sid":old,"uid":"pod","pid":9,"start":"22"}
     def held(sid):
         assert sid==old
-        if fault=='missing-proof':raise RuntimeError('old exit unverified')
-        return {**genuine,'start':'23'} if commands and fault=='replaced-at-grant' else genuine
+        if fault=="missing-proof":raise RuntimeError("old exit unverified")
+        return {**genuine,"start":"23"} if commands and fault=="replaced-at-grant" else genuine
     def live():
-        if fault=='new-pid-before-wire':return {**genuine,'pid':10}
-        if fault=='new-cid-after-wire' and len(witnessed)==2:return {**genuine,'cid':'c'*64}
+        if fault=="new-pid-before-wire":return {**genuine,"pid":10}
+        if fault=="new-cid-after-wire" and len(witnessed)==2:return {**genuine,"cid":"c"*64}
         return genuine
-    monkeypatch.setattr(c,'_held_replacement',held);monkeypatch.setattr(c,'_live_direct_identity',live)
+    monkeypatch.setattr(c,"_held_replacement",held);monkeypatch.setattr(c,"_live_direct_identity",live)
     def apply():c._readmit_direct_workload(old,lambda:None,contextlib.nullcontext,lambda:witnessed.append(True),same_sandbox=True)
-    if fault=='accepted':
-        apply();assert c.state['mode']=='kubernetes' and not c.marker.exists()
+    if fault=="accepted":
+        apply();assert c.state["mode"]=="kubernetes" and not c.marker.exists()
     else:
         with pytest.raises(RuntimeError):apply()
         assert c.marker.exists() and not c.direct_permit.exists()
-    assert commands==([] if fault=='missing-proof' else [['systemctl','stop',m.NATIVE]])
+    assert commands==([] if fault=="missing-proof" else [["systemctl","stop",m.NATIVE]])
