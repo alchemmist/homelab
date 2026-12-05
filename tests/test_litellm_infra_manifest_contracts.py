@@ -102,3 +102,45 @@ def test_branding_runtime_probes_and_read_only_contract_render() -> None:
         "timeoutSeconds": 5,
         "failureThreshold": 3,
     }
+
+
+def test_every_branding_container_bounds_cpu_and_memory() -> None:
+    """kube-linter reports a zero request/limit per container, init containers included.
+
+    A resource-less initContainer also makes the effective Pod request the maximum
+    over all containers, so an unbounded gate silently dominates scheduling for
+    its whole start-up window.
+    """
+    objects = render("litellm-infra", "charts/litellm-infra")
+    deployment = next(
+        obj
+        for obj in objects
+        if obj.get("kind") == "Deployment" and obj["metadata"]["name"] == "litellm-branding"
+    )
+    pod = deployment["spec"]["template"]["spec"]
+    containers = list(pod["initContainers"]) + list(pod["containers"])
+    assert containers, "branding render lost its containers"
+
+    def quantity(value: object) -> float:
+        text = str(value)
+        if text.endswith("Mi"):
+            return float(text[:-2]) * (1024**2)
+        if text.endswith("m"):
+            return float(text[:-1]) / 1000
+        return float(text)
+
+    for container in containers:
+        resources = container["resources"]
+        for field in ("limits", "requests"):
+            bound = resources[field]
+            assert quantity(bound["cpu"]) > 0, container["name"]
+            assert quantity(bound["memory"]) > 0, container["name"]
+
+    # The gate must not raise the Pod's effective request: each value sits at or
+    # below the workload container it shares the Pod with.
+    gate = next(c for c in pod["initContainers"])
+    for field in ("limits", "requests"):
+        for key in ("cpu", "memory"):
+            assert quantity(gate["resources"][field][key]) <= quantity(
+                pod["containers"][0]["resources"][field][key]
+            ), (field, key)

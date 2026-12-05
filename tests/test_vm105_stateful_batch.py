@@ -547,6 +547,22 @@ class StatefulBoundaries(unittest.TestCase):
                             ("PersistentVolumeClaim", "litellm-postgres"),
                         ):
                             expected.pop(key, None)
+                        # The branding handoff gate ran without a resource bound, so
+                        # kube-linter read its effective request as zero. The bound is
+                        # the nginx precedent from charts/password-self-service and is
+                        # at or below the `nginx` container, so the Pod's effective
+                        # request is unchanged; only the initContainer gains the field.
+                        branding = expected[("Deployment", "litellm-branding")]
+                        branding_pod = _mapping(
+                            _mapping(_mapping(branding["spec"])["template"])["spec"]
+                        )
+                        branding_init = _mapping(_sequence(branding_pod["initContainers"])[0])
+                        assert branding_init["name"] == "require-existing-branding"
+                        assert "resources" not in branding_init
+                        branding_init["resources"] = {
+                            "limits": {"cpu": "100m", "memory": "64Mi"},
+                            "requests": {"cpu": "5m", "memory": "16Mi"},
+                        }
                     if chart == "deploy/wiki-runtime/chart":
                         expect_ordinary_issuer_dns(expected["Deployment", "wiki-runtime-wiki"])
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
