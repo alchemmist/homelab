@@ -224,3 +224,19 @@ unit/gate provenance, prevent all competing start paths and qualify crash/reboot
 handling before enabling this policy. Ambiguous intermediate states are held,
 not replayed. Precommit witness unavailability is an acknowledged abort only
 if native identity, marker, permits and SSH session still agree.
+
+Native start condition and real VM boot: the candidate
+`runtime/voter_native_start.py` checks the same-boot transaction generation,
+`voter-starting-native` state, closed permits and the transaction PID's exclusive
+flock on the commissioned barrier inode. In the isolated Lima VM a persistent,
+enabled systemd oneshot with that ExecCondition touched a witness file while the
+synthetic starter actually held the lock. Removed that file and SIGKILLed the
+starter, preserving its state and marker. Same-boot systemctl start skipped the
+witness with condition exit 1. Stopped the fixture K3s service and powered the
+VM off/on: boot ID changed, boot activation skipped the witness (exit 1). After
+starting the same K3s datastore, CRI showed a running replacement whose process
+executable matched the mounted waiting gate inode. No public socket or private
+49544 was observed in three samples; API accepted a new ConfigMap. This tests
+systemd admission with a sentinel, not a production Xray restart or automatic
+service restoration after an ambiguous handoff. The guard is not installed on
+either VPS. Earlier timer timing observations predate this guard.

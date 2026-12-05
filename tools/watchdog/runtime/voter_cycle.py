@@ -56,7 +56,7 @@ def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
             c.released()
             if r.active(r.NATIVE):
                 raise RuntimeError("native already active")
-            c.save(mode="voter-starting-native")
+            c.save(mode="voter-starting-native", voter_start_pid=os.getpid())
             r.atomic(
                 c.marker,
                 {
