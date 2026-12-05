@@ -14,6 +14,22 @@ ROOT = Path(__file__).resolve().parents[1]
 DocKey = tuple[object, object]
 
 
+def _mapping(value: object) -> dict[str, object]:
+    """Validate each JSON key without inventing types for unknown nested fields."""
+    assert isinstance(value, dict)
+    result: dict[str, object] = {}
+    for key, item in value.items():
+        assert isinstance(key, str)
+        result[key] = item
+    return result
+
+
+def _sequence(value: object) -> list[object]:
+    """Validate each JSON array without inventing types for unknown nested fields."""
+    assert isinstance(value, list)
+    return value
+
+
 def objects(*args: str) -> dict[DocKey, Obj]:
     """Index nonempty rendered resources by Kubernetes identity."""
     output = subprocess.check_output(
@@ -209,12 +225,12 @@ def test_www_split_fixture_is_exact_and_rejects_widened_owner_rules() -> None:
         fixture(route, b, s)
 
 
-def test_trojan_fixture_preserves_private_destination_guard_and_separate_credentials():
+def test_trojan_fixture_preserves_private_destination_guard_and_separate_credentials() -> None:
     from ci.quality.moscow_vpn_echo import ECHO, PATH, configs
 
     a, b = "1" * 64, "2" * 64
     server, right, wrong = configs(a, b, "10.42.7.101")
-    assert server["routing"]["rules"] == [
+    assert _mapping(server["routing"])["rules"] == [
         {
             "type": "field",
             "ip": ["10.42.7.101/32"],
@@ -227,15 +243,19 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
         {"tag": "deny", "protocol": "blackhole"},
         {"tag": "echo", "protocol": "freedom"},
     ]
-    assert all(c["inbounds"][0]["listen"] == "127.0.0.1" for c in (server, right, wrong))
-    assert server["inbounds"][0]["settings"] == {"clients": [{"password": a}]}
+    assert all(
+        _mapping(_sequence(c["inbounds"])[0])["listen"] == "127.0.0.1"
+        for c in (server, right, wrong)
+    )
+    assert _mapping(_sequence(server["inbounds"])[0])["settings"] == {"clients": [{"password": a}]}
     for client, credential in [(right, a), (wrong, b)]:
-        out = client["outbounds"][0]
+        out = _mapping(_sequence(client["outbounds"])[0])
         assert out["settings"] == {
             "servers": [{"address": "127.0.0.1", "port": 18443, "password": credential}]
         }
-        s = out["streamSettings"]
-        assert s["wsSettings"] == {"path": PATH} and s["tlsSettings"] == {
+        s = _mapping(out["streamSettings"])
+        assert s["wsSettings"] == {"path": PATH}
+        assert s["tlsSettings"] == {
             "serverName": "vpn.alchemmist.xyz",
             "disableSystemRoot": True,
             "certificates": [{"usage": "verify", "certificateFile": "/client/fixture-ca.crt"}],
@@ -245,15 +265,24 @@ def test_trojan_fixture_preserves_private_destination_guard_and_separate_credent
         (a, "short", "10.42.1.1"),
         (a, b, "10.250.0.2"),
     ]:
-        with pytest.raises(ValueError):
+        with pytest.raises(
+            ValueError,
+            match=r"^expected (distinct fixture credentials|disposable Pod address)$",
+        ):
             configs(first, second, peer)
 
 
-def test_monori_relay_requires_the_native_denial_frame():
+def test_monori_relay_requires_the_native_denial_frame() -> None:
     from ci.quality.moscow_blog_relay import Route, verified_response
 
     assert Route.MONORI.value == ("monori.alchemmist.xyz", "/api/auth/me")
-    ok = b'HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: 30\r\n\r\n{"detail":"Not authenticated"}'
+    ok = (
+        b"HTTP/1.1 401 Unauthorized\r\n"
+        b"Content-Type: application/json\r\n"
+        b"Content-Length: 30\r\n"
+        b"\r\n"
+        b'{"detail":"Not authenticated"}'
+    )
     assert verified_response(Route.MONORI, ok)
     assert not verified_response(Route.BLOG, ok)
     for old, new in [
@@ -267,7 +296,9 @@ def test_monori_relay_requires_the_native_denial_frame():
         assert not verified_response(Route.MONORI, ok.replace(old, new))
 
 
-def test_relay_owner_reads_container_status_list_without_weakening_binding(monkeypatch):
+def test_relay_owner_reads_container_status_list_without_weakening_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     from types import SimpleNamespace
 
     from ci.quality import moscow_blog_relay as probe
@@ -301,16 +332,17 @@ def test_relay_owner_reads_container_status_list_without_weakening_binding(monke
         },
     }
 
-    def command(args, **kwargs):
+    def command(args: list[str], *, timeout: object) -> SimpleNamespace:
+        del timeout  # fake keeps the reviewed kubectl command signature
         assert args[:2] == ["kubectl", "--context=Socrat"]
         return SimpleNamespace(stdout=json.dumps({"items": [pod]}))
 
     monkeypatch.setattr(probe, "command", command)
     assert probe.pod_owner() == "cri-containerd-" + cid + ".scope"
     status["ready"] = False
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^witness incomplete$"):
         probe.pod_owner()
     status["ready"] = True
-    pod["status"]["containerStatuses"] = status
+    view(pod["status"])["containerStatuses"] = status
     with pytest.raises(TypeError, match="observation is not a list"):
         probe.pod_owner()
