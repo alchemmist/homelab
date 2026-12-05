@@ -22,8 +22,8 @@ Each row is a defect class a reasonable reader would expect to be real. None is.
 | numeric probe port outside `containerPort` | **0** | same, first-party charts only |
 | exec probe on a container that declares no port | 3, valid | `closed-health` uses `exec` + `wget` against localhost, which needs no declared port |
 | `readinessProbe` without `livenessProbe` on a ported container | 0 | remaining `no-liveness-probe` are Jobs, CronJobs and portless sidecars |
-| `secretKeyRef` key existence | **not measured** | retracted, see "Corrections" |
-| `serviceAccountName` with no ServiceAccount in the render | **not measured** | retracted, see "Corrections" |
+| `secretKeyRef` key absent from a Secret the **same chart** creates | **0** | re-derived over all 66 own-chart targets |
+| pod naming a ServiceAccount absent from its own render | 2 | both `identity-runtime` in `authentik-0`; supplied by `authentik_accounts()` peers, not a defect |
 | Service `targetPort` that no matching workload exposes | 152 flagged, **all false** | matching by `spec.selector` alone crosses releases and sidecars in shared namespaces (`llm`, `cattle-monitoring-system`); numeric `targetPort` is legal without a matching `containerPort` |
 | `resources.requests` above `limits` | **0** | — |
 | Egress-denying NetworkPolicy while the spec uses `.svc.cluster.local` | 1 | vendored `charts/litellm/charts/redis` |
@@ -71,10 +71,21 @@ be reachable again.
    and discards almost everything.** `target["chart"]` is an absolute path
    (`/private/tmp/mz/morning/charts/authentik`), so the substring `/charts/` is present
    in every first-party chart too. That filter reduced 66 auditable targets to 8 and
-   silently produced the "0 findings" rows for `secretKeyRef` keys and
-   `serviceAccountName` resolution. Those two rows are retracted, not re-confirmed.
-   Compare with `os.path.relpath(chart, ROOT)` instead; `charts/litellm/charts/*` and
-   `charts/uptime-kuma/charts/gatus` are the real vendored subtrees.
+   silently produced two rows of this note. Compare with `os.path.relpath(chart, ROOT)`;
+   that excludes exactly 5 targets, all genuinely vendored subcharts:
+   `charts/litellm/charts/{postgresql,redis}` plus their `charts/common` and
+   `charts/uptime-kuma/charts/gatus`.
+   Both rows are now **re-derived, not re-confirmed**, and one original claim was wrong
+   even where its number was right: the two dangling `serviceAccountName` values are
+   `identity-runtime`, not `authentik-0`, and they are resolved not by the render but by
+   `authentik_accounts()`, which injects the ServiceAccounts from
+   `deploy/authentik/foundation.yaml` as lint peers for `authentik-0`
+   (`ci/quality/charts.py:328,625`). `identity-runtime` also sets
+   `automountServiceAccountToken: false`, so it is the hardened account. Cross-release
+   `dangling-*` findings resolve the same way through `RELEASE_PEERS`
+   (`ci/quality/charts.py:325`), so a "missing peer" finding in this harness is evidence
+   about the harness's peer list before it is evidence about a chart.
+   The `92 / 7` non-isolated split was also from that pass; see the corrected `90 / 7`.
 
 ## Method that produced the trustworthy numbers
 
@@ -113,9 +124,19 @@ below are the current inventory so a future pass can start from them.
   - It is heavily concentrated: `litellm` 17, `harbor` 12, `n8n` 12, `grafana` 10,
     `tavrik` 8 — **59 of the 125 rows, 47%, sit in those five Argo applications**.
     A per-workload conversion programme should start there, not spread evenly.
-- `non-isolated-pod` 89. 92 pods match no NetworkPolicy at all, 7 match an
-  Ingress-only policy. Closing the class means authoring policies per workload,
-  which is a placement decision, not a lint fix.
+- `non-isolated-pod` **89**. Re-derived with the corrected method over 139 own-chart
+  pods: **90 match no NetworkPolicy in their own render**, **7 match a policy whose
+  `policyTypes` is exactly `[Ingress]`**, and 49 match some policy. The 89 findings and
+  the 90-pod count differ because findings are attributed per container, not per pod.
+  The earlier `92 / 7` split came from the broken 8-target pass; `7` happens to have
+  been right.
+  - Confirmed mechanically what the fix would cost: adding one `NetworkPolicy` with
+    `policyTypes: [Ingress]` and `ingress: [{}]` removes the finding for the selected
+    pod and adds **no** new finding (measured on `pr-agent-0`: `non-isolated-pod`
+    dropped from 2 to 1, total findings 8 stayed 8). So the class is cheap to silence
+    and that is exactly why it must not be silenced this way — an allow-all ingress
+    policy satisfies the linter while isolating nothing. Any real policy needs the
+    actual peer set per workload, which is a placement decision.
 - `dangling-service` 16 (plus the 17th standalone-only diagnostic),
   `dangling-networkpolicy` 13, `dangling-servicemonitor` 2: cross-release and
   operator-managed targets. See `dangling-service-residuals.md`.
