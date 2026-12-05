@@ -16,7 +16,7 @@ import ssl
 import subprocess
 import time
 from pathlib import Path
-from typing import IO, Final, Protocol, TypedDict, cast
+from typing import IO, Final, NoReturn, Protocol, TypedDict, cast
 
 CONFIG_PATH: Final = "/etc/homelab-vpn-failover/config.json"
 STATE_DIR: Final = "/var/lib/homelab-vpn-failover"
@@ -26,6 +26,15 @@ NATIVE_UNITS: Final = (
 )
 DEFAULT_AGENT_UNIT: Final = "k3s.service"
 DEFAULT_FENCED_UNITS: Final = ("k3s-agent.service", "k3s.service")
+SYSTEMCTL_START_TIMEOUT_ARGS: Final = 3
+WEBSOCKET_MAX_HEADER_BYTES: Final = 16384
+HTTP_REASON_MIN_WORDS: Final = 2
+SSH_TRANSPORT_UNAVAILABLE: Final = 255
+
+
+def reject(message: str) -> NoReturn:
+    """Fail the current operation with a single reviewed runtime error."""
+    raise RuntimeError(message)
 
 
 class ListenPort(TypedDict):
@@ -124,6 +133,37 @@ class RehearsalBackend(Protocol):
         ...
 
 
+def verify_websocket_response(response: bytes, key: str, diagnostics: dict[str, object]) -> None:
+    """Verify the RFC 6455 upgrade reply, publishing the HTTP status on the way."""
+    lines = response.split(b"\r\n\r\n", 1)[0].decode("latin1").split("\r\n")
+    headers = dict(line.lower().split(":", 1) for line in lines[1:] if ":" in line)
+    # The fixed GUID and sha1 digest are dictated by RFC 6455 section 1.3.
+    expected = base64.b64encode(
+        hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()
+    ).decode()
+
+    def reject_ws(message: str) -> NoReturn:
+        """Fail the public handshake probe with a reviewed value error."""
+        raise ValueError(message)
+
+    words = lines[0].split()
+    status = words[1] if len(words) >= HTTP_REASON_MIN_WORDS else ""
+    diagnostics["http_status"] = int(status) if status.isdigit() else None
+    if len(words) < HTTP_REASON_MIN_WORDS or words[1] != "101":
+        msg = "WebSocket upgrade rejected"
+        reject_ws(msg)
+    accept = next(
+        (
+            line.split(":", 1)[1].strip()
+            for line in lines[1:]
+            if line.lower().startswith("sec-websocket-accept:")
+        ),
+        "",
+    )
+    if accept != expected or headers.get("upgrade", "").strip() != "websocket":
+        reject_ws("WebSocket handshake invalid")
+
+
 class Watchdog:
     """Watchdog that monitors link health and triggers VPN failover."""
 
@@ -148,11 +188,11 @@ class Watchdog:
         target = self.state / name
         temporary = target.with_suffix(".tmp")
         with temporary.open("w") as stream:
-            os.chmod(temporary, 0o600)
+            temporary.chmod(0o600)
             stream.write(json.dumps(data))
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, target)
+        temporary.replace(target)
         descriptor = os.open(self.state, os.O_DIRECTORY)
         try:
             os.fsync(descriptor)
@@ -164,7 +204,7 @@ class Watchdog:
         """Run a command with the configured timeout and return its stdout."""
         timeout = (
             self.config.get("kubernetes_start_timeout_seconds", 180)
-            if len(args) == 3
+            if len(args) == SYSTEMCTL_START_TIMEOUT_ARGS
             and args[:2] == ("systemctl", "start")
             and args[2] in self.fenced_units
             else 40
@@ -210,8 +250,14 @@ class Watchdog:
 
     def terminate(self, pid: int, sig: int) -> None:
         """Signal a PID and wait for it to exit via pidfd."""
+        # The deployment host always exposes the Linux-only pidfd syscalls;
+        # the optional-attribute lookup keeps strict mypy on other platforms.
+        open_pidfd = getattr(os, "pidfd_open", None)
+        send_signal = getattr(signal, "pidfd_send_signal", None)
+        if open_pidfd is None or send_signal is None:
+            return
         try:
-            descriptor = os.pidfd_open(pid)
+            descriptor = open_pidfd(pid)
         except ProcessLookupError:
             return
         try:
@@ -223,7 +269,7 @@ class Watchdog:
                 msg = "Process cgroup changed while fencing"
                 raise RuntimeError(msg)
             with contextlib.suppress(ProcessLookupError):
-                signal.pidfd_send_signal(descriptor, sig)
+                send_signal(descriptor, sig)
         finally:
             os.close(descriptor)
 
@@ -313,39 +359,26 @@ class Watchdog:
                 stage = "tls_handshake"
                 with context.wrap_socket(raw, server_hostname=ws["host"]) as stream:
                     stage = "websocket_response"
-                    request = f"GET {ws['path']} HTTP/1.1\r\nHost: {ws['host']}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                    request = (
+                        f"GET {ws['path']} HTTP/1.1\r\n"
+                        f"Host: {ws['host']}\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        f"Sec-WebSocket-Key: {key}\r\n"
+                        "Sec-WebSocket-Version: 13\r\n\r\n"
+                    )
                     stream.sendall(request.encode())
                     response = b""
                     deadline = time.monotonic() + self.timeout
-                    while b"\r\n\r\n" not in response and len(response) < 16384:
+                    while (
+                        b"\r\n\r\n" not in response and len(response) < WEBSOCKET_MAX_HEADER_BYTES
+                    ):
                         stream.settimeout(max(0.01, deadline - time.monotonic()))
                         part = stream.recv(4096)
                         if not part or time.monotonic() >= deadline:
                             break
                         response += part
-                    lines = response.split(b"\r\n\r\n", 1)[0].decode("latin1").split("\r\n")
-                    headers = dict(line.lower().split(":", 1) for line in lines[1:] if ":" in line)
-                    expected = base64.b64encode(
-                        hashlib.sha1(
-                            (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
-                        ).digest()
-                    ).decode()
-                    status = lines[0].split()[1] if len(lines[0].split()) >= 2 else ""
-                    diagnostics["http_status"] = int(status) if status.isdigit() else None
-                    if len(lines[0].split()) < 2 or lines[0].split()[1] != "101":
-                        msg = "WebSocket upgrade rejected"
-                        raise ValueError(msg)
-                    accept = next(
-                        (
-                            line.split(":", 1)[1].strip()
-                            for line in lines[1:]
-                            if line.lower().startswith("sec-websocket-accept:")
-                        ),
-                        "",
-                    )
-                    if accept != expected or headers.get("upgrade", "").strip() != "websocket":
-                        msg = "WebSocket handshake invalid"
-                        raise ValueError(msg)
+                    verify_websocket_response(response, key, diagnostics)
         except (OSError, ValueError) as error:
             errors.append("Public VPN TLS/WebSocket handshake failed")
             diagnostics.update(stage=stage, exception=type(error).__name__)
@@ -543,7 +576,7 @@ class Watchdog:
             *args,
         )
 
-    def guarded_workloads(self, running: bool = False) -> bool:
+    def guarded_workloads(self, *, running: bool = False) -> bool:
         """Check whether the held VPN workloads are in the expected state."""
         for ns, name in (("x-ui", "primary"), ("traefik-edge", "traefik")):
             pods = json.loads(
@@ -624,14 +657,13 @@ class Watchdog:
                     stderr=subprocess.DEVNULL,
                     timeout=max(0.01, until - time.monotonic()),
                 )
-                return
             except FileNotFoundError:
                 self.write("external-validation.json", {"status": "unavailable", "at": time.time()})
                 return
             except subprocess.CalledProcessError as error:
                 # SSH transport unavailable is not evidence of a broken tunnel.
                 # A reachable client reporting failure still vetoes the handoff.
-                if error.returncode == 255:
+                if error.returncode == SSH_TRANSPORT_UNAVAILABLE:
                     self.write(
                         "external-validation.json", {"status": "unavailable", "at": time.time()}
                     )
@@ -639,6 +671,8 @@ class Watchdog:
                 time.sleep(0.2)
             except subprocess.TimeoutExpired:
                 time.sleep(0.2)
+            else:
+                return
         msg = "External VPN acceptance deadline expired"
         raise RuntimeError(msg)
 
@@ -704,43 +738,38 @@ class Watchdog:
             while not self.guarded_workloads(running=True) and time.monotonic() < deadline:
                 time.sleep(1)
             if not self.guarded_workloads(running=True) or not self.health()["healthy"]:
-                msg = "Warm-up did not preserve workload isolation and native path"
-                raise RuntimeError(msg)
+                reject("Warm-up did not preserve workload isolation and native path")
             self.confirm_return_path(probe)
             if lock is not None and lock.poll() is not None:
-                msg = "Lost independent transition lock"
-                raise RuntimeError(msg)
+                reject("Lost independent transition lock")
             for unit in reversed(self.units):
                 self.command("systemctl", "stop", unit)
             if any(self.service_active(u) for u in self.units) or self.occupied():
-                msg = "Native runtime did not release ownership"
-                raise RuntimeError(msg)
+                reject("Native runtime did not release ownership")
             self.owner_permit.touch(exist_ok=False)
             self.confirm_return_path(probe)
             if not self.health()["healthy"]:
-                msg = "Cluster ingress not healthy"
-                raise RuntimeError(msg)
+                reject("Cluster ingress not healthy")
             (self.state / "active").unlink()
             (self.state / "warming").unlink()
-            return {"mode": "kubernetes", "warm_return": True}
         except Exception:
             self.cancel_warm_return()
             raise
+        else:
+            return {"mode": "kubernetes", "warm_return": True}
 
-    def tick(self) -> dict[str, object]:
-        """Run one supervision cycle and return the resulting mode summary."""
-        if (self.state / "warming").exists():
-            return self.cancel_warm_return()
-        if (self.state / "inhibit").exists():
-            return {"mode": "inhibited"}
-        if (self.state / "active").exists():
-            remaining = self.return_window()
-            native = self.activate()
-            if self.config.get("warm_return_enabled") and not remaining and native.get("healthy"):
-                if self.config.get("coordinated_return"):
-                    return self.coordinated_return()
-                return self.warm_return()
-            return {**native, "return_cooldown_seconds": remaining}
+    def tick_active(self) -> dict[str, object]:
+        """Supervise one cycle for the fallback runtime with its return window."""
+        remaining = self.return_window()
+        native = self.activate()
+        if self.config.get("warm_return_enabled") and not remaining and native.get("healthy"):
+            if self.config.get("coordinated_return"):
+                return self.coordinated_return()
+            return self.warm_return()
+        return {**native, "return_cooldown_seconds": remaining}
+
+    def tick_kubernetes(self) -> dict[str, object]:
+        """Supervise one cycle of the Kubernetes runtime against its counters."""
         boot, uptime = self.clock()
         saved = self.counters(boot)
         if uptime < saved["grace_until"]:
@@ -766,6 +795,16 @@ class Watchdog:
                 }
             return self.activate()
         return {"mode": "kubernetes", "failures": saved["failures"], **health}
+
+    def tick(self) -> dict[str, object]:
+        """Run one supervision cycle and return the resulting mode summary."""
+        if (self.state / "warming").exists():
+            return self.cancel_warm_return()
+        if (self.state / "inhibit").exists():
+            return {"mode": "inhibited"}
+        if (self.state / "active").exists():
+            return self.tick_active()
+        return self.tick_kubernetes()
 
     def rehearse_warm_failback(self, backend: RehearsalBackend) -> dict[str, object]:
         """Exercise the staged protocol with an injected lab backend, never from tick."""
