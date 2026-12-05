@@ -131,3 +131,18 @@ restores that original Xray permit. Neither helper establishes authenticated
 service; require independent external controls and reconciliation afterwards.
 Do not treat a timer as armed until verified by systemd on its own host. If
 using the explicit early rollback flag, it can only shorten the window.
+
+### Direct Moscow activation policy
+
+In steady-state direct mode the failure counter samples Moscow's own public
+TCP/443 TLS/WebSocket route, not CRI ownership, API health, HOME witness or
+ancillary TCP ports. After the failure window, require a fresh connection
+refusal on the public listener and a successful direct upstream control before
+requesting fenced activation. Timeout or ambiguous TLS/application failure is
+not permission to interrupt other protocols. A successful upgrade is transport
+evidence, not a subscriber tunnel receipt. Transition ownership checks and the
+independent authenticated return gate remain mandatory. NL separately requires
+both local workload listener and VPN handshake failures, absent self-repair and
+confirmation; unavailable HOME evidence does not increment its counter.
+Neither policy authorizes making the supervised k3s unit an etcd voter: first
+separate VPN port withdrawal from stopping the k3s server process.

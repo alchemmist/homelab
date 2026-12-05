@@ -169,13 +169,14 @@ def probe(
     host: str = "127.0.0.1",
     source: tuple[str, int] | None = None,
     detail: dict[str, object] | None = None,
+    *, vpn_only: bool = False,
 ) -> bool:
     """Probe the reviewed TLS/WebSocket data path and record stage detail."""
     # Same strict TLS/WS identity and ACLs on the local and direct upstream path.
     d = detail if detail is not None else {}
     d.update(at=time.time(), stage="connect", ok=False)
     try:
-        for port in (32053, 32083, 32084):
+        for port in (() if vpn_only else (32053, 32083, 32084)):
             d.update(stage="tcp", port=port)
             with socket.create_connection(
                 (host, port), timeout=2, source_address=source
@@ -311,17 +312,34 @@ class Controller:
         self.cni_gate("claimed")
         return {"verified_cluster_hostports": True, "public_vpn_probe": detail}
 
+    def public_vpn_responds(self) -> bool:
+        """Probe the serving address without consulting Kubernetes or HOME."""
+        host = "91.189.82.238"
+        self.last_probe = {"address": host}
+        try:
+            return probe(self.config, host=host, detail=self.last_probe, vpn_only=True)
+        except (OSError, RuntimeError):
+            return False
+
     def recovery_scope(self) -> Diagnosis:
         # Only after the existing four failures. An upstream outage is not evidence
         # that stopping a still-listening local worker can improve the data path.
         """Determine the scope of local recovery, if any is warranted."""
+        if self.direct_owner():
+            # Recheck the public listener, not loopback, after the failure window.
+            if self.public_vpn_responds():
+                return {"recover_local": False, "scope": "public-vpn-recovered"}
+            if self.last_probe.get("errno") != errno.ECONNREFUSED or self.last_probe.get("stage") != "tcp":
+                return {"recover_local": False, "scope": "public-vpn-inconclusive"}
         detail: dict[str, object] = {}
         try:
             probe(
                 self.config, host="10.250.0.2", source=("10.250.0.40", 0), detail=detail
             )
             scope = "local-path-failed-upstream-healthy"
-            if not active(AGENT):
+            if self.direct_owner():
+                scope = "public-vpn-refused-upstream-healthy"
+            elif not active(AGENT):
                 scope = "local-agent-inactive"
             elif not local_listeners_respond():
                 scope = "local-listener-failed"
@@ -1006,7 +1024,7 @@ class Controller:
             self.save(
                 boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0
             )
-        ok = self.healthy()
+        ok = self.public_vpn_responds() if self.direct_owner() else self.healthy()
         if not ok and time.time() < persistent_number(self.state.get("grace_until", 0)):
             self.save(healthy=False, last_probe=getattr(self, "last_probe", {}))
             return

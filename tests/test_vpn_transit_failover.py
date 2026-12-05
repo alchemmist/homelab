@@ -1115,3 +1115,43 @@ def test_cold_witness_denial_before_stop_returns_to_abort_protocol(ctl, monkeypa
     assert calls == [["/usr/local/sbin/homelab-vpn-external-probe"]]
     assert c.state["mode"] == "native" and c.marker.exists()
     assert list(tmp_path.glob("*-return-deferred.json"))
+
+
+@pytest.mark.parametrize("outcome,upstream,expected", [
+    ("healthy", False, False), ("timeout", True, False),
+    ("refused", False, False), ("refused", True, True),
+])
+def test_direct_trigger_requires_public_path_evidence(ctl, monkeypatch, outcome, upstream, expected):
+    import errno
+
+    m, c = ctl
+    c.config.update(cluster_public_owner="traefik-direct")
+
+    def check(_config, *, host, detail, **kwargs):
+        if host == "91.189.82.238":
+            assert kwargs == {"vpn_only": True}
+            if outcome == "healthy":
+                return True
+            detail.update(stage="tcp", errno=errno.ECONNREFUSED if outcome == "refused" else None)
+            raise OSError
+        assert host == "10.250.0.2"
+        if not upstream:
+            raise TimeoutError
+        return True
+
+    monkeypatch.setattr(m, "probe", check)
+    monkeypatch.setattr(m, "active", lambda *_: pytest.fail("must not depend on Kubernetes"))
+    assert c.recovery_scope()["recover_local"] is expected
+
+
+def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(ctl, monkeypatch):
+    m, c = ctl
+    c.config.update(cluster_public_owner="traefik-direct")
+    c.save(mode="kubernetes", boot_id="local", failures=3)
+    monkeypatch.setattr(m, "boot_id", lambda: "local")
+    monkeypatch.setattr(c, "healthy", lambda: pytest.fail("composite ownership is not traffic"))
+    monkeypatch.setattr(c, "activate", lambda *_: pytest.fail("must preserve owner"))
+    monkeypatch.setattr(m, "probe", lambda cfg, **kw: kw["host"] == "91.189.82.238" and kw["vpn_only"])
+    for _ in range(5):
+        c.tick()
+    assert c.state["failures"] == 0 and not c.marker.exists()
