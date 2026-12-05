@@ -19,8 +19,8 @@ ROOT = Path.home() / ".cache/homelab-authentik"
 CLIENTS_PATH = ROOT / "oidc-clients.json"
 KUBECTL = ["kubectl", "--kubeconfig", "/etc/rancher/k3s/k3s.yaml"]
 NAMESPACE = "argocd"
-SECRET_KEY = "oidc.authentik.clientSecret"
-STAGE = "startup"
+ARGOCD_DATA_FIELD = "oidc.authentik.clientSecret"
+STAGE: dict[str, str] = {"at": "startup"}
 APP_SLUG = "argocd"
 REDIRECT_URI = "https://argocd.socrat.alchemmist.xyz/auth/callback"
 
@@ -61,7 +61,8 @@ def api(method,path,payload=None):
         raise SystemExit(0)
 def rows(path):return api("GET",path+"?page_size=100")["results"]
 def unique(path,field,value):
-    endpoint=path+"?superuser_full_list=true&page_size=100" if path=="core/applications/" else path+"?page_size=100"
+    full="superuser_full_list=true&page_size=100" if path=="core/applications/" else "page_size=100"
+    endpoint=path+"?"+full
     found=[x for x in api("GET",endpoint)["results"] if x.get(field)==value]
     if len(found)>1:raise RuntimeError("duplicate")
     return found[0] if found else None
@@ -71,13 +72,15 @@ cert=unique("crypto/certificatekeypairs/","name","authentik Self-signed Certific
 scopes=rows("propertymappings/provider/scope/")
 standard={x.get("scope_name"):x["pk"] for x in scopes}
 required=["openid","profile","email","offline_access"]
-if not cert or any(x not in standard for x in required):raise RuntimeError("missing defaults")
+missing=[x for x in required if x not in standard]
+if not cert or missing:raise RuntimeError("missing defaults")
 stage="groups-scope-mapping"
 expression='return {"groups": [group.name for group in request.user.ak_groups.all()]}'
 changed=False
 groups=unique("propertymappings/provider/scope/","scope_name","groups")
 if groups:
-    if groups.get("expression")!=expression or groups.get("name")!="homelab Argo CD groups":raise RuntimeError("groups mapping conflict")
+    bad=groups.get("expression")!=expression or groups.get("name")!="homelab Argo CD groups"
+    if bad:raise RuntimeError("groups mapping conflict")
 else:
     groups=api("POST","propertymappings/provider/scope/",{
         "name":"homelab Argo CD groups","scope_name":"groups","expression":expression})
@@ -106,7 +109,8 @@ app_settings={"name":"Argo CD","slug":"argocd","provider":provider["pk"],
     "meta_description":"Homelab GitOps control plane",
     "policy_engine_mode":"any","group":"Socrat"}
 if app:
-    if app.get("provider") not in (None,provider["pk"]):raise RuntimeError("application provider conflict")
+    conflict=app.get("provider") not in (None,provider["pk"])
+    if conflict:raise RuntimeError("application provider conflict")
     app=api("PATCH","core/applications/argocd/",app_settings)
 else:
     app=api("POST","core/applications/",app_settings)
@@ -115,9 +119,11 @@ stage="access-bindings"
 allowed=["homelab-owner","homelab-platform-operator"]
 known={x.get("name"):x["pk"] for x in rows("core/groups/")}
 if any(x not in known for x in allowed):raise RuntimeError("required Authentik group missing")
-bindings=api("GET","policies/bindings/?target="+urllib.parse.quote(str(app["pk"]))+"&page_size=100")["results"]
+binding_path="policies/bindings/?target="+urllib.parse.quote(str(app["pk"]))
+bindings=api("GET",binding_path+"&page_size=100")["results"]
 existing={x.get("group") for x in bindings if x.get("group")}
-if existing-set(known[x] for x in allowed):raise RuntimeError("unexpected application group binding")
+allowed_ids={known[x] for x in allowed}
+if existing-allowed_ids:raise RuntimeError("unexpected application group binding")
 for order,name in enumerate(allowed):
     if known[name] not in existing:
         api("POST","policies/bindings/",{"target":app["pk"],"group":known[name],
@@ -128,7 +134,7 @@ print(json.dumps({"ok":True,"changed":changed}))"""
 
 def run(args: list[str], *, input_text: str | None = None, check: bool = True) -> str:
     """Run."""
-    result = subprocess.run(args, input=input_text, text=True, capture_output=True)
+    result = subprocess.run(args, input=input_text, text=True, capture_output=True, check=False)
     if check and result.returncode:
         # Never include subprocess output: it may contain authentication material.
         message = "secure OIDC reconciliation command failed"
@@ -136,7 +142,7 @@ def run(args: list[str], *, input_text: str | None = None, check: bool = True) -
     return result.stdout.strip()
 
 
-def exec_authentik(code: str, input_text: str | None = None) -> dict:
+def exec_authentik(code: str, input_text: str | None = None) -> dict[str, object]:
     """Exec authentik."""
     args = [*KUBECTL, "-n", "identity", "exec"]
     if input_text is not None:
@@ -144,39 +150,40 @@ def exec_authentik(code: str, input_text: str | None = None) -> dict:
     args += ["deploy/authentik-server", "--", "python", "-c", code]
     raw = run(args, input_text=input_text)
     try:
-        return json.loads(raw)
+        payload: dict[str, object] = json.loads(raw)
     except (TypeError, json.JSONDecodeError) as exc:
         message = "Authentik returned an unexpected response"
         raise RuntimeError(message) from exc
+    return payload
 
 
-def persist_clients(clients: dict) -> None:
+def persist_clients(clients: dict[str, object]) -> None:
     """Persist clients."""
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, name = tempfile.mkstemp(prefix=".oidc-clients-", dir=ROOT)
+    staged = Path(name)
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w") as stream:
             json.dump(clients, stream, separators=(",", ":"))
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(name, CLIENTS_PATH)
+        staged.replace(CLIENTS_PATH)
         CLIENTS_PATH.chmod(0o600)
     finally:
-        if os.path.exists(name):
-            os.unlink(name)
+        if staged.exists():
+            staged.unlink()
 
 
 def main() -> None:
-    """Main."""
-    global STAGE
-    STAGE = "read-private-credential-journal"
+    """Provision the Argo CD OIDC client end to end."""
+    STAGE["at"] = "read-private-credential-journal"
     if not (ROOT / "credentials.json").is_file():
         message = "Authentik runtime credential file is missing"
         raise RuntimeError(message)
     clients = json.loads(CLIENTS_PATH.read_text()) if CLIENTS_PATH.exists() else {}
     entry = clients.get("argocd")
-    STAGE = "Authentik-preflight"
+    STAGE["at"] = "Authentik-preflight"
     state = exec_authentik(PROBE_CODE)
     if entry is None:
         if state["provider_exists"]:
@@ -184,18 +191,18 @@ def main() -> None:
             raise RuntimeError(message)
         entry = {"client_id": "socrat-argocd", "client_secret": secrets.token_urlsafe(48)}
         clients["argocd"] = entry
-        STAGE = "persist-client-credential-journal"
+        STAGE["at"] = "persist-client-credential-journal"
         persist_clients(clients)
     if not entry.get("client_id") or not entry.get("client_secret"):
         message = "Argo CD OAuth credential journal is incomplete"
         raise RuntimeError(message)
-    STAGE = "reconcile-Authentik-provider-and-access-bindings"
+    STAGE["at"] = "reconcile-Authentik-provider-and-access-bindings"
     result = exec_authentik(RECONCILE_CODE, json.dumps(entry))
     if result.get("ok") is not True:
         detail = result.get("operation") or result.get("stage", "reconcile")
         endpoint = result.get("endpoint", "")
         error_type = result.get("error_type", "rejected")
-        STAGE = (
+        STAGE["at"] = (
             "Authentik-"
             + str(detail)
             + (":" + str(endpoint) if endpoint else "")
@@ -206,13 +213,13 @@ def main() -> None:
         raise RuntimeError(message)
 
     desired = base64.b64encode(entry["client_secret"].encode()).decode()
-    STAGE = "read-Argo-CD-runtime-secret"
+    STAGE["at"] = "read-Argo-CD-runtime-secret"
     current = json.loads(
         run([*KUBECTL, "-n", NAMESPACE, "get", "secret", "argocd-secret", "-o", "json"])
     )
-    if current.get("data", {}).get(SECRET_KEY) != desired:
-        patch = {"data": {SECRET_KEY: desired}}
-        STAGE = "inject-OIDC-client-secret"
+    if current.get("data", {}).get(ARGOCD_DATA_FIELD) != desired:
+        patch = {"data": {ARGOCD_DATA_FIELD: desired}}
+        STAGE["at"] = "inject-OIDC-client-secret"
         run(
             [
                 *KUBECTL,
@@ -227,9 +234,9 @@ def main() -> None:
             ],
             input_text=json.dumps(patch),
         )
-        STAGE = "restart-Argo-CD-server"
+        STAGE["at"] = "restart-Argo-CD-server"
         run([*KUBECTL, "-n", NAMESPACE, "rollout", "restart", "deployment/argo-cd-argocd-server"])
-        STAGE = "wait-for-Argo-CD-server"
+        STAGE["at"] = "wait-for-Argo-CD-server"
         run(
             [
                 *KUBECTL,
@@ -245,13 +252,24 @@ def main() -> None:
     print("changed=" + str(bool(result.get("changed"))).lower())
 
 
+def _missing_runtime_credentials() -> None:
+    """Stop the run when the private Authentik credential journal is absent."""
+    message = "Authentik runtime credential file is missing"
+    raise RuntimeError(message)
+
+
+def _unsupported_option() -> None:
+    """Stop the run when command-line arguments are not recognized."""
+    message = "unsupported option"
+    raise RuntimeError(message)
+
+
 if __name__ == "__main__":
     try:
         if sys.argv[1:] == ["--check"]:
-            STAGE = "preflight"
+            STAGE["at"] = "preflight"
             if not (ROOT / "credentials.json").is_file():
-                message = "Authentik runtime credential file is missing"
-                raise RuntimeError(message)
+                _missing_runtime_credentials()
             state = exec_authentik(PROBE_CODE)
             print(
                 "preflight=ok provider_exists="
@@ -262,12 +280,11 @@ if __name__ == "__main__":
         elif not sys.argv[1:]:
             main()
         else:
-            message = "unsupported option"
-            raise RuntimeError(message)
+            _unsupported_option()
     except Exception as exc:
         print(
             "Argo CD Authentik OIDC setup failed at "
-            + STAGE
+            + STAGE["at"]
             + " ("
             + type(exc).__name__
             + "); sensitive output suppressed",
