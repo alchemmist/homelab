@@ -80,6 +80,14 @@ def test_moscow_private_rehearsal() -> None:
     assert {d["metadata"]["namespace"] for d in roles} == {"blog", "vpn-transit"}
     for role in roles:
         assert all(set(r["verbs"]) <= {"get", "list", "watch"} for r in role["rules"])
+    # Only the CRD-provider namespace may read TLS material; the blog Ingress
+    # provider keeps its own secret (blog-tls) out of this release's reach.
+    secret_roles = {
+        d["metadata"]["namespace"]
+        for d in roles
+        if any("secrets" in r["resources"] for r in d["rules"])
+    }
+    assert secret_roles == {"vpn-transit"}
     import yaml
 
     (cm,) = [d for d in docs if d["kind"] == "ConfigMap"]

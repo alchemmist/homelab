@@ -13,8 +13,14 @@ metadata:
   namespace: {{ $namespace }}
 rules:
   - apiGroups: [""]
-    resources: [services, endpoints, secrets]
+    resources: [services, endpoints]
     verbs: [get, list, watch]
+{{- if eq $namespace "vpn-transit" }}
+  # The relay namespace holds the reviewed TLS material for the CRD provider.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [get, list, watch]
+{{- end }}
   - apiGroups: [discovery.k8s.io]
     resources: [endpointslices]
     verbs: [get, list, watch]
