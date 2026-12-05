@@ -121,31 +121,32 @@ nodes:
   public-https:
     title: Public HTTPS coverage
     profile: quality-helm
-    needs: [graph, yaml]
+    needs:
+      - graph
     policy: *id001
     run: make public-https
   production-witness-contracts:
     title: External witness verdict contracts (offline)
     profile: default
-    needs: [public-https]
+    needs: [graph]
     policy: *id001
     run: make production-witness-contracts
   ingress-parity:
     title: Rendered public entrance parity
     profile: quality-helm
-    needs: [public-https]
+    needs: [graph]
     policy: *id001
     run: make ingress-parity
   observer-policy:
     title: Observer access regression tests
     profile: infrastructure
-    needs: [graph, yaml]
+    needs: [graph]
     policy: *id001
     run: make observer-policy
   tests-cluster:
     title: Cluster lifecycle
     profile: quality-cluster
-    needs: [observer-policy, docker]
+    needs: [graph]
     policy: *id001
     run: make tests-cluster
     results:
@@ -155,6 +156,8 @@ nodes:
     profile: default
     run: make docs-language
     policy: *id001
+    needs:
+      - graph
     results:
       native: reports/docs-language.json
   yaml:
@@ -162,11 +165,15 @@ nodes:
     profile: default
     run: make yaml
     policy: *id001
+    needs:
+      - graph
     results:
       native: reports/yaml.json
   python-scopes:
     title: Scoped Python rules
     profile: default
+    needs:
+      - graph
     policy: *id001
     run: make python-scopes
   scripts-q000:
@@ -188,6 +195,8 @@ nodes:
     profile: quality-secrets
     run: make secrets
     policy: *id001
+    needs:
+      - graph
     results:
       native: reports/secrets.json
   javascript:
@@ -195,17 +204,24 @@ nodes:
     profile: quality-javascript
     run: make javascript
     policy: *id001
+    needs:
+      - graph
     results:
       native: reports/javascript.json
   ownership:
     title: Ownership contracts
     profile: quality-helm
-    needs: [graph, yaml]
+    needs:
+      - python-scopes
+      - scripts-q000
+      - deploy-i001
     policy: *id001
     run: make ownership
   docker:
     title: Container recipes
     profile: quality-docker
+    needs:
+      - graph
     policy: *id001
     run: make docker
     results:
@@ -232,6 +248,8 @@ nodes:
   shell:
     title: Shell safety
     profile: quality-shell
+    needs:
+      - graph
     policy: *id001
     run: make shell
     results:
@@ -239,7 +257,9 @@ nodes:
   rustfs-return-types:
     title: RustFS gateway public return types
     profile: default
-    needs: [python-scopes]
+    needs:
+      - deploy-i001
+      - scripts-q000
     policy: *id001
     run: make rustfs-return-types
   dependencies:
@@ -257,7 +277,11 @@ nodes:
     profile: quality-integration
     run: make tests-medium
     policy: *id001
-    needs: [ownership, docker, workflow]
+    needs:
+      - ownership
+      - docker
+      - workflow
+      - shell
     results:
       junit: reports/tests-medium.xml
   ansible:
@@ -270,4 +294,50 @@ nodes:
       - shell
     results:
       native: reports/ansible.json
+  route-format:
+    title: Route bundle invariants
+    profile: default
+    policy: *id001
+    run: make route-format
+  dns-baseline:
+    title: DNS baseline provenance
+    profile: default
+    policy: *id001
+    run: make dns-baseline
+  route-content:
+    title: Content route owners
+    profile: quality-helm
+    needs: [route-format]
+    policy: *id001
+    run: make route-content
+  route-services:
+    title: Service route owners
+    profile: quality-helm
+    needs: [route-format]
+    policy: *id001
+    run: make route-services
+  route-assembly:
+    title: Native owner assembly
+    profile: quality-helm
+    needs: [route-content, route-services, ingress-parity]
+    policy: *id001
+    run: make route-assembly
+  route-health:
+    title: Endpoint health decisions
+    profile: default
+    needs: [dns-baseline, production-witness-contracts]
+    policy: *id001
+    run: make route-health
+  survivor-evidence:
+    title: Entrance survivor evidence
+    profile: default
+    needs: [route-assembly, route-health]
+    policy: *id001
+    run: make survivor-evidence
+  reconciliation-evidence:
+    title: Reconciliation evidence boundary
+    profile: default
+    needs: [survivor-evidence]
+    policy: *id001
+    run: make reconciliation-evidence
 ...

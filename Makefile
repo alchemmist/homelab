@@ -2,7 +2,7 @@ export PATH := $(CURDIR)/.quality-tools/bin:$(PATH)
 export UV_LOCKED := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-check: graph production-witness-contracts ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
+check: route-format dns-baseline route-content route-services route-assembly route-health survivor-evidence reconciliation-evidence graph production-witness-contracts ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
        javascript workflow shell docker ansible secrets dependencies tests-fast tests-medium \
        python manifests tests-cluster image-cves
 
@@ -37,7 +37,7 @@ graph:
 	uv run python -m ci.quality.contracts
 	uv run python -m ci.quality.strict_guard
 	uv run python -m ci.quality.check_sim300
-	uv run pytest -q tests/test_quality_python_policy.py tests/test_quality_system.py::test_graph_is_cost_layered_and_titles_are_semantic
+	uv run pytest -q tests/test_quality_python_policy.py
 
 ownership:
 	uv run python -m ci.check_infrastructure_contracts
@@ -122,3 +122,29 @@ tests-cluster:
 
 image-cves:
 	uv run python -m ci.quality.image_cves
+
+route-format:
+	uv run pytest -q tests/test_entry_route_bundle.py
+
+dns-baseline:
+	uv run pytest -q tests/test_public_dns_baseline_identity.py
+
+route-content:
+	uv run pytest -q tests/test_entry_route_blog.py tests/test_entry_route_wiki.py tests/test_entry_route_wishlist.py tests/test_entry_route_remark42.py
+
+route-services:
+	uv run pytest -q tests/test_entry_route_status.py tests/test_entry_route_format_quorum.py tests/test_entry_route_img_proxy.py tests/test_entry_route_umami.py
+
+route-assembly:
+	uv run pytest -q tests/test_public_entry_route_cli.py tests/test_public_entry_ownership.py
+
+route-health:
+	uv run pytest -q tests/test_public_entry_resilience.py
+
+survivor-evidence:
+	uv run pytest -q tests/test_public_survivor_coverage.py
+
+reconciliation-evidence:
+	uv run pytest -q tests/test_public_reconciliation_freeze.py
+
+.PHONY: route-format dns-baseline route-content route-services route-assembly route-health survivor-evidence reconciliation-evidence

@@ -4,31 +4,51 @@
 
 ## What runs here
 
-Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` as a prerequisite, not a suggested order. Independent static checks start alongside `graph`; consumers join the relevant branches, the same shape as the monori review flow and the lazy-tmux packaging gate.
+Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` as a prerequisite, not a suggested order. Cheap checks fan out from `graph`; later nodes join several of those branches, the same shape as the monori review flow and the lazy-tmux packaging gate.
 
 | Prerequisite | Nodes | What they check |
 | --- | --- | --- |
 | None | `graph` | Generated workflows and manifest match their sources; repository contracts, strict policy and selected Python checks pass. |
-| None | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
-| `graph` and `yaml` | `ownership`, `public-https`, `observer-policy` | Separate consumers of structured infrastructure, catalog and access-policy inputs. An unrelated style failure no longer stalls ownership. |
-| `public-https` | `ingress-parity`, `production-witness-contracts` | Validate catalog coverage before exercising its rendered routes and offline observer verdicts; neither consumer waits for the other. |
-| `observer-policy` and `docker` | `tests-cluster` | Gate the disposable Kind runtime (including real application-reader RBAC) on static access policy and container checks, not public ingress or the integration suite. |
-| `python-scopes` | `scripts-q000`, `deploy-i001`, `rustfs-return-types` | Independent Python rule families; return annotations do not consume import or quote findings. |
-| `docker` | `image-cves` | Scan selected deployed images independently of the cluster lifecycle. |
-| `secrets` and `shell` | `workflow` | Delivery security after credential hygiene and shell safety. |
-| `ownership` and `shell` | `ansible` | Playbook safety after structure and script checks. |
-| `ownership` and `javascript` | `dependencies` | Dependency audit including lockfile smoke. |
-| `ownership`, `docker`, `workflow` | `tests-medium` | Start the longest suite as soon as these gates pass; shell is already an ancestor via workflow. |
+| `graph` | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
+| `graph` | `production-witness-contracts` | Check external witness verdicts, site selection and renewal rules without contacting production. |
+| `graph` | `ingress-parity`, `observer-policy`, `tests-cluster` | Compare the three rendered entrance routes, verify observer access policy, and exercise the Kind cluster lifecycle. |
+| `python-scopes` | `scripts-q000`, `deploy-i001` | Quotes and docstrings (Q000, D300), then import order (I001) and unused imports (F401). |
+| `deploy-i001` and `scripts-q000` | `rustfs-return-types` | Public return types in the RustFS gateway, after the shared Python static gates. |
+| `python-scopes`, `scripts-q000`, `deploy-i001` | `ownership` | Infrastructure contracts, source pointers, operational entrypoints, vendor boundaries and alert definitions. |
+| `docker` | `image-cves` | Trivy scans [selected deployed images](../../ci/quality/image_cves.py) after their recipes pass. |
+| `secrets` and `shell` | `workflow` | GitHub Actions security after credential hygiene and shell safety. |
+| `ownership` and `shell` | `ansible` | Playbook safety. |
+| `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
+| `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-These are fail-fast scheduling decisions, not artifact transfers. In [the reference PR
-run](https://github.com/alchemmist/homelab/actions/runs/47452052058), integration took
-181 seconds; waiting for Python style before ownership delayed that branch without
-validating its inputs. Conversely, the 65-second disposable cluster used to start even
-if access-policy checks failed. The new graph prioritizes those two paths without a
-global lint barrier. Hosted runner queues may dominate any wall-clock improvement.
+`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
 
-`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json).
-`make check` includes them. A green PR certifies the disposable Kind tests, not a production rollout.
+### Parallel route and evidence lanes
+
+Two independent roots (`route-format` and `dns-baseline`) start alongside
+`graph`. The following edges are fail-fast prerequisites, not artifact transfers.
+The new jobs promote selected formerly local fast-suite fixtures; they never
+probe production. Existing required nodes retain their trusted contracts.
+
+```mermaid
+flowchart LR
+  format[route-format] --> content[route-content]
+  format --> services[route-services]
+  content --> assembly[route-assembly]
+  services --> assembly
+  graph --> parity[ingress-parity] --> assembly
+  graph --> witness[production-witness-contracts] --> health[route-health]
+  dns[dns-baseline] --> health
+  assembly --> survivor[survivor-evidence]
+  health --> survivor --> freeze[reconciliation-evidence]
+```
+
+Content and service owners render independently. Only their assembled bundle
+needs both groups and the reviewed ingress mapping. Endpoint health decisions
+use a separate DNS/probe lane: answering an endpoint is not proof of entrance
+survival. Before accepting reconciliation evidence, check that the synthetic
+survivor verdict rejects incomplete or ambiguous observations. Neither this
+lane nor the original integration suite waits for unrelated scanners to finish.
 
 ## From declaration to PR result
 

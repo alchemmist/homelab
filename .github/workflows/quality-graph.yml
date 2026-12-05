@@ -38,7 +38,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -87,7 +87,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -107,7 +107,6 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - graph
-      - yaml
     timeout-minutes: 10
   production-witness-contracts:
     name: External witness verdict contracts (offline)
@@ -135,7 +134,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -154,7 +153,7 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - public-https
+      - graph
     timeout-minutes: 5
   ingress-parity:
     name: Rendered public entrance parity
@@ -186,7 +185,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -205,7 +204,7 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - public-https
+      - graph
     timeout-minutes: 10
   observer-policy:
     name: Observer access regression tests
@@ -236,7 +235,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -256,7 +255,6 @@ jobs:
         run: exit "${EXIT_CODE:-2}"
     needs:
       - graph
-      - yaml
     timeout-minutes: 5
   tests-cluster:
     name: Cluster lifecycle
@@ -289,7 +287,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-cluster.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -308,8 +306,7 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - observer-policy
-      - docker
+      - graph
     timeout-minutes: 15
   docs-language:
     name: Documentation language
@@ -337,7 +334,7 @@ jobs:
           adapter: native
           report-path: reports/docs-language.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -355,6 +352,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   yaml:
     name: YAML structure
@@ -382,7 +381,7 @@ jobs:
           adapter: native
           report-path: reports/yaml.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -400,6 +399,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   python-scopes:
     name: Scoped Python rules
@@ -427,7 +428,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -445,6 +446,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   scripts-q000:
     name: Python CI, script and test quotes (Q000, D300)
@@ -472,7 +475,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -519,7 +522,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -567,7 +570,7 @@ jobs:
           adapter: native
           report-path: reports/secrets.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -585,6 +588,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   javascript:
     name: JavaScript syntax
@@ -615,7 +620,7 @@ jobs:
           adapter: native
           report-path: reports/javascript.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -633,6 +638,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   ownership:
     name: Ownership contracts
@@ -664,7 +671,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -683,8 +690,9 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - graph
-      - yaml
+      - python-scopes
+      - scripts-q000
+      - deploy-i001
     timeout-minutes: 10
   docker:
     name: Container recipes
@@ -713,7 +721,7 @@ jobs:
           adapter: native
           report-path: reports/docker.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -731,6 +739,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   image-cves:
     name: Deployed image vulnerabilities
@@ -759,7 +769,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -809,7 +819,7 @@ jobs:
           adapter: native
           report-path: reports/workflow.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -861,7 +871,7 @@ jobs:
           adapter: native
           report-path: reports/shell.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -879,6 +889,8 @@ jobs:
         env:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
+    needs:
+      - graph
     timeout-minutes: 5
   rustfs-return-types:
     name: RustFS gateway public return types
@@ -906,7 +918,7 @@ jobs:
           adapter: exit-code
           report-path: ""
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -925,7 +937,8 @@ jobs:
           EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
         run: exit "${EXIT_CODE:-2}"
     needs:
-      - python-scopes
+      - deploy-i001
+      - scripts-q000
     timeout-minutes: 5
   dependencies:
     name: Dependency audit
@@ -956,7 +969,7 @@ jobs:
           adapter: native
           report-path: reports/dependencies.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1016,7 +1029,7 @@ jobs:
           adapter: junit
           report-path: reports/tests-medium.xml
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1038,6 +1051,7 @@ jobs:
       - ownership
       - docker
       - workflow
+      - shell
     timeout-minutes: 10
   ansible:
     name: Playbook safety
@@ -1066,7 +1080,7 @@ jobs:
           adapter: native
           report-path: reports/ansible.json
           command-outcome: ${{ steps.quality-command.outcome }}
-          graph-digest: cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
           approval-findings: "false"
           approval-files: "false"
           approval-node: "false"
@@ -1087,5 +1101,393 @@ jobs:
     needs:
       - ownership
       - shell
+    timeout-minutes: 5
+  route-format:
+    name: Route bundle invariants
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - run: make route-format
+        name: Run Route bundle invariants
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Route bundle invariants result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: route-format
+          title: Route bundle invariants
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Route bundle invariants result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-route-format-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/route-format.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Route bundle invariants result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    timeout-minutes: 5
+  dns-baseline:
+    name: DNS baseline provenance
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - run: make dns-baseline
+        name: Run DNS baseline provenance
+        id: quality-command
+        continue-on-error: true
+      - name: Collect DNS baseline provenance result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: dns-baseline
+          title: DNS baseline provenance
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload DNS baseline provenance result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-dns-baseline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/dns-baseline.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce DNS baseline provenance result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    timeout-minutes: 5
+  route-content:
+    name: Content route owners
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          fetch-depth: "0"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: make route-content
+        name: Run Content route owners
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Content route owners result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: route-content
+          title: Content route owners
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Content route owners result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-route-content-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/route-content.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Content route owners result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - route-format
+    timeout-minutes: 10
+  route-services:
+    name: Service route owners
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          fetch-depth: "0"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: make route-services
+        name: Run Service route owners
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Service route owners result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: route-services
+          title: Service route owners
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Service route owners result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-route-services-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/route-services.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Service route owners result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - route-format
+    timeout-minutes: 10
+  route-assembly:
+    name: Native owner assembly
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+          fetch-depth: "0"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e
+        with:
+          version: v3.19.0
+      - run: make route-assembly
+        name: Run Native owner assembly
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Native owner assembly result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: route-assembly
+          title: Native owner assembly
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Native owner assembly result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-route-assembly-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/route-assembly.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Native owner assembly result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - route-content
+      - route-services
+      - ingress-parity
+    timeout-minutes: 10
+  route-health:
+    name: Endpoint health decisions
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - run: make route-health
+        name: Run Endpoint health decisions
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Endpoint health decisions result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: route-health
+          title: Endpoint health decisions
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Endpoint health decisions result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-route-health-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/route-health.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Endpoint health decisions result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - dns-baseline
+      - production-witness-contracts
+    timeout-minutes: 5
+  survivor-evidence:
+    name: Entrance survivor evidence
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - run: make survivor-evidence
+        name: Run Entrance survivor evidence
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Entrance survivor evidence result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: survivor-evidence
+          title: Entrance survivor evidence
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Entrance survivor evidence result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-survivor-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/survivor-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Entrance survivor evidence result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - route-assembly
+      - route-health
+    timeout-minutes: 5
+  reconciliation-evidence:
+    name: Reconciliation evidence boundary
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: "false"
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78
+      - run: uv sync --locked
+      - run: make reconciliation-evidence
+        name: Run Reconciliation evidence boundary
+        id: quality-command
+        continue-on-error: true
+      - name: Collect Reconciliation evidence boundary result
+        id: quality-result
+        if: always()
+        uses: alchemmist/quality-graph@57ec45621a28a75aa45ba63111061bfc2c93f2d5
+        with:
+          operation: collect
+          node-id: reconciliation-evidence
+          title: Reconciliation evidence boundary
+          adapter: exit-code
+          report-path: ""
+          command-outcome: ${{ steps.quality-command.outcome }}
+          graph-digest: d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13
+          approval-findings: "false"
+          approval-files: "false"
+          approval-node: "false"
+      - name: Upload Reconciliation evidence boundary result
+        if: always()
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        with:
+          name: quality-result-reconciliation-evidence-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/quality-graph/reconciliation-evidence.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Enforce Reconciliation evidence boundary result
+        if: always()
+        shell: bash
+        env:
+          EXIT_CODE: ${{ steps.quality-result.outputs.exit-code }}
+        run: exit "${EXIT_CODE:-2}"
+    needs:
+      - survivor-evidence
     timeout-minutes: 5
 ...

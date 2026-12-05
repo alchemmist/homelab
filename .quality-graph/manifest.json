@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "cc2b6e2945867af94985614df371da0f210e35dc2199d936e94e6afd68a3760f",
+  "graphDigest": "d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -42,8 +42,7 @@
       "env": {},
       "id": "public-https",
       "needs": [
-        "graph",
-        "yaml"
+        "graph"
       ],
       "policy": {
         "approvals": {
@@ -70,7 +69,7 @@
       "env": {},
       "id": "production-witness-contracts",
       "needs": [
-        "public-https"
+        "graph"
       ],
       "policy": {
         "approvals": {
@@ -97,7 +96,7 @@
       "env": {},
       "id": "ingress-parity",
       "needs": [
-        "public-https"
+        "graph"
       ],
       "policy": {
         "approvals": {
@@ -124,8 +123,7 @@
       "env": {},
       "id": "observer-policy",
       "needs": [
-        "graph",
-        "yaml"
+        "graph"
       ],
       "policy": {
         "approvals": {
@@ -152,8 +150,7 @@
       "env": {},
       "id": "tests-cluster",
       "needs": [
-        "observer-policy",
-        "docker"
+        "graph"
       ],
       "policy": {
         "approvals": {
@@ -180,7 +177,9 @@
     {
       "env": {},
       "id": "docs-language",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -206,7 +205,9 @@
     {
       "env": {},
       "id": "yaml",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -232,7 +233,9 @@
     {
       "env": {},
       "id": "python-scopes",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -311,7 +314,9 @@
     {
       "env": {},
       "id": "secrets",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -337,7 +342,9 @@
     {
       "env": {},
       "id": "javascript",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -364,8 +371,9 @@
       "env": {},
       "id": "ownership",
       "needs": [
-        "graph",
-        "yaml"
+        "python-scopes",
+        "scripts-q000",
+        "deploy-i001"
       ],
       "policy": {
         "approvals": {
@@ -391,7 +399,9 @@
     {
       "env": {},
       "id": "docker",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -478,7 +488,9 @@
     {
       "env": {},
       "id": "shell",
-      "needs": [],
+      "needs": [
+        "graph"
+      ],
       "policy": {
         "approvals": {
           "files": false,
@@ -505,7 +517,8 @@
       "env": {},
       "id": "rustfs-return-types",
       "needs": [
-        "python-scopes"
+        "deploy-i001",
+        "scripts-q000"
       ],
       "policy": {
         "approvals": {
@@ -563,7 +576,8 @@
       "needs": [
         "ownership",
         "docker",
-        "workflow"
+        "workflow",
+        "shell"
       ],
       "policy": {
         "approvals": {
@@ -615,6 +629,222 @@
       },
       "timeoutMinutes": 5,
       "title": "Playbook safety"
+    },
+    {
+      "env": {},
+      "id": "route-format",
+      "needs": [],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-format"
+      },
+      "timeoutMinutes": 5,
+      "title": "Route bundle invariants"
+    },
+    {
+      "env": {},
+      "id": "dns-baseline",
+      "needs": [],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make dns-baseline"
+      },
+      "timeoutMinutes": 5,
+      "title": "DNS baseline provenance"
+    },
+    {
+      "env": {},
+      "id": "route-content",
+      "needs": [
+        "route-format"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-content"
+      },
+      "timeoutMinutes": 10,
+      "title": "Content route owners"
+    },
+    {
+      "env": {},
+      "id": "route-services",
+      "needs": [
+        "route-format"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-services"
+      },
+      "timeoutMinutes": 10,
+      "title": "Service route owners"
+    },
+    {
+      "env": {},
+      "id": "route-assembly",
+      "needs": [
+        "route-content",
+        "route-services",
+        "ingress-parity"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-assembly"
+      },
+      "timeoutMinutes": 10,
+      "title": "Native owner assembly"
+    },
+    {
+      "env": {},
+      "id": "route-health",
+      "needs": [
+        "dns-baseline",
+        "production-witness-contracts"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-health"
+      },
+      "timeoutMinutes": 5,
+      "title": "Endpoint health decisions"
+    },
+    {
+      "env": {},
+      "id": "survivor-evidence",
+      "needs": [
+        "route-assembly",
+        "route-health"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make survivor-evidence"
+      },
+      "timeoutMinutes": 5,
+      "title": "Entrance survivor evidence"
+    },
+    {
+      "env": {},
+      "id": "reconciliation-evidence",
+      "needs": [
+        "survivor-evidence"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make reconciliation-evidence"
+      },
+      "timeoutMinutes": 5,
+      "title": "Reconciliation evidence boundary"
     }
   ],
   "profiles": {
