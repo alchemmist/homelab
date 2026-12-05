@@ -339,3 +339,16 @@ voter PID unchanged. Namespace, both policies and VM fixture cleaned. This
 replayed a stale Pod template, not an actual Argo sync or production chart;
 production namespace contains other workload shapes, so do not apply this
 fixture-wide allowlist there or treat it as a complete hostPath security policy.
+
+NL rendered-template policy rehearsal (`tools/rehearsals/nl-rendered-writer-policy.py`):
+rendered x-ui and node-exporter from their Argo source path, release, namespace
+and value files. Disposable server-side Pod CREATE dry-runs with the real
+node-exporter service account name present. Baselines admitted before policy;
+with candidate policy, current ungated primary and incorrect writer-lock hostPath
+denied by the named check. Opt-in gated render and the real node-exporter
+DaemonSet template with read-only root were admitted. Changing just that root
+mount to writable was denied. No workload scheduled, no live API used. This is
+a stale-manifest regression guard, not a host security boundary or approval to
+install cluster-wide: aliases, other access mechanisms, unrelated nodes, other
+apps, existing containers and real Argo reconciliation need separate scope and
+evidence. Policy lives only in rehearsal fixtures; default Helm render unchanged.
