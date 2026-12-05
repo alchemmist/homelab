@@ -132,7 +132,7 @@ def test_statefulset_target_and_ambiguous_workload() -> None:
         "deployments",
         "open-webui",
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="ambiguous workload target"):
         watch.workload_ref({"deployment": "a", "statefulset": "b"})
 
 
@@ -185,7 +185,7 @@ def test_actionable_counts_exclude_suppressed_but_emit_real_zero() -> None:
     ]
     assert b'severity="warning"} 0\n' in render(alerts[:1])
     assert b'severity="warning"} 1\n' in render(alerts)
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError, match="expected Alertmanager alert list"):
         render({})
 
 
