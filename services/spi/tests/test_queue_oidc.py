@@ -1,20 +1,57 @@
 """Offline confidential OIDC protocol and hostile callback regressions."""
 
+import http.client
+import importlib.util
 import json
-import sys
+import threading
 import time
 import unittest
 import urllib.parse
 from email.message import Message
 from pathlib import Path
-from typing import override
+from typing import Protocol, override
 from unittest.mock import Mock, patch
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "frontend"))
-import queue_oidc as q
+
+_oidc_spec = importlib.util.spec_from_file_location(
+    "queue_oidc", ROOT / "frontend" / "queue_oidc.py"
+)
+if _oidc_spec is None or _oidc_spec.loader is None:
+    failure = "queue_oidc fixture module is missing"
+    raise SystemExit(failure)
+q = importlib.util.module_from_spec(_oidc_spec)
+sys_modules = __import__("sys").modules
+sys_modules["queue_oidc"] = q
+_oidc_spec.loader.exec_module(q)
+
+_web_spec = importlib.util.spec_from_file_location("queue_web", ROOT / "frontend" / "queue_web.py")
+if _web_spec is None or _web_spec.loader is None:
+    failure = "queue_web fixture module is missing"
+    raise SystemExit(failure)
+web = importlib.util.module_from_spec(_web_spec)
+sys_modules["queue_web"] = web
+_web_spec.loader.exec_module(web)
+
+EXCHANGE_ATTEMPTS = 2
+REDIRECT_FOUND = 302
+REDIRECT_SEE_OTHER = 303
+HTTP_OK = 200
+HTTP_UNAUTHORIZED = 401
+
+
+class _Request(Protocol):
+    """One local HTTP request against the threaded fixture handler."""
+
+    def __call__(
+        self, path: str, cookie: str | None = None, method: str = "GET"
+    ) -> tuple[int, dict[str, str], list[str], bytes]:
+        """Issue one request and return status, headers, cookies and body."""
+        ...
 
 
 def headers(value: str) -> Message:
@@ -92,7 +129,7 @@ class ProtocolTests(unittest.TestCase):
             self.client.finish(query, h)
         with pytest.raises(q.Rejected):
             self.client.finish(query, h)
-        assert self.http.call_count == 2
+        assert self.http.call_count == EXCHANGE_ATTEMPTS
 
     def test_valid_exchange_checks_exact_endpoints_and_keeps_tokens_off_browser(
         self,
@@ -148,15 +185,12 @@ class ProtocolTests(unittest.TestCase):
         assert len(self.client.pending) == q.MAX_SESSIONS
 
 
-@unittest.skipUnless(q.jwt is not None, "Pinned crypto is required in the native release image")
+@unittest.skipUnless(q.JWT is not None, "Pinned crypto is required in the native release image")
 class SignedTokenTests(unittest.TestCase):
     """Signed ID token acceptance and the negative protocol matrix."""
 
     def test_signed_identity_acceptance_and_negative_protocol_matrix(self) -> None:
         """Assert only the exact pinned claims set passes signature verification."""
-        import jwt
-        from cryptography.hazmat.primitives.asymmetric import rsa
-
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))
         key.update(kid="fixture", use="sig", alg="RS256")
@@ -207,19 +241,22 @@ class SignedTokenTests(unittest.TestCase):
             client.verify(forged, {"keys": [key]}, "native-nonce")
 
 
-@unittest.skipUnless(q.jwt is not None, "Pinned crypto is required in the native release image")
+@unittest.skipUnless(q.JWT is not None, "Pinned crypto is required in the native release image")
 class NativeHTTPFlowTests(unittest.TestCase):
     """End-to-end handler round trip over a real local socket."""
 
+    def assert_session_cycle(self, request: _Request, session: str) -> None:
+        """Assert the authenticated session, static page and logout cycle."""
+        content = request("/", session)
+        assert content[0] == HTTP_OK
+        assert b"http-fixture" not in content[3]
+        assert request("/logout", session, "POST")[0] == HTTP_OK
+        assert request("/", session)[0] == REDIRECT_FOUND
+        assert request("/logout", session, "POST")[0] == HTTP_UNAUTHORIZED
+        assert request("/", session)[0] == REDIRECT_FOUND
+
     def test_real_handler_code_callback_session_static_and_logout(self) -> None:
         """Drive login, callback, session, asset and logout through the real handler."""
-        import http.client
-        import threading
-
-        import jwt
-        import queue_web as web
-        from cryptography.hazmat.primitives.asymmetric import rsa
-
         private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
         key = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(private.public_key()))
         key.update(kid="fixture", alg="RS256", use="sig")
@@ -280,27 +317,21 @@ class NativeHTTPFlowTests(unittest.TestCase):
                 return result
 
             try:
-                assert request("/")[0] == 302
+                assert request("/")[0] == REDIRECT_FOUND
                 start = request("/login")
-                assert start[0] == 302
+                assert start[0] == REDIRECT_FOUND
                 params = urllib.parse.parse_qs(urllib.parse.urlsplit(start[1]["Location"]).query)
                 state["nonce"] = params["nonce"][0]
                 callback = request(
                     "/oauth/callback?code=offline-fixture&state=" + params["state"][0],
                     start[2][0].split(";")[0],
                 )
-                assert callback[0] == 303
+                assert callback[0] == REDIRECT_SEE_OTHER
                 assert callback[1]["Location"] == "/"
                 session = next(
                     c.split(";")[0] for c in callback[2] if c.startswith(q.SESSION_COOKIE + "=")
                 )
-                content = request("/", session)
-                assert content[0] == 200
-                assert b"http-fixture" not in content[3]
-                assert request("/logout", session, "POST")[0] == 200
-                assert request("/", session)[0] == 302
-                assert request("/logout", session, "POST")[0] == 401
-                assert request("/", session)[0] == 302
+                self.assert_session_cycle(request, session)
             finally:
                 server.shutdown()
                 server.server_close()
