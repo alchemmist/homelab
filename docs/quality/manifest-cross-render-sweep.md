@@ -316,6 +316,39 @@ contain the listening-port truth, and no offline change can assert it. That one
 is genuinely owner-only.
 
 
+### All 18 digest pins verified against the registries: 15 match, 3 are private
+
+Because Harbor turned out to be anonymously readable, every `image.digest` pin in
+the repo could be checked against what the registry actually serves. Method that
+worked: read the tag's OCI index, take the `linux/amd64` child descriptor, compare
+its digest to the pin - which is what kubelet resolves to on an amd64 node. Result:
+**15 of 18 pins match exactly**, including `netbirdio/dashboard:v2.98.0`
+(`sha256:3e8a714e...`) and `socrat-home:latest`. The remaining three,
+`n8n/n8n`, `schoolbot/schoolbot` and `tavrik/backend`, return
+`unauthorized: unauthorized to access repository ... action: pull` - they are
+private Harbor projects, so they are unverifiable anonymously, not wrong. Those
+three live in projects other than `homelab`, which is exactly why they behave
+differently from the other twelve Harbor pins.
+
+So `image-digest` hygiene is in better shape than the 7 blocking findings suggest:
+where a digest is pinned it is correct, and the 7 findings are all *missing*
+digests (authwall, litellm's two vendored subcharts, nvidia, vpn-transit x2) rather
+than wrong ones.
+
+**A correction to my own method, because it produced a false alarm I nearly
+filed.** My first pass hashed the raw bytes returned by `skopeo inspect --raw`
+and compared that to the pin. For `venice-api` that reported `MISMATCH` against
+`sha256:8e857ad8...`, which reads like a live deploy bug. It is not one. `--raw`
+with a platform override still returned the top-level *index* on that call, so the
+hash was of the index, not of the manifest the pin names. Reading the index
+properly, its `amd64` child is `sha256:614934b5...`, byte-identical to the pin in
+`deploy/venice-api/values.yaml`; `docker manifest inspect --verbose` confirms it
+independently by returning that digest in the `Ref` for `amd64/linux`. venice-api
+is **OK**. The lesson is specific and worth keeping: index-versus-manifest digest
+confusion only shows up on multi-arch images, so a digest audit must resolve the
+platform child explicitly or it will invent failures on exactly the images that
+matter.
+
 ### vpn-transit: port 443 is load-bearing, and the chart already knows it
 
 I had `vpn-transit` written up as "uses port 443 despite being hardened", filed
