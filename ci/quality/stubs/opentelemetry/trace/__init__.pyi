@@ -4,6 +4,7 @@ from enum import Enum
 
 from opentelemetry.context import Context
 from opentelemetry.trace.status import Status
+from opentelemetry.trace.status import StatusCode as StatusCode
 
 __all__ = [
     "Link",
@@ -12,6 +13,7 @@ __all__ = [
     "SpanContext",
     "SpanKind",
     "Status",
+    "StatusCode",
     "TraceFlags",
     "TraceState",
     "Tracer",
