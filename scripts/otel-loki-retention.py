@@ -8,11 +8,19 @@ import argparse
 import json
 import re
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 POLICY = ROOT / "deploy/monitoring/otel/retention-policy.json"
 COPIES = [ROOT / p for p in ("deploy/monitoring/otel/loki.yaml", "charts/loki/files/loki.yaml")]
 LEVELS = {"trace", "debug", "info", "warn", "error", "fatal", "unknown"}
+HOURS_MIN = 24
+HOURS_MAX = 8760
+LEGACY_UNKNOWN_HOURS = 336
+SAMPLE_SECONDS_MIN = 604800
+GROWTH_DAYS_COEFF = 2
+CAPACITY_NUMERATOR = 4
+CAPACITY_DENOMINATOR = 5
 
 
 def require(expected: object, message: str) -> None:
@@ -21,30 +29,43 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def rules(policy):
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one decoded policy mapping."""
+    return cast("dict[str, object]", value)
+
+
+def rules(policy: "dict[str, object]") -> tuple[int, "list[tuple[int, str, int]]"]:
+    """Validate the retention policy and emit its bounded stream rules."""
     if policy.get("schemaVersion") != 1:
         message = "Unsupported policy schema"
         raise ValueError(message)
-    fallback = policy["fallbackHours"]
+    fallback = cast("int", policy["fallbackHours"])
+    severity_hours = cast("dict[str, int]", policy["severityHours"])
 
-    def hours(value, level):
+    def hours(value: object, level: str) -> int:
         require(
-            type(value) is int and 24 <= value <= 8760,
+            type(value) is int,
+            "Retention must be integer hours between 24h and 365d",
+        )
+        limit = cast("int", value)
+        require(
+            HOURS_MIN <= limit <= HOURS_MAX,
             "Retention must be integer hours between 24h and 365d",
         )
         require(
-            level != "unknown" or value == 336,
+            level != "unknown" or value == LEGACY_UNKNOWN_HOURS,
             "Unknown and fallback must preserve legacy 14d",
         )
-        if value > 336:
-            approval = policy.get("capacityApproval") or {}
+        if limit > LEGACY_UNKNOWN_HOURS:
+            raw_approval = _g(policy.get("capacityApproval") or {})
             require(
                 all(
-                    isinstance(approval.get(k), str) and approval[k].strip()
+                    isinstance(raw_approval.get(k), str) and str(raw_approval[k]).strip()
                     for k in ("measuredAt", "evidence", "approvedBy")
                 ),
                 "Any extension beyond 14d requires measured capacity approval",
             )
+            charged = cast("dict[str, int]", raw_approval)
             fields = (
                 "budgetBytes",
                 "projectedBytes",
@@ -57,7 +78,7 @@ def rules(policy):
                 "sampleSeconds",
             )
             require(
-                not any(type(approval.get(k)) is not int or approval[k] <= 0 for k in fields),
+                not any(type(charged.get(k)) is not int or charged[k] <= 0 for k in fields),
                 "Capacity measurements and reserves must be positive integers",
             )
             # No severity discount without representative per-level measurements:
@@ -65,61 +86,67 @@ def rules(policy):
             longest = max(
                 [
                     fallback,
-                    *policy["severityHours"].values(),
+                    *severity_hours.values(),
                     *(
                         h
-                        for overrides in policy.get("services", {}).values()
-                        for h in overrides.values()
+                        for overrides in _g(policy.get("services", {})).values()
+                        for h in cast("dict[str, int]", overrides).values()
                     ),
                 ]
             )
             minimum = (
-                approval["measuredAllocatedBytes"]
-                + 2 * approval["dailyGrowthUpperBytes"] * ((longest + 23) // 24)
-                + approval["transientReserveBytes"]
+                charged["measuredAllocatedBytes"]
+                + GROWTH_DAYS_COEFF
+                * charged["dailyGrowthUpperBytes"]
+                * ((longest + 23) // HOURS_MIN)
+                + charged["transientReserveBytes"]
             )
             headroom = (
-                approval["filesystemAvailableBytes"]
-                + approval["measuredAllocatedBytes"]
-                - (approval["filesystemCapacityBytes"] + 4) // 5
-                - approval["otherWorkloadsReserveBytes"]
+                charged["filesystemAvailableBytes"]
+                + charged["measuredAllocatedBytes"]
+                - (charged["filesystemCapacityBytes"] + CAPACITY_NUMERATOR) // CAPACITY_DENOMINATOR
+                - charged["otherWorkloadsReserveBytes"]
             )
             require(
-                approval["sampleSeconds"] >= 604800
-                and approval["filesystemAvailableBytes"] <= approval["filesystemCapacityBytes"]
-                and minimum <= approval["projectedBytes"] <= approval["budgetBytes"] <= headroom,
+                charged["sampleSeconds"] >= SAMPLE_SECONDS_MIN
+                and charged["filesystemAvailableBytes"] <= charged["filesystemCapacityBytes"]
+                and minimum <= charged["projectedBytes"] <= charged["budgetBytes"] <= headroom,
                 "Need representative 7d evidence, conservative projection "
                 "and 20% filesystem reserve",
             )
-        return value
+        return limit
 
     require(
-        set(policy["severityHours"]) == LEVELS,
+        set(severity_hours) == LEVELS,
         "All seven normalized severity policies are required",
     )
-    candidates = [
+    candidates: list[object] = [
         fallback,
-        *policy["severityHours"].values(),
-        *(h for overrides in policy.get("services", {}).values() for h in overrides.values()),
+        *severity_hours.values(),
+        *(
+            h
+            for overrides in _g(policy.get("services", {})).values()
+            for h in cast("dict[str, int]", overrides).values()
+        ),
     ]
     require(
-        not any(type(h) is not int or not 24 <= h <= 8760 for h in candidates),
+        not any(type(h) is not int or not HOURS_MIN <= h <= HOURS_MAX for h in candidates),
         "Retention must be integer hours between 24h and 365d",
     )
     hours(fallback, "unknown")
-    result = []
-    for level, value in sorted(policy["severityHours"].items()):
+    result: list[tuple[int, str, int]] = []
+    for level, value in sorted(severity_hours.items()):
         result.append((10, "{severity=" + json.dumps(level) + "}", hours(value, level)))
-    for service, overrides in sorted(policy.get("services", {}).items()):
+    for service, overrides in sorted(_g(policy.get("services", {})).items()):
         require(
             re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,199}", service),
             "Unsafe or empty service name",
         )
         require(
-            overrides and set(overrides) <= LEVELS,
+            overrides and set(cast("dict[str, int]", overrides)) <= LEVELS,
             "Service overrides must map normalized severity to hours",
         )
-        for level, value in sorted(overrides.items()):
+        for level, value in sorted(cast("dict[str, int]", overrides).items()):
             selector = (
                 "{service_name=" + json.dumps(service) + ",severity=" + json.dumps(level) + "}"
             )
@@ -127,7 +154,8 @@ def rules(policy):
     return fallback, result
 
 
-def render(text, policy):
+def render(text: str, policy: "dict[str, object]") -> str:
+    """Stamp the validated retention rules into one Loki configuration text."""
     fallback, streams = rules(policy)
     block = "  retention_period: " + str(fallback) + "h\n  retention_stream:\n"
     for priority, selector, period in streams:
@@ -148,16 +176,16 @@ def render(text, policy):
         message = "Expected one bounded limits retention stanza"
         raise ValueError(message)
     # The reviewed config quotes the schema migration date; keep it verbatim.
-    text = text.replace("- from: '2026-01-01'", '- from: "2026-01-01"')
-    return text
+    return text.replace("- from: '2026-01-01'", '- from: "2026-01-01"')
 
 
 def main() -> None:
+    """Render or verify Loki retention copies from the checked-in policy."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     parser.add_argument("--policy", type=Path, default=POLICY)
     args = parser.parse_args()
-    policy = json.loads(args.policy.read_text())
+    policy = cast("dict[str, object]", json.loads(args.policy.read_text()))
     rendered = render(COPIES[0].read_text(), policy)
     for path in COPIES:
         if args.check:
