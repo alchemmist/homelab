@@ -275,3 +275,30 @@ systemd visibility for a real kubelet, and immediate API reads at partition
 can time out. Wait for readiness before a bounded assertion; do not treat a
 failed sample as evidence to restart a voting server. The final run used
 three consecutive successful local proposals on each newly joined member.
+
+### Registration address inventory (deployed evidence, read-only)
+
+Queried all six K3s Node registration annotations via the Socrat API. The
+endpoint projection (`tools/rehearsals/k3s-registration-inventory.py`) never
+prints raw args/environment. Independently checked active service names over
+strict SSH: servers on 0/1/2/5, agents on 3/4. The running process argv did not
+supply an explicit server; local config and process environment were not
+readable without privilege. The annotation is last registered configuration,
+not proof of the next boot config or the upstream serving a particular request.
+
+| Node | Reported registration endpoint | Target implication |
+| --- | --- | --- |
+| 0 | 10.250.0.3:6443 (HOME 1) | Existing initialized voter; do not casually rewrite bootstrap. |
+| 1 | 10.250.0.1:6443 (HOME 0) | Retained HOME server; removing its vote is a separate operation. |
+| 2 | 10.250.0.1:6443 | Preserve voter and VPN writer. Qualify restart with existing datastore and HOME absent. |
+| 3 | 10.250.0.1:6443 | Worker; needs a surviving URL if expected to reconnect without HOME API. |
+| 4 | 10.250.0.1:6443 | Worker to be joined/promoted while current quorum exists. Do not configure its initial join against itself. |
+| 5 | 10.250.0.1:6443 | Non-voting API server; its configured registration path is also HOME. |
+
+None reports an off-site registration endpoint. Endpoint discovery and existing
+connections may differ from cold bootstrap. Do not switch any registration URL
+until the outside API actually passes strict TLS, authenticated read/write and
+independent routing checks. The external-agent test does not establish how an
+already initialized embedded voter or an API server restarts while its original
+join URL is down. Test that case with preserved node identities in isolation
+before deciding whether any server registration config must change.
