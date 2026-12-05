@@ -509,6 +509,29 @@ stays unshipped here: it needs the `deny-cluster-signup` widening reviewed at th
 same time as the port move, which is a routing decision about who may reach the
 dashboard, not a lint cleanup.
 
+### Test baseline, so this branch's blast radius is provable
+
+Full suite at HEAD: **36 failed, 4025 passed, 18 skipped, 4 errors**. That is not
+a claim about this branch, and proving it the obvious way gives the wrong answer,
+so the method matters as much as the number.
+
+Default ordering is randomized. Two runs of the *same* tree disagreed with each
+other: the merge-base alone swapped `test_ansible_quality_policy`
+(risky-shell-pipe, syntax-check), `test_manual_ssh_user` (missing-inputs) and
+`test_private_dns` (ansible-accepts) for `test_quality_system`
+(native-producer-payload) between consecutive runs. Diffing a randomized branch
+run against a randomized base run therefore reports three failures added and one
+removed, and every one of those differences is fictional.
+
+With `-p no:randomly` each tree becomes reproducible, and then merge-base
+`11974025c` and this branch produce the identical 36-failure set; the
+set-difference of `FAILED`/`ERROR` lines is empty in both directions. So none of
+these 12 commits breaks a test that passed before them, and the 36 failures plus 4
+errors are the repository's own pre-existing baseline, untouched by this work.
+
+Any future claim of "these failures are pre-existing" needs a fixed order, or it
+is measuring the shuffle instead of the change.
+
 ## Gate state
 
 `make manifests` at `11974025c` with the defaults-target namespace change:
