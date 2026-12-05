@@ -39,8 +39,13 @@ spec:
         volumeMounts: [{name: owner, mountPath: /run/vpn-owner, readOnly: true}, {name: data, mountPath: /db}]
       volumes: [{name: owner, hostPath: {path: ${d}/owner, type: Directory}}, {name: data, hostPath: {path: ${d}/data, type: Directory}}]
 YAML
-rows(){ python3 -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("select count(*) from events where role=?",(sys.argv[2],)).fetchone()[0])' "${d}/data/fixture.db" "$1"; }
-wait_writer(){ for _ in {1..60}; do value=$(rows "$1" 2>/dev/null) || value=0; [[ ${value} -gt "$2" ]] && return; sleep 1;done;return 1; }
+cat >"${d}/count-rows" <<'COUNT'
+#!/bin/bash
+set -eu
+python3 -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True).execute("select count(*) from events where role=?",(sys.argv[2],)).fetchone()[0])' "$1" "$2"
+COUNT
+rows(){ bash "${d}/count-rows" "${d}/data/fixture.db" "$1"; }
+wait_writer(){ for _ in {1..60}; do value=$(bash "${d}/count-rows" "${d}/data/fixture.db" "$1" 2>/dev/null) || value=0; [[ ${value} -gt "$2" ]] && return; sleep 1;done;return 1; }
 k -n writer-lab rollout status deploy/primary --timeout=120s; wait_writer cluster 0
 pid=$(systemctl show writer-lab -p MainPID --value); uid=$(k -n writer-lab get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}')
 # Require the candidate controller to be staged explicitly, outside the pod.
