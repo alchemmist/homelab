@@ -14,12 +14,20 @@ from typing import cast
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
+import pytest
 import yaml
+from defusedxml.ElementTree import fromstring as xml_fromstring
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "ansible/roles/authentik/files"))
-import pytest
-from app_iam import admission_groups
+ROLE_FILES = ROOT / "ansible/roles/authentik/files"
+sys.path.insert(0, str(ROLE_FILES))
+
+PERMS_MASK = 0o777
+OWNER_ONLY = 0o600
+FOUNDATION_APPLICATIONS = 6
+LITELLM_SCOPE_APPLICATIONS = 7
+MANAGED_ICON_SERVICES = 8
+REVIEWED_USERS = 2
 
 
 class FakeAuthentik:
@@ -79,6 +87,7 @@ class FakeAuthentik:
 
     def __call__(self, req: urllib.request.Request, timeout: int = 60) -> io.BytesIO:
         """Answer one authentik API call from the in-memory state."""
+        assert timeout > 0
         uri = urlparse(req.full_url)
         path = uri.path.split("/api/v3/")[1]
         method = req.get_method()
@@ -110,11 +119,14 @@ class FakeAuthentik:
                 }
                 row["pk"] = "group-" + str(row["pk"])
             if path == "core/users/":
+                groups_payload = cast(
+                    "list[object]", cast("dict[str, object]", payload).get("groups", [])
+                )
                 known = json.loads((ROOT / "deploy/identity/account-mappings.json").read_text())
                 row["uuid"] = known.get(row["username"], {}).get("idpUserUuid", "test-new-subject")
                 row["is_superuser"] = False
                 for g in self.data["core/groups/"]:
-                    if g["pk"] in payload.get("groups", []):
+                    if g["pk"] in groups_payload:
                         cast("list[object]", g["users"]).append(row["pk"])
             self.data[path].append(row)
         else:
@@ -230,6 +242,8 @@ class IdentityTests(unittest.TestCase):
 
     def test_configuration_idempotent_and_mfa_required(self) -> None:
         """Replay idempotently while keeping MFA required."""
+        from app_iam import admission_groups
+
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
             self.setup_root(root)
@@ -254,7 +268,7 @@ class IdentityTests(unittest.TestCase):
                 p for p in api.data["providers/oauth2/"] if p["name"] == "homelab-grafana"
             )
             assert "offline_access" in cast("list[str]", grafana["property_mappings"])
-            assert len(api.data["core/applications/"]) == 6
+            assert len(api.data["core/applications/"]) == FOUNDATION_APPLICATIONS
             assert len(api.data["policies/bindings/"]) == sum(
                 len(admission_groups(slug, service))
                 for slug, service in json.loads((root / "services.json").read_text()).items()
@@ -263,8 +277,8 @@ class IdentityTests(unittest.TestCase):
             for method, path, _body, query in api.requests:
                 if method == "GET" and path == "core/applications/":
                     assert query["superuser_full_list"] == ["true"]
-            assert (root / "owner-login.json").stat().st_mode & 511 == 384
-            assert (root / "oidc-clients.json").stat().st_mode & 511 == 384
+            assert (root / "owner-login.json").stat().st_mode & PERMS_MASK == OWNER_ONLY
+            assert (root / "oidc-clients.json").stat().st_mode & PERMS_MASK == OWNER_ONLY
 
     def test_scoped_monori_replay_preserves_secret_and_requires_owner_binding(
         self,
@@ -276,7 +290,7 @@ class IdentityTests(unittest.TestCase):
         fake = FakeAuthentik()
         fake.data["core/groups/"].append({"name": "homelab-owner", "pk": "owner"})
 
-        def api(method, path, payload=None):
+        def api(method: str, path: str, payload: object = None) -> object:
             req = urllib.request.Request(
                 "https://id.example/api/v3/" + path,
                 method=method,
@@ -301,7 +315,7 @@ class IdentityTests(unittest.TestCase):
                 }
             )
 
-            def malformed(method, path, payload=None):
+            def malformed(method: str, path: str, payload: object = None) -> object:
                 if path.startswith("providers/oauth2/?"):
                     return {"results": ["invalid row"]}
                 return api(method, path, payload)
@@ -310,7 +324,7 @@ class IdentityTests(unittest.TestCase):
                 configure_monori(root, malformed)
             assert not (root / "monori-client-secret").exists()
 
-            def interrupted(method, path, payload=None):
+            def interrupted(method: str, path: str, payload: object = None) -> object:
                 if method == "PATCH" and path == "core/applications/monori/":
                     msg = "simulated interruption"
                     raise RuntimeError(msg)
@@ -324,7 +338,7 @@ class IdentityTests(unittest.TestCase):
                 if (method, path) == ("POST", "providers/oauth2/")
             ]
             assert len(sent) == 1
-            assert sent[0]["redirect_uris"] == [
+            assert cast("dict[str, object]", sent[0])["redirect_uris"] == [
                 {
                     "matching_mode": "strict",
                     "url": "https://monori.alchemmist.xyz/oidc/callback",
@@ -333,7 +347,7 @@ class IdentityTests(unittest.TestCase):
             ]
             secret_path = root / "monori-client-secret"
             secret = secret_path.read_text()
-            assert secret_path.stat().st_mode & 511 == 384
+            assert secret_path.stat().st_mode & PERMS_MASK == OWNER_ONLY
             assert fake.data["providers/oauth2/"][0]["client_secret"] == secret
             assert configure_monori(root, api) == secret
             assert configure_monori(root, api) == secret
@@ -401,7 +415,7 @@ class IdentityTests(unittest.TestCase):
                 p for p in api.data["providers/oauth2/"] if p["name"] == "homelab-litellm"
             )
             assert "litellm-identity" in cast("list[str]", provider["property_mappings"])
-            assert len(api.data["core/applications/"]) == 7
+            assert len(api.data["core/applications/"]) == LITELLM_SCOPE_APPLICATIONS
 
     def test_existing_owner_never_silently_taken_over(self) -> None:
         """Never take over an existing owner account."""
@@ -481,10 +495,11 @@ class IdentityTests(unittest.TestCase):
 
 
 class RolloutRegressionTests(unittest.TestCase):
+    """Regression tests for the reviewed identity rollout."""
+
     def test_pinned_icons_match_local_portal_assets(self) -> None:
         """Match pinned icons to the committed portal assets."""
         import hashlib
-        import xml.etree.ElementTree as ET
 
         manifest = json.loads((ROOT / "assets/service-icons/sources.json").read_text())
         services = json.loads((ROOT / "deploy/identity/services.json").read_text())
@@ -493,7 +508,7 @@ class RolloutRegressionTests(unittest.TestCase):
             for slug, service in services.items()
             if not service.get("managedBy") or slug == "monori"
         }
-        assert len(managed) == 8
+        assert len(managed) == MANAGED_ICON_SERVICES
         for slug, service in managed.items():
             data = (ROOT / "assets/service-icons" / f"{slug}.svg").read_bytes()
             digest = hashlib.sha256(data).hexdigest()
@@ -502,7 +517,7 @@ class RolloutRegressionTests(unittest.TestCase):
                 service["icon"]
                 == f"https://auth.socrat.alchemmist.xyz/-/quiet-mono/v1/{digest[:12]}-{slug}.svg"
             )
-            for node in ET.fromstring(data).iter():
+            for node in xml_fromstring(data).iter():
                 assert node.tag.split("}")[-1] not in ["script", "foreignObject"]
                 assert not any(k.lower().startswith("on") for k in node.attrib)
 
@@ -516,19 +531,20 @@ class RolloutRegressionTests(unittest.TestCase):
             helper.setup_reviewed(root, api)
             helper.configure(root, api)
             helper.configure(root, api)
-            assert len(api.data["core/users/"]) == 2
+            assert len(api.data["core/users/"]) == REVIEWED_USERS
             owner_group = next(g for g in api.data["core/groups/"] if g["name"] == "homelab-owner")
             tim = next(u for u in api.data["core/users/"] if u["username"] == "antropophag")
             assert owner_group["pk"] not in cast("list[object]", tim["groups"])
             assert tim["pk"] not in cast("list[object]", owner_group["users"])
-            assert (root / "antropophag-login.json").stat().st_mode & 511 == 384
+            assert (root / "antropophag-login.json").stat().st_mode & PERMS_MASK == OWNER_ONLY
 
     def test_n8n_native_login_and_machine_paths_have_no_idp_gate(self) -> None:
         """Keep n8n native paths free of identity gates.
 
         Native OIDC is the reviewed admission (no JIT; credentials stay with
         the instance owner), so the catalog records the callback endpoint while
-        native login and machine paths themselves remain un-gated."""
+        native login and machine paths themselves remain un-gated.
+        """
         services = json.loads((ROOT / "deploy/identity/services.json").read_text())
         assert services["n8n"]["managedBy"] == "native-n8n"
         assert services["n8n"]["accessManagement"]["state"] == "ready"
@@ -574,10 +590,16 @@ class RolloutRegressionTests(unittest.TestCase):
         assert env["GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN"] == "true"
         assert (
             env["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
-            == "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' || contains(groups[*], 'app-grafana-editor') && 'Editor' || (contains(groups[*], 'homelab-observer') || contains(groups[*], 'homelab-platform-operator') || contains(groups[*], 'homelab-project-maintainer') || contains(groups[*], 'app-grafana-viewer')) && 'Viewer' || ''"
+            == "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' "
+            "|| contains(groups[*], 'app-grafana-editor') && 'Editor' "
+            "|| (contains(groups[*], 'homelab-observer') "
+            "|| contains(groups[*], 'homelab-platform-operator') "
+            "|| contains(groups[*], 'homelab-project-maintainer') "
+            "|| contains(groups[*], 'app-grafana-viewer')) && 'Viewer' || ''"
         )
         assert "offline_access" in env["GF_AUTH_GENERIC_OAUTH_SCOPES"].split()
-        assert env["GF_AUTH_GENERIC_OAUTH_USE_REFRESH_TOKEN"] == "true"
+        refresh_flag = env["GF_AUTH_GENERIC_OAUTH_USE_REFRESH_TOKEN"]
+        assert refresh_flag == "true"
         assert env["GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION"] == "8h"
         webui = json.loads((ROOT / "deploy/identity/open-webui-env.json").read_text())
         assert webui["OAUTH_MERGE_ACCOUNTS_BY_EMAIL"] == "False"
@@ -592,7 +614,7 @@ class RolloutRegressionTests(unittest.TestCase):
             (Path(d) / ".ssh").mkdir()
             (Path(d) / ".ssh/authorized_keys").write_text("key1\nkey2\n")
 
-            def run(args: list[str], **_kwargs) -> subprocess.CompletedProcess[str]:
+            def run(args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
                 """Answer sshd -T, sudo, and generic probes with scripted results."""
                 if "-T" in args:
                     return subprocess.CompletedProcess(
