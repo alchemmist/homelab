@@ -8,66 +8,143 @@ No cluster access or changes are performed.
 import json
 import sys
 from pathlib import Path
+from typing import cast
 
 import yaml
+
+MISSING_EVIDENCE = "missing reconciliation evidence"
+MISSING_CHILD_EVIDENCE = "missing child evidence"
+WRONG_PARENT = "wrong parent Application"
+MISSING_APPLICATION_EVIDENCE = "missing Application evidence"
+UNRELATED_CHILDREN = "incomplete or unrelated child Applications"
+MISSING_APPLICATION_IDENTITY = "missing Application identity"
+DUPLICATE_APPLICATION_EVIDENCE = "duplicate Application evidence"
+MISSING_OBSERVATION_IDENTITY = "missing observation identity"
+PARENT_POLICY_DRIFT = "parent must remain reconciled with its tracked policy"
+AUTOMATION_NOT_DISABLED = "automatic reconciliation is not explicitly disabled"
+QUEUED_OPERATION = "queued operation"
+IN_FLIGHT_OPERATION = "missing or in-flight operation state"
+
+
+def require(condition: object, message: str) -> None:
+    """Fail closed with a ValueError carrying the reviewed refusal message."""
+    if not condition:
+        raise ValueError(message)
+
+
+def committed(path: Path) -> object:
+    """Read one committed Argo Application manifest."""
+    return yaml.safe_load(path.read_text())
+
+
+def identity(app: object) -> tuple[object, object]:
+    """Read the (namespace, name) identity from an Application's metadata."""
+    meta = cast("dict[str, object]", cast("dict[str, object]", app).get("metadata", {}))
+    return (meta.get("namespace"), meta.get("name"))
+
+
+def expected_identities(
+    root: Path,
+) -> tuple[tuple[object, object], set[tuple[object, object]]]:
+    """Collect the committed parent and child identities, never caller names."""
+    parent = committed(root / "root.yaml")
+    committed_children = {
+        identity(committed(root / "apps" / f"{name}.yaml"))
+        for name in ("traefik-moscow", "vpn-transit")
+    }
+    return identity(parent), committed_children
+
+
+def check_operation_state(app: "dict[str, object]") -> None:
+    """Refuse queued, running or ambiguous operations in the evidence."""
+    require(app.get("operation") is None, QUEUED_OPERATION)
+    app_status = cast("dict[str, object]", app.get("status", {}))
+    app_sync = cast("dict[str, object]", app_status.get("sync", {}))
+    state = app_status.get("operationState")
+    if state is None and app_sync.get("status") == "Synced":
+        return
+    if (
+        not isinstance(state, dict)
+        or state.get("phase")
+        not in {
+            "Succeeded",
+            "Failed",
+            "Error",
+        }
+        or not state.get("finishedAt")
+    ):
+        raise ValueError(IN_FLIGHT_OPERATION)
+
+
+def check_application(
+    app: object,
+    expected_parent: tuple[object, object],
+    parent_automated: object,
+    identities: "set[tuple[object, object]]",
+) -> None:
+    """Validate one supplied Application against the committed scope."""
+    require(
+        isinstance(app, dict) and app.get("kind") == "Application", MISSING_APPLICATION_EVIDENCE
+    )
+    record = cast("dict[str, object]", app)
+    meta = cast("dict[str, object]", record.get("metadata", {}))
+    observed = (meta.get("namespace"), meta.get("name"))
+    require(
+        all(isinstance(value, str) and value for value in observed),
+        MISSING_APPLICATION_IDENTITY,
+    )
+    if observed in identities:
+        raise ValueError(DUPLICATE_APPLICATION_EVIDENCE)
+    identities.add(observed)
+    require(
+        bool(meta.get("uid")) and bool(meta.get("resourceVersion")), MISSING_OBSERVATION_IDENTITY
+    )
+    app_spec = cast("dict[str, object]", record.get("spec", {}))
+    sync_policy = cast("dict[str, object]", app_spec.get("syncPolicy", {}))
+    automated = sync_policy.get("automated", {})
+    app_status = cast("dict[str, object]", record.get("status", {}))
+    app_sync = cast("dict[str, object]", app_status.get("sync", {}))
+    if observed == expected_parent:
+        require(
+            automated == parent_automated and app_sync.get("status") == "Synced",
+            PARENT_POLICY_DRIFT,
+        )
+    else:
+        require(
+            isinstance(automated, dict)
+            and cast("dict[str, object]", automated).get("enabled") is False,
+            AUTOMATION_NOT_DISABLED,
+        )
+    check_operation_state(record)
 
 
 def verify(evidence: object) -> None:
     """Reject incomplete evidence and queued, running or ambiguous operations."""
-    if not isinstance(evidence, dict):
-        raise ValueError("missing reconciliation evidence")
-    children = evidence.get("children")
-    if not isinstance(children, list) or not children:
-        raise ValueError("missing child evidence")
+    require(isinstance(evidence, dict), MISSING_EVIDENCE)
+    records = cast("dict[str, object]", evidence)
+    children = records.get("children")
+    require(isinstance(children, list) and bool(children), MISSING_CHILD_EVIDENCE)
     # Resolve identities from the committed owners, never from caller-selected names.
     root = Path(__file__).resolve().parents[2] / "deploy/argocd"
-    def identity(app):
-        meta = app.get("metadata", {})
-        return (meta.get("namespace"), meta.get("name"))
-
-    def committed(path):
-        return yaml.safe_load(path.read_text())
-
-    parent = committed(root / "root.yaml")
-    expected_parent = identity(parent)
-    expected_children = {
-        identity(committed(root / "apps" / f"{name}.yaml"))
-        for name in ("traefik-moscow", "vpn-transit")
-    }
-    if not isinstance(evidence.get("parent"), dict) or identity(evidence["parent"]) != expected_parent:
-        raise ValueError("wrong parent Application")
-    if any(not isinstance(app, dict) for app in children):
-        raise ValueError("missing Application evidence")
-    if {identity(app) for app in children} != expected_children:
-        raise ValueError("incomplete or unrelated child Applications")
-    identities = set()
-    for app in [evidence.get("parent"), *children]:
-        if not isinstance(app, dict) or app.get("kind") != "Application":
-            raise ValueError("missing Application evidence")
-        meta = app.get("metadata", {})
-        identity = (meta.get("namespace"), meta.get("name"))
-        if not all(isinstance(value, str) and value for value in identity):
-            raise ValueError("missing Application identity")
-        if identity in identities:
-            raise ValueError("duplicate Application evidence")
-        identities.add(identity)
-        if not meta.get("uid") or not meta.get("resourceVersion"):
-            raise ValueError("missing observation identity")
-        automated = app.get("spec", {}).get("syncPolicy", {}).get("automated", {})
-        if identity == expected_parent:
-            if automated != parent["spec"]["syncPolicy"]["automated"] or app.get("status", {}).get("sync", {}).get("status") != "Synced":
-                raise ValueError("parent must remain reconciled with its tracked policy")
-        elif not isinstance(automated, dict) or automated.get("enabled") is not False:
-            raise ValueError("automatic reconciliation is not explicitly disabled")
-        if app.get("operation") is not None:
-            raise ValueError("queued operation")
-        state = app.get("status", {}).get("operationState")
-        if state is None and app.get("status", {}).get("sync", {}).get("status") == "Synced":
-            continue
-        if not isinstance(state, dict) or state.get("phase") not in {
-            "Succeeded", "Failed", "Error"
-        } or not state.get("finishedAt"):
-            raise ValueError("missing or in-flight operation state")
+    expected_parent, expected_children = expected_identities(root)
+    parent_committed = cast("dict[str, object]", committed(root / "root.yaml"))
+    parent_spec = cast("dict[str, object]", parent_committed["spec"])
+    parent_policy = cast("dict[str, object]", parent_spec["syncPolicy"])
+    parent_automated = parent_policy["automated"]
+    require(
+        isinstance(records.get("parent"), dict) and identity(records["parent"]) == expected_parent,
+        WRONG_PARENT,
+    )
+    child_list = cast("list[object]", children)
+    require(
+        all(isinstance(app, dict) for app in child_list),
+        MISSING_APPLICATION_EVIDENCE,
+    )
+    if {identity(app) for app in child_list} != expected_children:
+        raise ValueError(UNRELATED_CHILDREN)
+    identities: set[tuple[object, object]] = set()
+    for app in [records.get("parent"), *child_list]:
+        check_application(app, expected_parent, parent_automated, identities)
 
 
 def main() -> int:

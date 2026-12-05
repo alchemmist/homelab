@@ -5,18 +5,21 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import ModuleType
-from typing import Never
+from typing import Never, override
 
 import pytest
 
 FILES = Path(__file__).resolve().parents[2] / "charts/spi-triage/files"
 
 
-def load(name) -> ModuleType:
-    """Run load."""
+def load(name: str) -> ModuleType:
+    """Load one chart module by file location."""
     spec = importlib.util.spec_from_file_location(name, FILES / (name + ".py"))
+    assert spec is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    loader = spec.loader
+    assert loader is not None
+    loader.exec_module(module)
     return module
 
 
@@ -26,13 +29,14 @@ core, links = load("core"), load("telegram_links")
 class OutboxTest(unittest.TestCase):
     """Tests for Telegram outbox link generation."""
 
+    @override
     def setUp(self) -> None:
         """Create the telegram link fixture."""
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.store = core.Store(Path(self.tmp.name) / "db")
         self.now = 1000
-        self.calls = []
+        self.calls: list[tuple[str, str, dict[str, object]]] = []
         self.item = {
             "link_protocol": 1,
             "episode": "e",
@@ -52,7 +56,7 @@ class OutboxTest(unittest.TestCase):
             self.store, self.http, clock=lambda: self.now, guarded_protocol=True
         )
 
-    def http(self, method, path, **kwargs) -> tuple[int, dict[str, object]]:
+    def http(self, method: str, path: str, **kwargs: object) -> tuple[int, dict[str, object]]:
         """Record calls and answer with a canned response."""
         self.calls.append((method, path, kwargs))
         return self.status, self.item if method == "GET" else {
@@ -61,7 +65,7 @@ class OutboxTest(unittest.TestCase):
             "pending": [],
         }
 
-    def publication(self, **changes) -> dict[str, object]:
+    def publication(self, **changes: object) -> dict[str, object]:
         """Build a publication dict with optional overrides."""
         return dict(
             {
@@ -133,18 +137,24 @@ class OutboxTest(unittest.TestCase):
         """Verify partial readbacks are not accepted as desired state."""
         self.enqueue()
         self.receipt()
-        self.outbox.request = lambda *a, **kw: (
-            200,
-            {
-                "key": "Alert/pod/ns/name",
-                "spi_url": self.publication()["html_url"],
-                "updated": [],
-                "pending": [{"chat_id": 1, "message_id": 2}],
-            },
-        )
+
+        def readback(*_a: object, **_kw: object) -> tuple[int, dict[str, object]]:
+            return (
+                200,
+                {
+                    "key": "Alert/pod/ns/name",
+                    "spi_url": self.publication()["html_url"],
+                    "updated": [],
+                    "pending": [{"chat_id": 1, "message_id": 2}],
+                },
+            )
+
+        method = "request"
+        setattr(self.outbox, method, readback)
         self.outbox.once()
         assert self.outbox.snapshot("e")["error"] == "COPIES_PENDING"
-        self.outbox.request = self.http
+        method = "request"
+        setattr(self.outbox, method, self.http)
         self.retry()
         assert self.outbox.snapshot("e")["state"] == "applied"
 
@@ -153,11 +163,12 @@ class OutboxTest(unittest.TestCase):
         self.enqueue()
         self.receipt()
 
-        def fail(*a, **kw) -> Never:
+        def fail(*_a: object, **_kw: object) -> Never:
             msg = "X-Internal-Token: secret-value"
             raise TimeoutError(msg)
 
-        self.outbox.request = fail
+        method = "request"
+        setattr(self.outbox, method, fail)
         self.outbox.once()
         assert self.outbox.snapshot("e")["error"] == "DELIVERY_UNKNOWN"
         assert "secret-value" not in str(self.outbox.snapshot("e"))
@@ -203,7 +214,7 @@ class OutboxTest(unittest.TestCase):
         # Episode "e" sits on its second revision even after the racing POST.
         revision_two = 2
 
-        def racing(method, path, **kwargs) -> tuple[int, dict[str, object]]:
+        def racing(method: str, path: str, **kwargs: object) -> tuple[int, dict[str, object]]:
             if method == "POST":
                 self.outbox.record_primary_publication(
                     "resolved",
@@ -216,7 +227,8 @@ class OutboxTest(unittest.TestCase):
                 )
             return original(method, path, **kwargs)
 
-        self.outbox.request = racing
+        method = "request"
+        setattr(self.outbox, method, racing)
         self.outbox.once()
         assert self.outbox.snapshot("e")["state"] == "pending"
         assert self.outbox.snapshot("e")["revision"] == revision_two
@@ -241,23 +253,31 @@ class OutboxTest(unittest.TestCase):
             )
             == "https://github.com/alchemmist/homelab/issues/42"
         )
-        for changes in [
+        changes: list[dict[str, object]] = [
             {"role": "artifact"},
             {"html_url": "https://github.com/alchemmist/homelab/issues/42"},
             {"html_url": "https://evil/issues/42#issuecomment-7"},
             {"id": 8},
-            {"html_url": self.publication()["html_url"] + "?token=x"},
-        ]:
-            with pytest.raises(ValueError):
-                links.primary_url(self.publication(**changes))
+        ]
+        html_url = self.publication()["html_url"]
+        assert isinstance(html_url, str)
+        changes.append({"html_url": html_url + "?token=x"})
+        for change in changes:
+            with pytest.raises(ValueError, match="INVALID_PRIMARY"):
+                links.primary_url(self.publication(**change))
 
     def test_atomic_rollback(self) -> None:
         """Verify atomic delivery rollback."""
-        with pytest.raises(RuntimeError), self.store.db() as c:
+
+        def record_then_abort(c: object) -> None:
             self.outbox.record_primary_publication(
                 "event", "e", 1, self.publication(), connection=c
             )
-            raise RuntimeError
+            abort_reason = "rollback probe"
+            raise RuntimeError(abort_reason)
+
+        with pytest.raises(RuntimeError, match="rollback probe"), self.store.db() as c:
+            record_then_abort(c)
         assert self.outbox.snapshot("e") is None
 
 

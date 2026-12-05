@@ -1,9 +1,24 @@
 """Pinned-runtime SDK guard invariants; synthetic in-memory data only."""
 
 import math
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from opentelemetry.sdk.trace import ReadableSpan
+
+EVENT_TIMESTAMP_NS = 2000
 
 
-def check(guard):
+class SourcePrivacyGuard(Protocol):
+    """The pinned-runtime guard whose redaction invariants are checked."""
+
+    def redact_span(self, span: "ReadableSpan") -> "ReadableSpan":
+        """Redact one finished span view."""
+        ...
+
+
+def check(guard: SourcePrivacyGuard) -> "dict[str, bool]":
+    """Assert the pinned-runtime redaction invariants on one synthetic span."""
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import Event, ReadableSpan
     from opentelemetry.sdk.util.instrumentation import InstrumentationScope
@@ -17,9 +32,14 @@ def check(guard):
     )
 
     context = SpanContext(
-        0x12345678901234567890123456789012, 0x1234567890123456, False, TraceFlags(1)
+        0x12345678901234567890123456789012,
+        0x1234567890123456,
+        is_remote=False,
+        trace_flags=TraceFlags(1),
     )
-    parent = SpanContext(context.trace_id, 0x2234567890123456, True, TraceFlags(1))
+    parent = SpanContext(
+        context.trace_id, 0x2234567890123456, is_remote=True, trace_flags=TraceFlags(1)
+    )
     scope = InstrumentationScope("synthetic.native", "1.0")
     marker = "OTEL_SYNTHETIC_PRIVATE_EXCEPTION_CONTENT"
     original = ReadableSpan(
@@ -47,7 +67,7 @@ def check(guard):
                     "exception.stacktrace": marker,
                     "exception.type": "ValueError",
                 },
-                timestamp=2000,
+                timestamp=EVENT_TIMESTAMP_NS,
             )
         ],
         links=[Link(parent, {"normal": 1, "authorization": marker})],
@@ -68,14 +88,17 @@ def check(guard):
         "ordinaryAttributesPreserved": redacted.attributes["normal"] == "kept"
         and redacted.attributes["zero"] == 0
         and redacted.attributes["false"] is False,
-        "specialFloatValuesPreserved": math.copysign(1, redacted.attributes["negative_zero"]) == -1
-        and math.isnan(redacted.attributes["nan"]),
+        "specialFloatValuesPreserved": math.copysign(
+            1, float(cast("float", redacted.attributes["negative_zero"]))
+        )
+        == -1
+        and math.isnan(float(cast("float", redacted.attributes["nan"]))),
         "scopeAndResourceIdentityPreserved": redacted.instrumentation_scope is scope
         and redacted.resource.attributes["service.name"]
         == original.resource.attributes["service.name"]
         and redacted.resource.schema_url == original.resource.schema_url,
         "linkAndEventTimestampsPreserved": redacted.links[0].context == parent
-        and redacted.events[0].timestamp == 2000,
+        and redacted.events[0].timestamp == EVENT_TIMESTAMP_NS,
         "privateFieldsAbsentBeforeDownstreamProcessor": marker not in redacted.to_json()
         and "password" not in redacted.to_json()
         and "token=value" not in redacted.to_json(),

@@ -21,69 +21,103 @@ K = ["kubectl", "--context=Socrat", "--request-timeout=6s"]
 FRONT, RELAY = "traefik-moscow", "vpn-transit"
 
 
-def require(ok, message):
+def view(target: object) -> dict[str, object]:
+    """Narrow an untrusted workloads-JSON object or refuse the snapshot."""
+    if not isinstance(target, dict):
+        unexpected = "expected a JSON object"
+        raise TypeError(unexpected)
+    return target
+
+
+def entries(target: object) -> list[object]:
+    """Narrow an untrusted workloads-JSON array or refuse the snapshot."""
+    if not isinstance(target, list):
+        unexpected = "expected a JSON array"
+        raise TypeError(unexpected)
+    return target
+
+
+def require(ok: object, message: str) -> None:
+    """Abort the capture/inverse step unless its reviewed invariant holds."""
     if not ok:
         raise ValueError(message)
 
 
-def get(name):
-    return json.loads(
+def get(name: str) -> dict[str, object]:
+    """Return the live deployment object of the named owner."""
+    payload: object = json.loads(
         subprocess.check_output(
-            K + ["-n", name, "get", "deployment", name, "-o", "json"], timeout=9
+            [*K, "-n", name, "get", "deployment", name, "-o", "json"], timeout=9
         )
     )
+    return view(payload)
 
 
-def capture(name, obj):
-    meta, spec = obj["metadata"], obj["spec"]
-    pod = spec["template"]["spec"]
+def capture(name: str, obj: dict[str, object]) -> dict[str, object]:
+    """Return the reviewed baseline identity and spec of the stable owner."""
+    meta = view(obj["metadata"])
+    spec = view(obj["spec"])
+    pod = view(view(spec["template"])["spec"])
+    strategy = view(spec["strategy"])
+    node_selector = view(pod["nodeSelector"])
     require(
         meta["name"] == meta["namespace"] == name
         and spec["replicas"] == 1
-        and spec["strategy"]["type"] == "Recreate"
-        and pod["nodeSelector"]["kubernetes.io/hostname"] == "socrat-4",
+        and strategy["type"] == "Recreate"
+        and node_selector["kubernetes.io/hostname"] == "socrat-4",
         "unexpected deployment",
     )
+    status = view(obj["status"])
     require(
-        obj["status"].get("readyReplicas") == 1
-        and obj["status"].get("observedGeneration") == meta["generation"],
+        status.get("readyReplicas") == 1 and status.get("observedGeneration") == meta["generation"],
         "baseline not ready",
     )
+    containers = entries(pod["containers"])
     require(
-        bool(pod.get("hostNetwork")) == (name == RELAY) and len(pod["containers"]) == 1,
+        bool(pod.get("hostNetwork")) == (name == RELAY) and len(containers) == 1,
         "unexpected network/containers",
     )
+    ports = entries(view(containers[0])["ports"])
     require(
-        not any("hostPort" in p for p in pod["containers"][0]["ports"]),
+        not any("hostPort" in view(p) for p in ports),
         "baseline has hostPorts",
     )
     return {"uid": meta["uid"], "spec": spec}
 
 
-def inverse(name, saved, live):
-    expected = copy.deepcopy(saved["spec"])
+def inverse(
+    name: str, saved: dict[str, object], live: dict[str, object]
+) -> list[dict[str, object]]:
+    """Build the single resourceVersion-tested inverse patch for the owner."""
+    expected = copy.deepcopy(view(saved["spec"]))
     path = "/spec/replicas"
-    old, new = 0, 1
+    old: object = 0
+    new: object = 1
     if name == FRONT:
         path = "/spec/template/spec/containers/0/ports"
-        new = expected["template"]["spec"]["containers"][0]["ports"]
-        old = live["spec"]["template"]["spec"]["containers"][0]["ports"]
-        extra = [
+        exp_pod = view(view(expected["template"])["spec"])
+        exp_first = view(entries(exp_pod["containers"])[0])
+        new = exp_first["ports"]
+        live_pod = view(view(live["spec"])["template"])["spec"]
+        old = view(entries(view(live_pod)["containers"])[0])["ports"]
+        new_ports = entries(new)
+        old_ports = entries(old)
+        extra: list[dict[str, object]] = [
             {"protocol": proto, "containerPort": dest, "hostPort": src, "hostIP": HOST}
             for proto, pairs in BINDINGS.items()
             for src, dest in pairs
         ]
         require(
-            old[: len(new)] == new
-            and len(old) == len(new) + len(extra)
-            and all(p in old[len(new) :] for p in extra),
+            old_ports[: len(new_ports)] == new_ports
+            and len(old_ports) == len(new_ports) + len(extra)
+            and all(p in old_ports[len(new_ports) :] for p in extra),
             "not exact candidate bindings",
         )
-        expected["template"]["spec"]["containers"][0]["ports"] = old
+        exp_first["ports"] = old
     else:
         require(name == RELAY, "unknown owner")
         expected["replicas"] = 0
-    m = live["metadata"]
+    m = view(live["metadata"])
     require(
         m["uid"] == saved["uid"]
         and m["name"] == m["namespace"] == name
@@ -102,7 +136,8 @@ def inverse(name, saved, live):
     ]
 
 
-def main():
+def main() -> None:
+    """Capture the stable owner baseline or dry-run one inverse patch."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("action", choices=["capture", FRONT, RELAY])
     p.add_argument("baseline", type=Path)
@@ -113,10 +148,11 @@ def main():
             json.dump(baseline, out)
     else:
         n = a.action
-        patch = json.dumps(inverse(n, json.loads(a.baseline.read_text())[n], get(n)))
+        doc = view(json.loads(a.baseline.read_text()))
+        patch = json.dumps(inverse(n, view(doc[n]), get(n)))
         subprocess.run(
-            K
-            + [
+            [
+                *K,
                 "-n",
                 n,
                 "patch",

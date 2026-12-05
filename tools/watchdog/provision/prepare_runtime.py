@@ -34,7 +34,7 @@ def prepare(image: str, destination: os.PathLike[str]) -> bool:
                     message = "Recovery image has no /app/x-ui"
                     raise RuntimeError(message)
                 (staging / ".homelab-image").write_text(image + "\n")
-                os.rename(staging, destination)
+                staging.rename(destination)
             finally:
                 if staging.exists():
                     shutil.rmtree(staging)

@@ -7,6 +7,8 @@ Any ambiguous write leaves a private uncertain marker and requires manual review
 No users/passwords/MFA/memberships/outposts/other applications are modified.
 """
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -16,9 +18,15 @@ import stat
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import UTC
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import TYPE_CHECKING, cast, override
+
+if TYPE_CHECKING:
+    import http.client
+
+    HTTPMessage = http.client.HTTPMessage
+    from typing import IO
 
 ROOT = Path(__file__).resolve().parents[1]
 BASE = "https://auth.socrat.alchemmist.xyz/api/v3/"
@@ -31,12 +39,18 @@ FLOWS = {
 }
 
 
+MAX_RESPONSE_BYTES = 1048576
+BACKUP_MAX_AGE_SECONDS = 3600
+
+
 def require(message: str, *, ok: object) -> None:
+    """Fail closed with a refusal message for a failed invariant."""
     if not ok:
         raise RuntimeError(message)
 
 
-def private(path) -> None:
+def private(path: Path) -> None:
+    """Require an operator-owned private regular file."""
     info = path.lstat()
     require(
         "Private regular operator-owned file required",
@@ -47,7 +61,8 @@ def private(path) -> None:
     )
 
 
-def save(path, value) -> None:
+def save(path: Path, value: object) -> None:
+    """Persist a private JSON file exclusively with a 0600 mode."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as stream:
         json.dump(value, stream)
@@ -58,9 +73,19 @@ def save(path, value) -> None:
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
-    def redirect_request(self, *args, **kwargs) -> None:
+    @override
+    def redirect_request(
+        self,
+        _req: urllib.request.Request,
+        /,
+        _fp: IO[bytes],
+        _code: int,
+        _msg: str,
+        _headers: HTTPMessage,
+        _newurl: str,
+    ) -> urllib.request.Request | None:
         """Refuse redirects so credentials are never forwarded."""
-        return
+        return None
 
 
 class API:
@@ -78,7 +103,7 @@ class API:
         self.write = write
         self.http = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
 
-    def call(self, method, path, value=None) -> "object | None":
+    def call(self, method: str, path: str, value: object = None) -> object | None:
         """Call the pinned API with strict path validation."""
         require(
             "Fixed native API path required",
@@ -97,8 +122,8 @@ class API:
         )
         try:
             with self.http.open(req, timeout=15) as response:
-                body = response.read(1048577)
-            require("Oversized native response", ok=len(body) <= 1048576)
+                body = response.read(MAX_RESPONSE_BYTES + 1)
+            require("Oversized native response", ok=len(body) <= MAX_RESPONSE_BYTES)
             result = json.loads(body) if body else None
             if method == "POST":
                 require(
@@ -107,7 +132,6 @@ class API:
                     and type(result.get("pk")) in (str, int)
                     and bool(result["pk"]),
                 )
-            return result
         except urllib.error.HTTPError as error:
             status = error.code
             error.close()
@@ -115,8 +139,10 @@ class API:
         except (OSError, ValueError, urllib.error.URLError):
             msg = "Native API transport failed; do not retry ambiguous writes"
             raise RuntimeError(msg) from None
+        else:
+            return result
 
-    def rows(self, path) -> "list[dict[str, object]]":
+    def rows(self, path: str) -> list[dict[str, object]]:
         """Collect all pages of rows for an API path."""
         result: list[dict[str, object]] = []
         for page in range(1, 21):
@@ -150,7 +176,8 @@ class API:
         raise RuntimeError(msg)
 
 
-def one(api, path, field, value) -> "dict[str, object] | None":
+def one(api: API, path: str, field: str, value: object) -> dict[str, object] | None:
+    """Find at most one native row matching an exact field value."""
     query = urllib.parse.urlencode({field: value})
     if path == "core/applications/":
         query += "&superuser_full_list=true"
@@ -159,7 +186,8 @@ def one(api, path, field, value) -> "dict[str, object] | None":
     return found[0] if found else None
 
 
-def group_valid(row) -> None:
+def group_valid(row: dict[str, object]) -> None:
+    """Require the reviewed non-privileged SPI app group shape."""
     require(
         "SPI app group has unexpected inheritance/privilege/ownership",
         ok=row.get("is_superuser") is False
@@ -170,19 +198,27 @@ def group_valid(row) -> None:
 
 
 def inspect(
-    api, catalog
+    api: API, catalog: dict[str, object]
 ) -> tuple[
     dict[str, object] | None,
     dict[str, object] | None,
     dict[str, dict[str, object] | None],
     dict[str, object],
 ]:
-    provider = one(api, "providers/oauth2/", "name", catalog["provider"]["name"])
-    app = one(api, "core/applications/", "slug", catalog["application"]["slug"])
-    groups = {name: one(api, "core/groups/", "name", name) for name in catalog["groups"]}
+    """Read the live native identity needed to plan or validate it."""
+    provider_cfg = cast("dict[str, object]", catalog["provider"])
+    application_cfg = cast("dict[str, object]", catalog["application"])
+    group_names = cast("list[object]", catalog["groups"])
+    provider = one(api, "providers/oauth2/", "name", provider_cfg["name"])
+    app = one(api, "core/applications/", "slug", application_cfg["slug"])
+    groups = {
+        name: one(api, "core/groups/", "name", name)
+        for name in group_names
+        if isinstance(name, str)
+    }
     require(
         "Legacy admission groups missing",
-        ok=all(groups[name] for name in catalog["groups"][:2]),
+        ok=all(bool(groups[cast("str", name)]) for name in group_names[:2]),
     )
     if groups["app-spi-triage-operator"]:
         group_valid(groups["app-spi-triage-operator"])
@@ -210,8 +246,8 @@ def inspect(
         ok=claims[0].get("expression")
         == 'return {"groups": [group.name for group in request.user.ak_groups.all()]}',
     )
-    settings = {
-        **catalog["provider"],
+    settings: dict[str, object] = {
+        **provider_cfg,
         "signing_key": signing["pk"] if signing else None,
         "property_mappings": [openid[0]["pk"], claims[0]["pk"]],
         **{field: value["pk"] for field, value in flow.items() if value is not None},
@@ -219,11 +255,21 @@ def inspect(
     return provider, app, groups, settings
 
 
-def canonical_redirects(rows) -> "list[tuple[object, object]]":
+def canonical_redirects(rows: list[dict[str, object]]) -> list[tuple[object, object]]:
+    """Canonicalize redirect rows for order-insensitive comparison."""
     return sorted((r.get("matching_mode"), r.get("url")) for r in rows)
 
 
-def validate_existing(api, catalog, state, provider, app, groups, settings) -> None:
+def validate_existing(
+    api: API,
+    catalog: dict[str, object],
+    state: dict[str, object] | None,
+    provider: dict[str, object] | None,
+    app: dict[str, object] | None,
+    groups: dict[str, dict[str, object] | None],
+    settings: dict[str, object],
+) -> None:
+    """Compare the live identity against the reviewed plan, or refuse adoption."""
     if provider or app:
         require(
             "Existing SPI identity without private client journal; stop, no adoption/rotation",
@@ -267,7 +313,7 @@ def validate_existing(api, catalog, state, provider, app, groups, settings) -> N
             "SPI application drift",
             ok=all(app_row.get(k) == v for k, v in application.items()),
         )
-        allowed = {cast("dict[str, object]", g)["pk"] for g in groups.values() if g}
+        allowed = {g["pk"] for g in groups.values() if g}
         bindings = api.rows("policies/bindings/?target=" + str(app_row["pk"]))
         require("SPI binding count drift", ok=len(bindings) == len(allowed))
         seen = set()
@@ -291,6 +337,7 @@ def validate_existing(api, catalog, state, provider, app, groups, settings) -> N
 
 
 def main() -> None:
+    """Print the reviewed plan, or apply it with the exact approved hash only."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--credentials", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -349,12 +396,10 @@ def main() -> None:
     )
     private(args.backup_receipt)
     backup = json.loads(args.backup_receipt.read_text())
-    from datetime import datetime
-
     observed = datetime.fromisoformat(backup["observedAt"])
     require(
         "Fresh backup receipt required (at most one hour old)",
-        ok=0 <= (datetime.now(UTC) - observed).total_seconds() <= 3600,
+        ok=0 <= (datetime.now(UTC) - observed).total_seconds() <= BACKUP_MAX_AGE_SECONDS,
     )
     archive = Path(backup["encryptedBackup"])
     private(archive)
@@ -385,7 +430,9 @@ def main() -> None:
                 },
             ),
         )
-        group_valid(groups["app-spi-triage-operator"])
+        triage = groups["app-spi-triage-operator"]
+        require("Created SPI group missing", ok=triage is not None)
+        group_valid(cast("dict[str, object]", triage))
     provider = cast(
         "dict[str, object]",
         api.call(
@@ -431,7 +478,10 @@ def main() -> None:
                 "operations": 6,
                 "applied": True,
                 "runtime_secret_created": False,
-                "note": "Use private credentials.json for the frontend-only Kubernetes Secret; never print it.",
+                "note": (
+                    "Use private credentials.json for the frontend-only Kubernetes Secret;"
+                    " never print it."
+                ),
             }
         )
     )

@@ -1,73 +1,96 @@
 """Render both Moscow Applications together without touching the cluster."""
 
-from ci.quality.charts import argocd_targets, render
+from pathlib import Path
+from typing import cast
+
+import yaml
+
+from ci.quality.charts import RenderTarget, argocd_targets, render
+
+TRAEFIK_HEALTH_PORT = 19090
+PUBLIC_BINDING_COUNT = 8
+BARE_OVERRIDES: dict[str, object] = {"values": [], "inline_values": {}, "parameters": []}
 
 
-def test_moscow_private_rehearsal() -> None:
-    """Check the effective opt-ins, fallback defaults, isolation and the entire VPN path."""
-    targets, _ = argocd_targets()
-    (moscow,) = [t for t in targets if t["release"] == "traefik-moscow"]
-    (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
-    # No values files, valuesObject or --set parameters: exercise bare chart defaults.
-    no_overrides = {"values": [], "inline_values": {}, "parameters": []}
-    assert render({**moscow, **no_overrides}) == []
-    docs = render(
-        {
-            **moscow,
-            "inline_values": {**moscow["inline_values"], "directOwner": "disabled"},
-        }
-    )
-    backend = render(
-        {
-            **relay,
-            "inline_values": {**relay["inline_values"], "legacyPortOwner": "serving"},
-        }
-    )
-    assert docs and backend
-    baseline = render({**relay, **no_overrides})
-    assert baseline and len(baseline) == 1
+def merge(base: RenderTarget, **fields: object) -> RenderTarget:
+    """Overlay named render fields onto a target without typed-dict expansion."""
+    return cast("RenderTarget", {**base, **fields})
+
+
+def rendered(target: RenderTarget) -> list[dict[str, object]]:
+    """Render one target, refusing to silently collapse a failed template run."""
+    docs = render(target)
+    assert docs is not None
+    return docs
+
+
+def _child(holder: dict[str, object], key: str) -> dict[str, object]:
+    return cast("dict[str, object]", holder[key])
+
+
+def _kids(holder: dict[str, object], key: str) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", holder[key])
+
+
+def _spec(doc: dict[str, object]) -> dict[str, object]:
+    return _child(doc, "spec")
+
+
+def _inline(target: RenderTarget) -> dict[str, object]:
+    return target.get("inline_values", {})
+
+
+def _check_gated_owner(backend: list[dict[str, object]], relay: RenderTarget) -> dict[str, object]:
+    """Return the gated relay Deployment that the rehearsal must not alter."""
+    baseline = rendered(merge(relay, values=[], inline_values={}, parameters=[]))
+    assert len(baseline) == 1
     (legacy,) = baseline
-    assert (legacy["kind"], legacy["metadata"]["name"]) == ("Deployment", "vpn-transit")
-    assert legacy["spec"]["template"]["spec"]["hostNetwork"] is True
+    assert (legacy["kind"], _child(legacy, "metadata")["name"]) == ("Deployment", "vpn-transit")
+    assert _child(_child(_spec(legacy), "template"), "spec")["hostNetwork"] is True
     matching = [
         d
         for d in backend
         if d["kind"] == legacy["kind"]
-        and d["metadata"]["namespace"] == legacy["metadata"]["namespace"]
-        and d["metadata"]["name"] == legacy["metadata"]["name"]
+        and _child(d, "metadata")["namespace"] == _child(legacy, "metadata")["namespace"]
+        and _child(d, "metadata")["name"] == _child(legacy, "metadata")["name"]
     ]
-    # Rehearsal must not alter the single public owner; compare with the
-    # same production gate enabled, without any rehearsal resources.
+    gated_values: dict[str, object] = {"warmReturnGate": True, "localWebDestination": True}
     gated = [
         d
-        for d in render(
-            {
-                **relay,
-                **no_overrides,
-                "inline_values": {"warmReturnGate": True, "localWebDestination": True},
-            }
-        )
+        for d in rendered(merge(relay, values=[], inline_values=gated_values))
         if d["kind"] == "Deployment"
     ]
-    assert matching == gated and len(gated) == 1
-    assert matching[0]["spec"]["template"]["spec"]["containers"][0]["command"] == [
-        "/run/relay-gate"
-    ]
+    assert matching == gated
+    assert len(gated) == 1
+    command = _child(_spec(matching[0]), "template")
+    gate_pod = _child(command, "spec")
+    (gate_container,) = _kids(gate_pod, "containers")
+    assert _command(gate_container) == ["/run/relay-gate"]
+    return legacy
+
+
+def _command(container: dict[str, object]) -> list[str]:
+    return cast("list[str]", container["command"])
+
+
+def _check_moscow_deployment(
+    docs: list[dict[str, object]],
+) -> tuple[dict[str, object], dict[str, object], list[str]]:
     (deployment,) = [d for d in docs if d["kind"] == "Deployment"]
-    template = deployment["spec"]["template"]
-    pod = template["spec"]
+    template = _child(_spec(deployment), "template")
+    pod = _child(template, "spec")
     assert pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-4"}
     assert not pod["hostNetwork"]
-    (container,) = pod["containers"]
-    assert all("hostPort" not in p for p in container.get("ports", []))
-    health = next(p for p in container["ports"] if p["name"] == "health")
-    assert health["containerPort"] == 19090
-    assert container["readinessProbe"]["httpGet"]["port"] == "health"
-    assert container["livenessProbe"]["httpGet"]["port"] == "health"
-    args = container["args"]
+    (container,) = _kids(pod, "containers")
+    declared_ports = cast("list[dict[str, object]]", container.get("ports", []))
+    assert all("hostPort" not in p for p in declared_ports)
+    health = next(p for p in _kids(container, "ports") if p["name"] == "health")
+    assert health["containerPort"] == TRAEFIK_HEALTH_PORT
+    assert _child(_child(container, "readinessProbe"), "httpGet")["port"] == "health"
+    assert _child(_child(container, "livenessProbe"), "httpGet")["port"] == "health"
+    args = cast("list[str]", container["args"])
     assert not any(
-        "http3" in a or "ingressendpoint" in a or "insecureskipverify" in a.lower()
-        for a in args
+        "http3" in a or "ingressendpoint" in a or "insecureskipverify" in a.lower() for a in args
     )
     assert {arg for arg in args if ".asdefault=" in arg} == {
         "--entrypoints.web.asdefault=true",
@@ -76,20 +99,26 @@ def test_moscow_private_rehearsal() -> None:
     assert "--entrypoints.websecure.http.tls=true" in args
     assert "--providers.kubernetesingress.namespaces=blog" in args
     assert "--providers.kubernetescrd.namespaces=vpn-transit" in args
+    return template, container, args
+
+
+def _check_roles(docs: list[dict[str, object]]) -> None:
     roles = [d for d in docs if d["kind"] == "Role"]
-    assert {d["metadata"]["namespace"] for d in roles} == {"blog", "vpn-transit"}
+    assert {cast("str", _child(d, "metadata")["namespace"]) for d in roles} == {
+        "blog",
+        "vpn-transit",
+    }
     for role in roles:
-        assert all(set(r["verbs"]) <= {"get", "list", "watch"} for r in role["rules"])
-    import yaml
+        for rule in _kids(role, "rules"):
+            assert set(cast("list[str]", rule["verbs"])) <= {"get", "list", "watch"}
 
-    (cm,) = [d for d in docs if d["kind"] == "ConfigMap"]
-    tcp = yaml.safe_load(cm["data"]["monori.yaml"])["tcp"]
-    from pathlib import Path
 
+def _check_monori_tcp_config(docs: list[dict[str, object]]) -> None:
+    (config,) = [d for d in docs if d["kind"] == "ConfigMap"]
+    monori_text = cast("str", _child(config, "data")["monori.yaml"])
+    tcp = _child(cast("dict[str, object]", yaml.safe_load(monori_text)), "tcp")
     cat = yaml.safe_load(
-        (
-            Path(__file__).resolve().parents[1] / "deploy/public-web/entrances.yaml"
-        ).read_text()
+        (Path(__file__).resolve().parents[1] / "deploy/public-web/entrances.yaml").read_text()
     )
     hosts = {
         h
@@ -97,19 +126,20 @@ def test_moscow_private_rehearsal() -> None:
         for h, row in entries.items()
         if row["dns"] == "managed"
     }
-    assert tcp["routers"].pop("managed-web") == {
+    routers = _child(tcp, "routers")
+    assert routers.pop("managed-web") == {
         "entryPoints": ["sharedweb"],
         "tls": {"passthrough": True},
         "service": "local-monori",
         "rule": " || ".join(sorted(f"HostSNI(`{h}`)" for h in hosts)),
     }
-    assert tcp["routers"].pop("vpn-sni") == {
+    assert routers.pop("vpn-sni") == {
         "entryPoints": ["sharedweb"],
         "tls": {"passthrough": True},
         "service": "private-vpn",
         "rule": "HostSNI(`vpn.alchemmist.xyz`)",
     }
-    assert tcp["routers"] == {
+    assert routers == {
         "local-monori": {
             "rule": "HostSNI(`monori.alchemmist.xyz`)",
             "entryPoints": ["websecure"],
@@ -117,105 +147,126 @@ def test_moscow_private_rehearsal() -> None:
             "service": "local-monori",
         }
     }
-    assert tcp["services"]["local-monori"]["loadBalancer"]["servers"] == [
+    local_monori = _child(_child(tcp, "services"), "local-monori")
+    assert _child(local_monori, "loadBalancer")["servers"] == [
         {"address": "local-entrance.public-entry-private.svc.cluster.local.:443"}
     ]
-    (svc,) = [d["spec"] for d in docs if d["kind"] == "Service"]
-    assert (
-        svc["type"] == "ClusterIP" and svc["selector"] == template["metadata"]["labels"]
-    )
-    (relay_policy,) = [d["spec"] for d in backend if d["kind"] == "NetworkPolicy"]
-    (peer,) = relay_policy["ingress"][0]["from"]
-    assert (
-        peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
-        == moscow["namespace"]
-    )
-    assert peer["podSelector"]["matchLabels"] == svc["selector"]
+
+
+def _check_relay_evidence(
+    backend: list[dict[str, object]], moscow: RenderTarget, svc: dict[str, object]
+) -> tuple[dict[str, object], set[object]]:
+    (relay_policy,) = [_spec(d) for d in backend if d["kind"] == "NetworkPolicy"]
+    (peer,) = _kids(_kids(relay_policy, "ingress")[0], "from")
+    match_labels = _child(_child(peer, "namespaceSelector"), "matchLabels")
+    assert match_labels["kubernetes.io/metadata.name"] == moscow["namespace"]
+    assert _child(peer, "podSelector")["matchLabels"] == svc["selector"]
     (relay_service,) = [d for d in backend if d["kind"] == "Service"]
-    sockets = {(p["protocol"], p["port"]) for p in relay_service["spec"]["ports"]}
-    assert {(p.get("protocol", "TCP"), p["port"]) for p in svc["ports"]} == sockets
-    routed = set()
+    sockets: set[object] = {
+        (p["protocol"], p["port"]) for p in _kids(_spec(relay_service), "ports")
+    }
+    assert {(p.get("protocol", "TCP"), p["port"]) for p in _kids(svc, "ports")} == sockets
+    return relay_service, sockets
+
+
+def _check_routed_sockets(
+    docs: list[dict[str, object]],
+    relay_service: dict[str, object],
+    svc: dict[str, object],
+    sockets: set[object],
+    args: list[str],
+) -> None:
+    relay_meta = _child(relay_service, "metadata")
+    routed: set[object] = set()
     for d in docs:
         if d["kind"] not in {"IngressRouteTCP", "IngressRouteUDP"}:
             continue
-        assert d["metadata"]["namespace"] == relay_service["metadata"]["namespace"]
-        assert (
-            d["metadata"]["annotations"]["kubernetes.io/ingress.class"]
-            == "traefik-moscow"
-        )
-        assert (
-            d["metadata"]["labels"]["homelab.alchemmist.xyz/moscow-rehearsal"] == "true"
-        )
-        (route,) = d["spec"]["routes"]
-        (dest,) = route["services"]
-        assert dest["name"] == relay_service["metadata"]["name"] and dest["nativeLB"]
-        proto = d["kind"][-3:]
-        (backend_port,) = [
-            p for p in relay_service["spec"]["ports"] if p["name"] == dest["port"]
-        ]
+        meta = _child(d, "metadata")
+        assert meta["namespace"] == relay_meta["namespace"]
+        assert _child(meta, "annotations")["kubernetes.io/ingress.class"] == "traefik-moscow"
+        assert _child(meta, "labels")["homelab.alchemmist.xyz/moscow-rehearsal"] == "true"
+        spec = _spec(d)
+        (route,) = _kids(spec, "routes")
+        (dest,) = _kids(route, "services")
+        assert dest["name"] == relay_meta["name"]
+        assert dest["nativeLB"]
+        kind = d["kind"]
+        assert isinstance(kind, str)
+        proto = kind[-3:]
+        relay_ports = _kids(_spec(relay_service), "ports")
+        (backend_port,) = [p for p in relay_ports if p["name"] == dest["port"]]
         assert backend_port["protocol"] == proto
         port = backend_port["port"]
         (frontend,) = [
-            p
-            for p in svc["ports"]
-            if (p.get("protocol", "TCP"), p["port"]) == (proto, port)
+            p for p in _kids(svc, "ports") if (p.get("protocol", "TCP"), p["port"]) == (proto, port)
         ]
-        (entry,) = d["spec"]["entryPoints"]
-        assert (
-            f"--entrypoints.{entry}.address=:{frontend['targetPort']}/{proto.lower()}"
-            in args
-        )
+        (entry,) = _kids(spec, "entryPoints")
+        assert f"--entrypoints.{entry}.address=:{frontend['targetPort']}/{proto.lower()}" in args
         assert (proto, port) not in routed
         routed.add((proto, port))
         if (proto, port) == ("TCP", 443):
             assert route["match"] == "HostSNI(`vpn.alchemmist.xyz`)"
-            assert d["spec"]["tls"] == {"passthrough": True}
-            assert d["spec"]["entryPoints"] == ["websecure"]
+            assert spec["tls"] == {"passthrough": True}
+            assert spec["entryPoints"] == ["websecure"]
         else:
-            assert d["spec"]["entryPoints"] == [f"{proto.lower()}-{port}"]
-            assert "tls" not in d["spec"] and "middlewares" not in route
+            assert spec["entryPoints"] == [f"{proto.lower()}-{port}"]
+            assert "tls" not in spec
+            assert "middlewares" not in route
             if proto == "TCP":
                 assert route["match"] == "HostSNI(`*`)"
     assert routed == sockets - {("TCP", 80)}
+
+
+def test_moscow_private_rehearsal() -> None:
+    """Check the effective opt-ins, fallback defaults, isolation and the entire VPN path."""
+    targets, _ = argocd_targets()
+    (moscow,) = [t for t in targets if t["release"] == "traefik-moscow"]
+    (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
+    # No values files, valuesObject or --set parameters: exercise bare chart defaults.
+    assert render(merge(moscow, **BARE_OVERRIDES)) == []
+    docs = rendered(merge(moscow, inline_values={**_inline(moscow), "directOwner": "disabled"}))
+    backend = rendered(merge(relay, inline_values={**_inline(relay), "legacyPortOwner": "serving"}))
+    assert docs
+    assert backend
+    _check_gated_owner(backend, relay)
+    template, _container, args = _check_moscow_deployment(docs)
+    _check_roles(docs)
+    _check_monori_tcp_config(docs)
+    (svc,) = [_spec(d) for d in docs if d["kind"] == "Service"]
+    assert svc["type"] == "ClusterIP"
+    assert svc["selector"] == _child(template, "metadata")["labels"]
+    relay_service, sockets = _check_relay_evidence(backend, moscow, svc)
+    _check_routed_sockets(docs, relay_service, svc, sockets, args)
 
 
 def test_blog_ingress_uses_its_existing_tls_secret() -> None:
     """Render the backend Application: an entrypoint default certificate is not enough."""
     targets, _ = argocd_targets()
     (blog,) = [t for t in targets if t["release"] == "blog"]
-    (ingress,) = [d for d in render(blog) if d["kind"] == "Ingress"]
-    spec = ingress["spec"]
-    assert ingress["metadata"]["namespace"] == "blog"
+    (ingress,) = [d for d in rendered(blog) if d["kind"] == "Ingress"]
+    spec = _spec(ingress)
+    assert _child(ingress, "metadata")["namespace"] == "blog"
     assert spec["ingressClassName"] == "traefik"
-    hosts = {rule["host"] for rule in spec["rules"]}
+    hosts = {rule["host"] for rule in _kids(spec, "rules")}
     assert hosts == {"alchemmist.xyz", "www.alchemmist.xyz"}
-    (tls,) = spec["tls"]
-    assert set(tls["hosts"]) == hosts and tls["secretName"] == "blog-tls"
+    (tls,) = _kids(spec, "tls")
+    assert set(cast("list[str]", tls["hosts"])) == hosts
+    assert tls["secretName"] == "blog-tls"
 
 
 def test_candidate_public_bindings_are_the_only_render_change() -> None:
     """The dormant handoff must publish exactly the data ports, never health."""
-    from pathlib import Path
-
-    import yaml
-
     targets, _ = argocd_targets()
     (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
-    target = {
-        **target,
-        "inline_values": {**target["inline_values"], "directOwner": "disabled"},
-    }
-    baseline = render(target)
-    candidate = render(
-        {
-            **target,
-            "inline_values": {**target["inline_values"], "publicHostPorts": True},
-        }
-    )
-    assert baseline and candidate
+    disabled = merge(target, inline_values={**_inline(target), "directOwner": "disabled"})
+    baseline = rendered(disabled)
+    published = merge(disabled, inline_values={**_inline(disabled), "publicHostPorts": True})
+    candidate = rendered(published)
+    assert baseline
+    assert candidate
     (dep,) = [o for o in candidate if o["kind"] == "Deployment"]
-    (container,) = dep["spec"]["template"]["spec"]["containers"]
-    ports = container["ports"]
+    (container,) = _kids(_child(_child(_spec(dep), "template"), "spec"), "containers")
+    ports = _kids(container, "ports")
     public = [p for p in ports if "hostPort" in p]
     catalog = Path(__file__).resolve().parents[1] / "deploy/public-web/entrances.yaml"
     ip = yaml.safe_load(catalog.read_text())["replicas"]["moscow"]["publicIP"]
@@ -231,9 +282,7 @@ def test_candidate_public_bindings_are_the_only_render_change() -> None:
     }
     assert len(public) == len(expected)
     assert all(p["hostIP"] == ip for p in public)
-    assert {
-        (p["protocol"], p["hostPort"], p["containerPort"]) for p in public
-    } == expected
+    assert {(p["protocol"], p["hostPort"], p["containerPort"]) for p in public} == expected
     ports[:] = [p for p in ports if "hostPort" not in p]
     assert candidate == baseline
 
@@ -242,14 +291,13 @@ def test_http_witness_only_adds_one_peer_and_one_port() -> None:
     """The witness cannot implicitly expose health, HTTPS, or UDP."""
     targets, _ = argocd_targets()
     (target,) = [t for t in targets if t["release"] == "traefik-moscow"]
-    flags = {"rehearsal": True, "publicHostPorts": True}
-    baseline = render({**target, "inline_values": flags})
-    candidate = render(
-        {**target, "inline_values": {**flags, "httpWitnessCIDR": "192.0.2.2/32"}}
-    )
-    assert baseline and candidate
+    flags: dict[str, object] = {"rehearsal": True, "publicHostPorts": True}
+    baseline = rendered(merge(target, inline_values=flags))
+    candidate = rendered(merge(target, inline_values={**flags, "httpWitnessCIDR": "192.0.2.2/32"}))
+    assert baseline
+    assert candidate
     (policy,) = [o for o in candidate if o["kind"] == "NetworkPolicy"]
-    assert policy["spec"]["ingress"].pop() == {
+    assert _kids(_spec(policy), "ingress").pop() == {
         "from": [{"ipBlock": {"cidr": "192.0.2.2/32"}}],
         "ports": [{"protocol": "TCP", "port": 8080}],
     }
@@ -261,16 +309,10 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
     targets, _ = argocd_targets()
     (edge,) = [t for t in targets if t["release"] == "traefik-moscow"]
     (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
-    edge = {
-        **edge,
-        "inline_values": {**edge["inline_values"], "directOwner": "disabled"},
-    }
-    relay = {
-        **relay,
-        "inline_values": {**relay["inline_values"], "legacyPortOwner": "serving"},
-    }
-    baseline = render(edge) + render(relay)
-    previous = None
+    edge = merge(edge, inline_values={**_inline(edge), "directOwner": "disabled"})
+    relay = merge(relay, inline_values={**_inline(relay), "legacyPortOwner": "serving"})
+    baseline = rendered(edge) + rendered(relay)
+    previous: list[dict[str, object]] | None = None
     for parked, public in (
         (False, False),
         (True, False),
@@ -278,64 +320,81 @@ def test_effective_application_handoff_and_return_preserve_private_workloads() -
         (True, False),
         (False, False),
     ):
-        docs = render(
-            {
-                **edge,
-                "inline_values": {
-                    **edge["inline_values"],
-                    "publicHostPorts": public,
-                    "httpWitnessCIDR": "",
-                },
-            }
-        ) + render(
-            {
-                **relay,
-                "inline_values": {
-                    **relay["inline_values"],
+        docs = rendered(
+            merge(
+                merge(
+                    edge,
+                    inline_values={
+                        **_inline(edge),
+                        "publicHostPorts": public,
+                        "httpWitnessCIDR": "",
+                    },
+                ),
+                release=edge["release"],
+            )
+        ) + rendered(
+            merge(
+                relay,
+                inline_values={
+                    **_inline(relay),
                     "legacyPortOwner": "parked" if parked else "serving",
                 },
-            }
+            )
         )
         deployments = {
-            d["metadata"]["name"]: d["spec"] for d in docs if d["kind"] == "Deployment"
+            cast("str", _child(d, "metadata")["name"]): _spec(d)
+            for d in docs
+            if d["kind"] == "Deployment"
         }
         old = deployments["vpn-transit"]
         private = deployments["vpn-transit-rehearsal"]
         candidate = deployments["traefik-moscow"]
-        assert old["template"]["spec"]["hostNetwork"] and old["replicas"] == int(
-            not parked
-        )
+        assert _child(_child(old, "template"), "spec")["hostNetwork"]
+        assert old["replicas"] == int(not parked)
         assert private["replicas"] == candidate["replicas"] == 1
-        assert not private["template"]["spec"].get("hostNetwork")
-        ports = candidate["template"]["spec"]["containers"][0]["ports"]
+        assert not _child(_child(private, "template"), "spec").get("hostNetwork")
+        shuttle_spec = _child(_child(candidate, "template"), "spec")
+        (shuttle_container,) = _kids(shuttle_spec, "containers")
+        ports = _kids(shuttle_container, "ports")
         bindings = [p for p in ports if p.get("hostPort")]
-        assert len(bindings) == (8 if public else 0)
-        assert not (old["replicas"] and bindings)
+        assert len(bindings) == (PUBLIC_BINDING_COUNT if public else 0)
+        if old["replicas"]:
+            assert not bindings
         if previous is not None:
             assert len(docs) == len(previous)
             delta = [a for a, b in zip(docs, previous, strict=True) if a != b]
-            assert len(delta) == 1 and delta[0]["kind"] == "Deployment"
+            assert len(delta) == 1
+            assert delta[0]["kind"] == "Deployment"
         previous = docs
     assert previous == baseline
 
 
-def test_public_ingress_only_allows_bound_data_ports():
+def test_public_ingress_only_allows_bound_data_ports() -> None:
     targets, _ = argocd_targets()
     edge = next(t for t in targets if t["release"] == "traefik-moscow")
     options = {
-        **edge["inline_values"],
+        **_inline(edge),
         "directOwner": "disabled",
         "publicHostPorts": True,
     }
-    before = render({**edge, "inline_values": options})
-    after = render({**edge, "inline_values": {**options, "publicDataIngress": True}})
+    before = rendered(merge(edge, inline_values=options))
+    after = rendered(merge(edge, inline_values={**options, "publicDataIngress": True}))
     policy = next(obj for obj in after if obj["kind"] == "NetworkPolicy")
-    admitted = policy["spec"]["ingress"].pop()
+    admitted = _kids(_spec(policy), "ingress").pop()
     assert admitted["from"] == [{"ipBlock": {"cidr": "0.0.0.0/0"}}]
-    ports = next(obj for obj in after if obj["kind"] == "Deployment")["spec"][
-        "template"
-    ]["spec"]["containers"][0]["ports"]
-    assert {(p["protocol"], p["port"]) for p in admitted["ports"]} == {
+    ports = _kids(
+        _kids(
+            _child(
+                _child(
+                    _spec(next(obj for obj in after if obj["kind"] == "Deployment")), "template"
+                ),
+                "spec",
+            ),
+            "containers",
+        )[0],
+        "ports",
+    )
+    assert {(p["protocol"], p["port"]) for p in _kids(admitted, "ports")} == {
         (p["protocol"], p["containerPort"]) for p in ports if "hostPort" in p
     }
     assert after == before

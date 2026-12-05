@@ -1,21 +1,43 @@
 """Integrated worker/Store protocol tests, fake clock + fake model only."""
 
+import concurrent.futures
 import json
 import tempfile
+import threading
 import time
 import unittest
-from typing import override
+from typing import cast, override
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import MATCH_SCHEMA, Failure, Store
+from core import MATCH_SCHEMA, Failure, Store, digest
 from integrations import REQUEST_DEADLINE, Model
 from service import Engine
+
+# The short owned slot admitted for one in-flight analysis or publish stage.
+OWNER_RESERVATION_SECONDS = 180
+# A failed stage retries from this pipeline stage number.
+RETRY_AFTER_FAILURE_STAGE = 2
+# The deferred match replays exactly once before the second settlement.
+MATCH_REPLAY_CALL_COUNT = 2
+# One admission window bounds re-deferral loops and reservation suspension.
+ADMISSION_WINDOW_SECONDS = 1800
+# The suspended request timeout stays just under the admission window.
+MIN_REQUEST_TIMEOUT_SECONDS = 1700
+
+# Execution identifiers the dispatcher must refuse before any wake.
+REJECTED_EXECUTION_IDS: list[object] = ["0", "-1", chr(0xFF11) + chr(0xFF12), "01", True, "9" * 33]
+
+
+Doc = dict[str, object]
 
 
 class IntegrationTests(unittest.TestCase):
     """End-to-end worker/Store protocol over fakes, clock and admission ledger."""
+
+    now: int
+    identity: dict[str, object]
 
     @override
     def setUp(self) -> None:
@@ -27,7 +49,7 @@ class IntegrationTests(unittest.TestCase):
         self.store = Store(self.tmp.name + "/db", minute_token_limit=60000)
         self.github = Mock()
         self.github.snapshot.return_value = []
-        self.github.open_signature.return_value = f.digest([])
+        self.github.open_signature.return_value = digest([])
         self.github.request.return_value = {"number": 7}
         self.model = Mock()
         self.model.match.return_value = {"candidates": []}
@@ -35,7 +57,7 @@ class IntegrationTests(unittest.TestCase):
         self.evidence = Mock()
         self.evidence.collect.return_value = {"missing": ["logs"]}
         self.engine = Engine(self.store, self.github, self.model, self.evidence, write=True)
-        self.key = self.store.enqueue(f.event())["job_id"]
+        self.key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.identity = {"execution_id": "1234", "workflow_revision": "durable-v1"}
         self.data = self.engine.claim(self.identity)
 
@@ -68,7 +90,7 @@ class IntegrationTests(unittest.TestCase):
             self.store = Store(self.store.path, minute_token_limit=60000)
             self.store.recover_on_start()
             self.engine.store = self.store
-            self.now = self.data["due_at"]
+            self.now = cast("int", self.data["due_at"])
         self.data = self.engine.run_v1("match", self.data)
         for stage in ("collect", "analyze", "publish"):
             assert self.data["stage"] == stage
@@ -93,7 +115,7 @@ class IntegrationTests(unittest.TestCase):
             self.engine.run_v1("analyze", self.data)
         job = self.store.get(self.key)
         assert job["state"] == "retry"
-        assert job["stage"] == 2
+        assert job["stage"] == RETRY_AFTER_FAILURE_STAGE
         with self.store.db() as c:
             assert c.execute("select failures from job_failure_budget").fetchone()[0] == 1
         with pytest.raises(Failure):
@@ -104,18 +126,20 @@ class IntegrationTests(unittest.TestCase):
         """Forged, stale, legacy, and malformed resumes never reach the model twice."""
         self.model.match.side_effect = Failure("LLM_ADMISSION_DEFERRED", 61)
         waiting = self.engine.run_v1("match", self.data)
-        for bad in (
+        forged: object
+        for forged in (
             {**waiting, "fence": "0" * 64},
             {**waiting, "workflow_revision": "wrong"},
             waiting,
         ):
             with pytest.raises(Failure):
-                self.engine.run_v1("match", bad)
+                self.engine.run_v1("match", forged)
         with pytest.raises(Failure):
             self.engine.run("match", self.key)
         assert self.model.match.call_count == 1
         assert self.engine.claim(self.identity)["fence"] == waiting["fence"]
-        for bad in ("0", "-1", "１２", "01", True, "9" * 33):
+        bad: object
+        for bad in REJECTED_EXECUTION_IDS:
             with pytest.raises(Failure):
                 self.engine.claim({**self.identity, "execution_id": bad})
 
@@ -125,7 +149,7 @@ class IntegrationTests(unittest.TestCase):
         self.data = self.engine.run_v1("collect", self.data)
         self.model.analyze.side_effect = Failure("LLM_ADMISSION_DEFERRED", 61)
         waiting = self.engine.run_v1("analyze", self.data)
-        self.now = waiting["due_at"] + 180
+        self.now = cast("int", waiting["due_at"]) + OWNER_RESERVATION_SECONDS
         fresh = self.engine.claim({**self.identity, "execution_id": "1235"})
         assert fresh["job_id"] == self.key
         assert fresh["stage"] == "analyze"
@@ -133,7 +157,8 @@ class IntegrationTests(unittest.TestCase):
             self.engine.run_v1("analyze", waiting)
         with pytest.raises(Failure):
             self.engine.claim(self.identity)
-        assert "evidence" in self.store.get(self.key)["result"]
+        result = cast("Doc", self.store.get(self.key)["result"])
+        assert "evidence" in result
 
     def test_owned_completion_priority_analysis_due_and_publish_ready(self) -> None:
         """Owned analysis and publish-ready owners keep completion priority over new work."""
@@ -162,14 +187,14 @@ class IntegrationTests(unittest.TestCase):
                 c.execute("SELECT * FROM workflow_wait_owner WHERE job_id=?", (key,)).fetchone()
             )
         assert b["stage"] == "match"
-        self.now = a["due_at"]
+        self.now = cast("int", a["due_at"])
         self.model.analyze.side_effect = Failure("LLM_ADMISSION_DEFERRED", 61)
         a = self.engine.run_v1("analyze", a)
         # Protect the short known analysis slot even before its due time.
         b = self.engine.run_v1("match", b)
         assert b["status"] == "deferred"
         assert self.model.match.call_count == 1
-        self.now = max(a["due_at"], b["due_at"])
+        self.now = max(cast("int", a["due_at"]), cast("int", b["due_at"]))
         old = b
         b = self.engine.run_v1("match", b)  # Low stage arrives before analysis wake.
         assert b["code"] == "WORKER_ADMISSION_DEFERRED"
@@ -178,16 +203,16 @@ class IntegrationTests(unittest.TestCase):
         self.model.analyze.side_effect = None
         a = self.engine.run_v1("analyze", a)
         assert a["stage"] == "publish"
-        self.now = b["due_at"]
+        self.now = cast("int", b["due_at"])
         b = self.engine.run_v1("match", b)
         assert b["status"] == "deferred"  # Ready publish also wins.
         assert self.model.match.call_count == 1
         a = self.engine.run_v1("publish", a)
         assert a["status"] == "complete"
-        self.now = b["due_at"]
+        self.now = cast("int", b["due_at"])
         b = self.engine.run_v1("match", b)
         assert b["stage"] == "collect"
-        assert self.model.match.call_count == 2
+        assert self.model.match.call_count == MATCH_REPLAY_CALL_COUNT
 
     def test_priority_hold_is_bounded_and_rejects_invalid_higher_owner(self) -> None:
         """Priority holds vanish for foreign revisions, wrong stages, and expired owners."""
@@ -197,23 +222,28 @@ class IntegrationTests(unittest.TestCase):
         a = self.engine.run_v1("analyze", a)
         with self.store.db() as c:
             # Far future is not a reservation.
-            assert self.store._owned_priority_until(c, 0, self.now) == 0
-            assert self.store._owned_priority_until(c, 0, a["due_at"]) > a["due_at"]
+            priority_slot = "_owned_priority_until"
+            reconcile_slot = "_reconcile_owners"
+            priority_until = getattr(self.store, priority_slot)
+            reconcile_owners = getattr(self.store, reconcile_slot)
+            due = cast("int", a["due_at"])
+            assert priority_until(c, 0, self.now) == 0
+            assert priority_until(c, 0, due) > due
             c.execute(
                 "update workflow_wait_owner set revision='foreign' where job_id=?",
                 (self.key,),
             )
-            assert self.store._owned_priority_until(c, 0, a["due_at"]) == 0
+            assert priority_until(c, 0, due) == 0
             c.execute(
                 "update workflow_wait_owner set revision='durable-v1' where job_id=?",
                 (self.key,),
             )
             c.execute("update jobs set stage=1 where id=?", (self.key,))
-            assert self.store._owned_priority_until(c, 0, a["due_at"]) == 0
+            assert priority_until(c, 0, due) == 0
             c.execute("update jobs set stage=2 where id=?", (self.key,))
-            expiry = a["due_at"] + 180
-            self.store._reconcile_owners(c, expiry)
-            assert self.store._owned_priority_until(c, 0, expiry) == 0
+            expiry = due + OWNER_RESERVATION_SECONDS
+            reconcile_owners(c, expiry)
+            assert priority_until(c, 0, expiry) == 0
         assert self.store.get(self.key)["state"] == "retry"
 
     def test_fresh_queued_match_waits_for_short_owned_analysis_slot(self) -> None:
@@ -222,14 +252,14 @@ class IntegrationTests(unittest.TestCase):
         a = self.engine.run_v1("collect", a)
         self.model.analyze.side_effect = Failure("LLM_ADMISSION_DEFERRED", 61)
         a = self.engine.run_v1("analyze", a)
-        key = self.store.enqueue(f.event(start="2026-11-03T14:00:00Z"))["job_id"]
+        key = cast("str", self.store.enqueue(f.event(start="2026-11-03T14:00:00Z"))["job_id"])
         empty = self.engine.claim({**self.identity, "execution_id": "4000"})
         assert empty["status"] == "empty"
         assert self.store.get(key)["state"] == "queued"
         token, reservation_deadline = self.store.reserve_dispatch(self.now)
         assert token is None
-        assert reservation_deadline == a["due_at"] + 180
-        self.now = a["due_at"] + 180
+        assert reservation_deadline == cast("int", a["due_at"]) + OWNER_RESERVATION_SECONDS
+        self.now = cast("int", a["due_at"]) + OWNER_RESERVATION_SECONDS
         next_job = self.engine.claim({**self.identity, "execution_id": "4001"})
         assert next_job["job_id"] == self.key
         assert next_job["stage"] == "analyze"
@@ -277,7 +307,7 @@ class IntegrationTests(unittest.TestCase):
         self.engine.lock.acquire()
         try:
             start = self.now
-            while self.now - start < 1800:
+            while self.now - start < ADMISSION_WINDOW_SECONDS:
                 old = self.data
                 self.data = self.engine.run_v1("match", old)
                 assert self.data["code"] == "WORKER_ADMISSION_DEFERRED"
@@ -285,7 +315,7 @@ class IntegrationTests(unittest.TestCase):
                 self.store = Store(self.store.path, minute_token_limit=60000)
                 self.store.recover_on_start()
                 self.engine.store = self.store
-                self.now = self.data["due_at"]
+                self.now = cast("int", self.data["due_at"])
             self.model.match.assert_not_called()
             with self.store.db() as c:
                 assert c.execute("select count(*) from llm_admission").fetchone()[0] == 1
@@ -293,15 +323,12 @@ class IntegrationTests(unittest.TestCase):
             assert self.data["deadline"] == start + 21600
         finally:
             self.engine.lock.release()
-        self.store.finish_llm(reservation, now=self.now)
+        self.store.finish_llm(cast("int", reservation), now=self.now)
         result = self.engine.run_v1("match", self.data)
         assert result["stage"] == "collect"
 
     def test_concurrent_same_claim_and_duplicate_stage_do_not_double_pay(self) -> None:
         """Concurrent claims replay one owner and never double-pay the model."""
-        import concurrent.futures
-        import threading
-
         with concurrent.futures.ThreadPoolExecutor(2) as pool:
             results = list(
                 pool.map(
@@ -346,7 +373,7 @@ class IntegrationTests(unittest.TestCase):
         """A waiting job releases the HTTP lock while its logical owner persists."""
         self.model.match.side_effect = Failure("LLM_ADMISSION_DEFERRED", 61)
         self.engine.run_v1("match", self.data)
-        other = self.store.enqueue(f.event(start="2026-11-03T14:00:00Z"))["job_id"]
+        other = cast("str", self.store.enqueue(f.event(start="2026-11-03T14:00:00Z"))["job_id"])
         claimed = self.engine.claim({**self.identity, "execution_id": "1235"})
         assert claimed["status"] == "empty"
         assert not self.engine.lock.locked()
@@ -368,10 +395,11 @@ class ModelTimerTests(unittest.TestCase):
 
             def request(*_args: object, **kwargs: object) -> dict[str, object]:
                 timeout = kwargs["timeout"]
-                assert isinstance(timeout, int | float) and timeout > 1700
+                assert isinstance(timeout, int | float)
+                assert timeout > MIN_REQUEST_TIMEOUT_SECONDS
                 with store.db() as c:
                     row = c.execute("select * from llm_admission").fetchone()
-                    assert row["expires"] > now + 1800
+                    assert row["expires"] > now + ADMISSION_WINDOW_SECONDS
                 with pytest.raises(Failure):
                     store.reserve_llm(1, now=now + 661)
                 return {

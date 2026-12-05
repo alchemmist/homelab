@@ -12,17 +12,26 @@ import time
 import urllib.parse
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "store_boundary_bootstrap", ROOT / "scripts/otel-production-bootstrap.py"
 )
+EXPECTED_SERIES_COUNT = 78
+if SPEC is None or SPEC.loader is None:
+    message = "Store boundary cannot resolve the production bootstrap module"
+    raise RuntimeError(message)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 NS = "cattle-monitoring-system"
 
 
-def unclamped(arguments):
+def unclamped(arguments: "list[str]") -> "list[str]":
+    """Drop the known -12h read clamp from the raw Store container arguments."""
     limits = [value for value in arguments if value.startswith("--max-time")]
     if limits not in [[], ["--max-time=-12h"]]:
         msg = "Unexpected raw Store limit; manual review required"
@@ -30,7 +39,8 @@ def unclamped(arguments):
     return [value for value in arguments if value != "--max-time=-12h"]
 
 
-def query(stamp, dedup):
+def query(stamp: str, *, dedup: bool) -> "list[dict[str, object]]":
+    """Run one native raw Store query and return its series rows."""
     params = urllib.parse.urlencode(
         {
             "query": "count(up)",
@@ -51,16 +61,24 @@ def query(stamp, dedup):
     if result.get("status") != "success" or result.get("warnings"):
         msg = "Native query failed or was partial"
         raise ValueError(msg)
-    return result["data"]["result"]
+    data = cast("dict[str, object]", result["data"])
+    return cast("list[dict[str, object]]", data["result"])
 
 
 def await_rollout(deadline: float) -> None:
     """Block until the patched Store deployment reports exactly one ready replica."""
     while True:
-        current = BOOTSTRAP.kube("-n", NS, "get", "deployment", "thanos-store", "-o", "json")
-        state = current.get("status", {})
+        current: dict[str, object] | None = cast(
+            "dict[str, object] | None",
+            BOOTSTRAP.kube("-n", NS, "get", "deployment", "thanos-store", "-o", "json"),
+        )
+        if current is None:
+            message = "Deployment probe did not return a document in time"
+            raise RuntimeError(message)
+        state = cast("dict[str, object]", current.get("status", {}))
         if (
-            state.get("observedGeneration", 0) >= current["metadata"]["generation"]
+            cast("int", state.get("observedGeneration", 0))
+            >= cast("int", cast("dict[str, object]", current["metadata"])["generation"])
             and state.get("updatedReplicas") == 1
             and state.get("availableReplicas") == 1
             and state.get("replicas") == 1
@@ -76,8 +94,11 @@ def await_rollout(deadline: float) -> None:
 def await_recovery(stamp: str, deadline: float) -> None:
     """Block until the native query again reports the captured series count."""
     while True:
-        restored = query(stamp, True)
-        if restored and float(restored[0]["value"][1]) == 78:
+        restored = query(stamp, dedup=True)
+        if restored and (
+            float(cast("str", cast("list[object]", restored[0]["value"])[1]))
+            == EXPECTED_SERIES_COUNT
+        ):
             return
         if time.monotonic() >= deadline:
             msg = "Native raw query did not recover captured historical interval"
@@ -85,10 +106,21 @@ def await_recovery(stamp: str, deadline: float) -> None:
         time.sleep(3)
 
 
-def run(output) -> None:
+def verify_series(after: "Mapping[str, Mapping[str, list[dict[str, object]]]]") -> None:
+    """Assert every captured raw interval still reports exactly one expected row."""
+    for result in after.values():
+        for rows in result.values():
+            series_value = cast("list[object]", rows[0]["value"])
+            if len(rows) != 1 or float(cast("str", series_value[1])) != EXPECTED_SERIES_COUNT:
+                msg = "Native historical series count changed or was doubled"
+                raise ValueError(msg)
+
+
+def run(output: Path) -> None:
+    """Strip the Store read clamp and verify native raw queries around it."""
     os.umask(0o077)
     output.mkdir(mode=0o700)
-    status = {
+    status: dict[str, object] = {
         "success": False,
         "samplesModified": False,
         "retentionChanged": False,
@@ -109,7 +141,7 @@ def run(output) -> None:
             "2026-10-31T19:50:00Z",
             "2026-10-31T20:15:00Z",
         ]
-        prior = {stamp: query(stamp, True) for stamp in stamps}
+        prior = {stamp: query(stamp, dedup=True) for stamp in stamps}
         (output / "queries-before.json").write_text(json.dumps(prior, indent=2) + "\n")
         if arguments != container["args"]:
             BOOTSTRAP.kube(
@@ -136,14 +168,10 @@ def run(output) -> None:
         await_rollout(deadline)
         await_recovery(stamps[1], deadline)
         after = {
-            stamp: {"dedupTrue": query(stamp, True), "dedupFalse": query(stamp, False)}
+            stamp: {"dedupTrue": query(stamp, dedup=True), "dedupFalse": query(stamp, dedup=False)}
             for stamp in stamps
         }
-        for _stamp, result in after.items():
-            for rows in result.values():
-                if len(rows) != 1 or float(rows[0]["value"][1]) != 78:
-                    msg = "Native historical series count changed or was doubled"
-                    raise ValueError(msg)
+        verify_series(after)
         status.update(
             success=True,
             removedFlag="--max-time=-12h",

@@ -14,10 +14,11 @@ import urllib.request
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import IO
+from typing import IO, cast, override
 
 
-def literal(value):
+def literal(value: object) -> object:
+    """Return a config fragment with dollar literals safe for one resolution pass."""
     if isinstance(value, dict):
         return {key: literal(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -25,7 +26,8 @@ def literal(value):
     return value.replace("$", "$$") if isinstance(value, str) else value
 
 
-def metrics(counter, gauge):
+def metrics(counter: object, gauge: object) -> str:
+    """Render the synthetic OpenMetrics fixture body."""
     text = "# TYPE smoke_requests_total counter\nsmoke_requests_total " + str(counter) + "\n"
     if gauge:
         text += '# TYPE smoke_value gauge\nsmoke_value{region="test"} 42\n'
@@ -45,7 +47,12 @@ smoke_summary_count 3
     )
 
 
-def query(port, context, expression='{__name__=~"smoke_.+|up"}'):
+def query(
+    port: int,
+    context: ssl.SSLContext,
+    expression: str = '{__name__=~"smoke_.+|up"}',
+) -> "dict[tuple[tuple[str, object], ...], object]":
+    """Run one authenticated PromQL query against a synthetic collector."""
     parameters = urllib.parse.urlencode({"query": expression})
     with urllib.request.urlopen(
         "https://127.0.0.1:" + str(port) + "/api/v1/query?" + parameters,
@@ -62,8 +69,11 @@ def query(port, context, expression='{__name__=~"smoke_.+|up"}'):
     }
 
 
-def semantic_series_view(series):
-    result = {}
+def semantic_series_view(
+    series: "dict[tuple[tuple[str, object], ...], object]",
+) -> "dict[tuple[tuple[str, object], ...], object]":
+    """Normalize numeric histogram/summary labels without merging distinct series."""
+    result: dict[tuple[tuple[str, object], ...], object] = {}
     for key, value in series.items():
         attributes = dict(key)
         numeric_label = {
@@ -71,7 +81,7 @@ def semantic_series_view(series):
             "smoke_summary": "quantile",
         }.get(str(attributes.get("__name__") or ""))
         if numeric_label in attributes:
-            value_float = float(attributes[numeric_label])
+            value_float = float(cast("str", attributes[numeric_label]))
             if math.isnan(value_float):
                 message = "Numeric histogram/summary labels cannot be NaN"
                 raise ValueError(message)
@@ -84,12 +94,17 @@ def semantic_series_view(series):
     return result
 
 
-def equivalent_series(legacy, shadow):
+def equivalent_series(
+    legacy: "dict[tuple[tuple[str, object], ...], object]",
+    shadow: "dict[tuple[tuple[str, object], ...], object]",
+) -> bool:
+    """Compare legacy and shadow series after semantic label normalization."""
     return semantic_series_view(legacy) == semantic_series_view(shadow)
 
 
-def promql_checks(context, reset):
-    pairs = [
+def promql_checks(context: ssl.SSLContext, *, reset: bool = False) -> int:
+    """Verify the classic histogram/summary/counter PromQL regressions."""
+    pairs: list[tuple[str, str, str | None, float]] = [
         (
             "histogram_quantile",
             "histogram_quantile(0.5, sum by (le) (smoke_duration_seconds_bucket))",
@@ -117,7 +132,7 @@ def promql_checks(context, reset):
         ]:
             values = list(query(port, context, expression).values())
             if len(values) != 1 or not math.isclose(
-                float(values[0]), expected, rel_tol=1e-10, abs_tol=1e-12
+                float(cast("str", values[0])), expected, rel_tol=1e-10, abs_tol=1e-12
             ):
                 raise ValueError("Synthetic PromQL regression failed: " + name)
     return len(pairs)
@@ -138,7 +153,7 @@ def spawn_source_collectors(
     args: argparse.Namespace,
     source: dict[str, object],
     environment: dict[str, str],
-    logs: list[object],
+    logs: "list[IO[str]]",
     children: list[subprocess.Popen[bytes]],
 ) -> list[subprocess.Popen[bytes]]:
     """Launch the legacy and shadow Prometheus collectors; return Popen handles."""
@@ -197,9 +212,10 @@ def terminate_children(children: list[subprocess.Popen[bytes]]) -> None:
             process.wait(timeout=5)
 
 
-def run(args):
+def run(args: argparse.Namespace) -> "dict[str, object]":
+    """Serve fixtures, drive both collectors and compare the ingested series."""
     require(
-        os.readlink("/proc/self/ns/net") != os.readlink("/proc/1/ns/net"),
+        Path("/proc/self/ns/net").readlink() != Path("/proc/1/ns/net").readlink(),
         "A separate network namespace is mandatory",
     )
     args.workspace.mkdir(mode=0o700, exist_ok=False)
@@ -214,8 +230,9 @@ def run(args):
             self.end_headers()
             self.wfile.write(body)
 
-        def log_message(self, *unused) -> None:
-            pass
+        @override
+        def log_message(self, *unused: object) -> None:
+            """Keep the synthetic smoke silent on the console."""
 
     server = ThreadingHTTPServer(("127.0.0.1", 19100), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -265,7 +282,7 @@ def run(args):
         "OTEL_METRICS_ENDPOINT": "https://127.0.0.1:29090/api/v1/otlp",
     }
     logs: list[IO[str]] = []
-    phases = []
+    phases: list[dict[str, object]] = []
     children: list[subprocess.Popen[bytes]] = []
     try:
         spawn_source_collectors(args, source, environment, logs, children)
@@ -307,7 +324,8 @@ def run(args):
             state.update(counter=counter, gauge=gauge)
             started = time.monotonic()
             deadline = started + (45 if phase == "initial" else 15)
-            legacy = shadow = {}
+            legacy: dict[tuple[tuple[str, object], ...], object] = {}
+            shadow: dict[tuple[tuple[str, object], ...], object] = {}
             while True:
                 if any(process.poll() is not None for process in children):
                     fail("Synthetic service stopped; inspect private smoke logs")
@@ -342,7 +360,7 @@ def run(args):
                             all(dict(key).get("fixture_port") == "19100" for key in shadow),
                         ]
                     ):
-                        checked_queries = promql_checks(context, phase != "initial")
+                        checked_queries = promql_checks(context, reset=phase != "initial")
                         phases.append(
                             {
                                 "promqlChecks": checked_queries,
@@ -383,7 +401,7 @@ def run(args):
         server.shutdown()
         server.server_close()
         thread.join(timeout=5)
-    result = {
+    result: dict[str, object] = {
         "schemaVersion": 1,
         "observedAt": datetime.now(UTC).isoformat(),
         "syntheticSourcesOnly": True,
@@ -419,6 +437,7 @@ def run(args):
 
 
 def main() -> None:
+    """Parse the required tool paths and run the synthetic smoke."""
     parser = argparse.ArgumentParser()
     for name in ["binary", "prometheus", "config", "tls", "workspace"]:
         parser.add_argument("--" + name, type=Path, required=True)

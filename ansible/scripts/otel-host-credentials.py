@@ -15,8 +15,25 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol, cast
 
 ROOT = Path("/var/lib/homelab-otel")
+REFRESH_MARGIN_SECONDS = 43200
+TOKEN_TTL_SECONDS = 86400
+FORBIDDEN = 403
+
+
+class HostApi(Protocol):
+    """The host-scoped API view bound to this host's token and TLS context."""
+
+    def __call__(
+        self,
+        path: str,
+        payload: "dict[str, object] | None" = None,
+        method: "str | None" = None,
+    ) -> object:
+        """Call one narrowly scoped Kubernetes API endpoint."""
+        ...
 
 
 def atomic(path: Path, value: str) -> None:
@@ -33,15 +50,22 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def api(cfg, token, context, path, payload=None, method=None):
+def api(
+    cfg: "dict[str, object]",
+    token: "dict[str, object]",
+    context: ssl.SSLContext,
+    path: str,
+    payload: "dict[str, object] | None" = None,
+    method: "str | None" = None,
+) -> object:
     """Call one narrowly scoped Kubernetes API endpoint with the host token."""
-    headers = {"Authorization": "Bearer " + token["token"]}
+    headers = {"Authorization": "Bearer " + cast("str", token["token"])}
     if payload is not None:
         headers["Content-Type"] = (
             "application/merge-patch+json" if method == "PATCH" else "application/json"
         )
     request = urllib.request.Request(
-        cfg["apiServer"] + path,
+        str(cfg["apiServer"]) + path,
         data=json.dumps(payload).encode() if payload is not None else None,
         headers=headers,
         method=method,
@@ -50,9 +74,11 @@ def api(cfg, token, context, path, payload=None, method=None):
         return json.load(response)
 
 
-def materialize_certificate(api, root, namespace, secret):
+def materialize_certificate(
+    _api: object, root: Path, _namespace: str, secret: "dict[str, object]"
+) -> bool:
     """Install one leaf only after everything validates; report change."""
-    certificate = base64.b64decode(secret["tls.crt"], validate=True)
+    certificate = base64.b64decode(cast("str", secret["tls.crt"]), validate=True)
     fingerprint = hashlib.sha256(certificate).hexdigest()
     destination = root / "certificates" / fingerprint
     changed = not (root / "tls").exists() or (root / "tls").resolve() != destination
@@ -65,7 +91,9 @@ def materialize_certificate(api, root, namespace, secret):
             ("client.key", "tls.key"),
             ("server.key", "tls.key"),
         ]:
-            (destination / name).write_bytes(base64.b64decode(secret[key], validate=True))
+            (destination / name).write_bytes(
+                base64.b64decode(cast("str", secret[key]), validate=True)
+            )
             (destination / name).chmod(0o600)
         subprocess.run(
             [
@@ -87,35 +115,48 @@ def materialize_certificate(api, root, namespace, secret):
     return changed
 
 
-def mirror_source_auth(api, cfg, namespace) -> None:
+def mirror_source_auth(api: HostApi, cfg: "dict[str, object]", namespace: str) -> None:
     """Mirror only the explicitly scoped source credentials into host secrets."""
-    mirror = {}
-    for reference in cfg["sourceReferences"]:
-        kind = reference.get("resource", "secrets")
-        original = api(
-            "/api/v1/namespaces/" + reference["namespace"] + "/" + kind + "/" + reference["secret"]
+    mirror: dict[str, str] = {}
+    for reference in cast("list[dict[str, object]]", cfg["sourceReferences"]):
+        kind = cast("str", reference.get("resource", "secrets"))
+        original = cast(
+            "dict[str, object]",
+            api(
+                "/api/v1/namespaces/"
+                + cast("str", reference["namespace"])
+                + "/"
+                + kind
+                + "/"
+                + cast("str", reference["secret"])
+            ),
         )["data"]
-        value = original[reference["key"]]
-        mirror[reference["targetKey"]] = (
+        value = cast("str", cast("dict[str, object]", original)[cast("str", reference["key"])])
+        mirror[cast("str", reference["targetKey"])] = (
             base64.b64encode(value.encode()).decode() if kind == "configmaps" else value
         )
-    current = api(namespace + "/secrets/otel-source-auth")["data"]
+    current = cast("dict[str, object]", api(namespace + "/secrets/otel-source-auth"))["data"]
     if mirror != current:
         api(namespace + "/secrets/otel-source-auth", {"data": mirror}, method="PATCH")
 
 
-def mirror_grafana_sources(api, namespace, grafana) -> None:
+def mirror_grafana_sources(api: HostApi, namespace: str, grafana: "dict[str, object]") -> None:
     """Mirror the private CA leaf into the Grafana datasource secret only."""
-    leaf = api(namespace + "/secrets/" + grafana["leafSecret"])["data"]
+    leaf = cast(
+        "dict[str, object]",
+        cast(
+            "dict[str, object]", api(namespace + "/secrets/" + cast("str", grafana["leafSecret"]))
+        )["data"],
+    )
     secure = {
-        name: base64.b64decode(leaf[key]).decode()
+        name: base64.b64decode(cast("str", leaf[key])).decode()
         for name, key in [
             ("tlsCACert", "ca.crt"),
             ("tlsClientCert", "tls.crt"),
             ("tlsClientKey", "tls.key"),
         ]
     }
-    sources = [
+    sources: list[dict[str, object]] = [
         {
             "name": name,
             "uid": name.lower(),
@@ -133,7 +174,7 @@ def mirror_grafana_sources(api, namespace, grafana) -> None:
         }
         for name, port in [("Loki", 3100), ("Tempo", 3200)]
     ]
-    sources[0]["jsonData"]["derivedFields"] = [
+    cast("dict[str, object]", sources[0]["jsonData"])["derivedFields"] = [
         {
             "name": "TraceID",
             "matcherRegex": "trace_id=([0-9a-f]{32})",
@@ -141,7 +182,7 @@ def mirror_grafana_sources(api, namespace, grafana) -> None:
             "url": "$${__value.raw}",
         }
     ]
-    sources[1]["jsonData"]["tracesToLogsV2"] = {
+    cast("dict[str, object]", sources[1]["jsonData"])["tracesToLogsV2"] = {
         "datasourceUid": "loki",
         "spanStartTimeShift": "-1m",
         "spanEndTimeShift": "1m",
@@ -152,32 +193,38 @@ def mirror_grafana_sources(api, namespace, grafana) -> None:
             json.dumps({"apiVersion": 1, "datasources": sources}).encode()
         ).decode()
     }
-    target = namespace + "/secrets/" + grafana["targetSecret"]
-    if api(target)["data"] != data:
+    target = namespace + "/secrets/" + cast("str", grafana["targetSecret"])
+    if cast("dict[str, object]", api(target))["data"] != data:
         api(target, {"data": data}, method="PATCH")
 
 
-def mirror_remote_tls(api, cfg) -> None:
+def mirror_remote_tls(api: HostApi, cfg: "dict[str, object]") -> None:
     """Replicate each curated TLS secret and annotate deployment restarts."""
-    for reference in cfg["mirroredTLSSecrets"]:
-        data = api(
-            "/api/v1/namespaces/" + reference["namespace"] + "/secrets/" + reference["secret"]
+    for reference in cast("list[dict[str, object]]", cfg["mirroredTLSSecrets"]):
+        data = cast(
+            "dict[str, object]",
+            api(
+                "/api/v1/namespaces/"
+                + cast("str", reference["namespace"])
+                + "/secrets/"
+                + cast("str", reference["secret"])
+            ),
         )["data"]
         target = (
             "/api/v1/namespaces/"
-            + reference["targetNamespace"]
+            + cast("str", reference["targetNamespace"])
             + "/secrets/"
-            + reference["targetSecret"]
+            + cast("str", reference["targetSecret"])
         )
-        if api(target)["data"] != data:
+        if cast("dict[str, object]", api(target))["data"] != data:
             api(target, {"data": data}, method="PATCH")
             if reference.get("reloadDeployment"):
                 fingerprint = hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
                 api(
                     "/apis/apps/v1/namespaces/"
-                    + reference["targetNamespace"]
+                    + cast("str", reference["targetNamespace"])
                     + "/deployments/"
-                    + reference["reloadDeployment"],
+                    + cast("str", reference["reloadDeployment"]),
                     {
                         "spec": {
                             "template": {
@@ -193,7 +240,7 @@ def mirror_remote_tls(api, cfg) -> None:
                 )
 
 
-def restart_units_if_changed(changed) -> None:
+def restart_units_if_changed(*, changed: bool) -> None:
     """Restart every locally-owned collector unit when the leaf changed."""
     if changed:
         for unit in [
@@ -204,7 +251,9 @@ def restart_units_if_changed(changed) -> None:
             "homelab-otel-application-ingress.service",
         ]:
             active = subprocess.run(
-                ["systemctl", "is-active", "--quiet", unit], capture_output=True
+                ["systemctl", "is-active", "--quiet", unit],
+                capture_output=True,
+                check=False,
             )
             if active.returncode == 0:
                 subprocess.run(
@@ -215,7 +264,8 @@ def restart_units_if_changed(changed) -> None:
                 )
 
 
-def run(verify_scope=False) -> None:
+def run(*, verify_scope: bool = False) -> None:
+    """Refresh the host leaf, token and mirrored sources with the scoped identity."""
     os.umask(0o077)
     require(
         os.geteuid() == 0 and not ROOT.is_symlink(),
@@ -233,14 +283,14 @@ def run(verify_scope=False) -> None:
         except urllib.error.HTTPError as error:
             code = error.code
             error.close()
-            if code != 403:
+            if code != FORBIDDEN:
                 raise
     if (
         verify_scope
         or (
             datetime.fromisoformat(token["expirationTimestamp"]) - datetime.now(UTC)
         ).total_seconds()
-        < 43200
+        < REFRESH_MARGIN_SECONDS
     ):
         token = api(
             cfg,
@@ -250,14 +300,22 @@ def run(verify_scope=False) -> None:
             {
                 "apiVersion": "authentication.k8s.io/v1",
                 "kind": "TokenRequest",
-                "spec": {"expirationSeconds": 86400},
+                "spec": {"expirationSeconds": TOKEN_TTL_SECONDS},
             },
-        )["status"]
+        )
+        token = cast("dict[str, object]", cast("dict[str, object]", token)["status"])
         atomic(ROOT / "token.json", json.dumps(token))
-    secret = api(cfg, token, context, namespace + "/secrets/" + cfg["secret"])["data"]
-    changed = materialize_certificate(api, ROOT, namespace, secret)
+    secret = cast(
+        "dict[str, object]", api(cfg, token, context, namespace + "/secrets/" + cfg["secret"])
+    )["data"]
+    changed = materialize_certificate(api, ROOT, namespace, cast("dict[str, object]", secret))
 
-    def bound_api(path, payload=None, method=None):
+    def bound_api(
+        path: str,
+        payload: "dict[str, object] | None" = None,
+        method: "str | None" = None,
+    ) -> object:
+        """Call the host API with the refreshed token bound in."""
         return api(cfg, token, context, path, payload, method)
 
     if cfg["sourceReferences"]:
@@ -266,7 +324,7 @@ def run(verify_scope=False) -> None:
     if grafana:
         mirror_grafana_sources(bound_api, namespace, grafana)
     mirror_remote_tls(bound_api, cfg)
-    restart_units_if_changed(changed)
+    restart_units_if_changed(changed=changed)
     print(
         json.dumps(
             {
@@ -283,7 +341,7 @@ if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser()
         parser.add_argument("--verify-scope", action="store_true")
-        run(parser.parse_args().verify_scope)
+        run(verify_scope=parser.parse_args().verify_scope)
     except (ImportError, OSError, RuntimeError, ValueError) as error:
         # Do not include HTTP response bodies, private key material, or bearer tokens.
         print(json.dumps({"credentialRefreshSucceeded": False, "errorType": type(error).__name__}))

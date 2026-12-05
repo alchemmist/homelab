@@ -2,18 +2,38 @@
 
 import copy
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from typing import Final, cast, override
 from unittest.mock import Mock
 
 import pytest
 import test_triage as f
 from core import PATIENT_TRANSIENT, Failure, Store
-from integrations import GitHub
+from integrations import REQUEST_DEADLINE, GitHub
+from service import Engine, GitHubApi
+
+# Read-patience and restart windows pinned by these regressions.
+READ_TIMEOUT_SECONDS: Final[int] = 60
+RESET_DELAY_LOWER_BOUND: Final[int] = 61
+RESET_DELAY_UPPER_BOUND: Final[int] = 63
+WRITE_FAILURE_BUDGET: Final[int] = 8
+ANALYSIS_COMPLETE_STAGE: Final[int] = 3
+# Allowlisted audit tables whose full contents must survive restarts.
+PRESERVED_TABLE_QUERIES: Final[dict[str, str]] = {
+    "snapshot_budget": "SELECT * FROM snapshot_budget",
+    "match_review_v3": "SELECT * FROM match_review_v3",
+    "job_failure_budget": "SELECT * FROM job_failure_budget",
+    "llm_admission": "SELECT * FROM llm_admission",
+}
 
 
 class GitHubReadTimeoutTests(unittest.TestCase):
-    def test_only_known_semantic_get_timeout(self):
+    """Semantic GET-timeout patience across every method and failure code."""
+
+    def test_only_known_semantic_get_timeout(self) -> None:
+        """Only typed GET read failures defer; everything else stays finite."""
         with tempfile.TemporaryDirectory() as tmp:
             token = Path(tmp) / "token"
             token.write_text("test-only")
@@ -46,19 +66,26 @@ class GitHubReadTimeoutTests(unittest.TestCase):
                                 if code == "UPSTREAM_TIMEOUT"
                                 else "GITHUB_READ_NETWORK_ERROR"
                             )
-                            assert caught.value.retry_after == 60
+                            assert caught.value.retry_after == READ_TIMEOUT_SECONDS
                         else:
                             assert caught.value is original
+            # Unrelated transport timeouts are not reinterpreted either.
+            http = Mock()
+            github = GitHub(http, str(token))
             http.request.side_effect = TimeoutError("not a typed Failure")
             with pytest.raises(TimeoutError):
                 github.request("GET", "/issues")
 
-    def test_durable_patient_restart_and_later_snapshot(self):
+    def test_durable_patient_restart_and_later_snapshot(self) -> None:
+        """Read-deferred jobs keep all prior stage results across restarts."""
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "jobs.sqlite")
-            key = store.enqueue(f.event())["job_id"]
+            key = cast("str", store.enqueue(f.event())["job_id"])
             store.claim()
-            result = {"match_progress_v3": {"proof": "retained"}, "report": f.report()}
+            result: dict[str, object] = {
+                "match_progress_v3": {"proof": "retained"},
+                "report": f.report(),
+            }
             store.save(key, 2, result)
             with store.db() as c:
                 c.execute("INSERT INTO snapshot_budget VALUES(?,?,?)", (key, 2, "{}"))
@@ -69,11 +96,14 @@ class GitHubReadTimeoutTests(unittest.TestCase):
                     (123, 9999999999, 0),
                 )
                 c.execute("UPDATE jobs SET attempts=100 WHERE id=?", (key,))
-            tables = ("snapshot_budget", "match_review_v3", "job_failure_budget", "llm_admission")
 
-            def preserved():
+            def preserved() -> dict[str, list[tuple[object, ...]]]:
+                """Snapshot the audited tables' full rows for a comparison."""
                 with store.db() as c:
-                    return {t: [tuple(r) for r in c.execute("SELECT * FROM " + t)] for t in tables}
+                    return {
+                        name: [tuple(r) for r in c.execute(query)]
+                        for name, query in PRESERVED_TABLE_QUERIES.items()
+                    }
 
             before = preserved()
             token = Path(tmp) / "token"
@@ -93,7 +123,11 @@ class GitHubReadTimeoutTests(unittest.TestCase):
                 assert row["attempts"] == old["attempts"]
                 assert row["error"] == "GITHUB_READ_TIMEOUT"
                 assert row["state"] == "retry"
-                assert 61 <= row["available"] - row["updated"] <= 63
+                assert (
+                    RESET_DELAY_LOWER_BOUND
+                    <= (cast("int", row["available"]) - cast("int", row["updated"]))
+                    <= RESET_DELAY_UPPER_BOUND
+                )
                 assert preserved() == before
                 assert not store.claim().get("job_id")
                 with store.db() as c:
@@ -108,27 +142,29 @@ class GitHubReadTimeoutTests(unittest.TestCase):
             model.analyze.assert_called_once()
             assert preserved() == before
 
-    def test_write_timeout_is_finite_and_intent_preserved(self):
+    def test_write_timeout_is_finite_and_intent_preserved(self) -> None:
+        """Write timeouts stay finite and never erase the durable intent."""
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "jobs.sqlite")
-            key = store.enqueue(f.event())["job_id"]
+            key = cast("str", store.enqueue(f.event())["job_id"])
             store.claim()
             with store.db() as c:
                 c.execute("UPDATE jobs SET intent=? WHERE id=?", ("durable-intent", key))
-            for _ in range(8):
+            for _ in range(WRITE_FAILURE_BUDGET):
                 store.fail(key, "UPSTREAM_TIMEOUT")
             assert "UPSTREAM_TIMEOUT" not in PATIENT_TRANSIENT
             assert store.get(key)["state"] == "dead"
             assert store.get(key)["intent"] == "durable-intent"
 
-    def test_write_network_error_remains_finite(self):
+    def test_write_network_error_remains_finite(self) -> None:
+        """Write network errors stay finite and preserve the durable intent."""
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "jobs.sqlite")
-            key = store.enqueue(f.event())["job_id"]
+            key = cast("str", store.enqueue(f.event())["job_id"])
             store.claim()
             with store.db() as c:
                 c.execute("UPDATE jobs SET intent=? WHERE id=?", ("durable-intent", key))
-            for _ in range(8):
+            for _ in range(WRITE_FAILURE_BUDGET):
                 store.fail(key, "UPSTREAM_NETWORK_ERROR")
             assert "UPSTREAM_NETWORK_ERROR" not in PATIENT_TRANSIENT
             assert store.get(key)["state"] == "dead"
@@ -136,15 +172,28 @@ class GitHubReadTimeoutTests(unittest.TestCase):
 
 
 class EngineReadRecoveryTests(unittest.TestCase):
-    setUp = f.EngineTests.setUp
-    tearDown = f.EngineTests.tearDown
+    """Analyze-stage read recovery against the shared engine fixture."""
 
-    def test_actual_analyze_resumes_after_read_deadline(self):
-        import time
+    # Attributes provided by the fixture.EngineTests.setUp delegation below.
+    tmp: tempfile.TemporaryDirectory[str]
+    store: Store
+    github: Mock
+    model: Mock
+    engine: Engine
 
-        from integrations import REQUEST_DEADLINE
+    @override
+    def setUp(self) -> None:
+        """Create the shared engine fixture for the read-recovery flow."""
+        f.EngineTests.setUp(cast("f.EngineTests", self))
 
-        key = self.store.enqueue(f.event())["job_id"]
+    @override
+    def tearDown(self) -> None:
+        """Remove the shared engine fixture."""
+        f.EngineTests.tearDown(cast("f.EngineTests", self))
+
+    def test_actual_analyze_resumes_after_read_deadline(self) -> None:
+        """Analyze defers on read timeouts and resumes without a paid replay."""
+        key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.store.claim()
         self.engine.run("match", key)
         self.engine.run("collect", key)
@@ -153,7 +202,7 @@ class EngineReadRecoveryTests(unittest.TestCase):
         token.write_text("test-only")
         http = Mock()
         http.request.side_effect = Failure("UPSTREAM_TIMEOUT")
-        self.engine.github = GitHub(http, str(token))
+        self.engine.github = cast("GitHubApi", GitHub(http, str(token)))
         REQUEST_DEADLINE.at = time.monotonic() + 1
         try:
             with pytest.raises(Failure) as caught:
@@ -168,7 +217,7 @@ class EngineReadRecoveryTests(unittest.TestCase):
         # Another job can acquire while the read patiently waits.
         other = self.store.enqueue(f.event(start="2026-11-03T15:00:00Z"))["job_id"]
         assert self.store.claim()["job_id"] == other
-        self.store.fail(other, "HTTP_403")
+        self.store.fail(cast("str", other), "HTTP_403")
         with self.store.db() as c:
             c.execute("UPDATE jobs SET available=0 WHERE id=?", (key,))
         assert self.store.claim()["job_id"] == key
@@ -176,4 +225,4 @@ class EngineReadRecoveryTests(unittest.TestCase):
         http.request.return_value = []
         self.engine.run("analyze", key)
         self.model.analyze.assert_called_once()
-        assert self.store.get(key)["stage"] == 3
+        assert self.store.get(key)["stage"] == ANALYSIS_COMPLETE_STAGE

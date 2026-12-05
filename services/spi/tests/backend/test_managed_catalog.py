@@ -1,17 +1,86 @@
 """Fixed-topic routing, immutable evidence and no automatic issue creation."""
 
+import ast
 import copy
+import hashlib
+import inspect
+import json
 import unittest
-from unittest.mock import Mock
+from typing import Protocol, cast
+from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import Failure
+from core import Failure, Store
+from evidence_bundle import prepare_bundle
 from integrations import GitHub
 from managed_catalog import ManagedCatalog
+from service import Engine, serve
 from test_wait_integration import IntegrationTests
 
 Doc = dict[str, object]
+
+# The shipped managed-catalog policy stays bounded with this many issues.
+CATALOG_ISSUE_COUNT = 20
+# Every historical alias, old and new, resolves through the shipped policy.
+HISTORICAL_ALIAS_COUNT = 152
+ROUTE_FRESH_REVIEW_ISSUE = 12
+ROUTE_RESOLVED_HISTORY_ISSUE = 21
+# Pod-suffix churn lands on the single pinned harbor workstream issue.
+HARBOR_POD_STREAM_ISSUE = 25
+# The visible review bucket anchors under this issue.
+REVIEW_ANCHOR_ISSUE = 17
+# A promoted high-impact probe departs from this catalog route issue.
+HIGH_IMPACT_PROMOTED_FROM = 50
+# S3 evidence is integrity-verified over at least this many objects.
+EVIDENCE_VERIFY_MIN_CALLS = 2
+# Every production GitHub client checked by the serve() contract.
+GITHUB_CLIENT_MIN_COUNT = 2
+# Alias resolution: the completed episode and its aliased follow-up issue.
+RESOLVED_LMS_ISSUE = 54
+ALIASED_LMS_ISSUE = 21
+
+
+class Catalog(Protocol):
+    """The managed-catalog slots the managed flow reads through."""
+
+    by_issue: dict[int, str]
+
+    def route(self, event: Doc, previous: int | None = None) -> Doc:
+        """Route one event to its managed issue."""
+        ...
+
+    def issue(self, github: Mock, route: Doc) -> Doc:
+        """Resolve the managed target issue for one route."""
+        ...
+
+
+class CreationDisabledApi(Protocol):
+    """A GitHub client that may be built with creation disabled."""
+
+    def __call__(self, http: object, token: object, *, allow_issue_creation: bool) -> GitHub:
+        """Build the client."""
+        ...
+
+
+class CatalogEngineFactory(Protocol):
+    """An engine factory accepting a managed catalog."""
+
+    def __call__(self, *args: object, **kwargs: object) -> Engine:
+        """Build the engine from the fixture constructor arguments."""
+        ...
+
+
+class ManagedEngine(Protocol):
+    """The engine slots the managed flow installs beyond the base fixture."""
+
+    catalog: Catalog
+    storage_backend: str
+    storage: Mock
+
+    def run_v1(self, stage: str, data: Doc) -> Doc:
+        """Run one pipeline stage."""
+        ...
 
 
 class PolicyTests(unittest.TestCase):
@@ -20,10 +89,10 @@ class PolicyTests(unittest.TestCase):
     def test_bounded_unique_catalog_and_complete_historical_aliases(self) -> None:
         """The shipped policy stays bounded and every historical alias resolves."""
         p = ManagedCatalog()
-        assert len(p.by_issue) == 20
-        assert len(p.aliases) == 152
-        assert p.route(f.event(), previous=164)["issue"] == 12
-        assert p.route(f.event(), previous=54)["issue"] == 21
+        assert len(p.by_issue) == CATALOG_ISSUE_COUNT
+        assert len(p.aliases) == HISTORICAL_ALIAS_COUNT
+        assert p.route(f.event(), previous=164)["issue"] == ROUTE_FRESH_REVIEW_ISSUE
+        assert p.route(f.event(), previous=54)["issue"] == ROUTE_RESOLVED_HISTORY_ISSUE
 
     def test_empty_overfull_and_duplicate_policies_fail_closed(self) -> None:
         """Empty, overfull, and duplicate-issue policies fail closed at construction."""
@@ -54,14 +123,15 @@ class PolicyTests(unittest.TestCase):
                 "pod": pod,
                 "alertname": "KubePodNotReady",
             }
-            assert p.route(e)["issue"] == 25
+            assert p.route(e)["issue"] == HARBOR_POD_STREAM_ISSUE
 
     def test_no_post_issues_even_with_query_or_slash_and_before_reading_credentials(
         self,
     ) -> None:
         """A creation-disabled client rejects POST issues before any HTTP call."""
         http = Mock()
-        g = GitHub(http, "nonexistent", allow_issue_creation=False)
+        creation_disabled = cast("CreationDisabledApi", GitHub)
+        g = creation_disabled(http, "nonexistent", allow_issue_creation=False)
         for path in ("/issues", "/issues/", "/issues?x=1"):
             with pytest.raises(Failure, match="AUTOMATIC_SPI_CREATION_DISABLED"):
                 g.request("POST", path, {"title": "[SPI] not allowed"})
@@ -73,13 +143,14 @@ class ManagedFlowTests(IntegrationTests):
 
     def managed(self) -> None:
         """Install the catalog and a scripted issue/comment GitHub transport."""
-        self.engine.catalog = ManagedCatalog()
-        self.posts: list[tuple[str, object]] = []
+        engine = cast("ManagedEngine", self.engine)
+        engine.catalog = ManagedCatalog()
+        self.posts: list[tuple[str, Doc]] = []
 
         def request(method: str, path: str, body: object = None) -> Doc:
             if method == "GET":
                 number = int(path.rsplit("/", 1)[-1])
-                key = self.engine.catalog.by_issue[number]
+                key = engine.catalog.by_issue[number]
                 return {
                     "number": number,
                     "state": "open",
@@ -88,7 +159,7 @@ class ManagedFlowTests(IntegrationTests):
                     "updated_at": "2026-11-10T00:00:00Z",
                 }
             assert path.endswith("/comments")
-            self.posts.append((path, body))
+            self.posts.append((path, cast("Doc", body)))
             return {
                 "id": 444,
                 "html_url": "https://github.com/alchemmist/homelab/issues/17#issuecomment-444",
@@ -110,16 +181,19 @@ class ManagedFlowTests(IntegrationTests):
         self.github.open_signature.assert_not_called()
         assert len(self.posts) == 1
         assert self.posts[0][0] == "/issues/17/comments"
-        assert "not proven root causes" in self.posts[0][1]["body"]
-        assert "A service symptom requires investigation." in self.posts[0][1]["body"]
-        assert self.store.get(self.key)["result"]["report"]["issue_number"] == 0
-        assert self.store.get(self.key)["issue"] == 17
-        assert self.store.get(self.key)["attempts"] == 1
+        assert "not proven root causes" in cast("str", self.posts[0][1]["body"])
+        assert "A service symptom requires investigation." in cast("str", self.posts[0][1]["body"])
+        job = self.store.get(cast("str", self.key))
+        report = cast("Doc", cast("Doc", job["result"])["report"])
+        assert report["issue_number"] == 0
+        assert job["issue"] == REVIEW_ANCHOR_ISSUE
+        assert job["attempts"] == 1
 
     def test_closed_or_unmarked_anchor_stops_before_any_paid_analysis(self) -> None:
         """A closed or unmarked anchor issue stops before any paid analysis."""
         self.managed()
         self.github.request.side_effect = None
+        catalog = cast("ManagedEngine", self.engine).catalog
         for row in (
             {
                 "number": 17,
@@ -132,7 +206,7 @@ class ManagedFlowTests(IntegrationTests):
             with self.subTest(row=row):
                 self.github.request.return_value = row
                 with pytest.raises(Failure, match="CATALOG_TARGET_UNAVAILABLE"):
-                    self.engine.catalog.issue(self.github, self.engine.catalog.route(f.event()))
+                    catalog.issue(self.github, catalog.route(f.event()))
         self.model.match.assert_not_called()
         self.model.analyze.assert_not_called()
 
@@ -157,20 +231,19 @@ class ManagedFlowTests(IntegrationTests):
             if method == "POST":
                 msg = "UPSTREAM_NETWORK_ERROR"
                 raise Failure(msg)
-            return original(method, path, body)
+            return cast("Doc", original(method, path, body))
 
         self.github.request.side_effect = fail
         with pytest.raises(Failure):
             self.engine.run_v1("publish", self.data)
-        assert "17" in self.store.get(self.key)["intent"]
+        job = self.store.get(cast("str", self.key))
+        assert "17" in cast("str", job["intent"])
         self.model.analyze.assert_called_once()
 
     def test_high_impact_probe_is_promoted_without_another_analysis_call(self) -> None:
         """A high-impact report promotes the route without another paid analysis."""
         self.managed()
-        import json
-
-        event = self.store.get(self.key)["event"]
+        event = cast("Doc", self.store.get(cast("str", self.key))["event"])
         event["labels"] = {"alertname": "NewServiceFailure", "severity": "warning"}
         with self.store.db() as c:
             c.execute("UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key))
@@ -179,18 +252,14 @@ class ManagedFlowTests(IntegrationTests):
         self.model.analyze.return_value = report
         for stage in ("match", "collect", "analyze", "publish"):
             self.data = self.engine.run_v1(stage, self.data)
-        row = self.store.get(self.key)
-        assert row["result"]["catalog_original_route"]["issue"] == 50
-        assert row["issue"] == 17
+        row = self.store.get(cast("str", self.key))
+        original_route = cast("Doc", cast("Doc", row["result"])["catalog_original_route"])
+        assert original_route["issue"] == HIGH_IMPACT_PROMOTED_FROM
+        assert row["issue"] == REVIEW_ANCHOR_ISSUE
         self.model.analyze.assert_called_once()
 
     def test_s3_diagnostics_are_verified_before_comment_and_kept_private(self) -> None:
         """S3 evidence is verified before commenting and never leaks raw bytes."""
-        import hashlib
-        from unittest.mock import patch
-
-        from evidence_bundle import prepare_bundle
-
         self.managed()
         bundle = prepare_bundle(
             f.event(),
@@ -198,10 +267,11 @@ class ManagedFlowTests(IntegrationTests):
             [{"name": "logs.json", "content": "private diagnostic bytes"}],
         )
         self.evidence.collect.return_value = {"bundle": bundle}
-        self.engine.storage_backend = "s3"
-        self.engine.storage = Mock()
+        engine = cast("ManagedEngine", self.engine)
+        engine.storage_backend = "s3"
+        engine.storage = Mock()
 
-        def verify(key: object, raw: object) -> Doc:
+        def verify(key: str, raw: bytes) -> Doc:
             assert len(self.posts) == 0
             return {
                 "bucket": "spi-evidence",
@@ -211,17 +281,17 @@ class ManagedFlowTests(IntegrationTests):
                 "verified": True,
             }
 
-        self.engine.storage.ensure_object.side_effect = verify
+        engine.storage.ensure_object.side_effect = verify
         with patch.dict(
             "os.environ",
             {"SPI_EVIDENCE_PUBLIC_ORIGIN": "https://rustfs.socrat.alchemmist.xyz"},
         ):
             for stage in ("match", "collect", "analyze", "publish"):
                 self.data = self.engine.run_v1(stage, self.data)
-        body = self.posts[0][1]["body"]
+        body = cast("str", self.posts[0][1]["body"])
         assert "https://rustfs.socrat.alchemmist.xyz/spi/v1/" in body
         assert "private diagnostic bytes" not in body
-        assert self.engine.storage.ensure_object.call_count >= 2
+        assert engine.storage.ensure_object.call_count >= EVIDENCE_VERIFY_MIN_CALLS
         self.model.analyze.assert_called_once()
 
 
@@ -230,18 +300,13 @@ class ProductionContractTests(unittest.TestCase):
 
     def test_every_production_github_client_blocks_new_issue_creation(self) -> None:
         """Every GitHub client built in serve() disables automatic issue creation."""
-        import ast
-        import inspect
-
-        import service
-
-        tree = ast.parse(inspect.getsource(service.serve))
+        tree = ast.parse(inspect.getsource(serve))
         clients = [
             n
             for n in ast.walk(tree)
             if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "GitHub"
         ]
-        assert len(clients) >= 2
+        assert len(clients) >= GITHUB_CLIENT_MIN_COUNT
         for node in clients:
             flags = [k.value for k in node.keywords if k.arg == "allow_issue_creation"]
             assert len(flags) == 1
@@ -251,46 +316,49 @@ class ProductionContractTests(unittest.TestCase):
 class ResolutionAliasTests(unittest.TestCase):
     """Alias resolution after the original episode completed."""
 
+    store: Store
+
     setUp = f.CoreTests.setUp
     tearDown = f.CoreTests.tearDown
 
     def test_resolved_episode_follows_alias_without_rewriting_old_job(self) -> None:
         """A resolved episode routes via the alias without rewriting the old job."""
-        from service import Engine
-
-        old = self.store.enqueue(f.event())["job_id"]
+        old = cast("str", self.store.enqueue(f.event())["job_id"])
         self.store.claim()
-        self.store.save(old, 4, {}, state="complete", issue=54)
-        key = self.store.enqueue(f.event("resolved"))["job_id"]
+        self.store.save(old, 4, {}, state="complete", issue=RESOLVED_LMS_ISSUE)
+        key = cast("str", self.store.enqueue(f.event("resolved"))["job_id"])
         github = Mock()
         model = Mock()
         evidence = Mock()
         evidence.collect.return_value = {}
-        posts = []
+        posts: list[Doc] = []
 
         def request(method: str, path: str, body: object = None) -> Doc:
             if method == "GET":
                 assert path == "/issues/21"
                 return {
-                    "number": 21,
+                    "number": ALIASED_LMS_ISSUE,
                     "state": "open",
                     "title": "[SPI] LMS",
                     "body": "<!-- socrat-spi-catalog:v1:lms -->",
                 }
             assert path == "/issues/21/comments"
-            posts.append(body)
+            posts.append(cast("Doc", body))
             return {"id": 555}
 
         github.request.side_effect = request
-        engine = Engine(self.store, github, model, evidence, write=True, catalog=ManagedCatalog())
+        engine_factory = cast("CatalogEngineFactory", Engine)
+        engine = engine_factory(
+            self.store, github, model, evidence, write=True, catalog=ManagedCatalog()
+        )
         data = engine.claim({"execution_id": "1001", "workflow_revision": "durable-v1"})
         assert data["job_id"] == key
         for stage in ("match", "collect", "analyze", "publish"):
             data = engine.run_v1(stage, data)
         assert data["status"] == "complete"
-        assert self.store.get(old)["issue"] == 54
-        assert self.store.get(key)["issue"] == 21
+        assert self.store.get(old)["issue"] == RESOLVED_LMS_ISSUE
+        assert self.store.get(key)["issue"] == ALIASED_LMS_ISSUE
         assert len(posts) == 1
-        assert "does not establish root-cause remediation" in posts[0]["body"]
+        assert "does not establish root-cause remediation" in cast("str", posts[0]["body"])
         model.match.assert_not_called()
         model.analyze.assert_not_called()

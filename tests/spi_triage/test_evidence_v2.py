@@ -4,7 +4,7 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from typing import TypedDict
+from typing import TypedDict, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -22,6 +22,37 @@ from evidence_bundle import (
 from provenance import DeploymentCollector
 from telemetry import TelemetryCollector, absolute_window, grafana_explore_url
 from test_triage import event
+
+
+def view(payload: object) -> dict[str, object]:
+    """Narrow an untyped JSON mapping before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a JSON object, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
+def entries(payload: object) -> list[object]:
+    """Narrow an untyped JSON list before indexed access."""
+    if not isinstance(payload, list):
+        msg = f"expected a JSON list, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
+def gap_reasons(result: dict[str, object]) -> list[object]:
+    """Collect the explicit reasons a collection result reports."""
+    return [view(gap)["reason"] for gap in entries(result["missing"])]
+
+
+DISCOVERY_CALL_CAP = 10
+MAX_WINDOW_SECONDS = 3600
+OWNER_CHAIN_HOPS = 2
+WORKLOAD_READ_CALLS = 3
+BODY_BYTE_CAP = 65536
+SQLITE_TEMP_STORE_MEMORY = 2
+RECONCILED_PRIMARY = 9
+MODEL_RETRY_CALLS = 2
 
 
 class BundleArtifact(TypedDict):
@@ -78,19 +109,24 @@ class ArtifactTests(unittest.TestCase):
 
     def bundle(self, text: str = "diagnostic") -> Bundle:
         """Prepare a fresh evidence bundle with the given text."""
-        result: Bundle = prepare_bundle(
-            event(),
-            {"window": {"start": 1, "end": 2}},
-            [{"name": "logs.json", "content": text, "source": {"query": "test"}}],
+        return cast(
+            "Bundle",
+            prepare_bundle(
+                event(),
+                {"window": {"start": 1, "end": 2}},
+                [{"name": "logs.json", "content": text, "source": {"query": "test"}}],
+            ),
         )
-        return result
 
     def test_recursive_redaction_keeps_topology(self) -> None:
         """Verify recursive redaction preserves structure while hiding values."""
         raw = {
             "password": "very confidential",
             "token": "abcdef",
-            "stack": 'host=10.250.0.1 api_key="two words"\nCookie: foo=bar; session=abc\nAuthorization: Bearer abcdef\npostgres://user:pass@db/foo',
+            "stack": (
+                'host=10.250.0.1 api_key="two words"\nCookie: foo=bar; session=abc'
+                "\nAuthorization: Bearer abcdef\npostgres://user:pass@db/foo"
+            ),
             "pem": "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
             "safe": "socrat-1",
         }
@@ -132,7 +168,7 @@ class ArtifactTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.return_value = {"html_url": "https://github.com/a/b/issues/1#issuecomment-1"}
         b = self.bundle()
-        state = {}
+        state: dict[str, object] = {}
         save = Mock()
         publish_parts(g, 9, b, state, save)
         n = g.request.call_count
@@ -145,7 +181,7 @@ class ArtifactTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.side_effect = Failure("UPSTREAM_TIMEOUT")
         b = self.bundle()
-        state = {}
+        state: dict[str, object] = {}
         save = Mock()
         with pytest.raises(Failure):
             publish_parts(g, 9, b, state, save)
@@ -170,7 +206,7 @@ class ArtifactTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.side_effect = Failure("HTTP_500")
         b = self.bundle()
-        state = {}
+        state: dict[str, object] = {}
         save = Mock()
         with pytest.raises(Failure):
             publish_parts(g, 9, b, state, save)
@@ -201,7 +237,7 @@ class ArtifactTests(unittest.TestCase):
         g = Mock()
         g.comments.return_value = []
         g.request.side_effect = Failure("HTTP_429")
-        progress = {}
+        progress: dict[str, object] = {}
         with pytest.raises(Failure):
             publish_parts(g, 9, self.bundle(), progress, Mock())
         assert "pending" not in progress
@@ -229,8 +265,11 @@ class ArtifactTests(unittest.TestCase):
 class TelemetryTests(unittest.TestCase):
     """Tests for evidence upload telemetry."""
 
-    def response(self, method: str, url: str, *args: object, **kw: object) -> dict[str, object]:
+    def response(
+        self, _method: object, url: object, *_args: object, **_kw: object
+    ) -> dict[str, object]:
         """Script the Grafana API responses and record calls."""
+        assert isinstance(url, str)
         if "/api/search?" in url:
             return {"traces": [{"traceID": "a" * 32}]}
         if "/api/traces/" in url:
@@ -272,16 +311,17 @@ class TelemetryTests(unittest.TestCase):
         h = Mock()
         h.request.side_effect = self.response
         e = event()
-        e["labels"].update(labels or {})
+        e_labels = view(e["labels"])
+        e_labels.update(labels or {})
         with patch("telemetry.time.time", return_value=1793711400):
-            r = TelemetryCollector(h, "http://grafana", "fake").collect(e, {})
-        return h, r
+            raw = TelemetryCollector(h, "http://grafana", "fake").collect(e, {})
+        return h, cast("TelemetryResult", raw)
 
     def test_log_trace_discovery_and_bounds(self) -> None:
         """Verify log and trace discovery stays within bounds."""
         h, r = self.collect({"pod": "test-pod", "service": "test"})
         assert any("tempo-trace" in a["name"] for a in r["artifacts"])
-        assert h.request.call_count <= 10
+        assert h.request.call_count <= DISCOVERY_CALL_CAP
         assert r["links"]
 
     def test_unsafe_pod_does_not_widen(self) -> None:
@@ -308,7 +348,10 @@ class TelemetryTests(unittest.TestCase):
     def test_window_capping(self) -> None:
         """Verify the absolute time window is capped at the maximum."""
         w = absolute_window("2026-11-03T00:00:00Z", None, 1793711400)
-        assert w["end"] - w["start"] <= 3600
+        start, end = w["start"], w["end"]
+        assert start is not None
+        assert end is not None
+        assert end - start <= MAX_WINDOW_SECONDS
         assert w["span_capped"]
 
     def test_failed_source_not_empty_success(self) -> None:
@@ -317,7 +360,7 @@ class TelemetryTests(unittest.TestCase):
         h.request.side_effect = Failure("HTTP_403")
         with patch("telemetry.time.time", return_value=1793711400):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(event(), {})
-        assert any(x["reason"] == "HTTP_403" for x in r["missing"])
+        assert "HTTP_403" in gap_reasons(r)
 
     def test_trace_exception_events_and_resource_version(self) -> None:
         """Verify trace projection events and resource versions."""
@@ -359,7 +402,10 @@ class TelemetryTests(unittest.TestCase):
             ]
         }
         value = _project_trace(raw, "a" * 32)
-        assert value["spans"][0]["resource_context"]["service.version"] == "v1.2"
+        assert value is not None
+        span = view(entries(view(value)["spans"])[0])
+        context = view(span["resource_context"])
+        assert context["service.version"] == "v1.2"
         assert "Traceback: real error" in json.dumps(value)
         assert "hidden" not in json.dumps(value)
 
@@ -372,7 +418,7 @@ class TelemetryTests(unittest.TestCase):
         }
         with patch("telemetry.time.time", return_value=1793711400):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(event(), {})
-        assert any(x["reason"] == "NO_MATCHING_LINES" for x in r["missing"])
+        assert "NO_MATCHING_LINES" in gap_reasons(r)
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -435,25 +481,29 @@ class ProvenanceTests(unittest.TestCase):
             },
         ]
         e = event()
-        e["labels"]["pod"] = "pod"
+        view(e["labels"])["pod"] = "pod"
         r = DeploymentCollector(reader=reader).collect(e)
-        assert reader.call_count == 3
-        assert len(r["artifacts"][0]["content"]["workloads"][0]["owner_chain"]) == 2
+        assert reader.call_count == WORKLOAD_READ_CALLS
+        artifact = view(entries(r["artifacts"])[0])
+        content = view(artifact["content"])
+        workload = view(entries(content["workloads"])[0])
+        owner_chain = entries(workload["owner_chain"])
+        assert len(owner_chain) == OWNER_CHAIN_HOPS
 
     def test_invalid_scope_no_read(self) -> None:
         """Verify invalid scopes never issue reads."""
         reader = Mock()
         e = event()
-        e["labels"]["namespace"] = "../secrets"
+        view(e["labels"])["namespace"] = "../secrets"
         r = DeploymentCollector(reader=reader).collect(e)
         reader.assert_not_called()
-        assert r["missing"][0]["reason"] == "INVALID_WORKLOAD_SCOPE"
+        assert view(entries(r["missing"])[0])["reason"] == "INVALID_WORKLOAD_SCOPE"
 
     def test_systemd_not_exporter_pod(self) -> None:
         """Verify systemd units are never misread as exporter pods."""
         reader = Mock()
         e = event()
-        e["labels"]["name"] = "otel.service"
+        view(e["labels"])["name"] = "otel.service"
         DeploymentCollector(reader=reader).collect(e)
         reader.assert_not_called()
 
@@ -489,9 +539,11 @@ class ProvenanceTests(unittest.TestCase):
                 "imageID": "child-digest",
             },
         )
-        assert r["content"]["declared_source_revision"] == revision
-        assert not r["content"]["source_equivalence_proven"]
-        assert ref in r["content"]["release_manifest_url"]
+        assert r is not None
+        content = view(r["content"])
+        assert content["declared_source_revision"] == revision
+        assert not content["source_equivalence_proven"]
+        assert ref in str(content["release_manifest_url"])
 
     def test_different_digest_cannot_claim_main_is_deployed(self) -> None:
         """Verify a differing digest cannot claim main is deployed."""
@@ -533,7 +585,7 @@ class ProvenanceTests(unittest.TestCase):
             "content": base64.b64encode(b"line one\nline two").decode(),
             "sha": "blob",
         }
-        proof = {
+        proof: dict[str, object] = {
             "artifacts": [
                 {
                     "name": "deployed-source-gitops.json",
@@ -544,25 +596,25 @@ class ProvenanceTests(unittest.TestCase):
                 }
             ]
         }
-        r = DeploymentCollector(h).source_fragments(
-            proof,
-            {
-                "artifacts": [
-                    {"content": "File /app/socrat_bot/main.py, line 2; socrat_bot/../secret.py"}
-                ]
-            },
-        )
+        fragments: dict[str, object] = {
+            "artifacts": [
+                {"content": "File /app/socrat_bot/main.py, line 2; socrat_bot/../secret.py"}
+            ]
+        }
+        r = DeploymentCollector(h).source_fragments(proof, fragments)
         assert h.request.call_count == 1
         assert "?ref=" + ref in h.request.call_args.args[1]
-        assert "line two" in r["artifacts"][0]["content"]["excerpt"]
+        artifact = view(entries(r["artifacts"])[0])
+        content = view(artifact["content"])
+        assert "line two" in str(content["excerpt"])
 
     def test_absent_identity_explicit(self) -> None:
         """Verify absent identities are reported explicitly."""
         e = event()
-        e["labels"]["pod"] = "app"
+        view(e["labels"])["pod"] = "app"
         with patch("provenance.ROOT", Path("/nonexistent")):
             r = DeploymentCollector().collect(e)
-        assert r["missing"][0]["reason"] == "KUBERNETES_READ_IDENTITY_MISSING"
+        assert view(entries(r["missing"])[0])["reason"] == "KUBERNETES_READ_IDENTITY_MISSING"
 
 
 class EngineArtifactTests(unittest.TestCase):
@@ -596,14 +648,17 @@ class EngineArtifactTests(unittest.TestCase):
             evidence.collect.return_value = {"bundle": bundle}
             engine = Engine(store, g, model, evidence, write=True)
             store.enqueue(e)
-            key = store.claim()["job_id"]
+            key = str(view(store.claim())["job_id"])
             for stage in ("match", "collect", "analyze"):
                 engine.run(stage, key)
             with pytest.raises(Failure):
                 engine.run("publish", key)
             saved = store.get(key)
-            marker = saved["result"]["artifact_publication"]["pending"]
-            assert json.loads(saved["intent"])["primary_done"]
+            publication = view(view(saved["result"])["artifact_publication"])
+            marker = publication["pending"]
+            intent = saved["intent"]
+            assert isinstance(intent, str)
+            assert json.loads(intent)["primary_done"]
             g.comments.return_value = [
                 {
                     "body": marker,
@@ -632,6 +687,8 @@ class DownloadTests(unittest.TestCase):
 
         path = Path(__file__).resolve().parents[2] / "scripts/n8n/download_spi_evidence.py"
         spec = importlib.util.spec_from_file_location("spi_download", path)
+        assert spec is not None
+        assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         e = event()
@@ -663,7 +720,7 @@ class DownloadTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.return_value = {}
         publish_parts(g, 9, bundle, {}, Mock())
-        assert all(len(x.args[2]["body"]) < 65536 for x in g.request.call_args_list)
+        assert all(len(x.args[2]["body"]) < BODY_BYTE_CAP for x in g.request.call_args_list)
 
 
 class ModelEvidenceTests(unittest.TestCase):
@@ -693,7 +750,7 @@ class ModelEvidenceTests(unittest.TestCase):
             time.monotonic() + 20,
         )
         assert result == good
-        assert h.request.call_count == 2
+        assert h.request.call_count == MODEL_RETRY_CALLS
 
 
 class PrimaryReconciliationTests(unittest.TestCase):
@@ -711,16 +768,18 @@ class PrimaryReconciliationTests(unittest.TestCase):
         from integrations import GitHub
 
         g = GitHub(Mock(), "/unused")
-        g.comments = Mock(return_value=[{"body": "marker", "user": {"type": "User"}}])
-        assert g.reconcile("marker", 9) == 0
-        g.comments.return_value = [
+        comments = Mock(return_value=[{"body": "marker", "user": {"type": "User"}}])
+        method = "comments"
+        setattr(g, method, comments)
+        assert g.reconcile("marker", RECONCILED_PRIMARY) == 0
+        comments.return_value = [
             {
                 "body": "marker",
                 "user": {"type": "Bot"},
                 "performed_via_github_app": {"id": 5569869},
             }
         ]
-        assert g.reconcile("marker", 9) == 9
+        assert g.reconcile("marker", RECONCILED_PRIMARY) == RECONCILED_PRIMARY
 
 
 class SQLiteTempStoreTests(unittest.TestCase):
@@ -735,11 +794,14 @@ class SQLiteTempStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             store = Store(Path(d) / "db")
             with store.db() as c:
-                assert c.execute("pragma temp_store").fetchone()[0] == 2
+                fetched = c.execute("pragma temp_store").fetchone()
+                assert fetched is not None
+                assert fetched[0] == SQLITE_TEMP_STORE_MEMORY
             store.enqueue(event())
             store.claim()
             assert store.recover_on_start() == 1
-            assert store.health()["counts"].get("retry") == 1
+            counts = view(store.health()["counts"])
+            assert counts.get("retry") == 1
 
 
 if __name__ == "__main__":

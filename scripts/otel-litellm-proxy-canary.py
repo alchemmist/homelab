@@ -6,9 +6,19 @@ import io
 import json
 import logging
 from pathlib import Path
+from typing import cast, override
+
+MARKERS = (
+    "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED",
+    "OTEL_CANARY_PRIVATE_RESPONSE_MUST_NOT_BE_CAPTURED",
+    "otel-canary-not-a-real-credential",
+)
+EXPECTED_PROXY_STATUS = 200
+MIN_ENDED_SPANS = 2
 
 
 async def run() -> None:
+    """Exercise the proxy ASGI route with one synthetic in-process completion."""
     logging.disable(logging.CRITICAL)
     with (
         contextlib.redirect_stdout(io.StringIO()),
@@ -19,7 +29,7 @@ async def run() -> None:
         from litellm.integrations.opentelemetry import OpenTelemetry
         from litellm.proxy import proxy_server
         from opentelemetry import trace
-        from opentelemetry.sdk.trace import SpanProcessor
+        from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor, TracerProvider
         from opentelemetry.trace import Status, StatusCode
 
         config = {
@@ -44,37 +54,42 @@ async def run() -> None:
         if handler.config.enable_metrics or handler.config.enable_events:
             msg = "Duplicate metrics or message events must remain disabled"
             raise ValueError(msg)
-        audit = {"endedSpans": 0, "sensitiveSyntheticContentFoundAtSource": False}
+        audit: dict[str, object] = {
+            "endedSpans": 0,
+            "sensitiveSyntheticContentFoundAtSource": False,
+        }
 
         class PrivacyAudit(SpanProcessor):
-            def on_start(self, span, parent_context=None) -> None:
-                pass
+            @override
+            def on_start(self, span: object, parent_context: object = None) -> None:
+                """Nothing to record at span start."""
 
-            def on_end(self, span) -> None:
-                audit["endedSpans"] += 1
+            @override
+            def on_end(self, span: ReadableSpan) -> None:
+                """Count ended spans and flag leaked synthetic markers."""
+                ended: int = int(cast("int", audit["endedSpans"]))
+                audit["endedSpans"] = ended + 1
                 data = span.to_json()
-                if any(
-                    marker in data
-                    for marker in [
-                        "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED",
-                        "OTEL_CANARY_PRIVATE_RESPONSE_MUST_NOT_BE_CAPTURED",
-                        "otel-canary-not-a-real-credential",
-                    ]
-                ):
+                if any(marker in data for marker in MARKERS):
                     audit["sensitiveSyntheticContentFoundAtSource"] = True
 
+            @override
             def shutdown(self) -> None:
-                pass
+                """Nothing to flush or close."""
 
-            def force_flush(self, _timeout_millis=30000) -> bool:
+            @override
+            def force_flush(self, _timeout_millis: int = 30000) -> bool:
+                """Nothing queued; the audit records eagerly."""
                 return True
 
-        handler._tracer_provider.add_span_processor(PrivacyAudit())
+        provider = cast("TracerProvider", vars(handler)["_tracer_provider"])
+        provider.add_span_processor(PrivacyAudit())
         litellm.callbacks = [handler]
         with trace.get_tracer("homelab.synthetic.proxy-validation").start_as_current_span(
             "homelab.synthetic.litellm-sdk-validation"
         ) as parent:
-            parent.set_attribute("homelab.synthetic", True)
+            is_synthetic = True
+            parent.set_attribute("homelab.synthetic", is_synthetic)
             parent.set_status(Status(StatusCode.ERROR, "synthetic mandatory-sampling canary"))
             trace_id = format(parent.get_span_context().trace_id, "032x")
             parent_id = format(parent.get_span_context().span_id, "016x")
@@ -100,11 +115,11 @@ async def run() -> None:
                 )
                 status = response.status_code
             await asyncio.sleep(3)
-        flushed = handler._tracer_provider.force_flush(timeout_millis=10000)
+        flushed = provider.force_flush(timeout_millis=10000)
     valid = (
-        status == 200
+        status == EXPECTED_PROXY_STATUS
         and flushed is True
-        and audit["endedSpans"] >= 2
+        and int(cast("int", audit["endedSpans"])) >= MIN_ENDED_SPANS
         and not audit["sensitiveSyntheticContentFoundAtSource"]
     )
     print(

@@ -1,47 +1,74 @@
+"""Tests for SPI triage evidence upload to S3."""
+
+import contextlib
 import datetime
 import hashlib
+import importlib.util
 import socket
 import sys
 import threading
 import time
 import unittest
 from pathlib import Path
+from typing import Protocol, cast
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
+
 import pytest
 import s3_evidence as s
 
 KEY = "spi/v1/" + "a" * 64 + "/" + "b" * 64 + "/E001-test.json"
 
 
-class ClientTests(unittest.TestCase):
-    def client(self, responses):
-        self.calls = []
+class S3ClientHandle(Protocol):
+    """Duck-type of s3_evidence.S3Evidence used by these transport tests."""
 
-        def transport(*args):
-            self.calls.append(args)
+    def ensure_object(self, key: str, body: object) -> dict[str, object]:
+        """Upload an object under a public key with readback verification."""
+        ...
+
+
+class ClientTests(unittest.TestCase):
+    """Tests for the S3 evidence client."""
+
+    def client(self, responses: list[object]) -> S3ClientHandle:
+        """Build an S3 client with scripted responses."""
+        self.calls: list[tuple[str, str, dict[str, str], bytes]] = []
+
+        def transport(
+            method: str,
+            path: str,
+            headers: dict[str, str],
+            body: bytes,
+            _timeout: float,
+        ) -> tuple[int, dict[str, str], bytes]:
+            self.calls.append((method, path, headers, body))
             value = responses.pop(0)
             if isinstance(value, Exception):
                 raise value
-            return value
+            return cast("tuple[int, dict[str, str], bytes]", value)
 
-        return s.S3Evidence("access", "secret", transport=transport)
+        result: S3ClientHandle = s.S3Evidence("access", "secret", transport=transport)
+        return result
 
-    def test_resolver_capacity_survives_sequential_timeouts(self):
+    def test_resolver_capacity_survives_sequential_timeouts(self) -> None:
+        """Verify the resolver capacity survives sequential timeouts."""
         release = threading.Event()
         workers = []
         slots = threading.BoundedSemaphore(s.MAX_RESOLVERS)
 
-        def stuck(*args, **kwargs):
+        def stuck(
+            *_args: object, **_kwargs: object
+        ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
             workers.append(threading.current_thread())
             release.wait()
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 9))]
 
         with (
             patch.object(s, "_RESOLVER_SLOTS", slots),
-            patch.object(s.socket, "getaddrinfo", stuck),
-            patch.object(s.socket, "socket") as make_socket,
+            patch("socket.getaddrinfo", stuck),
+            patch("socket.socket") as make_socket,
         ):
             try:
                 for _ in range(24):
@@ -63,12 +90,14 @@ class ClientTests(unittest.TestCase):
                 assert slots.acquire(blocking=False)
             assert not slots.acquire(blocking=False)
 
-    def test_existing(self):
+    def test_existing(self) -> None:
+        """Verify existing objects are fetched unchanged."""
         c = self.client([(200, {}, b"abc")])
         assert c.ensure_object(KEY, b"abc")["verified"]
         assert len(self.calls) == 1
 
-    def test_private_bucket_qualified_paths_unchanged(self):
+    def test_private_bucket_qualified_paths_unchanged(self) -> None:
+        """Verify private bucket paths are not rewritten."""
         for key in (KEY, KEY.rsplit("/", 1)[0] + "/manifest.json"):
             c = self.client([(404, {}, b""), (201, {}, b""), (200, {}, b"abc")])
             receipt = c.ensure_object(key, b"abc")
@@ -78,36 +107,42 @@ class ClientTests(unittest.TestCase):
             assert receipt["key"] == key
             assert receipt["sha256"] == hashlib.sha256(b"abc").hexdigest()
 
-    def test_conflict(self):
+    def test_conflict(self) -> None:
+        """Verify mismatched objects are reported as conflicts."""
         c = self.client([(200, {}, b"bad")])
         with pytest.raises(s.StorageConflict):
             c.ensure_object(KEY, b"abc")
         assert len(self.calls) == 1
 
-    def test_conditional_and_races(self):
+    def test_conditional_and_races(self) -> None:
+        """Verify conditional writes behave under race responses."""
         for status in (200, 201, 204, 409, 412):
             c = self.client([(404, {}, b""), (status, {}, b""), (200, {}, b"abc")])
             c.ensure_object(KEY, b"abc")
             assert self.calls[1][2]["If-None-Match"] == "*"
             assert self.calls[1][3] == b"abc"
 
-    def test_ambiguous_recovery(self):
+    def test_ambiguous_recovery(self) -> None:
+        """Verify ambiguous failures recover safely on retry."""
         c = self.client([(404, {}, b""), TimeoutError(), (200, {}, b"abc"), (200, {}, b"abc")])
         c.ensure_object(KEY, b"abc")
         c.ensure_object(KEY, b"abc")
         assert [x[0] for x in self.calls] == ["GET", "PUT", "GET", "GET"]
 
-    def test_status(self):
+    def test_status(self) -> None:
+        """Verify retryable statuses are mapped correctly."""
         for status in (408, 429, 500, 503):
             c = self.client([(status, {"Retry-After": "12"}, b"")])
             with pytest.raises(s.StorageTransient) as ctx:
                 c.ensure_object(KEY, b"abc")
-            assert ctx.value.retry_after == 12
+            hint_seconds = 12
+            assert ctx.value.retry_after == hint_seconds
         for status in (301, 403, 401):
             with pytest.raises(s.StoragePermanent):
                 self.client([(status, {}, b"")]).ensure_object(KEY, b"abc")
 
-    def test_validation(self):
+    def test_validation(self) -> None:
+        """Verify origin validation rejects bad hosts and schemes."""
         for origin in ("http://localhost", s.ORIGIN + "/", s.ORIGIN + "?x=1"):
             with pytest.raises(s.StoragePermanent):
                 s.S3Evidence("a", "b", origin=origin)
@@ -118,7 +153,8 @@ class ClientTests(unittest.TestCase):
             with pytest.raises(s.StoragePermanent):
                 self.client([]).ensure_object(KEY, body)
 
-    def test_readback(self):
+    def test_readback(self) -> None:
+        """Verify read-backs validate the written content."""
         for body, error in (
             (b"bad", s.StorageConflict),
             (b"x" * (s.MAX_BYTES + 1), s.StoragePermanent),
@@ -128,15 +164,23 @@ class ClientTests(unittest.TestCase):
                     KEY, b"abc"
                 )
 
-    def test_retry_date(self):
+    def test_retry_date(self) -> None:
+        """Verify retry-after HTTP dates are honored."""
         date = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=50)).strftime(
             "%a, %d %b %Y %H:%M:%S GMT"
         )
-        assert 48 <= s.retry_after(date) <= 50
-        assert s.retry_after("999999999") == 86400
+        # The Retry-After date minus parser clock skew lands within ~48-50 seconds.
+        retry_floor_seconds = 48
+        retry_ceiling_seconds = 50
+        date_hint = cast("float", s.retry_after(date))
+        assert retry_floor_seconds <= date_hint <= retry_ceiling_seconds
+        # Retry hints from dates are capped at one day.
+        retry_hint_cap = 86400
+        assert s.retry_after("999999999") == retry_hint_cap
         assert s.retry_after("invalid") is None
 
-    def test_signing(self):
+    def test_signing(self) -> None:
+        """Verify request signatures match the canonical form."""
         now = datetime.datetime(2025, 1, 2, tzinfo=datetime.UTC)
         h = s.sign(
             "PUT",
@@ -151,11 +195,12 @@ class ClientTests(unittest.TestCase):
         assert "20250102/us-east-1/s3/aws4_request" in h["Authorization"]
         assert "SignedHeaders=host;x-amz-content-sha256;x-amz-date" in h["Authorization"]
         # Independent reference implementation already used by private gateway.
-        import importlib.util
-
         spec = importlib.util.spec_from_file_location(
-            "gateway", Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py"
+            "gateway",
+            Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py",
         )
+        assert spec is not None
+        assert spec.loader is not None
         gateway = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gateway)
         assert h == gateway.sign(
@@ -167,12 +212,13 @@ class ClientTests(unittest.TestCase):
             payload=b"\x00\xff",
         )
 
-    def test_close_body_deadline_and_cleanup(self):
+    def test_close_body_deadline_and_cleanup(self) -> None:
+        """Verify body closes under deadline and cleans up sockets."""
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen()
 
-        def serve():
+        def serve() -> None:
             conn, _ = listener.accept()
             with conn:
                 conn.recv(8192)
@@ -193,15 +239,15 @@ class ClientTests(unittest.TestCase):
         response = conn.getresponse()
         assert conn.deadline_timer.is_alive()
         try:
-            try:
+            with contextlib.suppress(OSError):
                 response.read(1000)
-            except OSError:
-                pass
         finally:
             response.close()
             conn.close()
             listener.close()
-        assert time.monotonic() - start < 0.8
+        # A full request/response round trip must stay well under a second.
+        request_deadline_seconds = 0.8
+        assert time.monotonic() - start < request_deadline_seconds
         conn.deadline_timer.join(0.3)
         assert not conn.deadline_timer.is_alive()
 

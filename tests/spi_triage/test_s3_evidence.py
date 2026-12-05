@@ -35,12 +35,12 @@ class ClientTests(unittest.TestCase):
         """Build an S3 client with scripted responses."""
         self.calls: list[tuple[str, str, dict[str, object], bytes]] = []
 
-        def transport(*args: object) -> object:
+        def transport(*args: object) -> tuple[int, dict[str, str], bytes]:
             self.calls.append(cast("tuple[str, str, dict[str, object], bytes]", args))
             value = responses.pop(0)
             if isinstance(value, Exception):
                 raise value
-            return value
+            return cast("tuple[int, dict[str, str], bytes]", value)
 
         result: S3ClientHandle = s.S3Evidence("access", "secret", transport=transport)
         return result
@@ -51,15 +51,17 @@ class ClientTests(unittest.TestCase):
         workers = []
         slots = threading.BoundedSemaphore(s.MAX_RESOLVERS)
 
-        def stuck(*_args, **_kwargs) -> list[tuple[int, int, int, str, tuple[str, int]]]:
+        def stuck(
+            *_args: object, **_kwargs: object
+        ) -> list[tuple[int, int, int, str, tuple[str, int]]]:
             workers.append(threading.current_thread())
             release.wait()
             return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 9))]
 
         with (
             patch.object(s, "_RESOLVER_SLOTS", slots),
-            patch.object(s.socket, "getaddrinfo", stuck),
-            patch.object(s.socket, "socket") as make_socket,
+            patch.object(socket, "getaddrinfo", stuck),
+            patch.object(socket, "socket") as make_socket,
         ):
             try:
                 for _ in range(24):
@@ -163,7 +165,9 @@ class ClientTests(unittest.TestCase):
         # The Retry-After date minus parser clock skew lands within ~48-50 seconds.
         retry_floor_seconds = 48
         retry_ceiling_seconds = 50
-        assert retry_floor_seconds <= s.retry_after(date) <= retry_ceiling_seconds
+        hint = s.retry_after(date)
+        assert hint is not None
+        assert retry_floor_seconds <= hint <= retry_ceiling_seconds
         # Retry hints from dates are capped at one day.
         retry_hint_cap = 86400
         assert s.retry_after("999999999") == retry_hint_cap
@@ -191,8 +195,11 @@ class ClientTests(unittest.TestCase):
             "gateway",
             Path(__file__).resolve().parents[2] / "services/rustfs_gateway/gateway.py",
         )
+        assert spec is not None
         gateway = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(gateway)
+        loader = spec.loader
+        assert loader is not None
+        loader.exec_module(gateway)
         assert h == gateway.sign(
             "PUT",
             s.ORIGIN + "/spi-evidence/" + KEY,

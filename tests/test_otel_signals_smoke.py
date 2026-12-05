@@ -52,5 +52,5 @@ class SignalSmokeTests(unittest.TestCase):
             0,
             now - 3600 * 10**9,
         ]
-        assert SMOKE.SECRET in records[0]["body"]["stringValue"]
+        assert SMOKE.SENSITIVE_FIXTURE in records[0]["body"]["stringValue"]
         assert SMOKE.SERVICE.startswith("otel-isolated-")

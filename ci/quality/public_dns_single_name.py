@@ -104,10 +104,10 @@ def rehearse(
     matches = 0
     for home, nl, mhome, mmoscow in itertools.product((False, True), repeat=4):
         kwargs = {"monori_health": (mhome, mmoscow)}
-        old = render(serial, home, nl, **kwargs)
+        old = render(serial, home_up=home, vps_up=nl, **kwargs)
         if hashlib.sha256(old.encode()).hexdigest() != digest:
             continue
-        candidate = render(serial, home, nl, **kwargs, web_answers={record: ip})
+        candidate = render(serial, home_up=home, vps_up=nl, **kwargs, web_answers={record: ip})
         d = delta(old, candidate, ip, serial, record=record)
         if matched_candidate is not None and matched_candidate != candidate:
             raise ValueError(MSG_AMBIGUOUS_CANDIDATE)

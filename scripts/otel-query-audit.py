@@ -8,13 +8,19 @@ import re
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import yaml
 
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
 SELECTOR = re.compile(r'(?<![A-Za-z0-9_])(le|quantile)\s*(=~|!~|!=|=)\s*("(?:\\.|[^"\\])*")')
+REGEXP_MIXED_FLOAT_BOUND = 1e6
 
 
-def otlp_number(value):
+def otlp_number(value: str) -> str:
+    """Canonicalize one numeric label value the way OTLP wire encoding does."""
     number = float(value)
     if math.isnan(number):
         msg = "NaN is not a valid numeric dimension"
@@ -25,12 +31,13 @@ def otlp_number(value):
     return text.rstrip("0").rstrip(".") if "." in text else text
 
 
-def compatible_numeric_regex(value):
+def compatible_numeric_regex(value: str) -> bool:
+    """Check one mixed regex literal for equivalently matching canonical floats."""
     match = re.fullmatch(r"([+-]?[0-9]+)\(\\\.0\)\?", value)
     if match is None:
         return False
-    number = float(match[1])
-    if not math.isfinite(number) or abs(number) >= 1e6:
+    number = float(cast("str", match[1]))
+    if not math.isfinite(number) or abs(number) >= REGEXP_MIXED_FLOAT_BOUND:
         return False
     canonical = otlp_number(match[1])
     try:
@@ -39,14 +46,15 @@ def compatible_numeric_regex(value):
         return False
 
 
-def audit_expression(expression):
-    findings = []
+def audit_expression(expression: str) -> "dict[str, object]":
+    """Audit one PromQL/Dashboard expression and enumerate its review findings."""
+    findings: list[dict[str, object]] = []
     selectors = dynamic = 0
     for match in SELECTOR.finditer(expression):
         selectors += 1
-        label, operator, quoted = match.groups()
+        label, operator, quoted = cast("tuple[str, str, str]", match.groups())
         try:
-            value = json.loads(quoted)
+            value = cast("str", json.loads(quoted))
         except ValueError:
             findings.append({"label": label, "kind": "quoted-selector-needs-review"})
             continue
@@ -84,7 +92,10 @@ def audit_expression(expression):
     }
 
 
-def expressions(value, path=()):
+def expressions(
+    value: object, path: tuple[str, ...] = ()
+) -> "Iterator[tuple[tuple[str, ...], str]]":
+    """Yield the located query expressions embedded in a configuration document."""
     if isinstance(value, dict):
         for key, item in value.items():
             if key in {"expr", "query", "definition"} and isinstance(item, str):
@@ -102,20 +113,21 @@ def expressions(value, path=()):
             yield from expressions(item, (*path, str(index)))
 
 
-def audit_files(paths):
-    records = []
+def audit_files(paths: "list[Path]") -> "dict[str, object]":
+    """Audit every supplied query file and summarize the manual-review findings."""
+    records: list[dict[str, object]] = []
     expression_count = selector_count = dynamic_count = 0
     for path in paths:
         with path.open() as stream:
-            documents = (
+            documents: list[object] = (
                 [json.load(stream)] if path.suffix == ".json" else list(yaml.safe_load_all(stream))
             )
         for index, document in enumerate(documents):
             for location, expression in expressions(document, ("documents", str(index))):
                 expression_count += 1
                 result = audit_expression(expression)
-                selector_count += result["selectorCount"]
-                dynamic_count += result["dynamicSelectorCount"]
+                selector_count += int(cast("int", result["selectorCount"]))
+                dynamic_count += int(cast("int", result["dynamicSelectorCount"]))
                 if result["findings"]:
                     records.append(
                         {
@@ -142,6 +154,7 @@ def audit_files(paths):
 
 
 def main() -> None:
+    """Audit the requested query files and write the sealed audit report."""
     parser = argparse.ArgumentParser()
     parser.add_argument("paths", type=Path, nargs="+")
     parser.add_argument("--output", type=Path, required=True)

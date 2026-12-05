@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Protocol, cast, override
 from unittest.mock import patch
 
 import pytest
@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 RELATIVE = "docs/n8n/spi/triage-workflow.json"
 sys.path.insert(0, str(ROOT / "scripts/n8n"))
 spec = importlib.util.spec_from_file_location("spi_event_sync", ROOT / "scripts/n8n/sync_spi.py")
+assert spec is not None
+assert spec.loader is not None
 sync = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(sync)
 
@@ -33,6 +35,7 @@ WORKFLOW_NODE_COUNT = 10
 class EventWorkflowTests(unittest.TestCase):
     """Tests for the SPI event workflow."""
 
+    @override
     def setUp(self) -> None:
         """Load the shipped workflow manifest."""
         self.workflow = json.loads((ROOT / RELATIVE).read_text())
@@ -219,8 +222,11 @@ class EventWorkflowTests(unittest.TestCase):
             ]
         )
         assert result["id"] == "original-id"
-        assert calls[1].args == ("GET", "workflows?limit=250&cursor=next%2Fpage")
+        assert calls[1].args[0] == "GET"
+        assert calls[1].args[1] == "workflows?limit=250&cursor=next%2Fpage"
         method, path, body = calls[-1].args
+        assert isinstance(method, str)
+        assert isinstance(path, str)
         assert (method, path) == ("PUT", "workflows/original-id")
         assert set(body) == {"name", "nodes", "connections", "settings"}
         assert body["nodes"] == sync.render(self.workflow, self.mapping)["nodes"]

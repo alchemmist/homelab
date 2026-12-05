@@ -4,6 +4,7 @@ import json
 import tempfile
 import time
 import unittest
+from typing import cast
 from unittest.mock import Mock, patch
 
 import pytest
@@ -28,7 +29,7 @@ class ReadWaitTests(IntegrationTests):
         assert self.github.snapshot.call_count == 1
         self.engine.store = Store(self.store.path)
         self.engine.store.recover_on_start()
-        self.now = response["due_at"]
+        self.now = cast("int", response["due_at"])
         result = self.engine.run_v1("match", response)
         assert result["stage"] == "collect"
         assert self.store.get(self.key)["attempts"] == 1
@@ -61,11 +62,11 @@ class RepairTests(unittest.TestCase):
                         side_effect=[1, Failure("LLM_ADMISSION_DEFERRED", 61)],
                     ),
                     patch.object(store, "finish_llm"),
+                    pytest.raises(Failure, match="LLM_ADMISSION_DEFERRED"),
                 ):
-                    with pytest.raises(Failure, match="LLM_ADMISSION_DEFERRED"):
-                        Model(http, "fake", store=store).call(
-                            "analysis", data, REPORT_SCHEMA, time.monotonic() + 20
-                        )
+                    Model(http, "fake", store=store).call(
+                        "analysis", data, REPORT_SCHEMA, time.monotonic() + 20
+                    )
                 assert http.request.call_count == 1
                 store = Store(store.path)
                 with store.db() as c:

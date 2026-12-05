@@ -15,6 +15,19 @@ import os
 import ssl
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast, override
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from opentelemetry.sdk.trace import ReadableSpan
+    from opentelemetry.trace import Span
+
+    type LoaderPassword = "str | bytes | bytearray | Callable[[], str | bytes | bytearray]"
+
+SYNTHETIC_BODY_BUDGET_BYTES = 65536
+MANDATORY_SYNTHETIC_FAILURE = 500
+MIN_AUDITED_SPANS = 3
 
 MARKERS = [
     "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED",
@@ -26,12 +39,14 @@ MARKERS = [
 class SyntheticBackend(http.server.BaseHTTPRequestHandler):
     """Minimal fixtured backend that refuses oversized synthetic payloads."""
 
-    def log_message(self, *args) -> None:
-        pass
+    @override
+    def log_message(self, *args: object) -> None:
+        """Keep the synthetic backend silent on the console."""
 
     def do_POST(self) -> None:
+        """Serve one synthetic completion response."""
         length = int(self.headers.get("Content-Length", "0"))
-        require(length <= 65536, "Synthetic backend budget exceeded")
+        require(length <= SYNTHETIC_BODY_BUDGET_BYTES, "Synthetic backend budget exceeded")
         self.rfile.read(length)
         body = json.dumps({"synthetic": MARKERS[1]}).encode()
         self.send_response(200)
@@ -69,26 +84,35 @@ def ensure_profile_mode() -> None:
         open_webui_source_profile.activate()
 
 
-def make_audit(audit):
+def make_audit(audit: "dict[str, object]") -> "type":
     """Build a span processor recording mandatory sampling and source privacy."""
     from opentelemetry.sdk.trace import SpanProcessor
 
     class Audit(SpanProcessor):
-        def on_start(self, span, parent_context=None) -> None:
-            pass
+        @override
+        def on_start(self, span: "Span", parent_context: object = None) -> None:
+            """Nothing to record at span start."""
 
-        def on_end(self, span) -> None:
-            audit["endedSpans"] += 1
-            audit["sensitiveSyntheticContentFoundBeforeDownstreamProcessor"] |= any(
-                marker in span.to_json() for marker in MARKERS
+        @override
+        def on_end(self, span: "ReadableSpan") -> None:
+            """Audit ended spans for sampling and leaked synthetic content."""
+            ended: int = int(cast("int", audit["endedSpans"]))
+            audit["endedSpans"] = ended + 1
+            audit["sensitiveSyntheticContentFoundBeforeDownstreamProcessor"] = bool(
+                audit["sensitiveSyntheticContentFoundBeforeDownstreamProcessor"]
+            ) or any(marker in span.to_json() for marker in MARKERS)
+            audit["httpClientSpanSeen"] = bool(audit["httpClientSpanSeen"]) or (
+                span.kind.name == "CLIENT"
             )
-            audit["httpClientSpanSeen"] |= span.kind.name == "CLIENT"
-            audit["serverSpanSeen"] |= span.kind.name == "SERVER"
+            audit["serverSpanSeen"] = bool(audit["serverSpanSeen"]) or span.kind.name == "SERVER"
 
+        @override
         def shutdown(self) -> None:
-            pass
+            """Nothing to flush or close."""
 
-        def force_flush(self, timeout_millis=30000) -> bool:
+        @override
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            """Nothing queued; the audit is recorded eagerly."""
             return True
 
     return Audit
@@ -115,7 +139,7 @@ def publish_completion(renewal: object, report: dict[str, object]) -> None:
 
 def statuses_ok(traces: list[dict[str, object]]) -> bool:
     """Report whether every synthetic trace received the mandatory 500."""
-    return all(item["httpStatus"] == 500 for item in traces)
+    return all(item["httpStatus"] == MANDATORY_SYNTHETIC_FAILURE for item in traces)
 
 
 def await_renewal(
@@ -123,9 +147,10 @@ def await_renewal(
     before_hash: str,
     first: object,
     loaded: list[str],
-    traces: list[object],
+    traces: "Sequence[object]",
 ) -> str:
     """Prove initial leaf load, wait for renewal, and report the new hash."""
+    del traces
     if renewal:
         require(before_hash in loaded, "Native HTTP client did not load initial leaf")
         progress(
@@ -135,7 +160,7 @@ def await_renewal(
                 "beforeTrace": first,
             }
         )
-        return await_new_leaf(before_hash, time.monotonic() + 600)
+        return await_new_leaf(before_hash, time.monotonic() + RENEWAL_WINDOW_SECONDS)
     return before_hash
 
 
@@ -147,13 +172,24 @@ def progress(value: object) -> None:
     temporary.replace(path)
 
 
+RENEWAL_WINDOW_SECONDS = 600
+MARKER_TRUE = True
+
+
 def run() -> None:
+    """Drive the whole isolated native HTTP profile canary run."""
     logging.disable(logging.CRITICAL)
     renewal = os.environ.get("HOMELAB_AWAIT_LEAF_RENEWAL") == "1"
     loaded = []
     original_loader = ssl.SSLContext.load_cert_chain
 
-    def observe_loader(context, certfile, keyfile=None, password=None):
+    def observe_loader(
+        context: ssl.SSLContext,
+        certfile: str,
+        keyfile: str | None = None,
+        password: "LoaderPassword | None" = None,
+    ) -> object:
+        """Record the public hash of every client leaf the SDK loads."""
         public_hash = hashlib.sha256(Path(certfile).read_bytes()).hexdigest()
         result = original_loader(context, certfile, keyfile, password)
         loaded.append(public_hash)
@@ -161,10 +197,15 @@ def run() -> None:
 
     if renewal:
 
-        def wrapped_loader(*args: object, **kwargs: object) -> None:
-            observe_loader(*args, **kwargs)
+        def wrapped_loader(
+            context: ssl.SSLContext,
+            certfile: str,
+            keyfile: str | None = None,
+            password: "LoaderPassword | None" = None,
+        ) -> object:
+            return observe_loader(context, certfile, keyfile, password)
 
-        ssl.SSLContext.load_cert_chain = wrapped_loader
+        object.__setattr__(ssl.SSLContext, "load_cert_chain", wrapped_loader)
     with (
         contextlib.redirect_stdout(io.StringIO()),
         contextlib.redirect_stderr(io.StringIO()),
@@ -180,14 +221,16 @@ def run() -> None:
         from sqlalchemy import create_engine
 
         constructed = []
-        original_exporter = native.HttpOTLPSpanExporter
 
-        class ObservedExporter(original_exporter):
-            def __init__(self, *args, **kwargs) -> None:
+        class ObservedExporter(native.HttpOTLPSpanExporter):
+            def __init__(self, *args: object, **kwargs: object) -> None:
+                """Wrap the OTLP exporter and audit its connection header."""
                 super().__init__(*args, **kwargs)
                 constructed.append(self._session.headers.get("Connection", "").lower() == "close")
 
-        native.HttpOTLPSpanExporter = ObservedExporter
+        import open_webui.utils.telemetry.setup as native_setup_module
+
+        vars(native_setup_module)["HttpOTLPSpanExporter"] = ObservedExporter
         import http.server
         import threading
 
@@ -196,7 +239,8 @@ def run() -> None:
         worker.start()
         app = FastAPI()
 
-        async def route(request: Request) -> None:
+        async def route(request: "Request") -> None:
+            """Relay the synthetic payload and always fail with the marker."""
             payload = await request.json()
             async with httpx.AsyncClient() as client:
                 await client.post(
@@ -226,7 +270,7 @@ def run() -> None:
         }
         require(all(disabled.values()), "Unsafe or duplicate signal instrumentor active")
         provider = trace.get_tracer_provider()
-        audit = {
+        audit: dict[str, object] = {
             "endedSpans": 0,
             "sensitiveSyntheticContentFoundBeforeDownstreamProcessor": False,
             "httpClientSpanSeen": False,
@@ -238,7 +282,7 @@ def run() -> None:
 
         def emit_request() -> dict[str, object]:
             with tracer.start_as_current_span("homelab.synthetic.open-webui-validation") as parent:
-                parent.set_attribute("homelab.synthetic", True)
+                parent.set_attribute("homelab.synthetic", MARKER_TRUE)
                 parent.set_status(Status(StatusCode.ERROR, "synthetic mandatory sampling root"))
                 trace_id = format(parent.get_span_context().trace_id, "032x")
                 parent_id = format(parent.get_span_context().span_id, "016x")
@@ -287,7 +331,7 @@ def run() -> None:
         backend.shutdown()
         backend.server_close()
     if renewal:
-        ssl.SSLContext.load_cert_chain = original_loader
+        object.__setattr__(ssl.SSLContext, "load_cert_chain", original_loader)
     reload_verified = all(
         [
             renewal,
@@ -300,11 +344,11 @@ def run() -> None:
         [
             any([not renewal, reload_verified]),
             statuses_ok(traces),
-            status == 500,
+            status == MANDATORY_SYNTHETIC_FAILURE,
             flushed is True,
             all(disabled.values()),
             constructed == [True],
-            audit["endedSpans"] >= 3,
+            int(cast("int", audit["endedSpans"])) >= MIN_AUDITED_SPANS,
             audit["serverSpanSeen"],
             audit["httpClientSpanSeen"],
             not audit["sensitiveSyntheticContentFoundBeforeDownstreamProcessor"],

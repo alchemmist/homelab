@@ -3,59 +3,79 @@
 import concurrent.futures
 import os
 import unittest
+from contextlib import ExitStack
 from pathlib import Path
+from typing import cast
 from unittest.mock import Mock, patch
 
+import local_token_counter as lc
 import pytest
 from core import Failure
 from integrations import Model
 from local_token_counter import MAX_BYTES, LocalCounter
 
+# Byte-bound accounting selects this environment key and native mode.
+ACCOUNTING_MODE_KEY = "SPI_TOKEN_ACCOUNTING_MODE"
+# The native fixture runs this many isolated model requests.
+MODEL_POOL_SIZE = 24
+# One byte past the byte-bound cap charges exactly this many tokens.
+BYTE_BOUND_OVER_LIMIT_TOKENS = 30001
+
 
 @unittest.skipUnless(Path("/opt/spi-tokenizer/tokenizer.json").exists(), "optional pinned runtime")
 class Lifecycle(unittest.TestCase):
-    def test_retained_models_and_request_isolation(self):
-        with patch.dict(os.environ, SPI_TOKEN_ACCOUNTING_MODE="local-qwen-v1"):
-            models = [Model(Mock(), "unused") for _ in range(24)]
-        assert len({id(m.counter.tokenizer) for m in models}) == 1
+    """Native tokenizer warm-cache and contract regressions."""
+
+    def test_retained_models_and_request_isolation(self) -> None:
+        """The warm tokenizer is process-wide and request accounting isolated."""
+        mode = {ACCOUNTING_MODE_KEY: "local-qwen-v1"}
+        with patch.dict(os.environ, mode):
+            models = [Model(Mock(), "unused") for _ in range(MODEL_POOL_SIZE)]
+        assert len({id(cast("lc.LocalCounter", m.counter).tokenizer) for m in models}) == 1
         bodies = [
-            dict(
-                model="qwen3.8-27b",
-                messages=[
-                    dict(role="system", content="system"),
-                    dict(role="user", content=("hello " + str(i)) * 10),
+            {
+                "model": "qwen3.8-27b",
+                "messages": [
+                    {"role": "system", "content": "system"},
+                    {"role": "user", "content": ("hello " + str(i)) * 10},
                 ],
-                chat_template_kwargs={"enable_thinking": False},
-                max_tokens=768,
-                response_format={},
-            )
-            for i in range(24)
+                "chat_template_kwargs": {"enable_thinking": False},
+                "max_tokens": 768,
+                "response_format": {},
+            }
+            for i in range(MODEL_POOL_SIZE)
         ]
-        expected = [m.counter.reservation(b) for m, b in zip(models, bodies)]
+        expected = [
+            cast("lc.LocalCounter", m.counter).reservation(b)
+            for m, b in zip(models, bodies, strict=True)
+        ]
         with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
             actual = list(
-                pool.map(lambda pair: pair[0].counter.reservation(pair[1]), zip(models, bodies))
+                pool.map(
+                    lambda pair: cast("lc.LocalCounter", pair[0].counter).reservation(pair[1]),
+                    zip(models, bodies, strict=True),
+                )
             )
         assert actual == expected
         body = bodies[0]
-        body["messages"][0]["content"] = ""
-        body["messages"][1]["content"] = "a" * (MAX_BYTES - 128)
-        models[0].counter.reservation(body)
-        body["messages"][1]["content"] += "a"
-        assert models[0].counter.reservation(body) == 30001
+        messages = cast("list[dict[str, object]]", body["messages"])
+        messages[0]["content"] = ""
+        messages[1]["content"] = "a" * (MAX_BYTES - 128)
+        cast("lc.LocalCounter", models[0].counter).reservation(body)
+        messages[1]["content"] = str(messages[1]["content"]) + "a"
+        assert (
+            cast("lc.LocalCounter", models[0].counter).reservation(body)
+            == BYTE_BOUND_OVER_LIMIT_TOKENS
+        )
         for m in models:
-            m.http.request.assert_not_called()
+            cast("Mock", m.http.request).assert_not_called()
 
-    def test_invalid_native_contract_before_recovery_or_http(self):
-        from contextlib import ExitStack
-
-        import local_token_counter as lc
-
+    def test_invalid_native_contract_before_recovery_or_http(self) -> None:
+        """An invalid pinned native contract fails before any HTTP recovery."""
+        mode = {ACCOUNTING_MODE_KEY: "local-qwen-v1"}
         for change in ("asset", "template", "library", "manifest"):
             with self.subTest(change=change), ExitStack() as stack:
-                stack.enter_context(
-                    patch.dict(os.environ, SPI_TOKEN_ACCOUNTING_MODE="local-qwen-v1")
-                )
+                stack.enter_context(patch.dict(os.environ, mode))
                 if change in ("asset", "template"):
                     pins = dict(lc.PINS)
                     pins["chat_template.jinja" if change == "template" else "tokenizer.json"] = (
@@ -79,29 +99,35 @@ class Lifecycle(unittest.TestCase):
                 store.reserve_llm.assert_not_called()
         m = Model(Mock(), "unused")
         if m.counter is None:
-            with patch.dict(os.environ, SPI_TOKEN_ACCOUNTING_MODE="local-qwen-v1"):
+            with patch.dict(os.environ, mode):
                 m = Model(Mock(), "unused")
-        base = dict(
-            model="qwen3.8-27b",
-            messages=[dict(role="system", content="s"), dict(role="user", content="u")],
-            chat_template_kwargs={"enable_thinking": False},
-            max_tokens=768,
-            response_format={},
-        )
+        base = {
+            "model": "qwen3.8-27b",
+            "messages": [
+                {"role": "system", "content": "s"},
+                {"role": "user", "content": "u"},
+            ],
+            "chat_template_kwargs": {"enable_thinking": False},
+            "max_tokens": 768,
+            "response_format": {},
+        }
         for key, value in [
             ("model", "wrong"),
             ("tools", []),
             ("chat_template_kwargs", {"enable_thinking": True}),
-            ("messages", [dict(role="assistant", content="x")]),
+            ("messages", [{"role": "assistant", "content": "x"}]),
         ]:
             with pytest.raises(Failure):
-                m.counter.reservation(dict(base, **{key: value}))
-        m.http.request.assert_not_called()
+                cast("lc.LocalCounter", m.counter).reservation({**base, key: value})
+        cast("Mock", m.http.request).assert_not_called()
 
-    def test_cached_native_does_not_bypass_validation(self):
+    def test_cached_native_does_not_bypass_validation(self) -> None:
+        """A cached counter still validates every pin and root path."""
         LocalCounter()
         with pytest.raises(Failure):
             LocalCounter("/nonexistent/spi-tokenizer")
-        with patch("local_token_counter.PINS", {"tokenizer.json": "0" * 64}):
-            with pytest.raises(Failure):
-                LocalCounter()
+        with (
+            patch("local_token_counter.PINS", {"tokenizer.json": "0" * 64}),
+            pytest.raises(Failure),
+        ):
+            LocalCounter()

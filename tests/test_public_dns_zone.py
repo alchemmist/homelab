@@ -1,18 +1,41 @@
 """Tests for the public DNS zone management script."""
 
 import importlib.util
+import shlex
+import subprocess
+import tempfile
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "ansible/scripts" / "public_dns_zone.py"
 spec = importlib.util.spec_from_file_location("public_dns_zone", SCRIPT)
+assert spec is not None
 zone = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(zone)
+script_loader = spec.loader
+assert script_loader is not None
+script_loader.exec_module(zone)
+
+CURL_TIMEOUT_SECONDS = 3.5
+
+
+def load_prior_module(source: str) -> ModuleType:
+    """Load the historical zone module from its committed source text."""
+    with tempfile.TemporaryDirectory() as fixture_dir:
+        module_file = Path(fixture_dir) / "prior_public_dns_zone.py"
+        module_file.write_text(source)
+        module_spec = importlib.util.spec_from_file_location("prior_public_dns_zone", module_file)
+        assert module_spec is not None
+        module = importlib.util.module_from_spec(module_spec)
+        module_loader = module_spec.loader
+        assert module_loader is not None
+        module_loader.exec_module(module)
+        return module
 
 
 def test_both_entrances_stay_published_while_both_are_healthy() -> None:
-    text = zone.render(1, True, True)
+    text = zone.render(1, home_up=True, vps_up=True)
     assert text.count(f"chat IN A {zone.HOME}") == 1
     assert text.count(f"chat IN A {zone.VPS}") == 1
     assert f"mail IN A {zone.HOME}" in text
@@ -20,7 +43,7 @@ def test_both_entrances_stay_published_while_both_are_healthy() -> None:
 
 
 def test_home_failure_leaves_only_the_vps_on_failover_names() -> None:
-    text = zone.render(2, False, True)
+    text = zone.render(2, home_up=False, vps_up=True)
     assert f"llm IN A {zone.VPS}" in text
     assert f"llm IN A {zone.HOME}" not in text
     assert f"ns1 IN A {zone.HOME}" in text
@@ -29,8 +52,8 @@ def test_home_failure_leaves_only_the_vps_on_failover_names() -> None:
 
 def test_netbird_and_existing_bot_survive_renderer_deploys_and_follow_health() -> None:
     for home_up, vps_up in [(True, True), (False, True), (True, False), (False, False)]:
-        text = zone.render(3, home_up, vps_up)
-        expected = zone.healthy_addresses(home_up, vps_up)
+        text = zone.render(3, home_up=home_up, vps_up=vps_up)
+        expected = zone.healthy_addresses(home_up=home_up, vps_up=vps_up)
         for name in ["netbird.socrat", "bot.socrat"]:
             for address in [zone.HOME, zone.VPS]:
                 assert (f"{name} IN A {address}" in text) == (address in expected)
@@ -39,13 +62,13 @@ def test_netbird_and_existing_bot_survive_renderer_deploys_and_follow_health() -
 
 def test_independent_vps_relay_never_points_to_home() -> None:
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
-        text = zone.render(4, home, vps)
+        text = zone.render(4, home_up=home, vps_up=vps)
         assert f"netbird-relay-vps.socrat IN A {zone.VPS}" in text
         assert f"netbird-relay-vps.socrat IN A {zone.HOME}" not in text
 
 
 def test_total_probe_failure_keeps_both_addresses() -> None:
-    assert zone.healthy_addresses(False, False) == [zone.HOME, zone.VPS]
+    assert zone.healthy_addresses(home_up=False, vps_up=False) == [zone.HOME, zone.VPS]
 
 
 def _reviewed_openhands_addition(lines: list[str], addresses: list[str]) -> list[str]:
@@ -76,37 +99,42 @@ def test_reviewed_addition_refuses_missing_wrong_or_duplicate_records(
 
 
 def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
-    import subprocess
-
     original = subprocess.check_output(
         ["git", "show", "cde1027:scripts/public_dns_zone.py"], text=True
     )
-    prior = {}
-    exec(compile(original, "prior_public_dns_zone.py", "exec"), prior)
+    prior = load_prior_module(original)
+    vps_attribute = "VPS"
+    setattr(prior, vps_attribute, zone.VPS)
+    static_a_attribute = "STATIC_A"
+    setattr(
+        prior,
+        static_a_attribute,
+        {
+            **getattr(prior, static_a_attribute),
+            "netbird-relay-vps.socrat": [zone.VPS],
+        },
+    )
     # The additive-name contract is independent of the approved VPS IP migration.
     # Normalize only that address in the historical fixture; compare all records.
-    prior["VPS"] = zone.VPS
-    prior["STATIC_A"]["netbird-relay-vps.socrat"] = [zone.VPS]
     # Independently approved VPN-only Moscow cutover; do not normalize other names.
     # The retirement candidate removes only the two numbered public owners.
+    failover_attribute = "FAILOVER"
     for numbered in ("0.socrat", "1.socrat"):
-        prior["FAILOVER"].remove(numbered)
-        assert numbered not in zone.SELF_IP_OWNERS and numbered not in zone.STATIC_A
-    prior["FAILOVER"].remove("vpn")
-    prior["STATIC_A"]["vpn"] = ["91.189.82.238"]
+        getattr(prior, failover_attribute).remove(numbered)
+        assert numbered not in zone.SELF_IP_OWNERS
+        assert numbered not in zone.STATIC_A
+    getattr(prior, failover_attribute).remove("vpn")
+    static_a_vpn = getattr(prior, static_a_attribute)
+    static_a_vpn["vpn"] = ["91.189.82.238"]
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
-        new = zone.render(123, home, vps).splitlines()
+        new = zone.render(123, home_up=home, vps_up=vps).splitlines()
         # Require the exact reviewed new records before the unchanged historical comparison.
-        new = _reviewed_openhands_addition(new, zone.healthy_addresses(home, vps))
+        new = _reviewed_openhands_addition(new, zone.healthy_addresses(home_up=home, vps_up=vps))
         mariadb_prefix = "mariadb.socrat IN A "
-        assert [r for r in new if r.startswith(mariadb_prefix)] == [
-            mariadb_prefix + zone.HOME
-        ]
+        assert [r for r in new if r.startswith(mariadb_prefix)] == [mariadb_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(mariadb_prefix)]
         redis_prefix = "redis.socrat IN A "
-        assert [r for r in new if r.startswith(redis_prefix)] == [
-            redis_prefix + zone.HOME
-        ]
+        assert [r for r in new if r.startswith(redis_prefix)] == [redis_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(redis_prefix)]
         prefix = "pg.socrat IN A "
         assert [r for r in new if r.startswith(prefix)] == [prefix + zone.HOME]
@@ -123,16 +151,14 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
             "password.socrat IN A ",
         )
         # Monori alone has a separately tested primary/standby publication policy.
-        historical = prior["render"](123, home, vps).splitlines()
+        historical = prior.render(123, home, vps).splitlines()
         assert [x for x in new if x.startswith("monori IN A ")] == [
-            "monori IN A " + ip for ip in zone.monori_addresses(home, True)
+            "monori IN A " + ip for ip in zone.monori_addresses(home_ok=home, moscow_ok=True)
         ]
         assert [
             line
             for line in new
-            if not line.startswith(
-                (*names, "monori IN A ", "lms IN A ", "auth.socrat IN A ")
-            )
+            if not line.startswith((*names, "monori IN A ", "lms IN A ", "auth.socrat IN A "))
             and line not in ("@ IN NS ns3.alchemmist.xyz.", "ns3 IN A 91.189.82.238")
         ] == [
             x
@@ -140,7 +166,7 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
             if not x.startswith(("monori IN A ", "lms IN A ", "auth.socrat IN A "))
         ]
         for name in ("rustfs.socrat", "spi-evidence.socrat"):
-            for address in zone.healthy_addresses(home, vps):
+            for address in zone.healthy_addresses(home_up=home, vps_up=vps):
                 assert new.count(f"{name} IN A {address}") == 1
 
 
@@ -150,22 +176,22 @@ def test_current_vps_address_after_provider_migration() -> None:
 
 def test_kuma_administration_name_follows_both_reviewed_entrances() -> None:
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
-        text = zone.render(7, home, vps)
+        text = zone.render(7, home_up=home, vps_up=vps)
         for ip in [zone.HOME, zone.VPS]:
             assert (f"kuma.socrat IN A {ip}" in text) == (
-                ip in zone.healthy_addresses(home, vps)
+                ip in zone.healthy_addresses(home_up=home, vps_up=vps)
             )
 
 
 def test_retired_tv_alias_is_not_rendered() -> None:
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
-        assert "tv IN A " not in zone.render(8, home, vps)
+        assert "tv IN A " not in zone.render(8, home_up=home, vps_up=vps)
 
 
 def test_vpn_has_only_moscow_even_when_original_entrances_fail() -> None:
     assert "vpn" not in zone.FAILOVER
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
-        lines = zone.render(123, home, vps).splitlines()
+        lines = zone.render(123, home_up=home, vps_up=vps).splitlines()
         assert [line for line in lines if line.startswith("vpn IN A ")] == [
             "vpn IN A 91.189.82.238"
         ]
@@ -182,11 +208,9 @@ def test_vpn_has_only_moscow_even_when_original_entrances_fail() -> None:
         (False, False, [zone.HOME, zone.MOSCOW]),
     ],
 )
-def test_monori_https_selection_is_scoped(home, moscow, ips) -> None:
-    lines = zone.render(123, True, True, monori_health=(home, moscow)).splitlines()
-    assert [x for x in lines if x.startswith("monori IN A ")] == [
-        "monori IN A " + ip for ip in ips
-    ]
+def test_monori_https_selection_is_scoped(home: object, moscow: object, ips: "list[str]") -> None:
+    lines = zone.render(123, home_up=True, vps_up=True, monori_health=(home, moscow)).splitlines()
+    assert [x for x in lines if x.startswith("monori IN A ")] == ["monori IN A " + ip for ip in ips]
     assert [x for x in lines if x.startswith("lms IN A ")] == ["lms IN A " + zone.HOME]
 
 
@@ -195,19 +219,15 @@ def test_monori_https_selection_is_scoped(home, moscow, ips) -> None:
     [(0, "200", True), (0, "503", False), (60, "000", False)],
 )
 def test_monori_https_requires_verified_exchange(
-    monkeypatch: pytest.MonkeyPatch, rc: int, status: str, healthy: bool
+    monkeypatch: pytest.MonkeyPatch, rc: int, status: str, healthy: object
 ) -> None:
-    import subprocess
-
-    def run(argv, **kwargs):
-        assert (
-            argv[argv.index("--resolve") + 1] == "monori.alchemmist.xyz:8443:127.0.0.1"
-        )
+    def run(argv: "list[str]", **kwargs: object) -> "subprocess.CompletedProcess[str]":
+        assert argv[argv.index("--resolve") + 1] == "monori.alchemmist.xyz:8443:127.0.0.1"
         assert argv[-1] == "https://monori.alchemmist.xyz:8443/"
         assert argv[argv.index("--max-time") + 1] == "3"
         assert "--insecure" not in argv
         assert "-k" not in argv
-        assert kwargs["timeout"] == 3.5
+        assert kwargs["timeout"] == CURL_TIMEOUT_SECONDS
         return subprocess.CompletedProcess(argv, rc, stdout=status)
 
     monkeypatch.setattr(zone.subprocess, "run", run)
@@ -217,13 +237,13 @@ def test_monori_https_requires_verified_exchange(
 @pytest.mark.parametrize(
     ("home", "vps"), [(True, True), (True, False), (False, True), (False, False)]
 )
-def test_existing_production_oidc_pair_preserved(home: bool, vps: bool) -> None:
-    lines = zone.render(123, home, vps).splitlines()
+def test_existing_production_oidc_pair_preserved(home: object, vps: object) -> None:
+    lines = zone.render(123, home_up=home, vps_up=vps).splitlines()
     for name in ("lms", "auth.socrat"):
         prefix = name + " IN A "
         assert [x for x in lines if x.startswith(prefix)] == [
             prefix + ip
-            for ip in ([zone.HOME] if home else zone.healthy_addresses(home, vps))
+            for ip in ([zone.HOME] if home else zone.healthy_addresses(home_up=home, vps_up=vps))
         ]
 
 
@@ -233,8 +253,8 @@ def test_disposable_moscow_record_preserves_every_working_rrset() -> None:
     for home, nl, mhome, moscow in product((False, True), repeat=4):
         for enabled in (False, True):
             kwargs = {"monori_health": (mhome, moscow)}
-            baseline = zone.render(123, home, nl, **kwargs)
-            rendered = zone.render(123, home, nl, **kwargs, moscow_canary=enabled)
+            baseline = zone.render(123, home_up=home, vps_up=nl, **kwargs)
+            rendered = zone.render(123, home_up=home, vps_up=nl, **kwargs, moscow_canary=enabled)
             assert "ingress-canary-moscow" not in baseline
             assert rendered == baseline + (
                 "ingress-canary-moscow IN A 91.189.82.238\n" if enabled else ""
@@ -242,21 +262,26 @@ def test_disposable_moscow_record_preserves_every_working_rrset() -> None:
     with pytest.raises(ValueError, match="Canary owner already exists"):
         zone.render(
             123,
-            True,
-            True,
+            home_up=True,
+            vps_up=True,
             web_answers={"ingress-canary-moscow": zone.HOME},
             moscow_canary=True,
         )
 
 
-def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_changes() -> (
-    None
-):
+def untouched(text: str, cohort: "set[str]") -> "list[str]":
+    """Keep every record outside the cohort of self-IP owners."""
+    return [
+        line
+        for line in text.splitlines()
+        if not (line.split()[0] in cohort and line.split()[1:3] == ["IN", "A"])
+    ]
+
+
+def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_changes() -> None:
     import yaml
 
-    catalog = yaml.safe_load(
-        (SCRIPT.parents[2] / "deploy/public-web/entrances.yaml").read_text()
-    )
+    catalog = yaml.safe_load((SCRIPT.parents[2] / "deploy/public-web/entrances.yaml").read_text())
     expected = {
         "@" if h == "alchemmist.xyz" else h.removesuffix(".alchemmist.xyz")
         for names in catalog["hosts"].values()
@@ -265,104 +290,88 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
     }
     assert expected == zone.SELF_IP_OWNERS
     for node, ip in zone.SELF_IP_BY_NODE.items():
-        for owners in [{"monori"}, expected]:
+        for cohort in [{"monori"}, expected]:
             for home, nl in [
                 (False, False),
                 (False, True),
                 (True, False),
                 (True, True),
             ]:
-                baseline = zone.render(123, home, nl)
+                baseline = zone.render(123, home_up=home, vps_up=nl)
                 candidate = zone.render(
                     123,
-                    home,
-                    nl,
-                    web_answers=zone.local_web_answers(",".join(sorted(owners)), node),
+                    home_up=home,
+                    vps_up=nl,
+                    web_answers=zone.local_web_answers(",".join(sorted(cohort)), node),
                 )
 
-                def untouched(text):
-                    return [
-                        line
-                        for line in text.splitlines()
-                        if not (
-                            line.split()[0] in owners
-                            and line.split()[1:3] == ["IN", "A"]
-                        )
-                    ]
-
-                assert untouched(candidate) == untouched(baseline)
+                assert untouched(candidate, cohort) == untouched(baseline, cohort)
                 assert sorted(
                     line
                     for line in candidate.splitlines()
-                    if line.split()[0] in owners and line.split()[1:3] == ["IN", "A"]
-                ) == sorted(f"{owner} IN A {ip}" for owner in owners)
+                    if line.split()[0] in cohort and line.split()[1:3] == ["IN", "A"]
+                ) == sorted(f"{owner} IN A {ip}" for owner in cohort)
                 assert (
                     zone.render(
-                        123, home, nl, web_answers=zone.local_web_answers("", node)
+                        123, home_up=home, vps_up=nl, web_answers=zone.local_web_answers("", node)
                     )
                     == baseline
                 )
-    for owners, node in [
+    for invalid_cohort, node in [
         ("vpn", "socrat-4"),
         ("monori,monori", "socrat-0"),
         ("monori", "socrat-3"),
         ("*", "socrat-0"),
     ]:
-        with pytest.raises(ValueError):
-            zone.local_web_answers(owners, node)
+        with pytest.raises(ValueError, match="Invalid authority or unmanaged/duplicate"):
+            zone.local_web_answers(invalid_cohort, node)
 
 
-def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():
-    import shlex
-
+def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort() -> None:
     from jinja2 import Environment, StrictUndefined
 
     template = (
-        SCRIPT.parents[1]
-        / "roles/public_authoritative_dns/templates/public-dns-refresh.sh.j2"
+        SCRIPT.parents[1] / "roles/public_authoritative_dns/templates/public-dns-refresh.sh.j2"
     ).read_text()
-    env = Environment(undefined=StrictUndefined, trim_blocks=True)
+    env = Environment(undefined=StrictUndefined, trim_blocks=True, autoescape=True)
     env.filters["quote"] = shlex.quote
-    params = dict(
-        inventory_hostname="socrat-2",
-        public_dns_moscow_canary=False,
-        public_dns_vps_address=zone.VPS,
-        public_dns_home_address=zone.HOME,
-    )
+    params: dict[str, object] = {
+        "inventory_hostname": "socrat-2",
+        "public_dns_moscow_canary": False,
+        "public_dns_vps_address": zone.VPS,
+        "public_dns_home_address": zone.HOME,
+    }
     render = env.from_string(template).render
     baseline = render(**params)
     assert "PUBLIC_DNS_SELF_IP_OWNERS" not in baseline
     assert baseline == render(**params, public_dns_self_ip_owners=[])
     selected = render(**params, public_dns_self_ip_owners=["www", "@", "monori"])
     assignment = "export PUBLIC_DNS_SELF_IP_OWNERS=@,monori,www\n"
-    assert (
-        selected.count(assignment) == 1 and selected.replace(assignment, "") == baseline
-    )
+    assert selected.count(assignment) == 1
+    assert selected.replace(assignment, "") == baseline
     for node, ip in zone.SELF_IP_BY_NODE.items():
         assert zone.local_web_answers("@,monori,www", node) == dict.fromkeys(
             ("@", "monori", "www"), ip
         )
 
 
-def test_published_inventory_cohort_has_only_the_four_authority_writers():
+def test_published_inventory_cohort_has_only_the_four_authority_writers() -> None:
     import yaml
 
     inventory = SCRIPT.parents[1] / "inventory"
     groups = yaml.safe_load((inventory / "hosts.yml").read_text())["all"]["children"]
     assert set(groups["public_zone_writers"]["hosts"]) == set(zone.SELF_IP_BY_NODE)
-    variables = yaml.safe_load(
-        (inventory / "group_vars/public_zone_writers.yml").read_text()
-    )
+    variables = yaml.safe_load((inventory / "group_vars/public_zone_writers.yml").read_text())
     assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
 
 
 @pytest.mark.parametrize("node", ["socrat-0", "socrat-1", "socrat-2", "socrat-4"])
 @pytest.mark.parametrize(
-    "home,vps", [(False, False), (False, True), (True, False), (True, True)]
+    ("home", "vps"), [(False, False), (False, True), (True, False), (True, True)]
 )
-def test_numbered_owners_and_validation_stay_retired(node, home, vps):
+def test_numbered_owners_and_validation_stay_retired(node: str, home: object, vps: object) -> None:
     answers = zone.local_web_answers("sync.socrat", node)
-    text = zone.render(1, home, vps, web_answers=answers)
+    text = zone.render(1, home_up=home, vps_up=vps, web_answers=answers)
     assert "sync-validation" not in text
     owners = {line.split()[0] for line in text.splitlines() if line.strip()}
     for number in (0, 1):

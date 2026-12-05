@@ -82,8 +82,9 @@ def values(owner: str) -> dict[str, object]:
     return public_entry(chart_values(owner))
 
 
-def render(owner=None) -> list[dict[str, object]]:
-    docs = []
+def render(owner: str | None = None) -> list[dict[str, object]]:
+    """Render one owner chart's manifests, or every chart when no owner is named."""
+    docs: list[dict[str, object]] = []
     for name in [owner] if owner else CHARTS:
         output = subprocess.check_output(
             ["helm", "template", name, str(ROOT / CHARTS[name])], text=True

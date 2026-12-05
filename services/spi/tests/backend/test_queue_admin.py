@@ -2,32 +2,99 @@
 
 import hashlib
 import json
+import sys
 import tempfile
 import time
 import unittest
+from collections.abc import Mapping
 from email.message import Message
 from pathlib import Path
+from typing import Protocol, TypedDict, cast, override
+from unittest.mock import patch
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 import pytest
+import queue_admin
 import test_triage as f
 from core import Failure, Store
 from queue_admin import QueueAdmin, authorized
+
+# Pinned queue-contract budgets exercised by these tests.
+TOKENS_PER_MINUTE_LIMIT = 30000
+FAILURE_BUDGET_SPENT = 3
+SEEDED_JOB_COUNT = 12
+CANCELLED_ARRIVALS = 10
+LISTED_JOB_TOTAL = 13
+BULK_CANCELLED = 400
+BULK_TOTAL_ROWS = 401
+BULK_SKIPPED_ROWS = 7
+HTTP_BODY_CAP = 512000
+
+# The batch endpoint's own reviewed maximum, read from the loaded admin module.
+MAX_CANCEL_BATCH = cast("int", vars(queue_admin)["MAX_CANCEL_BATCH"])
+
+
+class QueueApi(Protocol):
+    """Duck-type of queue_admin.QueueAdmin as the admin HTTP surface."""
+
+    def list(self, data: Mapping[str, object]) -> dict[str, object]:
+        """List jobs by the (validated, cursorable) query."""
+        ...
+
+    def cancel(self, data: Mapping[str, object]) -> dict[str, object]:
+        """Cancel one job when its version expectation still holds."""
+        ...
+
+    def cancel_batch(self, data: Mapping[str, object]) -> dict[str, object]:
+        """Cancel a bounded batch in one transactional commit."""
+        ...
+
+
+class QueueRow(TypedDict):
+    """Minimal queue DTO row: safe fields only, never raw payloads."""
+
+    id: str
+    updated: int
+    can_cancel: bool
+    state: str
+    failures: int
+    created: int
+    stage: int
+    attempts: int
+    alertname: str
+    review_batches: int
+
+
+class QueuePage(TypedDict):
+    """List response page: rows, sorting echo, cursor and totals."""
+
+    items: list[QueueRow]
+    sort: str
+    direction: str
+    next_cursor: object
+    total: int
+    limits: dict[str, int]
 
 
 class QueueAdminTests(unittest.TestCase):
     """Admin HTTP contract for the durable job queue."""
 
+    @override
     def setUp(self) -> None:
         """Create an isolated SQLite store and one seeded queued job."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = Store(Path(self.temp.name) / "queue.sqlite")
-        self.api = QueueAdmin(self.store)
-        self.key = self.store.enqueue(f.event())["job_id"]
+        self.api: QueueApi = cast("QueueApi", QueueAdmin(self.store))
+        self.key: str = cast("str", self.store.enqueue(f.event())["job_id"])
 
-    def row(self) -> dict[str, object]:
+    def page(self) -> QueuePage:
+        """Fetch the current list response page."""
+        return cast("QueuePage", self.api.list({}))
+
+    def row(self) -> QueueRow:
         """Fetch the minimal DTO for the seeded job."""
-        return next(x for x in self.api.list({})["items"] if x["id"] == self.key)
+        return next(x for x in self.page()["items"] if x["id"] == self.key)
 
     def test_dedicated_auth_does_not_accept_worker_key_duplicates_or_non_ascii(self) -> None:
         """Queue auth ignores the worker header, non-ASCII, and empty tokens."""
@@ -52,7 +119,7 @@ class QueueAdminTests(unittest.TestCase):
         assert value["failures"] == 0
         for field in ("event", "result", "intent", "fence", "request_fence", "response", "episode"):
             assert field not in value
-        assert self.api.list({})["limits"]["tokens_per_minute"] == 30000
+        assert self.page()["limits"]["tokens_per_minute"] == TOKENS_PER_MINUTE_LIMIT
 
     def test_cancel_preserves_row_checkpoint_budget_and_previous_error_audit(self) -> None:
         """Cancellation keeps the safe checkpoint, budget row, and prior error."""
@@ -61,7 +128,9 @@ class QueueAdminTests(unittest.TestCase):
                 "UPDATE jobs SET state='retry',error='GITHUB_READ_TIMEOUT',result=? WHERE id=?",
                 (json.dumps({"safe_checkpoint": "retain"}), self.key),
             )
-            c.execute("INSERT INTO job_failure_budget VALUES(?,3)", (self.key,))
+            c.execute(
+                "INSERT INTO job_failure_budget VALUES(?,?)", (self.key, FAILURE_BUDGET_SPENT)
+            )
         value = self.row()
         result = self.api.cancel({"job_id": self.key, "expected_updated": value["updated"]})
         assert result["status"] == "cancelled"
@@ -69,16 +138,16 @@ class QueueAdminTests(unittest.TestCase):
         assert after["state"] == "cancelled"
         assert after["result"] == {"safe_checkpoint": "retain"}
         with self.store.db() as c:
-            assert (
-                c.execute(
-                    "SELECT failures FROM job_failure_budget WHERE job_id=?", (self.key,)
-                ).fetchone()[0]
-                == 3
-            )
+            spent = c.execute(
+                "SELECT failures FROM job_failure_budget WHERE job_id=?", (self.key,)
+            ).fetchone()
+            assert spent is not None
+            assert spent[0] == FAILURE_BUDGET_SPENT
             audit = c.execute("SELECT * FROM queue_operator_actions").fetchone()
+            assert audit is not None
             assert audit["previous_error"] == "GITHUB_READ_TIMEOUT"
             assert audit["previous_state"] == "retry"
-        assert self.api.list({})["total"] == 0
+        assert self.page()["total"] == 0
         assert self.store.enqueue(f.event())["duplicate"]
         assert self.store.get(self.key)["state"] == "cancelled"
 
@@ -139,31 +208,36 @@ class QueueAdminTests(unittest.TestCase):
 
     def test_audit_failure_rolls_back_cancellation(self) -> None:
         """An audit-trigger failure rolls the whole cancellation back."""
+        postgres_url = cast("str | None", getattr(self.store, "pg_url", None))
         with self.store.db() as c:
-            if self.store.pg_url:
+            if postgres_url:
                 c.execute(
-                    "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$"
+                    "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql "
+                    "AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$"
                 )
                 c.execute(
-                    "CREATE TRIGGER block_operator_audit BEFORE INSERT ON queue_operator_actions FOR EACH ROW EXECUTE FUNCTION refuse()"
+                    "CREATE TRIGGER block_operator_audit BEFORE INSERT ON queue_operator_actions "
+                    "FOR EACH ROW EXECUTE FUNCTION refuse()"
                 )
             else:
                 c.execute(
-                    "CREATE TRIGGER block_operator_audit BEFORE INSERT ON queue_operator_actions BEGIN SELECT RAISE(ABORT,'blocked'); END"
+                    "CREATE TRIGGER block_operator_audit BEFORE INSERT ON "
+                    "queue_operator_actions BEGIN SELECT RAISE(ABORT,'blocked'); END"
                 )
         item = self.row()
-        with pytest.raises(Exception):
+        # An aborted audit insert surfaces as a database error mentioning the fixture.
+        with pytest.raises(Exception, match=r"blocked|fixture"):
             self.api.cancel({"job_id": self.key, "expected_updated": item["updated"]})
         assert self.store.get(self.key)["state"] == "queued"
 
     def seed_ordering(self) -> list[str]:
         """Insert a deterministic set of jobs to exercise cursor ordering."""
-        keys = [self.key]
+        keys: list[str] = [self.key]
         for n in range(1, 12):
             value = f.event()
             value["event_key"] = hashlib.sha256(str(n).encode()).hexdigest()
             value["episode"] = value["event_key"]
-            keys.append(self.store.enqueue(value)["job_id"])
+            keys.append(cast("str", self.store.enqueue(value)["job_id"]))
         with self.store.db() as c:
             for n, key in enumerate(keys):
                 event = json.loads(
@@ -171,7 +245,8 @@ class QueueAdminTests(unittest.TestCase):
                 )
                 event["labels"]["alertname"] = ["Zulu", "alpha", "Alpha", "Beta"][n % 4]
                 c.execute(
-                    "UPDATE jobs SET created=?,event=?,stage=?,attempts=?,state=?,result=? WHERE id=?",
+                    "UPDATE jobs SET created=?,event=?,stage=?,attempts=?,state=?,result=? "
+                    "WHERE id=?",
                     (
                         100 + n // 2,
                         json.dumps(event),
@@ -190,31 +265,31 @@ class QueueAdminTests(unittest.TestCase):
     def test_default_oldest_created_not_stage_or_processing_priority(self) -> None:
         """Default listing orders by oldest created, ignoring stage/processing bias."""
         self.seed_ordering()
-        rows = self.api.list({})["items"]
+        rows = self.page()["items"]
         assert [(r["created"], r["id"]) for r in rows] == sorted(
             (r["created"], r["id"]) for r in rows
         )
-        assert self.api.list({})["sort"] == "created"
-        assert self.api.list({})["direction"] == "asc"
+        assert self.page()["sort"] == "created"
+        assert self.page()["direction"] == "asc"
 
     def test_cursor_all_sorts_directions_exact_ties_and_global_order(self) -> None:
         """The all cursor sorts every direction, breaks ties, and stays globally ordered."""
         self.seed_ordering()
         for sort in ("created", "alert", "state", "progress"):
             for direction in ("asc", "desc"):
-                query = {"sort": sort, "direction": direction, "limit": 3}
-                expected = self.api.list({**query, "limit": 100})["items"]
-                seen = []
+                query: dict[str, object] = {"sort": sort, "direction": direction, "limit": 3}
+                expected = cast("list[QueueRow]", self.api.list({**query, "limit": 100})["items"])
+                seen: list[QueueRow] = []
                 for _ in range(10):
                     page = self.api.list(query)
-                    seen.extend(page["items"])
+                    seen.extend(cast("list[QueueRow]", page["items"]))
                     if page["next_cursor"] is None:
                         break
                     query["after"] = page["next_cursor"]
                 else:
                     self.fail("Cursor failed to terminate")
                 assert [r["id"] for r in seen] == [r["id"] for r in expected]
-                assert len({r["id"] for r in seen}) == 12
+                assert len({r["id"] for r in seen}) == SEEDED_JOB_COUNT
                 if sort == "alert":
                     names = [r["alertname"].lower() for r in seen]
                     assert names == sorted(names, reverse=direction == "desc")
@@ -223,7 +298,7 @@ class QueueAdminTests(unittest.TestCase):
                     order = [(rank[r["state"]], r["stage"], r["created"], r["id"]) for r in seen]
                     assert order == sorted(order, reverse=direction == "desc")
                 if sort == "progress":
-                    order = [
+                    progress_order = [
                         (
                             r["review_batches"] or 0,
                             r["attempts"],
@@ -233,79 +308,94 @@ class QueueAdminTests(unittest.TestCase):
                         )
                         for r in seen
                     ]
-                    assert order == sorted(order, reverse=direction == "desc")
+                    assert progress_order == sorted(progress_order, reverse=direction == "desc")
 
     def test_created_cursor_does_not_skip_after_earlier_cancellation_or_new_arrival(self) -> None:
         """The created cursor neither skips nor repeats after cancellations or arrivals."""
         self.seed_ordering()
-        first = self.api.list({"limit": 3})
+        first = cast("QueuePage", self.api.list({"limit": 3}))
         row = first["items"][0]
         self.api.cancel({"job_id": row["id"], "expected_updated": row["updated"]})
         value = f.event()
         value["event_key"] = hashlib.sha256(b"new").hexdigest()
         value["episode"] = value["event_key"]
-        new = self.store.enqueue(value)["job_id"]
-        following = self.api.list({"after": first["next_cursor"], "limit": 100})["items"]
-        assert len(following) == 10
-        assert len({r["id"] for r in first["items"] + following}) == 13
+        new = cast("str", self.store.enqueue(value)["job_id"])
+        following = cast(
+            "list[QueueRow]", self.api.list({"after": first["next_cursor"], "limit": 100})["items"]
+        )
+        assert len(following) == CANCELLED_ARRIVALS
+        assert len({r["id"] for r in first["items"] + following}) == LISTED_JOB_TOTAL
         assert new in [r["id"] for r in following]
 
     def test_invalid_cursor_order_values_and_sql_are_rejected(self) -> None:
         """Malformed cursor/order parameters and injection attempts are rejected."""
         self.seed_ordering()
-        cursor = self.api.list({"limit": 2})["next_cursor"]
-        for query in (
-            {"sort": "created;DROP TABLE jobs"},
-            {"direction": "desc;--"},
-            {"after": {**cursor, "sort": "alert"}},
-            {"offset": 1, "after": cursor},
-            {"after": {**cursor, "values": [True, "a" * 64]}},
-            {"after": {**cursor, "values": [float("inf"), "a" * 64]}},
-            {"after": {**cursor, "values": [1, "../"]}},
-            {"after": []},
-            {"after": {**cursor, "values": [1]}},
-        ):
+        cursor = cast("QueuePage", self.api.list({"limit": 2}))["next_cursor"]
+        if not isinstance(cursor, dict):
+            self.fail("fixture cursor is not a token sequence")
+        token = cast("dict[str, object]", cursor)
+        bad_queries = cast(
+            "tuple[dict[str, object], ...]",
+            (
+                {"sort": "created;DROP TABLE jobs"},
+                {"direction": "desc;--"},
+                {"after": {**token, "sort": "alert"}},
+                {"offset": 1, "after": cursor},
+                {"after": {**token, "values": [True, "a" * 64]}},
+                {"after": {**token, "values": [float("inf"), "a" * 64]}},
+                {"after": {**token, "values": [1, "../"]}},
+                {"after": []},
+                {"after": {**token, "values": [1]}},
+            ),
+        )
+        for query in bad_queries:
             with self.subTest(query=query), pytest.raises(Failure, match="INVALID_QUEUE_QUERY"):
                 self.api.list(query)
-        assert self.api.list({})["total"] == 12
+        assert self.page()["total"] == SEEDED_JOB_COUNT
 
-    def seed_batch(self, count: int) -> list[str]:
-        """Bulk-insert a batch of jobs and return their identifiers."""
+    def seed_batch(self, count: int) -> list[dict[str, object]]:
+        """Bulk-insert a batch of jobs and return cancel requests for them."""
         event = json.dumps(f.event())
         values = [
             (hashlib.sha256(("batch" + str(n)).encode()).hexdigest(), event) for n in range(count)
         ]
         with self.store.db() as c:
             c.executemany(
-                "INSERT INTO jobs(id,episode,event,created,updated,available,result,state) VALUES(?,? ,?,1,1,1,?, 'queued')",
+                "INSERT INTO jobs(id,episode,event,created,updated,available,result,state) "
+                "VALUES(?,? ,?,1,1,1,?, 'queued')",
                 [(key, key, event, json.dumps({"safe_checkpoint": key})) for key, event in values],
             )
         return [{"job_id": key, "expected_updated": 1} for key, _ in values]
 
     def test_bulk_400_one_transaction_preserves_history_and_is_idempotent(self) -> None:
         """A bulk cancel is one transaction, preserves history, and is idempotent."""
-        from unittest.mock import patch
-
-        batch = self.seed_batch(400)
+        batch = self.seed_batch(BULK_CANCELLED)
         with patch.object(self.store, "db", wraps=self.store.db) as transactions:
             result = self.api.cancel_batch({"items": batch})
         assert transactions.call_count == 1
-        assert len(result["cancelled"]) == 400
-        assert result["skipped"] == []
+        cancelled = cast("list[object]", result["cancelled"])
+        assert len(cancelled) == BULK_CANCELLED
+        assert cast("list[object]", result["skipped"]) == []
         with self.store.db() as c:
-            assert c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()[0] == 400
-            assert (
-                c.execute(
-                    "SELECT count(*) FROM jobs WHERE state='cancelled' AND json_extract(result,'$.safe_checkpoint')=id"
-                ).fetchone()[0]
-                == 400
-            )
-            assert c.execute("SELECT count(*) FROM jobs").fetchone()[0] == 401
+            receipts = c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()
+            assert receipts is not None
+            assert receipts[0] == BULK_CANCELLED
+            cancelled_rows = c.execute(
+                "SELECT count(*) FROM jobs WHERE state='cancelled' "
+                "AND json_extract(result,'$.safe_checkpoint')=id"
+            ).fetchone()
+            assert cancelled_rows is not None
+            assert cancelled_rows[0] == BULK_CANCELLED
+            all_rows = c.execute("SELECT count(*) FROM jobs").fetchone()
+            assert all_rows is not None
+            assert all_rows[0] == BULK_TOTAL_ROWS
         again = self.api.cancel_batch({"items": batch})
-        assert len(again["already_cancelled"]) == 400
-        assert again["cancelled"] == []
+        assert len(cast("list[object]", again["already_cancelled"])) == BULK_CANCELLED
+        assert cast("list[object]", again["cancelled"]) == []
         with self.store.db() as c:
-            assert c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()[0] == 400
+            receipts = c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()
+            assert receipts is not None
+            assert receipts[0] == BULK_CANCELLED
         assert self.store.get(self.key)["state"] == "queued"  # unselected arrival untouched
 
     def test_bulk_skips_changed_owned_and_publication_rows_in_same_commit(self) -> None:
@@ -326,53 +416,61 @@ class QueueAdminTests(unittest.TestCase):
         row = self.store.get(self.key)
         result = self.api.cancel_batch(
             {
-                "items": batch
-                + [
+                "items": [
+                    *batch,
                     {"job_id": self.key, "expected_updated": row["updated"]},
                     {"job_id": "f" * 64, "expected_updated": 1},
                 ]
             }
         )
-        assert result["cancelled"] == [batch[5]["job_id"]]
-        assert len(result["skipped"]) == 7
-        assert "QUEUE_ITEM_CHANGED" in [r["code"] for r in result["skipped"]]
-        assert "JOB_NOT_FOUND" in [r["code"] for r in result["skipped"]]
+        assert cast("list[object]", result["cancelled"]) == [batch[5]["job_id"]]
+        skipped = cast("list[dict[str, object]]", result["skipped"])
+        assert len(skipped) == BULK_SKIPPED_ROWS
+        assert "QUEUE_ITEM_CHANGED" in [r["code"] for r in skipped]
+        assert "JOB_NOT_FOUND" in [r["code"] for r in skipped]
         assert self.store.get(self.key)["state"] == "processing"
 
     def test_bulk_audit_error_rolls_back_entire_batch(self) -> None:
         """An audit error mid-batch rolls back the entire bulk operation."""
-        batch = self.seed_batch(10)
+        batch = self.seed_batch(BULK_SKIPPED_ROWS + 3)
+        trigger_key = cast("str", batch[5]["job_id"])
+        postgres_url = cast("str | None", getattr(self.store, "pg_url", None))
         with self.store.db() as c:
-            if self.store.pg_url:
+            if postgres_url:
                 c.execute(
-                    "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$"
+                    "CREATE FUNCTION refuse() RETURNS trigger LANGUAGE plpgsql "
+                    "AS $$ BEGIN RAISE EXCEPTION 'fixture'; END $$"
                 )
                 c.execute(
-                    "CREATE TRIGGER block_batch_audit BEFORE INSERT ON queue_operator_actions FOR EACH ROW WHEN (NEW.job_id='"
-                    + batch[5]["job_id"]
-                    + "') EXECUTE FUNCTION refuse()"
+                    "CREATE TRIGGER block_batch_audit BEFORE INSERT ON queue_operator_actions "
+                    "FOR EACH ROW WHEN (NEW.job_id='" + trigger_key + "') EXECUTE FUNCTION refuse()"
                 )
             else:
                 c.execute(
-                    "CREATE TRIGGER block_batch_audit BEFORE INSERT ON queue_operator_actions WHEN NEW.job_id='"
-                    + batch[5]["job_id"]
-                    + "' BEGIN SELECT RAISE(ABORT,'fixture'); END"
+                    "CREATE TRIGGER block_batch_audit BEFORE INSERT ON queue_operator_actions "
+                    "WHEN NEW.job_id='" + trigger_key + "' BEGIN SELECT RAISE(ABORT,'fixture'); END"
                 )
-        with pytest.raises(Exception):
+        # A mid-batch audit abort surfaces as a database error mentioning the fixture.
+        with pytest.raises(Exception, match=r"blocked|fixture"):
             self.api.cancel_batch({"items": batch})
         with self.store.db() as c:
-            assert c.execute("SELECT count(*) FROM jobs WHERE state='cancelled'").fetchone()[0] == 0
-            assert c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()[0] == 0
+            gone = c.execute("SELECT count(*) FROM jobs WHERE state='cancelled'").fetchone()
+            assert gone is not None
+            assert gone[0] == 0
+            receipts = c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()
+            assert receipts is not None
+            assert receipts[0] == 0
 
     def test_bulk_rejects_invalid_or_duplicate_input_without_partial_writes(self) -> None:
         """Invalid or duplicate bulk input is rejected with no partial writes."""
         batch = self.seed_batch(1)
+        bad: object
         for bad in (
             {},
             {"items": []},
             {"items": batch * 4001},
             {"items": batch * 2},
-            {"items": batch + [{"job_id": "bad", "expected_updated": 1}]},
+            {"items": [*batch, {"job_id": "bad", "expected_updated": 1}]},
             {"items": [{"job_id": self.key, "expected_updated": True}]},
             {"items": [{"job_id": self.key, "expected_updated": float("nan")}]},
             {"items": [{"job_id": self.key, "expected_updated": 2**13000}]},
@@ -380,36 +478,42 @@ class QueueAdminTests(unittest.TestCase):
         ):
             with pytest.raises(Failure, match="INVALID_QUEUE_CANCEL_BATCH"):
                 self.api.cancel_batch(bad)
-        assert self.store.get(batch[0]["job_id"])["state"] == "queued"
+        assert self.store.get(cast("str", batch[0]["job_id"]))["state"] == "queued"
 
     def test_bulk_maximum_stays_inside_fixed_http_body_and_response_bounds(self) -> None:
         """The bulk maximum keeps request body and response within fixed bounds."""
-        from queue_admin import MAX_CANCEL_BATCH
-
         batch = self.seed_batch(MAX_CANCEL_BATCH)
-        assert len(json.dumps({"items": batch}).encode()) < 512000
+        assert len(json.dumps({"items": batch}).encode()) < HTTP_BODY_CAP
         with self.store.db() as c:
             c.execute("UPDATE jobs SET state='processing'")
         result = self.api.cancel_batch({"items": batch})
-        assert len(result["skipped"]) == MAX_CANCEL_BATCH
-        assert len(json.dumps(result).encode()) < 512000
+        assert len(cast("list[object]", result["skipped"])) == MAX_CANCEL_BATCH
+        assert len(json.dumps(result).encode()) < HTTP_BODY_CAP
 
     def test_query_and_cancel_validation(self) -> None:
         """Query and cancel endpoints validate their inputs and reject bad requests."""
-        for bad in (
-            {"state": "all;DROP TABLE jobs"},
-            {"limit": True},
-            {"limit": 101},
-            {"offset": -1},
-        ):
+        invalid_queries = cast(
+            "tuple[dict[str, object], ...]",
+            (
+                {"state": "all;DROP TABLE jobs"},
+                {"limit": True},
+                {"limit": 101},
+                {"offset": -1},
+            ),
+        )
+        for bad in invalid_queries:
             with pytest.raises(Failure, match="INVALID_QUEUE_QUERY"):
                 self.api.list(bad)
-        for bad in (
-            {},
-            {"job_id": self.key, "expected_updated": float("nan")},
-            {"job_id": self.key, "expected_updated": True},
-            {"job_id": "../", "expected_updated": 1},
-        ):
+        invalid_cancels = cast(
+            "tuple[dict[str, object], ...]",
+            (
+                {},
+                {"job_id": self.key, "expected_updated": float("nan")},
+                {"job_id": self.key, "expected_updated": True},
+                {"job_id": "../", "expected_updated": 1},
+            ),
+        )
+        for bad in invalid_cancels:
             with pytest.raises(Failure, match="INVALID_QUEUE_CANCEL"):
                 self.api.cancel(bad)
 

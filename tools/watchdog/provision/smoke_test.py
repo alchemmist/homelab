@@ -10,6 +10,7 @@ import sqlite3
 import subprocess
 import tempfile
 import time
+from collections.abc import Sequence
 from pathlib import Path
 
 NAMESPACE = "homelab-vpn-smoke"
@@ -28,15 +29,15 @@ WORKLOADS = [
 ]
 
 
-def run(*args, timeout=45):
-    """Execute the run operation."""
+def run(*args: str, timeout: float = 45) -> str:
+    """Run a fixed-argv command and return its trimmed stdout."""
     return subprocess.run(
         args, check=True, capture_output=True, text=True, timeout=timeout
     ).stdout.strip()
 
 
-def copy_directory(source, destination) -> None:
-    """Execute the copy_directory operation."""
+def copy_directory(source: str | Path, destination: Path) -> None:
+    """Copy the staged source tree, or create an empty directory."""
     source = Path(source)
     if source.is_dir():
         shutil.copytree(source, destination, symlinks=False)
@@ -44,22 +45,24 @@ def copy_directory(source, destination) -> None:
         destination.mkdir()
 
 
-def backup_database(source, destination) -> None:
-    """Execute the backup_database operation."""
+def backup_database(source: Path, destination: Path) -> None:
+    """Copy the live sqlite database and prove the copy answers quick_check."""
     source = Path(source)
     if not source.is_file() or source.stat().st_size == 0:
         msg = "Live database is missing or empty"
         raise RuntimeError(msg)
-    with sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=10) as original:
-        with sqlite3.connect(destination) as backup:
-            original.backup(backup)
-            if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
-                msg = "Smoke database integrity check failed"
-                raise RuntimeError(msg)
+    with (
+        sqlite3.connect(source.as_uri() + "?mode=ro", uri=True, timeout=10) as original,
+        sqlite3.connect(destination) as backup,
+    ):
+        original.backup(backup)
+        if backup.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
+            msg = "Smoke database integrity check failed"
+            raise RuntimeError(msg)
 
 
-def launch(unit, properties, executable, *arguments) -> None:
-    """Execute the launch operation."""
+def launch(unit: str, properties: list[str], executable: str, *arguments: str) -> None:
+    """Start one isolated systemd-run unit with the pinned properties."""
     command = [
         "systemd-run",
         "--quiet",
@@ -83,14 +86,13 @@ def verify_environment(runtime_root: Path) -> None:
         msg = "Smoke test requires root"
         raise RuntimeError(msg)
     os.umask(0o077)
-    if runtime_root != ROOT:
-        if (
-            runtime_root.is_symlink()
-            or runtime_root.parent != ROOT
-            or not runtime_root.name.startswith("staged-")
-        ):
-            msg = "Unowned candidate runtime root"
-            raise RuntimeError(msg)
+    if runtime_root != ROOT and (
+        runtime_root.is_symlink()
+        or runtime_root.parent != ROOT
+        or not runtime_root.name.startswith("staged-")
+    ):
+        msg = "Unowned candidate runtime root"
+        raise RuntimeError(msg)
     namespaces = json.loads(run("ip", "-j", "netns", "list"))
     if any(item["name"] == NAMESPACE for item in namespaces):
         msg = "Smoke namespace already exists; refusing to modify it"
@@ -102,16 +104,21 @@ def verify_environment(runtime_root: Path) -> None:
             raise RuntimeError(msg)
 
 
-def stage_workloads(
-    workloads: list[tuple[str, str, str, str, object, str]], temporary: Path
-) -> tuple[Path, Path]:
+Workload = tuple[str, str, str, str, Path, str]
+
+
+def stage_workloads(workloads: Sequence[Workload], temporary: Path) -> tuple[Path, Path]:
     """Copy databases, certificates and binaries into the sandbox."""
     for name, db, cert, acme, binaries, _zone in workloads:
         target = temporary / name
         target.mkdir()
         (target / "db").mkdir()
         backup_database(Path(db) / "x-ui.db", target / "db/x-ui.db")
-        for source, relative in ((cert, "cert"), (acme, "acme"), (binaries, "bin")):
+        for source, relative in (
+            (cert, "cert"),
+            (acme, "acme"),
+            (binaries, "bin"),
+        ):
             copy_directory(source, target / relative)
     storage = temporary / "caddy-storage"
     copy_directory("/srv/caddy/data/caddy", storage)
@@ -130,7 +137,7 @@ def launch_workloads(
     runtime_root: Path,
     temporary: Path,
     caddyfile: Path,
-    workloads: list[tuple[str, str, str, str, object, str]],
+    workloads: Sequence[Workload],
 ) -> list[str]:
     """Start the isolated primary and Caddy units, returning their names."""
     started = []
@@ -194,6 +201,7 @@ def wait_for_health(configuration: Path) -> None:
             capture_output=True,
             text=True,
             timeout=45,
+            check=False,
         )
         if result.returncode == 0:
             break
@@ -211,16 +219,17 @@ def cleanup(
         try:
             if run("systemctl", "show", unit, "--property=LoadState", "--value") != "not-found":
                 run("systemctl", "stop", unit)
-        except Exception:
+        except (OSError, subprocess.SubprocessError):
             cleanup_errors.append("Could not stop " + unit)
     if namespace_created and not cleanup_errors:
         try:
             remaining = run("ip", "netns", "pids", NAMESPACE)
             if remaining:
-                msg = "Smoke namespace still has processes"
-                raise RuntimeError(msg)
-            run("ip", "netns", "delete", NAMESPACE)
-        except Exception:
+                # The pinned stop error path of the original busy-namespace raise.
+                cleanup_errors.append("Could not remove isolated network namespace")
+            else:
+                run("ip", "netns", "delete", NAMESPACE)
+        except (OSError, subprocess.SubprocessError):
             cleanup_errors.append("Could not remove isolated network namespace")
     if not cleanup_errors:
         shutil.rmtree(temporary)
@@ -230,8 +239,8 @@ def cleanup(
         )
 
 
-def main(runtime_root=ROOT) -> None:
-    """Execute the main operation."""
+def main(runtime_root: Path = ROOT) -> None:
+    """Run the isolated end-to-end smoke pass from the verified environment."""
     runtime_root = Path(runtime_root)
     verify_environment(runtime_root)
     workloads = [

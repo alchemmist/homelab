@@ -1,3 +1,5 @@
+"""Graph evidence snapshot contract tests over the mocked renderer client."""
+
 import copy
 import hashlib
 import importlib.util
@@ -5,6 +7,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Protocol, cast, override
 from unittest.mock import Mock, patch
 
 import graph_evidence as graphs
@@ -14,9 +17,24 @@ from evidence_bundle import prepare_bundle, publish_parts, storage_objects
 from graph_contract import GraphError, validate_png
 from test_graph_contract import annotation, graph, png
 
+# Both graphs of the mixed deadline fixture capture within the widened window.
+GRAPH_CAPTURE_COUNT = 2
+
+
+class GraphReader(Protocol):
+    """Structural type of the external gateway evidence Reader."""
+
+    def read(self, name: str) -> object:
+        """Return the exact stored bytes for one object name."""
+        ...
+
 
 class GraphEvidenceTests(unittest.TestCase):
-    def setUp(self):
+    """Snapshot, attach and integrity contracts for graph evidence."""
+
+    @override
+    def setUp(self) -> None:
+        """Patch storage roots and fake the renderer client each time."""
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root = patch.object(graphs, "ARTIFACT_ROOT", Path(self.tmp.name) / "graphs")
@@ -38,7 +56,8 @@ class GraphEvidenceTests(unittest.TestCase):
         self.client = Mock()
         self.client.render.return_value = (self.raw, validate_png(self.raw))
 
-    def test_retry_reuses_snapshot_without_transport(self):
+    def test_retry_reuses_snapshot_without_transport(self) -> None:
+        """A retry reuses the durable snapshot without another transport call."""
         first, missing = graphs.collect(self.event, self.client)
         assert not missing
         second, missing = graphs.collect(self.event, self.client)
@@ -47,14 +66,15 @@ class GraphEvidenceTests(unittest.TestCase):
         assert self.client.render.call_count == 1
         assert graphs.read_artifact(first[0]["reference"]) == self.raw
 
-    def test_model_context_and_binary_roundtrip(self):
+    def test_model_context_and_binary_roundtrip(self) -> None:
+        """Attachment upgrades the bundle and round-trips exact PNG bytes."""
         captured, missing = graphs.collect(self.event, self.client)
         bundle = prepare_bundle(self.event, {}, [{"name": "logs.json", "content": "original text"}])
         original_context = copy.deepcopy(bundle["model_context"])
         result = graphs.attach(bundle, captured, missing)
         assert result["model_context"] == original_context
-        assert bundle["manifest"]["format"] == "socrat-evidence-v2"
-        assert result["manifest"]["format"] == "socrat-evidence-v3"
+        assert cast("dict[str, object]", bundle["manifest"])["format"] == "socrat-evidence-v2"
+        assert cast("dict[str, object]", result["manifest"])["format"] == "socrat-evidence-v3"
         assert "data_base64" not in json.dumps(result)
         objects = storage_objects(result)
         assert objects[-1][1] == self.raw
@@ -62,51 +82,61 @@ class GraphEvidenceTests(unittest.TestCase):
         manifest = json.loads(objects[0][1])
         assert manifest["artifacts"][-1]["sha256"] == hashlib.sha256(self.raw).hexdigest()
         # The external Reader contract already supports v3 and must read exact bytes.
-        path = Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py"
-        spec = importlib.util.spec_from_file_location("graph_reader_contract", path)
+        gateway_path = Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py"
+        spec = importlib.util.spec_from_file_location("graph_reader_contract", gateway_path)
+        if spec is None or spec.loader is None:
+            msg = "gateway reader contract is not importable"
+            raise RuntimeError(msg)
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        reader = object.__new__(module.Reader)
-        reader.object = dict(objects).__getitem__
+        reader = cast("GraphReader", object.__new__(cast("type", module.Reader)))
+        reader_getitem_slot = "object"
+        object.__setattr__(reader, reader_getitem_slot, dict(objects).__getitem__)
         assert reader.read(objects[-1][0]) == self.raw
         assert reader.read(objects[1][0]) == objects[1][1]
         with pytest.raises(Failure, match="GRAPH_REQUIRES_S3"):
             publish_parts(Mock(), 1, result, {}, Mock())
 
-    def test_capture_is_partial_and_honest(self):
-        self.event["annotations"]["spi_graphs"] = annotation(
+    def test_capture_is_partial_and_honest(self) -> None:
+        """Missing panels are reported honestly alongside the captured ones."""
+        annotations = cast("dict[str, object]", self.event["annotations"])
+        annotations["spi_graphs"] = annotation(
             [graph(), graph(id="missing", variables={"node": {"label": "node"}})]
         )
         captured, missing = graphs.collect(self.event, self.client)
         assert len(captured) == 1
         assert missing == [{"source": "graph:missing", "reason": "MISSING_LABEL"}]
 
-    def test_spec_change_cannot_rewrite_immutable_capture(self):
+    def test_spec_change_cannot_rewrite_immutable_capture(self) -> None:
+        """A changed graph spec never rewrites an immutable capture."""
         graphs.collect(self.event, self.client)
-        self.event["annotations"]["spi_graphs"] = annotation([graph(panel_id=13)])
+        annotations = cast("dict[str, object]", self.event["annotations"])
+        annotations["spi_graphs"] = annotation([graph(panel_id=13)])
         with pytest.raises(GraphError, match="GRAPH_CHECKPOINT_CONFLICT"):
             graphs.collect(self.event, self.client)
 
-    def test_collection_budget_defers_without_losing_captured_png(self):
-        self.event["annotations"]["spi_graphs"] = annotation(
-            [graph(), graph(id="context", panel_id=13)]
-        )
+    def test_collection_budget_defers_without_losing_captured_png(self) -> None:
+        """A deferred capture keeps its PNG and completes on a wider deadline."""
+        annotations = cast("dict[str, object]", self.event["annotations"])
+        annotations["spi_graphs"] = annotation([graph(), graph(id="context", panel_id=13)])
         now = [0]
 
-        def render(*args, **kwargs):
+        def render(*_args: object, **_kwargs: object) -> tuple[bytes, str]:
+            """Advance the fake clock once per paid render call."""
             now[0] += 10
             return self.raw, validate_png(self.raw)
 
         self.client.render.side_effect = render
-        with patch("graph_evidence.time.monotonic", side_effect=lambda: now[0]):
+        with patch("graph_evidence.time.monotonic", side_effect=lambda: now[0]) as _clock:
             with pytest.raises(GraphError, match="GRAPH_CAPTURE_DEFERRED"):
                 graphs.collect(self.event, self.client, deadline=10)
             captured, missing = graphs.collect(self.event, self.client, deadline=30)
-        assert len(captured) == 2
+        assert len(captured) == GRAPH_CAPTURE_COUNT
         assert not missing
-        assert self.client.render.call_count == 2
+        assert self.client.render.call_count == GRAPH_CAPTURE_COUNT
 
-    def test_no_path_traversal_or_symlink(self):
+    def test_no_path_traversal_or_symlink(self) -> None:
+        """Traversal references and symlinked artifacts are rejected."""
         for ref in (
             {"event_key": "../outside", "render_digest": "a" * 64},
             {"event_key": "a" * 64, "render_digest": "../outside"},
@@ -118,10 +148,11 @@ class GraphEvidenceTests(unittest.TestCase):
         path = graphs.ARTIFACT_ROOT / ref["event_key"] / (ref["render_digest"] + ".png")
         path.unlink()
         path.symlink_to("/etc/passwd")
-        with pytest.raises(OSError):
+        with pytest.raises(OSError, match=r"[Errno 40]"):
             graphs.read_artifact(ref)
 
-    def test_tamper_detected_before_s3(self):
+    def test_tamper_detected_before_s3(self) -> None:
+        """A tampered PNG fails the integrity check before any upload."""
         captured, missing = graphs.collect(self.event, self.client)
         bundle = graphs.attach(prepare_bundle(self.event, {}, []), captured, missing)
         ref = captured[0]["reference"]

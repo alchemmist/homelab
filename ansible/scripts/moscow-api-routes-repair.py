@@ -19,12 +19,14 @@ PEERS = {
 }
 
 
-def run(*args):
+def run(*args: str) -> str:
+    """Return the reviewed subprocess stdout after a checked run."""
     return subprocess.run(args, check=True, text=True, capture_output=True, timeout=10).stdout
 
 
-def allowed_ips(text):
-    result = {}
+def allowed_ips(text: str) -> dict[str, list[str]]:
+    """Parse the live wg allowed-ips listing into a peer mapping."""
+    result: dict[str, list[str]] = {}
     for line in text.splitlines():
         fields = line.split()
         if not fields:
@@ -36,9 +38,10 @@ def allowed_ips(text):
     return result
 
 
-def project(text):
-    blocks = []
-    current = []
+def project(text: str) -> tuple[list[list[str]], dict[str, list[str]]]:
+    """Split the boot config into blocks and parse its peer AllowedIPs."""
+    blocks: list[list[str]] = []
+    current: list[str] = []
     for line in text.splitlines(keepends=True):
         if line.strip().startswith("[") and current:
             blocks.append(current)
@@ -87,12 +90,15 @@ def _render_config(blocks: list[list[str]], after: dict[str, list[str]]) -> str:
         key = fields.get("PublicKey")
         for line in block:
             if key in PEERS and line.split("=", 1)[0].strip() == "AllowedIPs":
-                line = "AllowedIPs = " + ", ".join(after[key]) + "\n"
-            output.append(line)
+                emitted = "AllowedIPs = " + ", ".join(after[key]) + "\n"
+            else:
+                emitted = line
+            output.append(emitted)
     return "".join(output)
 
 
-def candidate(text, runtime):
+def candidate(text: str, runtime: dict[str, list[str]]) -> tuple[str, dict[str, list[str]]]:
+    """Return the repaired config text and the expected post-apply peers."""
     blocks, peers = project(text)
     if peers != runtime:
         msg = "Boot/runtime AllowedIPs drift"
@@ -108,14 +114,15 @@ def candidate(text, runtime):
     return _render_config(blocks, after), after
 
 
-def atomic(path, data) -> None:
+def atomic(path: pathlib.Path, data: bytes) -> None:
+    """Publish file bytes atomically with the durable dir sync."""
     temp = path.with_name(path.name + ".repair-tmp")
     with temp.open("xb") as stream:
         stream.write(data)
         stream.flush()
         os.fsync(stream.fileno())
-    os.chmod(temp, 0o600)
-    os.replace(temp, path)
+    temp.chmod(0o600)
+    temp.replace(path)
     fd = os.open(path.parent, os.O_DIRECTORY)
     os.fsync(fd)
     os.close(fd)
@@ -188,7 +195,8 @@ def _verify_routes() -> None:
             pass
 
 
-def repair(apply=False):
+def repair(*, apply: bool = False) -> dict[str, object]:
+    """Run the reviewed additive repair and report its durable intent."""
     old, text = _refuse_unsafe_context()
     runtime = allowed_ips(run("wg", "show", "wg-socrat", "allowed-ips"))
     new, after = candidate(text, runtime)
@@ -222,4 +230,4 @@ if __name__ == "__main__":
     # Serialize the complete read/modify/write with the local relay controller.
     with pathlib.Path("/var/lib/homelab-vpn-transit/relay-failover/lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        print(json.dumps(repair(args.apply)))
+        print(json.dumps(repair(apply=args.apply)))

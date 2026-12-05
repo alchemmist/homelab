@@ -9,16 +9,22 @@ stored checksum over the bytes they just read.
 
 from __future__ import annotations
 
+import base64
+import importlib.util
 import json
 import sys
+import tempfile
+import time
 import unittest
+from copy import deepcopy
 from pathlib import Path
+from typing import Protocol, TypedDict, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 import pytest
-from core import Failure, digest
+from core import REPORT_SCHEMA, Failure, Store, digest
 from evidence_bundle import (
     PART_SIZE,
     index_markdown,
@@ -26,16 +32,96 @@ from evidence_bundle import (
     prepare_bundle,
     publish_parts,
     redact,
+    trusted_comment,
 )
+from grafana_links import repair_markdown_links, require_explore_login
+from integrations import GitHub, Model
 from provenance import DeploymentCollector
+from service import Engine
 from telemetry import (
     MAX_REQUESTS,
     MAX_WINDOW_SECONDS,
     TelemetryCollector,
+    _project_trace,
     absolute_window,
     grafana_explore_url,
 )
-from test_triage import event
+from test_triage import event, report
+
+# Constants pinned by these contract tests.
+GITHUB_BODY_LIMIT = 65536
+PROVENANCE_READ_STEPS = 3
+OWNER_CHAIN_LENGTH = 2
+PRIMARY_MARKER_NUMBER = 9
+MODEL_COMPLETION_CALLS = 2
+SQLITE_TEMP_STORE_MEMORY = 2
+SOURCE_FRAGMENT_REQUESTS = 1
+
+
+class BundleArtifact(TypedDict):
+    """Manifest entry describing one bundled artifact."""
+
+    sha256: str
+    truncated: bool
+
+
+class BundleManifest(TypedDict):
+    """Manifest listing the artifacts and links of a bundle."""
+
+    artifacts: list[BundleArtifact]
+    links: list[dict[str, str]]
+
+
+class BundlePart(TypedDict):
+    """Source excerpt staged into the diagnostic bundle."""
+
+    id: str
+    text: str
+    marker: str
+
+
+class Bundle(TypedDict):
+    """Diagnostic bundle: manifest plus excerpt parts."""
+
+    manifest: BundleManifest
+    parts: list[BundlePart]
+
+
+class TelemetryArtifact(TypedDict):
+    """Telemetry record for one collected artifact."""
+
+    name: str
+
+
+class TelemetryGap(TypedDict):
+    """Reason a telemetry artifact could not be collected."""
+
+    reason: str
+
+
+class TelemetryResult(TypedDict):
+    """Telemetry collection result with artifacts, links and gaps."""
+
+    artifacts: list[TelemetryArtifact]
+    links: list[dict[str, object]]
+    missing: list[TelemetryGap]
+
+
+class ProvenanceResult(TypedDict):
+    """Provenance collection result with artifacts and gaps."""
+
+    artifacts: list[dict[str, object]]
+    missing: list[dict[str, str]]
+
+
+class ReconcileGateway(Protocol):
+    """Duck-type of integrations.GitHub with an injectable comments double."""
+
+    comments: Mock
+
+    def reconcile(self, marker: str, number: int = 0) -> int:
+        """Find the numbered issue's marker comment among trusted authors."""
+        ...
 
 
 class ArtifactTests(unittest.TestCase):
@@ -46,12 +132,15 @@ class ArtifactTests(unittest.TestCase):
     network behaviour.
     """
 
-    def bundle(self, text: str = "diagnostic") -> dict[str, object]:
+    def bundle(self, text: str = "diagnostic") -> Bundle:
         """Build a one-artifact bundle around the shared sample failure event."""
-        return prepare_bundle(
-            event(),
-            {"window": {"start": 1, "end": 2}},
-            [{"name": "logs.json", "content": text, "source": {"query": "test"}}],
+        return cast(
+            "Bundle",
+            prepare_bundle(
+                event(),
+                {"window": {"start": 1, "end": 2}},
+                [{"name": "logs.json", "content": text, "source": {"query": "test"}}],
+            ),
         )
 
     def test_recursive_redaction_keeps_topology(self) -> None:
@@ -59,7 +148,10 @@ class ArtifactTests(unittest.TestCase):
         raw = {
             "password": "very confidential",
             "token": "abcdef",
-            "stack": 'host=10.250.0.1 api_key="two words"\nCookie: foo=bar; session=abc\nAuthorization: Bearer abcdef\npostgres://user:pass@db/foo',
+            "stack": (
+                'host=10.250.0.1 api_key="two words"\nCookie: foo=bar; session=abc\n'
+                "Authorization: Bearer abcdef\npostgres://user:pass@db/foo"
+            ),
             "pem": "-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----",
             "safe": "socrat-1",
         }
@@ -101,7 +193,7 @@ class ArtifactTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.return_value = {"html_url": "https://github.com/a/b/issues/1#issuecomment-1"}
         b = self.bundle()
-        state = {}
+        state: dict[str, object] = {}
         save = Mock()
         publish_parts(g, 9, b, state, save)
         n = g.request.call_count
@@ -119,7 +211,7 @@ class ArtifactTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.side_effect = Failure("UPSTREAM_TIMEOUT")
         b = self.bundle()
-        state = {}
+        state: dict[str, object] = {}
         save = Mock()
         with pytest.raises(Failure):
             publish_parts(g, 9, b, state, save)
@@ -144,7 +236,7 @@ class ArtifactTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.side_effect = Failure("HTTP_500")
         b = self.bundle()
-        state = {}
+        state: dict[str, object] = {}
         save = Mock()
         with pytest.raises(Failure):
             publish_parts(g, 9, b, state, save)
@@ -172,7 +264,7 @@ class ArtifactTests(unittest.TestCase):
         g = Mock()
         g.comments.return_value = []
         g.request.side_effect = Failure("HTTP_429")
-        progress = {}
+        progress: dict[str, object] = {}
         with pytest.raises(Failure):
             publish_parts(g, 9, self.bundle(), progress, Mock())
         assert "pending" not in progress
@@ -206,10 +298,10 @@ class TelemetryTests(unittest.TestCase):
 
     def response(
         self,
-        unused_method: str,
+        _unused_method: str,
         url: str,
-        *unused_args: object,
-        **unused_kw: object,
+        *_unused_args: object,
+        **_unused_kw: object,
     ) -> dict[str, object]:
         """Answer a Grafana-shaped request from a fixed Tempo, Loki and trace script."""
         if "/api/search?" in url:
@@ -248,15 +340,15 @@ class TelemetryTests(unittest.TestCase):
             }
         return {"data": {"result": []}}
 
-    def collect(self, labels: dict[str, str] | None = None) -> tuple[Mock, dict[str, object]]:
+    def collect(self, labels: dict[str, str] | None = None) -> tuple[Mock, TelemetryResult]:
         """Run the collector against the scripted double with a pinned clock."""
         h = Mock()
         h.request.side_effect = self.response
         e = event()
-        e["labels"].update(labels or {})
+        cast("dict[str, object]", e["labels"]).update(labels or {})
         with patch("telemetry.time.time", return_value=1793711400):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(e, {})
-        return h, r
+        return h, cast("TelemetryResult", r)
 
     def test_log_trace_discovery_and_bounds(self) -> None:
         """Find a trace through logs, link it, and stay inside the request cap."""
@@ -284,7 +376,7 @@ class TelemetryTests(unittest.TestCase):
     def test_window_capping(self) -> None:
         """Cap an open-ended window and say that the cap was applied."""
         w = absolute_window("2026-11-03T00:00:00Z", None, 1793711400)
-        assert w["end"] - w["start"] <= MAX_WINDOW_SECONDS
+        assert cast("int", w["end"]) - cast("int", w["start"]) <= MAX_WINDOW_SECONDS
         assert w["span_capped"]
 
     def test_failed_source_not_empty_success(self) -> None:
@@ -293,12 +385,10 @@ class TelemetryTests(unittest.TestCase):
         h.request.side_effect = Failure("HTTP_403")
         with patch("telemetry.time.time", return_value=1793711400):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(event(), {})
-        assert any(x["reason"] == "HTTP_403" for x in r["missing"])
+        assert any(x["reason"] == "HTTP_403" for x in cast("TelemetryResult", r)["missing"])
 
     def test_trace_exception_events_and_resource_version(self) -> None:
         """Project a trace's exception text and version while dropping secret attributes."""
-        from telemetry import _project_trace
-
         raw = {
             "resourceSpans": [
                 {
@@ -335,7 +425,10 @@ class TelemetryTests(unittest.TestCase):
             ]
         }
         value = _project_trace(raw, "a" * 32)
-        assert value["spans"][0]["resource_context"]["service.version"] == "v1.2"
+        assert value is not None
+        spans = cast("list[dict[str, object]]", value["spans"])
+        context = cast("dict[str, object]", spans[0]["resource_context"])
+        assert context["service.version"] == "v1.2"
         assert "Traceback: real error" in json.dumps(value)
         assert "hidden" not in json.dumps(value)
 
@@ -348,7 +441,9 @@ class TelemetryTests(unittest.TestCase):
         }
         with patch("telemetry.time.time", return_value=1793711400):
             r = TelemetryCollector(h, "http://grafana", "fake").collect(event(), {})
-        assert any(x["reason"] == "NO_MATCHING_LINES" for x in r["missing"])
+        assert any(
+            x["reason"] == "NO_MATCHING_LINES" for x in cast("TelemetryResult", r)["missing"]
+        )
 
 
 class ProvenanceTests(unittest.TestCase):
@@ -411,17 +506,21 @@ class ProvenanceTests(unittest.TestCase):
             },
         ]
         e = event()
-        e["labels"]["pod"] = "pod"
-        r = DeploymentCollector(reader=reader).collect(e)
-        assert reader.call_count == 3
-        assert len(r["artifacts"][0]["content"]["workloads"][0]["owner_chain"]) == 2
+        cast("dict[str, object]", e["labels"])["pod"] = "pod"
+        r = cast("ProvenanceResult", DeploymentCollector(reader=reader).collect(e))
+        assert reader.call_count == PROVENANCE_READ_STEPS
+        first = r["artifacts"][0]
+        content = cast("dict[str, object]", first["content"])
+        workloads = cast("list[dict[str, object]]", content["workloads"])
+        owner_chain = cast("list[object]", workloads[0]["owner_chain"])
+        assert len(owner_chain) == OWNER_CHAIN_LENGTH
 
     def test_invalid_scope_no_read(self) -> None:
         """Refuse any Kubernetes read for a namespace that is not a safe token."""
         reader = Mock()
         e = event()
-        e["labels"]["namespace"] = "../secrets"
-        r = DeploymentCollector(reader=reader).collect(e)
+        cast("dict[str, object]", e["labels"])["namespace"] = "../secrets"
+        r = cast("ProvenanceResult", DeploymentCollector(reader=reader).collect(e))
         reader.assert_not_called()
         assert r["missing"][0]["reason"] == "INVALID_WORKLOAD_SCOPE"
 
@@ -429,14 +528,12 @@ class ProvenanceTests(unittest.TestCase):
         """Skip provenance collection for a systemd unit rather than a pod."""
         reader = Mock()
         e = event()
-        e["labels"]["name"] = "otel.service"
+        cast("dict[str, object]", e["labels"])["name"] = "otel.service"
         DeploymentCollector(reader=reader).collect(e)
         reader.assert_not_called()
 
     def test_immutable_gitops_digest_mapping(self) -> None:
         """Resolve a running digest to its declared source revision in GitOps."""
-        import base64
-
         digest = "sha256:" + "b" * 64
         revision = "c" * 40
         ref = "d" * 40
@@ -458,21 +555,19 @@ class ProvenanceTests(unittest.TestCase):
         ]
         h = Mock()
         h.request.return_value = {"sha": revision}
-        r = DeploymentCollector(h, g).gitops_source(
-            "homelab/socrat-bot",
-            {
-                "image": "harbor.socrat.alchemmist.xyz/homelab/socrat-bot@" + digest,
-                "imageID": "child-digest",
-            },
-        )
-        assert r["content"]["declared_source_revision"] == revision
-        assert not r["content"]["source_equivalence_proven"]
-        assert ref in r["content"]["release_manifest_url"]
+        workload: dict[str, object] = {
+            "image": "harbor.socrat.alchemmist.xyz/homelab/socrat-bot@" + digest,
+            "imageID": "child-digest",
+        }
+        r = DeploymentCollector(h, g).gitops_source("homelab/socrat-bot", workload)
+        assert r is not None
+        content = cast("dict[str, object]", r["content"])
+        assert content["declared_source_revision"] == revision
+        assert not content["source_equivalence_proven"]
+        assert ref in cast("str", content["release_manifest_url"])
 
     def test_different_digest_cannot_claim_main_is_deployed(self) -> None:
         """Return no source claim when the deployed digest is absent from GitOps."""
-        import base64
-
         text = (
             "image:\n  repository: harbor.socrat.alchemmist.xyz/homelab/socrat-bot\n  tag: "
             + "c" * 40
@@ -490,17 +585,15 @@ class ProvenanceTests(unittest.TestCase):
             },
         ]
         h = Mock()
-        r = DeploymentCollector(h, g).gitops_source(
-            "homelab/socrat-bot",
-            {"image": "harbor.socrat.alchemmist.xyz/homelab/socrat-bot@sha256:" + "b" * 64},
-        )
+        workload: dict[str, object] = {
+            "image": "harbor.socrat.alchemmist.xyz/homelab/socrat-bot@sha256:" + "b" * 64
+        }
+        r = DeploymentCollector(h, g).gitops_source("homelab/socrat-bot", workload)
         assert r is None
         h.request.assert_not_called()
 
     def test_source_excerpt_is_pinned_and_traversal_rejected(self) -> None:
         """Fetch source fragments at the pinned ref and reject path traversal."""
-        import base64
-
         ref = "c" * 40
         h = Mock()
         h.request.return_value = {
@@ -509,7 +602,7 @@ class ProvenanceTests(unittest.TestCase):
             "content": base64.b64encode(b"line one\nline two").decode(),
             "sha": "blob",
         }
-        proof = {
+        proof: dict[str, object] = {
             "artifacts": [
                 {
                     "name": "deployed-source-gitops.json",
@@ -520,24 +613,24 @@ class ProvenanceTests(unittest.TestCase):
                 }
             ]
         }
-        r = DeploymentCollector(h).source_fragments(
-            proof,
-            {
-                "artifacts": [
-                    {"content": "File /app/socrat_bot/main.py, line 2; socrat_bot/../secret.py"}
-                ]
-            },
-        )
-        assert h.request.call_count == 1
-        assert "?ref=" + ref in h.request.call_args.args[1]
-        assert "line two" in r["artifacts"][0]["content"]["excerpt"]
+        telemetry: dict[str, object] = {
+            "artifacts": [
+                {"content": "File /app/socrat_bot/main.py, line 2; socrat_bot/../secret.py"}
+            ]
+        }
+        r = DeploymentCollector(h).source_fragments(proof, telemetry)
+        assert h.request.call_count == SOURCE_FRAGMENT_REQUESTS
+        assert "?ref=" + ref in cast("str", h.request.call_args.args[1])
+        artifacts = cast("list[dict[str, object]]", r["artifacts"])
+        excerpt = cast("dict[str, object]", artifacts[0]["content"])
+        assert "line two" in cast("str", excerpt["excerpt"])
 
     def test_absent_identity_explicit(self) -> None:
         """Report a missing Kubernetes read identity rather than reading blindly."""
         e = event()
-        e["labels"]["pod"] = "app"
+        cast("dict[str, object]", e["labels"])["pod"] = "app"
         with patch("provenance.ROOT", Path("/nonexistent")):
-            r = DeploymentCollector().collect(e)
+            r = cast("ProvenanceResult", DeploymentCollector().collect(e))
         assert r["missing"][0]["reason"] == "KUBERNETES_READ_IDENTITY_MISSING"
 
 
@@ -546,12 +639,6 @@ class EngineArtifactTests(unittest.TestCase):
 
     def test_primary_is_not_repeated_after_artifact_timeout(self) -> None:
         """Resume publication after a timeout without recreating the primary issue."""
-        import tempfile
-
-        from core import Store
-        from service import Engine
-        from test_triage import report
-
         with tempfile.TemporaryDirectory() as folder:
             store = Store(Path(folder) / "db")
             g = Mock()
@@ -570,14 +657,16 @@ class EngineArtifactTests(unittest.TestCase):
             evidence.collect.return_value = {"bundle": bundle}
             engine = Engine(store, g, model, evidence, write=True)
             store.enqueue(e)
-            key = store.claim()["job_id"]
+            key = cast("str", store.claim()["job_id"])
             for stage in ("match", "collect", "analyze"):
                 engine.run(stage, key)
             with pytest.raises(Failure):
                 engine.run("publish", key)
             saved = store.get(key)
-            marker = saved["result"]["artifact_publication"]["pending"]
-            assert json.loads(saved["intent"])["primary_done"]
+            result = cast("dict[str, object]", saved["result"])
+            marker = cast("dict[str, object]", result["artifact_publication"])["pending"]
+            intent = json.loads(cast("str", saved["intent"]))
+            assert cast("dict[str, object]", intent)["primary_done"]
             g.comments.return_value = [
                 {
                     "body": marker,
@@ -602,10 +691,10 @@ class DownloadTests(unittest.TestCase):
 
     def test_roundtrip_and_checksum(self) -> None:
         """Reconstruct a bundle from comment parts and reject a tampered body."""
-        import importlib.util
-
         path = Path(__file__).resolve().parents[2] / "integrations/evidence/download.py"
         spec = importlib.util.spec_from_file_location("spi_download", path)
+        assert spec is not None
+        assert spec.loader is not None
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         e = event()
@@ -626,7 +715,8 @@ class DownloadTests(unittest.TestCase):
         ]
         files = module.reconstruct(comments, e["event_key"])
         assert json.loads(files["E001-logs.json"]) == "line one\nline two ` data"
-        comments[1]["body"] = comments[1]["body"].replace("line one", "tampered")
+        tampered = cast("str", comments[1]["body"]).replace("line one", "tampered")
+        comments[1]["body"] = tampered
         with pytest.raises(ValueError, match="CHECKSUM"):
             module.reconstruct(comments, e["event_key"])
 
@@ -637,7 +727,7 @@ class DownloadTests(unittest.TestCase):
         g.comments.return_value = []
         g.request.return_value = {}
         publish_parts(g, 9, bundle, {}, Mock())
-        assert all(len(x.args[2]["body"]) < 65536 for x in g.request.call_args_list)
+        assert all(len(x.args[2]["body"]) < GITHUB_BODY_LIMIT for x in g.request.call_args_list)
 
 
 class ModelEvidenceTests(unittest.TestCase):
@@ -645,12 +735,6 @@ class ModelEvidenceTests(unittest.TestCase):
 
     def test_facts_require_valid_existing_evidence_ids(self) -> None:
         """Reject a model report that cites an evidence id not in the index."""
-        import time
-
-        from core import REPORT_SCHEMA
-        from integrations import Model
-        from test_triage import report
-
         bad = report()
         bad["facts"] = ["A guessed fact [E999]"]
         good = report()
@@ -667,7 +751,7 @@ class ModelEvidenceTests(unittest.TestCase):
             time.monotonic() + 20,
         )
         assert result == good
-        assert h.request.call_count == 2
+        assert h.request.call_count == MODEL_COMPLETION_CALLS
 
 
 class PrimaryReconciliationTests(unittest.TestCase):
@@ -675,22 +759,18 @@ class PrimaryReconciliationTests(unittest.TestCase):
 
     def test_issue_without_app_metadata_uses_immutable_bot_id(self) -> None:
         """Trust a bot comment by immutable id when app metadata is absent."""
-        from evidence_bundle import trusted_comment
-
         assert trusted_comment({"user": {"id": 351189559, "type": "Bot", "login": "renamed"}})
         assert not trusted_comment({"user": {"id": 123, "type": "Bot", "login": "socrat-bot[bot]"}})
 
     def test_primary_marker_requires_actual_app_author(self) -> None:
         """Reconcile the marker only when the comment came from the GitHub app."""
-        from integrations import GitHub
-
-        g = GitHub(Mock(), "/unused")
+        g = cast("ReconcileGateway", GitHub(Mock(), "/unused"))
         g.comments = Mock(return_value=[{"body": "marker", "user": {"type": "User"}}])
-        assert g.reconcile("marker", 9) == 0
+        assert g.reconcile("marker", PRIMARY_MARKER_NUMBER) == 0
         g.comments.return_value = [
             {"body": "marker", "user": {"type": "Bot"}, "performed_via_github_app": {"id": 5569869}}
         ]
-        assert g.reconcile("marker", 9) == 9
+        assert g.reconcile("marker", PRIMARY_MARKER_NUMBER) == PRIMARY_MARKER_NUMBER
 
 
 class SQLiteTempStoreTests(unittest.TestCase):
@@ -698,19 +778,18 @@ class SQLiteTempStoreTests(unittest.TestCase):
 
     def test_all_connections_use_memory_temp_store(self) -> None:
         """Run the SQLite store on an in-memory temp store and recover the job."""
-        import tempfile
-
-        from core import Store
-
         with tempfile.TemporaryDirectory() as d:
             store = Store(Path(d) / "db")
-            if not store.pg_url:
+            postgres_url = cast("str | None", getattr(store, "pg_url", None))
+            if not postgres_url:
                 with store.db() as c:
-                    assert c.execute("pragma temp_store").fetchone()[0] == 2
+                    # 2 selects the in-memory SQLite temp backend.
+                    assert c.execute("pragma temp_store").fetchone()[0] == SQLITE_TEMP_STORE_MEMORY
             store.enqueue(event())
             store.claim()
             assert store.recover_on_start() == 1
-            assert store.health()["counts"].get("retry") == 1
+            counts = cast("dict[str, int]", store.health()["counts"])
+            assert counts.get("retry") == 1
 
 
 if __name__ == "__main__":
@@ -744,16 +823,12 @@ class GrafanaLoginLinkTests(unittest.TestCase):
             "https://grafana.socrat.alchemmist.xyz", "tempo", "a" * 32, 10, 20, "query"
         ).replace("&forceLogin=true", "")
         b["manifest"]["links"] = [{"title": "Trace", "url": old}]
-        from copy import deepcopy
-
         snapshot = deepcopy(b)
         assert "forceLogin=true" in index_markdown(b)
         assert b == snapshot
 
     def test_repair_is_idempotent_and_does_not_touch_artifact_json(self) -> None:
         """Repair markdown links idempotently while leaving embedded JSON intact."""
-        from grafana_links import repair_markdown_links
-
         url = grafana_explore_url(
             "https://grafana.socrat.alchemmist.xyz", "loki", '{pod="test"}', 10, 20, "expr"
         ).replace("&forceLogin=true", "")
@@ -765,8 +840,6 @@ class GrafanaLoginLinkTests(unittest.TestCase):
 
     def test_external_origin_unchanged_and_duplicate_flags_removed(self) -> None:
         """Leave a look-alike external host alone and drop duplicate login flags."""
-        from grafana_links import require_explore_login
-
         evil = "https://grafana.socrat.alchemmist.xyz.evil.example/explore?forceLogin=false"
         assert require_explore_login(evil) == evil
         url = (
