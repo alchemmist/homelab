@@ -161,6 +161,108 @@ below are the current inventory so a future pass can start from them.
   `non-isolated-pod`, `env-value-from` and `read-secret-from-env-var`. It is not
   a free lever.
 
+## Third pass: the seven rule classes nobody had audited
+
+29 distinct rules make up the 762. These seven had no residual note at all. All
+counts below are re-derived from renders, and each is dispositioned.
+
+| rule | count | disposition |
+| --- | --- | --- |
+| `access-to-secrets` | 38 | 24 are one chart by design; rest are upstream operators |
+| `privileged-ports` | 11 | 4 chart-side, **needs an image decision**; 7 correctly hardened |
+| `drop-net-raw-capability` | 7 | intentional; the check is a false positive on 5 of them |
+| `access-to-create-pods` | 3 | upstream (cert-manager, prometheus-operator, Rancher hook) |
+| `sensitive-host-mounts` | 3 | node-exporter `/`, `/etc`, `/var/run`/procfs |
+| `host-pid` | 1 | node-exporter, functional |
+| `env-var-secret` | 1 | **false positive, proven** |
+
+### `env-var-secret` on wiki-runtime is provably not a leak
+
+The rule is `template: env-var` with parameters `name: (?i).*secret.*` and
+`value: .+`. It matches on the variable **name** and fires on any non-empty
+**value**; it does not read the value's meaning. The only repository-wide match
+across all 66 own-chart targets is
+
+```
+WIKI_BOOTSTRAP_SECRET_FILE = /run/secrets/bootstrap/token
+```
+
+which is a mount path, backed by the `bootstrap` Secret volume mounted read-only
+at `/run/secrets/bootstrap` (`deploy/wiki-runtime/chart/templates/deployment.yaml:118,157,214`).
+No secret material crosses the environment.
+
+Renaming the variable is not a free fix even though it is one line: the consumer
+is inside the pinned wiki image, which is not in this repository, so the
+environment name is an image contract that cannot be verified offline.
+
+**Correction to this note's earlier wording.** The retracted `read-secret-from-env-var`
+case *was* a path variable; the retraction removed only the claim that the rule
+misfires. `WIKI_BOOTSTRAP_SECRET_FILE` appears **zero** times among the 125
+`read-secret-from-env-var` findings because that rule requires
+`valueFrom.secretKeyRef`/`envFrom.secretRef` and it is a plain `value:` — and
+**one** time as `env-var-secret`, the rule that matches the name alone. The
+"env vars hold paths" observation was true; the conclusion drawn from it about the
+wrong rule was not.
+
+### One finding is a harness artifact, not a duplicate object
+
+`traefik-edge` contributes 24 of the 38 `access-to-secrets` findings, and every one
+of them is reported under the same object name. `metadata.name` is **not**
+colliding by accident: the render contains 24 distinct `Role` objects that share one
+name across 24 different namespaces:
+
+```
+argocd automation blog cats cattle-system cattle-monitoring-system format-quorum
+harbor identity img-proxy llm lms monori pr-agent remark42 socrat-bot socrat-home
+syncthing umami venice-api uptime-kuma wiki wishlist traefik-edge
+```
+
+one per entry of `watchNamespaces` in `charts/traefik-edge/values.yaml`. Since the
+harness attributes findings by object name, the class looks inflated 24x while
+being one intentional RBAC shape. It is already scoped: the values file comment
+says these are *"Frozen legacy discovery grants until the common public replica
+takes ownership"*, and `docs/network/independent-ingress-canary-gates.md` holds
+the owner gates for that migration. Narrowing them ahead of that migration is a
+routing change, not a lint fix.
+
+### `drop-net-raw-capability` is the rule to distrust, not the workloads
+
+`x-ui` (`NET_ADMIN`, `NET_RAW`, hostNetwork) and the five `machine-socrat-*` netbird
+peers (`NET_ADMIN`, `NET_RAW`, `BPF`, `runAsUser: 0`, hostNetwork) all declare
+`drop: [ALL]` and then add exactly what node-local routing needs. The check
+complains about NET_RAW regardless of whether it is required; for a WireGuard
+forwarder that builds and inspects packets it is the workload. NetBird's posture is
+already owner-reviewed in `docs/quality/checkpoints/netbird-manifest-review.md`.
+
+### Four privileged-ports findings are the only new actionable items
+
+| workload | port | pod/container securityContext |
+| --- | --- | --- |
+| `socrat-home` / nginx | 80 | **empty** |
+| `netbird` / dashboard | 80 | **empty** |
+| `netbird` / server | 80 | **empty** |
+| `x-ui` / primary | — | only `capabilities.add`, no `drop`, no `runAsNonRoot` |
+
+The correct chart shape for nginx-on-80 exists in this repository already:
+`netbird-relay-home` runs `runAsNonRoot: true`, `runAsUser: 65532`,
+`drop: [ALL]`, `add: [NET_BIND_SERVICE]`, `readOnlyRootFilesystem: true`. Copying
+that onto these four containers is *plausible*, and it is still not safe offline:
+the official `nginx` entrypoint writes PID/state files as root before dropping
+privileges and needs `/var/cache/nginx` and `/var/run/nginx` writable for
+non-root, so the change needs writable mounts for the paths that workload writes,
+plus a live restart to prove the listener still binds. `socrat-home`'s image is
+`harbor.socrat.alchemmist.xyz/homelab/socrat-home` (upstream
+`ghcr.io/alchemmist/homelab-socrat-home`), whose Dockerfile is not in this
+repository, and `docs/observability/logging/nginx-access-logging.md:13` already
+warns that image-level directives need **source-level review** for that chart.
+`x-ui` is a vendored third-party image that adds `NET_ADMIN`/`NET_RAW` for tunnel
+setup and may not start as an unprivileged UID at all.
+
+So the actionable item here is a decision plus four disposable restarts, not an
+edit. `vpn-transit` shows the intended end state (`drop: [all]`,
+`add: [NET_BIND_SERVICE]`) and is **not** flagged, which is what makes the other
+four visible as the gap.
+
 ## Gate state
 
 `make manifests` at `11974025c` with the defaults-target namespace change:
