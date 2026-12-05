@@ -91,3 +91,17 @@ not be interpreted as permission to stop the sandbox. A future workload-only
 handoff needs separately rehearsed evidence for an already-gone owner, with
 replacement admission fenced and all potential competing sockets accounted for;
 never relax the full positive claim used for acceptance.
+
+Moscow replacement-admission race: built the opt-in `voter-gate` C target and
+ran `tools/rehearsals/moscow-admission-race.py` under isolated Linux mount and
+network namespaces. The launcher had seen the permit but was demonstrably
+blocked on the admission file (`/proc/locks`). Revocation before unlock made
+it exit before its first bind. All nine bind probes succeeded. Re-admission
+then delivered all nine FDs to an unprivileged fixture; the admission barrier
+released on exec while the public TCP socket remained owned. **Free barrier is
+not evidence of a free port.** This is a node-local startup barrier, not a
+second return coordinator. The existing worker binary is not rebuilt or changed
+by this opt-in build. No production service uses this protocol. A live-voter
+controller must verify every eligible launcher uses the pinned barrier inode,
+account separately for already-running processes/CRI, portmap release, exact
+socket ownership, interrupted transactions and the external authenticated path.
