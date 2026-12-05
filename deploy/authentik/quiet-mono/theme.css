@@ -24,10 +24,10 @@
 :host(ak-flow-card) .pf-c-login__main-body{padding:0!important;margin:0!important}
 /* Only the TOTP enrollment card needs a smaller title on the narrow pane. */
 :host(ak-stage-authenticator-totp) ak-flow-card{--qm-flow-heading-size:24px}
-/* Equal secondary actions; stack when the card cannot fit two readable labels. */
-:host(ak-stage-authenticator-totp) .qr-buttons{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8.5rem),1fr));grid-auto-rows:1fr;width:100%;gap:8px}
-:host(ak-stage-authenticator-totp) .qr-buttons > button.pf-m-secondary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;min-width:0;min-height:44px;padding:6px 8px;white-space:normal;overflow-wrap:anywhere;text-align:center;font:400 12px/1.4 QuietMono,monospace;color:#465365;background:transparent}
-:host(ak-stage-authenticator-totp) .qr-buttons .pf-c-button__progress{display:none}
+/* Compact copy actions wrap as a group without shrinking their labels. */
+:host(ak-stage-authenticator-totp) .qr-buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+:host(ak-stage-authenticator-totp) .qr-buttons > button.pf-m-secondary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;min-height:28px;gap:5px;padding:3px 7px;white-space:normal;overflow-wrap:anywhere;text-align:center;font:400 12px/1.4 QuietMono,monospace;color:#465365;background:transparent}
+:host(ak-stage-authenticator-totp) .qr-buttons .pf-c-button__progress{display:inline-flex;position:static;transform:none;align-items:center;flex:none;margin:0}
 @media(hover:hover) and (pointer:fine){:host(ak-stage-authenticator-totp) .qr-buttons > button.pf-m-secondary:hover{background:rgba(21,34,60,.045)}}
 /* Visually omit the verbose QR instructions while keeping them available to screen readers. */
 :host(ak-stage-authenticator-totp) .pf-c-form__group:has(> .qr-container) + p{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
