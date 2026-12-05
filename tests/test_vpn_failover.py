@@ -733,3 +733,22 @@ class ReturnTransactionTests(unittest.TestCase):
                 native.return_value = {"healthy": True}
                 assert w.tick()["mode"] == "kubernetes"
                 attempt.assert_called_once_with()
+
+
+@pytest.mark.parametrize("missing_binary", [False, True])
+def test_unavailable_external_witness_is_not_a_return_receipt(tmp_path, missing_binary):
+    import subprocess
+
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
+    failure = FileNotFoundError() if missing_binary else subprocess.CalledProcessError(255, "synthetic")
+    with mock.patch.object(MODULE.subprocess, "run", side_effect=failure) as cmd:
+        with pytest.raises(RuntimeError, match="External VPN witness unavailable"):
+            controller.confirm_return_path("synthetic")
+    cmd.assert_called_once()
+    assert json.loads((tmp_path / "external-validation.json").read_text())["status"] == "unavailable"
+
+
+def test_empty_running_pod_list_is_not_a_guarded_writer(tmp_path):
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
+    with mock.patch.object(controller, "cluster_query", return_value='{"items":[]}'):
+        assert not controller.guarded_workloads(running=True)

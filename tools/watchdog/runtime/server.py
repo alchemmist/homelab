@@ -561,10 +561,10 @@ class Watchdog:
             relevant = [
                 pod for pod in pods if any(c["name"] == name for c in pod["spec"]["containers"])
             ]
-            pod = relevant[0]
             if running:
                 if len(relevant) != 1 or relevant[0]["metadata"].get("deletionTimestamp"):
                     return False
+                pod = relevant[0]
                 spec = pod["spec"]
             else:
                 # Recreate waits for kubelet to acknowledge old deletions. A
@@ -625,17 +625,16 @@ class Watchdog:
                     timeout=max(0.01, until - time.monotonic()),
                 )
                 return
-            except FileNotFoundError:
+            except FileNotFoundError as error:
                 self.write("external-validation.json", {"status": "unavailable", "at": time.time()})
-                return
+                raise RuntimeError("External VPN witness unavailable") from error
             except subprocess.CalledProcessError as error:
-                # SSH transport unavailable is not evidence of a broken tunnel.
-                # A reachable client reporting failure still vetoes the handoff.
+                # Missing evidence neither condemns the serving owner nor admits a new one.
                 if error.returncode == 255:
                     self.write(
                         "external-validation.json", {"status": "unavailable", "at": time.time()}
                     )
-                    return
+                    raise RuntimeError("External VPN witness unavailable") from error
                 time.sleep(0.2)
             except subprocess.TimeoutExpired:
                 time.sleep(0.2)
