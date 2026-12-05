@@ -64,9 +64,20 @@ argument in the expected position.
 
 This change does not touch the `manifests` gate count. That gate renders only
 the paths listed in `deploy/argocd/apps`, and these four directories are not
-among them, so the Job was never in the gate's 787 findings. The remaining
-`job-ttl-seconds-after-finished` findings are inside rendered releases
-(`cert-manager`, `monori`, `rancher`, `thanos`) and stay with their chart owners.
+among them, so the Job was never counted by the gate. The
+`job-ttl-seconds-after-finished` findings the gate does report are inside
+rendered releases (`cert-manager`, `monori`, `rancher`, `thanos`) and stay with
+their chart owners.
+
+Correction to an earlier revision of this note: it stated the gate's total there
+as "787 findings" and said the remaining findings were among those four releases.
+Both are now measured rather than recalled. On `origin/main` (`2af601aa0`) the
+gate reports 777 blocking findings across 72 targets, of which
+`job-ttl-seconds-after-finished` accounts for four, all of them in the releases
+named above. Use the gate output as the source for any count, and note that
+`make manifests` is currently not scheduled in CI
+(`docs/quality/ci-manifests-gate-scheduling.md`), so a green pull request is not
+evidence about this number.
 The `yaml` gate and its formatting checks are unaffected: the added line is one
 plain integer field well under the line-length limit.
 

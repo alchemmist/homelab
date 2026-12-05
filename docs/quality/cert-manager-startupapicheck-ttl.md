@@ -99,8 +99,13 @@ left in the isolated single-object file is `non-existent-service-account`, which
 is an artefact of linting the Job on its own without the ServiceAccount object
 that the same release renders.
 
-`make manifests` should therefore move from 762 blocking findings to 761, all of
-them unchanged elsewhere.
+`make manifests` should therefore move from 777 blocking findings to 776 across
+the same 72 targets, with every other finding unchanged.
+
+For reference, the same change measured on a branch that also renders the
+unconsumed chart roots in a placeholder namespace instead of `default` reads
+762 became 761; the 15-finding offset is that unrelated change removing
+`use-namespace` findings, not this one.
 
 ## Not changed here: the other three job-ttl findings
 
