@@ -193,7 +193,16 @@ def default_targets(result: list[RenderTarget], consumed: set[str]) -> list[Rend
                     "id": "defaults-" + str(chart.relative_to(ROOT)).replace("/", "-"),
                     "source": name,
                     "chart": chart,
-                    "namespace": "default",
+                    # A placeholder namespace rather than "default".  kube-linter's
+                    # use-namespace rule fires on the *resolved* value, so rendering
+                    # every unconsumed chart with chart defaults in "default" reported
+                    # the sweep itself rather than the chart: fifteen of the eighteen
+                    # residual findings were objects that inherit their namespace from
+                    # the release, which is the intended behaviour.  A placeholder keeps
+                    # that guarantee and stops the harness from manufacturing findings.
+                    # Three stay visible, including charts/authwall, which states no
+                    # namespace at all; see docs/quality/use-namespace-residuals.md.
+                    "namespace": "quality-placeholder",
                     "release": "quality-check",
                     "values": [],
                     "parameters": [],
