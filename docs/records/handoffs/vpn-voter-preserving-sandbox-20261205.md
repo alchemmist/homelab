@@ -352,3 +352,16 @@ a stale-manifest regression guard, not a host security boundary or approval to
 install cluster-wide: aliases, other access mechanisms, unrelated nodes, other
 apps, existing containers and real Argo reconciliation need separate scope and
 evidence. Policy lives only in rehearsal fixtures; default Helm render unchanged.
+
+Read-only production scope inventory for the candidate NL writer admission rule
+(`nl-writer-scope-audit.py`, explicit Socrat context): 377 Pods on six nodes
+(188/74/24/26/9/56 on 0..5), 147 Deployments, 6 DaemonSets, 8 StatefulSets,
+831 ReplicaSets including rollout history, 51 Jobs and 10 CronJobs; no RCs.
+Only ten records had a writable hostPath mount matching the proposed DB path
+scope: x-ui Deployment, its live Pod and eight retained ReplicaSets, all pinned
+to socrat-2. These are not ten active writers. Seven records had read-only
+matches and no writable match. No production changes or server-side admission
+test; list calls made separately, not an atomic cluster snapshot. This screens
+Pod templates and actual Pods, not host symlinks, bind aliases, CSI, static
+manifests not represented in the API, future manifests or other host actors.
+Do not enable enforcement while the current ungated primary may need to restart.
