@@ -9,24 +9,40 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from importlib.abc import Loader
+    from importlib.machinery import ModuleSpec
+    from types import ModuleType
 
 CURRENT = Path("/usr/local/libexec/public_dns_zone.py")
 ROOT = Path("/var/lib/homelab-ns3-public-dns")
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
+    """Stop the run when an integrity precondition does not hold."""
     if not ok:
         raise RuntimeError(message)
 
 
-def load(path, name):
+def load(path: Path, name: str) -> "ModuleType":
+    """Load one reviewed renderer module from disk."""
     require(path.is_file() and not path.is_symlink(), "Unsafe renderer")
+
+    def invalid_renderer() -> None:
+        stop = "Invalid renderer module"
+        raise RuntimeError(stop)
+
     try:
         spec = importlib.util.spec_from_file_location(name, path)
-        require(spec is not None and spec.loader is not None, "Invalid renderer module")
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        if spec is None:
+            invalid_renderer()
+        loader = cast("ModuleSpec", spec).loader
+        if loader is None:
+            invalid_renderer()
+        module = importlib.util.module_from_spec(cast("ModuleSpec", spec))
+        cast("Loader", loader).exec_module(module)
     except (
         ImportError,
         SyntaxError,
@@ -38,9 +54,10 @@ def load(path, name):
         KeyError,
     ):
         raise RuntimeError("Invalid DNS renderer: " + path.name) from None
+    return module
 
 
-def stage_renderer(path, content) -> None:
+def stage_renderer(path: Path, content: bytes) -> None:
     """Create a new inode exclusively; never follow/overwrite an existing path."""
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -57,7 +74,8 @@ def stage_renderer(path, content) -> None:
 ADDED = ["@ IN NS ns3.alchemmist.xyz.", "ns3 IN A 91.189.82.238"]
 
 
-def delta(old, new) -> None:
+def delta(old: "ModuleType", new: "ModuleType") -> None:
+    """Compare staged renderings so only reviewed ns3 records change."""
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
         before = old.render(123, home, vps).splitlines()
         after = new.render(123, home, vps).splitlines()
@@ -74,6 +92,7 @@ def delta(old, new) -> None:
 
 
 def main() -> None:
+    """Stage and optionally apply the reviewed ns3 renderer update."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
