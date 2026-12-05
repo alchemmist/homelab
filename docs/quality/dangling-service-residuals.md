@@ -3,9 +3,12 @@
 Sixteen `kube-linter-dangling-service` findings survive the offline lane at any head
 whose charts match this one (the count is a property of the charts and the standalone
 target inventory, not of a particular commit; re-render at the head you are reading to
-refresh it). This note records what the rule is actually reporting on this render,
-which of the sixteen are the **same false positive**, and why none of them is closable
-offline. Nothing here suppresses, waives, or claims green.
+refresh it), and a **seventeenth** standalone-only diagnostic on
+`monitoring-grafana-mcp-health` joins them whenever the gate is run without the composed
+peer the shipped gate does provide -- it is deliberately excluded from the sixteen and
+described separately below. This note records what the rule is actually reporting on this
+render, which of the sixteen are the **same false positive**, and why none of the sixteen
+is closable offline. Nothing here suppresses, waives, or claims green.
 
 Method: render each target through the checked harness (`ci/quality.charts.check` /
 `render()` / `kube_lint()`) and re-run pinned **kube-linter 0.8.3** with
@@ -13,8 +16,9 @@ Method: render each target through the checked harness (`ci/quality.charts.check
 injected. Counts here were reproduced locally with the gate's own `check()` (72
 targets, `kube-linter-dangling-service` = **16**; the CI total in `reports/manifests.json`
 is 786 at the review head, of which these sixteen are the `dangling-service` slice). The
-verbatim diagnostic message for each of the sixteen is captured from the real render, which is the only
-trustworthy source here — hand-written micro-manifests make kube-linter 0.8.3 emit
+verbatim diagnostic message for each of the sixteen is captured from the real render,
+which is the only trustworthy source here — hand-written micro-manifests make
+kube-linter 0.8.3 emit
 "no valid objects found" and suppress the check, so no synthetic-case table is quoted
 below.
 
@@ -56,12 +60,13 @@ backend into a load-balanced one and break the per-node / per-route pinning that
 whole point of the object — exactly what `docs/quality/syncthing-manifest-findings.md`
 and `docs/quality/checkpoints/monitoring-k3s-findings-494.md` forbid.
 
-## Nine cross-release selector references (plus grafana-mcp, which already has a peer)
+## Nine cross-release selector references (grafana-mcp is a separate, composed-away case)
 
-Eight more of the sixteen read `no pods found matching service labels (…)` besides
-`monitoring-grafana-mcp-health`; with it the count of that branch is **nine** (16 = 7
-selectorless + 9 cross-release). Each selector targets a Pod that **exists**, but in a
-release the standalone render does not compose.
+Eight of the sixteen read `no pods found matching service labels (…)`; the
+standalone-only `monitoring-grafana-mcp-health` case at the end of this section would make
+that branch nine, but the sixteen counted here keep 16 = 7 selectorless + 9
+cross-release. Each selector targets a Pod that **exists**, but in a release the
+standalone render does not compose.
 
 | release | Services | selector points at (owned elsewhere) |
 | --- | --- | --- |
