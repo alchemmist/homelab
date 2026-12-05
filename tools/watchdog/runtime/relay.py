@@ -328,6 +328,13 @@ class Controller:
 
     def _live_direct_identity(self) -> dict:
         verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
+        policy = self.config.get("direct_voter_gate", {})
+        if "owner_inode" in policy or "owner_device" in policy:
+            p = subprocess.run([sys.executable, "-I", str(verifier), "public", "locked-live-receipt"],
+                               input=json.dumps(policy), text=True, capture_output=True, timeout=35, check=False)
+            if p.returncode:
+                raise RuntimeError("Live direct owner and lifetime interlock not verified")
+            return json.loads(p.stdout)
         return json.loads(run([sys.executable, "-I", str(verifier), "public", "live-receipt"], timeout=35).stdout)
 
     def _sample_serving_identity(self) -> None:

@@ -191,11 +191,38 @@ def claim_id(scope):
     return first[0]
 
 
-def live_receipt():
+def require_serving_lock(proc, policy):
+    host = Path("/var/lib/homelab-vpn-transit/port-owner/serving.lock")
+    info = host.lstat()
+    if (
+        info.st_mode != stat.S_IFREG | 0o444
+        or info.st_uid != 0
+        or info.st_nlink != 1
+        or (info.st_dev, info.st_ino) != (policy["owner_device"], policy["owner_inode"])
+        or not os.path.samestat(
+            info, (proc / "root/run/vpn-owner/serving.lock").lstat()
+        )
+        or not parent_owns_barrier(
+            Path("/proc/locks").read_text().splitlines(),
+            int(proc.name),
+            info.st_dev,
+            info.st_ino,
+        )
+    ):
+        raise ValueError(
+            "Direct process does not own the commissioned lifetime interlock"
+        )
+
+
+def live_receipt(policy=None):
     """Positive same-boot evidence, not an instruction to stop the sandbox."""
     first = lookup()
     cid, proc, start = identity(first[1])
+    if policy is not None:
+        require_serving_lock(proc, policy)
     inspect("public", first[1])
+    if policy is not None:
+        require_serving_lock(proc, policy)
     if cid != first[2] or lookup() != first or identity(first[1]) != (cid, proc, start):
         raise ValueError("unstable direct owner")
     return {
@@ -377,6 +404,9 @@ if __name__ == "__main__":
     p.add_argument("scope", choices=["mesh", "public"])
     p.add_argument("uid")
     a = p.parse_args()
+    if a.scope == "public" and a.uid == "locked-live-receipt":
+        print(json.dumps(live_receipt(json.load(sys.stdin))))
+        raise SystemExit(0)
     if a.scope == "public" and a.uid == "live-receipt":
         print(json.dumps(live_receipt()))
         raise SystemExit(0)

@@ -280,3 +280,16 @@ commissioning, proof on both steady owners and at return, durable admission
 and restart exclusion across all paths. A kill after final native admission may
 leave an unaccepted but exclusively locked owner: do not infer acceptance or
 reopen direct admission from transaction death.
+
+Complete lifetime-lock run without operator assistance after fault injection:
+when either lifetime inode pin is configured, `locked-live-receipt` requires the
+exact serving PID's exclusive kernel flock on the commissioned host inode and
+its identical mount in the container, before and after the full socket proof.
+This covers sampling and both exact-process checks around return authentication.
+The disposable embedded voter timer accepted native at +28.9s and direct at
++45.1s (12-second lab cooldown); native API write read back, K3s PID unchanged,
+new container/same sandbox, no remaining claim or fallback marker. No manual
+witness restart, state edit, grant change or coordinator intervention during the
+cycle. Read-only negative control after return: altered only the verifier's
+in-memory inode pin; same serving PID failed verification, then passed with the
+original pin. Not a WAN, external WG/AWG, production upgrade or HA quorum test.
