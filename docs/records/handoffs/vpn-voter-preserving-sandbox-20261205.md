@@ -170,3 +170,20 @@ no activation credit for the 403 series, reset after the isolated refusal,
 explicit single deferral on four refusals without an exact owner, and clearing
 on recovery. No fallback marker or owner transfer. This tests the real timer's
 non-destructive decisions, not unattended activation after an owner disappears.
+
+Previous-owner exit evidence (candidate `observe_direct_exit`, default off):
+ran the real timer against the pinned direct Deployment on an isolated K3s
+voter, with a TLS/WS upstream fixture in another netns. While healthy, recorded
+same-boot sandbox ID, pod UID, container ID, process PID/start ticks only after
+full socket ownership verification. Revoked the fixture admission permit and
+stopped only that container (not the sandbox or K3s). Four TCP refusals and a
+healthy upstream produced a durable hold; CRI terminal status matched the image,
+container, pod, sandbox and start/finish times; no previous PID/cgroup survived.
+The real crictl renders UTC RFC3339Nano timestamps; the parser preserves ns order.
+An unchanged node could still accept a ConfigMap write. Kubelet had already
+started a **different container in the same sandbox**, waiting on the same host
+gate without a permit. After explicit lab readmission, full socket verification
+passed with unchanged sandbox ID and a new container ID. A changed sandbox is
+therefore sufficient in the prior cold test but is not necessary evidence of a
+container replacement. Do not waive identity checks or authorize native start
+from exit evidence alone. Missing/garbage-collected CRI records remain unknown.

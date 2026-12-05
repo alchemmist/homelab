@@ -322,6 +322,36 @@ class Controller:
         except (OSError, RuntimeError):
             return False
 
+    def _live_direct_identity(self) -> dict:
+        verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
+        return json.loads(run([sys.executable, "-I", str(verifier), "public", "live-receipt"], timeout=35).stdout)
+
+    def _sample_serving_identity(self) -> None:
+        """Optional read-only retirement evidence; never part of traffic health."""
+        now = time.monotonic()
+        if (self.state.get("identity_sample_boot") == boot_id()
+                and now < persistent_number(self.state.get("identity_sample_after"))):
+            return
+        self.save(identity_sample_boot=boot_id(), identity_sample_after=now + 60)
+        try:
+            record = self._live_direct_identity()
+        except (ValueError, RuntimeError, OSError, subprocess.TimeoutExpired):
+            self.save(serving_identity=None)
+            return
+        self.save(serving_identity=record)
+
+    def _previous_owner_exit(self) -> str:
+        record = self.state.get("serving_identity")
+        if not isinstance(record, dict) or record.get("boot") != boot_id():
+            return "no-same-boot-receipt"
+        verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
+        try:
+            result = subprocess.run([sys.executable, "-I", str(verifier), "public", "exit-receipt"],
+                                    input=json.dumps(record), text=True, capture_output=True, timeout=35, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return "unverified"
+        return "confirmed-exited" if result.returncode == 0 else "unverified"
+
     def recovery_scope(self) -> Diagnosis:
         # Only after the existing four failures. An upstream outage is not evidence
         # that stopping a still-listening local worker can improve the data path.
@@ -1115,8 +1145,10 @@ class Controller:
             **evidence,
         )
         if ok:
+            if self.direct_owner() and self.config.get("observe_direct_exit") is True:
+                self._sample_serving_identity()
             if self.state.get("failure_scope") or self.state.get("activation_hold"):
-                self.save(failure_scope=None, activation_hold=None)
+                self.save(failure_scope=None, activation_hold=None, previous_owner_exit=None)
         elif eligible >= FAILURE_THRESHOLD:
             diagnosis = self.recovery_scope()
             if self.state.get("failure_scope") != diagnosis["scope"]:
@@ -1136,9 +1168,10 @@ class Controller:
                         self._sandbox_owner()
                     except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
                         reason = "withdrawal-deferred-owner-unverified"
-                        if self.state.get("activation_hold") != reason:
-                            self.receipt(reason, error=type(err).__name__, local_probe=self.last_probe)
-                        self.save(activation_hold=reason)
+                        evidence = self._previous_owner_exit() if self.config.get("observe_direct_exit") is True else "not-sampled"
+                        if self.state.get("activation_hold") != reason or self.state.get("previous_owner_exit") != evidence:
+                            self.receipt(reason, error=type(err).__name__, local_probe=self.last_probe, previous_owner_exit=evidence)
+                        self.save(activation_hold=reason, previous_owner_exit=evidence)
                         return
                 self.activate("four data-path failures; " + diagnosis["scope"])
 

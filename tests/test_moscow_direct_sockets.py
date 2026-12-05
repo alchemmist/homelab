@@ -54,3 +54,83 @@ def test_public_controller_must_have_dropped_bootstrap_privileges(bad):
             m["verify_privileges"](data)
     else:
         m["verify_privileges"](data)
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "running",
+        "wrong-image",
+        "wrong-pod",
+        "missing",
+        "cross-boot",
+        "recycled",
+        "survivor",
+        "time-reversed",
+        "none",
+    ],
+)
+def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path):
+    g = m["verify_exit"].__globals__
+    boot = Path("/proc/sys/kernel/random/boot_id")
+    receipt = {
+        "boot": "previous" if bad == "cross-boot" else "fixture",
+        "cid": "a" * 64,
+        "sid": "b" * 64,
+        "uid": "pod-id",
+        "pid": 42,
+        "start": "22",
+    }
+    (tmp_path / "boot").write_text("fixture")
+    proc = tmp_path / "proc"
+    proc.mkdir()
+    child = proc / "43"
+    child.mkdir()
+    (child / "cgroup").write_text(receipt["cid"] if bad == "survivor" else "kernel")
+
+    def path(name):
+        return tmp_path / "boot" if name == str(boot) else proc
+
+    monkeypatch.setitem(g, "Path", path)
+
+    def cri(*cmd):
+        if cmd[0] == "ps":
+            return {
+                "containers": []
+                if bad == "missing"
+                else [
+                    {
+                        "id": receipt["cid"],
+                        "podSandboxId": "c" * 64
+                        if bad == "recycled"
+                        else receipt["sid"],
+                    }
+                ]
+            }
+        return {
+            "status": {
+                "id": receipt["cid"],
+                "imageRef": "other" if bad == "wrong-image" else m["IMAGE"],
+                "state": "CONTAINER_RUNNING"
+                if bad == "running"
+                else "CONTAINER_EXITED",
+                "metadata": {"name": "direct"},
+                "labels": {
+                    "io.kubernetes.pod.namespace": "traefik-moscow",
+                    "io.kubernetes.pod.uid": "other"
+                    if bad == "wrong-pod"
+                    else "pod-id",
+                },
+                "startedAt": "2026-12-05T15:00:00.000000002Z",
+                "finishedAt": "2026-12-05T15:00:00.000000001Z"
+                if bad == "time-reversed"
+                else "2026-12-05T15:00:01Z",
+            }
+        }
+
+    monkeypatch.setitem(g, "cri", cri)
+    if bad == "none":
+        m["verify_exit"](receipt)
+    else:
+        with pytest.raises(ValueError):
+            m["verify_exit"](receipt)

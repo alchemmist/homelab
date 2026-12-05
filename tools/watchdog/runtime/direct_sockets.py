@@ -1,6 +1,7 @@
 """Read-only Linux/CRI evidence for a direct Moscow listener; never starts an owner."""
 
 import argparse
+import datetime
 import ipaddress
 import json
 import os
@@ -151,35 +152,36 @@ def inspect(scope, uid):
         raise ValueError("owner changed during observation")
 
 
-def claim_id(scope):
-    def lookup():
-        rows = [
-            r
-            for r in cri("pods", "-o", "json")["items"]
-            if r["state"] == "SANDBOX_READY"
-            and r["metadata"]["namespace"] == "traefik-moscow"
-            and r["labels"].get("app.kubernetes.io/name") == "moscow-direct-owner"
-        ]
-        if len(rows) != 1:
-            raise ValueError("expected one direct-owner sandbox")
-        r = rows[0]
-        m = r["metadata"]
-        sid = r["id"]
-        uid = m["uid"]
-        if not re.fullmatch(
-            r"moscow-direct-owner-[a-z0-9]+-[a-z0-9]+", m["name"]
-        ) or not re.fullmatch(r"[0-9a-f]{64}", sid):
-            raise ValueError("invalid direct-owner identity")
-        containers = cri("ps", "--pod", sid, "-o", "json")["containers"]
-        if (
-            len(containers) != 1
-            or containers[0]["podSandboxId"] != sid
-            or containers[0]["metadata"]["name"] != "direct"
-            or containers[0]["labels"].get("io.kubernetes.pod.uid") != uid
-        ):
-            raise ValueError("ambiguous sandbox membership")
-        return sid, uid, containers[0]["id"]
+def lookup():
+    rows = [
+        r
+        for r in cri("pods", "-o", "json")["items"]
+        if r["state"] == "SANDBOX_READY"
+        and r["metadata"]["namespace"] == "traefik-moscow"
+        and r["labels"].get("app.kubernetes.io/name") == "moscow-direct-owner"
+    ]
+    if len(rows) != 1:
+        raise ValueError("expected one direct-owner sandbox")
+    r = rows[0]
+    m = r["metadata"]
+    sid = r["id"]
+    uid = m["uid"]
+    if not re.fullmatch(
+        r"moscow-direct-owner-[a-z0-9]+-[a-z0-9]+", m["name"]
+    ) or not re.fullmatch(r"[0-9a-f]{64}", sid):
+        raise ValueError("invalid direct-owner identity")
+    containers = cri("ps", "--pod", sid, "-o", "json")["containers"]
+    if (
+        len(containers) != 1
+        or containers[0]["podSandboxId"] != sid
+        or containers[0]["metadata"]["name"] != "direct"
+        or containers[0]["labels"].get("io.kubernetes.pod.uid") != uid
+    ):
+        raise ValueError("ambiguous sandbox membership")
+    return sid, uid, containers[0]["id"]
 
+
+def claim_id(scope):
     first = lookup()
     inspect(scope, first[1])
     if identity(first[1])[0] != first[2] or lookup() != first:
@@ -187,11 +189,109 @@ def claim_id(scope):
     return first[0]
 
 
+def live_receipt():
+    """Positive same-boot evidence, not an instruction to stop the sandbox."""
+    first = lookup()
+    cid, proc, start = identity(first[1])
+    inspect("public", first[1])
+    if cid != first[2] or lookup() != first or identity(first[1]) != (cid, proc, start):
+        raise ValueError("unstable direct owner")
+    return {
+        "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
+        "sid": first[0],
+        "uid": first[1],
+        "cid": cid,
+        "pid": int(proc.name),
+        "start": start,
+    }
+
+
+def cri_time_ns(value):
+    """crictl emits UTC RFC3339Nano, while some CRI projections use integer ns."""
+    if type(value) is int or (
+        type(value) is str and re.fullmatch(r"[0-9]{1,19}", value)
+    ):
+        return int(value)
+    match = re.fullmatch(
+        r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z", str(value)
+    )
+    if not match:
+        raise ValueError("unsupported CRI time")
+    second = datetime.datetime.strptime(match[1], "%Y-%m-%dT%H:%M:%S").replace(
+        tzinfo=datetime.timezone.utc
+    )
+    return int(second.timestamp()) * 1_000_000_000 + int((match[2] or "").ljust(9, "0"))
+
+
+def verify_exit(receipt):
+    """Prove death of the specific formerly serving process, never of its replacements."""
+    cid = receipt["cid"]
+    if (
+        receipt["boot"] != Path("/proc/sys/kernel/random/boot_id").read_text().strip()
+        or not all(re.fullmatch(r"[a-f0-9]{64}", receipt[k]) for k in ("cid", "sid"))
+        or type(receipt["pid"]) is not int
+        or receipt["pid"] <= 1
+        or not re.fullmatch(r"[0-9]+", receipt["start"])
+    ):
+        raise ValueError("invalid or cross-boot direct receipt")
+
+    def terminal():
+        rows = [
+            r
+            for r in cri("ps", "-a", "--pod", receipt["sid"], "-o", "json")[
+                "containers"
+            ]
+            if r["id"] == cid
+        ]
+        if len(rows) != 1 or rows[0]["podSandboxId"] != receipt["sid"]:
+            raise ValueError("old container/sandbox association unavailable")
+        status = cri("inspect", cid)["status"]
+        labels = status["labels"]
+        if (
+            status["id"] != cid
+            or status["state"] != "CONTAINER_EXITED"
+            or status["imageRef"] != IMAGE
+            or status["metadata"]["name"] != "direct"
+            or labels.get("io.kubernetes.pod.uid") != receipt["uid"]
+            or labels.get("io.kubernetes.pod.namespace") != "traefik-moscow"
+            or not 0
+            < cri_time_ns(status["startedAt"])
+            <= cri_time_ns(status["finishedAt"])
+        ):
+            raise ValueError("no matching terminal CRI receipt")
+        return status["finishedAt"]
+
+    end = terminal()
+    for proc in Path("/proc").iterdir():
+        if not proc.name.isdecimal():
+            continue
+        try:
+            if cid in (proc / "cgroup").read_text() or (
+                int(proc.name) == receipt["pid"]
+                and (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+                == receipt["start"]
+            ):
+                raise ValueError("previous process or cgroup survives")
+        except FileNotFoundError:
+            if proc.exists():
+                raise
+    if terminal() != end:
+        raise ValueError("terminal evidence changed")
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scope", choices=["mesh", "public"])
     p.add_argument("uid")
     a = p.parse_args()
+    if a.scope == "public" and a.uid == "live-receipt":
+        print(json.dumps(live_receipt()))
+        raise SystemExit(0)
+    if a.scope == "public" and a.uid == "exit-receipt":
+        detail = json.load(sys.stdin)
+        verify_exit(detail)
+        print("exact previous direct process exited")
+        raise SystemExit(0)
     if a.uid == "claim-id":
         print(claim_id(a.scope))
         raise SystemExit(0)

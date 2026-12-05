@@ -173,3 +173,10 @@ TCP/443 connect stage. HTTP 403, TLS errors and timeouts cannot build fencing
 credit. The old counter is not adopted across upgrade. A failed exact ownership
 precheck records `withdrawal-deferred-owner-unverified` once per hold and leaves
 the worker, marker and permits unchanged. The hold is evidence, not a bypass.
+
+The optional `observe_direct_exit: true` observer, off by default, records a
+positive same-boot serving identity at most once per minute on healthy direct
+ticks. On an ownership hold `previous_owner_exit` distinguishes a confirmed
+terminal CRI record from missing/unverified evidence. This field is diagnostic
+only: a dead old container says nothing about a waiting or newly serving
+replacement. Observer failure cannot add credit to `direct_refusals`.
