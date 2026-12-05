@@ -20,6 +20,8 @@ from pathlib import Path
 from typing import cast
 
 SERVICE = "homelab-isolated-operational-replay"
+TRACE_ID_HEX_LENGTH = 32
+LOG_RECORD_COUNT = 24
 type _JSON = dict[str, object]
 type _Report = dict[str, object]
 type _Children = dict[str, subprocess.Popen[bytes]]
@@ -29,12 +31,8 @@ type _Generations = dict[str, int]
 def fixtures(now: int) -> tuple[_JSON, _JSON, _JSON, list[list[object]], set[str]]:
     """Build the exact synthetic metric/log/trace fixtures for one replay run."""
     base_ms = (now // 10**9 - 45) * 1000
-    expected: list[list[object]] = [
-        [(base_ms + i * 5000) / 1000, str(i)] for i in range(9)
-    ]
-    resource = {
-        "attributes": [{"key": "service.name", "value": {"stringValue": SERVICE}}]
-    }
+    expected: list[list[object]] = [[(base_ms + i * 5000) / 1000, str(i)] for i in range(9)]
+    resource = {"attributes": [{"key": "service.name", "value": {"stringValue": SERVICE}}]}
     metrics = {
         "resourceMetrics": [
             {
@@ -54,9 +52,7 @@ def fixtures(now: int) -> tuple[_JSON, _JSON, _JSON, list[list[object]], set[str
                                             "attributes": [
                                                 {
                                                     "key": "source",
-                                                    "value": {
-                                                        "stringValue": "isolated"
-                                                    },
+                                                    "value": {"stringValue": "isolated"},
                                                 }
                                             ],
                                         }
@@ -79,19 +75,16 @@ def fixtures(now: int) -> tuple[_JSON, _JSON, _JSON, list[list[object]], set[str
                         "logRecords": [
                             {
                                 "timeUnixNano": str(now + i * 1000),
-                                "body": {"stringValue": "ops-replay-log-%02d" % i},
+                                "body": {"stringValue": f"ops-replay-log-{i:02d}"},
                             }
-                            for i in range(24)
+                            for i in range(LOG_RECORD_COUNT)
                         ]
                     }
                 ],
             }
         ]
     }
-    ids = [
-        hashlib.sha256(("operational-replay-%d" % i).encode()).hexdigest()
-        for i in range(9)
-    ]
+    ids = [hashlib.sha256(f"operational-replay-{i}".encode()).hexdigest() for i in range(9)]
     traces = {
         "resourceSpans": [
             {
@@ -102,7 +95,7 @@ def fixtures(now: int) -> tuple[_JSON, _JSON, _JSON, list[list[object]], set[str
                             {
                                 "traceId": identity[:32],
                                 "spanId": identity[32:48],
-                                "name": "ops-mandatory-%d" % i,
+                                "name": f"ops-mandatory-{i}",
                                 "kind": 2,
                                 "startTimeUnixNano": str(now - 3 * 10**9),
                                 "endTimeUnixNano": str(now),
@@ -152,7 +145,7 @@ def trace_records(document: object) -> list[tuple[str, str]]:
             node = cast("dict[str, object]", value)
             if all(key in node for key in ["traceId", "spanId", "name"]):
                 identity = node["traceId"]
-                if isinstance(identity, str) and len(identity) != 32:
+                if isinstance(identity, str) and len(identity) != TRACE_ID_HEX_LENGTH:
                     identity = base64.b64decode(identity, validate=True).hex()
                 name = node["name"]
                 found.append((str(identity).lower(), str(name)))
@@ -185,7 +178,7 @@ def replay_require_mtls_denial(args: argparse.Namespace, report: _Report) -> Non
     ]:
         try:
             with urllib.request.urlopen(
-                "https://127.0.0.1:%d%s" % (port, path), context=anonymous, timeout=4
+                f"https://127.0.0.1:{port}{path}", context=anonymous, timeout=4
             ):
                 msg = "Synthetic endpoint accepted anonymous TLS client"
                 raise ValueError(msg)
@@ -204,13 +197,11 @@ def replay_save(root: Path, report: _Report) -> None:
     (root / "result.json").write_text(json.dumps(report, indent=2) + "\n")
 
 
-def replay_request(
-    context: ssl.SSLContext, port: int, path: str, body: object = None
-) -> _JSON:
+def replay_request(context: ssl.SSLContext, port: int, path: str, body: object = None) -> _JSON:
     """Issue a bounded authenticated request against a synthetic endpoint."""
     payload = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
-        "https://127.0.0.1:%d%s" % (port, path),
+        f"https://127.0.0.1:{port}{path}",
         data=payload,
         headers={"Content-Type": "application/json"},
     )
@@ -255,7 +246,7 @@ def replay_start(
             "-config.file=" + str(root / (name + ".json")),
             "-config.expand-env=true",
         ]
-    with (root / ("%s-%d.log" % (name, generations[name]))).open("x") as log:
+    with (root / f"{name}-{generations[name]}.log").open("x") as log:
         children[name] = subprocess.Popen(
             command,
             env=environment,
@@ -301,9 +292,7 @@ def replay_ready(context: ssl.SSLContext, report: _Report) -> bool:
     for port, path in [(29090, "/-/ready"), (3100, "/ready"), (3200, "/ready")]:
         try:
             replay_request(context, port, path)
-            cast("_Report", report.setdefault("backendReadiness", {}))[str(port)] = (
-                "ready"
-            )
+            cast("_Report", report.setdefault("backendReadiness", {}))[str(port)] = "ready"
         except Exception as error:
             cast("_Report", report.setdefault("backendReadiness", {}))[str(port)] = (
                 type(error).__name__ + ": " + str(error)[:180]
@@ -316,9 +305,7 @@ def replay_queues() -> dict[str, list[str]]:
     """Read exporter queue metrics from the synthetic collectors."""
     result = {}
     for port in [18888, 18889]:
-        with urllib.request.urlopen(
-            "http://127.0.0.1:%d/metrics" % port, timeout=4
-        ) as response:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/metrics", timeout=4) as response:
             lines = response.read(2 * 1024**2).decode().splitlines()
         result[str(port)] = [
             line for line in lines if line.startswith("otelcol_exporter_queue_size{")
@@ -336,39 +323,29 @@ def replay_prepare(
     }
     cluster, gateway = configs["cluster"], configs["trace-gateway"]
     cluster["receivers"] = {
-        "otlp": {
-            "protocols": {"http": cluster["receivers"]["otlp"]["protocols"]["http"]}
-        }
+        "otlp": {"protocols": {"http": cluster["receivers"]["otlp"]["protocols"]["http"]}}
     }
     cluster["receivers"]["otlp"]["protocols"]["http"]["endpoint"] = "127.0.0.1:4318"
     cluster["service"]["pipelines"]["metrics"]["receivers"] = ["otlp"]
     cluster["extensions"].pop("health_check", None)
     cluster["service"]["extensions"] = ["file_storage"]
-    cluster["processors"]["batch/metrics"].update(
-        send_batch_size=2, send_batch_max_size=2
-    )
-    for name, config, port in [
+    cluster["processors"]["batch/metrics"].update(send_batch_size=2, send_batch_max_size=2)
+    for _name, config, port in [
         ("cluster", cluster, 18888),
         ("trace-gateway", gateway, 18889),
     ]:
         config["service"]["telemetry"] = {
             "metrics": {
                 "readers": [
-                    {
-                        "pull": {
-                            "exporter": {
-                                "prometheus": {"host": "127.0.0.1", "port": port}
-                            }
-                        }
-                    }
+                    {"pull": {"exporter": {"prometheus": {"host": "127.0.0.1", "port": port}}}}
                 ]
             }
         }
     gateway["receivers"]["otlp"]["protocols"]["grpc"]["endpoint"] = "127.0.0.1:14317"
     gateway["processors"]["batch"].update(send_batch_size=1, send_batch_max_size=2)
-    configs["tempo"]["distributor"]["receivers"]["otlp"]["protocols"]["grpc"][
-        "endpoint"
-    ] = "127.0.0.1:24317"
+    configs["tempo"]["distributor"]["receivers"]["otlp"]["protocols"]["grpc"]["endpoint"] = (
+        "127.0.0.1:24317"
+    )
     configs["tempo"]["memberlist"]["advertise_addr"] = "127.0.0.1"
     boundary = time.time_ns() - 10**9
     environment = {
@@ -448,22 +425,20 @@ def replay_recovered(
         )
         for entry in cast("list[list[object]]", stream["values"])
     ]
-    expected_logs = {"ops-replay-log-%02d" % i for i in range(24)}
+    expected_logs = {f"ops-replay-log-{i:02d}" for i in range(LOG_RECORD_COUNT)}
     report["lastRecoveryCounts"] = {
         "metricSeries": len(metric_series),
         "metricPoints": sum(
             len(cast("list[object]", item.get("values", []))) for item in metric_series
         ),
-        "metricTimestampsValuesAndMultiplicityExact": check_metrics(
-            metric_document, expected
-        ),
+        "metricTimestampsValuesAndMultiplicityExact": check_metrics(metric_document, expected),
         "logRecords": len(values),
-        "logBodiesAndMultiplicityExact": len(values) == 24
+        "logBodiesAndMultiplicityExact": len(values) == LOG_RECORD_COUNT
         and set(values) == expected_logs,
     }
     if (
         not check_metrics(metric_document, expected)
-        or len(values) != 24
+        or len(values) != LOG_RECORD_COUNT
         or set(values) != expected_logs
     ):
         return False
@@ -505,9 +480,7 @@ def replay_rollback_phase(
     time.sleep(3)
     report["outageQueueMetricsAfterRestart"] = replay_queues()
     replay_stop(children, "cluster")
-    (root / "cluster.json").write_bytes(
-        (root / "cluster-config-preimage.json").read_bytes()
-    )
+    (root / "cluster.json").write_bytes((root / "cluster-config-preimage.json").read_bytes())
     require(
         (root / "cluster.json").read_bytes() == preimage,
         "Exact configuration preimage restore failed",
@@ -518,9 +491,7 @@ def replay_rollback_phase(
     report["configurationRollback"] = {
         "preimageSHA256": hashlib.sha256(preimage).hexdigest(),
         "candidateSHA256": hashlib.sha256(candidate).hexdigest(),
-        "restoredSHA256": hashlib.sha256(
-            (root / "cluster.json").read_bytes()
-        ).hexdigest(),
+        "restoredSHA256": hashlib.sha256((root / "cluster.json").read_bytes()).hexdigest(),
         "exactBytesRestoredWhileBackendsUnavailable": True,
         "productionOwnershipRollbackExercised": False,
     }
@@ -544,13 +515,26 @@ def replay_post_fixtures(
         )
 
 
+def _terminate_children(children: _Children) -> None:
+    """Terminate every owned synthetic child, escalating once on timeout."""
+    for process in reversed(list(children.values())):
+        if process.poll() is None:
+            process.terminate()
+            try:
+                process.wait(timeout=20)
+            except subprocess.TimeoutExpired:
+                # Only owned synthetic children in isolated namespace.
+                process.kill()
+                process.wait(timeout=5)
+
+
 def run(args: argparse.Namespace) -> _Report:
     """Run the isolated synthetic outage/restart/rollback/recovery acceptance."""
     require(
         all(
             [
                 os.geteuid() == 0,
-                os.readlink("/proc/self/ns/net") != os.readlink("/proc/1/ns/net"),
+                Path("/proc/self/ns/net").readlink() != Path("/proc/1/ns/net").readlink(),
             ]
         ),
         "Root-owned isolated network namespace required",
@@ -572,9 +556,11 @@ def run(args: argparse.Namespace) -> _Report:
         metrics, logs, traces, expected, ids = fixtures(time.time_ns())
 
         def ingress_ready() -> bool:
-            with socket.create_connection(("127.0.0.1", 4318), timeout=4) as connection:
-                with context.wrap_socket(connection, server_hostname="127.0.0.1"):
-                    return True
+            with (
+                socket.create_connection(("127.0.0.1", 4318), timeout=4) as connection,
+                context.wrap_socket(connection, server_hostname="127.0.0.1"),
+            ):
+                return True
 
         replay_wait(ingress_ready, seconds=15)
         # Never retry a fixture POST: an ambiguous response is a failed run,
@@ -602,9 +588,7 @@ def run(args: argparse.Namespace) -> _Report:
         )
 
         def recovered() -> bool:
-            return replay_recovered(
-                context, report, metrics_query, logs_query, expected, ids
-            )
+            return replay_recovered(context, report, metrics_query, logs_query, expected, ids)
 
         replay_wait(recovered, seconds=140)
         report.update(
@@ -622,21 +606,14 @@ def run(args: argparse.Namespace) -> _Report:
             processGenerations=generations,
         )
         replay_save(root, report)
-        return report
     except Exception as error:
         cast("list[str]", report["errors"]).append(type(error).__name__)
         replay_save(root, report)
         raise
+    else:
+        return report
     finally:
-        for process in reversed(list(children.values())):
-            if process.poll() is None:
-                process.terminate()
-                try:
-                    process.wait(timeout=20)
-                except subprocess.TimeoutExpired:
-                    # Only owned synthetic children in isolated namespace.
-                    process.kill()
-                    process.wait(timeout=5)
+        _terminate_children(children)
 
 
 if __name__ == "__main__":
