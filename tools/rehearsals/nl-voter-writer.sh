@@ -43,9 +43,26 @@ rows(){ python3 -c 'import sqlite3,sys; print(sqlite3.connect("file:"+sys.argv[1
 wait_writer(){ for i in {1..60}; do [[ $(rows "$1" 2>/dev/null || echo 0) -gt "$2" ]] && return; sleep 1;done;return 1; }
 k -n writer-lab rollout status deploy/primary --timeout=120s; wait_writer cluster 0
 pid=$(systemctl show writer-lab -p MainPID --value); uid=$(k -n writer-lab get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}')
-rm "$d/owner/cluster"; k -n writer-lab delete pod -l app=primary --wait=true
+# Require the candidate controller to be staged explicitly, outside the pod.
+: "${WRITER_CONTROLLER:?path to staged runtime/server.py}"
+verify_idle(){ python3 -I - "$WRITER_CONTROLLER" "$d/data/fixture.db" "$1" <<'PYTHON'
+import importlib.util,sys
+spec=importlib.util.spec_from_file_location('server',sys.argv[1]);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+c=m.Watchdog({'databases':[sys.argv[2]]})
+try: c.verify_database_idle()
+except RuntimeError as err:
+    if sys.argv[3]!='busy' or 'still open' not in str(err): raise
+else:
+    if sys.argv[3]!='idle': raise RuntimeError('live writer escaped veto')
+PYTHON
+}
+rm "$d/owner/cluster"
+# Lost stop acknowledgement: never infer old-owner exit from permit removal.
+verify_idle busy
+k -n writer-lab delete pod -l app=primary --wait=true
 k -n writer-lab rollout status deploy/primary --timeout=60s
 next=$(k -n writer-lab get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}'); [[ -n $next && $next != "$uid" ]]
+verify_idle idle
 c=$(rows cluster);systemd-run --collect --unit=writer-lab-native python3 "$d/data/test.py" "$d/data" native;wait_writer native 0
 # Also replace the held pod while the native writer is already active.
 k -n writer-lab delete pod -l app=primary --wait=true; k -n writer-lab rollout status deploy/primary --timeout=60s

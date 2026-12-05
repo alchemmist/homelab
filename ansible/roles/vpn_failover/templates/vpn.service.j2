@@ -20,7 +20,7 @@ WorkingDirectory=/app
 Environment=XRAY_VMESS_AEAD_FORCED=false
 Environment=XUI_ENABLE_FAIL2BAN=false
 Environment=TZ={{ item.timezone }}
-ExecStartPre=/usr/bin/python3 /usr/local/sbin/homelab-vpn-failover guard
+ExecStartPre=/usr/bin/python3 /usr/local/sbin/homelab-vpn-failover writer_guard
 ExecStart=/app/x-ui
 Restart=on-failure
 RestartSec=5s

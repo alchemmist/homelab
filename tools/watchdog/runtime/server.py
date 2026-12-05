@@ -259,6 +259,48 @@ class Watchdog:
             msg = "Native startup requires verified Kubernetes fencing"
             raise RuntimeError(msg)
 
+    def verify_database_idle(self, proc: Path = Path("/proc")) -> None:
+        """Additional native-writer veto, never a substitute for admission fencing."""
+        databases = self.config.get("databases", [])
+        if not databases:
+            raise RuntimeError("No database identity configured")
+
+        def identities() -> set[tuple[int, int]]:
+            result = set()
+            for db in databases:
+                for suffix in ("", "-wal", "-shm", "-journal"):
+                    try:
+                        metadata = Path(db + suffix).stat()
+                    except FileNotFoundError:
+                        if not suffix:
+                            raise
+                        continue
+                    result.add((metadata.st_dev, metadata.st_ino))
+            return result
+
+        expected = identities()
+        for process in proc.iterdir():
+            if not process.name.isdecimal():
+                continue
+            try:
+                for descriptor in (process / "fd").iterdir():
+                    try:
+                        target = descriptor.stat()
+                    except FileNotFoundError:
+                        continue  # descriptor closed during enumeration
+                    if (target.st_dev, target.st_ino) in expected:
+                        raise RuntimeError("VPN database is still open; native writer refused")
+            except FileNotFoundError:
+                if process.exists():
+                    raise
+        if identities() != expected:
+            raise RuntimeError("VPN database identity changed during inspection")
+
+    def writer_guard(self) -> None:
+        """Systemd pre-start: retain host fencing and reject residual DB handles."""
+        self.guard()
+        self.verify_database_idle()
+
     def occupied(self) -> list[tuple[str, int]]:
         """Report which configured listen ports are already bound on this host."""
         wanted = {(item["protocol"], int(item["port"])) for item in self.config["listen_ports"]}
@@ -844,7 +886,7 @@ class Watchdog:
 def main() -> int | None:
     """Execute the main operation."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["tick", "check", "status", "guard", "failback"])
+    parser.add_argument("action", choices=["tick", "check", "status", "guard", "writer_guard", "failback"])
     parser.add_argument("--config", default=CONFIG_PATH)
     args = parser.parse_args()
     try:

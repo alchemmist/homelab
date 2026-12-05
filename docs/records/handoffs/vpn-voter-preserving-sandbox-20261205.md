@@ -28,3 +28,14 @@ advanced. A Kubernetes API write succeeded, remained readable after readmission,
 and the server PID was unchanged. After native stop and readmission only cluster
 rows advanced. This proves admission on normal replacement, not crash fencing of
 an unacknowledged old writer, real 3x-ui identity, or a production failover.
+
+Old-writer follow-up: staged the candidate server controller in the disposable
+VM. Revoked admission while leaving the old SQLite writer running. The host
+inode check vetoed native startup evidence despite revocation. After acknowledged
+pod deletion the same check passed, and the replacement/return exercise passed.
+The candidate systemd primary pre-start runs both the original Kubernetes fence
+and the new database check; it does not depend on container name, PID namespace
+or in-container filename. A missing database or unreadable process table blocks
+admission. This check is an additional veto, **not** a lifetime interlock: a
+process can close/reopen a database, and a snapshot does not fence future opens.
+Do not remove the service fence based on this evidence.

@@ -752,3 +752,29 @@ def test_empty_running_pod_list_is_not_a_guarded_writer(tmp_path):
     controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
     with mock.patch.object(controller, "cluster_query", return_value='{"items":[]}'):
         assert not controller.guarded_workloads(running=True)
+
+
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
+def test_unknown_process_with_db_inode_blocks_native_even_via_alias(tmp_path, suffix):
+    import os
+
+    db = tmp_path / "database"
+    db.touch()
+    target = tmp_path / (db.name + suffix)
+    target.touch()
+    fds = tmp_path / "proc/812/fd"
+    fds.mkdir(parents=True)
+    os.link(target, fds / "7")
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "databases": [str(db)]})
+    with pytest.raises(RuntimeError, match="still open"):
+        controller.verify_database_idle(tmp_path / "proc")
+    (fds / "7").unlink()
+    controller.verify_database_idle(tmp_path / "proc")
+
+
+def test_writer_prestart_does_not_replace_kubernetes_fence(tmp_path):
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path)})
+    with mock.patch.object(controller, "verify_database_idle") as scan:
+        with pytest.raises(RuntimeError, match="verified Kubernetes fencing"):
+            controller.writer_guard()
+        scan.assert_not_called()
