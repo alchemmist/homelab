@@ -6,15 +6,19 @@ self-contained fallback so the module stays importable for unit tests.
 """
 
 import json
+import subprocess
 import sys
 from typing import TYPE_CHECKING, Protocol, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from etcd_members import Etcd
+
 try:
-    from etcd_members import Etcd, require_members
+    from etcd_members import require_members
 except ImportError:  # sibling helper not importable (e.g. unit tests)
+
     def require_members(members: object, names: object) -> None:
         """Refuse unless members is exactly names with no learner members."""
         member_map = cast("dict[str, dict[str, object]]", members)
@@ -24,10 +28,15 @@ except ImportError:  # sibling helper not importable (e.g. unit tests)
             msg = "Unexpected voting membership; refusing reconfiguration"
             raise RuntimeError(msg)
 
-    def Etcd() -> None:
-        """Stand in for the sibling Etcd when it is not importable."""
+
+def sibling_client() -> "Etcd":
+    """Return the sibling etcd client; an absent helper fails closed."""
+    try:
+        from etcd_members import Etcd
+    except ImportError:
         msg = "etcd_members.Etcd is required at runtime"
-        raise RuntimeError(msg)
+        raise RuntimeError(msg) from None
+    return Etcd()
 
 
 VOTERS = {"socrat-0", "socrat-1", "socrat-2"}
@@ -68,7 +77,7 @@ def verify(client: EtcdClient) -> dict[str, object]:
 
 if __name__ == "__main__":
     try:
-        print(json.dumps(verify(Etcd()), sort_keys=True))
-    except Exception as error:
+        print(json.dumps(verify(sibling_client()), sort_keys=True))
+    except (RuntimeError, subprocess.TimeoutExpired, ValueError, KeyError, OSError) as error:
         print(json.dumps({"ok": False, "error": str(error)}), file=sys.stderr)
         sys.exit(1)
