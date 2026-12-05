@@ -23,6 +23,16 @@ spec:
       annotations:
         checksum/private-nginx: {{ omit (get (include (print $.Template.BasePath "/private-nginx.yaml") . | fromYaml) "data") "rancher-layout.js" | toYaml | sha256sum | quote }}
     spec:
+      # This chart uses no Kubernetes API: every input is a mounted
+      # Secret/ConfigMap volume. Pods therefore name a dedicated zero-RBAC
+      # account whose API-token automount is explicitly disabled, instead of
+      # relying on the namespace default account: the default SA's own
+      # automount and pull-secret fields are not declared anywhere in this
+      # repository, so their state is unknown offline; the pod manifest now
+      # states automount false on its own. hostNetwork/probes/mounts are
+      # untouched.
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       hostNetwork: true
       dnsPolicy: Default
       affinity:

@@ -40,11 +40,55 @@ PINS = {
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "0d29c2dd71d477fb60601f99746689d7ea43d34fe17abc40046cc2ebb9c0826f",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
-    "syncthing": "c5ff8cdf6e2bdf1c91c68d4a0b5a81abb339f538c334ee74de3f51c473707e19",
+    # Both containers in syncthing-browser-oidc ran with no resources block, so
+    # kube-linter read their effective request as zero and reported
+    # unset-cpu-requirements / unset-memory-requirements. oauth2-proxy is now bounded
+    # exactly as charts/openhands/templates/socrat-oidc.yaml bounds the byte-identical
+    # image (v7.15.6@sha256:01da265f): 50m/64Mi/16Mi requests, 500m/256Mi/128Mi caps.
+    # gui-bridge reuses the 10m/16Mi requests and 500m/64Mi caps that
+    # public-entry-syncthing-policy.yaml already applies to this same stock nginx
+    # image in this same release. No image, port, probe, arg, env, mount, selector,
+    # replica, securityContext or object-set change: the resources map is the only
+    # delta, so the render digest moves on nothing else.
+    #
+    # Second delta, metadata.namespace only. Six of the fourteen rendered objects
+    # carried no metadata.namespace while eight did, so kube-linter's resolver could
+    # not always link them: it reported use-namespace x2 on the unpinned
+    # syncthing-browser-oidc Deployment/Service, plus dangling-ingress for the Ingress
+    # whose backend Service it could not resolve. Pinning only templates/oidc.yaml was
+    # net zero - use-namespace closed and dangling-service appeared, the half-pinned
+    # resolver breakage seen on wiki-runtime. Pinning all objects the chart renders
+    # (oidc.yaml x3, the selector-less Endpoints in service.yaml, the basicAuth Secret)
+    # closes use-namespace x2 and dangling-ingress with no new finding; the 2 residual
+    # dangling-service findings predate this change and are the selector-less
+    # syncthing-sync Services, which are correct by design (each Service is pinned to
+    # one node-local instance via its matching Endpoints object) and unresolvable by a
+    # single-release linter. Each of the six gains exactly one namespace line and
+    # nothing else; the digested object set, names, and every spec field are unchanged.
+    "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
     "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
+    # Reverted the require-verified-migration root-filesystem seal (39c27ad35), so the
+    # render loses exactly one field -- the init container's
+    # securityContext.readOnlyRootFilesystem: true -- and nothing else. Measured: the
+    # 11-object render differs from the previous pin at that single path only; image,
+    # replicas, ports, probes, resources, mounts, the main/nginx/prepare-tool-guard
+    # containers and every selector are unchanged.
+    # The seal was removed because docs/quality/open-webui-manifest-findings.md defers
+    # read-only-root-fs until there is "writable-path evidence for the app, both
+    # init-container roles, and nginx, plus disposable startup/restart/rollback tests
+    # preserving the data volume". That gate covers this init container by name, and the
+    # seal shipped on static analysis of its python -c alone, with no disposable test.
+    # It is the same category as the three reverted unset-*-requirements fixes.
+    # See docs/quality/open-webui-manifest-findings.md.
     "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
-    "schoolbot": "fc42741cac6e9f8773baca15ceb9f053148570330ab09ee8227d85ef0c6c5acc",
+    # Moved onto a dedicated zero-RBAC ServiceAccount: the render gains the bare
+    # "schoolbot" ServiceAccount (automountServiceAccountToken: false), the Pod's
+    # serviceAccountName/automount pair, and explicit metadata.namespace on the
+    # Deployment, Service, Ingress and PVC. No image, replica, port, probe, resource,
+    # credential reference, mount or selector changed. See
+    # docs/quality/schoolbot-manifest-residuals.md.
+    "schoolbot": "65f54105f2a2c9af5d8d6fa160ad4fbd053593fa38074cafb639b56b8a52c1f3",
 }
 TARGETS = {
     "openhands": (

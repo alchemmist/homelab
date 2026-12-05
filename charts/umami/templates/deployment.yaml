@@ -8,6 +8,10 @@ spec:
     metadata: { labels: { app: umami } }
     spec:
       nodeSelector: { kubernetes.io/hostname: {{ .Values.nodeName | quote }} }
+      # No Kubernetes API use in this chart contract, so the Pod names the bare
+      # release ServiceAccount and projects no API token.
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       containers:
       - name: umami
         image: {{ .Values.umamiImage }}

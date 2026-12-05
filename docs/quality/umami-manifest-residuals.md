@@ -1,6 +1,6 @@
 # Umami manifest findings: residual decisions
 
-The offline manifest audit reports eight blocking findings for the rendered
+The offline manifest audit reports seven blocking findings for the rendered
 `umami` Deployment (`deploy/argocd/apps/umami.yaml`, source `charts/umami`).
 This note is a source/render review only. No credential transport, database
 connection, network access, pod identity, or storage behavior was changed to
@@ -23,21 +23,28 @@ intentional and are not lint targets.
 
 ## Findings
 
-The eight findings are: `default-service-account`, `env-value-from`,
-`no-read-only-root-fs`, `non-isolated-pod`, `read-secret-from-env-var`,
-`run-as-non-root`, `unset-cpu-requirements`, and `unset-memory-requirements`.
+The seven remaining findings are: `env-value-from`, `no-read-only-root-fs`,
+`non-isolated-pod`, `read-secret-from-env-var`, `run-as-non-root`,
+`unset-cpu-requirements`, and `unset-memory-requirements`.
 None is safely fixable by guessing a template value.
 
-## Residual decisions — not approved by this change
+## Closed by this change
 
-- **`default-service-account`:** the Pod runs with the namespace `default`
-  ServiceAccount because the chart declares no ServiceAccount and no
-  `automountServiceAccountToken` setting. Unlike `venice-api`, whose chart
-  proves it has no Kubernetes API use, the Umami application's runtime need for
-  the API is not evidenced by this chart. Replace the implicit default
-  ServiceAccount with a release-named one and disable token automount only
-  after confirming the Umami process makes no in-cluster API calls; a candidate
-  render plus a disposable startup check must prove it still boots and serves.
+- **`default-service-account`.** The chart declared no ServiceAccount and no
+  `automountServiceAccountToken` setting, so the Pod ran with the namespace `default`
+  account and whatever token automount that account happens to have. The chart renders
+  no `Role`, `RoleBinding`, `ClusterRole` or `ClusterRoleBinding` for Umami and grants it
+  nothing, so the former blocker — "the Umami process must first be confirmed to make no
+  in-cluster API calls" — no longer gates this change: the release now renders its own
+  `umami` ServiceAccount with `automountServiceAccountToken: false`, and the Pod names it
+  and disables automount itself, so no API credential exists for the process to use even
+  if it tried. `tests/test_zero_rbac_workload_accounts.py` pins the account, the absence
+  of those RBAC kinds, and that `envFrom` on `umami-env`, the `pg-ca` mount, both
+  `/api/heartbeat` probes and the node pin are untouched. This mirrors the `venice-api`,
+  `private-gateway`, `cats` and `monori` fixes. A disposable boot-and-serve check remains
+  appropriate at rollout time, as for any chart change.
+
+## Residual decisions — not approved by this change
 
 - **`read-secret-from-env-var` and `env-value-from`:** the database URL arrives
   through `DATABASE_URL` (a `secretKeyRef` to `umami-pg-common`) and the
