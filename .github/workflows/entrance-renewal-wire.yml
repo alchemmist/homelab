@@ -17,6 +17,7 @@ concurrency:
 jobs:
   tls:
     name: Tls
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -25,8 +26,4 @@ jobs:
       - name: Observe fixed addresses and verify each SNI with system trust
         env:
           REQUIRE_CHANGE: ${{ github.event_name == 'schedule' || inputs.require_change }}
-        run: |
-          : "${REQUIRE_CHANGE:?set by the step env:}"
-          args=()
-          if [[ "${REQUIRE_CHANGE}" == true ]]; then args+=(--require-change); fi
-          /usr/bin/python3 -m ci.quality.entrance_renewal_wire "${args[@]}"
+        run: /usr/bin/python3 -m ci.quality.production_witness renewal

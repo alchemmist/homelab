@@ -2,9 +2,12 @@ export PATH := $(CURDIR)/.quality-tools/bin:$(PATH)
 export UV_LOCKED := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-check: graph ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
+check: graph production-witness-contracts ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
        javascript workflow shell docker ansible secrets dependencies tests-fast tests-medium \
        python manifests tests-cluster image-cves
+
+production-witness-contracts:
+	uv run pytest -q tests/test_production_witness_commands.py tests/test_public_advertised_routes.py tests/test_public_dns_snapshot.py tests/test_public_issued_leaf.py tests/test_entrance_renewal_wire.py tests/test_syncthing_browser_wire.py
 
 ingress-parity:
 	@command -v helm >/dev/null || { echo "Helm is required for ingress-parity" >&2; exit 1; }

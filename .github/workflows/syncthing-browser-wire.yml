@@ -8,10 +8,11 @@ concurrency:
 jobs:
   browser:
     name: Verify the public browser endpoint
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with: {persist-credentials: false}
       - name: Require trusted TLS, exact OIDC login and REST denial on each IP
-        run: /usr/bin/python3 -m ci.quality.syncthing_browser_wire
+        run: /usr/bin/python3 -m ci.quality.production_witness browser

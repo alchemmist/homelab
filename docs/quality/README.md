@@ -10,6 +10,7 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | --- | --- | --- |
 | None | `graph` | Generated workflows and manifest match their sources; repository contracts, strict policy and selected Python checks pass. |
 | `graph` | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
+| `graph` | `production-witness-contracts` | Check external witness verdicts, site selection and renewal rules without contacting production. |
 | `graph` | `ingress-parity`, `observer-policy`, `tests-cluster` | Compare the three rendered entrance routes, verify observer access policy, and exercise the Kind cluster lifecycle. |
 | `python-scopes` | `scripts-q000`, `deploy-i001` | Quotes and docstrings (Q000, D300), then import order (I001) and unused imports (F401). |
 | `deploy-i001` and `scripts-q000` | `rustfs-return-types` | Public return types in the RustFS gateway, after the shared Python static gates. |
@@ -56,3 +57,26 @@ Historical one-shot capture and rehearsal recipes are available at Git
 revision `2c6749e90` under `.github/workflows/`; the standalone worker and
 PostgreSQL rehearsals are not ingress regression gates. Reusable payload
 and diagnostic code remains in `ci/quality` and `ci/rehearsal`.
+
+### Migration of the five production witnesses
+
+The provider limitation is tracked in [quality-graph#124](https://github.com/alchemmist/quality-graph/issues/124), downstream [#865](https://github.com/alchemmist/homelab/issues/865).
+Do not treat `production-witness-contracts` as a live receipt. It exercises
+verdicts with test data. Current live entry points keep their read-only token,
+Ubuntu hosted isolation, bounded diagnostics, per-job timeouts and concurrent
+survivor jobs. None needs Kubernetes access. The runner commands are now
+independent of how a trusted execution is triggered:
+
+| Live target | Command or stages | Receipt |
+| --- | --- | --- |
+| Advertised routes | `production_witness` observer, tls, resolver-tls; `ci/witness/routes.sh`; dns | Both TLS gates, 105 HTTPS, before/after and independent authoritative DNS. Failure of an earlier stage does not skip independent diagnostics. |
+| Client isolation | `production_witness survivor` with `SURVIVOR` from the site matrix | Three separate disposable machines, 35 names each; never change server routes. |
+| Issued leaves | `production_witness issued` with site and exact public digest inventory | Expected leaf **and** expected native route per host. |
+| Renewal | `production_witness renewal` with explicit `REQUIRE_CHANGE` | Trusted same leaf on all sites, changed since baseline when required; scheduled run is strict. |
+| Canonical browser | `production_witness browser` | Trusted OIDC redirects and anonymous REST denial, not an authenticated user session. |
+
+When a supporting release exists, pin compiler and runtime together, declare
+operational jobs in the root graph, generate the projection, verify an actual
+post-reconciliation revision and scheduled receipt, and only then retire the
+five trigger adapters and their inventory exceptions. Do not overload the
+release flow, weaken the renewal gate or label a push as a deployment receipt.
