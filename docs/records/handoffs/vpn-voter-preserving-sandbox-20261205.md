@@ -55,3 +55,14 @@ socket/witness checks. Rollout requires pinning one stable, never replaced lock
 inode into both roots, verifying all start/restart paths, draining legacy
 ungated processes, and checking lock retention on upgrades and reloads. A busy
 lock is not authority to terminate a process or replace the lock file.
+
+On an isolated **x86_64** Debian QEMU guest with checksum-verified K3s
+v1.36.5+k3s1 and embedded etcd, exercised the pinned image and amd64 gate in
+a Recreate Deployment and a real isolated systemd RootDirectory service.
+Both mounted the same lock inode read-only and the same synthetic DB writable.
+The Deployment survived rollout restart. A competing native start was denied;
+after pod withdrawal the native writer held both inodes. Recreating the pod
+while native owned the lock failed at the gate. After native stop Kubernetes
+reacquired ownership. API write/read succeeded across native ownership, K3s
+PID unchanged, /readyz OK. Deleted the disposable VM. This tests the two launch
+paths, not the live controller, a new image version, VPN availability or HA.
