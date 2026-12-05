@@ -169,8 +169,8 @@ counts below are re-derived from renders, and each is dispositioned.
 | rule | count | disposition |
 | --- | --- | --- |
 | `access-to-secrets` | 38 | 24 are one chart by design; rest are upstream operators |
-| `privileged-ports` | 11 | 4 chart-side, **needs an image decision**; 7 correctly hardened |
-| `drop-net-raw-capability` | 7 | intentional; the check is a false positive on 5 of them |
+| `privileged-ports` | 11 | 3 own-chart workloads on port 80; rest are upstream/public listeners |
+| `drop-net-raw-capability` | 7 | intentional; the check ignores requirement, and reports 6 of 7 |
 | `access-to-create-pods` | 3 | upstream (cert-manager, prometheus-operator, Rancher hook) |
 | `sensitive-host-mounts` | 3 | node-exporter `/`, `/etc`, `/var/run`/procfs |
 | `host-pid` | 1 | node-exporter, functional |
@@ -234,34 +234,87 @@ complains about NET_RAW regardless of whether it is required; for a WireGuard
 forwarder that builds and inspects packets it is the workload. NetBird's posture is
 already owner-reviewed in `docs/quality/checkpoints/netbird-manifest-review.md`.
 
-### Four privileged-ports findings are the only new actionable items
+### The eleven privileged-ports findings, with the real ports
 
-| workload | port | pod/container securityContext |
+The harness message deliberately drops the port (`charts.py` writes
+`"<check>: <object> (rendered object; inspect locally)"` and hashes the
+diagnostic into `context` instead of echoing it, so nothing secret can leak
+through a report). Re-running kube-linter directly on each render recovers it:
+
+| workload / container | port | pod/container securityContext |
 | --- | --- | --- |
 | `socrat-home` / nginx | 80 | **empty** |
 | `netbird` / dashboard | 80 | **empty** |
 | `netbird` / server | 80 | **empty** |
-| `x-ui` / primary | — | only `capabilities.add`, no `drop`, no `runAsNonRoot` |
+| `rancher` | 80, 443, 444 | vendored upstream chart |
+| `traefik-edge` | 80, 443 (x2) | public listener |
+| `vpn-transit` / relay | 443 | `drop: [all]` + `NET_BIND_SERVICE`, `runAsUser: 0` |
+| `vpn-transit-rehearsal` / relay | 443 | same |
 
-The correct chart shape for nginx-on-80 exists in this repository already:
-`netbird-relay-home` runs `runAsNonRoot: true`, `runAsUser: 65532`,
-`drop: [ALL]`, `add: [NET_BIND_SERVICE]`, `readOnlyRootFilesystem: true`. Copying
-that onto these four containers is *plausible*, and it is still not safe offline:
-the official `nginx` entrypoint writes PID/state files as root before dropping
-privileges and needs `/var/cache/nginx` and `/var/run/nginx` writable for
-non-root, so the change needs writable mounts for the paths that workload writes,
-plus a live restart to prove the listener still binds. `socrat-home`'s image is
-`harbor.socrat.alchemmist.xyz/homelab/socrat-home` (upstream
-`ghcr.io/alchemmist/homelab-socrat-home`), whose Dockerfile is not in this
-repository, and `docs/observability/logging/nginx-access-logging.md:13` already
-warns that image-level directives need **source-level review** for that chart.
-`x-ui` is a vendored third-party image that adds `NET_ADMIN`/`NET_RAW` for tunnel
-setup and may not start as an unprivileged UID at all.
+This corrects this note's first version, which claimed seven findings were
+"correctly hardened" and named `x-ui` as one of the four actionable items.
+`x-ui` maps **no** container port at all (hostNetwork), so it produces zero
+`privileged-ports` findings; and `vpn-transit` is flagged *despite* being
+hardened. That leaves 5 upstream or public-listener findings plus 3 own-chart
+ones, not "4 actionable, 7 fine".
 
-So the actionable item here is a decision plus four disposable restarts, not an
-edit. `vpn-transit` shows the intended end state (`drop: [all]`,
-`add: [NET_BIND_SERVICE]`) and is **not** flagged, which is what makes the other
-four visible as the gap.
+`x-ui` does still have a real hardening gap, just not a `privileged-ports` one:
+it is the only container in the report with `capabilities.add` and **no** `drop`,
+so it keeps the default capability set on top of `NET_ADMIN`/`NET_RAW`.
+
+### The repo already fixes this eleven times, with a consistent recipe
+
+Every other nginx in the repo is unprivileged and none of them is flagged:
+
+```
+public-web-grafana-proxy  public-web-kuma-proxy   img-proxy        litellm-branding
+rustfs-console-http       rustfs-public-reader    public-web-rancher-proxy
+public-web-syncthing-proxy monitoring-etcd-metrics password-self-service
+socrat-telegram-relay
+```
+
+`containerPort: 8080`, `runAsUser: 101` (or `65532`), `drop: [ALL]`,
+`add: None`, Service `port: 80 -> targetPort: 8080`. Notably `drop: ALL` with
+**no** `NET_BIND_SERVICE` add — so `NET_BIND_SERVICE` is not this repo's pattern,
+and `vpn-transit`'s use of it is what the lint finding is really flagging.
+
+So the fix for `socrat-home` is a one-line chart edit (`service.targetPort: 80`
+to `8080`, `charts/socrat-home/values.yaml:19`), **not** a securityContext patch,
+and it needs no capability at all. It is still not offline-safe, because the
+container port must equal what nginx in the image actually listens on:
+`charts/socrat-home/values.yaml` pins
+`harbor.socrat.alchemmist.xyz/homelab/socrat-home@sha256:41e26b08...` and its
+Dockerfile is not in this repository, and the delivery path is unverifiable in
+both directions: `deploy/socrat-home/` contains only `values.yaml`, and
+`deploy/argocd/apps/socrat-home.yaml` has no `source:` at all, so the app is
+owner-managed. `docs/observability/logging/nginx-access-logging.md:13` already
+flags that chart's "external image" as needing source-level review.
+
+### `netbird` dashboard has a documented upstream rootless image; `netbird` server does not
+
+`netbirdio/dashboard` publishes every tag with a `-rootless` suffix that
+"listens on port 8080, runs as UID 10001 by default, and supports OpenShift's
+arbitrary UID when the container retains GID 0", and states "The rootless image
+does not include Certbot or expose HTTPS. Terminate TLS at the ... Ingress, or
+another reverse proxy." That is exactly this deployment: `LETSENCRYPT_DOMAIN=none`
+is already set and TLS terminates at `netbird-edge-forwarder`. So
+`netbirdio/dashboard:v2.96.0` to `v2.96.0-rootless` plus `containerPort: 8080`
+is the documented fix, and the pin in `charts/netbird/values.yaml` is chart-side,
+so it is editable here.
+
+Two checks still gate it: upstream also says `NGINX_SSL_PORT` "changes the port
+that Nginx listens to", which reads as the SSL listener, not the HTTP one, so the
+8080 claim rests on the README rather than a config knob; and the pinned digest
+`sha256:340b13c0...` has to be resolved for the `-rootless` tag before the
+image-digest rule stays satisfied.
+
+`netbird` `server` is different. `NB_PORT` exists, but the process is the
+combined server whose port semantics are not documented per-subsystem, and its
+`config.yaml` comes from **`secretName: netbird-runtime-pg`**, a runtime Secret
+that is not in this repository. `deploy/netbird/values.yaml` therefore does not
+contain the listening-port truth, and no offline change can assert it. That one
+is genuinely owner-only.
+
 
 ## Gate state
 
