@@ -806,8 +806,20 @@ class Controller:
                 stdin.close()
                 lock.terminate()
 
+    def _held_replacement(self, old: str) -> dict:
+        previous = self.state.get("serving_identity")
+        if not isinstance(previous, dict) or previous.get("boot") != boot_id() or previous.get("sid") != old:
+            raise RuntimeError("No matching same-boot serving receipt")
+        verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
+        payload = {"previous": previous, "policy": self.config["direct_voter_gate"]}
+        p = subprocess.run([sys.executable,"-I",str(verifier),"public","waiting-receipt"],
+                           input=json.dumps(payload),text=True,capture_output=True,timeout=35,check=False)
+        if p.returncode:
+            raise RuntimeError("Old exit and gated replacement not verified")
+        return json.loads(p.stdout)
+
     def _readmit_direct_workload(self, old: str, locked: Callable[[], None],
-                                 barrier, authenticate: Callable[[], None]) -> None:
+                                 barrier, authenticate: Callable[[], None], *, same_sandbox: bool = False) -> None:
         """Live-node candidate; caller owns local transaction and remote claim.
 
         Not dispatched by tick. Caller must have commissioned every restart path
@@ -828,12 +840,15 @@ class Controller:
                 locked()
                 fenced()
                 self.cni_gate("released")
+                waiting = self._held_replacement(old) if same_sandbox else None
                 self.save(mode="voter-stopping-native", healthy=False)
                 run(["systemctl", "stop", NATIVE])
                 if active(NATIVE):
                     raise RuntimeError("Native owner still active")
                 self.released()
                 locked()
+                if same_sandbox and self._held_replacement(old) != waiting:
+                    raise RuntimeError("Replacement changed before readmission")
                 self.save(mode="voter-direct-admitting")
                 atomic(self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()})
             deadline = time.monotonic() + 90
@@ -846,16 +861,20 @@ class Controller:
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(0.3)
-            if sandbox == old or active(NATIVE):
+            if same_sandbox and (sandbox != old or self._live_direct_identity() != waiting):
+                raise RuntimeError("Admitted process is not the verified waiting container")
+            if (not same_sandbox and sandbox == old) or active(NATIVE):
                 raise RuntimeError("Expected an exclusive replacement sandbox")
             authenticate()
             locked()
             if self._sandbox_owner() != sandbox or active(NATIVE):
                 raise RuntimeError("Direct owner changed during acceptance")
+            if same_sandbox and self._live_direct_identity() != waiting:
+                raise RuntimeError("Verified container changed during acceptance")
             self.save(mode="voter-direct-committing")
             self.marker.unlink()
             self.save(mode="kubernetes", failures=0, healthy=True)
-            self.receipt("voter-direct-return-accepted", sandbox=sandbox)
+            self.receipt("voter-direct-return-accepted", sandbox=sandbox, replacement=waiting)
         except Exception:
             self.revoke_direct()
             self.save(mode="voter-return-needs-inspection", healthy=False)

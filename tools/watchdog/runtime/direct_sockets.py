@@ -2,6 +2,8 @@
 
 import argparse
 import datetime
+import hashlib
+import stat
 import ipaddress
 import json
 import os
@@ -279,6 +281,97 @@ def verify_exit(receipt):
         raise ValueError("terminal evidence changed")
 
 
+def parent_owns_barrier(lines, pid, dev, ino):
+    """A blocked request or a lock in another process is not our transaction."""
+    for row in lines:
+        fields = row.split()
+        if (
+            len(fields) != 8
+            or fields[1:5] != ["FLOCK", "ADVISORY", "WRITE", str(pid)]
+            or fields[6:] != ["0", "EOF"]
+        ):
+            continue
+        major, minor, inode = fields[5].split(":")
+        if (int(major, 16), int(minor, 16), int(inode)) == (
+            os.major(dev),
+            os.minor(dev),
+            ino,
+        ):
+            return True
+    return False
+
+
+def waiting_receipt(previous, policy):
+    """Under the host admission barrier, pin the exact waiting exec successor."""
+    verify_exit(previous)
+    directory = Path("/var/lib/homelab-vpn-transit/port-owner")
+    gate = Path("/usr/local/libexec/vpn-direct-gate")
+    lock = directory / "admission.lock"
+
+    def snapshot():
+        sid, uid, cid = lookup()
+        if (
+            (sid, uid) != (previous["sid"], previous["uid"])
+            or cid == previous["cid"]
+            or not re.fullmatch(r"[a-f0-9]{64}", cid)
+        ):
+            raise ValueError("not an exact same-sandbox replacement")
+        row = cri("inspect", cid)
+        status = row["status"]
+        pid = int(row["info"]["pid"])
+        if (
+            pid <= 1
+            or status["id"] != cid
+            or status["state"] != "CONTAINER_RUNNING"
+            or status["imageRef"] != IMAGE
+            or status["metadata"]["name"] != "direct"
+            or status["labels"].get("io.kubernetes.pod.namespace") != "traefik-moscow"
+            or status["labels"].get("io.kubernetes.pod.uid") != uid
+        ):
+            raise ValueError("replacement runtime identity mismatch")
+        proc = Path("/proc", str(pid))
+        owner = proc / "root/run/vpn-owner"
+        exe = proc / "exe"
+        st = lock.lstat()
+        gs = gate.lstat()
+        if (
+            not parent_owns_barrier(
+                Path("/proc/locks").read_text().splitlines(),
+                os.getppid(),
+                st.st_dev,
+                st.st_ino,
+            )
+            or not owner.samefile(directory)
+            or not (owner / "admission.lock").samefile(lock)
+            or not (proc / "ns/net").samefile("/proc/1/ns/net")
+            or not exe.samefile(gate)
+            or not (proc / "root/run/vpn-direct-gate").samefile(gate)
+            or st.st_mode != stat.S_IFREG | 0o444
+            or st.st_uid
+            or st.st_nlink != 1
+            or (st.st_dev, st.st_ino) != (policy["device"], policy["inode"])
+            or gs.st_mode != stat.S_IFREG | 0o755
+            or gs.st_uid
+            or gs.st_nlink != 1
+            or hashlib.sha256(exe.read_bytes()).hexdigest() != policy["sha256"]
+            or any(os.path.lexists(owner / name) for name in ("direct", "cluster"))
+        ):
+            raise ValueError("replacement is not behind the commissioned gate")
+        return {
+            "boot": previous["boot"],
+            "sid": sid,
+            "uid": uid,
+            "cid": cid,
+            "pid": pid,
+            "start": (proc / "stat").read_text().rsplit(")", 1)[1].split()[19],
+        }
+
+    first = snapshot()
+    if snapshot() != first:
+        raise ValueError("waiting replacement changed")
+    return first
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("scope", choices=["mesh", "public"])
@@ -286,6 +379,10 @@ if __name__ == "__main__":
     a = p.parse_args()
     if a.scope == "public" and a.uid == "live-receipt":
         print(json.dumps(live_receipt()))
+        raise SystemExit(0)
+    if a.scope == "public" and a.uid == "waiting-receipt":
+        evidence = json.load(sys.stdin)
+        print(json.dumps(waiting_receipt(evidence["previous"], evidence["policy"])))
         raise SystemExit(0)
     if a.scope == "public" and a.uid == "exit-receipt":
         detail = json.load(sys.stdin)

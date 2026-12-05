@@ -187,3 +187,19 @@ passed with unchanged sandbox ID and a new container ID. A changed sandbox is
 therefore sufficient in the prior cold test but is not necessary evidence of a
 container replacement. Do not waive identity checks or authorize native start
 from exit evidence alone. Missing/garbage-collected CRI records remain unknown.
+
+Same-sandbox coordinated readmission: ran `moscow-cri-coordinated.py
+--same-sandbox` on the isolated embedded voter. After the previously observed
+Traefik container exited, required the exact replacement in the same pod and
+sandbox to be running the pinned launcher behind the closed, mounted host gate.
+The verifier requires its calling transaction to hold the exact inode's
+exclusive flock (not a pending request, shared lock or another owner's lock).
+Verified CRI exit and waiting identity before stopping native, and again before
+issuing the grant. After exec, full socket verification and an independent path
+sample must identify the same container ID, process start time, PID, pod UID,
+sandbox and boot, not merely a matching sandbox name. Same-sandbox mode is
+explicit and not enabled by the production timer. Native Xray carried a fresh
+HMAC path probe, the API accepted a write under native ownership, K3s retained
+its PID, and the fixture SSH coordinator acknowledged release only after the
+readmitted path passed. Fault tests deny ambiguous old exit, changed waiter,
+PID replacement before and container replacement after the wire check.

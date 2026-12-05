@@ -80,7 +80,26 @@ def main():
                 r.atomic(c.marker, {"at": time.time(), "fixture": True})
                 c.save(mode="hostport-withdrawal")
                 assert not c.permit.exists()
-                c._release_direct_workload(old)
+                same = sys.argv[1:] == ["--same-sandbox"]
+                if same:
+                    former = c._live_direct_identity()
+                    assert former["sid"] == old
+                    c.save(serving_identity=former)
+                    c.revoke_direct()
+                    r.run(["k3s", "crictl", "stop", former["cid"]])
+                    # Wait exclusively for the held replacement, not for successful traffic.
+                    deadline = time.monotonic() + 60
+                    while True:
+                        try:
+                            waiting = c._held_replacement(old)
+                            break
+                        except RuntimeError:
+                            if time.monotonic() > deadline:
+                                raise
+                            time.sleep(0.2)
+                    c.released()
+                else:
+                    c._release_direct_workload(old)
                 r.run(["systemctl", "start", r.NATIVE])
                 deadline = time.monotonic() + 10
                 while True:
@@ -113,13 +132,26 @@ def main():
                         raise RuntimeError("coordinator lost")
 
                 c._readmit_direct_workload(
-                    old, claimed, lambda: exclusive(barrier, identity), probe
+                    old,
+                    claimed,
+                    lambda: exclusive(barrier, identity),
+                    probe,
+                    same_sandbox=same,
                 )
 
             c._coordinated_return(handoff)
             assert (
                 c.state["mode"] == "kubernetes"
                 and not Path("/var/lib/homelab-vpn-witness/transition.claim").exists()
+            )
+        if same:
+            assert (
+                c._live_direct_identity() == waiting
+                and waiting["sid"] == old
+                and waiting["cid"] != former["cid"]
+            )
+            print(
+                "Exact same-sandbox gate process verified before and after authenticated readmission"
             )
         assert (
             r.run(

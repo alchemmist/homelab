@@ -134,3 +134,22 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path)
     else:
         with pytest.raises(ValueError):
             m["verify_exit"](receipt)
+
+
+@pytest.mark.parametrize(
+    "spec,expected",
+    [
+        ("FLOCK ADVISORY WRITE 87 08:04:1234 0 EOF", True),
+        ("FLOCK ADVISORY READ 87 08:04:1234 0 EOF", False),
+        ("-> FLOCK ADVISORY WRITE 87 08:04:1234 0 EOF", False),
+        ("FLOCK ADVISORY WRITE 89 08:04:1234 0 EOF", False),
+        ("FLOCK ADVISORY WRITE 87 08:05:1234 0 EOF", False),
+        ("FLOCK ADVISORY WRITE 87 08:04:1235 0 EOF", False),
+    ],
+)
+def test_verifier_requires_transaction_parent_to_hold_exact_barrier(spec, expected):
+    import os
+
+    assert (
+        m["parent_owns_barrier"](["4: " + spec], 87, os.makedev(8, 4), 1234) is expected
+    )
