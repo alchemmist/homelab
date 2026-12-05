@@ -11,6 +11,7 @@ import logging
 
 
 def run() -> None:
+    """Exercise the installed vLLM decorator with one synthetic exception."""
     logging.disable(logging.CRITICAL)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         from opentelemetry import trace

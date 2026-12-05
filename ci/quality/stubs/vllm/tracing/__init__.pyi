@@ -1,13 +1,15 @@
-"""vLLM tracing surface exercised by the canaries (vllm v0.31.0)."""
+from collections.abc import Callable
+from typing import TypeVar
 
-__all__ = ["init_tracer"]
+__all__ = ["init_tracer", "instrument"]
 
 from opentelemetry.trace import Tracer
+
+_F = TypeVar("_F", bound=Callable[[], object])
 
 def init_tracer(
     instrumenting_module_name: str,
     otlp_traces_endpoint: str,
     extra_attributes: dict[str, str] | None = None,
-) -> Tracer | None:
-    """Init the tracing backend tracer; nothing when no backend is available."""
-    ...
+) -> Tracer | None: ...
+def instrument(*, span_name: str | None = None, **kwargs: object) -> Callable[[_F], _F]: ...

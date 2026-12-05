@@ -1,6 +1,7 @@
 from collections.abc import Mapping, Sequence
 from contextlib import AbstractContextManager
 from enum import Enum
+from typing import Self
 
 from opentelemetry.context import Context
 from opentelemetry.trace.status import Status
@@ -34,7 +35,7 @@ class TraceFlags(int):
     DEFAULT: int
     SAMPLED: int
 
-    def __new__(cls, flags: int = 0) -> "TraceFlags": ...
+    def __new__(cls, flags: int = 0) -> Self: ...
 
 class TraceState: ...
 

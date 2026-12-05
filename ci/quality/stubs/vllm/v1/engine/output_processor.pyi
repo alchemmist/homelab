@@ -1,5 +1,3 @@
-"""OutputProcessor request-tracing surface (vllm v0.31.0)."""
-
 __all__ = ["OutputProcessor"]
 
 class OutputProcessor:
@@ -9,6 +7,4 @@ class OutputProcessor:
         engine_core_output: object,
         req_state: object,
         iteration_stats: object,
-    ) -> None:
-        """Trace one finished request via instrument_manual("llm_request")."""
-        ...
+    ) -> None: ...
