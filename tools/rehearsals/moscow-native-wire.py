@@ -33,7 +33,7 @@ def running(cfg, name):
         p.unlink()
 
 
-def verify(public, entries, exclusive, lock, identity):
+def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return):
     if (
         socket.gethostname() != "lima-ingress-cni-evening"
         or os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
@@ -91,7 +91,11 @@ def verify(public, entries, exclusive, lock, identity):
         else:
             inbound.update(
                 protocol="dokodemo-door",
-                settings={"address": "127.0.0.1", "port": 19090, "network": proto},
+                settings={
+                    "address": public if name in ("wg", "awg") else "127.0.0.1",
+                    "port": {"wg": 31900, "awg": 31902}.get(name, 19090),
+                    "network": proto,
+                },
             )
         server["inbounds"].append(inbound)
 
@@ -129,6 +133,7 @@ def verify(public, entries, exclusive, lock, identity):
                 if proc.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("native socket identity missing")
                 time.sleep(0.05)
+            wg_probe()
             # Minimal synthetic Trojan CONNECT client, strict private CA + SAN.
             tls = ssl.create_default_context(cafile="/run/tls.crt")
             for i, password in enumerate((key, secrets.token_urlsafe(32))):
@@ -162,6 +167,7 @@ def verify(public, entries, exclusive, lock, identity):
                     )
                 else:
                     assert marker not in response and b"200 OK" not in response
+            acquire_return()
             print(
                 "Native Xray owns all eight public sockets; TLS/Trojan client passed; wrong credential rejected"
             )

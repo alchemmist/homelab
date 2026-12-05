@@ -122,3 +122,19 @@ No route from the fixture to the Internet, production subscriber or private
 production key was used. This is native-path evidence in a lab; direct used a
 socket-activation fixture, not production Traefik. No WG/AWG payload, real
 coordinator return or continuous-session claim follows from the port census.
+
+Real direct executable and UDP witnesses: extended the namespace run to exec
+Traefik from the pinned `direct_sockets.py` image, not the FD fixture. A
+separate client network namespace established new WireGuard and AmneziaWG
+peers and carried an ICMP response through public UDP 32085/32086 in each of
+three phases: direct, native, direct. Checked handshake timestamps, synthetic
+in-memory keys, a separate internal backend port per protocol. AWG userspace
+binary cross-built from the documented pinned 08fe3d33 commit after `go mod
+verify`. Before the single direct acceptance probe, used a separate UDP nonce
+route as a positive control for dynamic provider readiness. The first attempted
+fixture used FD readiness alone and missed the data plane. Native additionally
+passed strict TLS/Trojan and wrong-credential controls. Used the real coordinator
+`serve` implementation on local pipes: LOCKED under native ownership, COMMIT
+and RELEASED only after direct tunnel success. Same K3s PID and successful API
+update/read after the exercise. Not a real SSH coordinator session, CRI-driven
+withdrawal, unattended watchdog tick, or continuity proof. Production unchanged.

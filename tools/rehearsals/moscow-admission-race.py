@@ -17,10 +17,14 @@ def main():
     subprocess.run(["mount", "--make-rprivate", "/"], check=True)
     subprocess.run(["mount", "-t", "tmpfs", "tmpfs", "/usr/local/bin"], check=True)
     exe = Path("/usr/local/bin/traefik")
-    exe.write_text(
-        "#!/usr/bin/python3\nimport os,socket,time\nassert int(os.environ['LISTEN_PID'])==os.getpid()\nassert int(os.environ['LISTEN_FDS'])==9\nassert all(socket.socket(fileno=i).detach()==i for i in range(3,12))\nprint('ready',flush=True)\ntime.sleep(30)\n"
+    import shutil
+
+    shutil.copy2("/run/traefik-image/usr/local/bin/traefik", exe)
+    Path("/entry").mkdir(exist_ok=True)
+    subprocess.run(["mount", "-t", "tmpfs", "tmpfs", "/entry"], check=True)
+    Path("/entry/routes.yaml").write_text(
+        "udp:\n  routers:\n    wg: {entryPoints: [wg], service: wg}\n    awg: {entryPoints: [awg], service: awg}\n    ready: {entryPoints: [vpn-udp-443], service: ready}\n  services:\n    awg: {loadBalancer: {servers: [{address: '127.0.0.1:31902'}]}}\n    ready: {loadBalancer: {servers: [{address: '127.0.0.1:31901'}]}}\n    wg: {loadBalancer: {servers: [{address: '127.0.0.1:31900'}]}}\n"
     )
-    exe.chmod(0o755)
     # Stage the candidate module before replacing /run inside this namespace.
     import importlib.util
 
@@ -32,7 +36,11 @@ def main():
     )
     wire = importlib.util.module_from_spec(wire_spec)
     wire_spec.loader.exec_module(wire)
-    import shutil
+    peer_spec = importlib.util.spec_from_file_location(
+        "peer", "/tmp/moscow-wireguard-peer.py"
+    )
+    peer = importlib.util.module_from_spec(peer_spec)
+    peer_spec.loader.exec_module(peer)
 
     shutil.copy2("/run/relay-image/app/bin/xray-linux-arm64", "/usr/local/bin/lab-xray")
     gate = Path("/run/direct-voter-gate").read_bytes()
@@ -99,24 +107,78 @@ def main():
                 type=socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
             ) as sock:
                 sock.bind((public if name != "websecure" else "127.0.0.1", port))
-        wire.verify(public, entries, barrier_module.exclusive, lock, identity)
-        permit.touch(mode=0o644)
-        proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
-        try:
-            import select
+        probe = transaction.enter_context(peer.peer(public))
 
-            assert (
-                select.select([proc.stdout], [], [], 5)[0]
-                and proc.stdout.readline() == b"ready\n"
+        def direct():
+            permit.touch(mode=0o644)
+            proc = subprocess.Popen(
+                argv, cwd="/", stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
             )
-            transaction.enter_context(barrier_module.exclusive(lock, identity))
-            with socket.create_connection((public, 443), timeout=1):
-                pass
-        finally:
-            proc.kill()
-            proc.wait()
+            try:
+                deadline = time.monotonic() + 8
+                # Observe the same provider snapshot forwarding a datagram before
+                # the single acceptance handshake; open sockets alone do not suffice.
+                with (
+                    socket.socket(type=socket.SOCK_DGRAM) as witness,
+                    socket.socket(type=socket.SOCK_DGRAM) as sender,
+                ):
+                    witness.bind(("127.0.0.1", 31901))
+                    witness.settimeout(0.1)
+                    import secrets
+
+                    nonce = secrets.token_bytes(16)
+                    while time.monotonic() < deadline and proc.poll() is None:
+                        sender.sendto(nonce, (public, 443))
+                        try:
+                            payload, _ = witness.recvfrom(1024)
+                        except TimeoutError:
+                            continue
+                        if payload == nonce:
+                            break
+                    else:
+                        raise RuntimeError("Dynamic UDP routes did not become ready")
+                probe()
+            finally:
+                permit.unlink()
+                proc.terminate()
+                proc.wait(timeout=15)
+
+        direct()
+        Path("/run/coord").mkdir()
+        session = None
+
+        def acquire_return():
+            nonlocal session
+            session = subprocess.Popen(
+                [
+                    "python3",
+                    "-c",
+                    "import sys,runpy,pathlib;sys.exit(runpy.run_path('/tmp/transition-lock-v2.py')['serve'](pathlib.Path('/run/coord'),'socrat-4',sys.stdin.buffer,sys.stdout.buffer))",
+                ],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+            )
+            transaction.callback(session.wait, 5)
+            transaction.callback(session.stdin.close)
+            assert session.stdout.readline() == b"LOCKED\n"
+
+        wire.verify(
+            public,
+            entries,
+            barrier_module.exclusive,
+            lock,
+            identity,
+            probe,
+            acquire_return,
+        )
+        assert session.poll() is None
+        direct()
+        session.stdin.write(b"COMMIT\n")
+        session.stdin.flush()
+        assert session.stdout.readline() == b"RELEASED\n" and session.wait(5) == 0
+        assert not Path("/run/coord/transition.claim").exists()
     print(
-        "Blocked launcher rejected before bind; all nine addresses free; readmitted owner inherited nine sockets"
+        "Fresh WireGuard and AmneziaWG tunnel payload passed via Traefik, native Xray, then readmitted Traefik"
     )
 
 
