@@ -21,7 +21,38 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
 | `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. A green PR graph does not certify a Kind run, a production rollout or checks that were skipped.
+`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
+
+### Parallel route and evidence lanes
+
+`graph` is the only root. After it passes, `route-format` and `dns-baseline`
+start independently alongside the existing first-wave checks. The following edges are fail-fast prerequisites, not artifact transfers.
+The new jobs promote selected formerly local fast-suite fixtures; they never
+probe production. Existing required nodes retain their trusted contracts.
+
+```mermaid
+flowchart LR
+  graph --> format[route-format]
+  graph --> dns[dns-baseline]
+  format --> content[route-content]
+  format --> services[route-services]
+  content --> assembly[route-assembly]
+  services --> assembly
+  graph --> parity[ingress-parity] --> assembly
+  graph --> witness[production-witness-contracts] --> health[route-health]
+  dns --> health
+  assembly --> survivor[survivor-evidence]
+  health --> survivor --> freeze[reconciliation-evidence] --> decision[canary-decision]
+```
+
+Content and service owners render independently. Only their assembled bundle
+needs both groups and the reviewed ingress mapping. Endpoint health decisions
+use a separate DNS/probe lane: answering an endpoint is not proof of entrance
+survival. Before accepting reconciliation evidence, check that the synthetic
+survivor verdict rejects incomplete or ambiguous observations. Neither this
+lane nor the original integration suite waits for unrelated scanners to finish.
+The terminal canary tests require a rehearsal-only verdict even when all synthetic
+evidence passes; they do not authorize deployment.
 
 ## From declaration to PR result
 

@@ -503,6 +503,16 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
+        "canary-decision": ["reconciliation-evidence"],
+        "production-witness-contracts": ["graph"],
+        "route-format": ["graph"],
+        "dns-baseline": ["graph"],
+        "route-content": ["route-format"],
+        "route-services": ["route-format"],
+        "route-assembly": ["route-content", "route-services", "ingress-parity"],
+        "route-health": ["dns-baseline", "production-witness-contracts"],
+        "survivor-evidence": ["route-assembly", "route-health"],
+        "reconciliation-evidence": ["survivor-evidence"],
         "docs-language": ["graph"],
         "yaml": ["graph"],
         "javascript": ["graph"],
@@ -524,6 +534,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         "dependencies": ["ownership", "javascript"],
         "tests-medium": ["ownership", "docker", "workflow", "shell"],
     }
+    assert {name for name, node in graph.items() if not node.get("needs")} == {"graph"}
     assert set(graph) == {"graph", *needs}
     assert graph["dependencies"]["policy"]["blocking"] is True
     assert graph["tests-medium"]["policy"]["blocking"] is True
