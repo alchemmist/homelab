@@ -60,9 +60,6 @@ spec:
           command: [python, -c]
           args:
             - "import pathlib,json; p=pathlib.Path('/data'); assert json.loads((p/'.homelab-vm105-migration-verified.json').read_text())['verified']; assert (p/'AGENTS.md').stat().st_size>0"
-          # Migration gate is read-only: reads two files from a readOnly mount; no fs write.
-          securityContext:
-            readOnlyRootFilesystem: true
           volumeMounts:
             - {name: data, mountPath: /data, readOnly: true}
       {{- end }}
