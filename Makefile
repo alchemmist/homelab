@@ -2,7 +2,7 @@ export PATH := $(CURDIR)/.quality-tools/bin:$(PATH)
 export UV_LOCKED := 1
 export PYTHONDONTWRITEBYTECODE := 1
 
-check: canary-decision route-format dns-baseline route-content route-services route-assembly route-health survivor-evidence reconciliation-evidence graph production-witness-contracts ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
+check: graph canary-decision route-format dns-baseline route-content route-services route-assembly route-health survivor-evidence reconciliation-evidence production-witness-contracts ingress-parity observer-policy public-https docs-language ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
        javascript workflow shell docker ansible secrets dependencies tests-fast tests-medium \
        python manifests tests-cluster image-cves
 
