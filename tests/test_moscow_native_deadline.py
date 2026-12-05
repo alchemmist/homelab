@@ -1,3 +1,5 @@
+"""Deadline gates for the moscow native return must never force a return."""
+
 import importlib.util
 from pathlib import Path
 from types import SimpleNamespace
@@ -7,9 +9,10 @@ import pytest
 
 spec = importlib.util.spec_from_file_location(
     "deadline",
-    Path(__file__).resolve().parents[1]
-    / "ansible/scripts/moscow-native-return-deadline.py",
+    Path(__file__).resolve().parents[1] / "ansible/scripts/moscow-native-return-deadline.py",
 )
+assert spec is not None
+assert spec.loader is not None
 d = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(d)
 
@@ -29,7 +32,8 @@ spec.loader.exec_module(d)
         "withdrawal",
     ],
 )
-def test_deadline_never_forces_a_return(tmp_path, fault):
+def test_deadline_never_forces_a_return(tmp_path: Path, fault: str) -> None:
+    """Every fault kind either verifies a direct return or stops without a forced one."""
     c = Mock(
         permit=tmp_path / "cluster",
         direct_permit=tmp_path / "direct",
@@ -57,7 +61,8 @@ def test_deadline_never_forces_a_return(tmp_path, fault):
     if fault == "withdrawal":
         c.state["mode"] = "hostport-withdrawal"
 
-    def finish():
+    def finish() -> None:
+        """Advance the cluster into the kubernetes mode once the warm return runs."""
         if fault != "deferred":
             c.state["mode"] = "kubernetes"
             c.marker.unlink()
@@ -71,7 +76,8 @@ def test_deadline_never_forces_a_return(tmp_path, fault):
     assert c.warm_return.call_count == int(fault in ("none", "deferred"))
 
 
-def test_busy_real_deadline_does_not_wait(tmp_path):
+def test_busy_real_deadline_does_not_wait(tmp_path: Path) -> None:
+    """A contended lock holder fails immediately instead of waiting on the deadline."""
     with (
         (tmp_path / "lock").open("a") as owner,
         (tmp_path / "lock").open("a") as contender,
@@ -82,17 +88,20 @@ def test_busy_real_deadline_does_not_wait(tmp_path):
 
 
 @pytest.mark.parametrize(
-    "mem,disk,load,cpus,accepted",
+    ("mem", "disk", "load", "cpus", "expected"),
     [
-        (262144, 2**31, 2.0, 2, True),
-        (262143, 2**31, 1, 2, False),
-        (262144, 2**31 - 1, 1, 2, False),
-        (262144, 2**31, 2.01, 2, False),
-        (262144, 2**31, float("nan"), 2, False),
+        (262144, 2**31, 2.0, 2, "accept"),
+        (262143, 2**31, 1, 2, "reject"),
+        (262144, 2**31 - 1, 1, 2, "reject"),
+        (262144, 2**31, 2.01, 2, "reject"),
+        (262144, 2**31, float("nan"), 2, "reject"),
     ],
 )
-def test_prepare_checks_cold_return_headroom(mem, disk, load, cpus, accepted):
-    if accepted:
+def test_prepare_checks_cold_return_headroom(
+    mem: int, disk: int, load: float, cpus: int, expected: str
+) -> None:
+    """The cold return resource gate accepts only real headroom."""
+    if expected == "accept":
         d.resource_gate(mem, disk, load, cpus)
     else:
         with pytest.raises(RuntimeError):
