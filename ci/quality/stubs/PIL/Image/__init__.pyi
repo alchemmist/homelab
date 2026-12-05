@@ -112,6 +112,10 @@ class Image:
         # Name one band per image channel, which is how the gallery spots alpha.
         ...
 
+    def tobytes(self, encoder_name: str = ..., *args: object) -> bytes:
+        # Return raw pixel bytes, which the steward encoder pipes to ffmpeg.
+        ...
+
     def getexif(self) -> Exif:
         # Return the EXIF reader for this image.
         ...
