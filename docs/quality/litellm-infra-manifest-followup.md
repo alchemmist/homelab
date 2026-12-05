@@ -71,8 +71,9 @@ justification to widen either policy.
      the problem" is not what the rule reports, and `dangling-service` is not the risk
      here.
 
-   Kept open on a narrower and honest basis: clearing it means editing a production LLM
-   proxy's pod spec plus the patch, the byte-exact upstream-digest test
+   Kept open on a narrower and honest basis: clearing it is a metadata-only edit (adding
+   `metadata.namespace` to the `Deployment/litellm` manifest, not a change to the running
+   container or its pod spec) plus the fork patch, the byte-exact upstream-digest test
    (`test_vendor_preserves_every_upstream_file_after_reversing_local_extensions`) and the
    `litellm` render pin, to change one finding that is invisible in the deployed
    namespace. `README.vm105.md` already routes that work to "review the remaining local
