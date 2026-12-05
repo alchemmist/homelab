@@ -1,17 +1,20 @@
-"""Locked provenance and real reject/accept behaviour of the three new CRD route schemas.
+"""Locked provenance and real reject/accept behaviour of the locked CRD schemas.
 
 The manifest gate reports `schema-unavailable` for a rendered object whose kind has no
 reviewed offline schema. A permissive stub would silence that finding and hand back a
-false "valid", so this test locks the three things that make these schemas evidence
-rather than a stub: where their bytes came from, that the documented projector
-reproduces them, and that kubeconform rejects a typo the rendered manifests would
-otherwise sail past.
+false "valid", so this test locks the three things that make a CRD schema evidence
+rather than a stub: where its bytes came from, that the documented projector reproduces
+them, and that kubeconform rejects a typo the rendered manifests would otherwise sail
+past. Two CRD families are covered, one per available source: the Traefik route kinds
+rendered from the K3s bundled CRD tarball, and the CloudNativePG `Database` whose raw
+CRD is committed as an offline fixture so its reproduction runs in CI without a network.
 """
 
 import hashlib
 import json
 import subprocess
 from pathlib import Path
+from typing import TypedDict
 
 import pytest
 import yaml
@@ -24,23 +27,43 @@ ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "ci/quality/schemas.lock.json"
 SCHEMA_DIR = ROOT / "ci/quality/schemas"
 
+TRAEFIK_API = "traefik.io/v1alpha1"
+TRAEFIK_GROUP = "traefik.io"
+CNPG_API = "postgresql.cnpg.io/v1"
+
+# The Traefik route kinds are rendered from the K3s v1.36.5+k3s1 bundled CRD chart
+# (docs/quality/manifest-schemas.md), never a guessed tag nor a schema catalog main.
+# The tarball is acquired outside CI, so the reproduction over it is skipped when absent.
+TRAEFIK_TOOL = "helm"
+TRAEFIK_CHART = "traefik-crd"
+TRAEFIK_TARBALL = "traefik-crd-40.1.5+up40.1.0.tgz"
+TRAEFIK_TARBALL_SHA256 = "749676684b53240c9024578b8e211053d4e6881c3d54dccb66d5308a01bcb489"
+TRAEFIK_LOCAL_TARBALL = Path("/tmp/mz/tc.tgz")  # verified local copy; never created by tests
 ROUTE_KINDS = ("IngressRoute", "IngressRouteTCP", "IngressRouteUDP")
-CRD_API = "traefik.io/v1alpha1"
-CRD_GROUP_DOT = "traefik.io"
-# Source is the K3s v1.36.5+k3s1 bundled CRD chart (docs/quality/manifest-schemas.md),
-# not a guessed container tag nor a schema catalog main. Acquisition is separate from CI,
-# so the reproducibility test uses a verified local copy of the tarball, else skips.
-CRD_TOOL = "helm"
-CRD_CHART = "traefik-crd"
-TARBALL = "traefik-crd-40.1.5+up40.1.0.tgz"
-TARBALL_SHA256 = "749676684b53240c9024578b8e211053d4e6881c3d54dccb66d5308a01bcb489"
-LOCAL_TARBALL = Path("/tmp/mz/tc.tgz")  # verified local copy; the test never creates it
+
+# The CloudNativePG CRD is taken from the exact operator commit that already owns the
+# locked `Cluster` schema, so both records share one provenance; the raw CRD is committed
+# as an offline fixture so the projection and rejection below run in CI with no network.
+CNPG_COMMIT = "30cca36d32328a78dc96c51db966ce629d5b72db"
+CNPG_CRD_PATH = ROOT / "ci/quality/crd/postgresql.cnpg.io_databases.yaml"
+CNPG_CRD_SHA256 = "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d"
+
 SCHEMA_DIALECT = "http://json-schema.org/draft-04/schema#"
 DIGEST_LEN = 64
 
 
-def _record(kind: str) -> dict[str, object]:
-    """Return the single lock record that owns one route kind."""
+class LockRecord(TypedDict):
+    """The subset of a lock record this test reads; the lock file is the authority."""
+
+    path: str
+    source: str
+    inputSha256: str
+    sha256: str
+    kind: str
+
+
+def _record(api_version: str, kind: str) -> LockRecord:
+    """Return the single lock record owning one apiVersion/kind pair."""
     files = json.loads(LOCK.read_text())["files"]
     assert isinstance(files, list)
     matches = [
@@ -48,65 +71,35 @@ def _record(kind: str) -> dict[str, object]:
         for record in files
         if isinstance(record, dict)
         and record.get("kind") == kind
-        and record.get("apiVersion") == CRD_API
+        and record.get("apiVersion") == api_version
     ]
-    assert len(matches) == 1, kind
+    assert len(matches) == 1, (api_version, kind)
     record = matches[0]
     assert isinstance(record, dict)
-    return record
-
-
-def _schema_path(kind: str) -> Path:
-    """Resolve the checked-in schema file for one kind, exactly as the gate does."""
-    return SCHEMA_DIR / schema_name({"apiVersion": CRD_API, "kind": kind})
-
-
-def _member(kind: str) -> str:
-    """Read the CRD tarball member owning one kind from the lock source string."""
-    return str(_record(kind)["source"]).split(" -s ")[1]
-
-
-def _render(member: str) -> bytes:
-    """Render one CRD tarball member to raw bytes with the pinned tooling on PATH."""
-    use_project_tools()
-    process = subprocess.run(
-        [CRD_TOOL, "template", CRD_CHART, str(LOCAL_TARBALL), "-s", member],
-        capture_output=True,
-        check=True,
+    return LockRecord(
+        path=str(record["path"]),
+        source=str(record["source"]),
+        inputSha256=str(record["inputSha256"]),
+        sha256=str(record["sha256"]),
+        kind=str(record["kind"]),
     )
-    return process.stdout
 
 
-def _project(rendered: bytes, kind: str) -> bytes:
-    """Project one rendered CRD to its locked schema bytes (mirrors project_schema.main)."""
-    docs = [
-        document
-        for document in yaml.safe_load_all(rendered)
-        if document
-        and document.get("kind") == "CustomResourceDefinition"
-        and document["spec"]["names"]["kind"] == kind
-    ]
-    (crd,) = docs
-    result = crd_projection(crd, CRD_API, kind)
-    for field, value in (("kind", kind), ("apiVersion", CRD_API)):
+def _schema_path(api_version: str, kind: str) -> Path:
+    """Resolve the checked-in schema file for one kind, exactly as the gate does."""
+    return SCHEMA_DIR / schema_name({"apiVersion": api_version, "kind": kind})
+
+
+def _project_crd(document: dict[str, object], api_version: str, kind: str) -> bytes:
+    """Project one CRD document to its locked schema bytes (mirrors project_schema.main)."""
+    result = crd_projection(document, api_version, kind)
+    for field, value in (("kind", kind), ("apiVersion", api_version)):
         _mapping(_mapping(result["properties"])[field])["enum"] = [value]
     result["$schema"] = SCHEMA_DIALECT
     return (json.dumps(result, indent=2, sort_keys=True) + "\n").encode()
 
 
-def _document(kind: str, spec: str) -> dict[str, object]:
-    """One object of `kind` from a spec snippet; namespace is `ns`, never `n` (bool)."""
-    text = (
-        "apiVersion: " + CRD_API + "\n"
-        "kind: " + kind + "\n"
-        "metadata:\n  name: probe\n  namespace: ns\n" + spec
-    )
-    parsed = yaml.safe_load(text)
-    assert isinstance(parsed, dict)
-    return parsed
-
-
-def _validate(resource: dict[str, object], kind: str) -> int:
+def _validate(api_version: str, kind: str, resource: dict[str, object]) -> int:
     """Return the kubeconform exit status for one object against its locked schema."""
     use_project_tools()
     process = subprocess.run(
@@ -116,7 +109,7 @@ def _validate(resource: dict[str, object], kind: str) -> int:
             "-kubernetes-version",
             KUBE_VERSION,
             "-schema-location",
-            str(_schema_path(kind)),
+            str(_schema_path(api_version, kind)),
         ],
         input=json.dumps(resource),
         capture_output=True,
@@ -126,67 +119,136 @@ def _validate(resource: dict[str, object], kind: str) -> int:
     return int(process.returncode)
 
 
-def test_every_route_kind_is_locked_to_the_verified_crd_tarball() -> None:
-    """One record per kind; it names its member and its two digests differ."""
+def _assert_lock_record(record: LockRecord) -> None:
+    """Both digests are full-length distinct hex; the named file hashes to the lock."""
+    assert len(record["inputSha256"]) == DIGEST_LEN, record["path"]
+    assert len(record["sha256"]) == DIGEST_LEN, record["path"]
+    assert record["inputSha256"] != record["sha256"], record["path"]
+    schema_file = SCHEMA_DIR / record["path"]
+    assert hashlib.sha256(schema_file.read_bytes()).hexdigest() == record["sha256"]
+    assert schema_file.name == record["path"], record["path"]
+
+
+def test_every_locked_schema_file_matches_its_lock_digest() -> None:
+    """Each route record and the Database record name a file that hashes to the lock."""
     for kind in ROUTE_KINDS:
-        record = _record(kind)
-        source = str(record["source"])
-        head = CRD_TOOL + " template " + CRD_CHART + " " + TARBALL + " -s "
+        _assert_lock_record(_record(TRAEFIK_API, kind))
+    _assert_lock_record(_record(CNPG_API, "Database"))
+
+
+def test_route_source_names_the_verified_tarball_and_database_the_operator_commit() -> None:
+    """Route sources name the K3s tarball member; Database names the same pinned commit."""
+    for kind in ROUTE_KINDS:
+        source = _record(TRAEFIK_API, kind)["source"]
+        head = TRAEFIK_TOOL + " template " + TRAEFIK_CHART + " " + TRAEFIK_TARBALL + " -s "
         assert source.startswith(head), kind
-        member = _member(kind)
-        assert source.endswith(" -s " + member), kind
-        assert member.startswith("templates/" + CRD_GROUP_DOT + "_"), kind
-        assert len(str(record["inputSha256"])) == DIGEST_LEN, kind
-        assert len(str(record["sha256"])) == DIGEST_LEN, kind
-        assert str(record["inputSha256"]) != str(record["sha256"]), kind
-
-
-def test_locked_bytes_match_the_lock_and_the_gate_schema_name() -> None:
-    """The checked-in file is byte-for-byte the record's output digest, under gate name."""
-    for kind in ROUTE_KINDS:
-        record = _record(kind)
-        path = _schema_path(kind)
-        assert path.name == str(record["path"]), kind
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == str(record["sha256"]), kind
+        member = source.split(" -s ")[1]
+        assert member.startswith("templates/" + TRAEFIK_GROUP + "_"), kind
+    database = _record(CNPG_API, "Database")["source"]
+    assert CNPG_COMMIT in database, database
+    assert database.endswith("postgresql.cnpg.io_databases.yaml"), database
 
 
 def test_projection_reproduces_every_locked_route_schema() -> None:
-    """Re-running the documented pipeline over the CRD returns the locked bytes back."""
-    if not LOCAL_TARBALL.is_file():
+    """Re-running the helm pipeline over the tarball returns the locked bytes back."""
+    if not TRAEFIK_LOCAL_TARBALL.is_file():
         pytest.skip("the CRD tarball is acquired outside CI")
-    if hashlib.sha256(LOCAL_TARBALL.read_bytes()).hexdigest() != TARBALL_SHA256:
+    if hashlib.sha256(TRAEFIK_LOCAL_TARBALL.read_bytes()).hexdigest() != TRAEFIK_TARBALL_SHA256:
         pytest.skip("the local tarball bytes are not the verified ones")
     for kind in ROUTE_KINDS:
-        record = _record(kind)
-        rendered = _render(_member(kind))
-        assert hashlib.sha256(rendered).hexdigest() == str(record["inputSha256"]), kind
-        assert hashlib.sha256(_project(rendered, kind)).hexdigest() == str(record["sha256"]), kind
+        record = _record(TRAEFIK_API, kind)
+        member = record["source"].split(" -s ")[1]
+        use_project_tools()
+        process = subprocess.run(
+            [TRAEFIK_TOOL, "template", TRAEFIK_CHART, str(TRAEFIK_LOCAL_TARBALL), "-s", member],
+            capture_output=True,
+            check=True,
+        )
+        rendered = process.stdout
+        assert hashlib.sha256(rendered).hexdigest() == record["inputSha256"], kind
+        (crd,) = [
+            document
+            for document in yaml.safe_load_all(rendered)
+            if document
+            and document.get("kind") == "CustomResourceDefinition"
+            and document["spec"]["names"]["kind"] == kind
+        ]
+        assert hashlib.sha256(_project_crd(crd, TRAEFIK_API, kind)).hexdigest() == record["sha256"]
+
+
+def test_projection_reproduces_the_locked_database_schema_offline() -> None:
+    """The committed CRD fixture reproduces the Database lock with no network access."""
+    assert hashlib.sha256(CNPG_CRD_PATH.read_bytes()).hexdigest() == CNPG_CRD_SHA256
+    record = _record(CNPG_API, "Database")
+    (crd,) = [
+        document
+        for document in yaml.safe_load_all(CNPG_CRD_PATH.read_bytes())
+        if document
+        and document.get("kind") == "CustomResourceDefinition"
+        and document["spec"]["names"]["kind"] == "Database"
+    ]
+    assert hashlib.sha256(_project_crd(crd, CNPG_API, "Database")).hexdigest() == record["sha256"]
+
+
+VALID_DATABASE_SPEC = "spec:\n  cluster:\n    name: pg\n  name: db\n  owner: app\n"
+
+
+def _database(spec: str) -> dict[str, object]:
+    """One postgresql.cnpg.io/v1 Database document from a spec snippet."""
+    parsed = yaml.safe_load(
+        "apiVersion: " + CNPG_API + "\nkind: Database\nmetadata:\n  name: probe\n" + spec
+    )
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def _route(kind: str, spec: str) -> dict[str, object]:
+    """One traefik.io route document from a spec snippet; namespace is `ns`, never `n`."""
+    parsed = yaml.safe_load(
+        "apiVersion: " + TRAEFIK_API + "\nkind: " + kind + "\n"
+        "metadata:\n  name: probe\n  namespace: ns\n" + spec
+    )
+    assert isinstance(parsed, dict)
+    return parsed
+
+
+def test_the_database_schema_rejects_the_typos_its_manifests_could_make() -> None:
+    """The real Database is accepted while a misspelled or missing key is rejected.
+
+    This is the only justification for closing the postgres-platform schema-unavailable
+    finding: without a schema, a misspelled `owner` in a rendered Database is valid today.
+    """
+    assert _validate(CNPG_API, "Database", _database(VALID_DATABASE_SPEC)) == 0
+    misspelled = VALID_DATABASE_SPEC.replace("owner: app", "wner: app")
+    assert _validate(CNPG_API, "Database", _database(misspelled)) != 0
+    missing = VALID_DATABASE_SPEC.replace("  owner: app\n", "")
+    assert _validate(CNPG_API, "Database", _database(missing)) != 0
+    bogus = VALID_DATABASE_SPEC + "  bogusKey: 1\n"
+    assert _validate(CNPG_API, "Database", _database(bogus)) != 0
 
 
 def test_the_route_schema_rejects_a_service_port_typo_it_must_catch() -> None:
-    """A misspelled key is rejected; a permissive stub would report it valid.
-
-    This is the only justification for closing the schema-unavailable findings: without a
-    schema, a `prot:` typo in a rendered route is reported valid today.
-    """
+    """A misspelled route service key is rejected; a permissive stub would report valid."""
     base = (
         "spec:\n  entryPoints:\n    - websecure\n  routes:\n"
         "    - match: Host(`x.example`)\n      kind: Rule\n"
         "      services:\n        - name: s\n          "
     )
-    assert _validate(_document(ROUTE_KINDS[0], base + "port: 8080\n"), ROUTE_KINDS[0]) == 0
-    assert _validate(_document(ROUTE_KINDS[0], base + "prot: 8080\n"), ROUTE_KINDS[0]) != 0
+    ok = _validate(TRAEFIK_API, ROUTE_KINDS[0], _route(ROUTE_KINDS[0], base + "port: 8080\n"))
+    typo = _validate(TRAEFIK_API, ROUTE_KINDS[0], _route(ROUTE_KINDS[0], base + "prot: 8080\n"))
+    assert ok == 0
+    assert typo != 0
 
 
 def test_tcp_and_udp_schemas_close_objects_too() -> None:
-    """The other two kinds reject an unknown key, so none of the three is a stub."""
+    """The other two route kinds reject an unknown key, so none of the three is a stub."""
     cases = (
         (ROUTE_KINDS[1], "spec:\n  routes:\n    - match: HostSNI(`x`)\n      bogusKey: 1\n"),
         (
             ROUTE_KINDS[2],
-            "spec:\n  routes:\n    - services:\n        - name: s\n"
-            "          port: 53\n      bogusKey: 1\n",
+            "spec:\n  routes:\n    - services:\n        - name: s\n          port: 53\n"
+            "      bogusKey: 1\n",
         ),
     )
     for kind, spec in cases:
-        assert _validate(_document(kind, spec), kind) != 0, kind
+        assert _validate(TRAEFIK_API, kind, _route(kind, spec)) != 0, kind

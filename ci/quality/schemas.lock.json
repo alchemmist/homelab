@@ -232,6 +232,14 @@
       "kind": "Cluster"
     },
     {
+      "path": "database-postgresql-v1.json",
+      "source": "https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/30cca36d32328a78dc96c51db966ce629d5b72db/config/crd/bases/postgresql.cnpg.io_databases.yaml",
+      "inputSha256": "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d",
+      "sha256": "f85e75f15ee84708597be186d36cf6c1f4afc3291877b10591d73eeb6bb0b3ae",
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Database"
+    },
+    {
       "path": "middleware-traefik-v1alpha1.json",
       "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_middlewares.yaml",
       "inputSha256": "464688938e29a02afc3d79c42b5580024e6ee0498fad7d43dbd8fc840c1a535b",

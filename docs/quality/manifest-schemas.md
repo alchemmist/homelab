@@ -12,7 +12,12 @@ raw file URLs in the lock. The Traefik CRD comes from the K3s v1.36.5+k3s1
 bundled chart, not from guessing based on a Traefik container tag:
 `https://k3s.io/k3s-charts/assets/traefik-crd/traefik-crd-40.1.5+up40.1.0.tgz`
 (SHA-256 `749676684b53240c9024578b8e211053d4e6881c3d54dccb66d5308a01bcb489`).
-Acquisition is separate from CI. Render with the pinned Helm 3.19.0, not a newer
+Acquisition is separate from CI for the tarball-sourced charts. The CloudNativePG
+`Database` CRD is committed at `ci/quality/crd/postgresql.cnpg.io_databases.yaml`
+(SHA-256 `ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d`) from the
+same operator commit `30cca36d32328a78dc96c51db966ce629d5b72db` that owns the locked
+`Cluster` schema, so its projection reproduces in CI with no network; unlike the
+Traefik tarball it needs no separate acquisition. Render with the pinned Helm 3.19.0, not a newer
 major: the projected schema bytes are Helm-version independent, but the rendered CRD
 input bytes are not (Helm 4 emits them two bytes longer), so the lock records the
 pinned-toolchain `inputSha256` that CI reproduces. Verify the input digest, then run
