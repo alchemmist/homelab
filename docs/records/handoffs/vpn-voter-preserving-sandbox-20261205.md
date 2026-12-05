@@ -105,3 +105,20 @@ by this opt-in build. No production service uses this protocol. A live-voter
 controller must verify every eligible launcher uses the pinned barrier inode,
 account separately for already-running processes/CRI, portmap release, exact
 socket ownership, interrupted transactions and the external authenticated path.
+
+Native socket and tunnel phase: staged `runtime/voter_admission.py` into the
+Moscow namespace rehearsal. Its exclusive host barrier fails immediately on
+contention or unexpected inode/type/permissions; it never creates or replaces
+the file. With direct admission revoked and the queued launcher denied, ran
+Xray 26.10.21 extracted from the pinned 3x-ui fixture image. Verified the same
+PID owned all five public TCP and three UDP sockets. A fresh synthetic Trojan
+CONNECT over TLS with verified localhost SAN and fixture CA fetched a random
+origin response; a second fresh credential was rejected. Closed native, then
+readmitted the direct gate and verified nine inherited sockets. A real K3s
+embedded voter outside the network namespace kept its PID and accepted a
+ConfigMap update after the exercise. The origin was bound to a namespace-only
+public address, not loopback (Xray correctly rejected a loopback destination).
+No route from the fixture to the Internet, production subscriber or private
+production key was used. This is native-path evidence in a lab; direct used a
+socket-activation fixture, not production Traefik. No WG/AWG payload, real
+coordinator return or continuous-session claim follows from the port census.

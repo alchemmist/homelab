@@ -1,6 +1,6 @@
 """Disposable Linux mount+network namespace test of the actual C admission gate."""
 
-import fcntl
+import contextlib
 import os
 import socket
 import subprocess
@@ -21,6 +21,20 @@ def main():
         "#!/usr/bin/python3\nimport os,socket,time\nassert int(os.environ['LISTEN_PID'])==os.getpid()\nassert int(os.environ['LISTEN_FDS'])==9\nassert all(socket.socket(fileno=i).detach()==i for i in range(3,12))\nprint('ready',flush=True)\ntime.sleep(30)\n"
     )
     exe.chmod(0o755)
+    # Stage the candidate module before replacing /run inside this namespace.
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("barrier", "/run/voter_admission.py")
+    barrier_module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(barrier_module)
+    wire_spec = importlib.util.spec_from_file_location(
+        "wire", "/tmp/moscow-native-wire.py"
+    )
+    wire = importlib.util.module_from_spec(wire_spec)
+    wire_spec.loader.exec_module(wire)
+    import shutil
+
+    shutil.copy2("/run/relay-image/app/bin/xray-linux-arm64", "/usr/local/bin/lab-xray")
     gate = Path("/run/direct-voter-gate").read_bytes()
     subprocess.run(["mount", "-t", "tmpfs", "tmpfs", "/run"], check=True)
     binary = Path("/run/gate")
@@ -55,8 +69,9 @@ def main():
         f"--entrypoints.{name}.address={public if name != 'websecure' else '127.0.0.1'}:{port}/{proto}"
         for name, port, proto in entries
     ]
-    with lock.open("rb") as barrier:
-        fcntl.flock(barrier, fcntl.LOCK_EX)
+    identity = lock.stat().st_dev, lock.stat().st_ino
+    with contextlib.ExitStack() as transaction:
+        transaction.enter_context(barrier_module.exclusive(lock, identity))
         with subprocess.Popen(argv, stderr=subprocess.PIPE) as contender:
             deadline = time.monotonic() + 5
             while True:
@@ -74,7 +89,7 @@ def main():
                     raise RuntimeError("No positive blocked launcher witness")
                 time.sleep(0.02)
             permit.unlink()
-            fcntl.flock(barrier, fcntl.LOCK_UN)
+            transaction.close()
             _, err = contender.communicate(timeout=3)
             assert (
                 contender.returncode == 126 and b"admission revoked before bind" in err
@@ -84,6 +99,7 @@ def main():
                 type=socket.SOCK_STREAM if proto == "tcp" else socket.SOCK_DGRAM
             ) as sock:
                 sock.bind((public if name != "websecure" else "127.0.0.1", port))
+        wire.verify(public, entries, barrier_module.exclusive, lock, identity)
         permit.touch(mode=0o644)
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE)
         try:
@@ -93,7 +109,7 @@ def main():
                 select.select([proc.stdout], [], [], 5)[0]
                 and proc.stdout.readline() == b"ready\n"
             )
-            fcntl.flock(barrier, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            transaction.enter_context(barrier_module.exclusive(lock, identity))
             with socket.create_connection((public, 443), timeout=1):
                 pass
         finally:
