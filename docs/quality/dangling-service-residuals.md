@@ -112,6 +112,10 @@ these selectors is wrong today; the inventory that proves them is what is missin
    limitation rather than open debt. Changing the selector would break node pinning and
    is already refused by two on-file docs.
 
+Note the interaction with `docs/quality/use-namespace-residuals.md`: whole-chart namespace
+pinning (the fix for that rule) is exactly what exposes these selectorless Services, so the
+two notes cover the same objects from opposite sides and should be read together.
+
 ## Not a waiver
 
 No finding above is suppressed or accepted. Each stays blocking until the stated owner

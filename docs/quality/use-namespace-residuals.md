@@ -123,6 +123,14 @@ legitimately leaves behind: the selector-less `syncthing-sync-0/1` Services are 
 StatefulSet headless-service hand-off backed by Endpoints, which kube-linter cannot
 resolve, so `dangling-service` there is expected rather than a bug to chase.
 
+## See also
+
+The selectorless `syncthing-sync-0/1` Services that whole-chart pinning legitimately
+leaves behind here belong to a wider family: seven selectorless Services in total
+(these two, plus four `traefik-edge` routes and `monitoring-etcd-metrics`) are
+`dangling-service` false positives, catalogued with their cross-release siblings in
+`docs/quality/dangling-service-residuals.md`.
+
 ## Not a waiver
 
 No finding above is suppressed or accepted. Each stays blocking until the stated owner
