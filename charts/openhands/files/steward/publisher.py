@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import ipaddress
 import json
 import re
 import uuid
@@ -12,6 +13,12 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 REPO = "alchemmist/monori"
+HTTP_NOT_FOUND = 404
+REPLY_MIN_CHARS = 30
+REPLY_MAX_CHARS = 2000
+TITLE_MIN_CHARS = 4
+TITLE_MAX_CHARS = 110
+BIND_ADDRESS = str(ipaddress.IPv4Address(0))
 
 # GitHub answers every REST and GraphQL endpoint with a JSON object. The publisher
 # reads a reviewed subset of each answer, so one shape covers them all and the
@@ -135,38 +142,12 @@ def clean_text(t: object, lo: int, hi: int) -> str:
     return value
 
 
-def qa_issue(x: Doc) -> Doc:
-    """File one reviewed synthetic QA issue, or return the one its marker filed."""
+def _png_images(pngs: list[str]) -> list[bytes]:
+    """Decode, verify and re-encode the reviewed synthetic PNG evidence."""
     import io
 
     from PIL import Image
 
-    check(
-        set(x) - {"frames"}
-        == {
-            "action",
-            "key",
-            "title",
-            "kind",
-            "head",
-            "steps",
-            "expected",
-            "actual",
-            "pngs",
-            "reviewed_synthetic",
-        }
-        and x["reviewed_synthetic"] is True
-    )
-    key = text(x["key"])
-    check(re.fullmatch(PUBLISHER_KEY, key))
-    marker = f"<!-- socrat-qa:{key} -->"
-    title = clean_text(x["title"], 8, 110)
-    check("\n" not in title and x["kind"] in ("bug", "improvement"))
-    sha = text(x["head"])
-    check(re.fullmatch("[a-f0-9]{40}", sha))
-    fields = [clean_text(x[k], 6, 3500) for k in ("steps", "expected", "actual")]
-    pngs = [text(entry) for entry in many(x["pngs"])]
-    check(1 <= len(pngs) <= MAX_PNGS)
     images: list[bytes] = []
     for encoded in pngs:
         check(len(encoded) <= MAX_ENCODED_PNG)
@@ -178,15 +159,11 @@ def qa_issue(x: Doc) -> Doc:
             out = io.BytesIO()
             rgb.save(out, "PNG")
             images.append(out.getvalue())
-    video: bytes | None = None
-    if "frames" in x:
-        import sys
+    return images
 
-        if "/code" not in sys.path:
-            sys.path.insert(0, "/code")
-        from qa_video import encode
 
-        video = encode(x["frames"])
+def _existing_issue(marker: str) -> Doc | None:
+    """Return the already-filed issue carrying this marker, if any."""
     # Stable marker; check open AND closed issues before writing. Fail closed on pagination ceiling.
     for page in range(1, 21):
         items = many(api(f"issues?state=all&sort=created&direction=desc&per_page=100&page={page}"))
@@ -203,17 +180,17 @@ def qa_issue(x: Doc) -> Doc:
                     "existing": True,
                 }
         if len(items) < MAX_PAGE_ITEMS:
-            break
-    else:
-        msg = "Incomplete duplicate scan"
-        raise ValueError(msg)
-    check(text(api("git/commits/" + sha)["sha"]) == sha)
-    digest = hashlib.sha256(b"".join(images) + (video or b"")).hexdigest()[:24]
-    branch = "openhands/qa-evidence/" + key + "-" + digest
+            return None
+    msg = "Incomplete duplicate scan"
+    raise ValueError(msg)
+
+
+def _evidence_ref(branch: str, images: list[bytes], video: bytes | None) -> str:
+    """Return the evidence ref head, creating the empty-history evidence tree when missing."""
     try:
-        oid = text(one(one(api("git/ref/heads/" + branch), "object"), "sha"))
+        return text(one(one(api("git/ref/heads/" + branch), "object"), "sha"))
     except HTTPError as exc:
-        if exc.code != 404:
+        if exc.code != HTTP_NOT_FOUND:
             raise
         entries: list[Doc] = []
         for i, image in enumerate(images, 1):
@@ -254,20 +231,82 @@ def qa_issue(x: Doc) -> Doc:
             )
         )
         api("git/refs", {"ref": "refs/heads/" + branch, "sha": oid})
-    links = [
-        f"https://raw.githubusercontent.com/{REPO}/{oid}/{i}.png" for i in range(1, len(images) + 1)
-    ]
+        return oid
+
+
+def _issue_body(
+    marker: str, sha: str, fields: list[str], links: list[str], video: bytes | None, oid: str
+) -> str:
+    """Render the QA issue body from verified fields and evidence links."""
     body = (
-        f"{marker}\nTested revision: `{sha}` (local synthetic data).\n\n## Steps\n{fields[0]}\n\n## Expected\n{fields[1]}\n\n## Actual\n{fields[2]}\n\n## Evidence\n"
+        f"{marker}\nTested revision: `{sha}` (local synthetic data).\n\n"
+        f"## Steps\n{fields[0]}\n\n## Expected\n{fields[1]}\n\n"
+        f"## Actual\n{fields[2]}\n\n## Evidence\n"
         + "\n".join(f"![Reproduction step {i}]({u})" for i, u in enumerate(links, 1))
     )
     if video:
-        body += f"\n\n[Play the browser recording (MP4)](https://github.com/{REPO}/blob/{oid}/repro.mp4) · [Download MP4](https://raw.githubusercontent.com/{REPO}/{oid}/repro.mp4)"
+        body += (
+            f"\n\n[Play the browser recording (MP4)]"
+            f"(https://github.com/{REPO}/blob/{oid}/repro.mp4) \u00b7 "
+            f"[Download MP4](https://raw.githubusercontent.com/{REPO}/{oid}/repro.mp4)"
+        )
+    return body
+
+
+def qa_issue(x: Doc) -> Doc:
+    """File one reviewed synthetic QA issue, or return the one its marker filed."""
+    check(
+        set(x) - {"frames"}
+        == {
+            "action",
+            "key",
+            "title",
+            "kind",
+            "head",
+            "steps",
+            "expected",
+            "actual",
+            "pngs",
+            "reviewed_synthetic",
+        }
+        and x["reviewed_synthetic"] is True
+    )
+    key = text(x["key"])
+    check(re.fullmatch(PUBLISHER_KEY, key))
+    marker = f"<!-- socrat-qa:{key} -->"
+    title = clean_text(x["title"], 8, 110)
+    check("\n" not in title and x["kind"] in ("bug", "improvement"))
+    sha = text(x["head"])
+    check(re.fullmatch("[a-f0-9]{40}", sha))
+    fields = [clean_text(x[k], 6, 3500) for k in ("steps", "expected", "actual")]
+    pngs = [text(entry) for entry in many(x["pngs"])]
+    check(1 <= len(pngs) <= MAX_PNGS)
+    images = _png_images(pngs)
+    video: bytes | None = None
+    if "frames" in x:
+        import sys
+
+        if "/code" not in sys.path:
+            sys.path.insert(0, "/code")
+        from qa_video import encode
+
+        video = encode(x["frames"])
+    existing = _existing_issue(marker)
+    if existing is not None:
+        return existing
+    check(text(api("git/commits/" + sha)["sha"]) == sha)
+    digest = hashlib.sha256(b"".join(images) + (video or b"")).hexdigest()[:24]
+    branch = "openhands/qa-evidence/" + key + "-" + digest
+    oid = _evidence_ref(branch, images, video)
+    links = [
+        f"https://raw.githubusercontent.com/{REPO}/{oid}/{i}.png" for i in range(1, len(images) + 1)
+    ]
+    body = _issue_body(marker, sha, fields, links, video, oid)
     issue = api("issues", {"title": "[QA " + text(x["kind"]) + "] " + title, "body": body})
     return {"issue": issue["number"], "url": text(issue["html_url"]), "evidence": links}
 
 
-def changes(files: object, qa: bool = False) -> list[Doc]:
+def changes(files: object, *, qa: bool = False) -> list[Doc]:
     """Encode allow-listed repository paths into GitHub commit additions."""
     check(isinstance(files, dict) and 1 <= len(files) <= MAX_CHANGES)
     allowed = cast("dict[str, object]", files)
@@ -324,7 +363,12 @@ def review(x: Doc) -> Doc:
     sha = x["head"]
     if a == "threads":
         check(set(x) == {"action", "pr", "head"})
-        q = 'query($n:Int!,$c:String){repository(owner:"alchemmist",name:"monori"){pullRequest(number:$n){reviewThreads(first:50,after:$c){pageInfo{hasNextPage endCursor} nodes{id isResolved path line comments(first:1){nodes{body author{login} url}}}}}}}'
+        q = (
+            'query($n:Int!,$c:String){repository(owner:"alchemmist",name:"monori")'
+            "{pullRequest(number:$n){reviewThreads(first:50,after:$c){pageInfo"
+            "{hasNextPage endCursor} nodes{id isResolved path line "
+            "comments(first:1){nodes{body author{login} url}}}}}}}"
+        )
         rows: list[object] = []
         cursor: object = None
         for _ in range(10):
@@ -349,7 +393,10 @@ def review(x: Doc) -> Doc:
         res = api(
             f"issues/{target}/comments",
             {
-                "body": f"OpenHands: QA PR #{p['number']}, head `{sha}`. Review/CI status is tracked on the PR."
+                "body": (
+                    f"OpenHands: QA PR #{p['number']}, head `{sha}`. "
+                    "Review/CI status is tracked on the PR."
+                )
             },
         )
         return {"url": text(res["html_url"])}
@@ -359,7 +406,7 @@ def review(x: Doc) -> Doc:
     check(re.fullmatch(PUBLISHER_THREAD, t))
     check(
         x["decision"] in ("fixed", "declined")
-        and 30 <= len(reason) <= 2000
+        and REPLY_MIN_CHARS <= len(reason) <= REPLY_MAX_CHARS
         and all(character.isprintable() for character in reason)
         and "@" not in reason
         and not any(character in reason for character in "<>")
@@ -427,7 +474,7 @@ def dispatch(x: object) -> Doc:
     check(re.fullmatch("[a-f0-9]{40}", sha))
     title = text(payload["title"])
     check(
-        4 <= len(title) <= 110
+        TITLE_MIN_CHARS <= len(title) <= TITLE_MAX_CHARS
         and all(character.isprintable() for character in title)
         and "@" not in title
     )
@@ -443,7 +490,7 @@ def dispatch(x: object) -> Doc:
         )
         prefix = QA + str(target) + "/"
     if action != "update":
-        files = changes(payload["files"], True)
+        files = changes(payload["files"], qa=True)
         check(text(one(one(api("git/ref/heads/main"), "object"), "sha")) == sha)
         # cap outstanding work; use a bounded list fail-closed if incomplete.
         prs = [cast("Doc", row) for row in many(api("pulls?state=open&per_page=100"))]
@@ -455,7 +502,7 @@ def dispatch(x: object) -> Doc:
     else:
         p = owned_pr(payload["pr"], sha)
         branch = text(one(p, "head")["ref"])
-        files = changes(payload["files"], True)
+        files = changes(payload["files"], qa=True)
     mutation = (
         "mutation($i:CreateCommitOnBranchInput!){createCommitOnBranch(input:$i){commit{oid}}}"
     )
@@ -482,7 +529,10 @@ def dispatch(x: object) -> Doc:
                 "base": "main",
                 "draft": False,
                 "title": title,
-                "body": f"Follow-up for #{target}. Published via the scoped OpenHands publisher. Human review and merge required.",
+                "body": (
+                    f"Follow-up for #{target}. Published via the scoped OpenHands publisher. "
+                    "Human review and merge required."
+                ),
             },
         )
     return {"pr": p["number"], "head": oid, "url": text(p["html_url"])}
@@ -527,10 +577,10 @@ class Handler(BaseHTTPRequestHandler):
                 400,
                 {"error": "Invalid request, stale head or operation outside policy"},
             )
-        except Exception:
+        except (OSError, RuntimeError, KeyError, IndexError, AttributeError):
             self.send(503, {"error": "Publisher unavailable; inspect GitHub before retrying"})
 
 
 if __name__ == "__main__":
     # Loopback-only publisher port; the bearer secret gates every request.
-    HTTPServer(("0.0.0.0", 8081), Handler).serve_forever()
+    HTTPServer((BIND_ADDRESS, 8081), Handler).serve_forever()

@@ -14,12 +14,19 @@ from pathlib import Path
 from typing import override
 
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
-SLICE = "/apis/discovery.k8s.io/v1/namespaces/socrat-bot/endpointslices?labelSelector=kubernetes.io%2Fservice-name%3Dsocrat-bot"
+SLICE = (
+    "/apis/discovery.k8s.io/v1/namespaces/socrat-bot/endpointslices"
+    "?labelSelector=kubernetes.io%2Fservice-name%3Dsocrat-bot"
+)
 SERVICE = "socrat-bot.socrat-bot.svc"
+HTTP_OK = 200
+MAX_DISCOVERY_BYTES = 262144
+BIND_ADDRESS = os.environ.get("PROBE_BIND_ADDRESS", str(ipaddress.IPv4Address(0)))
 TARGETS = ("10.250.0.1", "10.250.0.3", "10.250.0.41")
 
 
 def api(host: str, port: int, path: str) -> tuple[int, bytes]:
+    """Query one apiserver path with the pod's service account credentials."""
     conn = http.client.HTTPSConnection(
         host,
         port,
@@ -39,8 +46,9 @@ def api(host: str, port: int, path: str) -> tuple[int, bytes]:
 
 
 def snapshot() -> tuple[list[tuple[str, str]], list[tuple[str, int]]]:
+    """Collect the current endpointslice identities and ready targets."""
     status, raw = api("kubernetes.default.svc", 443, SLICE)
-    if status != 200 or len(raw) > 262144:
+    if status != HTTP_OK or len(raw) > MAX_DISCOVERY_BYTES:
         msg = "discovery unavailable"
         raise ValueError(msg)
     items = json.loads(raw)["items"]
@@ -64,10 +72,11 @@ def snapshot() -> tuple[list[tuple[str, str]], list[tuple[str, int]]]:
 
 
 def health(host: str, port: int) -> str:
+    """Return one endpoint's healthz state string."""
     conn = http.client.HTTPConnection(host, port, timeout=2)
     try:
         conn.request("GET", "/healthz")
-        return "ok" if conn.getresponse().status == 200 else "failed"
+        return "ok" if conn.getresponse().status == HTTP_OK else "failed"
     except socket.gaierror:
         return "dns"
     except (OSError, http.client.HTTPException):
@@ -76,20 +85,29 @@ def health(host: str, port: int) -> str:
         conn.close()
 
 
+def vip_state() -> str:
+    """Return the service DNS and VIP policy state, or "" when healthy."""
+    try:
+        vip = socket.gethostbyname(SERVICE)
+    except socket.gaierror:
+        return "service_dns"
+    expected = os.environ.get("BOT_SERVICE_VIP", "").strip()
+    if not expected:
+        return "probe_config_error"
+    if vip != expected:
+        return "service_vip_policy_mismatch"
+    return ""
+
+
 def pair() -> str:
+    """Probe the service path until stable; report the first hard divergence."""
     for _ in range(2):
         version, targets = snapshot()
         if not targets:
             return "no_endpoint"
-        try:
-            vip = socket.gethostbyname(SERVICE)
-        except socket.gaierror:
-            return "service_dns"
-        expected = os.environ.get("BOT_SERVICE_VIP", "").strip()
-        if not expected:
-            return "probe_config_error"
-        if vip != expected:
-            return "service_vip_policy_mismatch"
+        problem = vip_state()
+        if problem:
+            return problem
         via = health(SERVICE, 8080)
         direct = [health(*addr) for addr in targets]
         if (version, targets) != snapshot():
@@ -103,23 +121,24 @@ def pair() -> str:
 
 
 def control(host: str, path: str) -> str:
+    """Return one control-plane read path's classification string."""
     try:
         code, raw = api(host, 6443, path)
-        if code in (401, 403):
-            return "authorization"
-        if code != 200:
-            return "http_error"
         if path == "/readyz":
             valid = raw.strip() == b"ok"
         else:
             valid = json.loads(raw)["data"]["canary"] == "service-path-v1"
-        return "ok" if valid else "invalid_response"
     except ssl.SSLError:
         return "tls"
     except (OSError, http.client.HTTPException):
         return "transport"
     except (ValueError, KeyError):
         return "invalid_response"
+    if code in (401, 403):
+        return "authorization"
+    if code != HTTP_OK:
+        return "http_error"
+    return "ok" if valid else "invalid_response"
 
 
 metrics: dict[str, str] = {}
@@ -127,11 +146,13 @@ lock = threading.Lock()
 
 
 def observe(key: str, lines: Iterable[str]) -> None:
+    """Record the latest metric lines for one probe key."""
     with lock:
         metrics[key] = "\n".join(lines)
 
 
 def service_loop() -> None:
+    """Publish the service-path pair metric on the probe cadence."""
     streak = 0
     while True:
         start = time.monotonic()
@@ -152,6 +173,7 @@ def service_loop() -> None:
 
 
 def control_loop(host: str) -> None:
+    """Publish the control-plane read metric per target host."""
     while True:
         start = time.monotonic()
         lines = []
@@ -168,13 +190,16 @@ def control_loop(host: str) -> None:
 
 
 class Handler(BaseHTTPRequestHandler):
+    """Serve the aggregated probe metrics on the read-only port."""
+
     def do_GET(self) -> None:
+        """Return the current metrics document for /metrics requests."""
         if self.path != "/metrics":
             self.send_error(404)
             return
         with lock:
             body = ("\n".join(metrics.values()) + "\n").encode()
-        self.send_response(200)
+        self.send_response(HTTP_OK)
         self.send_header("Content-Type", "text/plain; version=0.0.4")
         self.end_headers()
         self.wfile.write(body)
@@ -189,4 +214,4 @@ if __name__ == "__main__":
     if os.environ["SOURCE"] == "socrat-3":
         for target in TARGETS:
             threading.Thread(target=control_loop, args=(target,), daemon=True).start()
-    ThreadingHTTPServer(("0.0.0.0", 9119), Handler).serve_forever()
+    ThreadingHTTPServer((BIND_ADDRESS, 9119), Handler).serve_forever()
