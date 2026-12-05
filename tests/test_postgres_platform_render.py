@@ -5,6 +5,8 @@ from pathlib import Path
 
 import yaml
 
+from ci.quality.closed_root_backend import entries, view
+
 ROOT = Path(__file__).resolve().parents[1]
 CHART = ROOT / "charts/postgres-platform"
 
@@ -36,43 +38,63 @@ def _render(
 
 
 def _matches(selector: dict[str, object], labels: dict[str, str]) -> bool:
-    match_labels = (
+    """Return whether one rendered Kubernetes selector matches the given labels."""
+    match_label_value: object = (
         selector.get("matchLabels", {})
         if "matchExpressions" in selector
         else selector.get("matchLabels", selector)
     )
-    if not isinstance(match_labels, dict) or any(
-        labels.get(key) != value for key, value in match_labels.items()
+    if not isinstance(match_label_value, dict) or any(
+        labels.get(str(key)) != value for key, value in match_label_value.items()
     ):
         return False
-    expressions = selector.get("matchExpressions", [])
+    expressions: object = selector.get("matchExpressions", [])
     if not isinstance(expressions, list):
         return False
     for expression in expressions:
-        if not isinstance(expression, dict):
+        keyed = _keyed_values(expression)
+        if keyed is None:
             return False
-        key, operator = expression.get("key"), expression.get("operator")
-        values = expression.get("values", [])
-        if operator == "In" and (key not in labels or labels[key] not in values):
-            return False
-        if operator == "NotIn" and key in labels and labels[key] in values:
-            return False
-        if operator == "Exists" and key not in labels:
-            return False
-        if operator == "DoesNotExist" and key in labels:
+        key, operator, listed = keyed
+        matched = str(key) in labels
+        if (operator == "In" and (not matched or labels[str(key)] not in listed)) or (
+            operator == "NotIn" and matched and labels[str(key)] in listed
+        ):
             return False
         if operator not in {"In", "NotIn", "Exists", "DoesNotExist"}:
             msg = f"unsupported Kubernetes selector operator: {operator}"
             raise AssertionError(msg)
+        if (operator == "Exists" and not matched) or (operator == "DoesNotExist" and matched):
+            return False
     return True
+
+
+def _deep(mapping: object, *keys: str) -> object:
+    """Return the default empty mapping at each nested key of one rendered mapping."""
+    current: object = mapping
+    for key in keys:
+        current = view(current).get(key, {})
+    return current
+
+
+def _keyed_values(expression: object) -> tuple[object, object, list[object]] | None:
+    """Return key, operator and values of one rendered match expression, or None."""
+    if not isinstance(expression, dict):
+        return None
+    values: object = expression.get("values", [])
+    if not isinstance(values, list):
+        return None
+    return expression.get("key"), expression.get("operator"), values
 
 
 def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> None:
     """CNPG creates these Pods; role changes must move metrics endpoints, not policy scope."""
     objects = _render()
-    services = {obj["metadata"]["name"]: obj for obj in objects if obj.get("kind") == "Service"}
+    services = {
+        view(obj["metadata"])["name"]: obj for obj in objects if obj.get("kind") == "Service"
+    }
     policies = {
-        obj["metadata"]["name"]: obj for obj in objects if obj.get("kind") == "NetworkPolicy"
+        view(obj["metadata"])["name"]: obj for obj in objects if obj.get("kind") == "NetworkPolicy"
     }
     assert set(services) == {"pg-common-primary-metrics", "pg-critical-primary-metrics", "pgadmin"}
     assert set(policies) == {
@@ -85,7 +107,7 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
         "pgadmin-web",
     }
 
-    activity = policies["pg-common-n8n-activity-metrics"]["spec"]
+    activity = view(policies["pg-common-n8n-activity-metrics"]["spec"])
     assert activity["podSelector"] == {
         "matchLabels": {
             "cnpg.io/cluster": "pg-common",
@@ -105,22 +127,23 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
             "ports": [{"port": 9187, "protocol": "TCP"}],
         }
     ]
-    admin = policies["pgadmin-database-access"]["spec"]
+    admin = view(policies["pgadmin-database-access"]["spec"])
     assert admin["ingress"] == [
         {"from": [{"podSelector": {"matchLabels": {"app": "pgadmin"}}}], "ports": [{"port": 5432}]}
     ]
     for tier in ("common", "critical", "internal", "critical-async", "unrelated"):
-        assert _matches(admin["podSelector"], {"cnpg.io/cluster": "pg-" + tier}) is (
+        assert _matches(view(admin["podSelector"]), {"cnpg.io/cluster": "pg-" + tier}) is (
             tier in {"common", "critical", "internal"}
         )
-    assert services["pgadmin"]["spec"]["selector"] == {"app": "pgadmin"}
+    pgadmin_spec = view(services["pgadmin"]["spec"])
+    assert pgadmin_spec["selector"] == {"app": "pgadmin"}
 
     # CNPG's documented Pod labels: cnpg.io/cluster and cnpg.io/instanceRole.
     # Model promotions by changing only the primary role, as the operator does.
     for cluster in ("pg-common", "pg-critical"):
-        policy = policies[f"{cluster}-ingress"]["spec"]
-        selected_by_policy = policy["podSelector"]
-        selector = services[f"{cluster}-primary-metrics"]["spec"]["selector"]
+        policy = view(policies[f"{cluster}-ingress"]["spec"])
+        selected_by_policy = view(policy["podSelector"])
+        selector = view(view(services[f"{cluster}-primary-metrics"]["spec"])["selector"])
         assert selector == {
             "cnpg.io/cluster": cluster,
             "cnpg.io/instanceRole": "primary",
@@ -135,15 +158,15 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
         assert _matches(selected_by_policy, promoted)
 
     internal = {"cnpg.io/cluster": "pg-internal", "cnpg.io/instanceRole": "primary"}
-    assert _matches(policies["pg-internal-ingress"]["spec"]["podSelector"], internal)
+    internal_spec = view(policies["pg-internal-ingress"]["spec"])
+    assert _matches(view(internal_spec["podSelector"]), internal)
     # 77c83ffd retired the standalone async standby and its inbound peer grant.
-    assert all(obj["metadata"]["name"] != "pg-critical-async" for obj in objects)
-    critical = policies["pg-critical-ingress"]["spec"]["ingress"]
+    assert all(view(obj["metadata"])["name"] != "pg-critical-async" for obj in objects)
+    critical = entries(view(policies["pg-critical-ingress"]["spec"])["ingress"])
     assert not any(
-        peer.get("podSelector", {}).get("matchLabels", {}).get("cnpg.io/cluster")
-        == "pg-critical-async"
+        _deep(peer, "podSelector", "matchLabels", "cnpg.io/cluster") == "pg-critical-async"
         for rule in critical
-        for peer in rule["from"]
+        for peer in entries(view(rule)["from"])
     )
 
 
@@ -151,16 +174,16 @@ def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
     """Render regressions guard the explicit namespaces, labels, and ports for real clients."""
     objects = _render()
     policies = {
-        obj["metadata"]["name"]: obj for obj in objects if obj.get("kind") == "NetworkPolicy"
+        view(obj["metadata"])["name"]: obj for obj in objects if obj.get("kind") == "NetworkPolicy"
     }
-    common = policies["pg-common-ingress"]["spec"]["ingress"]
-    critical = policies["pg-critical-ingress"]["spec"]["ingress"]
-    common_clients = common[2]
-    critical_clients = critical[2]
+    common = entries(view(policies["pg-common-ingress"]["spec"])["ingress"])
+    critical = entries(view(policies["pg-critical-ingress"]["spec"])["ingress"])
+    common_clients = entries(view(common[2])["from"])
+    critical_clients = entries(view(critical[2])["from"])
     namespaces = {
-        peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
-        for peer in common_clients["from"]
-        if "namespaceSelector" in peer
+        view(_deep(peer, "namespaceSelector", "matchLabels"))["kubernetes.io/metadata.name"]
+        for peer in common_clients
+        if "namespaceSelector" in view(peer)
     }
     assert namespaces == {
         "llm",
@@ -176,19 +199,21 @@ def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
         "wishlist",
         "cattle-monitoring-system",
     }
-    assert common_clients["ports"] == [{"port": 5432}]
-    assert critical_clients["ports"] == [{"port": 5432}]
-    assert {"ipBlock" in peer for peer in common_clients["from"]} == {False, True}
-    assert {"ipBlock" in peer for peer in critical_clients["from"]} == {False}
+    assert view(common[2])["ports"] == [{"port": 5432}]
+    assert view(critical[2])["ports"] == [{"port": 5432}]
+    common_named = {"ipBlock" in view(peer) for peer in common_clients}
+    critical_named = {"ipBlock" in view(peer) for peer in critical_clients}
+    assert common_named == {False, True}
+    assert critical_named == {False}
 
-    probe = policies["pg-common-writer-service-probes"]["spec"]
-    peer = probe["ingress"][0]["from"][0]
+    probe = view(policies["pg-common-writer-service-probes"]["spec"])
+    peer = view(entries(view(entries(probe["ingress"])[0])["from"])[0])
     assert (
-        peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+        view(_deep(peer, "namespaceSelector", "matchLabels"))["kubernetes.io/metadata.name"]
         == "cattle-monitoring-system"
     )
-    assert peer["podSelector"]["matchLabels"] == {"app": "monitoring-service-probes"}
-    assert probe["ingress"][0]["ports"] == [{"port": 5432, "protocol": "TCP"}]
+    assert view(peer["podSelector"])["matchLabels"] == {"app": "monitoring-service-probes"}
+    assert view(entries(probe["ingress"])[0])["ports"] == [{"port": 5432, "protocol": "TCP"}]
 
     # The permitted probe workload is owned by the monitoring-k3s chart, not this one.
     monitor = _render(
@@ -201,12 +226,21 @@ def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
         obj
         for obj in monitor
         if obj.get("kind") == "Deployment"
-        and obj["metadata"]["name"] == "monitoring-service-probes"
+        and view(obj["metadata"])["name"] == "monitoring-service-probes"
     )
-    assert deployment["metadata"]["namespace"] == "cattle-monitoring-system"
-    template = deployment["spec"]["template"]["metadata"]["labels"]
+    assert view(deployment["metadata"])["namespace"] == "cattle-monitoring-system"
+    template = view(view(view(view(deployment["spec"])["template"])["metadata"])["labels"])
     assert template["app"] == "monitoring-service-probes"
-    assert _matches(peer["podSelector"], template)
+    assert _matches(view(peer["podSelector"]), _labels(template))
+
+
+def _labels(mapping: object) -> dict[str, str]:
+    """Return one rendered label mapping narrowed to its string entries."""
+    labels: dict[str, str] = {}
+    for key, value in view(mapping).items():
+        if isinstance(value, str):
+            labels[str(key)] = value
+    return labels
 
 
 def test_pgadmin_uses_ordinary_issuer_dns() -> None:
@@ -214,9 +248,9 @@ def test_pgadmin_uses_ordinary_issuer_dns() -> None:
     (deployment,) = [
         obj
         for obj in _render()
-        if obj["kind"] == "Deployment" and obj["metadata"]["name"] == "pgadmin"
+        if obj["kind"] == "Deployment" and view(obj["metadata"])["name"] == "pgadmin"
     ]
-    pod = deployment["spec"]["template"]["spec"]
+    pod = view(view(view(deployment["spec"])["template"])["spec"])
     assert "hostAliases" not in pod
     assert "dnsConfig" not in pod
     assert pod.get("dnsPolicy", "ClusterFirst") == "ClusterFirst"
