@@ -511,26 +511,33 @@ dashboard, not a lint cleanup.
 
 ### Test baseline, so this branch's blast radius is provable
 
-Full suite at HEAD: **36 failed, 4025 passed, 18 skipped, 4 errors**. That is not
-a claim about this branch, and proving it the obvious way gives the wrong answer,
-so the method matters as much as the number.
+Full suite at HEAD, and at merge-base `11974025c`, both runs, identical:
+**35 failed, 4026 passed, 18 skipped, 4 errors**, 38 `FAILED`/`ERROR` lines with an
+empty set-difference in both directions. None of these 13 commits breaks a test
+that passed before them; the 35 failures and 4 errors are the repository's own
+baseline.
 
-Default ordering is randomized. Two runs of the *same* tree disagreed with each
-other: the merge-base alone swapped `test_ansible_quality_policy`
-(risky-shell-pipe, syntax-check), `test_manual_ssh_user` (missing-inputs) and
-`test_private_dns` (ansible-accepts) for `test_quality_system`
-(native-producer-payload) between consecutive runs. Diffing a randomized branch
-run against a randomized base run therefore reports three failures added and one
-removed, and every one of those differences is fictional.
+Getting a number I could state took three attempts, and each intermediate answer
+was wrong in a way worth writing down.
 
-With `-p no:randomly` each tree becomes reproducible, and then merge-base
-`11974025c` and this branch produce the identical 36-failure set; the
-set-difference of `FAILED`/`ERROR` lines is empty in both directions. So none of
-these 12 commits breaks a test that passed before them, and the 36 failures plus 4
-errors are the repository's own pre-existing baseline, untouched by this work.
+Default ordering is randomized, so two runs of the *same* tree disagreed: the
+merge-base alone swapped `test_ansible_quality_policy` (risky-shell-pipe,
+syntax-check), `test_manual_ssh_user` (missing-inputs) and `test_private_dns`
+(ansible-accepts) for `test_quality_system` (native-producer-payload) between
+consecutive runs. Diffing a randomized branch run against a randomized base run
+therefore reported three failures added and one removed, all of it fictional.
 
-Any future claim of "these failures are pre-existing" needs a fixed order, or it
-is measuring the shuffle instead of the change.
+Fixing the order with `-p no:randomly` made each tree individually reproducible,
+but the first comparison still disagreed with itself, because the two trees were
+measured at different times rather than paired. Re-running them alternately,
+base and branch twice each, gave stable per-tree results and an empty difference -
+and also corrected the count from 36 to 35, since a non-paired run had been
+compared against a stale capture.
+
+So the rule for any future "these failures are pre-existing" claim is: fixed test
+order **and** a paired same-session base run. Order alone removes most of the
+noise; without pairing, the residual difference is measurement drift, not the
+change.
 
 ## Gate state
 
