@@ -7,7 +7,14 @@ from ci.quality.closed_root_owners import eligible
 
 # SHA-256 of the entire reviewed Helm Deployment, sorted compact JSON in UTF-8.
 # Review workload, external credential references and PG CA mounts before repinning.
-DEPLOYMENT_SHA256 = "eda930e298d086792b770f601588fac4482bdd1e1d46974d0439a2e1c1bc39c8"
+# Moved onto a dedicated zero-RBAC ServiceAccount: the only added fields are the Pod's
+# serviceAccountName and automountServiceAccountToken: false. Image, env, envFrom, the
+# pg-ca mount, both /api/heartbeat probes, ports, resources and the node pin are
+# unchanged, and the rendered Ingress and Service are byte-identical, so the native
+# HTTPS rule, priority and backend this route guards still describe the same workload.
+# The release also gains a bare umami ServiceAccount object, which this pin does not
+# cover. See docs/quality/umami-manifest-residuals.md.
+DEPLOYMENT_SHA256 = "aa980e6ebb22292047e7ac8b2eba48f72d6ca413ba327a8707c67c3475e4562c"
 
 
 UNSUPPORTED = "unsupported Umami owner render"

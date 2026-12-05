@@ -244,6 +244,13 @@ def eligible(
         ("Deployment", name),
         ("Ingress", name),
         ("Service", name),
+        # The release's own zero-RBAC account: no Role, RoleBinding, ClusterRole or
+        # ClusterRoleBinding exists, and it projects no API token. Admission still
+        # rejects any other object, so no new workload, route or credential reference
+        # can join this egress selector. Its exact shape is pinned separately in
+        # tests/test_zero_rbac_workload_accounts.py, and the Deployment that this route
+        # guards stays digest-pinned in services/public_entry/routes/umami.py.
+        ("ServiceAccount", name),
     ]:
         return False
     if owner == "blog" and sorted(
