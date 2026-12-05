@@ -8,9 +8,11 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+HA_INSTANCES = 3
+SECRET_DEFAULT_MODE = 288
 
 
-def rendered(chart, *args) -> list[dict[str, object]]:
+def rendered(chart: str, *args: str) -> list[dict[str, object]]:
     docs: list[dict[str, object]] = [
         d
         for d in yaml.safe_load_all(
@@ -64,7 +66,7 @@ def test_database_has_three_separate_failure_domains_and_required_sync_quorum() 
     postgresql = _mapping(c["postgresql"])
     affinity = _mapping(c["affinity"])
     storage = _mapping(c["storage"])
-    assert c["instances"] == 3
+    assert c["instances"] == HA_INSTANCES
     assert postgresql["synchronous"] == {
         "method": "any",
         "number": 1,
@@ -126,7 +128,7 @@ def test_single_worker_recreate_and_bounded_node_eviction_are_preserved() -> Non
     secret_volume = next(v for v in _documents(pod["volumes"]) if v["name"] == "postgres-ca")
     ca = _mapping(secret_volume["secret"])
     assert ca["items"] == [{"key": "ca.crt", "path": "ca.crt"}]
-    assert ca["defaultMode"] == 288
+    assert ca["defaultMode"] == SECRET_DEFAULT_MODE
 
 
 def test_copy_tool_refuses_live_ha_overwrite_and_final_restore_without_freeze() -> None:
@@ -181,10 +183,10 @@ def test_database_is_a_source_of_the_lms_application() -> None:
     cluster = next(d for d in docs if d["kind"] == "Cluster")
     cluster_spec = _mapping(cluster["spec"])
     cluster_meta = _mapping(_mapping(cluster["metadata"])["annotations"])
-    assert cluster_spec["instances"] == 3
-    assert (
-        cluster_spec["imageName"]
-        == "ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie@sha256:03a1c6a62b27e8ad31cae5c085131b5ac706b09403d6fcb6c58d16c8daa257cd"
+    assert cluster_spec["instances"] == HA_INSTANCES
+    postgres_image = "ghcr.io/cloudnative-pg/postgresql:17.11-system-trixie@sha256:"
+    assert cluster_spec["imageName"] == (
+        postgres_image + "03a1c6a62b27e8ad31cae5c085131b5ac706b09403d6fcb6c58d16c8daa257cd"
     )
     assert cluster_meta["argocd.argoproj.io/compare-options"] == "ServerSideDiff=true"
     assert cluster_meta["argocd.argoproj.io/sync-options"] == "ServerSideApply=true"
@@ -192,15 +194,18 @@ def test_database_is_a_source_of_the_lms_application() -> None:
     cron_spec = _mapping(cron["spec"])
     assert cron_spec["schedule"] == "0 */6 * * *"
     cron_pod = _mapping_path(cron, "spec", "jobTemplate", "spec", "template", "spec")
+    postgres_backup_image = "docker.io/library/postgres@sha256:"
     assert (
         _mapping(_documents(cron_pod["containers"])[0])["image"]
-        == "docker.io/library/postgres@sha256:839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5"
+        == postgres_backup_image
+        + "839fbb5a4942a7758dd93e18b42ea5649807491a0545b5eeeb8f0b8bb11857a5"
     )
     web = next(d for d in docs if d["kind"] == "Deployment" and _name(d) == "lms")
     web_pod = _mapping_path(web, "spec", "template", "spec")
+    lms_image = "ghcr.io/alchemmist/lms@sha256:"
     assert (
         _mapping(_documents(web_pod["containers"])[0])["image"]
-        == "ghcr.io/alchemmist/lms@sha256:9890519389652cdd8c8436a76f81be6bc81131174a728144ab268c4150a80167"
+        == lms_image + "9890519389652cdd8c8436a76f81be6bc81131174a728144ab268c4150a80167"
     )
     plain = rendered("lms", "-n", "lms")
     assert not any(d["kind"] == "Cluster" for d in plain)
@@ -238,10 +243,13 @@ def test_operator_canary_avoids_stale_ready_pod_on_unreachable_node() -> None:
     spec = importlib.util.spec_from_file_location(
         "verify", ROOT / "scripts/lms-observability-verify.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
 
-    def pod(name, node, deleting=False) -> dict[str, object]:
+    def pod(name: str, node: str, *, deleting: bool = False) -> "dict[str, object]":
+        """Build one minimal pod fixture with an optional deletion timestamp."""
         return {
             "metadata": {
                 "name": name,
@@ -265,7 +273,7 @@ def test_operator_canary_avoids_stale_ready_pod_on_unreachable_node() -> None:
     }
     assert (
         module.ready_canary_pod(
-            {"items": [pod("old", "socrat-3", True), pod("new", "socrat-1")]}, nodes
+            {"items": [pod("old", "socrat-3", deleting=True), pod("new", "socrat-1")]}, nodes
         )
         == "new"
     )
@@ -289,10 +297,11 @@ def test_remote_canary_programs_are_valid_python_including_finally_cleanup() -> 
         ]
         assert snippets
         for node in snippets:
-            program = "".join(
-                v.value if isinstance(v, ast.Constant) else repr("synthetic-canary")
+            pieces = [
+                str(v.value) if isinstance(v, ast.Constant) else repr("synthetic-canary")
                 for v in node.values
-            )
+            ]
+            program = "".join(pieces)
             ast.parse(program)
 
 
@@ -306,9 +315,11 @@ def test_copy_refuses_live_ha_or_unknown_endpoint_before_creating_job(
     import pytest
 
     spec = importlib.util.spec_from_file_location("ha_copy", ROOT / "scripts/lms-ha-copy.py")
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    for data in [
+    secrets: list[dict[str, str]] = [
         {
             "LMS_DATABASE_URL": base64.b64encode(
                 b"postgresql://example@lms-ha-rw.lms.svc.cluster.local/lms"
@@ -317,10 +328,16 @@ def test_copy_refuses_live_ha_or_unknown_endpoint_before_creating_job(
         {},
         {"LMS_DATABASE_URL": "invalid-base64!"},
         {"LMS_DATABASE_URL": base64.b64encode(b"").decode()},
-    ]:
-        calls = []
+    ]
+    for data in secrets:
+        calls: list[object] = []
 
-        def kube(*args, data=data, calls=calls, **_kwargs) -> str:
+        def kube(
+            *args: object,
+            data: "dict[str, str]" = data,
+            calls: "list[object]" = calls,
+            **_kwargs: object,
+        ) -> str:
             calls.append(args)
             assert args == ("-n", "lms", "get", "secret", "lms-db", "-o", "json")
             return json.dumps({"data": data})
