@@ -106,7 +106,9 @@ class LiteLLMIdentityTests(unittest.TestCase):
             )
         )
         assert "'GENERIC_CLIENT_USE_PKCE': 'true'" in source
-        assert "len(users) > 5" in source
+        # The free-tier capacity gate stays literal: value and comparison are both pinned.
+        assert "len(users) > FREE_TIER_USERS" in source
+        assert "FREE_TIER_USERS = 5" in source
         assert "LITELLM_LICENSE" not in source
         assert "set_password" not in source
         assert "verify=False" not in source
