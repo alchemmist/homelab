@@ -503,6 +503,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     graph = yaml.safe_load((ROOT / "qg.yaml").read_text())["nodes"]
     assert len({n["title"] for n in graph.values()}) == len(graph)
     needs = {
+        "canary-decision": ["reconciliation-evidence"],
         "production-witness-contracts": ["graph"],
         "route-format": [],
         "dns-baseline": [],

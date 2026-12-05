@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "d674d13ca861ab0c97f7854b1929f7d0f7c1378013b8af28ed8ad26456d03d13",
+  "graphDigest": "233b2d3db2b2851b4bdb0e1e1f17f070bbac682a99f628c74a543c110f4ae641",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -845,6 +845,33 @@
       },
       "timeoutMinutes": 5,
       "title": "Reconciliation evidence boundary"
+    },
+    {
+      "env": {},
+      "id": "canary-decision",
+      "needs": [
+        "reconciliation-evidence"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make canary-decision"
+      },
+      "timeoutMinutes": 5,
+      "title": "Synthetic canary decision boundary"
     }
   ],
   "profiles": {

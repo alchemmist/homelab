@@ -40,7 +40,7 @@ flowchart LR
   graph --> witness[production-witness-contracts] --> health[route-health]
   dns[dns-baseline] --> health
   assembly --> survivor[survivor-evidence]
-  health --> survivor --> freeze[reconciliation-evidence]
+  health --> survivor --> freeze[reconciliation-evidence] --> decision[canary-decision]
 ```
 
 Content and service owners render independently. Only their assembled bundle
@@ -49,6 +49,8 @@ use a separate DNS/probe lane: answering an endpoint is not proof of entrance
 survival. Before accepting reconciliation evidence, check that the synthetic
 survivor verdict rejects incomplete or ambiguous observations. Neither this
 lane nor the original integration suite waits for unrelated scanners to finish.
+The terminal canary tests require a rehearsal-only verdict even when all synthetic
+evidence passes; they do not authorize deployment.
 
 ## From declaration to PR result
 

@@ -340,4 +340,10 @@ nodes:
     needs: [survivor-evidence]
     policy: *id001
     run: make reconciliation-evidence
+  canary-decision:
+    title: Synthetic canary decision boundary
+    profile: default
+    needs: [reconciliation-evidence]
+    policy: *id001
+    run: make canary-decision
 ...
