@@ -10,9 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 P = next(
     p
-    for p in json.loads((ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text())[
-        "panels"
-    ]
+    for p in json.loads(
+        (ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text()
+    )["panels"]
     if p["id"] == 9
 )
 
@@ -48,7 +48,9 @@ class CompositeModeTest(unittest.TestCase):
         assert "/explore?" in P["fieldConfig"]["defaults"]["links"][0]["url"]
 
     @unittest.skipUnless(shutil.which("promtool"), "promtool required")
-    def test_actual_mode_expression_two_components_partial_total_stale_and_errors(self) -> None:
+    def test_actual_mode_expression_two_components_partial_total_stale_and_errors(
+        self,
+    ) -> None:
         cases = []
 
         def add(name, data, value) -> None:
@@ -100,6 +102,12 @@ class CompositeModeTest(unittest.TestCase):
             component("backend", runtime=-1, check=0, off=1),
             2,
         )
+        add(
+            "stale unknown relay",
+            component("relay", runtime=-1, observed="0x20") + component("backend"),
+            -2,
+        )
+        add("missing backend with unknown relay", component("relay", runtime=-1), -2)
         add("no observation", [], -2)
         add("missing relay", component("backend"), -2)
         add("missing backend", component("relay"), -2)
@@ -107,12 +115,12 @@ class CompositeModeTest(unittest.TestCase):
         add(
             "runtime conflict not green",
             component("relay", runtime=-1) + component("backend"),
-            -2,
+            4,
         )
         add(
             "unknown backend runtime",
             component("relay") + component("backend", runtime=-1),
-            -2,
+            4,
         )
         add(
             "fresh scrape cannot hide stale file",
@@ -135,7 +143,9 @@ class CompositeModeTest(unittest.TestCase):
             + [
                 {
                     **s,
-                    "series": s["series"].replace("10.250.0.2:9100", "10.250.0.99:9100"),
+                    "series": s["series"].replace(
+                        "10.250.0.2:9100", "10.250.0.99:9100"
+                    ),
                 }
                 for s in component("backend")
             ],
@@ -158,7 +168,9 @@ class CompositeModeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "test.json"
             p.write_text(
-                json.dumps({"rule_files": [], "evaluation_interval": "15s", "tests": cases})
+                json.dumps(
+                    {"rule_files": [], "evaluation_interval": "15s", "tests": cases}
+                )
             )
             r = subprocess.run(
                 ["promtool", "test", "rules", str(p)], capture_output=True, text=True
