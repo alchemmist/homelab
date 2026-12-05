@@ -1,7 +1,9 @@
 # `dangling-service` residuals: an offline review
 
-Sixteen `kube-linter-dangling-service` findings survive the offline lane at head
-`8319ecb58`. This note records what the rule is actually reporting on this render,
+Sixteen `kube-linter-dangling-service` findings survive the offline lane at any head
+whose charts match this one (the count is a property of the charts and the standalone
+target inventory, not of a particular commit; re-render at the head you are reading to
+refresh it). This note records what the rule is actually reporting on this render,
 which of the sixteen are the **same false positive**, and why none of them is closable
 offline. Nothing here suppresses, waives, or claims green.
 
@@ -9,10 +11,9 @@ Method: render each target through the checked harness (`ci/quality.charts.check
 `render()` / `kube_lint()`) and re-run pinned **kube-linter 0.8.3** with
 `ci/quality/kube-linter.yaml` against the render both as-is and with a composed peer
 injected. Counts here were reproduced locally with the gate's own `check()` (72
-targets, `kube-linter-dangling-service` = **16**, matching `reports/manifests.json`;
-`kubeconform` was absent locally so the local total reads 777 rather than 786, but the
-kube-linter rule counts are unaffected by schema validation). The verbatim diagnostic
-message for each of the sixteen is captured from the real render, which is the only
+targets, `kube-linter-dangling-service` = **16**; the CI total in `reports/manifests.json`
+is 786 at the review head, of which these sixteen are the `dangling-service` slice). The
+verbatim diagnostic message for each of the sixteen is captured from the real render, which is the only
 trustworthy source here — hand-written micro-manifests make kube-linter 0.8.3 emit
 "no valid objects found" and suppress the check, so no synthetic-case table is quoted
 below.

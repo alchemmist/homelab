@@ -1,18 +1,24 @@
 """The selector-less traefik-edge Services are wired by hand, not dangling.
 
-`charts/traefik-edge/templates/services.yaml` emits, per configured route, a
-selector-less `Service` paired with an identically named `EndpointSlice` whose
-`kubernetes.io/service-name` label points at that Service and whose single address
-is the fixed VPN backend (`.Values.backendIP` / `.Values.nodeName`). This is the same
-contract `docs/quality/syncthing-manifest-findings.md` describes for the two
-`syncthing-sync-N` Services, and it is why four `kube-linter-dangling-service`
-findings survive on this release: the rule resolves a Service only against rendered
-Pod templates, never against `Endpoints`/`EndpointSlice`, so it reports
-`service has no selector specified` for a deliberately hand-wired ClusterIP. The full
-triage lives in `docs/quality/dangling-service-residuals.md`.
+`charts/traefik-edge/templates/services.yaml` emits a selector-less `Service` plus an
+identically named `EndpointSlice` **per entry of `.Values.routes`** -- the route set is
+that list, and this test derives it from `values.yaml` and then proves the render emits
+exactly that set. So a route added to the values file is validated by every check below
+automatically, and a route dropped from it stops being reported by the gate; the triage
+in `docs/quality/dangling-service-residuals.md` is refreshed against the head it is read
+at rather than against a frozen list here.
+
+Each pair is the hand-off contract: the `kubernetes.io/service-name` label points at the
+Service, the single address is the fixed VPN backend (`.Values.backendIP` /
+`.Values.nodeName`), and the port pair agrees. This is the same contract
+`docs/quality/syncthing-manifest-findings.md` describes for the two `syncthing-sync-N`
+Services (which are backed by `Endpoints`; this chart uses `EndpointSlice`, and the
+render shows both kinds for their respective charts). The rule reports
+`service has no selector specified` for these because kube-linter resolves a Service
+only against rendered Pod templates, never against `Endpoints`/`EndpointSlice`.
 
 This test pins the *load-bearing* half of that contract instead of a count: if a route
-ever loses its EndpointSlice (or the namespace / service-name link / port agreement
+ever loses its backend object (or the namespace / service-name link / port agreement
 drifts), the hand-off is broken and the Service is genuinely dangling. A linter cannot
 see that, so the assertion lives here.
 """
@@ -32,14 +38,17 @@ CHART = ROOT / "charts/traefik-edge"
 NAMESPACE = "traefik-edge"
 RELEASE = "traefik-edge"
 
-# The four selector-less routes the gate reports as `dangling-service`.
-SELECTORLESS_ROUTES = ("panel", "subscriptions", "subscriptions-json", "trojan")
+# This chart hands backends off through EndpointSlice only. A switch to Endpoints (the
+# syncthing shape) would be a contract change this test must not paper over.
+BACKING_KIND = "EndpointSlice"
 
 
 def _render() -> list[Obj]:
     """Render the chart with the offline harness command; no cluster access."""
     helm = shutil.which("helm")
-    assert helm is not None
+    if helm is None:  # pragma: no cover - guarded by skipUnless on every caller
+        msg = "helm is required to render the chart"
+        raise RuntimeError(msg)
     result = command([helm, "template", RELEASE, str(CHART), "--namespace", NAMESPACE])
     return [doc for doc in (yaml.safe_load_all(result.stdout)) if isinstance(doc, dict)]
 
@@ -57,35 +66,39 @@ def _by_kind(docs: list[Obj], kind: str) -> list[Obj]:
 
 
 def _configured_routes() -> list[str]:
+    """Read the reviewed route names, the same list the template ranges over."""
     values = yaml.safe_load((CHART / "values.yaml").read_text())
     return [plain(view(route)["name"]) for route in entries(view(values)["routes"])]
 
 
-def _route_service_names() -> set[str]:
-    return {f"{RELEASE}-{route}" for route in SELECTORLESS_ROUTES}
+def _rendered_route_services(docs: list[Obj]) -> dict[str, Obj]:
+    """Selector-less Services whose name is `<release>-<configured route>`."""
+    expected = {f"{RELEASE}-{route}" for route in _configured_routes()}
+    return {
+        _name(item): item
+        for item in _by_kind(docs, "Service")
+        if _name(item) in expected and "selector" not in view(item["spec"])
+    }
 
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 def test_selectorless_services_are_pinned_by_matching_endpointslices() -> None:
-    """Each selector-less Service has an identically named EndpointSlice backend."""
+    """Every configured route's selector-less Service has its backend object."""
     docs = _render()
-    expected = _route_service_names()
-    services = {_name(item): item for item in _by_kind(docs, "Service") if _name(item) in expected}
+    routes = _configured_routes()
+    services = _rendered_route_services(docs)
+    expected = {f"{RELEASE}-{route}" for route in routes}
     assert set(services) == expected, (
-        f"missing expected selector-less Services: {expected - set(services)}"
+        f"configured routes without a selector-less Service: {expected - set(services)}"
     )
 
-    slices = {_name(item): item for item in _by_kind(docs, "EndpointSlice")}
-    assert expected.issubset(slices), f"EndpointSlice backend missing for: {expected - set(slices)}"
+    slices = {_name(item): item for item in _by_kind(docs, BACKING_KIND)}
+    assert expected.issubset(slices), (
+        f"missing {BACKING_KIND} backend for: {expected - set(slices)}"
+    )
 
     for service_name, service in services.items():
         spec = view(service["spec"])
-        # The whole point: these carry no selector. If one ever gains one, this test
-        # fails and the residual count changes, which is the review gate.
-        assert "selector" not in spec, (
-            f"{service_name} gained a selector; the residual triage in "
-            "docs/quality/dangling-service-residuals.md no longer describes reality"
-        )
         endpoint = slices[service_name]
         assert _namespace_of(service) == _namespace_of(endpoint)
         labels = view(view(endpoint["metadata"]).get("labels", {}))
@@ -110,7 +123,7 @@ def test_service_name_links_are_unique_per_route() -> None:
     docs = _render()
     linked = [
         plain(view(view(item["metadata"]).get("labels", {})).get("kubernetes.io/service-name", ""))
-        for item in _by_kind(docs, "EndpointSlice")
+        for item in _by_kind(docs, BACKING_KIND)
         if str(
             view(view(item["metadata"]).get("labels", {})).get("kubernetes.io/service-name", "")
         ).startswith(f"{RELEASE}-")
@@ -120,15 +133,17 @@ def test_service_name_links_are_unique_per_route() -> None:
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 def test_renderer_emits_one_service_and_one_slice_per_route() -> None:
-    """Count invariant: N configured routes => N services + N slices for those routes."""
+    """Count invariant over the *route-derived* objects: N routes => N + N."""
     docs = _render()
     routes = _configured_routes()
-    suffixes = _route_service_names()
-    services = [n for n in map(_name, _by_kind(docs, "Service")) if n in suffixes]
-    slices = [n for n in map(_name, _by_kind(docs, "EndpointSlice")) if n in suffixes]
+    # Derive the name set from the configured routes, then compare complete lists, so
+    # every route -- not a frozen four -- is inside the invariant on both sides.
+    expected = {f"{RELEASE}-{route}" for route in routes}
+    services = [n for n in map(_name, _by_kind(docs, "Service")) if n in expected]
+    slices = [n for n in map(_name, _by_kind(docs, BACKING_KIND)) if n in expected]
     assert len(services) == len(routes), (
         f"route/service count mismatch: routes={routes} services={services}"
     )
     assert len(slices) == len(routes), (
-        f"route/EndpointSlice count mismatch: routes={routes} slices={slices}"
+        f"route/{BACKING_KIND} count mismatch: routes={routes} slices={slices}"
     )
