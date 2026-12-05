@@ -87,9 +87,7 @@ class WaitTests(unittest.TestCase):
         assert self.owner == self.owners.bind(self.key, "1234", "revision1", "match", 101)
         for value in (float("nan"), float("inf"), -1, True, "61"):
             with pytest.raises(Failure):
-                self.owners.defer(
-                    self.owner, "LLM_ADMISSION_DEFERRED", cast("float", value), 100
-                )
+                self.owners.defer(self.owner, "LLM_ADMISSION_DEFERRED", cast("float", value), 100)
         with self.store.db() as c:
             c.execute(
                 "UPDATE workflow_wait_owner SET deadline=200 WHERE job_id=?",
