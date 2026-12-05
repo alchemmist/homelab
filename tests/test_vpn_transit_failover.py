@@ -823,7 +823,7 @@ def test_coordinated_cold_return_order_and_fail_closed(
         return "a" * 64
 
     monkeypatch.setattr(c, "_claimed_probe", recorded_probe)
-    monkeypatch.setattr(c, "_sandbox_owner", recorded_owner)
+    monkeypatch.setattr(c, "sandbox_owner", recorded_owner)
 
     def verify_failed_handoff() -> None:
         with pytest.raises(RuntimeError):
@@ -839,7 +839,7 @@ def test_coordinated_cold_return_order_and_fail_closed(
         if fault == "unreleased":
             assert not units[m.AGENT]
 
-    handoff_slot = "_cold_handoff"
+    handoff_slot = "cold_handoff"
     cold_handoff = getattr(c, handoff_slot)
     if fault == "none":
         cold_handoff(Lock())
@@ -890,7 +890,7 @@ def test_withdraw_only_verified_hostport_sandbox(
 
     monkeypatch.setattr(c, "cni_gate", gate)
     monkeypatch.setattr(c, "released", release)
-    monkeypatch.setattr(c, "_sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid)
+    monkeypatch.setattr(c, "sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid)
     monkeypatch.setattr(m, "run", lambda cmd, **_options: calls.append(tuple(cmd)))
     withdraw_slot = "_withdraw_sandbox"
     withdraw = getattr(c, withdraw_slot)
@@ -951,7 +951,7 @@ def test_direct_withdrawal_never_stops_a_different_owner(
     monkeypatch.setattr(c, "released", release)
     monkeypatch.setattr(c, "direct_sandbox_absent", lambda _sandbox_id: None)
     monkeypatch.setattr(m, "free_ports", bind)
-    monkeypatch.setattr(c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid)
+    monkeypatch.setattr(c, "sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid)
     monkeypatch.setattr(m, "run", lambda cmd, **_options: calls.append(cmd))
     withdraw_slot = "_withdraw_sandbox"
     withdraw = getattr(c, withdraw_slot)
@@ -974,7 +974,7 @@ def test_direct_claim_change_across_wire_probe(
     m, c = ctl
     c.config["cluster_public_owner"] = "traefik-direct"
     ids = iter(["a", "b"])
-    monkeypatch.setattr(c, "_sandbox_owner", lambda: next(ids))
+    monkeypatch.setattr(c, "sandbox_owner", lambda: next(ids))
     monkeypatch.setattr(m, "probe", lambda *_args, **_kw: None)
     claimed_slot = "_claimed_probe"
     claimed_probe = getattr(c, claimed_slot)
@@ -1032,7 +1032,7 @@ def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(
     c.save(mode="kubernetes")
     c.direct_permit.touch()
     monkeypatch.setattr(c, "prerequisites", lambda: None)
-    monkeypatch.setattr(c, "_sandbox_owner", lambda: "1" * 64)
+    monkeypatch.setattr(c, "sandbox_owner", lambda: "1" * 64)
     monkeypatch.setattr(m, "active", lambda _: False)
     monkeypatch.setattr(c, "cni_gate", lambda _: None)
     monkeypatch.setattr(c, "released", lambda: None)
@@ -1185,7 +1185,7 @@ def test_direct_release_before_and_after_worker_stop(
     events: list[str] = []
     active, claim, released, command = _release_script(m, c, fault, events, sid)
     monkeypatch.setattr(m, "active", active)
-    monkeypatch.setattr(c, "_sandbox_owner", claim)
+    monkeypatch.setattr(c, "sandbox_owner", claim)
     monkeypatch.setattr(c, "released", released)
     monkeypatch.setattr(m, "run", command)
     if fault == "none":

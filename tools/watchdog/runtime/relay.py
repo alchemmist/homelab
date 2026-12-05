@@ -293,13 +293,13 @@ class Controller:
         return self._claimed_probe()
 
     def _claimed_probe(self) -> dict[str, object]:
-        sid = self._sandbox_owner() if self.direct_owner() else None
+        sid = self.sandbox_owner() if self.direct_owner() else None
         if sid is None:
             self.cni_gate("claimed")
         detail: dict[str, object] = {}
         probe(self.config, host="91.189.82.238", detail=detail)
         if sid is not None:
-            if self._sandbox_owner() != sid:
+            if self.sandbox_owner() != sid:
                 msg = "Direct socket owner changed during probe"
                 raise RuntimeError(msg)
             return {"verified_direct_owner": sid, "public_vpn_probe": detail}
@@ -352,7 +352,8 @@ class Controller:
             msg = "Upstream route must use the reviewed transit source address"
             raise RuntimeError(msg)
 
-    def _sandbox_owner(self) -> str:
+    def sandbox_owner(self) -> str:
+        """Return the verified CNI or direct socket sandbox identity, when claimed."""
         verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
         args = [sys.executable, "-I", str(verifier), "claim-id"]
         if self.direct_owner():
@@ -417,7 +418,7 @@ class Controller:
             except OSError as err:
                 if err.errno != errno.EADDRINUSE:
                     raise
-                if self._sandbox_owner() != original:
+                if self.sandbox_owner() != original:
                     msg = "Direct owner changed while fencing"
                     raise RuntimeError(msg) from None
                 run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
@@ -427,7 +428,7 @@ class Controller:
         try:
             self.cni_gate("released")
         except RuntimeError:
-            if self._sandbox_owner() != original:
+            if self.sandbox_owner() != original:
                 msg = "CNI owner changed while fencing"
                 raise RuntimeError(msg) from None
             run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
@@ -439,7 +440,7 @@ class Controller:
             raise RuntimeError(msg)
         self.prerequisites()
         # A partial claim, vanished CRI or unrelated owner blocks disruptive recovery.
-        sid = self._sandbox_owner()
+        sid = self.sandbox_owner()
         atomic(self.marker, {"reason": reason, "at": time.time()})
         self.save(
             mode="hostport-withdrawal",
@@ -454,7 +455,7 @@ class Controller:
             # alive but their CRI identity unreachable. Fence new admission and
             # re-verify the exact live sandbox while CRI is still available.
             self.cni_gate("released")
-            if active(NATIVE) or self._sandbox_owner() != sid:
+            if active(NATIVE) or self.sandbox_owner() != sid:
                 msg = "Direct owner changed before withdrawal"
                 raise RuntimeError(msg)
             run(["k3s", "crictl", "--timeout=15s", "stopp", sid], timeout=20)
@@ -738,7 +739,7 @@ class Controller:
                 stdin.close()
                 lock.terminate()
 
-    def _cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:
+    def cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:
         """Run the cold return under the acknowledged durable coordinator claim."""
 
         def locked() -> None:
@@ -798,7 +799,7 @@ class Controller:
             authenticated()
             locked()
             if self.direct_owner():
-                if self._sandbox_owner() != claim["verified_direct_owner"]:
+                if self.sandbox_owner() != claim["verified_direct_owner"]:
                     msg = "Direct owner changed during external check"
                     raise RuntimeError(msg)
             else:
@@ -858,7 +859,7 @@ class Controller:
             return
         probe(self.config, host="10.250.0.2", source=("10.250.0.40", 0))
         if self.hostport_owner():
-            self._cold_handoff(lock)
+            self.cold_handoff(lock)
             return
         self.witness()
         self.save(mode="warming", warming_boot=boot_id(), failures=0)
