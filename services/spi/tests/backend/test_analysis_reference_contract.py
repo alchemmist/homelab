@@ -102,6 +102,11 @@ class ReferenceContractTests(unittest.TestCase):
         cast("Mock", m.http.request).assert_not_called()
         cast("Mock", m.store).reserve_llm.assert_not_called()
 
+    def test_missing_and_empty_evidence_indexes_are_distinct(self) -> None:
+        """Legacy requests lack an index; an explicit empty index permits no citations."""
+        assert Model.analysis_reference_ids({"evidence": {}}) is None
+        assert Model.analysis_reference_ids(self.data(())) == []
+
     def test_impact_requires_a_known_artifact(self) -> None:
         """Keep measured impact only with a recognized artifact."""
         evidence = {
