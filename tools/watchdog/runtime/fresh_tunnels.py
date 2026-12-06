@@ -232,8 +232,16 @@ def main() -> None:
     ):
         raise RuntimeError("Unexpected witness invocation")
     protected(ROOT, stat.S_IFDIR | 0o700)
-    peer("wg")
-    userspace_awg()
+    for label, probe in (("WG", lambda: peer("wg")), ("AWG", userspace_awg)):
+        try:
+            probe()
+        except Exception as error:
+            import syslog
+            import traceback
+
+            frame = traceback.extract_tb(error.__traceback__)[-1]
+            syslog.syslog(syslog.LOG_ERR, f"fresh-tunnels {label} failed at {frame.name}:{frame.lineno} ({type(error).__name__})")
+            raise SystemExit(1) from None
     print("fresh-wg-awg-ok")
 
 

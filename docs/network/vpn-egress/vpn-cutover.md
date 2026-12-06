@@ -290,3 +290,10 @@ Neither DNS control qualified; an AWG HTTPS request for a larger page returned
 headers before timeout. The small response proves real data, not all payload
 sizes. The restricted Moscow invocation did not return the required receipt;
 do not start a handoff on the strength of the direct run alone.
+
+With failure-location logging enabled (protocol and source location only, no
+client material), the installed restricted request from Moscow returned zero
+on the unchanged Kubernetes owner. A failure immediately preceding this run
+remains unexplained. This is a positive baseline, not a transfer receipt or
+a reliability estimate. Do not retry a failed witness during a transaction to
+turn it into a commit.
