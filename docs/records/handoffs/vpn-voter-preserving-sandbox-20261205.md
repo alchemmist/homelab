@@ -665,3 +665,17 @@ Later independent fresh WG/AWG payloads passed on the unchanged native PID;
 this cannot repair the transaction or establish an accepted cutover duration.
 For a new trial wait for the monitor process to exit successfully before
 reusing its namespace, as the coordinated handback fixture already does.
+
+Separate clean Lima machine and synthetic DB, post-grant recovery: same
+Pod-local missing-Xray fault, controller `writer_postgrant.recover`, actual
+UID/resourceVersion-conditional deletion and read-only stale admission veto.
+The monitoring shell published a completion marker only after waiting for a
+zero process exit, so the subsequent fresh peers did not race veth cleanup.
+A separate local process ran the actual coordinator `serve` protocol over pipes
+(not production SSH): retained the claim inode until the native writer held
+the DB and lifetime lock and fresh WG/AWG payloads passed, then acknowledged
+COMMIT/RELEASED at +6.574 s. Decision +3.553 s, successful reply gaps
+5.914/5.915 s; additional fresh peers passed by +6.915 s. The voter PID did
+not change. This is a timed acceptance for this fault and fixture adapters,
+not a production rollout. The prior failed guest was not replayed or used to
+supply evidence for this transaction.
