@@ -163,3 +163,5 @@ all three authorities gave that pair on both transports. None of the 432 A/AAAA
 queries for the complete 36-name inventory was unknown. Exact self-A and empty
 AAAA on both transports matched only Authentik and LMS at HOME, none at NL or
 Moscow. No reload, timer execution, zone write or canary publication was requested.
+
+For priority selector or writer replacement, follow the [Ansible restore procedure](../../../tools/public_web_dns/README.md#restore-the-automation-with-ansible), not the historical migration playbooks.
