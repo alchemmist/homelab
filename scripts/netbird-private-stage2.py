@@ -16,8 +16,12 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 from typing import cast
+
+Api = Callable[[str, str], "dict[str, object] | list[object] | None"]
+BODY_MAX_AGE_SECONDS = 3600
 
 ROOT = Path.home() / ".local/state/netbird-internal-stage"
 KUBE = [
@@ -37,27 +41,30 @@ def require(ok: object, message: str) -> None:
         raise ValueError(message)
 
 
-def private(path, data) -> None:
+def private(path: Path, data: object) -> None:
+    """Write one exclusive owner-only JSON artefact under the private runtime."""
     require(not path.is_symlink(), "private path is a symlink")
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(data, f)
 
 
-def evidence(root, name) -> None:
+def evidence(root: Path, name: str) -> None:
+    """Require one fresh, decryption-verified encrypted backup for the stage."""
     data = json.loads((root / "journal" / (name + ".evidence.json")).read_text())
     age = datetime.datetime.now(datetime.UTC) - datetime.datetime.fromisoformat(data["created_at"])
     require(
         data["encrypted"] is True
         and data["decrypt_verified"] is True
-        and 0 <= age.total_seconds() < 3600
+        and 0 <= age.total_seconds() < BODY_MAX_AGE_SECONDS
         and Path(data["archive"]).is_file(),
         "fresh verified encrypted backup required",
     )
 
 
-def settings_body(account):
-    settings = dict(account["settings"])
+def settings_body(account: "dict[str, object]") -> "dict[str, object]":
+    """Build the reviewed private account settings body."""
+    settings = dict(cast("dict[str, object]", account["settings"]))
     settings.update(
         jwt_groups_enabled=True,
         jwt_groups_claim_name="groups",
@@ -72,27 +79,30 @@ def settings_body(account):
     return {"settings": settings}
 
 
-def default_policy(policies):
+def default_policy(policies: object) -> str:
+    """Check the single native Default policy and return its id."""
+    require(isinstance(policies, list), "expected only native Default policy")
+    items = cast("list[object]", policies)
+    require(len(items) == 1, "expected only native Default policy")
+    policy = cast("dict[str, object]", items[0])
+    rules = cast("list[object]", policy["rules"])
     require(
-        isinstance(policies, list) and len(policies) == 1,
-        "expected only native Default policy",
-    )
-    p = policies[0]
-    require(
-        p["name"] == "Default" and p["enabled"] is True and len(p["rules"]) == 1,
+        policy["name"] == "Default" and policy["enabled"] is True and len(rules) == 1,
         "unexpected default policy",
     )
-    rule = p["rules"][0]
+    rule = cast("dict[str, object]", rules[0])
     require(
         rule["action"] == "accept" and rule["protocol"] == "all" and rule["bidirectional"] is True,
         "unexpected default rule",
     )
+    sources = cast("list[object]", rule["sources"])
+    destinations = cast("list[object]", rule["destinations"])
     require(
-        [g["name"] for g in rule["sources"]] == ["All"]
-        and [g["name"] for g in rule["destinations"]] == ["All"],
+        [cast("dict[str, object]", g)["name"] for g in sources] == ["All"]
+        and [cast("dict[str, object]", g)["name"] for g in destinations] == ["All"],
         "unexpected default groups",
     )
-    return p["id"]
+    return cast("str", policy["id"])
 
 
 def run(command: list[str]) -> bytes:
@@ -100,7 +110,7 @@ def run(command: list[str]) -> bytes:
     return subprocess.check_output(KUBE + command, stderr=subprocess.DEVNULL)
 
 
-def forward(call, process_slot):
+def forward(call: Api, process_slot: "dict[str, object]") -> "dict[str, object]":
     """Start the private port-forward once and wait until the API answers."""
     # Poll reads only; never retry setup or another mutation.
     for _ in range(45):
@@ -129,7 +139,7 @@ def forward(call, process_slot):
     )
     for _ in range(30):
         try:
-            return call("GET", "instance")
+            return cast("dict[str, object]", call("GET", "instance"))
         except urllib.error.URLError:
             time.sleep(1)
     msg = "private port-forward unavailable"
@@ -137,16 +147,20 @@ def forward(call, process_slot):
 
 
 def main() -> None:
+    """Bootstrap the private NetBird stage or configure its reviewed IdP connector."""
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["bootstrap", "configure-idp"])
     args = parser.parse_args()
     evidence(ROOT, "netbird-pre-stage2")
     journal = ROOT / "journal"
-    token = None
-    process_slot = {"process": None}
+    token: str | None = None
+    process_slot: dict[str, object] = {"process": None}
 
-    def api(method, path, body=None) -> dict[str, object] | list[object] | None:
+    def api(
+        method: str, path: str, body: object | None = None
+    ) -> dict[str, object] | list[object] | None:
+        """Call the private NetBird API once, never retrying a mutation."""
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = "Token " + token
@@ -200,8 +214,9 @@ def main() -> None:
                     },
                 ),
             )
-            token = result.get("personal_access_token")
-            require(isinstance(token, str) and token, "setup did not return PAT; stop")
+            pat = result.get("personal_access_token")
+            require(isinstance(pat, str) and pat, "setup did not return PAT; stop")
+            token = cast("str", pat)
             private(journal / "bootstrap.json", result)
             accounts = cast("list[dict[str, object]]", api("GET", "accounts"))
             require(len(accounts) == 1, "expected one account")
@@ -227,7 +242,10 @@ def main() -> None:
                 "peer_login_expiration",
                 "regular_users_view_blocked",
             ):
-                require(actual[key] == desired["settings"][key], "account settings drift")
+                require(
+                    actual[key] == cast("dict[str, object]", desired["settings"])[key],
+                    "account settings drift",
+                )
             private(
                 journal / "bootstrap-complete.json",
                 {
@@ -239,11 +257,15 @@ def main() -> None:
                 },
             )
             print(
-                "Private bootstrap complete; empty peers/setup keys/policies; account admission configured"
+                "Private bootstrap complete; empty peers/setup keys/policies; "
+                "account admission configured"
             )
         else:
             evidence(ROOT, "authentik-pre-stage2")
-            token = json.loads((journal / "bootstrap.json").read_text())["personal_access_token"]
+            token = cast(
+                "str",
+                json.loads((journal / "bootstrap.json").read_text())["personal_access_token"],
+            )
             forward(api, process_slot)
             require(
                 api("GET", "identity-providers") == [],
@@ -277,9 +299,10 @@ def main() -> None:
             )
             print("Authentik connector configured; real owner login/transfer not yet accepted")
     finally:
-        if process_slot.get("process"):
-            process_slot["process"].terminate()
-            process_slot["process"].wait(timeout=10)
+        process = process_slot.get("process")
+        if isinstance(process, subprocess.Popen):
+            process.terminate()
+            process.wait(timeout=10)
         if enabled:
             run(["set", "env", "deploy/server", "NB_SETUP_PAT_ENABLED=false"])
             print("NB_SETUP_PAT_ENABLED=false restored")

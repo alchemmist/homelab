@@ -1,4 +1,4 @@
 {
-  "include": ["tests/openhands/*.py"],
+  "include": ["tests/**/openhands/*.py"],
   "rules": ["E701"]
 }

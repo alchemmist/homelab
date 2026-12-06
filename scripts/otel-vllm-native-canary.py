@@ -17,7 +17,12 @@ import ssl
 import time
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol, override
+
+if TYPE_CHECKING:
+    type LoaderPassword = "str | bytes | bytearray | Callable[[], str | bytes | bytearray]"
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 MARKERS = [
     "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED",
@@ -36,7 +41,10 @@ class RequestEmitter(Protocol):
 class EndedSpan(Protocol):
     """Span shape the native-audit processor requires from the SDK."""
 
-    name: str
+    @property
+    def name(self) -> str:
+        """Name the ended span was recorded under."""
+        ...
 
     def to_json(self) -> str:
         """Render the span record the audit scan inspects for markers."""
@@ -164,7 +172,8 @@ def make_request_emitter(sdk: SimpleNamespace) -> RequestEmitter:
     def emit_request() -> dict[str, str]:
         """Trace one synthetic request through the installed OutputProcessor."""
         with sdk.tracer.start_as_current_span("homelab.synthetic.vllm-validation") as parent:
-            parent.set_attribute("homelab.synthetic", True)
+            is_synthetic = True
+            parent.set_attribute("homelab.synthetic", is_synthetic)
             parent.set_status(
                 sdk.status(sdk.status_code.ERROR, "synthetic mandatory sampling root")
             )
@@ -213,14 +222,43 @@ def publish_result(*, result: dict[str, object], renewal: bool, valid: bool) -> 
         raise SystemExit(1)
 
 
+def finalize_renewal(
+    *,
+    renewal: bool,
+    before_hash: str,
+    loaded: list[str],
+    first: dict[str, str],
+    emit_request: RequestEmitter,
+) -> tuple[str, list[dict[str, str]]]:
+    """Collect the trace(s) and the certificate hash valid for the verdict."""
+    traces: list[dict[str, str]] = [first]
+    if not renewal:
+        return before_hash, traces
+    after_hash, second = await_leaf_renewal(
+        before_hash=before_hash,
+        loaded=loaded,
+        first=first,
+        emit_request=emit_request,
+    )
+    traces.append(second)
+    return after_hash, traces
+
+
 def run() -> None:
+    """Exercise the installed vLLM request tracing without loading a model."""
     logging.disable(logging.CRITICAL)
     require_http_protocol()
     renewal = os.environ.get("HOMELAB_AWAIT_LEAF_RENEWAL") == "1"
     loaded: list[str] = []
     original_loader = ssl.SSLContext.load_cert_chain
 
-    def observe_loader(context, certfile, keyfile=None, password=None):
+    def observe_loader(
+        context: ssl.SSLContext,
+        certfile: str | os.PathLike[str],
+        keyfile: str | bytes | os.PathLike[str] | None = None,
+        password: LoaderPassword | None = None,
+    ) -> object:
+        """Observe one native client leaf load without touching private keys."""
         public_hash = hashlib.sha256(Path(certfile).read_bytes()).hexdigest()
         result = original_loader(context, certfile, keyfile, password)
         loaded.append(public_hash)
@@ -228,7 +266,7 @@ def run() -> None:
 
     if renewal:
         require_fresh_handshakes(renewal=renewal)
-        ssl.SSLContext.load_cert_chain = observe_loader
+        object.__setattr__(ssl.SSLContext, "load_cert_chain", observe_loader)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         import importlib.metadata
 
@@ -236,7 +274,7 @@ def run() -> None:
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
             OTLPSpanExporter,
         )
-        from opentelemetry.sdk.trace import SpanProcessor
+        from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
         from opentelemetry.trace import Status, StatusCode
         from vllm.tracing import init_tracer
         from vllm.tracing.otel import get_span_exporter
@@ -246,9 +284,12 @@ def run() -> None:
         probe_exporter = get_span_exporter(endpoint)
         if not isinstance(probe_exporter, OTLPSpanExporter):
             msg = "Installed vLLM selected a non-HTTP exporter"
-            raise ValueError(msg)
+            raise TypeError(msg)
         probe_exporter.shutdown()
         tracer = init_tracer("homelab.synthetic.vllm-request-validation", endpoint)
+        if tracer is None:
+            msg = "No installed tracing backend returned a tracer"
+            raise RuntimeError(msg)
         provider = trace.get_tracer_provider()
         audit = {
             "endedSpans": 0,
@@ -257,16 +298,22 @@ def run() -> None:
         }
 
         class Audit(SpanProcessor):
-            def on_start(self, span, parent_context=None) -> None:
-                pass
+            @override
+            def on_start(self, span: object, parent_context: object = None) -> None:
+                """Nothing to record at span start."""
 
-            def on_end(self, span) -> None:
+            @override
+            def on_end(self, span: ReadableSpan) -> None:
+                """Audit ended spans for request presence and marker leakage."""
                 audit_on_end(span, audit)
 
+            @override
             def shutdown(self) -> None:
-                pass
+                """Nothing to flush or close."""
 
-            def force_flush(self, timeout_millis=30000) -> bool:
+            @override
+            def force_flush(self, timeout_millis: int = 30000) -> bool:
+                """Nothing queued; the audit records eagerly."""
                 return True
 
         provider.add_span_processor(Audit())
@@ -279,22 +326,18 @@ def run() -> None:
         before_hash = certificate_hash()
         first = emit_request()
         require_flush(provider)
-        traces = [first]
-        if renewal:
-            after_hash, trace = await_leaf_renewal(
-                before_hash=before_hash,
-                loaded=loaded,
-                first=first,
-                emit_request=emit_request,
-            )
-            traces.append(trace)
-        else:
-            after_hash = before_hash
+        after_hash, traces = finalize_renewal(
+            renewal=renewal,
+            before_hash=before_hash,
+            loaded=loaded,
+            first=first,
+            emit_request=emit_request,
+        )
         trace_id, parent_id = first["traceId"], first["parentSpanId"]
         flushed = provider.force_flush(timeout_millis=10000)
         provider.shutdown()
     if renewal:
-        ssl.SSLContext.load_cert_chain = original_loader
+        object.__setattr__(ssl.SSLContext, "load_cert_chain", original_loader)
     valid = evaluate(
         audit=audit,
         renewal=renewal,
@@ -344,7 +387,14 @@ def run() -> None:
 if __name__ == "__main__":
     try:
         run()
-    except Exception as error:
+    except (
+        AttributeError,
+        ImportError,
+        OSError,
+        RuntimeError,
+        TypeError,
+        ValueError,
+    ) as error:
         print(
             json.dumps(
                 {
@@ -355,4 +405,4 @@ if __name__ == "__main__":
                 }
             )
         )
-        raise SystemExit(1)
+        raise SystemExit(1) from error

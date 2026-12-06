@@ -7,17 +7,17 @@ check: graph canary-decision route-format dns-baseline route-content route-servi
        python manifests tests-cluster image-cves
 
 production-witness-contracts:
-	uv run pytest -q tests/test_production_witness_commands.py tests/test_public_advertised_routes.py tests/test_public_dns_snapshot.py tests/test_public_issued_leaf.py tests/test_entrance_renewal_wire.py tests/test_syncthing_browser_wire.py
+	uv run pytest -q tests/medium/test_production_witness_commands.py tests/medium/test_public_advertised_routes.py tests/medium/test_public_dns_snapshot.py tests/medium/test_public_issued_leaf.py tests/fast/test_entrance_renewal_wire.py tests/medium/test_syncthing_browser_wire.py
 
 ingress-parity:
 	@command -v helm >/dev/null || { echo "Helm is required for ingress-parity" >&2; exit 1; }
-	uv run pytest -q tests/test_rendered_ingress_parity.py tests/test_nl_source_preserving_fallback.py tests/test_moscow_private_traefik.py tests/test_native_web_bundle.py tests/test_syncthing_browser_publication.py
+	uv run pytest -q tests/medium/test_rendered_ingress_parity.py tests/medium/test_nl_source_preserving_fallback.py tests/medium/test_moscow_private_traefik.py tests/fast/test_native_web_bundle.py tests/medium/test_syncthing_browser_publication.py
 
 observer-policy:
-	uv run pytest -q tests/test_observer_membership.py tests/test_observer_access.py tests/test_identity.py tests/test_app_iam.py tests/test_browser_auth_policy.py tests/test_native_browser_auth.py
+	uv run pytest -q tests/fast/test_observer_membership.py tests/fast/test_observer_access.py tests/medium/test_identity.py tests/medium/test_app_iam.py tests/fast/test_browser_auth_policy.py tests/medium/test_native_browser_auth.py
 
 public-https:
-	uv run pytest -q tests/test_public_web_entrances.py::test_public_https
+	uv run pytest -q tests/medium/test_public_web_entrances.py::test_public_https
 
 setup:
 	uv sync --locked
@@ -37,7 +37,7 @@ graph:
 	uv run python -m ci.quality.contracts
 	uv run python -m ci.quality.strict_guard
 	uv run python -m ci.quality.check_sim300
-	uv run pytest -q tests/test_quality_python_policy.py
+	uv run pytest -q tests/fast/test_quality_python_policy.py
 
 ownership:
 	uv run python -m ci.check_infrastructure_contracts
@@ -47,15 +47,15 @@ ownership:
 	uv run python -m ci.check_alert_graphs
 	uv run python -m ci.check_failure_alerts
 	uv run python -m pytest -q \
-	  tests/test_alert_graph_inventory.py \
-	  tests/test_alert_graph_panel_ids.py \
-	  tests/test_alert_graphs_chart.py \
-	  tests/test_infrastructure_contracts.py \
-	  tests/test_n8n_failure_alert_policy.py \
+	  tests/medium/test_alert_graph_inventory.py \
+	  tests/fast/test_alert_graph_panel_ids.py \
+	  tests/medium/test_alert_graphs_chart.py \
+	  tests/fast/test_infrastructure_contracts.py \
+	  tests/fast/test_n8n_failure_alert_policy.py \
 	  tests/test_n8n_failure_alerts.py \
-	  tests/test_operational_entrypoints.py \
-	  tests/test_source_pointers.py \
-	  tests/test_vendor_contracts.py
+	  tests/fast/test_operational_entrypoints.py \
+	  tests/fast/test_source_pointers.py \
+	  tests/fast/test_vendor_contracts.py
 
 docs-language:
 	uv run python -m ci.quality.check_docs_language
@@ -86,7 +86,7 @@ shell:
 	uv run python -m ci.quality.check_shell
 
 docker:
-	uv run pytest -q tests/test_quality_source_admission.py -k docker
+	uv run pytest -q tests/fast/test_quality_source_admission.py -k docker
 	uv run python -m ci.quality.check_docker
 
 ansible:
@@ -96,8 +96,8 @@ secrets:
 	uv run python -m ci.quality.check_secrets
 
 dependencies:
-	uv run pytest -q tests/test_quality_dependency_coverage.py \
-	  tests/test_quality_p56_56_node_lock.py
+	uv run pytest -q tests/fast/test_quality_dependency_coverage.py \
+	  tests/fast/test_quality_p56_56_node_lock.py
 	uv run python -m ci.quality.check_dependencies
 	uv run python -m ci.quality.npm_smoke
 
@@ -124,31 +124,31 @@ image-cves:
 	uv run python -m ci.quality.image_cves
 
 route-format:
-	uv run pytest -q tests/test_entry_route_bundle.py
+	uv run pytest -q tests/fast/test_entry_route_bundle.py
 
 dns-baseline:
-	uv run pytest -q tests/test_public_dns_baseline_identity.py
+	uv run pytest -q tests/fast/test_public_dns_baseline_identity.py
 
 route-content:
-	uv run pytest -q tests/test_entry_route_blog.py tests/test_entry_route_wiki.py tests/test_entry_route_wishlist.py tests/test_entry_route_remark42.py
+	uv run pytest -q tests/fast/test_entry_route_blog.py tests/fast/test_entry_route_wiki.py tests/fast/test_entry_route_wishlist.py tests/fast/test_entry_route_remark42.py
 
 route-services:
-	uv run pytest -q tests/test_entry_route_status.py tests/test_entry_route_format_quorum.py tests/test_entry_route_img_proxy.py tests/test_entry_route_umami.py
+	uv run pytest -q tests/fast/test_entry_route_status.py tests/fast/test_entry_route_format_quorum.py tests/fast/test_entry_route_img_proxy.py tests/fast/test_entry_route_umami.py
 
 route-assembly:
-	uv run pytest -q tests/test_public_entry_route_cli.py tests/test_public_entry_ownership.py
+	uv run pytest -q tests/fast/test_public_entry_route_cli.py tests/fast/test_public_entry_ownership.py
 
 route-health:
-	uv run pytest -q tests/test_public_entry_resilience.py
+	uv run pytest -q tests/fast/test_public_entry_resilience.py
 
 survivor-evidence:
-	uv run pytest -q tests/test_public_survivor_coverage.py
+	uv run pytest -q tests/fast/test_public_survivor_coverage.py
 
 reconciliation-evidence:
-	uv run pytest -q tests/test_public_reconciliation_freeze.py
+	uv run pytest -q tests/fast/test_public_reconciliation_freeze.py
 
 .PHONY: route-format dns-baseline route-content route-services route-assembly route-health survivor-evidence reconciliation-evidence
 
 .PHONY: canary-decision
 canary-decision:
-	uv run pytest -q tests/test_public_canary_report.py
+	uv run pytest -q tests/fast/test_public_canary_report.py

@@ -14,10 +14,12 @@ import subprocess
 import time
 import urllib.parse
 import urllib.request
+from collections.abc import Mapping
 from pathlib import Path
 
 
-def kube_secret(ns, name):
+def kube_secret(ns: str, name: str) -> "Mapping[str, object] | None":
+    """Return the raw secret JSON when present, or None when absent."""
     raw = subprocess.check_output(
         [
             "kubectl",
@@ -35,7 +37,7 @@ def kube_secret(ns, name):
     return json.loads(raw) if raw.strip() else None
 
 
-def wait_forward(port) -> None:
+def wait_forward(port: int) -> None:
     """Block until the local port-forward accepts connections."""
     for _ in range(40):
         try:
@@ -45,7 +47,7 @@ def wait_forward(port) -> None:
             time.sleep(0.25)
 
 
-def start_forward():
+def start_forward() -> "tuple[int, subprocess.Popen[bytes]]":
     """Start a port-forward to the litellm service; return (port, forward)."""
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -59,31 +61,39 @@ def start_forward():
     return port, forward
 
 
-def stop_forward(forward) -> None:
+def stop_forward(forward: "subprocess.Popen[bytes]") -> None:
     """Terminate and reap the local port-forward process."""
     forward.terminate()
     forward.wait(timeout=10)
 
 
-def monori_secret_current(current) -> bool:
+def monori_secret_current(current: "Mapping[str, object] | None") -> bool:
     """Return True if the secret already holds the openhands-monori key alias."""
-    return bool(
-        current
-        and current["metadata"].get("annotations", {}).get("homelab/key-alias")
-        == "openhands-monori"
-    )
+    if current is None:
+        return False
+    metadata = current.get("metadata")
+    if not isinstance(metadata, Mapping):
+        return False
+    annotations = metadata.get("annotations", {})
+    if not isinstance(annotations, Mapping):
+        return False
+    return annotations.get("homelab/key-alias") == "openhands-monori"
 
 
 def create_model_secret() -> None:
     """Generate the scoped LiteLLM key and store it in the openhands-model Secret."""
-    master = (
-        base64.b64decode(kube_secret("llm", "litellm-env")["data"]["LITELLM_MASTER_KEY"])
-        .decode()
-        .strip()
-    )
+    env_secret = kube_secret("llm", "litellm-env")
+    if env_secret is None:
+        failure = "litellm-env secret missing"
+        raise RuntimeError(failure)
+    env_data = env_secret.get("data")
+    if not isinstance(env_data, Mapping):
+        failure = "litellm-env secret carries no data mapping"
+        raise TypeError(failure)
+    master = base64.b64decode(str(env_data["LITELLM_MASTER_KEY"])).decode().strip()
     port, forward = start_forward()
     headers = {"Authorization": "Bearer " + master, "Content-Type": "application/json"}
-    created = None
+    created: str | None = None
     try:
         request = urllib.request.Request(
             f"http://127.0.0.1:{port}/key/generate",
@@ -116,8 +126,8 @@ def create_model_secret() -> None:
             check=True,
             stdout=subprocess.DEVNULL,
         )
-    except Exception:
-        if created:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        if created is not None:
             request = urllib.request.Request(
                 f"http://127.0.0.1:{port}/key/delete",
                 headers=headers,
@@ -131,6 +141,7 @@ def create_model_secret() -> None:
 
 
 def main() -> None:
+    """Provision the scoped OpenHands model key and native agent settings."""
     dry = os.environ.get("PROVISION_OPENHANDS_DRY_RUN") == "1"
     current = kube_secret("openhands", "openhands-model")
     if dry and not monori_secret_current(current):
@@ -138,14 +149,26 @@ def main() -> None:
         return
     if not monori_secret_current(current):
         create_model_secret()
-    key = base64.b64decode(kube_secret("openhands", "openhands-model")["data"]["api-key"]).decode()
+    model_secret = kube_secret("openhands", "openhands-model")
+    if model_secret is None:
+        failure = "openhands-model secret missing after provisioning"
+        raise RuntimeError(failure)
+    model_data = model_secret.get("data")
+    if not isinstance(model_data, Mapping):
+        failure = "openhands-model secret carries no data mapping"
+        raise TypeError(failure)
+    key = base64.b64decode(str(model_data["api-key"])).decode()
     # o-deepseek rpm is shared. This key must not hold that model. Parallelism
     # stays at least 3 and is never lowered below the live key.
-    master = (
-        base64.b64decode(kube_secret("llm", "litellm-env")["data"]["LITELLM_MASTER_KEY"])
-        .decode()
-        .strip()
-    )
+    env_secret = kube_secret("llm", "litellm-env")
+    if env_secret is None:
+        failure = "litellm-env secret missing"
+        raise RuntimeError(failure)
+    env_data = env_secret.get("data")
+    if not isinstance(env_data, Mapping):
+        failure = "litellm-env secret carries no data mapping"
+        raise TypeError(failure)
+    master = base64.b64decode(str(env_data["LITELLM_MASTER_KEY"])).decode().strip()
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -233,21 +256,36 @@ def main() -> None:
 settings=json.load(sys.stdin)
 key=pathlib.Path('/home/openhands/.openhands/agent-canvas/api-key.txt').read_text().strip()
 def api(path,body=None,method=None):
- r=urllib.request.Request('http://127.0.0.1:8000'+path,method=method,data=json.dumps(body).encode() if body is not None else None,headers={'X-Session-API-Key':key,'Content-Type':'application/json'})
+ r=urllib.request.Request('http://127.0.0.1:8000'+path,method=method,
+  data=json.dumps(body).encode() if body is not None else None,
+  headers={'X-Session-API-Key':key,'Content-Type':'application/json'})
  with urllib.request.urlopen(r,timeout=30) as response:return json.load(response)
 api('/api/settings',settings,'PATCH')
 name='socrat-deepseek'
-connections=[c for c in api('/api/llm/provider-connections') if c['display_name']=='Socrat LiteLLM (Venice only)']
+provs=api('/api/llm/provider-connections')
+match='Socrat LiteLLM (Venice only)'
+connections=[c for c in provs if c['display_name']==match]
 if len(connections)>1:raise RuntimeError('Ambiguous provider connections; stop')
-connection={'display_name':'Socrat LiteLLM (Venice only)','provider':'custom','api_key':settings['agent_settings_diff']['llm']['api_key'],'base_url':settings['agent_settings_diff']['llm']['base_url']}
-if connections: c=api('/api/llm/provider-connections/'+connections[0]['id'],connection,'PATCH')
-else:c=api('/api/llm/provider-connections',connection)
-llm=dict(settings['agent_settings_diff']['llm']);llm.pop('api_key');llm['provider_connection_id']=c['id']
+base=settings['agent_settings_diff']['llm']['base_url']
+connection={'display_name':match,'provider':'custom',
+ 'api_key':settings['agent_settings_diff']['llm']['api_key'],'base_url':base}
+if connections:
+ c=api('/api/llm/provider-connections/'+connections[0]['id'],connection,'PATCH')
+else:
+ c=api('/api/llm/provider-connections',connection)
+llm=dict(settings['agent_settings_diff']['llm']);llm.pop('api_key')
+llm['provider_connection_id']=c['id']
 api('/api/profiles/'+name,{'llm':llm,'include_secrets':False})
-api('/api/agent-profiles/'+name,{'agent_kind':'openhands','llm_profile_ref':name,'mcp_server_refs':[],'secret_refs':[],'integration_refs':[],'system_message_suffix':settings['agent_settings_diff']['agent_context']['system_message_suffix'],'condenser':settings['agent_settings_diff']['condenser']})
+agent=settings['agent_settings_diff']
+agent_ref=name
+p=api('/api/agent-profiles/'+agent_ref,{'agent_kind':'openhands','llm_profile_ref':agent_ref,
+ 'mcp_server_refs':[],'secret_refs':[],'integration_refs':[],
+ 'system_message_suffix':agent['agent_context']['system_message_suffix'],
+ 'condenser':agent['condenser']})
 p=api('/api/agent-profiles/'+name)['profile']
 api('/api/agent-profiles/'+p['id']+'/activate',{})
-d=api('/api/settings');print('Native agent profile active:',name,'key_set:',d['llm_api_key_is_set'])
+d=api('/api/settings')
+print('Native agent profile active:',name,'key_set:',d['llm_api_key_is_set'])
 """
     subprocess.run(
         [
@@ -271,7 +309,7 @@ d=api('/api/settings');print('Native agent profile active:',name,'key_set:',d['l
     if private.is_symlink():
         msg = "Unsafe private state directory"
         raise RuntimeError(msg)
-    os.chmod(private, 0o700)
+    private.chmod(0o700)
     owner_key = subprocess.check_output(
         [
             "kubectl",

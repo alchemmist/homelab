@@ -147,7 +147,7 @@ and six not, the release reported `use-namespace` ×2 **plus** a `dangling-ingre
 manufactured by the mismatch: the Ingress was namespaced, its backend Service was not,
 so nothing matched the pair. Pinning only `templates/oidc.yaml` measured **net zero** —
 `use-namespace` closed and `dangling-service` appeared. Whole-chart pinning closed all
-three. `tests/test_syncthing_namespace_pinning.py` pins that invariant so a future
+three. `tests/medium/test_syncthing_namespace_pinning.py` pins that invariant so a future
 object cannot dodge it, and separately asserts the one finding whole-chart pinning
 legitimately leaves behind: the selector-less `syncthing-sync-0/1` Services are a
 StatefulSet headless-service hand-off backed by Endpoints, which kube-linter cannot

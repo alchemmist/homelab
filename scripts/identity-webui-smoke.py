@@ -10,18 +10,24 @@ import hmac
 import http.cookiejar
 import json
 import secrets
+import shlex
 import struct
+import subprocess
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING, cast, override
+
+if TYPE_CHECKING:
+    from email.message import Message
 
 root = Path.home() / ".cache/homelab-authentik"
 base = "https://auth.socrat.alchemmist.xyz"
 runtime = json.loads(
-    __import__("subprocess").check_output(
+    subprocess.check_output(
         [
             "ssh",
             "-o",
@@ -35,8 +41,8 @@ runtime = json.loads(
 )
 
 
-def admin(method, path, data=None):
-    """Perform the admin operation."""
+def admin(method: str, path: str, data: object = None) -> object:
+    """Perform one admin API operation and return its decoded reply."""
     req = urllib.request.Request(
         base + "/api/v3/" + path,
         method=method,
@@ -47,14 +53,25 @@ def admin(method, path, data=None):
         data=json.dumps(data).encode() if data is not None else None,
     )
     with urllib.request.urlopen(req, timeout=30) as r:
-        data = r.read()
-        return json.loads(data) if data else None
+        reply = r.read()
+        return json.loads(reply) if reply else None
+
+
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one decoded JSON reply to its mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one decoded JSON reply to its list."""
+    return cast("list[object]", value)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
-    def redirect_request(self, *_args) -> None:
+    @override
+    def redirect_request(self, *_args: object) -> None:
         """Refuse redirects so credentials are never forwarded."""
         return
 
@@ -63,15 +80,15 @@ jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
 
 
-def browser(url, data=None):
-    """Perform the HTTP request and return its response."""
+def browser(url: str, data: object = None) -> "tuple[int, Message[str, str], bytes]":
+    """Perform the HTTP request and return its status, headers and body."""
     headers = {"Content-Type": "application/json", "Referer": base + "/"}
     for c in jar:
         if "csrf" in c.name and c.domain in [
             "auth.socrat.alchemmist.xyz",
             ".socrat.alchemmist.xyz",
         ]:
-            headers["X-authentik-CSRF"] = c.value
+            headers["X-authentik-CSRF"] = cast("str", c.value)
     req = urllib.request.Request(
         url,
         headers=headers,
@@ -96,19 +113,21 @@ username = "identity-smoke-" + uuid.uuid4().hex[:10]
 password = secrets.token_urlsafe(32)
 group = next(
     g
-    for g in admin("GET", "core/groups/?name=homelab-observer")["results"]
-    if g["name"] == "homelab-observer"
+    for g in _l(_g(admin("GET", "core/groups/?name=homelab-observer"))["results"])
+    if _g(g)["name"] == "homelab-observer"
 )
-user = admin(
-    "POST",
-    "core/users/",
-    {
-        "username": username,
-        "name": "Temporary SSO acceptance probe",
-        "email": username + "@example.invalid",
-        "groups": [group["pk"]],
-        "is_active": True,
-    },
+user = _g(
+    admin(
+        "POST",
+        "core/users/",
+        {
+            "username": username,
+            "name": "Temporary SSO acceptance probe",
+            "email": username + "@example.invalid",
+            "groups": [_g(group)["pk"]],
+            "is_active": True,
+        },
+    )
 )
 try:
     admin(
@@ -131,13 +150,14 @@ from open_webui.utils.auth import get_password_hash
 async def main():
  p=json.load(sys.stdin);hashed=get_password_hash(p['password'])
  if inspect.isawaitable(hashed):hashed=await hashed
- u=await Auths.insert_new_auth(p['email'],hashed,'Temporary SSO acceptance probe',role='user',oauth={'oidc':{'sub':p['subject']}})
- assert u and u.id not in ['81ac54e7-89b1-4728-88e6-08802271e316','01e16076-81f3-40b6-ab9b-2d7a3795799d']
+ u=await Auths.insert_new_auth(p['email'],hashed,'Temporary SSO acceptance probe',
+ role='user',oauth={'oidc':{'sub':p['subject']}})
+ assert u and u.id not in ['81ac54e7-89b1-4728-88e6-08802271e316',
+ '01e16076-81f3-40b6-ab9b-2d7a3795799d']
  async with get_async_db_context() as db:
   await db.execute(update(Auth).where(Auth.id==u.id).values(active=True));await db.commit()
  print('Temporary WebUI fixture prepared with active native credential')
 asyncio.run(main())"""
-    import shlex
 
     subprocess.run(
         [
@@ -147,8 +167,8 @@ asyncio.run(main())"""
             "-o",
             "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
             "socrat-0",
-            "env K3S_CONFIG_FILE=/dev/null kubectl -n llm exec -i deployment/open-webui -c open-webui -- python -c "
-            + shlex.quote(code),
+            "env K3S_CONFIG_FILE=/dev/null kubectl -n llm exec -i "
+            "deployment/open-webui -c open-webui -- python -c " + shlex.quote(code),
         ],
         input=json.dumps(fixture).encode(),
         check=True,
@@ -183,6 +203,7 @@ asyncio.run(main())"""
                 if kind == "redirect" or component == "xak-flow-redirect":
                     target = urllib.parse.urljoin(base, challenge.get("to", ""))
                     break
+                data: dict[str, object]
                 if component == "ak-stage-identification":
                     data = {"uid_field": username}
                 elif component == "ak-stage-password":
@@ -227,7 +248,7 @@ asyncio.run(main())"""
             if status in [301, 302, 303, 307]:
                 target = headers["Location"]
             elif "chat.alchemmist.xyz" in urllib.parse.urljoin(base, target):
-                _, _, body = browser("https://chat.alchemmist.xyz/api/v1/auths/")
+                body = browser("https://chat.alchemmist.xyz/api/v1/auths/")[2]
                 profile = json.loads(body)
                 if (
                     profile.get("email") != username + "@example.invalid"
@@ -246,7 +267,8 @@ asyncio.run(main())"""
                         claims.get("typ", "session"),
                     )
                 print(
-                    "WebUI password + TOTP + consent + OIDC/PKCE passed with native credential active; role=user"
+                    "WebUI password + TOTP + consent + OIDC/PKCE passed "
+                    "with native credential active; role=user"
                 )
                 break
             else:
@@ -258,15 +280,15 @@ asyncio.run(main())"""
 finally:
     admin("DELETE", "core/users/" + str(user["pk"]) + "/")
     print("Temporary Authentik acceptance identity removed")
-    import subprocess
-
     cleanup = """import asyncio
 from open_webui.models.auths import Auths
 from open_webui.models.users import Users
 async def main():
  u=await Users.get_user_by_email(target+'@example.invalid')
  if u:
-  assert u.name=='Temporary SSO acceptance probe' and u.id not in ['81ac54e7-89b1-4728-88e6-08802271e316','01e16076-81f3-40b6-ab9b-2d7a3795799d']
+  assert u.name=='Temporary SSO acceptance probe'
+  assert u.id not in ['81ac54e7-89b1-4728-88e6-08802271e316',
+   '01e16076-81f3-40b6-ab9b-2d7a3795799d']
   assert await Auths.delete_auth_by_id(u.id)
  print('Temporary WebUI fixture removed')
 asyncio.run(main())
@@ -279,7 +301,8 @@ asyncio.run(main())
             "-o",
             "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
             "socrat-0",
-            "env K3S_CONFIG_FILE=/dev/null kubectl -n llm exec -i deployment/open-webui -c open-webui -- python -",
+            "env K3S_CONFIG_FILE=/dev/null kubectl -n llm exec -i "
+            "deployment/open-webui -c open-webui -- python -",
         ],
         input=("target=" + repr(username) + "\n" + cleanup).encode(),
         check=True,

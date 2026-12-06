@@ -374,7 +374,7 @@ automatic reverse lifecycle apply can resurrect already-revoked access.
 
 ## Tests and remaining blockers
 
-`tests/test_prepare_app_iam.py` verifies the current-schema fake API, both
+`tests/fast/test_prepare_app_iam.py` verifies the current-schema fake API, both
 limited stages, GET-only default/plan/check, pagination, pinned UUID, all the
 explicit empty relations/marker, unexpected objects/bindings, protected
 snapshot drift, the repeated pre-write check, the absence of any other
@@ -384,10 +384,10 @@ with a lost response, journal failure before a POST, post-Create foreign drift
 and the ban on automatic retry/adoption are checked. These are isolated tests,
 **not live schema verification, backup/restore or native acceptance**.
 
-`tests/test_app_iam.py` verifies the absence of source grants, idempotent
+`tests/medium/test_app_iam.py` verifies the absence of source grants, idempotent
 add/remove, disable-before-remove, stale hash, UUID mismatch, owner
 protection, refusal of service accounts/foreign groups/inheritance, pagination
-and UI binding drift. `tests/test_identity.py` keeps the MFA/consent checks,
+and UI binding drift. `tests/medium/test_identity.py` keeps the MFA/consent checks,
 client credentials, legacy membership and the non-superuser Tim. The native
 browser acceptance of the new app roles **was not done**: that is a
 post-deploy task.

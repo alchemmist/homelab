@@ -12,25 +12,14 @@ import io
 import json
 import subprocess
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import NamedTuple, cast
 
 from PIL import Image, ImageOps, features
 from PIL import __version__ as pillow_version
 
-
-class PILImage(Protocol):
-    """Structural subset of PIL.Image.Image operations used by the builders."""
-
-    size: tuple[int, int]
-
-    def save(self, *args: object, **kwargs: object) -> None:
-        """Encode the image into the provided buffer at the requested quality."""
-
-    def copy(self) -> "PILImage":
-        """Duplicate the image for lossless derivative transformations."""
-
-    def thumbnail(self, size: tuple[int, int], resample: int) -> None:
-        """Resize in place so the derivative fits the reviewed bounding box."""
+# The gate's Pillow venv is stubbed; the real annotated class covers every
+# operation the builders use, including `info` clearing and in-place thumbnails.
+type PILImage = Image.Image
 
 
 class SceneContext(NamedTuple):
@@ -140,14 +129,19 @@ def _add_derivative(
     record[label + "AvifQuality"] = avif_quality
 
 
-def build(source, output) -> None:
+def build(source: Path, output: Path) -> None:
+    """Derive reviewed scene derivatives from the owner's dotfiles images."""
     files = _collect_files(source)
-    manifest = json.loads((output / "assets.json").read_text())
-    manifest = {k: v for k, v in manifest.items() if not k.startswith("NATURE_")}
+    manifest: dict[str, dict[str, str]] = {
+        k: v
+        for k, v in json.loads((output / "assets.json").read_text()).items()
+        if not k.startswith("NATURE_")
+    }
     revision = subprocess.check_output(
         ["git", "-C", str(source), "rev-parse", "HEAD"], text=True
     ).strip()
-    collection = {
+    photos: list[dict[str, object]] = []
+    collection: dict[str, object] = {
         "repository": "https://github.com/alchemmist/dotfiles",
         "revision": revision,
         "sourceDirectory": "wallpapers/nature/images",
@@ -158,7 +152,7 @@ def build(source, output) -> None:
             "Owner-requested existing wallpaper collection; upstream photo rights are not "
             "reassigned."
         ),
-        "photos": [],
+        "photos": photos,
     }
     dest = output / "nature"
     dest.mkdir(parents=True, exist_ok=True)
@@ -171,9 +165,9 @@ def build(source, output) -> None:
             raise ValueError(message)
         seen.add(source_hash)
         ident = source_hash[:12]
-        with Image.open(io.BytesIO(raw)) as image:
-            _ensure_single_frame(image)
-            image = ImageOps.exif_transpose(image).convert("RGB")
+        with Image.open(io.BytesIO(raw)) as opened:
+            _ensure_single_frame(opened)
+            image = ImageOps.exif_transpose(opened).convert("RGB")
             # AVIF inherits ICC from im.info by default; WebP does not. Strip all
             # metadata explicitly so both formats/preview share the same RGB data.
             image.info.clear()
@@ -199,21 +193,23 @@ def build(source, output) -> None:
             preview.save(buf, format="WEBP", quality=25, method=6)
             tiny = base64.b64encode(buf.getvalue()).decode()
 
-            def url(key):
+            def url(key: str) -> str:
                 item = manifest[key]
                 return "/-/quiet-mono/v1/" + item["sha256"][:12] + "-" + Path(item["path"]).name
 
-            def layer(label, record=record, tiny=tiny) -> str:
+            def layer(label: str, record: dict[str, object] = record, tiny: str = tiny) -> str:
+                webp_key = cast("str", record[label])
+                avif_key = cast("str", record[label + "Avif"])
                 return (
                     "background-image:url('"
-                    + url(record[label])
+                    + url(webp_key)
                     + "'),url('data:image/webp;base64,"
                     + tiny
                     + "')!important;"
                     + "background-image:image-set(url('"
-                    + url(record[label + "Avif"])
+                    + url(avif_key)
                     + "') type('image/avif'),url('"
-                    + url(record[label])
+                    + url(webp_key)
                     + "') type('image/webp')),url('data:image/webp;base64,"
                     + tiny
                     + "')!important;"
@@ -240,19 +236,19 @@ def build(source, output) -> None:
             record["sceneCss"] = css_key
             record["previewBytes"] = len(buf.getvalue())
             record["sceneCssBytes"] = len(css.encode())
-            collection["photos"].append(record)
+            photos.append(record)
     (output / "assets.json").write_text(json.dumps(manifest, indent=2) + "\n")
     (output / "nature.json").write_text(json.dumps(collection, indent=2) + "\n")
     print(
         json.dumps(
             {
-                "photos": len(collection["photos"]),
+                "photos": len(photos),
                 "derivativeBytes": sum(
-                    p["desktopBytes"]
-                    + p["mobileBytes"]
-                    + p["desktopAvifBytes"]
-                    + p["mobileAvifBytes"]
-                    for p in collection["photos"]
+                    cast("int", p["desktopBytes"])
+                    + cast("int", p["mobileBytes"])
+                    + cast("int", p["desktopAvifBytes"])
+                    + cast("int", p["mobileAvifBytes"])
+                    for p in photos
                 ),
             }
         )

@@ -5,7 +5,6 @@ No marker is inferred from usernames, email, groups or keys.
 """
 
 import argparse
-import glob
 import json
 import os
 import pwd
@@ -16,9 +15,17 @@ import subprocess
 import tempfile
 import uuid
 from pathlib import Path
+from typing import cast
 
 DIRECTORY = Path("/var/lib/homelab-authentik-ssh-bindings")
 CONFIG = Path("/etc/ssh/sshd_config")
+MAX_INCLUDE_DEPTH = 100
+MARKER_MAX_BYTES = 1024
+KEY_VALUE_PAIR = 2
+KEY_LINE_PATTERN = (
+    r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|sk-ssh-ed25519@openssh.com|"
+    r"sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/]+={0,3}( .*)?"
+)
 
 
 def reject_contextual_config(path: Path = CONFIG, seen: set[Path] | None = None) -> None:
@@ -29,7 +36,7 @@ def reject_contextual_config(path: Path = CONFIG, seen: set[Path] | None = None)
     """
     seen = set() if seen is None else seen
     path = path.resolve(strict=True)
-    if path in seen or len(seen) >= 100:
+    if path in seen or len(seen) >= MAX_INCLUDE_DEPTH:
         message = "Recursive/oversized SSH configuration unsupported"
         raise ValueError(message)
     seen.add(path)
@@ -60,20 +67,27 @@ def _reject_included_files(arguments: str, seen: set[Path]) -> None:
     if not patterns or any(not re.fullmatch(r"[A-Za-z0-9_./*?\[\]-]+", p) for p in patterns):
         message = "Unsupported SSH Include syntax"
         raise ValueError(message)
-    for pattern in patterns:
-        if not pattern.startswith("/"):
-            pattern = "/etc/ssh/" + pattern
-        for included in sorted(glob.glob(pattern)):
-            reject_contextual_config(Path(included), seen)
+    for candidate in patterns:
+        pattern = Path(candidate)
+        if not candidate.startswith("/"):
+            pattern = Path("/etc/ssh") / candidate
+        for included in sorted(pattern.parent.glob(pattern.name)):
+            reject_contextual_config(included, seen)
 
 
-def verify_key_location(name, config=CONFIG):
-    """Verify key location."""
+def verify_key_location(name: str, config: Path = CONFIG) -> Path:
+    """Verify the effective authorized_keys location and authentication policy."""
     reject_contextual_config(config)
     parsed = subprocess.run(
         [shutil.which("sshd") or "/usr/sbin/sshd", "-T"], text=True, capture_output=True, check=True
     )
-    settings = dict(line.split(None, 1) for line in parsed.stdout.splitlines() if line.strip())
+    settings: dict[str, str] = {}
+    for line in parsed.stdout.splitlines():
+        if not line.strip():
+            continue
+        pair = line.split(None, 1)
+        settings[pair[0]] = pair[1] if len(pair) >= KEY_VALUE_PAIR else ""
+
     allowed = {
         ".ssh/authorized_keys",
         "%h/.ssh/authorized_keys",
@@ -141,7 +155,7 @@ def _reject_marker_mismatch(marker: Path, name: str, ident: str) -> None:
             not stat.S_ISREG(info.st_mode)
             or info.st_uid != 0
             or info.st_mode & 0o077
-            or info.st_size > 1024
+            or info.st_size > MARKER_MAX_BYTES
         ):
             message = "Enrollment marker must be a private root-owned regular file"
             raise ValueError(message)
@@ -150,8 +164,8 @@ def _reject_marker_mismatch(marker: Path, name: str, ident: str) -> None:
             raise ValueError(message)
 
 
-def verify(name, ident, directory=DIRECTORY):
-    """Verify."""
+def verify(name: str, ident: str, directory: Path = DIRECTORY) -> dict[str, bool]:
+    """Verify one reviewed enrollment binding without modifying anything."""
     _reject_bad_username(name)
     _reject_bad_ident(ident)
     try:
@@ -173,16 +187,13 @@ def verify(name, ident, directory=DIRECTORY):
     return {"bindingVerified": True, "accountExists": exists}
 
 
-def fingerprints(path):
+def fingerprints(path: Path) -> list[str]:
     """Parse every non-comment line; reject options, duplicates and invalid keys."""
-    result = []
+    result: list[str] = []
     for line in path.read_text().splitlines():
         if not line.strip() or line.lstrip().startswith("#"):
             continue
-        if not re.fullmatch(
-            r"(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com) [A-Za-z0-9+/]+={0,3}( .*)?",
-            line,
-        ):
+        if not re.fullmatch(KEY_LINE_PATTERN, line):
             message = "Unsupported effective key line"
             raise ValueError(message)
         with tempfile.NamedTemporaryFile(mode="w") as key:
@@ -202,8 +213,14 @@ def fingerprints(path):
     return sorted(result)
 
 
-def verify_keys(name, ident, state, expected, directory=DIRECTORY):
-    """Verify keys."""
+def verify_keys(
+    name: str,
+    ident: str,
+    state: str,
+    expected: object,
+    directory: Path = DIRECTORY,
+) -> dict[str, object]:
+    """Verify the effective key set against the reviewed expected state."""
     if (
         state not in {"present", "disabled"}
         or not isinstance(expected, list)
@@ -243,9 +260,12 @@ if __name__ == "__main__":
                 args.name, args.uuid, args.state, json.loads(args.expected_fingerprints)
             )
         else:
-            result = verify(args.name, args.uuid)
+            result = cast("dict[str, object]", verify(args.name, args.uuid))
         print(json.dumps(result))
     except (ValueError, OSError, TypeError, subprocess.SubprocessError) as exc:
         # Never print raw files/exception text from a host.
-        message = "SSH binding/key verification refused; inspect supported host policy and root enrollment marker"
+        message = (
+            "SSH binding/key verification refused; inspect supported host policy "
+            "and root enrollment marker"
+        )
         raise SystemExit(message) from exc

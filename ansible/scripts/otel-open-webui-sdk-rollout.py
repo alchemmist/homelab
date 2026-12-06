@@ -11,17 +11,34 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "bootstrap", ROOT / "scripts/otel-production-bootstrap.py"
 )
+if SPEC is None or SPEC.loader is None:
+    msg = "cannot locate the bootstrap helper module"
+    raise ValueError(msg)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 ENDPOINT = "https://10.250.0.3:44318/v1/traces"
+RENEWAL_BACKEND_GATES = 2
+DRAIN_GRACE_SECONDS = 7200
 
 
-def source_data():
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one decoded JSON value to its mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one decoded JSON value to its list."""
+    return cast("list[object]", value)
+
+
+def source_data() -> "dict[str, str]":
+    """Return the exact sources shipped through the immutable bootstrap ConfigMap."""
     return {
         "source_privacy.py": (ROOT / "scripts/otel-sdk-source-privacy.py").read_text(),
         "open_webui_source_profile.py": (
@@ -33,14 +50,16 @@ def source_data():
     }
 
 
-def source_configmap_name():
+def source_configmap_name() -> str:
+    """Derive the content-addressed name of the bootstrap source ConfigMap."""
     return (
         "open-webui-otel-source-"
         + hashlib.sha256(json.dumps(source_data(), sort_keys=True).encode()).hexdigest()[:16]
     )
 
 
-def sdk_environment():
+def sdk_environment() -> "dict[str, str]":
+    """Return the full native SDK/drain environment for the rollout."""
     return {
         "PYTHONPATH": "/etc/otel-source:/app/backend",
         "PYTHONDONTWRITEBYTECODE": "1",
@@ -71,7 +90,8 @@ def sdk_environment():
     }
 
 
-def environment_matches(entry, name, value):
+def environment_matches(entry: object, name: str, value: str) -> bool:
+    """Check one live EnvVar against the canonical default representation."""
     # Kubernetes omits explicit empty EnvVar.value in its API representation.
     # Accept only that exact canonical default, never valueFrom or other fields.
     return entry == {"name": name, "value": value} or (value == "" and entry == {"name": name})
@@ -83,7 +103,8 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def run(output, apply) -> None:
+def run(output: Path, *, apply: bool) -> None:
+    """Verify every gate, then optionally roll the fenced SDK deployment out."""
     os.umask(0o077)
     controller = Path.home() / "Library/Application Support/homelab/otel-controller"
     require(
@@ -91,29 +112,37 @@ def run(output, apply) -> None:
         "Private preimages must remain in durable controller root",
     )
     evidence = ROOT / "deploy/monitoring/migration-evidence"
-    bootstrap = json.loads((evidence / "open-webui-sdk-early-bootstrap-20261101.json").read_text())
-    renewal = json.loads((evidence / "open-webui-sdk-leaf-renewal-20261101.json").read_text())
+    bootstrap = _g(
+        json.loads((evidence / "open-webui-sdk-early-bootstrap-20261101.json").read_text())
+    )
+    renewal = _g(json.loads((evidence / "open-webui-sdk-leaf-renewal-20261101.json").read_text()))
+    bootstrap_source = _g(bootstrap["source"])
+    renewal_source = _g(renewal["source"])
+    renewal_backends = _l(renewal["backend"])
     require(
         bootstrap["sourceConfigMapData"] == source_data()
-        and bootstrap["source"]["success"]
-        and bootstrap["source"]["earlyBootstrapRequiredWithoutManualFallback"]
-        and bootstrap["backend"]["success"]
-        and renewal["source"]["success"]
-        and renewal["source"]["sameNativeProviderAndExporterInstance"]
-        and renewal["source"]["sdkLeafReloadVerified"]
-        and renewal["rotation"]["clientKeypairRotationVerified"]
-        and len(renewal["backend"]) == 2
-        and all(x["success"] for x in renewal["backend"])
-        and all(bootstrap["source"]["unsafeAndDuplicateInstrumentorsDisabled"].values()),
+        and bootstrap_source["success"]
+        and bootstrap_source["earlyBootstrapRequiredWithoutManualFallback"]
+        and _g(bootstrap["backend"])["success"]
+        and renewal_source["success"]
+        and renewal_source["sameNativeProviderAndExporterInstance"]
+        and renewal_source["sdkLeafReloadVerified"]
+        and _g(renewal["rotation"])["clientKeypairRotationVerified"]
+        and len(renewal_backends) == RENEWAL_BACKEND_GATES
+        and all(_g(x)["success"] for x in renewal_backends)
+        and all(_g(bootstrap_source["unsafeAndDuplicateInstrumentorsDisabled"]).values()),
         "Exact source/profile/bootstrap/renewal/backend gates must pass before enablement",
     )
     kube = BOOTSTRAP.kube
     deployment = kube("-n", "llm", "get", "deployment", "open-webui", "-o", "json")
-    template = deployment["spec"]["template"]
-    pod = template["spec"]
-    container = next(c for c in pod["containers"] if c["name"] == "open-webui")
+    spec = _g(deployment["spec"])
+    template = _g(spec["template"])
+    pod = _g(template["spec"])
+    containers = _l(pod["containers"])
+    container = _g(next(c for c in containers if _g(c)["name"] == "open-webui"))
     require(
-        container["image"].split("@")[-1] == bootstrap["testedImage"].split("@")[-1],
+        cast("str", container["image"]).split("@")[-1]
+        == cast("str", bootstrap["testedImage"]).split("@")[-1],
         "Production image differs from tested pinned runtime",
     )
     require(
@@ -122,31 +151,32 @@ def run(output, apply) -> None:
         and deployment.get("status", {}).get("availableReplicas") == 1,
         "Require healthy single SQLite-safe Recreate deployment",
     )
-    current = {e["name"]: e for e in container.get("env", [])}
+    current = {_g(e)["name"]: e for e in _l(container.get("env", []))}
+
     for name, value in sdk_environment().items():
         require(
             name not in current or environment_matches(current[name], name, value),
             "Unreviewed conflicting SDK/drain environment",
         )
     cm_name = source_configmap_name()
-    volumes = [
+    volumes: list[dict[str, object]] = [
         {"name": "otel-source", "configMap": {"name": cm_name, "defaultMode": 420}},
         {
             "name": "otel-client",
             "secret": {"secretName": "otel-app-tls-open-webui", "defaultMode": 256},
         },
     ]
-    mounts = [
+    mounts: list[dict[str, object]] = [
         {"name": "otel-source", "mountPath": "/etc/otel-source", "readOnly": True},
         {"name": "otel-client", "mountPath": "/etc/otel-client", "readOnly": True},
     ]
     for desired, existing in [
-        (volumes, pod.get("volumes", [])),
-        (mounts, container.get("volumeMounts", [])),
+        (volumes, _l(pod.get("volumes", []))),
+        (mounts, _l(container.get("volumeMounts", []))),
     ]:
         require(
             not any(
-                any(old["name"] == item["name"] and old != item for old in existing)
+                any(_g(old)["name"] == item["name"] and old != item for old in existing)
                 for item in desired
             ),
             "Conflicting credential/bootstrap volume or mount",
@@ -194,18 +224,17 @@ def run(output, apply) -> None:
                 "data": source_data(),
             },
         )
+    template_annotations = _g(template.get("metadata", {})).get("annotations", {})
     if (
-        template.get("metadata", {})
-        .get("annotations", {})
-        .get("homelab.alchemmist.xyz/sdk-configuration-sha256")
+        _g(template_annotations).get("homelab.alchemmist.xyz/sdk-configuration-sha256")
         == fingerprint
         and all(
             environment_matches(current.get(name), name, value)
             for name, value in sdk_environment().items()
         )
-        and all(entry in pod.get("volumes", []) for entry in volumes)
-        and all(entry in container.get("volumeMounts", []) for entry in mounts)
-        and pod.get("terminationGracePeriodSeconds", 0) >= 7200
+        and all(entry in _l(pod.get("volumes", [])) for entry in volumes)
+        and all(entry in _l(container.get("volumeMounts", [])) for entry in mounts)
+        and cast("int", pod.get("terminationGracePeriodSeconds", 0)) >= DRAIN_GRACE_SECONDS
     ):
         receipt.update(alreadyReconciled=True, newSdkPodReady=True)
         record()
@@ -220,7 +249,8 @@ def run(output, apply) -> None:
                 },
                 "spec": {
                     "terminationGracePeriodSeconds": max(
-                        7200, pod.get("terminationGracePeriodSeconds", 30)
+                        DRAIN_GRACE_SECONDS,
+                        cast("int", pod.get("terminationGracePeriodSeconds", 30)),
                     ),
                     "volumes": volumes,
                     "containers": [
@@ -286,7 +316,10 @@ def run(output, apply) -> None:
             print(json.dumps(receipt))
             return
         time.sleep(5)
-    msg = "Readiness or natural request drain pending; preserve preimages, never force kill or automatically delete/restore DB"
+    msg = (
+        "Readiness or natural request drain pending; preserve preimages, "
+        "never force kill or automatically delete/restore DB"
+    )
     raise ValueError(msg)
 
 
@@ -295,4 +328,4 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    run(args.output, args.apply)
+    run(args.output, apply=args.apply)

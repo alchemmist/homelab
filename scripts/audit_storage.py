@@ -5,53 +5,93 @@ import argparse
 import datetime
 import json
 import subprocess
+from collections.abc import Mapping
+from subprocess import CompletedProcess
+from typing import cast
+
+NODE_CHOICE_COUNT = 6
 
 
-def run(args, **kwargs):
-    return subprocess.run(args, text=True, capture_output=True, timeout=120, **kwargs)
+def _mapping(value: object) -> "dict[str, object]":
+    """Return the narrowed mapping view of one Kubernetes object value."""
+    if not isinstance(value, Mapping):
+        return {}
+    return cast("dict[str, object]", value)
 
 
-def kub(resource):
-    result = run(["kubectl", "get", resource, "-A", "-o", "json"])
+def _sequence(value: object) -> "tuple[object, ...]":
+    """Return the narrowed tuple view of one Kubernetes object value."""
+    if not isinstance(value, (list, tuple)):
+        return ()
+    return tuple(value)
+
+
+def run(*args: str, stdin_text: "str | None" = None) -> "CompletedProcess[str]":
+    """Run one read-only capture subprocess with a bounded timeout."""
+    return subprocess.run(
+        list(args), text=True, capture_output=True, timeout=120, check=False, input=stdin_text
+    )
+
+
+def kub(resource: str) -> "list[object]":
+    """Return every object of the given kind across all namespaces."""
+    result = run("kubectl", "get", resource, "-A", "-o", "json")
     result.check_returncode()
-    return json.loads(result.stdout)["items"]
+    payload = json.loads(result.stdout)
+    return list(payload["items"])
 
 
-def inventory(pvs, pods):
-    rows = []
-    for pv in pvs:
-        spec = pv["spec"]
-        claim = spec.get("claimRef", {})
-        consumers = []
-        for pod in pods:
-            if pod["metadata"]["namespace"] != claim.get("namespace"):
+def inventory(pvs: "list[object]", pods: "list[object]") -> "list[dict[str, object]]":
+    """Join PVs with their claims and the pods mounting them into report rows."""
+    rows: list[dict[str, object]] = []
+    for document in pvs:
+        if not isinstance(document, dict):
+            continue
+        pv = document
+        spec = _mapping(pv["spec"])
+        claim = _mapping(spec.get("claimRef", {}))
+        consumers: list[dict[str, object]] = []
+        for pod_document in pods:
+            if not isinstance(pod_document, dict):
+                continue
+            pod = pod_document
+            if _mapping(pod["metadata"])["namespace"] != claim.get("namespace"):
                 continue
             if any(
-                v.get("persistentVolumeClaim", {}).get("claimName") == claim.get("name")
-                for v in pod["spec"].get("volumes", [])
+                _mapping(_mapping(volume).get("persistentVolumeClaim", {})).get("claimName")
+                == claim.get("name")
+                for volume in _sequence(_mapping(pod["spec"]).get("volumes", []))
+                if isinstance(volume, dict)
             ):
                 consumers.append(
                     {
-                        "pod": pod["metadata"]["name"],
-                        "node": pod["spec"].get("nodeName"),
+                        "pod": _mapping(pod["metadata"])["name"],
+                        "node": _mapping(pod["spec"]).get("nodeName"),
                     }
                 )
-        terms = spec.get("nodeAffinity", {}).get("required", {}).get("nodeSelectorTerms", [])
+        affinity = _mapping(spec.get("nodeAffinity", {}))
+        required = _mapping(affinity.get("required", {}))
+        terms = _sequence(required.get("nodeSelectorTerms", []))
         nodes = sorted(
             {
-                n
+                str(value)
                 for term in terms
-                for e in term.get("matchExpressions", [])
-                if e["key"] == "kubernetes.io/hostname" and e["operator"] == "In"
-                for n in e["values"]
+                if isinstance(term, Mapping)
+                for expression in _sequence(_mapping(term).get("matchExpressions", []))
+                if (
+                    isinstance(expression, Mapping)
+                    and _mapping(expression)["key"] == "kubernetes.io/hostname"
+                    and _mapping(expression)["operator"] == "In"
+                )
+                for value in _sequence(_mapping(expression).get("values", []))
             }
         )
-        backend = spec.get("local") or spec.get("hostPath") or spec.get("nfs") or {}
+        backend = _mapping(spec.get("local") or spec.get("hostPath") or spec.get("nfs") or {})
         rows.append(
             {
-                "pv": pv["metadata"]["name"],
+                "pv": _mapping(pv["metadata"])["name"],
                 "claim": claim,
-                "phase": pv.get("status", {}).get("phase"),
+                "phase": _mapping(pv.get("status", {})).get("phase"),
                 "class": spec.get("storageClassName", ""),
                 "requested_capacity": spec["capacity"],
                 "reclaim": spec["persistentVolumeReclaimPolicy"],
@@ -64,53 +104,65 @@ def inventory(pvs, pods):
 
 
 def main() -> None:
+    """Print the read-only PV/claim/consumer and mount inventory for one node."""
     parser = argparse.ArgumentParser(__doc__)
-    parser.add_argument("--node", default="socrat-5", choices=[f"socrat-{i}" for i in range(6)])
+    node_choices = [f"socrat-{i}" for i in range(NODE_CHOICE_COUNT)]
+    parser.add_argument("--node", default="socrat-5", choices=node_choices)
     args = parser.parse_args()
     rows = inventory(kub("pv"), kub("pods"))
     paths = sorted(
-        {r["backend"]["path"] for r in rows if args.node in r["nodes"] and "path" in r["backend"]}
+        {
+            str(backend["path"])
+            for r in rows
+            if isinstance(r["backend"], Mapping)
+            and (backend := _mapping(r["backend"]))
+            and "path" in backend
+            and isinstance(r["nodes"], (list, set, tuple))
+            and args.node in r["nodes"]
+        }
     )
+    system_paths = [
+        "/",
+        "/mnt/files",
+        "/var/lib/rancher/k3s",
+        "/var/lib/containerd",
+        "/var/log",
+        "/home",
+    ]
     # Fixed remote program; paths travel as JSON on stdin, never interpolated into shell.
     remote = """import json,sys,subprocess,os
 paths=json.load(sys.stdin)
-mounts=subprocess.run(['findmnt','-rn','-o','TARGET,SOURCE,FSTYPE'],text=True,capture_output=True,check=True).stdout.splitlines()
-mounts=[dict(zip(['target','source','fstype'],line.split())) for line in mounts if len(line.split())==3]
+cols=['TARGET','SOURCE','FSTYPE']
+mounts=subprocess.run(['findmnt','-rn','-o',','.join(cols)],text=True,capture_output=True,check=True)
+cols=['target','source','fstype']
+mounts=[dict(zip(cols,line.split())) for line in mounts.stdout.splitlines() if len(line.split())==3]
 out=[]
 for path in paths:
- r=subprocess.run(['findmnt','-J','-T',path,'-o','TARGET,SOURCE,FSTYPE,OPTIONS'],text=True,capture_output=True)
+ opts=['-J','-T',path,'-o','TARGET,SOURCE,FSTYPE,OPTIONS']
+ r=subprocess.run(['findmnt',*opts],text=True,capture_output=True)
  d=subprocess.run(['du','-sx','--block-size=1',path],text=True,capture_output=True,timeout=60)
- candidates=[m for m in mounts if path==m['target'] or path.startswith(m['target'].rstrip('/')+'/')]
+ pref=lambda m:path==m['target'] or path.startswith(m['target'].rstrip('/')+'/')
+ candidates=[m for m in mounts if pref(m)]
  inferred=max(candidates,key=lambda m:len(m['target'])) if candidates else None
- item={'mount_table_resolution':inferred,'resolution_note':'mount-table longest-prefix; not canonical path proof when stat is denied','path':path,'mount':json.loads(r.stdout) if r.returncode==0 else None,'mount_complete':r.returncode==0,'du_complete':d.returncode==0,'used_bytes':int(d.stdout.split()[0]) if d.returncode==0 else None}
+ note='mount-table longest-prefix; not canonical path proof when stat is denied'
+ item={'mount_table_resolution':inferred,'resolution_note':note,'path':path,
+  'mount':json.loads(r.stdout) if r.returncode==0 else None,
+  'mount_complete':r.returncode==0,'du_complete':d.returncode==0,
+  'used_bytes':int(d.stdout.split()[0]) if d.returncode==0 else None}
  try:
-  s=os.statvfs(path);item['filesystem']={'capacity_bytes':s.f_blocks*s.f_frsize,'available_bytes':s.f_bavail*s.f_frsize,'inodes':s.f_files,'inodes_free':s.f_favail}
+  v=os.statvfs(path)
+  item['filesystem']={'capacity_bytes':v.f_blocks*v.f_frsize,
+   'available_bytes':v.f_bavail*v.f_frsize,'inodes':v.f_files,'inodes_free':v.f_favail}
  except OSError as e:item['stat_error']=str(e)
  out.append(item)
 print(json.dumps(out))"""
     result = run(
-        [
-            "ssh",
-            "-o",
-            "BatchMode=yes",
-            args.node,
-            "python3 -c " + __import__("shlex").quote(remote),
-        ],
-        input=json.dumps(
-            sorted(
-                set(
-                    [
-                        *paths,
-                        "/",
-                        "/mnt/files",
-                        "/var/lib/rancher/k3s",
-                        "/var/lib/containerd",
-                        "/var/log",
-                        "/home",
-                    ]
-                )
-            )
-        ),
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        args.node,
+        "python3 -c " + __import__("shlex").quote(remote),
+        stdin_text=json.dumps(sorted({*paths, *system_paths})),
     )
     result.check_returncode()
     print(

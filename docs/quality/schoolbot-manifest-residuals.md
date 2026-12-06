@@ -28,7 +28,7 @@ Three findings are closed by this change:
   `schoolbot` ServiceAccount with `automountServiceAccountToken: false` and the Pod
   names it and disables automount itself. No token is projected and the render still
   creates no Role, RoleBinding, ClusterRole or ClusterRoleBinding
-  (`tests/test_zero_rbac_workload_accounts.py` asserts the account, the absence of
+  (`tests/fast/test_zero_rbac_workload_accounts.py` asserts the account, the absence of
   those kinds, and that probes, pinned identity, mounts and placement are untouched).
   With automount disabled there is no credential this workload could use for
   in-cluster API calls, so no prior runtime confirmation gates the change; a

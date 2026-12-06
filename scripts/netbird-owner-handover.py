@@ -13,10 +13,13 @@ import json
 import os
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from email.message import Message
 from pathlib import Path
-from typing import cast
+from typing import IO, cast, override
 
 UUID = "9e33877a-3eaa-4541-98eb-8cdc10088ef6"
+OWNER_LOGIN_MAX_SECONDS = 86400
 CONNECTOR = "authentik-dbkcr0p119kc73917k1g"
 EMAIL = "anton.ingrish@gmail.com"
 TECHNICAL = "CiQ5MzkxYWJkMy02ZDdhLTRiZDQtOGU2NS1jOWI5MDdkNTJjMDISBWxvY2Fs"
@@ -30,7 +33,7 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def subject(uuid=UUID, connector=CONNECTOR) -> str:
+def subject(uuid: str = UUID, connector: str = CONNECTOR) -> str:
     """Encode the raw owner UUID and connector into the protobuf subject string."""
     a, b = uuid.encode(), connector.encode()
     return (
@@ -40,7 +43,7 @@ def subject(uuid=UUID, connector=CONNECTOR) -> str:
     )
 
 
-def target_user(users, expected) -> dict[str, object]:
+def target_user(users: "list[dict[str, object]]", expected: str) -> "dict[str, object]":
     """Resolve the exact owner user from the subject encoding, refusing look-alikes."""
     if expected != subject():
         msg = "refusing subject: requires encoded raw owner UUID plus exact connector, never email"
@@ -60,16 +63,18 @@ def target_user(users, expected) -> dict[str, object]:
     ):
         msg = "owner identity fields mismatch; refusing UUID/email substitution"
         raise ValueError(msg)
-    stamp = datetime.datetime.fromisoformat(u["last_login"])
+    stamp = datetime.datetime.fromisoformat(cast("str", u["last_login"]))
     age = datetime.datetime.now(datetime.UTC) - stamp
-    if not 0 <= age.total_seconds() < 86400:
+    if not 0 <= age.total_seconds() < OWNER_LOGIN_MAX_SECONDS:
         msg = "no recent genuine owner OIDC login evidence"
         raise ValueError(msg)
     owner: dict[str, object] = u
     return owner
 
 
-def network_snapshot(api, allow_owner_device=False) -> list[dict[str, object]]:
+def network_snapshot(
+    api: Callable[[str], "list[dict[str, object]]"], *, allow_owner_device: bool = False
+) -> "list[dict[str, object]]":
     """Verify that no network grants remain and collect the sole allowed owner device."""
     for name in ["setup-keys", "policies", "networks"]:
         if api(name) != []:
@@ -110,12 +115,21 @@ def main() -> None:
     token = json.loads((ROOT / "bootstrap.json").read_text())["personal_access_token"]
 
     class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, _req, _fp, _code, _msg, _headers, _newurl) -> None:
+        @override
+        def redirect_request(
+            self,
+            _req: urllib.request.Request,
+            _fp: IO[bytes],
+            _code: int,
+            _msg: str,
+            _headers: Message,
+            _newurl: str,
+        ) -> "urllib.request.Request | None":
             return None  # Never forward a private PAT to a redirect destination.
 
     opener = urllib.request.build_opener(NoRedirect)
 
-    def api(path, body=None) -> list[dict[str, object]]:
+    def api(path: str, body: object = None) -> "list[dict[str, object]]":
         request = urllib.request.Request(
             BASE + path,
             headers={
@@ -131,16 +145,16 @@ def main() -> None:
             return payload
 
     accounts = api("accounts")
-    require(
-        len(accounts) == 1 and accounts[0]["settings"]["local_auth_disabled"],
-        "account/local-auth guard failed",
-    )
+    require(len(accounts) == 1, "account/local-auth guard failed")
+    account = accounts[0]
+    settings = cast("dict[str, object]", account["settings"])
+    require(settings["local_auth_disabled"], "account/local-auth guard failed")
     require(
         accounts[0]["id"]
         == json.loads((ROOT / "bootstrap-complete.json").read_text())["account_id"],
         "wrong account",
     )
-    network_before = network_snapshot(api, a.allow_existing_owner_device)
+    network_before = network_snapshot(api, allow_owner_device=a.allow_existing_owner_device)
     users = api("users")
     target = target_user(users, a.subject)
     owners = [u for u in users if u["role"] == "owner"]
@@ -153,7 +167,8 @@ def main() -> None:
     require(target["role"] == "user", "unexpected target role")
     if not a.apply:
         print(
-            "Exact UUID+connector+email and recent login verified; read-only plan: native user -> owner, technical owner -> admin"
+            "Exact UUID+connector+email and recent login verified; read-only plan: "
+            "native user -> owner, technical owner -> admin"
         )
         return
     require(
@@ -180,11 +195,12 @@ def main() -> None:
     if {u["id"]: u["role"] for u in after} != expected_roles:
         msg = "unexpected other user/role change"
         raise ValueError(msg)
-    if network_snapshot(api, a.allow_existing_owner_device) != network_before:
+    if network_snapshot(api, allow_owner_device=a.allow_existing_owner_device) != network_before:
         msg = "unexpected post-transfer network grants/device identity change"
         raise ValueError(msg)
     print(
-        "Native owner transfer verified. Technical PAT remains private; existing owner device preserved; no network or other human role granted."
+        "Native owner transfer verified. Technical PAT remains private; "
+        "existing owner device preserved; no network or other human role granted."
     )
 
 

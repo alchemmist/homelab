@@ -6,9 +6,12 @@ must separately fence GitOps, withdraw the direct Deployment and restore the
 original gated Xray template. Never reuse an expired or reverted transaction.
 """
 
+from __future__ import annotations
+
 import argparse
 import errno
 import fcntl
+import importlib
 import json
 import os
 import stat
@@ -16,16 +19,38 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from tools.watchdog.runtime.relay import Controller
 
 RELEASE = Path("/usr/local/lib/homelab-watchdog-923148527")
+WINDOW_MIN_SECONDS = 90
+WINDOW_MAX_SECONDS = 600
+WINDOW_DIR_MODE = 0o700
 
 
-def require(ok, message):
+class RelayApi(Protocol):
+    """Attribute surface of the deployed relay runtime module."""
+
+    ROOT: Path
+    AGENT: str
+    NATIVE: str
+    atomic: Callable[[Path, object], None]
+    boot_id: Callable[[], str]
+    Controller: Callable[[], Controller]
+
+
+def require(ok: object, message: str) -> None:
+    """Abort unless the reviewed precondition holds."""
     if not ok:
         raise RuntimeError(message)
 
 
-def durable_remove(p):
+def durable_remove(p: Path) -> None:
+    """Unlink a permit and durably sync its parent directory."""
     p.unlink()
     fd = os.open(p.parent, os.O_DIRECTORY)
     try:
@@ -34,8 +59,12 @@ def durable_remove(p):
         os.close(fd)
 
 
-def prepare(c, directory, relay, seconds):
-    require(90 <= seconds <= 600, "refuse unbounded window")
+def prepare(c: Controller, directory: Path, relay: RelayApi, seconds: int) -> None:
+    """Arm one expiring direct-permit window over the unchanged gated baseline."""
+    require(
+        WINDOW_MIN_SECONDS <= seconds <= WINDOW_MAX_SECONDS,
+        "refuse unbounded window",
+    )
     require(not (directory / "state").exists(), "used window")
     require(
         c.config.get("cluster_public_owner", "legacy-relay") == "legacy-relay"
@@ -65,13 +94,14 @@ def prepare(c, directory, relay, seconds):
     )
 
 
-def act(action, c, d, relay):
+def act(action: str, c: Controller, d: Path, relay: RelayApi) -> None:
+    """Apply one reviewed transaction step inside the armed window."""
     p = d / "state"
     state = json.loads(p.read_bytes())
     require(state["boot"] == relay.boot_id(), "boot changed")
     phase = state["phase"]
 
-    def save(phase):
+    def save(phase: str) -> None:
         state["phase"] = phase
         relay.atomic(p, state)
 
@@ -97,7 +127,7 @@ def act(action, c, d, relay):
         end = time.monotonic() + 75
         while True:
             try:
-                c._direct_sandbox_absent("")
+                c.direct_sandbox_absent("")
                 c.released()
                 break
             except (RuntimeError, OSError) as exc:
@@ -142,11 +172,10 @@ def act(action, c, d, relay):
     save("direct")
 
 
-def main():
+def main() -> None:
+    """Dispatch one reviewed direct-permit transaction step."""
     a = argparse.ArgumentParser(description=__doc__)
-    a.add_argument(
-        "action", choices=["prepare", "release-old", "admit-direct", "rollback"]
-    )
+    a.add_argument("action", choices=["prepare", "release-old", "admit-direct", "rollback"])
     a.add_argument("directory", type=Path)
     a.add_argument("--seconds", type=int, default=240)
     v = a.parse_args()
@@ -156,7 +185,7 @@ def main():
         and d.is_absolute()
         and not d.is_symlink()
         and d.stat().st_uid == 0
-        and stat.S_IMODE(d.stat().st_mode) == 0o700,
+        and stat.S_IMODE(d.stat().st_mode) == WINDOW_DIR_MODE,
         "root-only window required",
     )
     require(
@@ -164,9 +193,10 @@ def main():
         "reviewed watchdog release required",
     )
     sys.path.insert(0, str(RELEASE / "runtime"))
-    import relay
+    relay = cast("RelayApi", importlib.import_module("relay"))
 
-    def unit(name):
+    def unit(name: str) -> str:
+        """Return the systemd active-state string of the named unit."""
         return subprocess.check_output(
             ["systemctl", "show", name, "-p", "ActiveState", "--value"],
             text=True,

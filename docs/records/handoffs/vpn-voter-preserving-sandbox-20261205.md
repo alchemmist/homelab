@@ -560,3 +560,52 @@ outage timing or production admission follows. Inspect held fixture claims;
 never dispatch a fresh transfer to recover this state. Candidate needs a bounded,
 read-only wait for the same container's real exec/DB ownership transition and
 post-traffic verification. Do not equate Pod Ready with writer acceptance.
+
+Fresh independent Lima guest (separate Lima home and machine ID, fresh K3s
+state, synthetic DB, public images only): the workload-only NL tick reached
+LOCKED, stopped the native writer once and confirmed a new Pod writer, DB
+inode, lifetime lock and panel in **11.59 seconds** from the stop request.
+The voter PID was unchanged and the SSH client received RELEASED. The first
+preflight on this clean guest correctly vetoed native activation: the fixture
+uses a non-default K3s data directory and crictl could not select its config.
+Pinning the fixture's generated CRI config fixed that dependency. Original
+ambiguous guest claims remained untouched. Panel acceptance is not client
+VPN traffic or a 60-second WAN outage guarantee.
+
+NL fresh client extension (`LAB_NL_WIRE=1`, opt-in on a separate guest):
+added two synthetic 3x-ui UDP forwarding inbounds on 32085/32086 targeting
+WG/AWG backends in a separate namespace. Pre-withdrawal WireGuard ping failed;
+there was no request to stop the verified native owner, no WG/AWG acceptance
+and no client downtime measurement. Actual Xray bound both sockets, but its
+render contained `geoip:private -> blocked` and the fixture had chosen a
+benchmark-range backend address (198.18.30.2). Do not relax the real route
+policy. Qualify an isolated, explicitly locally routed destination before
+entering another transaction. Keep the ambiguous fixture claim (inode 1685).
+
+Fresh independent NL wire cycle: preserved the 3x-ui private-address block.
+On the disposable VM alone, two synthetic `dokodemo-door` UDP inbounds on
+32085/32086 forwarded to WG/AWG in a veth-only backend namespace. The backend
+/32 was routed only via `voter-up`, with a reject rule against other egress.
+Packet headers exposed that AWG initially replied from the transit address,
+not the configured backend /32. An explicit namespace route to the proxy with
+the backend /32 as preferred source fixed that; both fresh handshakes and
+payloads passed on the unchanged native owner. The prior fixture claim was
+not released. In another clean VM we ran the coordinated native-to-Pod
+handback: parallel client pings (150 ms between samples, 1 s loss timeout),
+11 failed and 4 successful probes per protocol; largest successful reply gaps
+12.837 s WG and 12.839 s AWG. Fresh independent peers passed on the new owner
+before COMMIT; stop request to acceptance 13.56 s, RELEASED acknowledged.
+This exercises a fixed synthetic proxy endpoint, not production 3x-ui WG/AWG
+inbounds, a public WAN client, the outbound transfer, or a rollback bound.
+
+Both-direction NL fixture run: seeded a new synthetic database with the two
+UDP forwards before the legacy Pod started. Required successful fresh WG/AWG
+on the Pod, then sampled both peer paths across Pod retirement and native
+admission. Largest inter-reply gaps 2.461/2.460 s; new peers passed 3.02 s
+after the withdrawal request. On native-to-Pod return the reply gaps were
+15.141/15.143 s; fresh acceptance and writer verification took 15.86 s and
+the coordinator acknowledged release. Voter PID unchanged. An earlier setup
+attempt stopped before withdrawal because the temporary AWG binary had been
+removed by guest reboot. These are isolated proxy fixture measurements, not
+production elapsed times, commissioning of production units or a guaranteed
+rollback budget.

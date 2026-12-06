@@ -56,14 +56,18 @@ class WelcomeTests(unittest.TestCase):
     def test_description_cannot_inject_terminal_commands(self) -> None:
         """Verify description control characters are removed before display."""
         self.config["description"] = "MSI\x1b]52;clipboard\x07\nnext"
-        result = WELCOME.render(self.config, self.portraits, [], 100, False, False)
+        result = WELCOME.render(
+            self.config, self.portraits, [], width=100, color=False, hyperlinks=False
+        )
         assert "\x1b" not in result
         assert "\x07" not in result
         assert "MSI" in result
 
     def test_small_terminal_stacks_information(self) -> None:
         """Verify a narrow terminal stacks identity text inside its width."""
-        result = WELCOME.render(self.config, self.portraits, [], 50, False, True)
+        result = WELCOME.render(
+            self.config, self.portraits, [], width=50, color=False, hyperlinks=True
+        )
         assert "Internal IP: 10.250.0.5" in result
         assert "Description: Old MSI" in result
         assert "This node is managed by the root user alchemmist." in " ".join(result.split())
@@ -93,7 +97,9 @@ class WelcomeTests(unittest.TestCase):
 
     def test_admin_note_is_compact_on_wide_terminal(self) -> None:
         """Verify the admin note stays inside its wrap width on a wide terminal."""
-        result = WELCOME.render(self.config, self.portraits, [], 180, False, False)
+        result = WELCOME.render(
+            self.config, self.portraits, [], width=180, color=False, hyperlinks=False
+        )
         note = result[result.index("This node is managed") :].strip()
         assert all(len(line) <= 76 for line in note.splitlines())
         assert "More info about cluster on https://wiki.socrat.alchemmist.xyz/" in " ".join(
@@ -107,9 +113,9 @@ class WelcomeTests(unittest.TestCase):
             self.config,
             self.portraits,
             [("RAM", "13 / 32 GiB used")],
-            110,
-            False,
-            False,
+            width=110,
+            color=False,
+            hyperlinks=False,
         )
         assert "RAM: 13 / 32 GiB used" in result
         assert "Monitoring: https://" in result

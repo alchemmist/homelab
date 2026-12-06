@@ -9,6 +9,7 @@ import platform
 import subprocess
 import sys
 import tempfile
+from collections.abc import Sequence
 from pathlib import Path
 
 DKMS_NAME = "homelab-alx"
@@ -16,15 +17,18 @@ DKMS_VERSION = "6.12.111-1"
 BOARD_PATH = Path("/sys/class/dmi/id/board_name")
 LOADED_NOTE = Path("/sys/module/alx/notes/.note.gnu.build-id")
 WIFI_PARAMETERS = Path("/sys/module/rtl8723ae/parameters")
+COMMAND_TIMEOUT_SECONDS = 30
 
 
-def run(arguments):
-    """Document the run operation."""
-    return subprocess.run(arguments, check=True, capture_output=True, timeout=30).stdout
+def run(arguments: Sequence[str]) -> bytes:
+    """Run one reviewed helper command and return its captured stdout."""
+    return subprocess.run(
+        arguments, check=True, capture_output=True, timeout=COMMAND_TIMEOUT_SECONDS
+    ).stdout
 
 
-def module_note(path):
-    """Document the module note operation."""
+def module_note(path: Path) -> bytes:
+    """Extract the GNU build-id note of one on-disk kernel module."""
     data = path.read_bytes()
     if path.suffix == ".xz":
         data = lzma.decompress(data)
@@ -90,14 +94,22 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     arguments = parser.parse_args()
+
+    def require_guarded_parameters() -> None:
+        """Fail when a loaded Wi-Fi parameter drifted from the guarded profile."""
+        for name, expected in {"msi": "Y", "ips": "N", "fwlps": "N", "swlps": "N"}.items():
+            if (WIFI_PARAMETERS / name).read_text().strip() != expected:
+                message = (
+                    f"Loaded Wi-Fi parameter {name} differs from guarded configuration;"
+                    " no automatic reload attempted"
+                )
+                raise RuntimeError(message)
+
     try:
         validate()
         if not arguments.check:
             run(["modprobe", "rtl8723ae", "msi=1", "ips=0", "fwlps=0", "swlps=0"])
-            for name, expected in {"msi": "Y", "ips": "N", "fwlps": "N", "swlps": "N"}.items():
-                if (WIFI_PARAMETERS / name).read_text().strip() != expected:
-                    msg = f"Loaded Wi-Fi parameter {name} differs from guarded configuration; no automatic reload attempted"
-                    raise RuntimeError(msg)
+            require_guarded_parameters()
     except (
         OSError,
         RuntimeError,

@@ -55,25 +55,17 @@ SENSITIVE = re.compile(
 
 
 def digest(value: object) -> str:
+    """Return the stable canonical digest of one registry value."""
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
-def scrub(value: object, key: str = "") -> object:
-    if SENSITIVE.search(key):
-        return "<redacted>"
-    if isinstance(value, dict):
-        return {name: scrub(item, name) for name, item in value.items()}
-    if isinstance(value, list):
-        return [scrub(item, key) for item in value]
-    if (
-        key in {"path", "metricsPath"}
-        and isinstance(value, str)
-        and value not in PUBLIC_METRICS_PATHS
-    ):
+def _scrub_text(value: str, key: str) -> object:
+    """Redact one string by key name or url shape."""
+    if key in {"path", "metricsPath"} and value not in PUBLIC_METRICS_PATHS:
         return "<redacted-path>"
-    if isinstance(value, str) and "://" in value:
+    if "://" in value:
         try:
             return identity(value)
         except ValueError:
@@ -81,7 +73,21 @@ def scrub(value: object, key: str = "") -> object:
     return value
 
 
+def scrub(value: object, key: str = "") -> object:
+    """Remove sensitive values from one registry value and its children."""
+    if SENSITIVE.search(key):
+        return "<redacted>"
+    if isinstance(value, dict):
+        return {name: scrub(item, name) for name, item in value.items()}
+    if isinstance(value, list):
+        return [scrub(item, key) for item in value]
+    if isinstance(value, str):
+        return _scrub_text(value, key)
+    return value
+
+
 def monitor_key(kind: str, namespace: str, name: str) -> str:
+    """Return the canonical catalog key of one monitor object."""
     kinds = {
         "ServiceMonitor": "serviceMonitor",
         "PodMonitor": "podMonitor",
@@ -92,6 +98,7 @@ def monitor_key(kind: str, namespace: str, name: str) -> str:
 
 
 def selected(selector: _JSON, attributes: _LIKE) -> bool:
+    """Return whether one selector matches the given attributes."""
     labels = cast("_JSON", selector.get("matchLabels", {}))
     if any(attributes.get(key) != value for key, value in labels.items()):
         return False
@@ -118,6 +125,7 @@ def selected(selector: _JSON, attributes: _LIKE) -> bool:
 
 
 def monitor_selected(item: _JSON, prometheus: _JSON, namespaces: dict[str, _LIKE]) -> bool:
+    """Return whether the prometheus selector selects one monitor."""
     prefix = {
         "ServiceMonitor": "serviceMonitor",
         "PodMonitor": "podMonitor",
@@ -142,6 +150,7 @@ def monitor_selected(item: _JSON, prometheus: _JSON, namespaces: dict[str, _LIKE
 
 
 def identity(value: str) -> str:
+    """Redact one url to its scheme, host and a tagged path hash."""
     if "://" not in value:
         return value
     url = urllib.parse.urlsplit(value)
@@ -157,13 +166,17 @@ def identity(value: str) -> str:
     )
 
 
+MIN_SCRAPE_POOL_PARTS = 4
+
+
 def target_summary(target: _JSON) -> dict[str, object]:
+    """Summarize one live scrape target without exposing its path."""
     labels = cast("_LIKE", target.get("labels", {}))
     url = urllib.parse.urlsplit(cast("str", target["scrapeUrl"]))
     path = url.path if url.path in PUBLIC_METRICS_PATHS else "<redacted-path>"
     pool = cast("str", target["scrapePool"])
     parts = pool.split("/")
-    if len(parts) < 4 or not parts[-1].isdigit():
+    if len(parts) < MIN_SCRAPE_POOL_PARTS or not parts[-1].isdigit():
         msg = "Unsupported scrape-pool identity"
         raise ValueError(msg)
     job = labels.get("job", "")
@@ -191,6 +204,7 @@ def target_summary(target: _JSON) -> dict[str, object]:
 
 
 def expressions(document: _JSON) -> Iterator[_Query]:
+    """Yield the promql query of each panel target in one dashboard."""
     for panel in cast("list[_JSON]", document.get("panels", [])):
         for index, target in enumerate(cast("list[_JSON]", panel.get("targets", []))):
             expression = target.get("expr")
@@ -203,6 +217,7 @@ def expressions(document: _JSON) -> Iterator[_Query]:
 
 
 def consumers(rule_document: _JSON, configmaps: _JSON) -> dict[str, object]:
+    """Collect the promql consumers of the registry's exported rules."""
     rules: list[dict[str, object]] = []
     for group in cast("list[_JSON]", rule_document.get("groups", [])):
         for rule in cast("list[_JSON]", group["rules"]):
@@ -268,6 +283,7 @@ def build(
     rules: _JSON,
     configmaps: _JSON,
 ) -> dict[str, object]:
+    """Build the full source registry report from the observed cluster inputs."""
     namespace_labels: dict[str, _LIKE] = {
         cast("str", cast("_JSON", item["metadata"])["name"]): cast(
             "_LIKE", cast("_JSON", item["metadata"]).get("labels", {})
@@ -338,19 +354,31 @@ def build(
             {
                 "kind": "scrape-frequency",
                 "targets": sum(count for interval, count in intervals.items() if interval != "5s"),
-                "description": "Non-5s live scrape intervals must be translated and load-tested; do not infer frequency from global defaults.",
+                "description": (
+                    "Non-5s live scrape intervals must be translated and load-tested; "
+                    "do not infer frequency from global defaults."
+                ),
             },
             {
                 "kind": "discovery",
-                "description": "Unselected or empty monitors remain inventoried but are not automatically activated by migration.",
+                "description": (
+                    "Unselected or empty monitors remain inventoried but are not "
+                    "automatically activated by migration."
+                ),
             },
             {
                 "kind": "source-refresh",
-                "description": "GPU and metrics-disk source refresh still requires live timer/collector verification independently of scrape frequency.",
+                "description": (
+                    "GPU and metrics-disk source refresh still requires live timer/collector "
+                    "verification independently of scrape frequency."
+                ),
             },
             {
                 "kind": "fallback",
-                "description": "Current node-exporter is a Kubernetes DaemonSet; native fallback collection needs an independent host source, not just a systemd OTel agent.",
+                "description": (
+                    "Current node-exporter is a Kubernetes DaemonSet; native fallback "
+                    "collection needs an independent host source, not just a systemd OTel agent."
+                ),
             },
         ],
     }
@@ -379,6 +407,7 @@ print(json.dumps({'files':files,'timers':result.stdout}))
 
 
 def host_producers(hosts: list[str]) -> dict[str, dict[str, object]]:
+    """Probe each host for its timer and file metric producers."""
     result: dict[str, dict[str, object]] = {}
     for node in hosts:
         observed = dict(PREFLIGHT.remote(node, ["python3", "-c", HOST_PRODUCER_PROBE]))
@@ -417,6 +446,7 @@ def attach_producers(
     producers: dict[str, dict[str, object]],
     daemonsets: _JSON,
 ) -> dict[str, object]:
+    """Attach producer ownership to the registry and record verification gaps."""
     errors = cast("list[str]", registry["errors"])
     for node, observed in producers.items():
         files = cast("list[dict[str, object]]", observed["files"])
@@ -471,7 +501,16 @@ def attach_producers(
     return registry
 
 
+def _single_prometheus(items: object) -> "dict[str, object]":
+    """Return the one expected Prometheus resource or fail the preflight."""
+    if not isinstance(items, list) or len(items) != 1:
+        msg = "Expected exactly one Prometheus resource"
+        raise ValueError(msg)
+    return cast("dict[str, object]", items[0])
+
+
 def main() -> int | None:
+    """Collect the live cluster inputs and write the source registry report."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--ssh-host", default="socrat-0")
     parser.add_argument("--output", type=Path, required=True)
@@ -488,10 +527,8 @@ def main() -> int | None:
             "json",
         )
         targets = PREFLIGHT.prometheus(host, NAMESPACE, "targets")
-        prom = PREFLIGHT.kube(host, NAMESPACE, "get", "prometheus", "-o", "json")["items"]
-        if len(prom) != 1:
-            msg = "Expected exactly one Prometheus resource"
-            raise ValueError(msg)
+        prom_result = PREFLIGHT.kube(host, NAMESPACE, "get", "prometheus", "-o", "json")["items"]
+        prom = cast("list[object]", prom_result)
         namespaces = PREFLIGHT.kube(host, NAMESPACE, "get", "namespaces", "-o", "json")
         rules = PREFLIGHT.prometheus(host, NAMESPACE, "rules")
         configmaps = PREFLIGHT.kube(
@@ -505,7 +542,7 @@ def main() -> int | None:
             "-o",
             "json",
         )
-        result = build(monitors, targets, prom[0], namespaces, rules, configmaps)
+        result = build(monitors, targets, _single_prometheus(prom), namespaces, rules, configmaps)
         producers = host_producers(["socrat-0", "socrat-1", "socrat-2", "socrat-3"])
         daemonsets = PREFLIGHT.kube(host, NAMESPACE, "get", "daemonsets", "-o", "json")
         attach_producers(result, producers, daemonsets)

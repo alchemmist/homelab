@@ -24,7 +24,7 @@
         template:
           spec:
             nodeSelector:
-              kubernetes.io/hostname: null  # JSON merge patch removes only this key.
+              kubernetes.io/hostname: null
             affinity:
               nodeAffinity:
                 requiredDuringSchedulingIgnoredDuringExecution:

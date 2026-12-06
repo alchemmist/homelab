@@ -9,6 +9,7 @@ import subprocess
 import sys
 import urllib.request
 from pathlib import Path
+from typing import cast
 
 root = Path(sys.argv[1])
 service = sys.argv[2]
@@ -32,6 +33,7 @@ def kubectl(args: list[str], body: object = None) -> str:
         input=json.dumps(body) if body is not None else None,
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode:
         msg_0 = "Kubernetes operation failed; details suppressed to protect configuration"
@@ -39,7 +41,7 @@ def kubectl(args: list[str], body: object = None) -> str:
     return result.stdout
 
 
-def idp(method, path, payload=None):
+def idp(method: str, path: str, payload: object = None) -> object:
     """Document the idp operation."""
     runtime = json.loads((root / "credentials.json").read_text())
     request = urllib.request.Request(
@@ -56,11 +58,15 @@ def idp(method, path, payload=None):
         return json.loads(data) if data else None
 
 
-def reviewed_user(username, account):
+def reviewed_user(username: str, account: dict[str, object]) -> dict[str, object]:
     """Document the reviewed user operation."""
     from urllib.parse import urlencode
 
-    users = idp("GET", "core/users/?" + urlencode({"username": username}))["results"]
+    response = cast(
+        "dict[str, object]",
+        idp("GET", "core/users/?" + urlencode({"username": username})),
+    )
+    users = cast("list[dict[str, object]]", response["results"])
     exact = [u for u in users if u["username"] == username]
     if len(exact) != 1 or exact[0]["uuid"] != account.get("idpUserUuid"):
         msg = "Reviewed Authentik subject mismatch; no relinking allowed"
@@ -192,7 +198,7 @@ elif service == "grafana":
             },
         }
     )
-    patch = {
+    grafana_patch = {
         "spec": {"template": {"spec": {"containers": [{"name": container["name"], "env": env}]}}}
     }
     kubectl(
@@ -204,7 +210,7 @@ elif service == "grafana":
             deployment,
             "--type=strategic",
             "--patch",
-            json.dumps(patch),
+            json.dumps(grafana_patch),
         ]
     )
     kubectl(
@@ -276,7 +282,9 @@ asyncio.run(main())"""
             },
         }
     )
-    patch = {"spec": {"template": {"spec": {"containers": [{"name": "open-webui", "env": env}]}}}}
+    webui_patch = {
+        "spec": {"template": {"spec": {"containers": [{"name": "open-webui", "env": env}]}}}
+    }
     kubectl(
         [
             "-n",
@@ -286,7 +294,7 @@ asyncio.run(main())"""
             "open-webui",
             "--type=strategic",
             "--patch",
-            json.dumps(patch),
+            json.dumps(webui_patch),
         ]
     )
     kubectl(["-n", "llm", "rollout", "status", "deployment/open-webui", "--timeout=600s"])
@@ -306,7 +314,7 @@ elif service == "rancher":
     allowed = []
     for username, account in accounts.items():
         user = reviewed_user(username, account)
-        principal = "genericoidc_user://" + user["uuid"]
+        principal = "genericoidc_user://" + cast("str", user["uuid"])
         user_id = account["rancherUserId"]
         # Rancher's webhook correctly makes existing principalIds immutable.
         # Do not bypass it: create a separate external identity and mirror ONLY
@@ -442,15 +450,15 @@ elif service == "wiki":
     import secrets
 
     accounts = json.loads((root / "account-mappings.json").read_text())
-    links = {}
-    roles = {}
+    subject_links = {}
+    subject_roles = {}
     for name, account in accounts.items():
         if "wikiUserId" not in account:
             continue
         user = reviewed_user(name, account)
         subject = user["uuid"]
-        links[subject] = account["wikiUserId"]
-        roles[subject] = account["wikiRole"]
+        subject_links[subject] = account["wikiUserId"]
+        subject_roles[subject] = account["wikiRole"]
     previous = kubectl(
         ["-n", "wiki", "get", "secret", "socrat-authentik-wiki", "--ignore-not-found", "-o", "json"]
     )
@@ -475,8 +483,8 @@ elif service == "wiki":
                 "app-wiki-editor": "editor",
             }
         ),
-        "WIKI_OIDC_LINKS": json.dumps(links),
-        "WIKI_OIDC_SUBJECT_ROLES": json.dumps(roles),
+        "WIKI_OIDC_LINKS": json.dumps(subject_links),
+        "WIKI_OIDC_SUBJECT_ROLES": json.dumps(subject_roles),
     }
     kubectl(
         ["apply", "-f", "-"],
@@ -520,7 +528,7 @@ elif service == "wiki":
 elif service == "monori":
     from monori_oidc import configure_monori
 
-    secret = configure_monori(root, idp)
+    client_secret = configure_monori(root, idp)
     kubectl(
         ["apply", "--server-side", "--field-manager=monori-oidc", "-f", "-"],
         {
@@ -528,7 +536,7 @@ elif service == "monori":
             "kind": "Secret",
             "metadata": {"name": "monori-oidc", "namespace": "monori"},
             "type": "Opaque",
-            "data": {"client-secret": base64.b64encode(secret.encode()).decode()},
+            "data": {"client-secret": base64.b64encode(client_secret.encode()).decode()},
         },
     )
     print("Monori confidential client Secret reconciled")

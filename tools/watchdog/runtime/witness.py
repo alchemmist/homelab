@@ -10,8 +10,11 @@ import tempfile
 import time
 from pathlib import Path
 
+WITNESS_TLS_PORT = 443
 
-def probe():
+
+def probe() -> bool:
+    """Run the dedicated witness probe and report whether the tunnel answers."""
     # Provisioned ONLY on the independent witness. Never use a customer's account.
     cfg = json.loads(Path("/etc/homelab-vpn-witness/client.json").read_text())
     (upstream,) = cfg["outbounds"]
@@ -20,7 +23,7 @@ def probe():
     if not (
         upstream["protocol"] == "trojan"
         and server["address"] == "vpn.alchemmist.xyz"
-        and server["port"] == 443
+        and server["port"] == WITNESS_TLS_PORT
         and stream["security"] == "tls"
         and stream["network"] == "ws"
         and not stream.get("tlsSettings", {}).get("allowInsecure")
@@ -85,6 +88,7 @@ def probe():
                     ],
                     capture_output=True,
                     timeout=4,
+                    check=False,
                 )
                 return proc.poll() is None and r.returncode == 0 and r.stdout == b"200"
             finally:
@@ -95,6 +99,12 @@ if __name__ == "__main__":
     os.umask(0o077)
     try:
         ok = probe()
-    except Exception:
+    except (
+        LookupError,
+        OSError,
+        TypeError,
+        ValueError,
+        subprocess.SubprocessError,
+    ):
         ok = False
     sys.exit(0 if ok else 1)

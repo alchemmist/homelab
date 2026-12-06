@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import argparse
 import getpass
-import json
 import os
 import platform
 import subprocess
@@ -17,17 +16,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def main() -> int:
     """Run exactly one reviewed suite under a sanitized, network-limited harness."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite")
+    parser.add_argument("suite", choices=("fast", "medium", "cluster"))
     parser.add_argument("--isolate-network", action="store_true")
     args = parser.parse_args()
-    catalog = json.loads((ROOT / "ci/quality/test-suites.json").read_text())
-    paths = catalog["suites"][args.suite]
-    if not paths or any(
-        not p.startswith("tests/") or not Path(p).name.startswith("test_") or ".." in Path(p).parts
-        for p in paths
-    ):
-        msg = "Invalid test suite"
-        raise ValueError(msg)
     output = ROOT / f"reports/tests-{args.suite}.xml"
     output.parent.mkdir(parents=True, exist_ok=True)
     output.unlink(missing_ok=True)  # A failed setup must never admit yesterday's report.
@@ -50,7 +41,7 @@ def main() -> int:
         "-o",
         "junit_family=xunit2",
         "--junitxml=" + str(output),
-        *paths,
+        f"tests/{args.suite}",
     ]
     if args.isolate_network and platform.system() == "Darwin":
         # Apply to pytest and every child; only allow IP sockets on loopback.

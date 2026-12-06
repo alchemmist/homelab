@@ -1,14 +1,14 @@
 """Closed canonical RustFS fixture. The forward-auth self-call needs local trusted TLS."""
 
+from typing import cast
+
 from services.public_entry.evidence_alias import CANONICAL, render
 
 
-def extend(graph: dict, catalog: dict) -> dict:
+def extend(graph: "dict[str, object]", catalog: "dict[str, object]") -> "dict[str, object]":
     """Append a fixed graph to the private compiled bundle, not a generic middleware translator."""
-    render(
-        catalog
-    )  # Requires the complete pinned RustFS owner and shared alias/SAN ownership.
-    http = graph["http"]
+    render(catalog)  # Requires the complete pinned RustFS owner and shared alias/SAN ownership.
+    http = cast("dict[str, object]", graph["http"])
     host = CANONICAL
     names = {
         "console": ("/", 100, "rustfs-console-http", 80),
@@ -16,17 +16,20 @@ def extend(graph: dict, catalog: dict) -> dict:
         "evidence": ("/spi/v1/", 150, "rustfs-gateway", 8080),
         "public": ("/public/", 155, "rustfs-public-reader", 80),
     }
+    existing_routers = cast("dict[str, object]", http["routers"])
     if "middlewares" in http or any(
-        host in r["rule"] for r in http["routers"].values()
+        host in str(cast("dict[str, object]", r)["rule"]) for r in existing_routers.values()
     ):
-        raise ValueError("conflicting RustFS owner")
-    routers = {}
-    services = {}
+        msg = "conflicting RustFS owner"
+        raise ValueError(msg)
+    routers: dict[str, object] = {}
+    services: dict[str, object] = {}
     auth = "rustfs-local-auth"
     for key, (path, priority, svc, port) in names.items():
         name = "rustfs-canonical-" + key
-        if name in http["routers"] or name in http["services"]:
-            raise ValueError("conflicting RustFS owner")
+        if name in existing_routers or name in cast("dict[str, object]", http["services"]):
+            msg = "conflicting RustFS owner"
+            raise ValueError(msg)
         routers[name] = {
             "entryPoints": ["websecure"],
             "rule": f"Host(`{host}`) && PathPrefix(`{path}`)",
@@ -35,7 +38,7 @@ def extend(graph: dict, catalog: dict) -> dict:
             "tls": {},
         }
         if key == "console":
-            routers[name]["middlewares"] = [auth + "@file"]
+            cast("dict[str, object]", routers[name])["middlewares"] = [auth + "@file"]
         services[name] = {
             "loadBalancer": {
                 "passHostHeader": True,
@@ -45,8 +48,8 @@ def extend(graph: dict, catalog: dict) -> dict:
     return {
         "http": {
             **http,
-            "routers": {**http["routers"], **routers},
-            "services": {**http["services"], **services},
+            "routers": {**existing_routers, **routers},
+            "services": {**cast("dict[str, object]", http["services"]), **services},
             "middlewares": {
                 auth: {
                     "forwardAuth": {

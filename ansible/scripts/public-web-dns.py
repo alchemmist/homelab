@@ -9,26 +9,30 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from types import ModuleType
 
 CURRENT = Path("/usr/local/libexec/public_dns_zone.py")
 ROOT = Path("/var/lib/homelab-public-web-dns")
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
     """Execute require."""
     if not ok:
         raise RuntimeError(message)
 
 
-def load(path, name):
+def load(path: Path, name: str) -> ModuleType:
     """Execute load."""
     s = importlib.util.spec_from_file_location(name, path)
+    if s is None or s.loader is None:
+        failure = "renderer module is not loadable"
+        raise RuntimeError(failure)
     m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m)
     return m
 
 
-def delta(old, new) -> None:
+def delta(old: ModuleType, new: ModuleType) -> None:
     """Execute delta."""
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
         before = old.render(123, home, vps).splitlines()
@@ -105,9 +109,13 @@ def main() -> None:
                 ],
                 text=True,
             )
+            wanted_home = True
+            wanted_vps = True
             require(
                 "A" in result.split()
-                and any(ip in result.split() for ip in newmod.healthy_addresses(True, True)),
+                and any(
+                    ip in result.split() for ip in newmod.healthy_addresses(wanted_home, wanted_vps)
+                ),
                 "New authoritative record not confirmed",
             )
             (ROOT / "after.json").write_text(

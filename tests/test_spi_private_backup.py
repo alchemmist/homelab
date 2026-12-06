@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast, override
 
 import pytest
 
@@ -55,6 +56,8 @@ class BackupTests(unittest.TestCase):
 
     def test_bound_failure_cleans(self) -> None:
         spec = importlib.util.spec_from_file_location("backup", SCRIPT)
+        assert spec is not None
+        assert spec.loader is not None
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         with tempfile.TemporaryDirectory() as d:
@@ -70,7 +73,8 @@ class BackupTests(unittest.TestCase):
 class BackupDeadlineTests(unittest.TestCase):
     """Confirm backup failures correctly trigger their deadline kind."""
 
-    def run_failure(self, kind) -> None:
+    def run_failure(self, kind: str) -> None:
+        """Exercise one deadline failure kind against a real child process."""
         import time
 
         with tempfile.TemporaryDirectory() as d:
@@ -95,15 +99,19 @@ class BackupDeadlineTests(unittest.TestCase):
             ]
             started = time.monotonic()
             proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            assert proc.stdout is not None
+            assert proc.stderr is not None
+            child_stdout = proc.stdout
+            child_stderr = proc.stderr
             try:
                 if kind == "broken":
-                    proc.stdout.close()
+                    child_stdout.close()
                 # Deliberately never read stdout before exit: actual full pipe.
                 status = proc.wait(timeout=4)
                 assert status != 0
                 assert time.monotonic() - started < MAX_READ_DEADLINE_SECONDS
                 assert (
-                    proc.stderr.read()
+                    child_stderr.read()
                     == b"BACKUP_FAILED: output invalid; delete private host file\n"
                 )
                 assert list(Path(d).glob(".spi-prechange-*")) == []
@@ -111,9 +119,9 @@ class BackupDeadlineTests(unittest.TestCase):
                 if proc.poll() is None:
                     proc.kill()
                     proc.wait(timeout=2)
-                if not proc.stdout.closed:
-                    proc.stdout.close()
-                proc.stderr.close()
+                if not child_stdout.closed:
+                    child_stdout.close()
+                child_stderr.close()
                 c.close()
 
     def test_actual_blocked_consumer(self) -> None:
@@ -156,6 +164,7 @@ except Exception:sys.exit(1)
                 [sys.executable, "-c", code, str(SCRIPT), str(src), d],
                 capture_output=True,
                 timeout=4,
+                check=False,
             )
             assert result.returncode != 0
             assert list(Path(d).glob(".spi-prechange-*")) == []
@@ -165,6 +174,8 @@ except Exception:sys.exit(1)
         from unittest.mock import patch
 
         spec = importlib.util.spec_from_file_location("backup", SCRIPT)
+        assert spec is not None
+        assert spec.loader is not None
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         old = signal.getsignal(signal.SIGALRM)
@@ -175,14 +186,17 @@ except Exception:sys.exit(1)
             c.close()
             original = m.sqlite3.connect
 
-            def checked(path, *a, **kw):
+            def checked(path: str, *a: object, **kw: object) -> sqlite3.Connection:
                 if not kw.get("uri"):
                     assert stat.S_IMODE(Path(path).stat().st_mode) == PRIVATE_BACKUP_FILE_MODE
                     msg = "synthetic destination open failure"
                     raise OSError(msg)
-                return original(path, *a, **kw)
+                return cast("sqlite3.Connection", original(path, *a, **kw))
 
-            with patch.object(m.sqlite3, "connect", checked), pytest.raises(OSError):
+            with (
+                patch.object(m.sqlite3, "connect", checked),
+                pytest.raises(OSError, match="synthetic destination open failure"),
+            ):
                 m.backup(str(src), d)
             assert list(Path(d).glob(".spi-prechange-*")) == []
             assert signal.getsignal(signal.SIGALRM) == old
@@ -197,6 +211,8 @@ class CleanupBoundaryTests(unittest.TestCase):
         from unittest.mock import patch
 
         spec = importlib.util.spec_from_file_location("backup", SCRIPT)
+        assert spec is not None
+        assert spec.loader is not None
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         create = m.tempfile.mkstemp
@@ -220,7 +236,9 @@ class CleanupBoundaryTests(unittest.TestCase):
                     return result
 
                 class Conn(sqlite3.Connection):
+                    @override
                     def close(self, boundary: str = boundary) -> None:
+                        """Close, then optionally raise the synthetic boundary failure."""
                         super().close()
                         count[0] += 1
                         if boundary == "pending-close":
@@ -229,8 +247,8 @@ class CleanupBoundaryTests(unittest.TestCase):
                             msg = "synthetic close failure"
                             raise TimeoutError(msg)
 
-                def connected(*a, **kw):
-                    return connect(*a, **kw, factory=Conn)
+                def connected(*a: object, **kw: object) -> sqlite3.Connection:
+                    return cast("sqlite3.Connection", connect(*a, **kw, factory=Conn))
 
                 with (
                     patch.object(m.tempfile, "mkstemp", owned),
@@ -246,13 +264,16 @@ class CleanupBoundaryTests(unittest.TestCase):
         import signal
 
         spec = importlib.util.spec_from_file_location("backup", SCRIPT)
+        assert spec is not None
+        assert spec.loader is not None
         m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
         handler = signal.getsignal(signal.SIGALRM)
         timer = signal.getitimer(signal.ITIMER_REAL)
 
-        def caller(*args) -> None:
-            pass
+        def caller(*args: object) -> None:
+            """Inert periodic handler used to prove timer restoration."""
+            _ = args
 
         try:
             signal.signal(signal.SIGALRM, caller)

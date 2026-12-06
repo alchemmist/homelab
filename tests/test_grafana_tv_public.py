@@ -40,17 +40,29 @@ def test_inset_runtime_scope_and_compacted_layout(mode: str) -> None:
     script = r"""
 const fs=require('fs'),vm=require('vm'),mode=process.argv[1];
 const token='a'.repeat(32), styles={}, calls=[];
-const grid={style:{height:'106px'},parentElement:{style:{width:'400px'}},clientWidth:400,classList:{add(){}}};
-const items=[{style:{transform:'translate(0px, 0px)',width:'26px',height:'68px'},parentElement:grid,getAttribute(){return 'grid-item-931'}},
- {style:{transform:'translate(0px, 76px)',width:'26px',height:'30px'},parentElement:grid,getAttribute(){return 'grid-item-4'}}];
+const grid={style:{height:'106px'},parentElement:{style:{width:'400px'}},
+ clientWidth:400,classList:{add(){}}};
+const items=[{style:{transform:'translate(0px, 0px)',width:'26px',height:'68px'},
+ parentElement:grid,getAttribute(){return 'grid-item-931'}},
+ {style:{transform:'translate(0px, 76px)',width:'26px',height:'30px'},
+  parentElement:grid,getAttribute(){return 'grid-item-4'}}];
 const page={querySelectorAll(){return items}};
-const model={uid:mode==='wrong_uid'?'another-dashboard':'socrat-traffic-light',panels:[{id:931,type:'stat',options:{graphMode:'area'},gridPos:{x:0,y:0,w:2,h:3}},{id:4,gridPos:{x:0,y:mode==='legacy_kiosk'?3:1,w:2,h:1}}]};
-const location={pathname:mode.startsWith('legacy')?'/d/socrat-traffic-light':mode==='unrelated'?'/login':'/public-dashboards/'+token,
- search:mode==='legacy_kiosk'||mode==='legacy_overlap'?'?kiosk=1&autofitpanels=true':mode==='legacy_edit'?'?kiosk=1&autofitpanels=true&editPanel=3':mode==='not_opted_in'?'?kiosk=1':'?kiosk=1&socratTv=1'};
-const document={getElementById:id=>styles[id],createElement:()=>({textContent:''}),head:{appendChild(s){styles[s.id]=s}},documentElement:{},
+const model={uid:mode==='wrong_uid'?'another-dashboard':'socrat-traffic-light',
+ panels:[{id:931,type:'stat',options:{graphMode:'area'},gridPos:{x:0,y:0,w:2,h:3}},
+  {id:4,gridPos:{x:0,y:mode==='legacy_kiosk'?3:1,w:2,h:1}}]};
+const location={pathname:mode.startsWith('legacy')?'/d/socrat-traffic-light'
+ :mode==='unrelated'?'/login':'/public-dashboards/'+token,
+ search:mode==='legacy_kiosk'||mode==='legacy_overlap'?'?kiosk=1&autofitpanels=true'
+ :mode==='legacy_edit'?'?kiosk=1&autofitpanels=true&editPanel=3'
+ :mode==='not_opted_in'?'?kiosk=1':'?kiosk=1&socratTv=1'};
+const document={getElementById:id=>styles[id],createElement:()=>({textContent:''}),
+ head:{appendChild(s){styles[s.id]=s}},documentElement:{},
  querySelector:()=>page,querySelectorAll:selector=>selector.includes('react-grid-item')?items:[]};
-const context={location,document,window:{addEventListener(){}},MutationObserver:function(){this.observe=()=>{}},
- XMLHttpRequest:function(){this.open=(m,p)=>calls.push([m,p]);this.send=()=>{this.status=200;this.responseText=JSON.stringify({dashboard:model});this.onload()}}};
+const context={location,document,window:{addEventListener(){}},
+ MutationObserver:function(){this.observe=()=>{}},
+ XMLHttpRequest:function(){this.open=(m,p)=>calls.push([m,p]);
+  this.send=()=>{this.status=200;
+   this.responseText=JSON.stringify({dashboard:model});this.onload()}}};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),context);
 console.log(JSON.stringify({css:styles['socrat-tv-inset']?.textContent||'',calls}));
 """
@@ -69,10 +81,12 @@ console.log(JSON.stringify({css:styles['socrat-tv-inset']?.textContent||'',calls
         assert ("transform:scale(0.625)" in result["css"]) == (mode == "public")
         if mode == "public":
             assert "grid-template-rows:repeat(3," in result["css"]
-            assert (
-                '[data-griditem-key="grid-item-4"]{grid-column:1 / span 2!important;grid-row:3 / span 1!important;}'
-                in result["css"]
+            expected_rule = (
+                '[data-griditem-key="grid-item-4"]'
+                "{grid-column:1 / span 2!important;"
+                "grid-row:3 / span 1!important;}"
             )
+            assert expected_rule in result["css"]
             assert "public-dashboard-footer" in result["css"]
             assert "pointer-events:none" in result["css"]
         elif mode == "legacy_kiosk":
@@ -151,24 +165,43 @@ def test_compact_argo_is_guarded_public_tv_only_and_preserves_native_data(
     """Keep argo compaction public-only and preserve native panel data."""
     script = r"""
 const fs=require('fs'),vm=require('vm'),mode=process.argv[1],styles={};
-const node=(style={})=>({style,children:[],classes:new Set(),classList:{add(c){this.owner.classes.add(c)}}});
+const node=(style={})=>({style,children:[],classes:new Set(),
+ classList:{add(c){this.owner.classes.add(c)}}});
 const wire=n=>{n.classList.owner=n;return n};
 const content=wire(node()),layout=wire(node()),row=wire(node({flexDirection:'row'}));
 const fills=[],cells=[];
 for(let i=0;i<3;i++){
  const fill=wire(node({background:'rgb(38, 120, 61)',width:'0.1px',height:'2px'}));fills.push(fill);
- const cell=wire(node());cell.querySelectorAll=s=>s==='a[title]'?[{title:mode==='duplicate_name'?'same':'app-'+i}]:mode==='missing_fill'?[]:[fill];cells.push(cell);
+ const cell=wire(node());
+ cell.querySelectorAll=s=>s==='a[title]'?[{title:mode==='duplicate_name'?'same':'app-'+i}]
+  :mode==='missing_fill'?[]:[fill];
+ cells.push(cell);
 }
 row.children=cells;layout.firstElementChild=row;
 const root={querySelector:s=>s.includes('panel content')?content:layout};
 const grid={style:{width:'503px'},parentElement:{style:{}},clientWidth:503,classList:{add(){}}};
-const item={style:{transform:'translate(0px, 0px)',width:'503px',height:'30px'},parentElement:grid,getAttribute(){return 'grid-item-909'}};
+const item={style:{transform:'translate(0px, 0px)',width:'503px',height:'30px'},
+ parentElement:grid,getAttribute(){return 'grid-item-909'}};
 const page={querySelectorAll:()=>[item]};
-const model={uid:mode==='wrong_uid'?'other':'socrat-traffic-light',panels:[{id:909,type:'bargauge',gridPos:{x:0,y:0,w:12,h:1},options:{orientation:mode==='horizontal'?'horizontal':'vertical',displayMode:'gradient',namePlacement:'hidden',valueMode:'hidden'}}]};
-const document={getElementById:id=>styles[id],createElement:()=>({textContent:''}),head:{appendChild(s){styles[s.id]=s}},documentElement:{},querySelector:s=>s.includes('panel-909')?root:page,querySelectorAll:s=>s.includes('react-grid-item')?[item]:[]};
-const context={location:{pathname:['normal','auth_kiosk'].includes(mode)?'/d/socrat-traffic-light':'/public-dashboards/'+'a'.repeat(32),search:mode==='normal'?'':mode==='auth_kiosk'?'?kiosk=1&autofitpanels=true':'?socratTv=1'},document,window:{addEventListener(){}},MutationObserver:function(){this.observe=()=>{}},XMLHttpRequest:function(){this.open=()=>{};this.send=()=>{this.status=200;this.responseText=JSON.stringify({dashboard:model});this.onload()}}};
+const model={uid:mode==='wrong_uid'?'other':'socrat-traffic-light',
+ panels:[{id:909,type:'bargauge',gridPos:{x:0,y:0,w:12,h:1},
+  options:{orientation:mode==='horizontal'?'horizontal':'vertical',displayMode:'gradient',
+   namePlacement:'hidden',valueMode:'hidden'}}]};
+const document={getElementById:id=>styles[id],createElement:()=>({textContent:''}),
+ head:{appendChild(s){styles[s.id]=s}},documentElement:{},
+ querySelector:s=>s.includes('panel-909')?root:page,
+ querySelectorAll:s=>s.includes('react-grid-item')?[item]:[]};
+const context={location:{pathname:['normal','auth_kiosk'].includes(mode)
+  ?'/d/socrat-traffic-light':'/public-dashboards/'+'a'.repeat(32),
+  search:mode==='normal'?'':mode==='auth_kiosk'?'?kiosk=1&autofitpanels=true':'?socratTv=1'},
+ document,window:{addEventListener(){}},MutationObserver:function(){this.observe=()=>{}},
+ XMLHttpRequest:function(){this.open=()=>{};
+  this.send=()=>{this.status=200;
+   this.responseText=JSON.stringify({dashboard:model});this.onload()}}};
 vm.runInNewContext(fs.readFileSync(process.argv[2],'utf8'),context);
-console.log(JSON.stringify({css:styles['socrat-tv-inset']?.textContent||'',marked:row.classes.has('socrat-tv-argo-row'),fills:fills.map(n=>n.style),saved:model.panels[0].gridPos}));
+console.log(JSON.stringify({css:styles['socrat-tv-inset']?.textContent||'',
+ marked:row.classes.has('socrat-tv-argo-row'),fills:fills.map(n=>n.style),
+ saved:model.panels[0].gridPos}));
 """
     r = subprocess.run(
         ["node", "-e", script, mode, str(JS)],

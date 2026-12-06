@@ -9,6 +9,7 @@ import sys
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 MIB = 1024**2
@@ -21,8 +22,13 @@ print(json.dumps({'availableMemoryBytes':int(m['MemAvailable'].split()[0])*1024,
 """
 
 
-def quantity(value):
-    """Perform the quantity operation."""
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one decoded JSON value to its mapping."""
+    return cast("dict[str, object]", value)
+
+
+def quantity(value: object) -> int:
+    """Parse one Kubernetes resource quantity into its byte amount."""
     value = str(value)
     for suffix, factor in [
         ("Ki", 1024),
@@ -40,21 +46,28 @@ def quantity(value):
     return int(Decimal(value))
 
 
-def requested_memory(pod):
+def requested_memory(pod: "dict[str, object]") -> int:
     # Intentionally conservative: sum all init containers, including restartable
     # sidecars, instead of underestimating their maximum concurrent startup usage.
-    """Perform the requested memory operation."""
-    spec = pod["spec"]
-    total = sum(
-        quantity(c.get("resources", {}).get("requests", {}).get("memory", 0))
-        for c in spec.get("containers", []) + spec.get("initContainers", [])
-    )
-    total += quantity(spec.get("overhead", {}).get("memory", 0))
-    return max(total, quantity(spec.get("resources", {}).get("requests", {}).get("memory", 0)))
+    """Sum every container's memory request, including init and restartable ones."""
+    spec = _g(pod["spec"])
+    containers = [
+        *cast("list[dict[str, object]]", spec.get("containers", [])),
+        *cast("list[dict[str, object]]", spec.get("initContainers", [])),
+    ]
+    total = 0
+    for container in containers:
+        total += quantity(
+            _g(_g(container.get("resources", {})).get("requests", {})).get("memory", 0)
+        )
+    total += quantity(_g(spec.get("overhead", {})).get("memory", 0))
+    pod_requests = _g(_g(spec.get("resources", {})).get("requests", {}))
+    return max(total, quantity(pod_requests.get("memory", 0)))
 
 
-def ssh(policy, node, command):
-    """Perform the ssh operation."""
+def ssh(policy: "dict[str, object]", node: str, command: str) -> str:
+    """Run one read-only command on a reviewed node over SSH."""
+    node_policy = _g(_g(policy["nodes"])[node])
     return subprocess.check_output(
         [
             "ssh",
@@ -62,7 +75,7 @@ def ssh(policy, node, command):
             "BatchMode=yes",
             "-o",
             "ConnectTimeout=10",
-            *policy["nodes"][node]["ssh"],
+            *cast("list[str]", node_policy["ssh"]),
             command,
         ],
         text=True,
@@ -70,13 +83,13 @@ def ssh(policy, node, command):
     )
 
 
-def collect(policy):
-    """Perform the collect operation."""
+def collect(policy: "dict[str, object]") -> object:
+    """Collect the read-only per-node capacity inventory."""
     import shlex
 
     hosts = {
         node: json.loads(ssh(policy, node, "python3 -c " + shlex.quote(PROBE)))
-        for node in policy["nodes"]
+        for node in _g(policy["nodes"])
     }
     kube = "env K3S_CONFIG_FILE=/dev/null kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "
     nodes = json.loads(ssh(policy, "socrat-0", kube + "get nodes -o json"))
@@ -113,36 +126,53 @@ def collect(policy):
     }
 
 
-def check(policy, observation, otel, now=None):
-    """Check the requested inputs."""
-    now = now or datetime.now(UTC)
-    age = (now - datetime.fromisoformat(observation["collectedAt"])).total_seconds()
-    if age < 0 or age > policy["maximumObservationAgeSeconds"]:
+def check(
+    policy: "dict[str, object]",
+    observation: "dict[str, object]",
+    otel: "dict[str, object]",
+    now: datetime | None = None,
+) -> "dict[str, object]":
+    """Check the staged nodes against the reviewed capacity policy."""
+    moment = now or datetime.now(UTC)
+    collected_at = datetime.fromisoformat(cast("str", observation["collectedAt"]))
+    age = (moment - collected_at).total_seconds()
+    if age < 0 or age > cast("int", policy["maximumObservationAgeSeconds"]):
         msg = "Observation is stale or future-dated"
         raise ValueError(msg)
-    results = {}
-    for name, plan in policy["nodes"].items():
-        node = observation["nodes"][name]
+    results: dict[str, object] = {}
+    for name, plan_object in _g(policy["nodes"]).items():
+        plan = _g(plan_object)
+        node = _g(_g(observation["nodes"])[name])
+        otel_reserved = _g(_g(otel.get("nodes", {})).get(name, {})).get("components", {})
         future = max(
-            policy["reservedExternalMemoryMiB"][name] * MIB,
-            sum(otel.get("nodes", {}).get(name, {}).get("components", {}).values()),
+            cast("int", _g(policy["reservedExternalMemoryMiB"])[name]) * MIB,
+            sum(cast("list[int]", _g(otel_reserved).values())),
         )
-        additions = sum(plan["componentsMiB"].values()) * MIB
-        reserve = policy["hostReserveMiB"] * MIB
+        additions = sum(cast("list[int]", _g(plan["componentsMiB"]).values())) * MIB
+        reserve = cast("int", policy["hostReserveMiB"]) * MIB
         required = additions + future + reserve
         reasons = []
         if not node["ready"] or node["unschedulable"] or node["pressures"]:
             reasons.append("node-unhealthy-or-unschedulable")
-        if any(t["effect"] in ["NoSchedule", "NoExecute"] for t in node["taints"]):
+        tainted = any(
+            cast("dict[str, object]", t)["effect"] in ["NoSchedule", "NoExecute"]
+            for t in cast("list[object]", node["taints"])
+        )
+        if tainted:
             reasons.append("untolerated-taint")
-        if node["availableMemoryBytes"] < required:
+        available = cast("int", node["availableMemoryBytes"])
+        allocatable = cast("int", node["allocatableMemoryBytes"])
+        requested = cast("int", node["requestedMemoryBytes"])
+        if available < required:
             reasons.append("physical-memory")
-        if node["allocatableMemoryBytes"] - node["requestedMemoryBytes"] < additions + future:
+        if allocatable - requested < additions + future:
             reasons.append("scheduler-memory")
-        free_after = node["diskAvailableBytes"] - plan["additionalDiskGiB"] * GIB
+        free_after = (
+            cast("int", node["diskAvailableBytes"]) - cast("int", plan["additionalDiskGiB"]) * GIB
+        )
         disk_reserve = max(
-            plan["minimumFreeDiskGiB"] * GIB,
-            node["diskTotalBytes"] * policy["minimumFreeDiskFraction"],
+            cast("int", plan["minimumFreeDiskGiB"]) * GIB,
+            cast("int", node["diskTotalBytes"]) * cast("float", policy["minimumFreeDiskFraction"]),
         )
         if free_after < disk_reserve:
             reasons.append("disk-reserve")
@@ -152,20 +182,21 @@ def check(policy, observation, otel, now=None):
             "harborAdditionalMiB": additions // MIB,
             "otelReservedMiB": future // MIB,
             "requiredAvailableMiB": required // MIB,
-            "observedAvailableMiB": node["availableMemoryBytes"] // MIB,
-            "schedulerFreeMiB": (node["allocatableMemoryBytes"] - node["requestedMemoryBytes"])
-            // MIB,
+            "observedAvailableMiB": available // MIB,
+            "schedulerFreeMiB": (allocatable - requested) // MIB,
             "diskFreeAfterStagingGiB": round(free_after / GIB, 1),
         }
     return {
-        "passed": all(n["passed"] for n in results.values()),
+        "passed": all(_g(n)["passed"] for n in results.values()),
         "nodes": results,
         "cutoverAuthorized": False,
-        "scope": "Conservative staging gate only; no N-1, IOPS, latency, CPU, or restore certification",
+        "scope": (
+            "Conservative staging gate only; no N-1, IOPS, latency, CPU, or restore certification"
+        ),
     }
 
 
-def save_exclusive(path, obj) -> None:
+def save_exclusive(path: Path, obj: object) -> None:
     """Write the save exclusive output."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
@@ -187,17 +218,16 @@ def main() -> int:
     else:
         if args.inventory is None:
             parser.error("--inventory is required for check")
+        otel_file = ROOT / cast("str", policy["otelPolicy"])
         result = check(
             policy,
             json.loads(args.inventory.read_text()),
-            json.loads((ROOT / policy["otelPolicy"]).read_text())
-            if (ROOT / policy["otelPolicy"]).exists()
-            else {"nodes": {}},
+            json.loads(otel_file.read_text()) if otel_file.exists() else {"nodes": {}},
         )
     save_exclusive(args.output, result)
     if args.action == "check":
         print(json.dumps(result, indent=2))
-        return 0 if result["passed"] else 1
+        return 0 if _g(result)["passed"] else 1
     print("Read-only capacity inventory saved; no credentials or application logs collected.")
     return 0
 

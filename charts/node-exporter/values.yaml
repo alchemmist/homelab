@@ -41,7 +41,7 @@ kube-prometheus-stack:
           https://rancher.socrat.alchemmist.xyz/dashboard/c/local/explorer/pod/{{ $labels.namespace
           }}/{{ $labels.pod }}
     disabled:
-      NodeSystemSaturation: true  # Replaced by the scoped node-saturation rule below.
+      NodeSystemSaturation: true
       KubeMemoryOvercommit: true
       KubeNodeNotReady: true
       KubeNodePressure: true

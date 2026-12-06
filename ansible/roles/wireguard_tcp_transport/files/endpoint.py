@@ -11,7 +11,8 @@ import time
 from pathlib import Path
 
 
-def update_config(original, public_key, endpoint):
+def update_config(original: str, public_key: str, endpoint: str) -> str:
+    """Rewrite only the matching peer's endpoint and refuse any other change."""
     if re.search(r"^\s*SaveConfig\s*=\s*true\s*$", original, re.MULTILINE | re.IGNORECASE):
         message = "SaveConfig must be disabled"
         raise ValueError(message)
@@ -27,12 +28,13 @@ def update_config(original, public_key, endpoint):
             message = "Duplicate peer endpoint"
             raise ValueError(message)
         replacement = "Endpoint = " + endpoint + "\n" if endpoint else ""
+        revised = block
         if entries:
             entry = entries[0]
-            block = block[: entry.start()] + replacement + block[entry.end() :]
+            revised = block[: entry.start()] + replacement + block[entry.end() :]
         elif endpoint:
-            block = block.rstrip("\n") + "\n" + replacement + "\n"
-        blocks[index] = block
+            revised = block.rstrip("\n") + "\n" + replacement + "\n"
+        blocks[index] = revised
     if found != 1:
         message = "Expected exactly one matching peer"
         raise ValueError(message)
@@ -40,6 +42,7 @@ def update_config(original, public_key, endpoint):
 
 
 def main() -> None:
+    """Apply the reviewed transport endpoint to the live interface config."""
     interface, public_key, endpoint = sys.argv[1:]
     if not re.fullmatch(r"[a-zA-Z0-9_=+.-]{1,15}", interface):
         message = "Invalid interface"
@@ -61,20 +64,22 @@ def main() -> None:
         raise ValueError(message)
     changed = updated != original
     if changed:
-        backup = str(config) + ".before-tcp-transport-" + str(time.time_ns())
+        backup = Path(str(config) + ".before-tcp-transport-" + str(time.time_ns()))
         shutil.copy2(config, backup)
-        os.chmod(backup, 0o600)
+        backup.chmod(0o600)
         descriptor, temporary = tempfile.mkstemp(dir=config.parent, prefix=".tcp-transport-")
         try:
             with os.fdopen(descriptor, "w") as stream:
                 stream.write(updated)
                 stream.flush()
                 os.fsync(stream.fileno())
-            os.chmod(temporary, 0o600)
-            os.replace(temporary, config)
+            staged = Path(temporary)
+            staged.chmod(0o600)
+            staged.replace(config)
         finally:
-            if os.path.exists(temporary):
-                os.unlink(temporary)
+            staged = Path(temporary)
+            if staged.exists():
+                staged.unlink()
     if endpoint and live[public_key] != endpoint:
         subprocess.run(
             ["wg", "set", interface, "peer", public_key, "endpoint", endpoint], check=True

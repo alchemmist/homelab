@@ -9,6 +9,10 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from types import ModuleType
 
 CURRENT = Path("/usr/local/libexec/public_dns_zone.py")
 PROFILE = "redisinsight" if "redisinsight" in Path(__file__).name else "pgadmin"
@@ -18,19 +22,22 @@ if "phpmyadmin" in Path(__file__).name:
 ROOT = Path(f"/var/lib/homelab-{PROFILE}-public-dns")
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
+    """Stop unless the audited invariant holds."""
     if not ok:
         raise RuntimeError(message)
 
 
-def load(path, name):
+def load(path: Path, name: str) -> "ModuleType":
+    """Import one reviewed renderer file without following symlinks."""
     require(path.is_file() and not path.is_symlink(), "Unsafe renderer")
+    spec = importlib.util.spec_from_file_location(name, path)
+    if spec is None or spec.loader is None:
+        message = "Invalid renderer module"
+        raise RuntimeError(message)
     try:
-        spec = importlib.util.spec_from_file_location(name, path)
-        require(spec is not None and spec.loader is not None, "Invalid renderer module")
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
-        return module
     except (
         ImportError,
         NameError,
@@ -42,9 +49,11 @@ def load(path, name):
     ):
         # Contain loader/renderer failures before any DNS write; other bugs fail with a traceback.
         raise RuntimeError("Invalid DNS renderer: " + path.name) from None
+    else:
+        return module
 
 
-def stage_renderer(path, content) -> None:
+def stage_renderer(path: Path, content: bytes) -> None:
     """Create a new inode exclusively; never follow/overwrite an existing path."""
     try:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -58,7 +67,8 @@ def stage_renderer(path, content) -> None:
         os.fsync(stream.fileno())
 
 
-def delta(old, new) -> None:
+def delta(old: "ModuleType", new: "ModuleType") -> None:
+    """Compare all render permutations so only this one record changes."""
     for home, vps in [(True, True), (True, False), (False, True), (False, False)]:
         before = old.render(123, home, vps).splitlines()
         after = new.render(123, home, vps).splitlines()
@@ -74,6 +84,7 @@ def delta(old, new) -> None:
 
 
 def main() -> None:
+    """Plan and optionally apply exactly one new IN A record to the renderer."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")

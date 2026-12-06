@@ -164,7 +164,7 @@ def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
                 c._readmit_direct_workload(
                     old["sid"], locked, barrier, authenticate, same_sandbox=True
                 )
-            except r.PrecommitWitnessUnavailable:
+            except r.PrecommitWitnessUnavailableError:
                 locked()
                 if (
                     c.state["mode"] != "native"

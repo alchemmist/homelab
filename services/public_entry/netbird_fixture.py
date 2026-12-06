@@ -12,7 +12,7 @@ HOST = "netbird.socrat.alchemmist.xyz"
 DRIFT = "unreviewed NetBird ingress or upstream"
 
 
-def render() -> dict:
+def render() -> "dict[str, object]":
     """Use the pinned owner, preserving exact relay precedence and gRPC h2c."""
     spec = yaml.safe_load((ROOT / "deploy/argocd/apps/netbird.yaml").read_text())[
         "spec"

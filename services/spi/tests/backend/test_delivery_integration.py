@@ -1,9 +1,11 @@
 """End-to-end delivery integration: durable links, receipts and reconciliation."""
 
+import importlib.util
 import json
+import shutil
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from typing import cast, override
 from unittest.mock import Mock
 
@@ -13,6 +15,19 @@ from core import Failure, Store, normalize
 from service import Engine
 from telegram_delivery import Delivery
 from telegram_links import Links
+
+REPO = Path(__file__).resolve().parents[4]
+
+
+def _load_module(name: str, path: Path) -> ModuleType:
+    """Load one audited module by file location for the offline contract tests."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
 
 # Pinned expectations: the second applied link revision of an episode and the
 # completed publish stage captured by the store.
@@ -301,7 +316,10 @@ class DeliveryIntegrationTests(unittest.TestCase):
         self,
     ) -> None:
         """Fallback ingress identity matches Python formatting, unicode and microseconds."""
-        import subprocess
+        # Route node through the reviewed subprocess dispatcher on a resolved path.
+        node = shutil.which("node")
+        assert node is not None
+        runner = _load_module("quality_common", REPO / "ci/quality/common.py")
 
         for start in [
             "2026-11-03T13:00:00Z",
@@ -321,21 +339,20 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 },
                 "annotations": {},
             }
-            value = json.loads(
-                subprocess.check_output(
-                    [
-                        "node",
-                        "-e",
-                        "const {identity}=require("
-                        "'./integrations/n8n/extensions/SpiEventIdentity');"
-                        "const x=JSON.parse(process.argv[1]);"
-                        "console.log(JSON.stringify(identity('test',x)))",
-                        json.dumps(raw),
-                    ],
-                    text=True,
-                    cwd=Path(__file__).resolve().parents[2],
-                )
-            )
+            stdout = runner.command(
+                [
+                    node,
+                    "-e",
+                    "const {identity}=require("
+                    "'./integrations/n8n/extensions/SpiEventIdentity');"
+                    "const x=JSON.parse(process.argv[1]);"
+                    "console.log(JSON.stringify(identity('test',x)))",
+                    json.dumps(raw),
+                ],
+                cwd=Path(__file__).resolve().parents[2],
+            ).stdout
+            assert stdout is not None
+            value = json.loads(stdout)
             event = normalize({"source": "test", "alert": raw})
             assert value == {"event_key": event["event_key"], "episode": event["episode"]}
 

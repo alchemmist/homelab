@@ -8,7 +8,14 @@ Prototype only until pinned-runtime canaries and maintained bootstrap pass.
 """
 
 import re
+from typing import TYPE_CHECKING, cast, override
 from urllib.parse import urlsplit, urlunsplit
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
+    from opentelemetry.trace import Span
 
 PRIVATE_KEY = re.compile(
     r"authorization|password|secret|token|cookie|prompt|completion|request[.]body|response[.]body|gen_ai[.](input|output|system_instructions)|db[.](statement|query[.]text)|(?:exception|error)[.](message|stacktrace)",
@@ -17,7 +24,14 @@ PRIVATE_KEY = re.compile(
 URL_KEYS = {"url.full", "http.url", "http.target", "url.query"}
 
 
-def safe_url(value):
+def require(condition: object, message: str) -> None:
+    """Enforce an invariant, failing with the given message."""
+    if not condition:
+        raise ValueError(message)
+
+
+def safe_url(value: object) -> object:
+    """Return the URL with userinfo, query and fragment removed."""
     if not isinstance(value, str):
         return value
     if value.startswith(("http://", "https://")):
@@ -36,7 +50,8 @@ def safe_url(value):
     return value.split("?", 1)[0] + ("?<redacted>" if "?" in value else "")
 
 
-def attributes(values):
+def attributes(values: "Mapping[str, object] | None") -> "dict[str, object]":
+    """Drop private attribute keys and redact URL-valued entries."""
     return {
         key: ("<redacted>" if key == "url.query" else safe_url(value)) if key in URL_KEYS else value
         for key, value in (values or {}).items()
@@ -44,11 +59,13 @@ def attributes(values):
     }
 
 
-def safe_name(value):
-    return re.sub(r"https?://[^\s]+", lambda match: safe_url(match.group()), value)
+def safe_name(value: str) -> str:
+    """Strip embedded URLs out of free-text span and event names."""
+    return re.sub(r"https?://[^\s]+", lambda match: str(safe_url(match.group())), value)
 
 
-def redact_span(span):
+def redact_span(span: "ReadableSpan") -> "ReadableSpan":
+    """Return a fully redacted copy of the finished span view."""
     from opentelemetry.sdk.resources import Resource
     from opentelemetry.sdk.trace import Event, ReadableSpan
     from opentelemetry.trace import Link, Status
@@ -75,41 +92,46 @@ def redact_span(span):
 
 
 def activate() -> None:
+    """Install the redacting provider factory before any real SDK provider."""
     from opentelemetry import trace
     from opentelemetry.sdk import trace as sdk
 
     if getattr(sdk.TracerProvider, "_homelab_source_privacy", False):
         return
-    if not isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider):
-        msg = "Source privacy guard must activate before any real tracer provider"
-        raise ValueError(msg)
+    require(
+        isinstance(trace.get_tracer_provider(), trace.ProxyTracerProvider),
+        "Source privacy guard must activate before any real tracer provider",
+    )
 
     class BeforeQueuePrivacy(sdk.SpanProcessor):
-        def __init__(self, downstream) -> None:
+        def __init__(self, downstream: "SpanProcessor") -> None:
             self.downstream = downstream
 
-        def on_start(self, span, parent_context=None) -> None:
+        @override
+        def on_start(self, span: "Span", parent_context: object = None) -> None:
             self.downstream.on_start(span, parent_context=parent_context)
 
-        def on_end(self, span) -> None:
+        @override
+        def on_end(self, span: "ReadableSpan") -> None:
             # No exception fallback: never forward the original unredacted span.
             self.downstream.on_end(redact_span(span))
 
+        @override
         def shutdown(self) -> None:
             self.downstream.shutdown()
 
-        def force_flush(self, timeout_millis=30000) -> bool:
+        @override
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
             result: bool = self.downstream.force_flush(timeout_millis=timeout_millis)
             return result
 
-    original = sdk.TracerProvider
-
-    class SourcePrivateTracerProvider(original):
+    class SourcePrivateTracerProvider(sdk.TracerProvider):
         _homelab_source_privacy = True
 
-        def add_span_processor(self, processor) -> None:
-            super().add_span_processor(BeforeQueuePrivacy(processor))
+        @override
+        def add_span_processor(self, processor: object) -> None:
+            super().add_span_processor(BeforeQueuePrivacy(cast("SpanProcessor", processor)))
 
     # Factory substitution is deliberately explicit and must happen before app
     # imports. This changes application bootstrap, not any installed SDK files.
-    sdk.TracerProvider = SourcePrivateTracerProvider
+    vars(sdk)["TracerProvider"] = SourcePrivateTracerProvider

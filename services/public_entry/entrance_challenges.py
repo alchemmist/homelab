@@ -7,6 +7,7 @@ import re
 import sys
 import zlib
 from collections import defaultdict
+from typing import cast
 
 import yaml
 
@@ -19,31 +20,34 @@ FRONT = "entrance-fleet-challenge"
 SPACE = "traefik-edge"
 
 
-def inventory():
+def inventory() -> "dict[tuple[str, str], set[str]]":
     """Use only the namespace that owns each reviewed TLS source, not reader aliases."""
-    sources = defaultdict(set)
-    all_names = set()
+    sources: dict[tuple[str, str], set[str]] = defaultdict(set)
+    all_names: set[str] = set()
     for ns, entries in yaml.safe_load(CATALOG.read_text())["hosts"].items():
         for host, plan in entries.items():
             if plan["dns"] != "managed" or host in PILOT:
                 continue
             if not re.fullmatch(r"(?:[a-z0-9-]+\.)*alchemmist\.xyz", host):
-                raise ValueError("foreign or unsafe managed name")
+                message = "foreign or unsafe managed name"
+                raise ValueError(message)
             all_names.add(host)
             if "tlsSourceName" in plan:
                 sources[ns, plan["tlsSourceName"]].add(host)
     names = [h for group in sources.values() for h in group]
     if len(set(names)) != len(names) or set(names) != all_names:
-        raise ValueError("missing or ambiguous TLS owner")
+        message = "missing or ambiguous TLS owner"
+        raise ValueError(message)
     return sources
 
 
-def documents():
+def documents() -> "list[dict[str, object]]":
     """Reuse the wire-tested single-host contract; keep each virtual server literal."""
     hosts = sorted(h for group in inventory().values() for h in group)
     hashes = [str(zlib.adler32(h.encode())) for h in hosts]
     if len(set(hashes)) != len(hashes):
-        raise ValueError("solver hash collision")
+        message = "solver hash collision"
+        raise ValueError(message)
     template = (
         (PRIVATE / "monori-challenge-path.yaml")
         .read_text()
@@ -55,10 +59,11 @@ def documents():
     conf = cm["data"]["nginx.conf"]
     prefix, sep, suffix = conf.partition("  server {\n    listen 8080;\n")
     if not sep or not suffix.endswith("}\n"):
-        raise ValueError("unexpected bridge template")
-    blocks = []
-    services = []
-    rules = []
+        message = "unexpected bridge template"
+        raise ValueError(message)
+    blocks: list[str] = []
+    services: list[dict[str, object]] = []
+    rules: list[dict[str, object]] = []
     for host, domain in zip(hosts, hashes, strict=True):
         name = "entrance-solver-" + domain
         service = copy.deepcopy(sol)
@@ -74,8 +79,10 @@ def documents():
         rule["host"] = host
         rules.append(rule)
 
-    def cohort(selector):
-        del selector["matchLabels"]["acme.cert-manager.io/http-domain"]
+    def cohort(selector: "dict[str, object]") -> None:
+        """Retarget one network-policy selector at the whole fleet solver cohort."""
+        match_labels = cast("dict[str, object]", selector["matchLabels"])
+        del match_labels["acme.cert-manager.io/http-domain"]
         selector["matchExpressions"] = [
             {
                 "key": "acme.cert-manager.io/http-domain",
@@ -97,13 +104,11 @@ def documents():
     return [*services, incoming, access, cm, dep, svc, route]
 
 
-def certificates():
+def certificates() -> "list[dict[str, object]]":
     """Keep the existing owner/SAN grouping, but never consume or replace old keys."""
-    result = []
+    result: list[dict[str, object]] = []
     for (ns, source), hosts in sorted(inventory().items()):
-        name = (
-            "entrance-" + hashlib.sha256((ns + "/" + source).encode()).hexdigest()[:16]
-        )
+        name = "entrance-" + hashlib.sha256((ns + "/" + source).encode()).hexdigest()[:16]
         result.append(
             {
                 "apiVersion": "cert-manager.io/v1",
@@ -129,7 +134,8 @@ def certificates():
     return result
 
 
-def main():
+def main() -> None:
+    """Emit one stage's fleet challenge manifests to stdout."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stage", choices=["paths", "certificates"])
     args = parser.parse_args()

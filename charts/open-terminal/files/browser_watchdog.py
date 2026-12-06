@@ -9,9 +9,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Never, override
+from typing import Never, cast, override
 
 ProcessIdentity = tuple[int, int]
+
+logger = logging.getLogger(__name__)
 
 
 class JsonFormatter(logging.Formatter):
@@ -53,6 +55,7 @@ class Process:
 
 
 def read_process(pid: int, proc: Path = Path("/proc")) -> Process | None:
+    """Read one /proc entry into an identity record, or None when it vanishes."""
     try:
         directory = proc / str(pid)
         stat = (directory / "stat").read_text()
@@ -62,14 +65,15 @@ def read_process(pid: int, proc: Path = Path("/proc")) -> Process | None:
             for part in (directory / "cmdline").read_bytes().split(b"\0")
             if part
         )
-        executable = Path(os.readlink(directory / "exe")).name
+        executable = (directory / "exe").readlink().name
         return Process(pid, int(fields[1]), int(fields[19]), executable, args)
     except (OSError, ValueError, IndexError):
         return None
 
 
 def snapshot(proc: Path = Path("/proc")) -> dict[int, Process]:
-    result = {}
+    """Snapshot every readable process into a pid-indexed mapping."""
+    result: dict[int, Process] = {}
     for directory in proc.iterdir():
         if directory.name.isdigit():
             process = read_process(int(directory.name), proc)
@@ -79,6 +83,7 @@ def snapshot(proc: Path = Path("/proc")) -> dict[int, Process]:
 
 
 def is_test_browser(process: Process) -> bool:
+    """Match headless playwright root processes managed by the terminal chart."""
     return (
         process.executable in {"chrome", "chromium", "headless_shell", "chrome-headless-shell"}
         and any(arg == "--headless" or arg.startswith("--headless=") for arg in process.args)
@@ -89,30 +94,37 @@ def is_test_browser(process: Process) -> bool:
 
 
 def signal_process(identity: ProcessIdentity, sig: int) -> bool:
+    """Signal one process through its pidfd after revalidating the identity."""
     pid, start = identity
+    # The deployment host always exposes the Linux-only pidfd syscalls;
+    # the optional-attribute lookup keeps strict mypy on other platforms.
     try:
-        fd = os.pidfd_open(pid)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        logging.warning("browser_open_denied", extra={"event": "browser_open_denied", "pid": pid})
-        return False
-    try:
-        current = read_process(pid)
-        if current is None or current.start != start:
+        open_pidfd = getattr(os, "pidfd_open", None)
+        if open_pidfd is None:
             return False
-        signal.pidfd_send_signal(fd, sig)
-        return True
+        fd = open_pidfd(pid)
     except ProcessLookupError:
         return False
     except PermissionError:
-        logging.warning(
+        logger.warning("browser_open_denied", extra={"event": "browser_open_denied", "pid": pid})
+        return False
+    sent = False
+    try:
+        send_signal = getattr(signal, "pidfd_send_signal", None)
+        current = read_process(pid)
+        if send_signal is not None and current is not None and current.start == start:
+            send_signal(fd, sig)
+            sent = True
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        logger.warning(
             "browser_signal_denied",
             extra={"event": "browser_signal_denied", "pid": pid, "signal": sig},
         )
-        return False
     finally:
         os.close(fd)
+    return sent
 
 
 @dataclass
@@ -122,6 +134,17 @@ class Browser:
     started: float
     members: set[ProcessIdentity] = field(default_factory=set)
     terminated: float | None = None
+
+
+def expand_members(processes: Mapping[int, Process], browser: Browser) -> None:
+    """Crawl the descendant closure into the browser membership set."""
+    while True:
+        parents = {pid for pid, start in browser.members}
+        additions = {p.identity for p in processes.values() if p.ppid in parents}
+        additions -= browser.members
+        if not additions:
+            break
+        browser.members.update(additions)
 
 
 class Watchdog:
@@ -154,13 +177,7 @@ class Watchdog:
                 for identity in browser.members
                 if identity[0] in processes and processes[identity[0]].identity == identity
             }
-            while True:
-                parents = {pid for pid, start in browser.members}
-                additions = {p.identity for p in processes.values() if p.ppid in parents}
-                additions -= browser.members
-                if not additions:
-                    break
-                browser.members.update(additions)
+            expand_members(processes, browser)
             if not browser.members:
                 del self.browsers[root]
                 continue
@@ -169,7 +186,7 @@ class Watchdog:
             if browser.terminated is None:
                 browser.terminated = now
                 sig = signal.SIGTERM
-                logging.warning(
+                logger.warning(
                     "browser_expired",
                     extra={
                         "event": "browser_expired",
@@ -187,6 +204,7 @@ class Watchdog:
 
 
 def positive_setting(name: str, default: str) -> float:
+    """Read one positive finite seconds setting from the environment."""
     value = float(os.environ.get(name, default))
     if not 0 < value < float("inf"):
         message = f"{name} must be finite and positive"
@@ -195,6 +213,7 @@ def positive_setting(name: str, default: str) -> float:
 
 
 def main() -> Never:
+    """Run the watchdog loop until the process is terminated."""
     handler = logging.StreamHandler()
     handler.setFormatter(JsonFormatter())
     logging.basicConfig(level=logging.INFO, handlers=[handler])
@@ -202,9 +221,10 @@ def main() -> Never:
     interval = positive_setting("BROWSER_POLL_SECONDS", "15")
     grace = positive_setting("BROWSER_GRACE_SECONDS", "5")
     watchdog = Watchdog(lifetime, grace)
-    logging.info("watchdog_started", extra={"event": "watchdog_started"})
+    logger.info("watchdog_started", extra={"event": "watchdog_started"})
+    boottime_clock = cast("int", getattr(time, "CLOCK_BOOTTIME", time.CLOCK_MONOTONIC))
     while True:
-        watchdog.step(snapshot(), time.clock_gettime(time.CLOCK_BOOTTIME))
+        watchdog.step(snapshot(), time.clock_gettime(boottime_clock))
         time.sleep(
             min(interval, grace)
             if any(b.terminated is not None for b in watchdog.browsers.values())

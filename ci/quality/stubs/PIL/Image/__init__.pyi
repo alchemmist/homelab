@@ -112,6 +112,10 @@ class Image:
         # Name one band per image channel, which is how the gallery spots alpha.
         ...
 
+    def tobytes(self, encoder_name: str = ..., *args: object) -> bytes:
+        # Return raw pixel bytes, which the steward encoder pipes to ffmpeg.
+        ...
+
     def getexif(self) -> Exif:
         # Return the EXIF reader for this image.
         ...
@@ -144,6 +148,7 @@ class Image:
         method: int = ...,
         quality: int | None = ...,
         icc_profile: object = ...,
+        speed: int = ...,
     ) -> None:
         # Encode the image; only the WebP options the gallery sets are declared. All of
         # them stay positional-or-keyword, because Pillow spells `format` that way and
@@ -151,6 +156,17 @@ class Image:
         # of them keyword-only here would reject responsive.py's own
         # `save(buf, WEBP_FORMAT, lossless=True, ...)`, which is valid Pillow.
         ...
+
+def frombytes(mode: str, size: Sequence[int], data: bytes) -> Image:
+    # Pillow's module-level raw-image factory: build an image from a flat byte buffer.
+    # Only the shape check-llm-vision's noise-bitmap path uses is declared.
+    ...
+
+def new(mode: str, size: Sequence[int], color: object = ...) -> Image:
+    # Create a fresh image in the given mode, filled with the given colour. The
+    # authwall tests call it with a flat RGB tuple to synthesise PNG uploads; the
+    # gallery itself never creates images, so colour stays the untyped parameter.
+    ...
 
 def open(
     fp: Destination,

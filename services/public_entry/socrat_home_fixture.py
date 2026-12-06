@@ -13,7 +13,7 @@ HOST = "socrat.alchemmist.xyz"
 DRIFT = "unreviewed portal/reader composition"
 
 
-def render() -> dict:
+def render() -> "dict[str, object]":
     """Both owners must pass before emitting either prefix on this shared host."""
     verify_rustfs_owner()
     hosts = yaml.safe_load(CATALOG.read_text())["hosts"]

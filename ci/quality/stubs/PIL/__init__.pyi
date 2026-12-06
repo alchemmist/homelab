@@ -21,5 +21,9 @@
 # `PIL.Image`, not to the `Image` class that module defines.
 
 from PIL import Image as Image
+from PIL import ImageDraw as ImageDraw
 from PIL import ImageFilter as ImageFilter
+from PIL import ImageFont as ImageFont
 from PIL import ImageOps as ImageOps
+
+__version__: str

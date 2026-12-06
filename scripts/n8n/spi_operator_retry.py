@@ -13,12 +13,18 @@ import re
 import sqlite3
 import time
 from pathlib import Path
+from string import Template
 from typing import TypedDict, cast
 
 TARGETS = {
-    "08ba1f0938dd3bf6d8a03b9383b5d852255bbd16fa6c24ba6ece198c0a503af9": "LLM_CONTEXT_METADATA_TOO_LARGE",
-    "998bcead172052e72c281f3cd1d312c4f82412002ecf40232da6c6631b45e362": "UPSTREAM_TIMEOUT",
+    "08ba1f0938dd3bf6d8a03b9383b5d852255bbd16fa6c24ba6ece198c0a503af9": (
+        "LLM_CONTEXT_METADATA_TOO_LARGE"
+    ),
+    "998bcead172052e72c281f3cd1d312c4f82412002ecf40232da6c6631b45e362": ("UPSTREAM_TIMEOUT"),
 }
+RETRY_TARGET_COUNT = 2
+RETRY_STAGE = 2
+_SCAN_SQL = Template("SELECT * FROM main.$table ORDER BY $order")
 NONCE = "spi-two-target-retry-08ba-998b-20261107-v1"
 AUDIT = "operator_retry_audit"
 
@@ -84,7 +90,7 @@ def ordered_table_scan(c: sqlite3.Connection, name: str) -> sqlite3.Cursor:
             msg = "all rowid aliases shadowed: unsupported schema"
             raise ValueError(msg)
         order = quoted(alias)
-    sql = "SELECT * FROM main." + q + " ORDER BY " + order
+    sql = _SCAN_SQL.substitute(table=q, order=order)
     plan = list(c.execute("EXPLAIN QUERY PLAN " + sql))
     if not plan or any("TEMP B-TREE" in r[3].upper() for r in plan):
         msg = "table scan requires temporary sort"
@@ -103,11 +109,14 @@ def table_hashes(
         # Whole rows, streamed in stable btree order within BEGIN IMMEDIATE.
         # Memory is bounded by a row and its serialized representation.
         h = hashlib.sha256()
-        for row in ordered_table_scan(c, name):
-            if name == "jobs" and original_jobs and row["id"] in original_jobs:
-                row = [original_jobs[row["id"]][k] for k in row.keys()]
+        for scanned in ordered_table_scan(c, name):
+            if name == "jobs" and original_jobs and scanned["id"] in original_jobs:
+                columns = tuple(scanned.keys())
+                values = [original_jobs[cast("str", scanned["id"])][k] for k in columns]
+            else:
+                values = list(scanned)
             h.update(
-                packed([{"blob": v.hex()} if isinstance(v, bytes) else v for v in row]).encode()
+                packed([{"blob": v.hex()} if isinstance(v, bytes) else v for v in values]).encode()
                 + b"\n"
             )
         result[name] = h.hexdigest()
@@ -127,7 +136,7 @@ def _checked_manifest(manifest: object) -> tuple[str, list[dict[object, object]]
     rows = manifest.get("rows")
     if (
         not isinstance(rows, list)
-        or len(rows) != 2
+        or len(rows) != RETRY_TARGET_COUNT
         or any(not isinstance(r, dict) for r in rows)
         or {r.get("id") for r in rows} != set(TARGETS)
     ):
@@ -148,7 +157,7 @@ def authorize(a: _Authorization) -> None:
         a.get("authorization_text") != "Да, все рзрешаю"
         or a.get("nonce") != NONCE
         or set(a.get("job_ids", [])) != set(TARGETS)
-        or len(a["job_ids"]) != 2
+        or len(a["job_ids"]) != RETRY_TARGET_COUNT
         or not a.get("reason")
         or not a.get("recorded_at")
         or a.get("supervisor_run_id") != "497906c9-c254-4586-9762-e1aa195b8f24"
@@ -160,12 +169,12 @@ def authorize(a: _Authorization) -> None:
 
 def _require_retryable(row: dict[str, object], error: str) -> None:
     """Refuse unless the row is dead, unleased, and matches the reviewed failure."""
-    if row["state"] == "complete" and row["stage"] == 2:
+    if row["state"] == "complete" and row["stage"] == RETRY_STAGE:
         msg = "already complete: skip, never rerun"
         raise ValueError(msg)
     if (
         row["state"] != "dead"
-        or row["stage"] != 2
+        or row["stage"] != RETRY_STAGE
         or row["lease"] != 0
         or row["error"] != error
         or row["intent"] is not None
@@ -200,18 +209,28 @@ def _reviewed_selected_rows(c: sqlite3.Connection, rows: list[dict[object, objec
 
 def _require_fresh_audit(c: sqlite3.Connection) -> None:
     """Refuse execution if the once-only authorization nonce is already recorded."""
-    if AUDIT in {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}:
-        if c.execute(
-            "SELECT 1 FROM operator_retry_audit WHERE nonce=? LIMIT 1", (NONCE,)
-        ).fetchone():
-            msg = "authorization nonce already consumed"
-            raise ValueError(msg)
+    tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if AUDIT not in tables:
+        return
+    if c.execute("SELECT 1 FROM operator_retry_audit WHERE nonce=? LIMIT 1", (NONCE,)).fetchone():
+        msg = "authorization nonce already consumed"
+        raise ValueError(msg)
 
 
 def _prepare_audit(c: sqlite3.Connection) -> tuple[list[object], list[_AuditEntry]]:
     """Create the immutable audit table/triggers and snapshot the prior state."""
     c.execute(
-        "CREATE TABLE IF NOT EXISTS operator_retry_audit (nonce TEXT NOT NULL, job_id TEXT NOT NULL, authorization_hash TEXT NOT NULL, pre_row_hash TEXT NOT NULL, executed_at REAL NOT NULL, reason TEXT NOT NULL, explicit_change TEXT NOT NULL, manifest_digest TEXT NOT NULL, post_row_hash TEXT NOT NULL, PRIMARY KEY(nonce,job_id))"
+        "CREATE TABLE IF NOT EXISTS operator_retry_audit ("
+        "nonce TEXT NOT NULL, "
+        "job_id TEXT NOT NULL, "
+        "authorization_hash TEXT NOT NULL, "
+        "pre_row_hash TEXT NOT NULL, "
+        "executed_at REAL NOT NULL, "
+        "reason TEXT NOT NULL, "
+        "explicit_change TEXT NOT NULL, "
+        "manifest_digest TEXT NOT NULL, "
+        "post_row_hash TEXT NOT NULL, "
+        "PRIMARY KEY(nonce,job_id))"
     )
     for action in ("UPDATE", "DELETE"):
         name = "operator_retry_audit_no_" + action.lower()
@@ -228,7 +247,7 @@ def _prepare_audit(c: sqlite3.Connection) -> tuple[list[object], list[_AuditEntr
         elif existing[0] != sql:
             msg = "audit immutability schema mismatch"
             raise ValueError(msg)
-    if c.execute("SELECT count(*) FROM operator_retry_audit").fetchone()[0] + 2 > 2:
+    if c.execute("SELECT count(*) FROM operator_retry_audit").fetchone()[0]:
         msg = "bounded audit full"
         raise ValueError(msg)
     audit_schema = list(
@@ -275,6 +294,15 @@ def _mutate_reviewed_rows(
     return now
 
 
+def _require_only_target_mutation(
+    c: sqlite3.Connection, rows: list[_Job], before: dict[str, str]
+) -> None:
+    """Re-hash every table and refuse any mutation outside the reviewed rows."""
+    if table_hashes(c, {cast("str", r["id"]): r for r in rows}) != before:
+        msg = "non-authorized row/table mutation"
+        raise ValueError(msg)
+
+
 def _verify_targets(c: sqlite3.Connection, rows: list[_Job], now: float) -> None:
     """Confirm only the two reviewed rows now hold the retry state."""
     expected = {r["id"]: dict(r, state="retry", available=now, updated=now) for r in rows}
@@ -304,6 +332,7 @@ def _verify_audit_state(
 def retry(
     path: str | Path,
     authorization: _Authorization,
+    *,
     execute: bool = False,
     manifest: object = None,
 ) -> dict[str, object]:
@@ -335,9 +364,7 @@ def retry(
         # Normalize only the two already-verified selected rows while hashing;
         # no compensating UPDATEs or history rewrites are performed.
         now = _mutate_reviewed_rows(c, rows, authorization, bound, expected_audit)
-        if table_hashes(c, {cast("str", r["id"]): r for r in rows}) != before:
-            msg = "non-authorized row/table mutation"
-            raise ValueError(msg)
+        _require_only_target_mutation(c, rows, before)
         _verify_targets(c, rows, now)
         _verify_audit_state(c, expected_audit, audit_schema)
         c.commit()
@@ -361,11 +388,11 @@ def main() -> None:
     p.add_argument("--target-manifest", required=True)
     p.add_argument("--execute", action="store_true")
     a = p.parse_args()
-    with open(a.authorization) as f:
+    with Path(a.authorization).open() as f:
         auth = json.load(f)
-    with open(a.target_manifest) as f:
+    with Path(a.target_manifest).open() as f:
         manifest = json.load(f)
-    print(packed(retry(a.database, auth, a.execute, manifest)))
+    print(packed(retry(a.database, auth, execute=a.execute, manifest=manifest)))
 
 
 if __name__ == "__main__":

@@ -45,7 +45,7 @@ must then agree in the same transaction. Namespace teardown removes the mount,
 and the fixture directory is temporary. This requires passwordless `sudo -n`
 for `unshare` on Linux; do not use a live worker or operator database.
 
-For manual reproduction outside the fast suite, run tests/test_spi_operator_hash.py with SPI_SORT_FIXTURE pointing at that
+For manual reproduction outside the fast suite, run tests/fast/test_spi_operator_hash.py with SPI_SORT_FIXTURE pointing at that
 read-only synthetic fixture and SQLITE_TMPDIR=/tmp in that constrained container.
 The fixture is not repository content. No production rows or private manifests
 were copied, printed, regenerated, or modified. Do not rerun the failed live

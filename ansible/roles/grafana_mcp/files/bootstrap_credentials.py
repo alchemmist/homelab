@@ -8,10 +8,11 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import cast
 
 NAMESPACE = "cattle-monitoring-system"
-SECRET_NAME = "grafana-mcp-credentials"
+MCP_CREDENTIALS_RESOURCE = "grafana-mcp-credentials"
 ACCOUNT_NAME = "socrat-mcp"
 KUBECTL = ["k3s", "kubectl", "--kubeconfig", "/etc/rancher/k3s/k3s.yaml"]
 
@@ -29,6 +30,7 @@ def kubectl(arguments: list[str], payload: object | None = None) -> dict[str, ob
         capture_output=True,
         env=dict(os.environ, K3S_CONFIG_FILE="/dev/null"),
         timeout=45,
+        check=False,
     )
     if result.returncode:
         msg = "Kubernetes operation failed"
@@ -84,8 +86,14 @@ def decode_secret(secret: object) -> dict[str, str]:
         return {}
 
 
-def bootstrap(grafana, existing_secret, persist, has_admin=True):
-    """Document the bootstrap operation."""
+def bootstrap(
+    grafana: Grafana,
+    existing_secret: object,
+    persist: Callable[[dict[str, object]], object],
+    *,
+    has_admin: bool = True,
+) -> dict[str, object]:
+    """Bootstrap the Grafana MCP service account and credential secret."""
     values = decode_secret(existing_secret)
     if not has_admin:
         if not all(
@@ -98,7 +106,7 @@ def bootstrap(grafana, existing_secret, persist, has_admin=True):
     accounts = grafana.request("GET", "/api/serviceaccounts/search?query=socrat-mcp&perpage=100")
     matches = [
         account
-        for account in accounts.get("serviceAccounts", [])
+        for account in cast("list[dict[str, object]]", accounts.get("serviceAccounts", []))
         if account["name"] == ACCOUNT_NAME
     ]
     if len(matches) > 1:
@@ -129,13 +137,19 @@ def bootstrap(grafana, existing_secret, persist, has_admin=True):
     ):
         try:
             grafana.request("GET", "/api/org", token=values["grafana-token"])
-            return {"changed": changed}
         except BootstrapError:
             pass
+        else:
+            return {"changed": changed}
     return {"changed": _issue_credentials(grafana, account_id, values, persist)}
 
 
-def _issue_credentials(grafana, account_id, values, persist) -> bool:
+def _issue_credentials(
+    grafana: Grafana,
+    account_id: str,
+    values: dict[str, str],
+    persist: Callable[[dict[str, object]], object],
+) -> bool:
     """Create a fresh Grafana token, persist the Secret, and revoke on failure."""
     token = grafana.request(
         "POST",
@@ -143,12 +157,12 @@ def _issue_credentials(grafana, account_id, values, persist) -> bool:
         {"name": "socrat-mcp-" + secrets.token_hex(8), "secondsToLive": 0},
     )
     try:
-        grafana.request("GET", "/api/org", token=token["key"])
+        grafana.request("GET", "/api/org", token=cast("str", token["key"]))
         persist(
             {
                 "apiVersion": "v1",
                 "kind": "Secret",
-                "metadata": {"name": SECRET_NAME, "namespace": NAMESPACE},
+                "metadata": {"name": MCP_CREDENTIALS_RESOURCE, "namespace": NAMESPACE},
                 "type": "Opaque",
                 "stringData": {
                     "grafana-token": token["key"],
@@ -157,12 +171,12 @@ def _issue_credentials(grafana, account_id, values, persist) -> bool:
                 },
             }
         )
-    except Exception:
+    except (BootstrapError, RuntimeError, OSError, TimeoutError, ValueError, KeyError):
         try:
             grafana.request(
                 "DELETE", "/api/serviceaccounts/" + account_id + "/tokens/" + str(token["id"])
             )
-        except Exception:
+        except (BootstrapError, RuntimeError, OSError, TimeoutError, ValueError, KeyError):
             msg = "Credential persistence failed; newly created token cleanup also failed"
             raise BootstrapError(msg) from None
         msg = "Credential persistence failed; newly created token revoked"
@@ -190,7 +204,16 @@ def main() -> int:
             credentials.get("admin_password", ""),
         )
         secret = kubectl(
-            ["-n", NAMESPACE, "get", "secret", SECRET_NAME, "--ignore-not-found", "-o", "json"]
+            [
+                "-n",
+                NAMESPACE,
+                "get",
+                "secret",
+                MCP_CREDENTIALS_RESOURCE,
+                "--ignore-not-found",
+                "-o",
+                "json",
+            ]
         )
         result = bootstrap(
             grafana,
@@ -202,7 +225,15 @@ def main() -> int:
             has_admin=bool(credentials.get("admin_user") and credentials.get("admin_password")),
         )
         print(json.dumps(result))
-    except Exception as error:
+    except (
+        BootstrapError,
+        OSError,
+        ValueError,
+        KeyError,
+        StopIteration,
+        TimeoutError,
+        subprocess.SubprocessError,
+    ) as error:
         print(
             json.dumps(
                 {

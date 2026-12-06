@@ -105,6 +105,12 @@ def main():
             "/dev/null",
         )
 
+    def client_wire():
+        if os.environ.get("LAB_NL_WIRE") == "1":
+            cmd(
+                "ip", "netns", "exec", "voter-udp", "python3", "-I", "/run/wire-peer.py"
+            )
+
     def handback(session):
         def held():
             assert (
@@ -126,7 +132,36 @@ def main():
         expected_uid = waiting[0]["metadata"]["uid"]
         owner(native)
         panel(native)
+        client_wire()
+        owner(native)
         held()
+        if os.environ.get("LAB_NL_WIRE") == "1":
+            monitor = sp.Popen(
+                ["ip", "netns", "exec", "voter-udp", "python3", "-I", "/run/monitor.py"]
+            )
+
+            def evidence():
+                lines = (
+                    Path("/run/wire-samples").read_text().splitlines()
+                    if Path("/run/wire-samples").exists()
+                    else []
+                )
+                return {
+                    proto: [
+                        float(t)
+                        for row in lines
+                        if len(words := row.split()) == 3
+                        for name, t, ok in [words]
+                        if name == proto and ok == "1"
+                    ]
+                    for proto in ("wg", "awg")
+                }
+
+            deadline = time.monotonic() + 8
+            while min(map(len, evidence().values())) < 3:
+                held()
+                assert monitor.poll() is None and time.monotonic() < deadline
+                time.sleep(0.1)
         start = time.monotonic()
         cmd("systemctl", "stop", "nl-commission-native")
         assert not Path("/proc", str(native)).exists()
@@ -144,7 +179,15 @@ def main():
             status = pod[0]["status"].get("containerStatuses", [{}])[0]
             cid = status.get("containerID", "").removeprefix("containerd://")
             if cid and status.get("ready") and "running" in status.get("state", {}):
-                info = json.loads(read("k3s", "crictl", "inspect", cid))
+                info = json.loads(
+                    read(
+                        "k3s",
+                        "crictl",
+                        "--config=/var/tmp/real-writer.snNve0nj/k3s/agent/etc/crictl.yaml",
+                        "inspect",
+                        cid,
+                    )
+                )
                 pid = int(info["info"]["pid"])
                 assert (
                     info["status"]["labels"]["io.kubernetes.pod.uid"]
@@ -169,8 +212,33 @@ def main():
                     continue
                 owner(pid)
                 panel(pid)
+                if os.environ.get("LAB_NL_WIRE") == "1":
+                    while not all(
+                        any(t > start for t in values) for values in evidence().values()
+                    ):
+                        held()
+                        assert monitor.poll() is None and time.monotonic() - start < 45
+                        time.sleep(0.1)
+                    Path("/run/wire-monitor-stop").touch(exist_ok=False)
+                    assert monitor.wait(6) == 0
+                    for proto, values in evidence().items():
+                        left = max(t for t in values if t <= start)
+                        right = min(t for t in values if t > start)
+                        print(
+                            f"{proto}: bounding reply gap {right - left:.3f}s",
+                            flush=True,
+                        )
+                client_wire()
                 owner(pid)
-                current = json.loads(read("k3s", "crictl", "inspect", cid))
+                current = json.loads(
+                    read(
+                        "k3s",
+                        "crictl",
+                        "--config=/var/tmp/real-writer.snNve0nj/k3s/agent/etc/crictl.yaml",
+                        "inspect",
+                        cid,
+                    )
+                )
                 assert (
                     current["status"]["state"] == "CONTAINER_RUNNING"
                     and int(current["info"]["pid"]) == pid
@@ -210,9 +278,15 @@ def main():
             if (d / "pid").exists():
                 break
             time.sleep(0.05)
-        w = W({"persistent_witness": True})
-        w.warm_return = handback
-        assert w.coordinated_return() == {"mode": "kubernetes", "warm_return": True}
+
+        class FixtureTimer(W):
+            def _voter_tick(self):
+                return self.coordinated_return(workload_transfer=handback)
+
+        w = FixtureTimer(
+            {"persistent_witness": True, "timer_policy": "workload-only-v1"}
+        )
+        assert w.tick() == {"mode": "kubernetes", "warm_return": True}
         assert not claim.exists()
         print("Acknowledged coordinator release after handback")
     finally:

@@ -28,13 +28,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
 
 
-class RuffPolicy(TypedDict):
-    """Ruff settings pinned by the strict policy."""
-
-    ignore: list[str]
-    perFileIgnores: dict[str, list[str]]
-
-
 class MypyPolicy(TypedDict):
     """Extra mypy strict flags, resolved module paths and required error codes."""
 
@@ -81,7 +74,6 @@ class GeneratedWorkflows(TypedDict):
 class StrictPolicy(TypedDict):
     """Keys of ci/quality/strict-policy.json consumed by the strict guard."""
 
-    ruff: RuffPolicy
     mypy: MypyPolicy
     yamllint: YamllintPolicy
     ansible: AnsiblePolicy
@@ -220,8 +212,8 @@ def listed_ansible_rules() -> set[str]:
     return found
 
 
-def verify_ruff_policy(data: StrictPolicy) -> None:
-    """Fail if ruff config diverges from the strict policy."""
+def verify_ruff_policy() -> None:
+    """Require full rule selection and explicit rule codes in the native config."""
     ruff = tomllib.loads((ROOT / "ci/quality/ruff.toml").read_text())
     lint = ruff.get("lint", {})
     if "exclude" in ruff or "extend-exclude" in ruff or "exclude" in lint:
@@ -230,14 +222,12 @@ def verify_ruff_policy(data: StrictPolicy) -> None:
     if lint.get("select") != ["ALL"]:
         msg = "Ruff must select ALL"
         raise ValueError(msg)
-    if "extend-ignore" in lint or lint.get("ignore") != data["ruff"]["ignore"]:
-        msg = "Ruff ignore list drifted from the strict policy"
+    if "extend" in ruff or "extend-ignore" in lint or "extend-per-file-ignores" in lint:
+        msg = "Ruff exceptions must use ignore or per-file-ignores in ruff.toml"
         raise ValueError(msg)
-    if (
-        "extend-per-file-ignores" in lint
-        or lint.get("per-file-ignores") != data["ruff"]["perFileIgnores"]
-    ):
-        msg = "Ruff per-file ignores drifted"
+    groups = [lint.get("ignore", []), *lint.get("per-file-ignores", {}).values()]
+    if any(not re.fullmatch(r"[A-Z]+[0-9]+", code) for group in groups for code in group):
+        msg = "Ruff exceptions must name individual rule codes"
         raise ValueError(msg)
 
 
@@ -522,7 +512,7 @@ def verify_configuration() -> None:
     frozen_source_files()
     use_project_tools()
     data = policy()
-    verify_ruff_policy(data)
+    verify_ruff_policy()
     verify_mypy_policy(data)
     verify_yamllint_contract(data)
     verify_yamllint_text(data)

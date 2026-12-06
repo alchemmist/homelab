@@ -1,5 +1,5 @@
 ---
-serviceClusterIP: ""  # Optional fixed existing Service VIP; never a Pod/public address.
+serviceClusterIP: ""
 # Full-service image is activated only after a protected, naturally drained release.
 tokenAccountingMode: byte-bound-v1
 brokerImage:

@@ -8,6 +8,7 @@ resource FORWARD ACL for remote WG addresses. No WG configuration/AllowedIPs edi
 import importlib.util
 import re
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -21,31 +22,37 @@ NODE_ADDRESSES = {
 }
 
 
-def peer(host):
+def peer(host: str) -> "list[object]":
+    """Render one node's peer manifests with server routes left enabled."""
     if host not in HOSTS:
         msg = "existing reviewed node required"
         raise ValueError(msg)
     spec = importlib.util.spec_from_file_location(
         "node_peer", ROOT / "scripts/netbird-host-peer.py"
     )
+    if spec is None or spec.loader is None:
+        msg = "cannot load the staged node peer renderer"
+        raise RuntimeError(msg)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     docs = module.peer(host, admin_mesh=True)
     for entry in docs[1]["spec"]["template"]["spec"]["containers"][0]["env"]:
         if entry["name"] == "NB_DISABLE_SERVER_ROUTES":
             entry["value"] = "false"
-    return docs
+    return cast("list[object]", docs)
 
 
-def reviewed_id(value):
-    return (
+def reviewed_id(value: object) -> bool:
+    """Accept only honest non-reserved NetBird object ids."""
+    return bool(
         isinstance(value, str)
         and re.fullmatch(r"[A-Za-z0-9_-]+", value)
         and value.lower() not in ("all", "default")
     )
 
 
-def router_body(node_group):
+def router_body(node_group: object) -> "dict[str, object]":
+    """Return the reviewed routing peer body referencing exact node agents."""
     if not reviewed_id(node_group):
         msg = "dedicated API group containing exact node agents required"
         raise ValueError(msg)
@@ -57,7 +64,8 @@ def router_body(node_group):
     }
 
 
-def admin_input_policy(jwt_group, node_group):
+def admin_input_policy(jwt_group: object, node_group: object) -> "dict[str, object]":
+    """Accept own-node INPUT only for the genuine admin JWT group."""
     if not reviewed_id(jwt_group) or not reviewed_id(node_group) or jwt_group == node_group:
         msg = "separate genuine admin JWT and exact node destinations required"
         raise ValueError(msg)
@@ -79,7 +87,8 @@ def admin_input_policy(jwt_group, node_group):
     }
 
 
-def pilot_input_policy(jwt_group, node2_destination):
+def pilot_input_policy(jwt_group: object, node2_destination: object) -> "dict[str, object]":
+    """Accept pilot SSH input to socrat-2 from a dedicated JWT group."""
     if (
         not reviewed_id(jwt_group)
         or not reviewed_id(node2_destination)
@@ -106,7 +115,8 @@ def pilot_input_policy(jwt_group, node2_destination):
     }
 
 
-def manifests():
+def manifests() -> "list[object]":
+    """Render every staged node's peer manifests in reviewed order."""
     return [doc for host in HOSTS for doc in peer(host)]
 
 

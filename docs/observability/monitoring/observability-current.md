@@ -24,7 +24,7 @@ disk pressure, the deadline is not shortened. The separate old NFS archive is
 not part of this cleanup.
 
 Implementation: [publication and receipts](../../../charts/thanos/files/hour_copy.py),
-[conditions and markers](../../../charts/thanos/files/tier.py), [tests](../../../tests/test_thanos_tiers.py).
+[conditions and markers](../../../charts/thanos/files/tier.py), [tests](../../../tests/fast/test_thanos_tiers.py).
 To stop new markers set `APPLY_TIER_MARKS=false` in the CronJob template; this will
 **not** cancel markers already created. After Store load or compaction, another
 pass may be needed. Look for `mark deletion <ULID>` and check the remaining block;

@@ -5,30 +5,44 @@ Nothing secret is printed. Existing secret values are kept.
 """
 
 import base64
+import importlib.util
 import json
 import os
+import secrets
 import subprocess
 import sys
 from pathlib import Path
 
 BASE = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sync import CONFIG, api
+
+SPEC = importlib.util.spec_from_file_location("n8n_sync", Path(__file__).with_name("sync.py"))
+if SPEC is None or SPEC.loader is None:
+    failure = "n8n sync helper missing or unloadable"
+    raise SystemExit(failure)
+sync = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(sync)
+CONFIG = sync.CONFIG
+api = sync.api
 
 
-def kubectl(*args, input_text=None) -> str:
-    result = subprocess.run(["kubectl", *args], input=input_text, text=True, capture_output=True)
+def kubectl(*args: str, input_text: str | None = None) -> str:
+    """Run one kubectl invocation and return its standard output."""
+    result = subprocess.run(
+        ["kubectl", *args], input=input_text, text=True, capture_output=True, check=False
+    )
     if result.returncode:
         raise RuntimeError("kubectl failed: " + " ".join(args[:3]))
     out: str = result.stdout
     return out
 
 
-def secret(namespace, name) -> dict[str, str] | None:
+def secret(namespace: str, name: str) -> "dict[str, str] | None":
+    """Read one Kubernetes secret and return its decoded data, if present."""
     result = subprocess.run(
         ["kubectl", "-n", namespace, "get", "secret", name, "-o", "json"],
         text=True,
         capture_output=True,
+        check=False,
     )
     if result.returncode:
         return None
@@ -36,7 +50,8 @@ def secret(namespace, name) -> dict[str, str] | None:
     return {key: base64.b64decode(value).decode() for key, value in data.items()}
 
 
-def apply_secret(namespace, name, data) -> None:
+def apply_secret(namespace: str, name: str, data: "dict[str, str]") -> None:
+    """Apply one namespaced Secret carrying the given string data."""
     obj = {
         "apiVersion": "v1",
         "kind": "Secret",
@@ -48,15 +63,21 @@ def apply_secret(namespace, name, data) -> None:
 
 
 def ensure_worker() -> str:
+    """Return a valid worker token, minting secret and LiteLLM key when absent."""
     current = secret("automation", "wiki-openapi")
     if current and current.get("WORKER_TOKEN") and current.get("LITELLM_KEY"):
         return current["WORKER_TOKEN"]
-    import secrets as pysecrets
 
     remote = r"""
 import json, os, urllib.request
-body={"key_alias":"socrat-wiki-openapi","models":["qwen3.8-27b"],"rpm_limit":3,"tpm_limit":30000,"max_parallel_requests":1,"metadata":{"purpose":"wiki openapi pull request cleanup"}}
-req=urllib.request.Request("http://127.0.0.1:4000/key/generate", data=json.dumps(body).encode(), headers={"Authorization":"Bearer "+os.environ["LITELLM_MASTER_KEY"],"Content-Type":"application/json"})
+body={"key_alias":"socrat-wiki-openapi","models":["qwen3.8-27b"],
+    "rpm_limit":3,"tpm_limit":30000,
+    "max_parallel_requests":1,
+    "metadata":{"purpose":"wiki openapi pull request cleanup"}}
+req=urllib.request.Request("http://127.0.0.1:4000/key/generate",
+    data=json.dumps(body).encode(),
+    headers={"Authorization":"Bearer "+os.environ["LITELLM_MASTER_KEY"],
+    "Content-Type":"application/json"})
 with urllib.request.urlopen(req, timeout=30) as r:
     print(json.load(r)["key"])
 """
@@ -79,17 +100,19 @@ with urllib.request.urlopen(req, timeout=30) as r:
     if not key.startswith("sk-"):
         msg = "LiteLLM key was not created"
         raise RuntimeError(msg)
-    token = pysecrets.token_urlsafe(40)
+    token = secrets.token_urlsafe(40)
     apply_secret("automation", "wiki-openapi", {"WORKER_TOKEN": token, "LITELLM_KEY": key})
     return token
 
 
 def ensure_github_slot() -> None:
+    """Keep a placeholder GitHub App credential Secret for the wiki worker."""
     if secret("automation", "wiki-openapi-github") is None:
         apply_secret("automation", "wiki-openapi-github", {"token": "pending"})
 
 
-def sync_workflow(worker_token) -> None:
+def sync_workflow(worker_token: str) -> None:
+    """Upload the reviewed inactive wiki workflow into the private n8n API."""
     blog = json.loads((CONFIG / "blog-credentials.json").read_text())
     path = CONFIG / "wiki-openapi-credentials.json"
     mapping = json.loads(path.read_text()) if path.exists() else {}
@@ -132,6 +155,7 @@ def sync_workflow(worker_token) -> None:
 
 
 def main() -> None:
+    """Provision the wiki worker secrets and sync its inactive workflow."""
     token = ensure_worker()
     ensure_github_slot()
     subprocess.run([sys.executable, str(BASE / "scripts/wiki_openapi/deploy.py")], check=True)

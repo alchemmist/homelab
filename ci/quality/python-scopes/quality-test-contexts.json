@@ -1,4 +1,4 @@
 {
-  "include": ["tests/test_quality*.py"],
+  "include": ["tests/**/test_quality*.py"],
   "rules": ["SIM117"]
 }

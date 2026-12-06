@@ -13,12 +13,17 @@ import socket
 import subprocess
 import sys
 from pathlib import Path
+from typing import cast
 
 CONFIG = Path("/etc/wireguard/wg-socrat.conf")
 INTERFACE = "wg-socrat"
+UNDERLAY_RULE_PREF = 30183
+UNDERLAY_TABLE = "183"
+DIRECT_LAN_ENDPOINT_HOST = "109.173.40.247:51830"
 
 
 def configured_endpoints(text: str) -> dict[str, str]:
+    """Collect the configured pinned peers and their fixed endpoints."""
     parts = re.split(r"(?m)(?=^\[Peer\]\s*$)", text)
     found: dict[str, str] = {}
     for part in parts:
@@ -36,7 +41,8 @@ def configured_endpoints(text: str) -> dict[str, str]:
 
 
 def runtime_endpoints(text: str) -> dict[str, str]:
-    found = {}
+    """Parse `wg show` endpoint lines into the live peer endpoints."""
+    found: dict[str, str] = {}
     for line in text.splitlines():
         key, _, value = line.partition("\t")
         if not value:
@@ -49,6 +55,7 @@ def runtime_endpoints(text: str) -> dict[str, str]:
 def drifts(
     configured: dict[str, str], runtime: dict[str, str]
 ) -> list[tuple[str, str, str | None]]:
+    """List every pinned peer whose runtime endpoint drifted from the config."""
     return [
         (key, want, runtime.get(key))
         for key, want in configured.items()
@@ -56,23 +63,27 @@ def drifts(
     ]
 
 
-def home_underlay(wanted):
+def home_underlay(wanted: "dict[str, str]") -> None:
     """Prefer direct WG transport only on worker 3's verified home Wi-Fi LAN."""
     if (
         socket.gethostname().split(".")[0] != "socrat-3"
-        or "109.173.40.247:51830" not in wanted.values()
+        or DIRECT_LAN_ENDPOINT_HOST not in wanted.values()
     ):
         return
 
-    def ip(*args):
-        return json.loads(subprocess.check_output(["ip", "-j", *args], text=True))
+    def ip(*args: str) -> "list[dict[str, object]]":
+        """Query the ip utility's JSON output once for the given arguments."""
+        return cast(
+            "list[dict[str, object]]",
+            json.loads(subprocess.check_output(["ip", "-j", *args], text=True)),
+        )
 
     dev = "wlp1s0"
     gateway = "192.168.0.1"
     home = any(
         r.get("dev") == dev and r.get("gateway") == gateway for r in ip("route", "show", "default")
     ) and any(
-        r.get("lladdr", "").lower() == "48:29:e4:83:22:f0" and r.get("dev") == dev
+        str(r.get("lladdr", "")).lower() == "48:29:e4:83:22:f0" and r.get("dev") == dev
         for r in ip("neigh", "show", "to", gateway)
     )
     if not home:
@@ -80,14 +91,14 @@ def home_underlay(wanted):
     subnet = "192.168.0.23/32"
     subprocess.run(["ip", "route", "replace", "table", "183", subnet, "dev", dev], check=True)
     rules = ip("rule", "show")
-    if not any(r.get("priority") == 30183 for r in rules):
+    if not any(r.get("priority") == UNDERLAY_RULE_PREF for r in rules):
         subprocess.run(
             [
                 "ip",
                 "rule",
                 "add",
                 "pref",
-                "30183",
+                str(UNDERLAY_RULE_PREF),
                 "to",
                 subnet,
                 "ipproto",
@@ -95,7 +106,7 @@ def home_underlay(wanted):
                 "dport",
                 "51830",
                 "lookup",
-                "183",
+                UNDERLAY_TABLE,
             ],
             check=True,
         )
@@ -105,6 +116,7 @@ def home_underlay(wanted):
 
 
 def main() -> None:
+    """Reset configured WireGuard peer endpoints that roamed in-tunnel."""
     text = CONFIG.read_text()
     if re.search(r"(?mi)^SaveConfig\s*=\s*true\s*$", text):
         print(json.dumps({"reset": 0, "skipped": "SaveConfig"}))

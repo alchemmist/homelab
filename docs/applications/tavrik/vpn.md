@@ -83,7 +83,7 @@ prepare `tavrik-app-vpn` with the original application keys and **only** the two
 endpoint changes. Verify loopback host and port privately; do not dump the DSN,
 Secret YAML, environment or client config to tickets. Plain LDAP is permitted
 only for the approved local forward, not an arbitrary remote `ldap://` URL.
-Run `uv run pytest -q tests/test_tavrik_chart.py`. Schedule the first rollout
+Run `uv run pytest -q tests/medium/test_tavrik_chart.py`. Schedule the first rollout
 with the owner: `Recreate` stops the previous web Pod before starting the new one.
 
 | Symptom | First check and action |

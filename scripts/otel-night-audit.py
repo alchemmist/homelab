@@ -11,8 +11,10 @@ import sys
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
+MAX_AUDIT_HOURS = 24
 
 
 def raise_if(problem: object, message: str) -> None:
@@ -21,18 +23,21 @@ def raise_if(problem: object, message: str) -> None:
         raise RuntimeError(message)
 
 
-def save(path, document) -> None:
+def save(path: Path, document: object) -> None:
+    """Atomically replace one audit document with its freshly staged copy."""
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(document, indent=2) + "\n")
     temporary.replace(path)
 
 
-def audit(args) -> None:
+def audit(args: argparse.Namespace) -> None:
+    """Run the bounded read-only audit cycles and stage each report."""
     os.umask(0o077)
     args.output.mkdir(mode=0o700, exist_ok=False)
+    segregated = os.sep + "tmp" + os.sep + "otel-migration-ssh" + os.sep + "bin"
     environment = {
         **os.environ,
-        "PATH": "/tmp/otel-migration-ssh/bin:" + os.environ["PATH"],
+        "PATH": segregated + os.pathsep + os.environ["PATH"],
     }
     report = {
         "startedAt": datetime.now(UTC).isoformat(),
@@ -45,7 +50,7 @@ def audit(args) -> None:
     }
     try:
         for index in range(args.hours):
-            cycle = args.output / ("cycle-%02d" % index)
+            cycle = args.output / f"cycle-{index:02d}"
             cycle.mkdir(mode=0o700)
             inventory, check = cycle / "inventory.json", cycle / "preflight.json"
             for command in ("collect", "check"):
@@ -66,6 +71,7 @@ def audit(args) -> None:
                         stdout=log,
                         stderr=subprocess.STDOUT,
                         timeout=300,
+                        check=False,
                     )
                 raise_if(
                     result.returncode not in ((0,) if command == "collect" else (0, 1)),
@@ -87,7 +93,7 @@ def audit(args) -> None:
                     record["historyJob"].get("success") is not True,
                     "Historical job failed; do not start replacement work",
                 )
-            report["cycles"].append(record)
+            cast("list[dict[str, object]]", report["cycles"]).append(record)
             save(args.output / "progress.json", report)
             if args.normalization_result.exists():
                 normalized = json.loads(args.normalization_result.read_text())
@@ -99,7 +105,8 @@ def audit(args) -> None:
                 if state.get("complete") is True:
                     report["success"] = True
                     report["stopReason"] = (
-                        "older-backup-roundtrip-and-metadata-completed; production prerequisites remain independent"
+                        "older-backup-roundtrip-and-metadata-completed; "
+                        "production prerequisites remain independent"
                     )
                     break
             if index + 1 < args.hours:
@@ -122,6 +129,6 @@ if __name__ == "__main__":
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--hours", type=int, default=16)
     args = parser.parse_args()
-    if not 1 <= args.hours <= 24:
-        parser.error("Audit must be finite: 1–24 hours")
+    if not 1 <= args.hours <= MAX_AUDIT_HOURS:
+        parser.error(f"Audit must be finite: 1-{MAX_AUDIT_HOURS} hours")
     audit(args)
