@@ -43,7 +43,27 @@ and "1 remaining" figures that circulated earlier were wrong.
 `2f8e95c15`; after #874 merged (tip `2d97bda54`) the gate was re-run against that
 tip and still reports `72 targets, 761 blocking findings`, `use-namespace` = 3, and
 every per-rule count above unchanged — so 761 is the post-merge baseline, not just a
-pre-merge snapshot. (One note for anyone tracing history: the harness commit
+pre-merge snapshot.
+
+**This is a dated snapshot, not a frozen invariant — and it has since drifted.** On
+the current tip the gate reports `72 targets, 763 blocking findings`: **every** rule
+in the table above is still at its recorded count (re-verified rule-by-rule), and the
+total rose by exactly the rules *not* in the table, all of them added by unrelated
+work merged after this note:
+
+| New since | Δ | Where it came from |
+| --- | --- | --- |
+| `kube-linter-job-ttl-seconds-after-finished` | +3 | `rancher-post-delete`, `rancher-pre-upgrade`, `observer-membership` Jobs — vendored `charts/rancher` templates, already covered by the Rancher hook-Job waiver that is still owed (the *opposite* fix direction to the `cert-manager-startupapicheck` TTL fix, which *added* the field to clear a `dangling` finding) |
+| `kube-linter-dangling-servicemonitor` | +2 | `kube-prometheus-stack-apiserver`, `…-kubelet`, on the newly-added `deploy/argocd/apps/prometheus.yaml` render |
+| `schema-unavailable` | +2 | `x-ui` now renders two `admissionregistration.k8s.io/v1` `ValidatingAdmissionPolicy`(Binding) kinds that have no reviewed offline schema |
+| `kube-linter-host-pid` | +1 | node-exporter DaemonSet on the new `deploy/argocd/apps/node-exporter.yaml` render |
+| `kube-linter-env-var-secret` | +1 | wiki-runtime env secret, on the new `deploy/argocd/apps/wiki-runtime.yaml` render |
+| `cluster-admin-role-binding` | +2 | rancher, split across the plain and `kube-linter-` prefixed rule ids |
+| `kube-linter-readiness-port` | +1 | `moscow-direct-owner` — the known `traefik-moscow` `hostNetwork` design point |
+
+So the drift is +2 net across these new rule classes, while the 761 baseline itself is
+intact rule-for-rule. Re-derive before treating any single number here as live: the
+authoritative figure is whatever the gate reports, not this table. (One note for anyone tracing history: the harness commit
 `86698d951` — the `use-namespace` placeholder fix that brought `use-namespace` 18 -> 3
 — states "total 777 -> 762" in its message. Re-measuring `86698d951` in isolation does
 give 762, so that figure was correct *at that commit*. The single finding that
