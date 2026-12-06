@@ -6,26 +6,25 @@ from pathlib import Path
 import pytest
 
 CHECK = runpy.run_path(
-    str(
-        Path(__file__).resolve().parents[1]
-        / "deploy/public-web/monori-issuer-check/check.py"
-    )
+    str(Path(__file__).resolve().parents[1] / "deploy/public-web/monori-issuer-check/check.py")
 )["checked_endpoints"]
 BASE = "https://auth.socrat.alchemmist.xyz/application/o/"
-META = dict(
-    issuer=BASE + "monori/",
-    authorization_endpoint=BASE + "authorize/",
-    token_endpoint=BASE + "token/",
-    jwks_uri=BASE + "monori/jwks/",
-)
+META = {
+    "issuer": BASE + "monori/",
+    "authorization_endpoint": BASE + "authorize/",
+    "token_endpoint": BASE + "token/",
+    "jwks_uri": BASE + "monori/jwks/",
+}
 
 
-def test_native_metadata_allows_unrelated_standard_fields():
+def test_native_metadata_allows_unrelated_standard_fields() -> None:
+    """Unrelated standard metadata fields must not fail the pinned checks."""
     CHECK({**META, "response_types_supported": ["code"]})
 
 
 @pytest.mark.parametrize("field", META)
-def test_missing_or_changed_destinations_reject(field):
+def test_missing_or_changed_destinations_reject(field: str) -> None:
+    """A missing or altered pinned destination fails the metadata check."""
     for value in (
         None,
         META[field].replace("https:", "http:"),
@@ -33,25 +32,24 @@ def test_missing_or_changed_destinations_reject(field):
         META[field].replace("auth.socrat.", "other.socrat."),
         META[field].rstrip("/"),
     ):
-        with pytest.raises(ValueError, match="unexpected-oidc-endpoints"):
+        with pytest.raises(ValueError, match=r"^unexpected-oidc-endpoints$"):
             CHECK({**META, field: value})
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^unexpected-oidc-endpoints$"):
         CHECK({k: v for k, v in META.items() if k != field})
 
 
-def test_direct_service_rechecks_home_and_never_uses_cleartext():
+def test_direct_service_rechecks_home_and_never_uses_cleartext() -> None:
+    """The direct-service check re-tests HOME and never trusts cleartext."""
     module = runpy.run_path(
-        str(
-            Path(__file__).resolve().parents[1]
-            / "deploy/public-web/monori-issuer-check/check.py"
-        )
+        str(Path(__file__).resolve().parents[1] / "deploy/public-web/monori-issuer-check/check.py")
     )
-    observed = []
+    observed: list[tuple[str, object]] = []
 
-    def snap(ip, tls):
+    def snap(ip: str, tls: object) -> str:
         observed.append((ip, tls))
         if ip == module["BACK"]:
-            raise ValueError("rejected")
+            failure = "rejected"
+            raise ValueError(failure)
         return "public metadata"
 
     with pytest.raises(ValueError, match="rejected"):
@@ -65,7 +63,8 @@ def test_direct_service_rechecks_home_and_never_uses_cleartext():
     assert not module["native_service"](lambda ip, _: ip)
 
 
-def test_production_monori_has_no_hosts_overrides():
+def test_production_monori_has_no_hosts_overrides() -> None:
+    """A rendered hostAliases override must never reach a monori workload."""
     import subprocess
 
     import yaml
@@ -89,11 +88,7 @@ def test_production_monori_has_no_hosts_overrides():
         cwd=root,
     )
     workloads = [
-        obj
-        for obj in yaml.safe_load_all(rendered)
-        if obj and obj["kind"] in ("Deployment", "Job")
+        obj for obj in yaml.safe_load_all(rendered) if obj and obj["kind"] in ("Deployment", "Job")
     ]
     assert any(obj["metadata"]["name"] == "monori-back" for obj in workloads)
-    assert all(
-        "hostAliases" not in obj["spec"]["template"]["spec"] for obj in workloads
-    )
+    assert all("hostAliases" not in obj["spec"]["template"]["spec"] for obj in workloads)
