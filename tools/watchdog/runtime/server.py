@@ -960,13 +960,16 @@ class Watchdog:
 def main() -> int | None:
     """Execute the main operation."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["tick", "check", "status", "guard", "writer_guard", "failback"])
+    parser.add_argument("action", choices=["tick", "check", "status", "guard", "writer_guard", "failback", "first-writer-once"])
     parser.add_argument("--config", default=CONFIG_PATH)
     args = parser.parse_args()
     try:
         config = cast("WatchdogConfig", json.loads(Path(args.config).read_text()))
         watchdog = Watchdog(config)
-        if args.action in ("tick", "failback"):
+        if args.action == "first-writer-once":
+            from writer_once import execute
+            result = execute(watchdog)
+        elif args.action in ("tick", "failback"):
             watchdog.state.mkdir(mode=0o700, parents=True, exist_ok=True)
             with (watchdog.state / "lock").open("w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)

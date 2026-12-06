@@ -1,0 +1,116 @@
+"""NL first writer commissioning only. Never dispatched by a periodic tick."""
+
+import fcntl
+import json
+import os
+import socket
+import stat
+import subprocess
+from pathlib import Path
+
+from writer_argo import patch
+from writer_first_cycle import commissioned_source
+from writer_first_grant import native_fenced
+from writer_native_admission import commissioned
+from writer_permit import OWNER, HELD, require_closed
+from writer_prestart import LOCK, KUBECONFIG
+
+BASE = Path("/var/lib/homelab-ha-staging/first-writer-receipts")
+SOURCE = BASE / "1796571549198543553-old-writer.json"
+JOURNAL = BASE / "first-writer-transaction"
+LOCK_PIN = (2049, 140353)
+PERMIT_PIN = (2049, 140386)
+
+
+def ready():
+    require_closed()
+    for path, pin in [(LOCK, LOCK_PIN), (OWNER / HELD, PERMIT_PIN)]:
+        st = path.lstat()
+        if not (
+            st.st_mode == stat.S_IFREG | 0o444
+            and st.st_uid == 0
+            and st.st_nlink == 1
+            and (st.st_dev, st.st_ino) == pin
+        ):
+            raise RuntimeError("Commissioned inode changed")
+    if os.path.lexists(OWNER / "native-admission.sock"):
+        raise RuntimeError("Prior native admission requires inspection")
+    commissioned(lambda: 3)
+    if not os.access("/usr/local/sbin/homelab-vpn-fresh-tunnels", os.X_OK):
+        raise RuntimeError("Missing tunnel witness")
+
+
+def execute(watchdog):
+    from server import STATE_DIR
+
+    if (
+        socket.gethostname() != "socrat-2"
+        or watchdog.state != Path(STATE_DIR)
+        or os.geteuid() != 0
+    ):
+        raise RuntimeError("Not the commissioned NL host")
+    if (
+        watchdog.config.get("timer_policy") != "workload-only-v1"
+        or watchdog.config.get("persistent_witness") is not True
+    ):
+        raise RuntimeError("Workload coordinator policy not selected")
+    k = ["kubectl", "--kubeconfig=" + KUBECONFIG, "--request-timeout=4s"]
+    with (watchdog.state / "lock").open("rb") as mutex:
+        fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for path in [SOURCE, BASE]:
+            st = path.lstat()
+            if (
+                st.st_uid != 0
+                or st.st_mode & 0o022
+                or not (
+                    stat.S_ISDIR(st.st_mode)
+                    if path == BASE
+                    else stat.S_ISREG(st.st_mode)
+                )
+            ):
+                raise RuntimeError("Unsafe source receipt")
+        old = json.loads(SOURCE.read_bytes())
+
+        def gate():
+            if any(
+                os.path.lexists(watchdog.state / name) for name in ("active", "inhibit")
+            ):
+                raise RuntimeError("Legacy failover state not clear")
+            for unit in ("homelab-vpn-watchdog.timer", "homelab-vpn-watchdog.service"):
+                if subprocess.check_output(
+                    ["systemctl", "show", unit, "-p", "ActiveState", "-p", "Job"],
+                    text=True,
+                    timeout=3,
+                ).splitlines() not in (
+                    ["ActiveState=inactive", "Job="],
+                    ["Job=", "ActiveState=inactive"],
+                ):
+                    raise RuntimeError("Legacy timer or job not inhibited")
+            native_fenced()
+            ready()
+
+        if os.path.lexists(JOURNAL):
+            raise RuntimeError("Prior commissioning transaction requires inspection")
+        gate()
+        commissioned_source(old)
+        patch(
+            json.loads(
+                subprocess.check_output(
+                    [
+                        *k,
+                        "-n",
+                        "argocd",
+                        "get",
+                        "application.argoproj.io",
+                        "x-ui",
+                        "-o",
+                        "json",
+                    ],
+                    timeout=5,
+                )
+            ),
+            "fence",
+        )
+        return watchdog.coordinated_first_cycle(
+            k, old, LOCK_PIN, PERMIT_PIN, JOURNAL, gate
+        )
