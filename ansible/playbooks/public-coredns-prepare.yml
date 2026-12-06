@@ -76,6 +76,7 @@
           alchemmist.xyz:53 {
               bind {{ addresses[inventory_hostname] }}
               errors
+              nsid {{ inventory_hostname }}
               file /var/lib/public-authoritative-dns/alchemmist.xyz.zone {
                   reload 3s
               }
@@ -84,6 +85,7 @@
           alchemmist.xyz:5354 {
               bind 10.250.0.2
               errors
+              nsid {{ inventory_hostname }}
               file /var/lib/public-authoritative-dns/alchemmist.xyz.zone {
                   reload 3s
               }
