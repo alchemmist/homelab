@@ -769,3 +769,18 @@ Xray in these eight failures, not yet proof of DNS, Go scheduling or a UDP
 session fault. Direct-owner resolver has four search suffixes, ndots:5, and
 the upstream Service name has no terminal dot; correlate actual DNS queries
 and replies before changing that configuration. No workload mutation.
+
+Resolver attribution window: 16 alternating WG/AWG pairs. PID-filtered
+Traefik DNS writes coincide in timing/length with UDP queries for the exact
+backend name. Source ports differ at the capture point; this is correlation,
+not per-client DNS transaction attribution. Each of four search forms had
+106 queries and 106 NXDOMAIN replies; the absolute form had 106 queries and
+106 NOERROR replies (A and AAAA combined). WG 13/16, AWG 9/16 accepted. Of
+ten failures, seven had no fresh handshake or observed matching-port Service
+write; first positive absolute A answers within those windows were already
+visible 0.466–0.836 s after probe start, before the three-second deadline.
+Three other AWG failures had Service writes; two had fresh handshakes, one
+had even completed TLS. Search amplification is real, but a missing DNS
+answer cannot explain the whole outage. Do not equate packet-level DNS reply
+with process acceptance, or assume a shorter upstream dial deadline without
+checking the deployed version. Production left unchanged.
