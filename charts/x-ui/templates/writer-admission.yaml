@@ -9,7 +9,7 @@ apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata: {name: nl-xui-writer}
 spec:
-  failurePolicy: Fail
+  failurePolicy: {{ if eq .Values.writerAdmission "enforce" }}Fail{{ else }}Ignore{{ end }}
   matchConstraints:
     resourceRules:
       - apiGroups: [""]
