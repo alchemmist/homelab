@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Isolated temporary SQLite only. No live cancellation or model requests."""
 
 import json

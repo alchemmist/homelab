@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Native-runtime regressions; skipped when the optional pinned runtime is absent."""
 
 import concurrent.futures

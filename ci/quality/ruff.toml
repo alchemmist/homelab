@@ -12,7 +12,7 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The closed-health fleet test is one exhaustive render-and-assert scenario per
 # case; the fixture socket's context-manager return is exercised through the
 # probe's own code path, so the type-stub style rules stay per-file ignored.
-"tests/test_closed_health_fleet.py" = ["C901", "PLR0915", "PYI034"]
+"tests/medium/test_closed_health_fleet.py" = ["C901", "PLR0915", "PYI034"]
 # Pytest rewrites assertions in the tests tree (unchanged assertion policy).
 "**/tests/**" = ["S101"]
 # Tests load modules inside test functions to isolate runpy/importlib reloads

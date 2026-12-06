@@ -4,7 +4,7 @@ The chart now disables automatic ServiceAccount-token projection because x-ui's
 containers do not call the Kubernetes API, and adds a TCP liveness check against
 the existing node-local panel port. The readiness check remains the actual
 Trojan listener; this does not change ports, routes, image, or host state.
-`tests/test_x_ui_manifest.py` renders the chart and checks these behaviors and
+`tests/medium/test_x_ui_manifest.py` renders the chart and checks these behaviors and
 preserves the host-network contract.
 
 The following manifest findings remain intentionally unresolved pending owner

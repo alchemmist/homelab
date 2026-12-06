@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Check scoped internal DNS preservation without applying cluster changes."""
 
 import importlib.util

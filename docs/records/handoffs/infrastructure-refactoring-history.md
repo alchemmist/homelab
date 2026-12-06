@@ -32,7 +32,7 @@ ONLY panel1 lookback with fixed[1m], described rolling/extrapolated requests/min
 not nonoverlapping buckets (do not sum adjacentpoints).30daytable unchanged; owner
 live panels matchedGit before edit. Range queries5m/30m/1h/3h populated afterfix;
 ArgoSyncedHealthy, GrafanaAPI serves exactfixedpanels. Regression test
- tests/test_llm_keys_window.py; no backend/collector mutation or missing→0 fallback.
+ tests/fast/test_llm_keys_window.py; no backend/collector mutation or missing→0 fallback.
 
 17Nov owner architecture correction: `wg-socrat` is VPN-as-infrastructure only.
 Application foreign egress must use a distinct native3x-ui service client and

@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Tests for the k3s role rebalance configuration script."""
 
 import argparse

@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline safety contract for the undelegated, Moscow-only DNS stage."""
 
 import importlib.util

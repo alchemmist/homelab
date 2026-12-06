@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """SPI-only synthetic payloads and deterministic ledger clocks; no live inference."""
 
 import json

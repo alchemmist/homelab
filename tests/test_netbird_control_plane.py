@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Control-plane deploy, bootstrap, and backup guards. Not a live acceptance test."""
 
 import importlib.util

@@ -6980,22 +6980,22 @@
     },
     {
       "id": "1f6b7911df8223fc0351a101cf980e325485c1cced03ae438856591e9866cf9d.1",
-      "path": "tests/test_alert_graph_inventory.py",
+      "path": "tests/medium/test_alert_graph_inventory.py",
       "rule": "S607"
     },
     {
       "id": "f9f0bc0eee5c4e3581eac743031719c7030a5cbe45e10bd8ffbcc3c3fac362ba.1",
-      "path": "tests/test_alert_graph_inventory.py",
+      "path": "tests/medium/test_alert_graph_inventory.py",
       "rule": "S603"
     },
     {
       "id": "506f0dcda173198db60019f0b96e04c0adfd35da85cd736f726852e595b9210f.1",
-      "path": "tests/test_alert_graphs_chart.py",
+      "path": "tests/medium/test_alert_graphs_chart.py",
       "rule": "S603"
     },
     {
       "id": "54dbd27857a3247e6ed61f7192a6f31f4297a84fa14c4f15ddd5ebc583f681d9.1",
-      "path": "tests/test_alert_graphs_chart.py",
+      "path": "tests/medium/test_alert_graphs_chart.py",
       "rule": "F401"
     },
     {
@@ -7010,52 +7010,52 @@
     },
     {
       "id": "7bcfaee8cb4c34978a7a45c7c59e77c172eb4091adec39572e7709901cbfb14e.1",
-      "path": "tests/test_app_access_reconciler.py",
+      "path": "tests/fast/test_app_access_reconciler.py",
       "rule": "F401"
     },
     {
       "id": "91d68914e2fb4ca977386695b97650f588f2056918df98e1987b8a5f34748ef3.1",
-      "path": "tests/test_app_access_reconciler.py",
+      "path": "tests/fast/test_app_access_reconciler.py",
       "rule": "S102"
     },
     {
       "id": "f901970e84ed76311038ca5f1ea46eeb1fa249115a41dc007482d720d1815464.1",
-      "path": "tests/test_argocd_refresh.py",
+      "path": "tests/medium/test_argocd_refresh.py",
       "rule": "F401"
     },
     {
       "id": "fe8c28e6de62d64371dd1e10e9117a26b5a14888e4821948ba81e1eece30a2e2.1",
-      "path": "tests/test_authentik_automation.py",
+      "path": "tests/fast/test_authentik_automation.py",
       "rule": "F401"
     },
     {
       "id": "5147966c6551d161d6d3cc52240821f6fc04ae65fe6e4b4d7ef19cc860358dca.1",
-      "path": "tests/test_authentik_branding.py",
+      "path": "tests/medium/test_authentik_branding.py",
       "rule": "S603"
     },
     {
       "id": "927ac8a722533de662871d4f1dd123c5c6c07c7ba6d79af0d7d96ccf6ef88e37.1",
-      "path": "tests/test_authentik_flow_titles.py",
+      "path": "tests/fast/test_authentik_flow_titles.py",
       "rule": "F401"
     },
     {
       "id": "f564d622905ccac338f3cd548de6d93170ef43648051f2d9494c268686c03a2a.1",
-      "path": "tests/test_browser_test_runner.py",
+      "path": "tests/medium/test_browser_test_runner.py",
       "rule": "SIM105"
     },
     {
       "id": "3d380a53fca925ccc9e914c2b73b7cab778dbec9ea8221c105a5aa9668b758e5.1",
-      "path": "tests/test_browser_test_runner.py",
+      "path": "tests/medium/test_browser_test_runner.py",
       "rule": "S603"
     },
     {
-      "id": "165df7ad3b21f96681d454683576b1acc7195a58505cdfcd1f5acb5f6f12ffb8.1",
-      "path": "tests/test_cats_image.py",
+      "id": "17761a276ed50eb51a7ea8b3766c668e187c2c78091a119b585635727bd62610.1",
+      "path": "tests/medium/test_cats_image.py",
       "rule": "S603"
     },
     {
       "id": "82314ec6782b9f90c506c64036420df413507f8b1f6a57fe28637d361c7d359f.1",
-      "path": "tests/test_cats_image.py",
+      "path": "tests/medium/test_cats_image.py",
       "rule": "S607"
     },
     {
@@ -7085,17 +7085,17 @@
     },
     {
       "id": "a0ba5f8daf43066f54f26ee6c27c330e95ebae8c9136ec9dbec103b0f3cc6c7f.1",
-      "path": "tests/test_control_plane_safety_rules.py",
+      "path": "tests/medium/test_control_plane_safety_rules.py",
       "rule": "S603"
     },
     {
       "id": "13016897c1fd823f98da79f902807b5251b112924b47f56ac26a5f1dce93657b.1",
-      "path": "tests/test_control_plane_safety_rules.py",
+      "path": "tests/medium/test_control_plane_safety_rules.py",
       "rule": "S607"
     },
     {
       "id": "d5ef69e6545e45b5047765e9e1385e836f8ad2b8e3ec9c2d9b08ff56b2149e51.1",
-      "path": "tests/test_control_plane_safety_rules.py",
+      "path": "tests/medium/test_control_plane_safety_rules.py",
       "rule": "S607"
     },
     {
@@ -7120,57 +7120,57 @@
     },
     {
       "id": "c29d2ea5cb2f5b52c13615a7f1da355be5ac399a5c57ceee47717741c5b2178e.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "S106"
     },
     {
       "id": "cfa03e72a9dffcb634b4aa5257595bf1d9f051794db6baf8dee8eafb84fc41db.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
       "id": "cfa03e72a9dffcb634b4aa5257595bf1d9f051794db6baf8dee8eafb84fc41db.2",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
-      "id": "1b13d7716b7e93c81cff764697f90b629ab8045acaf52e4e5eb26e2ce20c8a21.1",
-      "path": "tests/test_gateway_readonly.py",
+      "id": "0eebad9305f79fba511d79d909072ac9c8cf3958458a44930097926f9a8d05af.1",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
       "id": "de82aefc5c71dcc65acb13e4338ef1b2e2d445693bdf4fa2d4f23dcf9485802b.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
       "id": "4a191c64fb35485f968aa07ced5219a72c06db3605a2ddb950ad49121f51a5eb.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
       "id": "4a191c64fb35485f968aa07ced5219a72c06db3605a2ddb950ad49121f51a5eb.2",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
       "id": "bc44a52db5322f0b2e4d8a118be4b6101212cc0d441e7d38c2f9d647556d6eb5.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "B023"
     },
     {
       "id": "95400ff8c4ae1d5b8bef3488447e51ba6543780ce4e2d88aec232122ba067d22.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "S104"
     },
     {
       "id": "92142eaaf02d138902eda0fe0c2850bb0d466c6a960a53ce60a328b736b4b2ff.1",
-      "path": "tests/test_gateway_readonly.py",
+      "path": "tests/fast/test_gateway_readonly.py",
       "rule": "SIM117"
     },
     {
-      "id": "15725448bfa861d40536caf19110c1be089cbf427c16edcfda71353079016ecb.1",
-      "path": "tests/test_grafana_mcp_credentials.py",
+      "id": "58abde7fc99652fc70c177929bf5b0ae1434615122bad5793f05c62fae8c847c.1",
+      "path": "tests/fast/test_grafana_mcp_credentials.py",
       "rule": "S106"
     },
     {
@@ -7200,7 +7200,7 @@
     },
     {
       "id": "8689573f18227871fc9fffb358fabd3dbea64ca2abdd3a4f13775e920c0f41a5.1",
-      "path": "tests/test_harbor_gitops_runtime.py",
+      "path": "tests/medium/test_harbor_gitops_runtime.py",
       "rule": "S607"
     },
     {
@@ -7210,107 +7210,107 @@
     },
     {
       "id": "fe4f757f49b759fe50fe807bb1fa6962043adec4f6116792bf42a95158730625.1",
-      "path": "tests/test_helm_manifest_changed.py",
+      "path": "tests/fast/test_helm_manifest_changed.py",
       "rule": "SIM117"
     },
     {
       "id": "d72129d326aeace70460cd7e4d7005ab39ea8149b35efd4b1ac942c060f89d53.1",
-      "path": "tests/test_identity.py",
+      "path": "tests/medium/test_identity.py",
       "rule": "B007"
     },
     {
-      "id": "52bae3ff6f461449f049878a700309282dae339bdf38f0e5c53a215e3f5dfb7e.1",
-      "path": "tests/test_identity.py",
+      "id": "e81aaf2c8105859b9203c88303f5390211dada28348a92806b3c6b39b0bfcd2d.1",
+      "path": "tests/medium/test_identity.py",
       "rule": "S314"
     },
     {
       "id": "bb856511abf834c092351ca8d2591e716ca720d87d85bb4ca9687f58b7d27693.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "7ed1a10dd1898aa781f0186d54d29fcac652bf94982d8e66ac027755dd3bd904.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S607"
     },
     {
       "id": "274aca6da6832e4c6b5cb71b8837a3e035f1ff7af755ac4e08e004b3040b2721.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "SIM117"
     },
     {
       "id": "ba15566c4a36118ac844ee5a1371e03a32e7eaf35f4a5fa099536046951496b3.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "SIM117"
     },
     {
       "id": "6c6c902b332c024ae668f056f6825e1703cae2b38675ddc06a510ee9816d835b.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "SIM117"
     },
     {
       "id": "d26c97fc19760fe8c744ab7c3c9a65b75aaa9467324645573549c980a39cad19.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "0d1597ee749cb7c2928885cb51c6eb671080980d30e7464af50d3dac852fb5dc.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S607"
     },
     {
-      "id": "a7b9911b8ab2fc57390fdcb47f4ea3f3bbf7d702e293cfd110726884f34ace64.1",
-      "path": "tests/test_identity_ssh.py",
+      "id": "4f0062d5c2e33728e85fe33218a9a4da54ceb882fbd63d3020bd2ece40e04f6c.1",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "d7674f59826b01f9079217cdeff60e21c91875e01fa4cbd8078bf145202fdfda.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
-      "id": "93b07d26013d8e07726b64fe8e724ccbc4776af3c58c9725bc2db8265673700a.1",
-      "path": "tests/test_identity_ssh.py",
+      "id": "ee8355f34d2ed3637d722189636e2c4b5ccb96738a960ba3ba657018b4a6a01c.1",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "1459da036d581d660a89e052e2b60a34c8d545e682e280d25501756e901ed747.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "21661ce16481326da8c882b89a1a1c428ad82d845328e01dd15a7e9e86a7f44e.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S607"
     },
     {
       "id": "ae314c1238646ebe2d7e466ff1bd01c6226e9bb7a56bae65744ae05e91d9732a.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "ff9c430ecccf68a69185c09c21482321f8df2cb515ffeb268a2412f16ae6868d.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S607"
     },
     {
       "id": "45c7f21255f1ed7241b127584216d04a471ae37f29689eff8a8279ca0c75b3da.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "39c11f1f7c9a6adaf57490577ac28ed0e986a660fb1550832e84fd55e138d6a7.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S607"
     },
     {
       "id": "cad9da5e268ce4b5d0ea80329110467f5162640c5129d20bf1a9d04b8f61fc70.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S603"
     },
     {
       "id": "7e5b56a58035e8a467ab0cdf00d4f4adf06250a177261eac7b01696b5da51b65.1",
-      "path": "tests/test_identity_ssh.py",
+      "path": "tests/medium/test_identity_ssh.py",
       "rule": "S607"
     },
     {
@@ -7320,7 +7320,7 @@
     },
     {
       "id": "e3c58aab1e22fee675163fdc7502a55dcdbe6c3df0d82c05f0f3f6bb1f6ed526.1",
-      "path": "tests/test_inventory.py",
+      "path": "tests/medium/test_inventory.py",
       "rule": "S603"
     },
     {
@@ -7350,37 +7350,37 @@
     },
     {
       "id": "3fd978b548a1df5fcb6ce047dcf72c643812301556271bc6bb006437e87a3809.1",
-      "path": "tests/test_litellm_identity.py",
+      "path": "tests/fast/test_litellm_identity.py",
       "rule": "S102"
     },
     {
       "id": "3fd978b548a1df5fcb6ce047dcf72c643812301556271bc6bb006437e87a3809.2",
-      "path": "tests/test_litellm_identity.py",
+      "path": "tests/fast/test_litellm_identity.py",
       "rule": "S102"
     },
     {
       "id": "3fd978b548a1df5fcb6ce047dcf72c643812301556271bc6bb006437e87a3809.3",
-      "path": "tests/test_litellm_identity.py",
+      "path": "tests/fast/test_litellm_identity.py",
       "rule": "S102"
     },
     {
       "id": "3a699984e3ca268d140bf2272f72c8ec1e80ea31d0affbb465a126af19cab3d2.1",
-      "path": "tests/test_litellm_identity.py",
+      "path": "tests/fast/test_litellm_identity.py",
       "rule": "S314"
     },
     {
-      "id": "bb6670b9883168c518fe6e93ffbb3c38fdc41512fa911e0a1135747114654717.1",
-      "path": "tests/test_litellm_identity.py",
+      "id": "e7f7b1975b99802eac361079080ddc7f1befe06e90eb112e8519974caa8c4b1c.1",
+      "path": "tests/fast/test_litellm_identity.py",
       "rule": "S314"
     },
     {
       "id": "b58386ff7d4056dce54556a5808ab89b2c05da1bfaeb60aa004bc3ef52d47a30.1",
-      "path": "tests/test_llm_vm105_migration.py",
+      "path": "tests/medium/test_llm_vm105_migration.py",
       "rule": "S603"
     },
     {
       "id": "d4cd8052bffec3f12d04c0a60baa33cbe352250817fd99106866747f855b0b1b.1",
-      "path": "tests/test_llm_vm105_migration.py",
+      "path": "tests/medium/test_llm_vm105_migration.py",
       "rule": "S607"
     },
     {
@@ -7415,27 +7415,27 @@
     },
     {
       "id": "37782a3101f052aa893f6f10484238f6b6699bcfbef6b3ebdc12332738433e9d.1",
-      "path": "tests/test_lms_observability.py",
+      "path": "tests/medium/test_lms_observability.py",
       "rule": "S603"
     },
     {
       "id": "d4b7af5d192f367c0e834e293619c3c76dce676615ac0a363c3109f5c0db2c15.1",
-      "path": "tests/test_lms_observability.py",
+      "path": "tests/medium/test_lms_observability.py",
       "rule": "S607"
     },
     {
       "id": "2e1a7c92ac846c012eff5abc0dd60a92af51b0da598dabff133389bc2f341dfb.1",
-      "path": "tests/test_lms_observability.py",
+      "path": "tests/medium/test_lms_observability.py",
       "rule": "S102"
     },
     {
       "id": "3e11596c17bb441a0fc53dead34ad3c7db6879dea86338a38cdbe548737cdd5b.1",
-      "path": "tests/test_lms_observability.py",
+      "path": "tests/medium/test_lms_observability.py",
       "rule": "C408"
     },
     {
       "id": "33d6d7ac227b42541392d1f3364998871192d439d11f316eda708bc84a6a72b5.1",
-      "path": "tests/test_lms_observability.py",
+      "path": "tests/medium/test_lms_observability.py",
       "rule": "S106"
     },
     {
@@ -7455,22 +7455,22 @@
     },
     {
       "id": "c5988ee17c70e61e5ccf8b9873f7e2afe76a0834d94a79234c17320b76854e7d.1",
-      "path": "tests/test_loki_retention_alerts.py",
+      "path": "tests/medium/test_loki_retention_alerts.py",
       "rule": "S603"
     },
     {
       "id": "c3414ccec564af5f3a4dcb07fa3c7c4feec7a18b4c44ed0ebc933503f4b48b00.1",
-      "path": "tests/test_loki_retention_alerts.py",
+      "path": "tests/medium/test_loki_retention_alerts.py",
       "rule": "S607"
     },
     {
       "id": "a3b1a39050231ef9d2443ca4d6cb98d7a38b585a2465f15c5bae483e53fefdaa.1",
-      "path": "tests/test_loki_retention_alerts.py",
+      "path": "tests/medium/test_loki_retention_alerts.py",
       "rule": "S603"
     },
     {
       "id": "bafe74628be20b18cc632aacf1229d07e4199aea34c7cf919e569d6d9eab2b11.1",
-      "path": "tests/test_loki_retention_alerts.py",
+      "path": "tests/medium/test_loki_retention_alerts.py",
       "rule": "S607"
     },
     {
@@ -7650,22 +7650,22 @@
     },
     {
       "id": "7e373e3277aff04ed28ab19a948b218373964ad2848d2ac398f7e3658259b6f4.1",
-      "path": "tests/test_native_browser_auth.py",
+      "path": "tests/medium/test_native_browser_auth.py",
       "rule": "S603"
     },
     {
       "id": "588c523b5df5ce3585c771b304c9c3bafc05e2aef6e5d9288c305b3b504e8949.1",
-      "path": "tests/test_native_browser_auth.py",
+      "path": "tests/medium/test_native_browser_auth.py",
       "rule": "S607"
     },
     {
       "id": "e46c57be6096d1b798b52baa4b652534e8a45e7195115cdd6547ebfc43dc47bf.1",
-      "path": "tests/test_native_browser_auth.py",
+      "path": "tests/medium/test_native_browser_auth.py",
       "rule": "S603"
     },
     {
       "id": "60b1d706a984bcdd2cc920bd0eaac53d7833261a58a3e8d16a51c58e9f978a40.1",
-      "path": "tests/test_native_browser_auth.py",
+      "path": "tests/medium/test_native_browser_auth.py",
       "rule": "S607"
     },
     {
@@ -7940,22 +7940,22 @@
     },
     {
       "id": "082c51d0bf38f51f6b735b682a931fbecadec1d526dec88fc863ba012f0ec17a.1",
-      "path": "tests/test_nginx_safe_access_logging.py",
+      "path": "tests/medium/test_nginx_safe_access_logging.py",
       "rule": "S603"
     },
     {
       "id": "ce9d48f45bf4a0f8975d2b006aa99359a9eddce7c7f6a4caf319f918ac45e730.1",
-      "path": "tests/test_nginx_safe_access_logging.py",
+      "path": "tests/medium/test_nginx_safe_access_logging.py",
       "rule": "S607"
     },
     {
       "id": "b61540f1f03bdd88208ec656d336a42a94d1bcf252e89481092ebf99b7268435.1",
-      "path": "tests/test_nginx_safe_access_logging.py",
+      "path": "tests/medium/test_nginx_safe_access_logging.py",
       "rule": "S603"
     },
     {
       "id": "943ce9f1bd096ca6b714e45cce6c32548c1a78a6766d26cae409eb75a3dfc6f0.1",
-      "path": "tests/test_nginx_safe_access_logging.py",
+      "path": "tests/medium/test_nginx_safe_access_logging.py",
       "rule": "S607"
     },
     {
@@ -7990,27 +7990,27 @@
     },
     {
       "id": "27ffe92768b7f54a79dd344d3436b44d7327c9eb9b48d1524a73f9c9b33a2134.1",
-      "path": "tests/test_observer_membership.py",
+      "path": "tests/fast/test_observer_membership.py",
       "rule": "S105"
     },
     {
       "id": "27ffe92768b7f54a79dd344d3436b44d7327c9eb9b48d1524a73f9c9b33a2134.2",
-      "path": "tests/test_observer_membership.py",
+      "path": "tests/fast/test_observer_membership.py",
       "rule": "S105"
     },
     {
       "id": "8a7b8d4936a5cbd1288e3858504d78fdd304bc494319c6b14e0574cc1cc3706b.1",
-      "path": "tests/test_official_mcp.py",
+      "path": "tests/fast/test_official_mcp.py",
       "rule": "F401"
     },
     {
       "id": "cade8baad0160e31d454ac70e5d840900295984bc061b399b2274e6a5115cf94.1",
-      "path": "tests/test_official_mcp.py",
+      "path": "tests/fast/test_official_mcp.py",
       "rule": "F401"
     },
     {
       "id": "a94fb93f0937732e9aa2f8feff97aed0ef01b283ce5f465f7c2ef63e37b45a2c.1",
-      "path": "tests/test_otel_bootstrap_command_output.py",
+      "path": "tests/fast/test_otel_bootstrap_command_output.py",
       "rule": "SIM117"
     },
     {
@@ -8030,7 +8030,7 @@
     },
     {
       "id": "9c6d15185ee8ea6154772c31777bc35118bd0026eec65f521ebd0b334f0d8756.1",
-      "path": "tests/test_otel_open_webui_source_profile.py",
+      "path": "tests/fast/test_otel_open_webui_source_profile.py",
       "rule": "SIM117"
     },
     {
@@ -8040,12 +8040,12 @@
     },
     {
       "id": "1e684ab68f6c01016afbca34063928db0f1e3717c7a48801c629aa43473aa9d3.1",
-      "path": "tests/test_otel_privacy_smoke.py",
+      "path": "tests/fast/test_otel_privacy_smoke.py",
       "rule": "SIM117"
     },
     {
       "id": "34dce31450472d7945087e967d7ed9686fcc959e6943902a3ef6d4ccdcd32325.1",
-      "path": "tests/test_otel_privacy_smoke.py",
+      "path": "tests/fast/test_otel_privacy_smoke.py",
       "rule": "SIM117"
     },
     {
@@ -8065,12 +8065,12 @@
     },
     {
       "id": "aebeaaa8936c66f84903feed160904adb82417e783a9b0bd19ef6f87b6ea0f24.1",
-      "path": "tests/test_otel_read_boundary_and_pki.py",
+      "path": "tests/fast/test_otel_read_boundary_and_pki.py",
       "rule": "F401"
     },
     {
       "id": "9467fcd840f4670fef9084146988faa3d51b9a39b801d031095a5cce6fd40ff3.1",
-      "path": "tests/test_otel_read_boundary_and_pki.py",
+      "path": "tests/fast/test_otel_read_boundary_and_pki.py",
       "rule": "SIM117"
     },
     {
@@ -8085,42 +8085,42 @@
     },
     {
       "id": "b9133a0cdac1748712773ac2cede578effc92ebe94ffb919dbdd2272746c5826.1",
-      "path": "tests/test_owned_chart_logging.py",
+      "path": "tests/medium/test_owned_chart_logging.py",
       "rule": "S603"
     },
     {
       "id": "eb50a3cf1791beabf0b74eb05bd79e7446452afa48332e47bfc84e11a07fe8f5.1",
-      "path": "tests/test_owned_chart_logging.py",
+      "path": "tests/medium/test_owned_chart_logging.py",
       "rule": "S607"
     },
     {
-      "id": "228f5a2593a20dff7dfd3f57c152b770b7341629da7a8cf9a8489ca939ccfd53.1",
-      "path": "tests/test_pr_agent_chart.py",
+      "id": "3eff429d8192a662a12b09e544489356cf11925dcf52e44639d49f83fcf61c5b.1",
+      "path": "tests/medium/test_pr_agent_chart.py",
       "rule": "S603"
     },
     {
-      "id": "1f9b0ec9de7df415a5fb1390452270eb470ce78da74b539d6195c2132d7ed95c.1",
-      "path": "tests/test_pr_agent_chart.py",
+      "id": "6d181589148fbd293c0228836ec48c805a1748a3eebf3ef466c85c55205a6e2e.1",
+      "path": "tests/medium/test_pr_agent_chart.py",
       "rule": "S607"
     },
     {
       "id": "7611326a962857f1d2f006f510a7f5c18534259923d7f4fa95b924c835058982.1",
-      "path": "tests/test_prepare_app_iam.py",
+      "path": "tests/fast/test_prepare_app_iam.py",
       "rule": "S106"
     },
     {
       "id": "27e8e11a2a0e6a19323d38f762357b1effc7d1ff3af26ad7a74c88f4b68ec428.1",
-      "path": "tests/test_prepare_app_iam.py",
+      "path": "tests/fast/test_prepare_app_iam.py",
       "rule": "B007"
     },
     {
       "id": "333e22c64e73fe5200e55ca9743a1ffce99fe587666dc0585119949715c452eb.1",
-      "path": "tests/test_prepare_app_iam.py",
+      "path": "tests/fast/test_prepare_app_iam.py",
       "rule": "B023"
     },
     {
-      "id": "69d31c62b228b17d885d4224acd6fca736afd5e440315cae50027bf4bc759d1c.1",
-      "path": "tests/test_prepare_app_iam.py",
+      "id": "1308e7ba7fccfdb196e84f07a80b61e7fd49f312d4fda36a4e22ada3bd71578b.1",
+      "path": "tests/fast/test_prepare_app_iam.py",
       "rule": "SIM117"
     },
     {
@@ -8130,17 +8130,17 @@
     },
     {
       "id": "eb401de4c7b2ce4f1dcd3a2d19c1d1d016f9a9de033854d786238ef96dfc3eda.1",
-      "path": "tests/test_prometheus_component_ownership.py",
+      "path": "tests/medium/test_prometheus_component_ownership.py",
       "rule": "UP033"
     },
     {
       "id": "1f1bca2e99f4798699a96b18ed310959ca71f1e7d228ace7482ebf456906d211.1",
-      "path": "tests/test_prometheus_component_ownership.py",
+      "path": "tests/medium/test_prometheus_component_ownership.py",
       "rule": "S603"
     },
     {
       "id": "53dc4c9a3e204f767777fbeb3c0825fbca2f7282be0bc7cf54e2db5b43dfd579.1",
-      "path": "tests/test_prometheus_component_ownership.py",
+      "path": "tests/medium/test_prometheus_component_ownership.py",
       "rule": "S607"
     },
     {
@@ -8150,102 +8150,102 @@
     },
     {
       "id": "d613a4e903e686da25a3c2b685dfb8aa3f4e7c8b66a988c8c95c68491433dc1b.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "a7bfb54116c59dc664fd09004c189182decef5225ea18397c518cb8763b6b615.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "7ecc6348c34766c784ccd4e1617921da8cf66f447a5d622baa91a6ff4b5d7c96.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "a0304f605d456b87b52e9e5881b684d68f23c3bbc31ceeeeecbf1a95ff965942.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "28d0f0ab5dfdc994e9e7a55253e6fb379010622e7af0c7af3fd95ff2970302a5.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "591c4ac0bbf7e777910852438ba28ddf77d4a358c7c9bdbf0a4455ffe8bbf50a.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "5c716f502b3b3c58d3df70732a5ed414549316613ef5a82571eb5e97bb3fb744.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "d8be00e6dadba55cb1f9c893d352081cf2125fbec4ac68e49d4538e56914a7a3.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "UP031"
     },
     {
       "id": "9bcd2f03e988d75ae0f1eb81a940ae126f72c5ffc3a0e29f657e151cc95c898c.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "S607"
     },
     {
       "id": "0aea67640fc28087efcaa0953b312be7f0f532c1866885ca42dc8f2a04224a59.1",
-      "path": "tests/test_public_dns_zone.py",
+      "path": "tests/medium/test_public_dns_zone.py",
       "rule": "S102"
     },
     {
       "id": "5e63ee866d33b1a3673b3fb5827760c16df276ad3ab2dac5f7de8389c1834bb9.1",
-      "path": "tests/test_public_entry_ownership.py",
+      "path": "tests/fast/test_public_entry_ownership.py",
       "rule": "F401"
     },
     {
       "id": "3f13e749b3a73a1842efee581e76b8e5f5fdca4ead19e70aa0d927e848d93880.1",
-      "path": "tests/test_public_web_access.py",
+      "path": "tests/fast/test_public_web_access.py",
       "rule": "S603"
     },
     {
       "id": "1d29a9acab212f0d8b148e32752df473076f1928e965723fefc69c2a5e60971a.1",
-      "path": "tests/test_public_web_access.py",
+      "path": "tests/fast/test_public_web_access.py",
       "rule": "S607"
     },
     {
       "id": "f2541565b640e27417e2dd4797816edf2db95a35cd2c75d734fac0e5e0aa7a0c.1",
-      "path": "tests/test_public_web_access.py",
+      "path": "tests/fast/test_public_web_access.py",
       "rule": "F401"
     },
     {
       "id": "f2541565b640e27417e2dd4797816edf2db95a35cd2c75d734fac0e5e0aa7a0c.2",
-      "path": "tests/test_public_web_access.py",
+      "path": "tests/fast/test_public_web_access.py",
       "rule": "F401"
     },
     {
       "id": "d29deaabde7879598f11b2102051e94ae481fc59f20edf0b41b92f7d8da905a4.1",
-      "path": "tests/test_public_web_remaining.py",
+      "path": "tests/medium/test_public_web_remaining.py",
       "rule": "F401"
     },
     {
       "id": "6c11457f103bd85721593240eac5ddffed9e299a09474fbb41fbdbd7ee220f36.1",
-      "path": "tests/test_public_web_remaining.py",
+      "path": "tests/medium/test_public_web_remaining.py",
       "rule": "S603"
     },
     {
       "id": "a474ec79c87fa754f08d323e0be0afe44dbebdbafe04426d65f342de9f00112f.1",
-      "path": "tests/test_public_web_remaining.py",
+      "path": "tests/medium/test_public_web_remaining.py",
       "rule": "S607"
     },
     {
       "id": "ac80ad17c7001c9cb29622729144b5e00d3b4da5e92f64b9b2aa21c014dd4249.1",
-      "path": "tests/test_public_web_remaining.py",
+      "path": "tests/medium/test_public_web_remaining.py",
       "rule": "S603"
     },
     {
       "id": "625329727b1c81295d9ed8d58daf8d2133b5e47197cf82605035f87cffb7dcf7.1",
-      "path": "tests/test_public_web_remaining.py",
+      "path": "tests/medium/test_public_web_remaining.py",
       "rule": "S607"
     },
     {
@@ -8290,62 +8290,62 @@
     },
     {
       "id": "dff3ac90478facd5a923bbc8270fc24caa23f5aac136ef0d39ed998755889541.1",
-      "path": "tests/test_rustfs_auth_network.py",
+      "path": "tests/medium/test_rustfs_auth_network.py",
       "rule": "S603"
     },
     {
       "id": "a5e27a0f93798a6717135440d43309308aaeaa06340b4f7fa5ae3b4a8692a520.1",
-      "path": "tests/test_rustfs_auth_network.py",
+      "path": "tests/medium/test_rustfs_auth_network.py",
       "rule": "S607"
     },
     {
       "id": "288ea1eab9b5789547878629e228865cc31c5878b990f54309319c8c71754220.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "SIM105"
     },
     {
-      "id": "1b5a9a6536633a99d17018ff31f751e6d26bf95ffdab7aec2bb09b322f9c4768.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "id": "9757af737c09fe13a15d019db9e680506304d7e3603ebb8084dc865b43985f42.1",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "B023"
     },
     {
       "id": "5dc54387f2c9ee419ce8682b086e187215d1d5a114eefa20a59bc0820260a29c.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "B023"
     },
     {
       "id": "c35451756b6e0d5aaa1dad5823176ab2592a8d6b7f24f8f0bcb5460e13437155.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "SIM117"
     },
     {
       "id": "e25a7a69a57b5e578b1c760619e7d7001853b7f66528bad928e975a9659f2966.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "UP031"
     },
     {
       "id": "637a945896109358dca12aff7b1e97f418f6b124531c8af894a8833b80d2101f.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "UP031"
     },
     {
-      "id": "1b5a9a6536633a99d17018ff31f751e6d26bf95ffdab7aec2bb09b322f9c4768.2",
-      "path": "tests/test_rustfs_deadlines.py",
+      "id": "9757af737c09fe13a15d019db9e680506304d7e3603ebb8084dc865b43985f42.2",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "B023"
     },
     {
       "id": "0ee34536715b167730e293867f9b2e802bfdaa83664aee1704c33290cae7c026.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "B023"
     },
     {
-      "id": "814e70c0fc11d36cba2c374db523219c597172434bc573e4075d372d2d8fd7e0.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "id": "168baa816d579a304faa634a04f58a4b6fe2ae2dd8e0d86b7306024782dd90c7.1",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "B023"
     },
     {
       "id": "a81509c437862e4526b428cb04cfa0d5979e4adf97eefcacdf1392b443b68626.1",
-      "path": "tests/test_rustfs_deadlines.py",
+      "path": "tests/fast/test_rustfs_deadlines.py",
       "rule": "UP031"
     },
     {
@@ -8374,123 +8374,123 @@
       "rule": "S607"
     },
     {
-      "id": "4f73798a7994013efddeb3bcded2f82640813b037016f2e69288d3629681077b.1",
-      "path": "tests/test_rustfs_foundation.py",
+      "id": "87f2d5d5c89c0022afa1a9d2b67f2d7f21572359212fdfb1baffa5a308e2bdd6.1",
+      "path": "tests/medium/test_rustfs_foundation.py",
       "rule": "S603"
     },
     {
       "id": "daef474a9d65fbf9f2f7601444cc369adc4732fea85ee7842c4395e40f1760a4.1",
-      "path": "tests/test_rustfs_foundation.py",
+      "path": "tests/medium/test_rustfs_foundation.py",
       "rule": "S607"
     },
     {
       "id": "ef535dfd537fd5cf9908afd429d1706e2f4a5f58d54750bab1fbe399efe0df5b.1",
-      "path": "tests/test_rustfs_foundation.py",
+      "path": "tests/medium/test_rustfs_foundation.py",
       "rule": "S603"
     },
     {
       "id": "7b6c64ce99f1f7bd92e7fd60430a2ec941c05a06f17d78310cf080de0c7671fd.1",
-      "path": "tests/test_rustfs_foundation.py",
+      "path": "tests/medium/test_rustfs_foundation.py",
       "rule": "S607"
     },
     {
       "id": "244692c2992cebd2e8c5c1b7cf38d8a7957cb1dd58975f191816097322e631a7.1",
-      "path": "tests/test_rustfs_gateway.py",
+      "path": "tests/medium/test_rustfs_gateway.py",
       "rule": "B006"
     },
     {
       "id": "b4465f840b67cafa093b74f86b8c22b2af5c36f6c71a367d54304cf2be14cb8d.1",
-      "path": "tests/test_rustfs_gateway.py",
+      "path": "tests/medium/test_rustfs_gateway.py",
       "rule": "S603"
     },
     {
       "id": "0b9e99ab392661c303d105ed03db564fa8515058fa1d1fd07f92f71145710d16.1",
-      "path": "tests/test_rustfs_gateway.py",
+      "path": "tests/medium/test_rustfs_gateway.py",
       "rule": "S607"
     },
     {
       "id": "cc8fc22800d210a863350f71ecfb11a7cbed7988cfbc4e0040e5e65434027e92.1",
-      "path": "tests/test_rustfs_namespace.py",
+      "path": "tests/medium/test_rustfs_namespace.py",
       "rule": "S603"
     },
     {
       "id": "2c49d2f1493840f99d09b6fdd11f5f9c0bbc76077307199ee2722d9760f6d56a.1",
-      "path": "tests/test_rustfs_namespace.py",
+      "path": "tests/medium/test_rustfs_namespace.py",
       "rule": "S607"
     },
     {
       "id": "3cc316f27fe1a5e5420c12c5174966a6cc0abd9cd5d0151bc1c7e5917d03b646.1",
-      "path": "tests/test_rustfs_namespace.py",
+      "path": "tests/medium/test_rustfs_namespace.py",
       "rule": "C408"
     },
     {
       "id": "9809930bfc7f0b7741d953fce45d4210095881449b570b186dd3ee9ad7131734.1",
-      "path": "tests/test_rustfs_namespace.py",
+      "path": "tests/medium/test_rustfs_namespace.py",
       "rule": "S106"
     },
     {
-      "id": "403ecbf3f9ebd062a684d09a8a6d91ff9fe3cd9e8afc99910443741957ab122a.1",
-      "path": "tests/test_rustfs_namespace.py",
+      "id": "b6f4e228bcc8c6ae4096402066bdffd63b4031102ab78e5d6abc4455b0f8fd55.1",
+      "path": "tests/medium/test_rustfs_namespace.py",
       "rule": "SIM117"
     },
     {
       "id": "a6cb540b92d2053d14fab8a7c4879041de4dc42ac40884fe90fd4fd976f2adef.1",
-      "path": "tests/test_rustfs_provisioning.py",
+      "path": "tests/fast/test_rustfs_provisioning.py",
       "rule": "F401"
     },
     {
       "id": "c2216ae9044083090735f84e4b8842e183ccb3679e2f04455600bdbc5567179d.1",
-      "path": "tests/test_rustfs_provisioning.py",
+      "path": "tests/fast/test_rustfs_provisioning.py",
       "rule": "S307"
     },
     {
-      "id": "4006d0c73df9833135082c2e6964aff995f9b5a2f76aad2a556f7257a8fd232f.1",
-      "path": "tests/test_rustfs_unified_identity.py",
+      "id": "bddb015898e4c773f93ae7c1955c2307b42b3dcbc24eac2180b6b9822d982750.1",
+      "path": "tests/fast/test_rustfs_unified_identity.py",
       "rule": "SIM102"
     },
     {
       "id": "3d4d6a211bb0f213d5c53e849e153f6e22ac44340a9ff4c133aae1e06683e67f.1",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "F401"
     },
     {
       "id": "06b96896b567d3adf1009a4a62e46167f86275bd30e68e1a5e33cf2512fb7e1c.1",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "F401"
     },
     {
       "id": "85d2ea981043a637c0601d68a3a539bf196df8e48afd13bcf29eb303aa4b93a7.1",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "F401"
     },
     {
       "id": "0b83314e87819048829b98844664e480e742bfbffa34a30b54cb089d41867b2a.1",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "F401"
     },
     {
       "id": "df4f4d5124fc83f7090270bb426e2cc87930fdda507998938568d0e3f80bc707.1",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "S603"
     },
     {
       "id": "02a2974ecc79cabb9102a615bb86ebf2ebce5c2ad8025580806a44b143f34b67.1",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "S607"
     },
     {
       "id": "df4f4d5124fc83f7090270bb426e2cc87930fdda507998938568d0e3f80bc707.2",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "S603"
     },
     {
       "id": "02a2974ecc79cabb9102a615bb86ebf2ebce5c2ad8025580806a44b143f34b67.2",
-      "path": "tests/test_rustfs_unified_origin.py",
+      "path": "tests/medium/test_rustfs_unified_origin.py",
       "rule": "S607"
     },
     {
       "id": "cf8f8105d160b327625c5eedf07a0b905754bf6054f2565ef96b7f62d256ca80.1",
-      "path": "tests/test_socrat5_bootstrap.py",
+      "path": "tests/fast/test_socrat5_bootstrap.py",
       "rule": "S701"
     },
     {
@@ -8505,27 +8505,27 @@
     },
     {
       "id": "d74f609e61bb88242910b09e6c574ef71e9ef61e19d2c3c3e92aeac8090cd736.1",
-      "path": "tests/test_spi_bundle.py",
+      "path": "tests/medium/test_spi_bundle.py",
       "rule": "S603"
     },
     {
       "id": "c984fde4d3c692dde23a885cc1b5c33376a43b8a3ebbd27bdddb5d8ab2a133f3.1",
-      "path": "tests/test_spi_operator_retry.py",
+      "path": "tests/fast/test_spi_operator_retry.py",
       "rule": "F401"
     },
     {
       "id": "934502609dc31d68229fc4d1ae9f31dc660ac51363ebc835bef0af93ccf3afc6.1",
-      "path": "tests/test_spi_operator_retry.py",
+      "path": "tests/fast/test_spi_operator_retry.py",
       "rule": "S608"
     },
     {
       "id": "12e1846550ed96a8f92d18b6e834fa1e7ba846cb7a8c8dab43031284555ea283.1",
-      "path": "tests/test_spi_operator_retry.py",
+      "path": "tests/fast/test_spi_operator_retry.py",
       "rule": "S608"
     },
     {
       "id": "6a0f61113f411d264ed291780ca7101b9f7c2e3ff3e4cbb34524d7ed7d6a968c.1",
-      "path": "tests/test_spi_operator_retry.py",
+      "path": "tests/fast/test_spi_operator_retry.py",
       "rule": "S608"
     },
     {
@@ -8594,133 +8594,133 @@
       "rule": "SIM117"
     },
     {
-      "id": "0e0b07b4e9626319eed1eb05e67501b98787ef76b0c0a7e0ca1dae4ecdc3a5cc.1",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "2a652161ae7d49d66cd79d73109f8744ed2acb75c158c875f0301b0e551cac3b.1",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S603"
     },
     {
-      "id": "0d62cc322e513d4ce1aab8577ae737ad866a3dc97ae5f2d4658212ddb3ea920a.1",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "eb2b0080ee6697c588248658c101d36e612be98d5815d7c82c4b9f383de3a6af.1",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S607"
     },
     {
-      "id": "2177267851742320452b61d50a0a7a2723755df04d05691bedc147fab497e0d2.1",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "5ae247e117012e6c09743a7acdabc2461f680420c84a19427678438a66617c28.1",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S105"
     },
     {
-      "id": "d50178e282279728e9d4c559bd12282671d12d86bffbc6e8244c669d4054063f.1",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "4ff55ee7de382282a8584f3c7d61a4ca9f98dd98c213d2d975d2432a16bd42f1.1",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S603"
     },
     {
-      "id": "0d62cc322e513d4ce1aab8577ae737ad866a3dc97ae5f2d4658212ddb3ea920a.2",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "eb2b0080ee6697c588248658c101d36e612be98d5815d7c82c4b9f383de3a6af.2",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S607"
     },
     {
-      "id": "572c51c328f22edbf81c5446ed592eea9dab928e1e05fa0f4e50dcb89748a0ad.1",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "b99685a36b5e8efb5c959bd7a6f2685bd9c979514eb9c32c135c69dc89dd4990.1",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S603"
     },
     {
-      "id": "0d62cc322e513d4ce1aab8577ae737ad866a3dc97ae5f2d4658212ddb3ea920a.3",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "eb2b0080ee6697c588248658c101d36e612be98d5815d7c82c4b9f383de3a6af.3",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S607"
     },
     {
-      "id": "572c51c328f22edbf81c5446ed592eea9dab928e1e05fa0f4e50dcb89748a0ad.2",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "b99685a36b5e8efb5c959bd7a6f2685bd9c979514eb9c32c135c69dc89dd4990.2",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S603"
     },
     {
-      "id": "0d62cc322e513d4ce1aab8577ae737ad866a3dc97ae5f2d4658212ddb3ea920a.4",
-      "path": "tests/test_spi_queue_oidc.py",
+      "id": "eb2b0080ee6697c588248658c101d36e612be98d5815d7c82c4b9f383de3a6af.4",
+      "path": "tests/medium/test_spi_queue_oidc.py",
       "rule": "S607"
     },
     {
       "id": "454dd57311e411b1e8e76e751ac4e9c4f0dbe0bdaa25b7daec3b5dab5f49df51.1",
-      "path": "tests/test_spi_queue_ui.py",
+      "path": "tests/medium/test_spi_queue_ui.py",
       "rule": "F401"
     },
     {
       "id": "317a675454d913765529ee9d1681a4db03f71dcaa77446e4a18f88d4c8afb0a9.1",
-      "path": "tests/test_spi_queue_ui.py",
+      "path": "tests/medium/test_spi_queue_ui.py",
       "rule": "S603"
     },
     {
       "id": "202786fbaefd8596aa2f9c7a24f926de905d2904b1409c19a59b9ebde8128d92.1",
-      "path": "tests/test_spi_queue_ui.py",
+      "path": "tests/medium/test_spi_queue_ui.py",
       "rule": "S607"
     },
     {
       "id": "d0b9e0dfac1480a0c3d3d9f4c1f0ea772d25b2d67cd83b1a39c60a879da355a2.1",
-      "path": "tests/test_spi_queue_ui_english.py",
+      "path": "tests/medium/test_spi_queue_ui_english.py",
       "rule": "F401"
     },
     {
       "id": "46aeea2992783061508aeb4b0a32d666ed186fa04cc91b53c926878d837676be.1",
-      "path": "tests/test_spi_queue_ui_english.py",
+      "path": "tests/medium/test_spi_queue_ui_english.py",
       "rule": "S603"
     },
     {
       "id": "52e5a5c834475f544e3395304384cafc2e46c09ee2444a1e7c961dec08cd89e9.1",
-      "path": "tests/test_spi_queue_ui_english.py",
+      "path": "tests/medium/test_spi_queue_ui_english.py",
       "rule": "S607"
     },
     {
-      "id": "22cf3d975e3cc5e408dc7d6e94fe11698179f4de368f40aa28d5ebec7dd2a164.1",
-      "path": "tests/test_spi_s3_chart.py",
+      "id": "78fae558575b98ce1191c0dd07246d67de14ed55c602c6beb1649a9b7dce6234.1",
+      "path": "tests/medium/test_spi_s3_chart.py",
       "rule": "S603"
     },
     {
       "id": "9903c85a6c8dced2fbe1844579838429712e00d6f8c6792561c0e15794ce354b.1",
-      "path": "tests/test_spi_s3_chart.py",
+      "path": "tests/medium/test_spi_s3_chart.py",
       "rule": "S603"
     },
     {
       "id": "63f497f0bb2ebc4efbacb773725f3006bb2406259555f18ff31f53d9e57e1616.1",
-      "path": "tests/test_spi_s3_chart.py",
+      "path": "tests/medium/test_spi_s3_chart.py",
       "rule": "S607"
     },
     {
       "id": "a439582c78167867cfd57af2e460a14136ff2f11c4d3f2f03a3fdb67180866bd.1",
-      "path": "tests/test_spi_service_vip.py",
+      "path": "tests/fast/test_spi_service_vip.py",
       "rule": "F401"
     },
     {
-      "id": "6587fc4ce86746546bd8a66cda876623b93569a9912c96a03b77e8b84353374f.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "id": "9e27105021d085013510926b49cb311f93209534456c171a147d5f90705eab31.1",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "SIM117"
     },
     {
       "id": "fb9c1f2fdd23eb31efe727416a3654700f81fecb404c41ca4aebeec46badd90c.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "SIM117"
     },
     {
       "id": "246d8786278249d2e09dbeee0be12c4d31c1d6ea19202295f16974c947f490fe.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "F401"
     },
     {
       "id": "11d57334d97e0536d29e3d9bd8f583158d77eae6393a98867564af521d98629f.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "S603"
     },
     {
       "id": "7a2b643c3b23baeb4e24df105dd0484837f7454e9b4a00f78d4295cfe9a13e05.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "S607"
     },
     {
       "id": "5efb3213d06a9989a1f182076fe2283bdb5f483fba79354a380aa53e99705232.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "S603"
     },
     {
       "id": "3a4f88e4ea333c96ee2cde11ba1c5770f714b28cbaf0ad1eb7249ce6b3f35192.1",
-      "path": "tests/test_spi_unified_origin.py",
+      "path": "tests/medium/test_spi_unified_origin.py",
       "rule": "S607"
     },
     {
@@ -8745,12 +8745,12 @@
     },
     {
       "id": "b7ff5adbeb601bf0a235fa3f31923326807036d07a6a399e17123a2aef1269e2.1",
-      "path": "tests/test_static_vm105_placement.py",
+      "path": "tests/medium/test_static_vm105_placement.py",
       "rule": "S603"
     },
     {
       "id": "6af566d38eb13ae142406b651d26be8fd5853dba9029b8d7d8d0a1e3f7c92976.1",
-      "path": "tests/test_static_vm105_placement.py",
+      "path": "tests/medium/test_static_vm105_placement.py",
       "rule": "S607"
     },
     {
@@ -8759,18 +8759,18 @@
       "rule": "SIM105"
     },
     {
-      "id": "dd828b0d6de06d5b6be07ff1f19f357019a0ae0daf07eff5ac4246976e25fd61.1",
-      "path": "tests/test_syncthing_scheduling.py",
+      "id": "97ddbfa26baf006a0ea802cf870475f01222e5a4abe44364caeb337c5b76623b.1",
+      "path": "tests/medium/test_syncthing_scheduling.py",
       "rule": "S603"
     },
     {
       "id": "489f47f15e1ff853ad182a81b19220ee442620a38c0908fe7f0df633465cf3cc.1",
-      "path": "tests/test_thanos_shelf.py",
+      "path": "tests/fast/test_thanos_shelf.py",
       "rule": "F401"
     },
     {
-      "id": "ce164ce31b0a814957bbebff6227fb53b04c5894eeab72b06f8e1e5d2c30562e.1",
-      "path": "tests/test_thanos_shelf.py",
+      "id": "aaeef55762e5a07cbd772cdb56fdfcc1c59bead2a05a768ad9ae1507b3db07c2.1",
+      "path": "tests/fast/test_thanos_shelf.py",
       "rule": "UP031"
     },
     {
@@ -8785,127 +8785,127 @@
     },
     {
       "id": "8d71517f8ba9e126513c8a67c3d4edf7d5ec25eabceba069b1aac8a6caae99f1.1",
-      "path": "tests/test_traffic_light_argo.py",
+      "path": "tests/medium/test_traffic_light_argo.py",
       "rule": "S603"
     },
     {
       "id": "751566381f68d5ffbc57692765577d3689e3d16cc71267e3c35355bc8296965b.1",
-      "path": "tests/test_traffic_light_argo.py",
+      "path": "tests/medium/test_traffic_light_argo.py",
       "rule": "S607"
     },
     {
       "id": "b48358af56016bd947bbe5d4b644763967572b5ae9a78da2354fbec62f0d4acb.1",
-      "path": "tests/test_traffic_light_argo.py",
+      "path": "tests/medium/test_traffic_light_argo.py",
       "rule": "B905"
     },
     {
       "id": "23774d46fd6eb34e97b668fe6f4f0d4aa674f84496749b26384841d0df5f41ba.1",
-      "path": "tests/test_traffic_light_argo.py",
+      "path": "tests/medium/test_traffic_light_argo.py",
       "rule": "S603"
     },
     {
       "id": "5f939aac9e0308e4467e1f687b70324f571a3f6492ecbb6d11ae1d763fbc71b7.1",
-      "path": "tests/test_traffic_light_argo.py",
+      "path": "tests/medium/test_traffic_light_argo.py",
       "rule": "S607"
     },
     {
       "id": "18385412ce57b29581f967170b65603673e36be49fb97ca7095eeeb85243d66b.1",
-      "path": "tests/test_traffic_light_direct_ip.py",
+      "path": "tests/medium/test_traffic_light_direct_ip.py",
       "rule": "S603"
     },
     {
       "id": "f120fd96a067cdbdc4f4be9f66f946567c146a775baa86aa3eda12251d844e7f.1",
-      "path": "tests/test_traffic_light_direct_ip.py",
+      "path": "tests/medium/test_traffic_light_direct_ip.py",
       "rule": "S607"
     },
     {
       "id": "b92789b98d6cc29ab9f3e726066723ffe641a36dc0cc1b29a20fc0e884411372.1",
-      "path": "tests/test_traffic_light_direct_ip.py",
+      "path": "tests/medium/test_traffic_light_direct_ip.py",
       "rule": "S603"
     },
     {
       "id": "5f7cac6e9a55feb52339802bb7799b64a6506c568c2ba1b9dd66a21f3d283f38.1",
-      "path": "tests/test_traffic_light_direct_ip.py",
+      "path": "tests/medium/test_traffic_light_direct_ip.py",
       "rule": "S607"
     },
     {
       "id": "b92789b98d6cc29ab9f3e726066723ffe641a36dc0cc1b29a20fc0e884411372.2",
-      "path": "tests/test_traffic_light_direct_ip.py",
+      "path": "tests/medium/test_traffic_light_direct_ip.py",
       "rule": "S603"
     },
     {
       "id": "5f7cac6e9a55feb52339802bb7799b64a6506c568c2ba1b9dd66a21f3d283f38.2",
-      "path": "tests/test_traffic_light_direct_ip.py",
+      "path": "tests/medium/test_traffic_light_direct_ip.py",
       "rule": "S607"
     },
     {
       "id": "27b1c3c39e6763948050d080632b406414d1eb5d36abd2776d9444788b5473b7.1",
-      "path": "tests/test_umami_recovery_contract.py",
+      "path": "tests/medium/test_umami_recovery_contract.py",
       "rule": "S603"
     },
     {
       "id": "c914927e640d519ce19504fdb6394f60e7ee65ffaff0e8279ae1422fd71d3348.1",
-      "path": "tests/test_umami_recovery_contract.py",
+      "path": "tests/medium/test_umami_recovery_contract.py",
       "rule": "S607"
     },
     {
       "id": "0d54f6e6629c878ae7acb74444a4f78ff10607fd8afc1642da3548c7df134a2d.1",
-      "path": "tests/test_vm105_four_stateless.py",
+      "path": "tests/medium/test_vm105_four_stateless.py",
       "rule": "S603"
     },
     {
       "id": "1620a12020345fd60ab289048973df7194581deb387c4f2a712aacbb9987a6fb.1",
-      "path": "tests/test_vm105_four_stateless.py",
+      "path": "tests/medium/test_vm105_four_stateless.py",
       "rule": "S607"
     },
     {
       "id": "87331d3aa6aafecb0e93563aeb7d99ab508d90f299082978e13d925e62f07d12.1",
-      "path": "tests/test_vm105_management.py",
+      "path": "tests/medium/test_vm105_management.py",
       "rule": "S603"
     },
     {
       "id": "74162f9b9aaae3093cd1d05a7e8d7043af96e29c32e150df0c9a08bb38f2d95a.1",
-      "path": "tests/test_vm105_management.py",
+      "path": "tests/medium/test_vm105_management.py",
       "rule": "S607"
     },
     {
       "id": "f97433501d2d69e8eb897a78b88b3f378c9c8829b9833fc045c3f485eed91283.1",
-      "path": "tests/test_vm105_renderer_lms_litellm.py",
+      "path": "tests/medium/test_vm105_renderer_lms_litellm.py",
       "rule": "S603"
     },
     {
       "id": "8cd9a35c8776afbea3919410a9ba1d586718f8d377cbdd11127f44ada2f58b09.1",
-      "path": "tests/test_vm105_renderer_lms_litellm.py",
+      "path": "tests/medium/test_vm105_renderer_lms_litellm.py",
       "rule": "S607"
     },
     {
       "id": "c929a0ad1b01598d87043dd837592c51396f35bf271992618bab22398a86791e.1",
-      "path": "tests/test_vm105_stateful_batch.py",
+      "path": "tests/medium/test_vm105_stateful_batch.py",
       "rule": "S603"
     },
     {
       "id": "f85a4c1208dffe4a05b52bf791c131a8f8f57f32b55a1f568749f7ae80cd871b.1",
-      "path": "tests/test_vm105_stateful_batch.py",
+      "path": "tests/medium/test_vm105_stateful_batch.py",
       "rule": "S603"
     },
     {
       "id": "2cfee0b3f345c830a4925187e0de303f9b73ba9c5fab269427796a35e73f9b6a.1",
-      "path": "tests/test_vm105_stateful_batch.py",
+      "path": "tests/medium/test_vm105_stateful_batch.py",
       "rule": "S607"
     },
     {
       "id": "7242193473b2907c37541e6012896cd2ff7d8623a292214f0d4e0d8441fa4f72.1",
-      "path": "tests/test_vm105_stateful_batch.py",
+      "path": "tests/medium/test_vm105_stateful_batch.py",
       "rule": "S603"
     },
     {
       "id": "3e7e99c6639909fccdcff415ce9485ab0e3391bca33cebf66b045ec832ae3132.1",
-      "path": "tests/test_vm105_stateful_batch.py",
+      "path": "tests/medium/test_vm105_stateful_batch.py",
       "rule": "S607"
     },
     {
       "id": "b1e7c26a74dafa5b906d3f3fac09407b3de53ff9e9bef9c0d42b644036f9caba.1",
-      "path": "tests/test_vm105_stateful_batch.py",
+      "path": "tests/medium/test_vm105_stateful_batch.py",
       "rule": "B905"
     },
     {
@@ -8935,42 +8935,42 @@
     },
     {
       "id": "5daded38abc809c33da43473dc22a945104b87bac3993142f5cee3806c8f3a06.1",
-      "path": "tests/test_vpn_hardening.py",
+      "path": "tests/fast/test_vpn_hardening.py",
       "rule": "SIM117"
     },
     {
       "id": "44d613f07f2fa4d29a75bf11f9fee89ed1c840798459f7d07d7af322a238e897.1",
-      "path": "tests/test_vpn_hardening.py",
+      "path": "tests/fast/test_vpn_hardening.py",
       "rule": "SIM117"
     },
     {
       "id": "f567ca92ae14a239cbdd8517efa3dd263fdd7ab18d2bcae595ae7555af79b6b4.1",
-      "path": "tests/test_vpn_hardening.py",
+      "path": "tests/fast/test_vpn_hardening.py",
       "rule": "SIM117"
     },
     {
       "id": "663b5801683b6e14a82d5b912f2812bc618727de27de3752efbdbf21b64a4c3d.1",
-      "path": "tests/test_vpn_panel_session.py",
+      "path": "tests/fast/test_vpn_panel_session.py",
       "rule": "F401"
     },
     {
       "id": "e396bc4b151cda8b2d11e7e291fc18102a61c216a587d0f1af25ec9e1a5ef0e4.1",
-      "path": "tests/test_vpn_panel_session.py",
+      "path": "tests/fast/test_vpn_panel_session.py",
       "rule": "S108"
     },
     {
       "id": "2621586734301e53519872bb1d99c40b5de57c816fc64edd6b463556c7fef7f4.1",
-      "path": "tests/test_vpn_panel_session.py",
+      "path": "tests/fast/test_vpn_panel_session.py",
       "rule": "S108"
     },
     {
       "id": "9da18a6c45eff7adf13aaadb6e130840ee4ad48651c5d32b146f84167766d66b.1",
-      "path": "tests/test_vpn_panel_session.py",
+      "path": "tests/fast/test_vpn_panel_session.py",
       "rule": "S108"
     },
     {
       "id": "f758207b5d761c3f8515bcb8c41ffe8466ae4e7b2b8e7812d3e04d3bb6a09669.1",
-      "path": "tests/test_vpn_panel_session.py",
+      "path": "tests/fast/test_vpn_panel_session.py",
       "rule": "S105"
     },
     {
@@ -9110,27 +9110,27 @@
     },
     {
       "id": "c8525d76120b6c76bff62c14a959bcd37d449b2dbb5bfad8be001fc631947290.1",
-      "path": "tests/test_webui_tool_guard.py",
+      "path": "tests/fast/test_webui_tool_guard.py",
       "rule": "S108"
     },
     {
       "id": "88f50ec17b61bdf5a45151a3035520198031c4355c4ddb723b10768825294e9a.1",
-      "path": "tests/test_webui_tool_guard.py",
+      "path": "tests/fast/test_webui_tool_guard.py",
       "rule": "S108"
     },
     {
       "id": "b61d59d0ab4347dc21f9fd341a12834d524a21b38672c2672c4bec411af4b5f4.1",
-      "path": "tests/test_webui_tool_guard.py",
+      "path": "tests/fast/test_webui_tool_guard.py",
       "rule": "S108"
     },
     {
       "id": "04161c38f4142f21b9445e88055c0a91071af2d1333986ddc2e47c670869cff8.1",
-      "path": "tests/test_webui_tool_guard.py",
+      "path": "tests/fast/test_webui_tool_guard.py",
       "rule": "S108"
     },
     {
       "id": "02d8bb5f84b2bde79f53f03803948e65023cf808c1a62b4ed74807bf13eafd39.1",
-      "path": "tests/test_wg_peer15_relay.py",
+      "path": "tests/fast/test_wg_peer15_relay.py",
       "rule": "S104"
     },
     {
@@ -9145,12 +9145,12 @@
     },
     {
       "id": "7817275a174daa14b353777c7dbf2401cbd3d8bb5a89c331486c7c01f3e1e12e.1",
-      "path": "tests/test_wiki_socrat0_placement.py",
+      "path": "tests/medium/test_wiki_socrat0_placement.py",
       "rule": "S603"
     },
     {
       "id": "fec1ee598176779d505c9987d60c5e1778448e513828ba3f1a468fd33a0af6af.1",
-      "path": "tests/test_wiki_socrat0_placement.py",
+      "path": "tests/medium/test_wiki_socrat0_placement.py",
       "rule": "S607"
     },
     {
@@ -9190,32 +9190,32 @@
     },
     {
       "id": "53c95b2c5b94b14d3180595a2f82f1b4f25c2ee1e1702dd8ec9e285b41647ca8.1",
-      "path": "tests/test_wishlist_vm105.py",
+      "path": "tests/medium/test_wishlist_vm105.py",
       "rule": "S603"
     },
     {
       "id": "09a54aa75b455362f031473f74ae0844980268aa3b810480496ee1bc5c243d27.1",
-      "path": "tests/test_wishlist_vm105.py",
+      "path": "tests/medium/test_wishlist_vm105.py",
       "rule": "S607"
     },
     {
       "id": "479bf6822359aea835cdaa78b47a2d88aaa6ba350495f0dc512aa0ca8334c7e6.1",
-      "path": "tests/test_wishlist_vm105.py",
+      "path": "tests/medium/test_wishlist_vm105.py",
       "rule": "S603"
     },
     {
       "id": "25c3b776a02da2b174c8096bd4065bdd21a544a805c1f32ac0e4027336d8c40a.1",
-      "path": "tests/test_wishlist_vm105.py",
+      "path": "tests/medium/test_wishlist_vm105.py",
       "rule": "S607"
     },
     {
       "id": "5be0f9bb7e8ecb227cf3dab19eb39886310e319c82524efcaac6141dbcf4b6b2.1",
-      "path": "tests/test_wishlist_vm105.py",
+      "path": "tests/medium/test_wishlist_vm105.py",
       "rule": "S603"
     },
     {
       "id": "93255954296d4d6bba6ac42455846bd7518a0f74a753ee6a761e4dfcdcdd09c7.1",
-      "path": "tests/test_wishlist_vm105.py",
+      "path": "tests/medium/test_wishlist_vm105.py",
       "rule": "S607"
     },
     {

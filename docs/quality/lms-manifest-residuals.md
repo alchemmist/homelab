@@ -27,7 +27,7 @@ or a `secretKeyRef` credential, and the only outbound calls are PostgreSQL, OIDC
 the OTLP collector, so the release now renders its own `lms` ServiceAccount with
 `automountServiceAccountToken: false` and the Pod names it and disables automount
 itself. No token is projected and the render still creates no Role, RoleBinding,
-ClusterRole or ClusterRoleBinding (`tests/test_zero_rbac_workload_accounts.py` asserts
+ClusterRole or ClusterRoleBinding (`tests/fast/test_zero_rbac_workload_accounts.py` asserts
 the account, the absence of those kinds, and that mounts, `fsGroup`, probes and the
 credential references are untouched). With automount disabled there is no credential
 this workload could use for in-cluster API calls, so no prior runtime confirmation

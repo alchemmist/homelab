@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Tests for OpenTelemetry operational replay handling."""
 
 import base64

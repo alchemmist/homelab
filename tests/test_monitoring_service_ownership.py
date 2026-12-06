@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Monitoring ownership contracts; no image, data path, TLS or selector migration."""
 
 import hashlib

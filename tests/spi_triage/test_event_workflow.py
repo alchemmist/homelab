@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Offline contract tests: never contact n8n, Telegram, or the SPI worker."""
 
 import copy

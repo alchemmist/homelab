@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Exercise the Harbor staging gate with in-memory observations only."""
 
 import copy

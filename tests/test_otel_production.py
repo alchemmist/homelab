@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Safety checks for the production OpenTelemetry deployment."""
 
 import importlib.util

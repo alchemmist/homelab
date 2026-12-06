@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Exact additive delegation contract across every pre-existing health state."""
 
 import importlib.util

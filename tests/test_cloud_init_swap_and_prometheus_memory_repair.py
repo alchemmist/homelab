@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Guards for two scoped repairs; no cluster or root access in tests."""
 
 import copy

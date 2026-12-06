@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Reference prevention/validation tests; mock HTTP only, no provider calls."""
 
 import copy

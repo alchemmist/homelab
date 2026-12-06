@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Guard the private gateway's remaining vhosts against a numbered GUI revival."""
 
 import subprocess

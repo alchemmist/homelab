@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Tests for the SPI triage S3 storage engine."""
 
 import hashlib

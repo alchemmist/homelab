@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Active-log reconciliation explains silence without treating it as lost data."""
 
 import json

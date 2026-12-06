@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline migration contracts. Never connect to or mutate managed hosts."""
 
 import importlib.util

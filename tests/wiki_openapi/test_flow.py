@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Tests for the wiki_openapi engine and workflow stage flow."""
 
 import unittest

@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline checks for the Moscow API route repair parser and committed routes."""
 
 import importlib.util

@@ -64,12 +64,12 @@ is unchanged — the release still lands in `wiki` — so this asserts an existi
 fact rather than repointing anything.
 
 This is the same conclusion `a7a49e4a0` reached for the render path, which
-switched `tests/test_public_wiki_selection.py` from a hardcoded `-n wiki` to
+switched `tests/medium/test_public_wiki_selection.py` from a hardcoded `-n wiki` to
 reading `destination.namespace`. That commit proved the destination is the
 authority worth binding; the chart templates just had not caught up.
 
 Two facts made this non-mechanical, and both are now pinned by
-`tests/test_wiki_namespace_pinning.py`:
+`tests/medium/test_wiki_namespace_pinning.py`:
 
 - **Half-pinning is worse than not pinning.** Adding the namespace to only the
   Ingress and Service closed one finding and opened a `dangling-service`, net

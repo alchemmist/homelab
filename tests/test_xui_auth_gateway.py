@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Retired IdP gateway must not reappear or alter VPN transports."""
 
 import subprocess

@@ -14,7 +14,7 @@
         "D102",
         "D103"
       ],
-      "tests/test_closed_health_fleet.py": [
+      "tests/medium/test_closed_health_fleet.py": [
         "C901",
         "PLR0915",
         "PYI034"

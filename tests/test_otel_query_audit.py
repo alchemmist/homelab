@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Audit numeric Prometheus selectors without rewriting stored queries."""
 
 import importlib.util

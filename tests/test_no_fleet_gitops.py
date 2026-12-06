@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline checks that Fleet GitOps is absent and workloads stay on Argo CD."""
 
 import unittest

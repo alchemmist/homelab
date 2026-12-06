@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Static safety contracts for the narrowly scoped Moscow transit deployment."""
 
 import json

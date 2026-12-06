@@ -223,7 +223,7 @@ entries. It does not authorize a Kubernetes read, look up a trust root, certify
 client trust, or apply a snapshot. In particular, an otherwise valid self-signed
 fixture can pass this source check and still fail an ordinary browser. Do not
 feed live keys to CI or persist the arguments. Run the synthetic regression
-with `uv run pytest -q tests/test_public_tls_material.py`.
+with `uv run pytest -q tests/medium/test_public_tls_material.py`.
 
 `tls_selection.select_sources()` validates a completed batch independently by
 (namespace, Secret name). An invalid or missing pair withdraws every alias of

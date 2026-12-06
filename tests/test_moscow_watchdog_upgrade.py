@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Prove the Moscow watchdog upgrade refuses before it changes the controller."""
 
 import importlib.util

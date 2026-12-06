@@ -72,7 +72,7 @@ Findings that the sweep reported and that were then resolved as *not* bugs:
   consistent (`enabled: true` + `serveApi: true` yields the browser Deployment;
   `maintenanceIngressPaused: false` + `workerReplicas: 1`), and a test asserts the
   deployed state
-  (`tests/test_vm105_stateful_batch.py::test_no_paused_ingress_or_zero_replica_left_in_final_sources`).
+  (`tests/medium/test_vm105_stateful_batch.py::test_no_paused_ingress_or_zero_replica_left_in_final_sources`).
   Each toggle has a required partner rather than an independent contract.
 
   `maintenanceIngressPaused: true` is worth naming anyway, because it is the one

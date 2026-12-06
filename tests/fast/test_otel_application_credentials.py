@@ -1,0 +1,175 @@
+"""Tests for OpenTelemetry application credential handling."""
+
+import base64
+import copy
+import importlib.util
+import json
+import types
+import unittest
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load(name: str) -> types.ModuleType:
+    """Test behavior for load."""
+    spec = importlib.util.spec_from_file_location(
+        name.replace("-", "_"), ROOT / "scripts" / (name + ".py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class ApplicationCredentialTests(unittest.TestCase):
+    """Verify mirrored application TLS credential selection rules."""
+
+    def test_cross_namespace_or_ca_key_mirror_is_rejected(self) -> None:
+        """Cross-namespace or CA-key mirrors are rejected."""
+        module = load("otel-application-credentials")
+        good = {
+            "application": "litellm",
+            "namespace": "llm",
+            "secret": "otel-app-tls-litellm",
+        }
+        module.validate_destination(good)
+        for field, value in [
+            ("namespace", "cattle-monitoring-system"),
+            ("secret", "otel-root-ca"),
+            ("application", "unknown"),
+        ]:
+            bad = {**good, field: value}
+            with pytest.raises(ValueError):
+                module.validate_destination(bad)
+
+    def test_unrelated_workload_cannot_be_reloaded(self) -> None:
+        """Unrelated workloads cannot trigger a reload."""
+        module = load("otel-application-credentials")
+        with pytest.raises(ValueError):
+            module.validate_destination(
+                {
+                    "application": "litellm",
+                    "namespace": "llm",
+                    "secret": "otel-app-tls-litellm",
+                    "reloadDeployments": ["vllm"],
+                }
+            )
+
+    def test_rendered_mirror_code_matches_maintained_source(self) -> None:
+        """The rendered mirror code matches the maintained source."""
+        resources = list(
+            yaml.safe_load_all(
+                (ROOT / "deploy/monitoring/otel-application-credentials.yaml").read_text()
+            )
+        )
+        config = next(resource for resource in resources if resource["kind"] == "ConfigMap")
+        assert (
+            config["data"]["mirror.py"]
+            == (ROOT / "scripts/otel-application-credentials.py").read_text()
+        )
+        for destination in json.loads(config["data"]["destinations.json"]):
+            assert destination["reloadDeployments"] == (
+                [destination["application"]]
+                if destination["application"] in {"lms", "wishlist"}
+                else []
+            )
+        for role in (resource for resource in resources if resource["kind"] == "Role"):
+            for rule in role["rules"]:
+                assert rule["resources"] in [["secrets"], ["deployments"]]
+                assert set(rule["verbs"]) == {"get", "patch"}
+                assert rule["resourceNames"]
+                assert (
+                    all(name.startswith("otel-app-tls-") for name in rule["resourceNames"])
+                    if rule["resources"] == ["secrets"]
+                    else role["metadata"]["namespace"] in {"lms", "wishlist"}
+                    and rule["resourceNames"] == [role["metadata"]["namespace"]]
+                )
+
+    def test_native_ingress_has_no_second_sampler_or_other_signal_owner(self) -> None:
+        """The native ingress has no second sampler or other signal owner."""
+        config = yaml.safe_load(
+            (ROOT / "deploy/monitoring/otel/application-ingress.yaml").read_text()
+        )
+        assert set(config["service"]["pipelines"]) == {"traces"}
+        assert "tail_sampling" not in config["processors"]
+        assert config["exporters"]["otlp/global-sampler"]["endpoint"] == "10.250.0.1:44317"
+        assert (
+            config["exporters"]["otlp/global-sampler"]["sending_queue"]["queue_size"]
+            == 64 * 1024**2
+        )
+        protocol = config["receivers"]["otlp"]["protocols"]
+        assert set(protocol) == {"http"}
+        assert protocol["http"]["endpoint"] == "10.250.0.3:44318"
+        assert "client_ca_file" in protocol["http"]["tls"]
+        assert "insecure" not in str(config).lower()
+
+    def test_privacy_is_identical_and_runs_before_persistent_export_queue(self) -> None:
+        """Privacy is identical and runs before the persistent export queue."""
+        config = yaml.safe_load(
+            (ROOT / "deploy/monitoring/otel/application-ingress.yaml").read_text()
+        )
+        gateway = yaml.safe_load((ROOT / "deploy/monitoring/otel/trace-gateway.yaml").read_text())
+        assert (
+            config["processors"]["transform/privacy"] == gateway["processors"]["transform/privacy"]
+        )
+        assert config["service"]["pipelines"]["traces"]["processors"] == [
+            "memory_limiter",
+            "transform/privacy",
+            "batch",
+        ]
+
+    def test_backend_sdk_proof_requires_child_and_negative_content_test(self) -> None:
+        """Backend SDK proof requires a child span and a negative content test."""
+        module = load("otel-application-trace-verify")
+        trace_id = "ab" * 16
+        parent_id = "cd" * 8
+        document = {
+            "resourceSpans": [
+                {
+                    "resource": {
+                        "attributes": [
+                            {
+                                "key": "service.name",
+                                "value": {"stringValue": "homelab-litellm-sdk-canary"},
+                            }
+                        ]
+                    },
+                    "scopeSpans": [
+                        {
+                            "spans": [
+                                {
+                                    "traceId": trace_id,
+                                    "spanId": parent_id,
+                                    "name": "homelab.synthetic.litellm-sdk-validation",
+                                },
+                                {
+                                    "traceId": trace_id,
+                                    "spanId": "ef" * 8,
+                                    "parentSpanId": parent_id,
+                                    "name": "litellm_request",
+                                },
+                            ]
+                        }
+                    ],
+                }
+            ]
+        }
+        proof = module.summarize(document, trace_id, parent_id)
+        assert proof["success"]
+        assert not proof["productionApplicationSdkCoverageVerified"]
+        bad = copy.deepcopy(document)
+        bad["resourceSpans"][0]["scopeSpans"][0]["spans"][1]["prompt"] = (
+            "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED"
+        )
+        assert not module.summarize(bad, trace_id, parent_id)["success"]
+        no_child = copy.deepcopy(document)
+        no_child["resourceSpans"][0]["scopeSpans"][0]["spans"].pop()
+        assert not module.summarize(no_child, trace_id, parent_id)["success"]
+        for span in document["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+            for key in ["traceId", "spanId", "parentSpanId"]:
+                if key in span:
+                    span[key] = base64.b64encode(bytes.fromhex(span[key])).decode()
+        assert module.summarize(document, trace_id, parent_id)["success"]

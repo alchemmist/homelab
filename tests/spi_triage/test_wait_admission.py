@@ -1,3 +1,4 @@
+# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Admission regressions: local fixtures only; no inference or network."""
 
 import concurrent.futures

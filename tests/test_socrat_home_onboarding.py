@@ -1,3 +1,4 @@
+# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Keep the public welcome copy short and its onboarding links intentional."""
 
 from html.parser import HTMLParser
