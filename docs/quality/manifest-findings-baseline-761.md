@@ -123,6 +123,22 @@ contract, `socrat-home` is not fixable from the chart at all (it renders
 finding is on the container port, so the image is what binds 80), and `rancher` is a
 vendored chart.
 
+Refinement on NetBird specifically, verified by rendering `charts/netbird` with
+`deploy/netbird/values.yaml`: the two netbird findings (`dashboard`, `server`) are
+**not** `hostPort` bindings. Neither container sets a `hostPort` (the render has zero
+`hostPort` fields) and both are `hostNetwork: false`; the rule fires on
+`containerPort: 80` (port name `http`). So netbird raises a *different* question from
+the other five, which do bind privileged host ports - netbird is only exposing a
+privileged *container* port. `charts/netbird` is a first-party chart (`type:
+application`, no subchart dependency), and the dashboard's `containerPort: 80` is
+declared inline in `deploy/netbird/values.yaml` (dashboard container, port name
+`http`, with the HTTP probe also on `80`), so it *is* editable in-repo. But it is not
+the one-value "move to 8080" the original framing implied: the `netbirdio/dashboard`
+image binds 80 internally, so a move must change the containerPort, the HTTP probe, and
+the Service `targetPort` together and confirm the image can be told to listen
+elevated. It is the *most* tractable of the six because no client or public contract is
+attached, not a free change.
+
 Correction note: an earlier draft of this page asserted that `traefik-edge` declared
 `ports: 8000/8443` against `hostPort: 80/443`. That was wrong - I had misattributed
 the `vpn-transit` 8443 discussion to `traefik-edge` and never checked the template.
