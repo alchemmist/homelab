@@ -42,11 +42,13 @@ Three facts follow.
    (`services/authwall/src/authwall/server.py`). `Location: ...?next=/authwall/`
    is `quote(PREFIX + "/")`. The running process is therefore a pre-`0.2.1`
    build.
-2. **The `404` on `/wallpapers` is not authwall.** The container runs
-   `python -m authwall.server`, a stdlib `http.server` whose banner is the
-   `BaseHTTP/0.6` seen on the `/authwall/` row. A `server: uvicorn` response
-   cannot be that container, so a different uvicorn service answers on that host
-   and path today.
+2. **The `404` on `/wallpapers` is authentik, not authwall.** The container runs
+   `python -m authwall.server`, a stdlib `http.server`, whose default banner is
+   exactly `BaseHTTP/0.6 Python/3.13.18` (the handler never sets `Server`;
+   `BaseHTTPRequestHandler.version_string()` supplies it). The `/wallpapers`
+   response instead carries `server: uvicorn`, `x-powered-by: authentik` and an
+   `x-authentik-id`, so that path falls through to the authentik application -
+   the host's catch-all - and authentik has no `/wallpapers` route.
 3. **A readiness probe cannot explain the mismatch.** The probe path is
    `/healthz`, unprefixed in *both* builds - the `if path == "/healthz"` branch
    sits outside `PREFIX` in `do_GET`. The pod is ready whichever prefix the image
@@ -60,7 +62,7 @@ login CSS is fetched by `ansible/roles/authentik/files/branding.py:216`:
 
 ```
 /authwall/scene.css    200  text/css; charset=utf-8  68197b  server: BaseHTTP/0.6
-/wallpapers/scene.css  404  text/html; charset;=utf-8  33354b  server: uvicorn
+/wallpapers/scene.css  404  text/html; charset=utf-8  33354b  server: uvicorn
 ```
 
 So the live, working configuration - chart Ingress excluded, since the chart is not
@@ -111,7 +113,7 @@ README says source fingerprints alone do not detect a change to that owner.
 So the honest output is the finding plus its evidence: the authwall chart is a
 non-deployed, drifted chart whose `0.2.1` tag has never existed; the live
 `/authwall` app is a pre-`0.2.1` build; and the live `/wallpapers` path is served
-by a different (uvicorn) application. Clearing the `image-digest` finding first
+by authentik's catch-all (`x-powered-by: authentik`), not by this chart. Clearing the `image-digest` finding first
 requires deciding whether this chart should exist as a GitOps application at all.
 
 Reproduce the live half (anonymous, read-only):

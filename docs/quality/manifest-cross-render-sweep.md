@@ -446,9 +446,9 @@ line. The decision still needs an owner.
 **Correction to the framing above, found while writing this up.** The live probe
 shows the running authwall answers on `/authwall` (a `302` the application itself
 emits, `Location: ...?next=/authwall/`, i.e. `PREFIX = "/authwall"`) while
-`/wallpapers` returns `404` from a **uvicorn** server - and the authwall container
-is stdlib `http.server`, banner `BaseHTTP/0.6`, so that 404 cannot be it. There is
-also **no** `deploy/argocd/apps/authwall.yaml`: the chart has no GitOps consumer.
+`/wallpapers` returns `404` from authentik itself (`server: uvicorn`,
+`x-powered-by: authentik`) - and the authwall container is stdlib `http.server`,
+with banner `BaseHTTP/0.6`, so that 404 cannot be it. There is also **no** `deploy/argocd/apps/authwall.yaml`: the chart has no GitOps consumer.
 So this is not a one-line pin fix; `charts/authwall` is a drifted, non-deployed
 chart, and `deploy/public-web/file-runtime/README.md` already instructs not to
 migrate the path or its application. See
