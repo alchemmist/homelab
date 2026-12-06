@@ -1,4 +1,25 @@
-"""Offline npm lock auditing stays inside the repository and the fixed advisory feed."""
+"""Offline npm lock auditing stays inside the repository and the fixed advisory feed.
+
+The pin registry below records when the reviewed linter functions last changed
+their executable ASTs. `cleanup/python-tests-ci` re-derived the first group after
+typing lint_support, check_python and check_docker signatures and narrowing
+their imported tool output; no linter rule, file or filtering behavior changed.
+The same branch later typed yaml_targets/shell_targets/shellcheck_files
+signatures and moved the lazy yamllint imports behind audited Protocol casts
+(check_yaml), rederiving those four pins only; it also split the ruff
+suppression-attribute offset and YAML field/shell lookups out of
+python_directive_lines (check_workflow) under a top-level yaml import, rederiving
+that one pin. check_javascript also moved its digest helper to a top-level import
+(PLC0415), check_dependencies gained _distribution_flags, and shellcheck_files
+narrowed its line numbers via whole(), rederiving all three pins.
+
+`7a45c9cd` split check into a dispatcher and nine typed implementations, so the
+extracted implementations and the shared fail-closed report runner carry pins of
+their own; PR #459 deliberately changed the workflow dispatch and both workflow
+scanners, with the revised pins sourced from d525d349 for the scanner commands,
+a7cfd08e for check/workflow_directives, and 82e99f75 for physical-line
+attribution. All other original pins remain from the pre-7a45c9cd registry.
+"""
 
 from __future__ import annotations
 
@@ -28,18 +49,6 @@ _INTEGRITY = "sha512-" + base64.b64encode(bytes((0x11,)) * 64).decode("ascii")
 _OWNED_LOCK = "deploy/mcp/clients/package-lock.json"
 _OWNED_DISTRIBUTIONS = 127
 _UNCHANGED_FUNCTION_DIGESTS = {
-    # cleanup/python-tests-ci re-derived these pins after typing lint_support,
-    # check_python and check_docker signatures and narrowing their imported
-    # tool output; no linter rule, file or filtering behavior changed.
-    # The same branch later typed yaml_targets/shell_targets/shellcheck_files
-    # signatures and moved the lazy yamllint imports behind audited Protocol
-    # casts (check_yaml), reriving those four pins only. It also split the
-    # the ruff suppression-attribute offset and YAML field/shell lookups out of
-    # python_directive_lines (check_workflow) under a top-level yaml import,
-    # reriving that one pin. check_javascript also moved its digest helper to a
-    # top-level import (PLC0415), check_dependencies gained _distribution_flags,
-    # and shellcheck_files narrowed its line numbers via whole(), reriving all
-    # three pins.
     "validate_requirement_lock": "b3a33235549137f1",
     "_distribution_fields": "92a59186d7631950",
     "_vulnerability_id": "28d4d310c9cd0844",
@@ -63,12 +72,6 @@ _UNCHANGED_FUNCTION_DIGESTS = {
     "format_findings": "a52354ed567b5a70",
     "shellcheck_files": "9a1b17fe549775bf",
     "workflow_script_findings": "7372fab9d6f6fa27",
-    # 7a45c9cd split check into a dispatcher and nine typed implementations.
-    # Pin the extracted implementations and the shared fail-closed report runner.
-    # #459 deliberately changed the workflow dispatch and both workflow scanners.
-    # Sources of the revised pins (leading docstrings excluded as below):
-    # d525d349 for the scanner commands, a7cfd08e for check/workflow_directives,
-    # 82e99f75 for physical-line attribution. All other original pins remain.
     "check_workflow": "f31d15922b633629",
     "workflow_directives": "27fd8a3f48f36905",
     "python_directive_lines": "d38e6c4d8b75465a",
@@ -188,13 +191,23 @@ def _owner(name: str) -> Path:
 
 
 def _digest(name: str) -> str:
+    """Return the executable-AST fingerprint CI pins for one reviewed function.
+
+        Each historical mutation is normalized back to its frozen shape before the
+    digest is taken. nonsecret_tokenizer_option normalizes only its single relocated
+    tokenizer recipe literal, because `171a5fdea` moved the SPI tokenizer in the
+    repository without changing the AST under review. Historically documented
+    functions keep their leading docstring out of the fingerprint because D103 added
+    docstrings to functions whose executable AST was already pinned. run narrows
+    only the caught error types back to the original classifier, because
+    `0cfe2545` changed exactly that tuple. The assertion guards inside each
+    normalization keep the comparison with the frozen AST honest.
+    """
     source = (_REPO / _owner(name)).read_text()
     module = ast.parse(source)
     for node in module.body:
         if isinstance(node, ast.FunctionDef) and node.name == name:
             if name == "nonsecret_tokenizer_option":
-                # SPI was moved in 171a5fdea. Normalize only that one literal
-                # before comparing with the frozen pre-move executable AST.
                 paths = [
                     item
                     for item in ast.walk(node)
@@ -225,8 +238,6 @@ def _digest(name: str) -> str:
                     attr="loads",
                     ctx=ast.Load(),
                 )
-            # D103 added leading docstrings to functions whose executable AST
-            # was already pinned. Keep the original seven documented pins intact.
             historically_documented = {
                 "validate_requirement_lock",
                 "_distribution_fields",
@@ -239,8 +250,6 @@ def _digest(name: str) -> str:
             if name not in historically_documented and ast.get_docstring(node) is not None:
                 node.body.pop(0)
             if name == "run":
-                # 0cfe2545 narrowed only the caught error types; verify the exact
-                # tuple before comparing the rest against the original fingerprint.
                 handlers = [item for item in ast.walk(node) if isinstance(item, ast.ExceptHandler)]
                 assert len(handlers) == 1
                 assert handlers[0].type is not None
@@ -585,7 +594,12 @@ def test_requirement_audit_does_not_call_the_npm_feed(
 def test_unsafe_version_three_lock_refuses_before_the_advisory_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutate: str
 ) -> None:
-    """Unsafe npm sources never reach the advisory transport."""
+    """Unsafe npm sources never reach the advisory transport.
+
+    The one surviving finding in the hasInstallScript case is counted for the
+    local Python environment alone: only it reached the auditor, because the
+    refusing lock never submits anything.
+    """
     relative = "tools/fixture/npm-shrinkwrap.json"
     document = _document({"fixture-package": "1.0.0"})
     entry = _entry(document, "fixture-package")
@@ -622,7 +636,7 @@ def test_unsafe_version_three_lock_refuses_before_the_advisory_request(
         lint.node_lock_packages(tmp_path / relative)
     if mutate == "install":
         findings, count = lint.check_dependencies([relative])
-        assert count == 1  # Only the local Python environment reached the auditor.
+        assert count == 1
         assert [item["ruleId"] for item in findings] == ["DEPENDENCY_INSTALL_SCRIPT"]
         assert findings[0]["severity"] == "error"
     else:
