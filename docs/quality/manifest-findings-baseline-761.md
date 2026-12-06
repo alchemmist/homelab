@@ -34,10 +34,46 @@ Gate line: `manifests: 72 targets, 761 blocking findings, 0 reviewed matches,
 | 3 | `kube-linter-access-to-create-pods` |
 | 3 | `kube-linter-use-namespace` |
 | 3 | `kube-linter-sensitive-host-mounts` |
+| 3 | `kube-linter-job-ttl-seconds-after-finished` |
+| 2 | `kube-linter-dangling-servicemonitor` |
+| 1 | `kube-linter-host-pid` |
+| 1 | `kube-linter-cluster-admin-role-binding` |
+| 1 | `cluster-admin-role-binding` |
+| 1 | `kube-linter-readiness-port` |
+| 1 | `kube-linter-env-var-secret` |
 
 Sum: 761. `no-anti-affinity` = 3 and `use-namespace` = 3 confirm the corrections in
 [manifest-cross-render-sweep.md](manifest-cross-render-sweep.md); the "12 remaining"
 and "1 remaining" figures that circulated earlier were wrong.
+
+**Correction to this table's first published version (caught by re-derivation).** The
+table originally stopped after `sensitive-host-mounts` and still asserted "Sum: 761", but
+those 22 rows add to **751**. Seven rule ids carrying 10 findings were missing, and all
+10 were *already live* in the report this table was transcribed from - they were
+omissions, not drift. The last seven rows above restore them, so the table is the
+complete per-rule census it claims to be. Two look odd but are real as rendered: the
+cluster-admin finding is emitted under both the plain `cluster-admin-role-binding` and
+the `kube-linter-` prefixed id, and `readiness-port` is the `traefik-moscow`
+`hostNetwork` design point already analysed in
+[traefik-moscow-readiness-port.md](traefik-moscow-readiness-port.md).
+
+**Independently re-verified on the merged tip.** This table was first read from
+`2f8e95c15`; after #874 merged (tip `2d97bda54`) the gate was re-run against that
+tip and still reports `72 targets, 761 blocking findings`, `use-namespace` = 3, and
+every per-rule count above unchanged — so 761 is the post-merge baseline, not just a
+pre-merge snapshot.
+
+**This is a dated snapshot, not a frozen invariant - and it has since drifted by two.**
+The gate now reports `72 targets, 763 blocking findings`. Diffed rule-by-rule against the
+report regenerated at `2d97bda54`, **every rule in the table above is still at its
+recorded count**, and exactly one rule class changed:
+
+| Rule | `2d97bda54` | now | why |
+| --- | --- | --- | --- |
+| `schema-unavailable` | 0 | 2 | `x-ui` now renders `admissionregistration.k8s.io/v1` `ValidatingAdmissionPolicy` and `ValidatingAdmissionPolicyBinding` (added by `6e86b331e` / `ac1db96b9`); neither kind has a reviewed offline schema |
+
+That is the whole of the +2. Re-derive before treating any single number here as live:
+the authoritative figure is whatever the gate reports, not this table.
 
 ## Two counting traps that caused those disagreements
 
@@ -107,6 +143,22 @@ contract, `socrat-home` is not fixable from the chart at all (it renders
 finding is on the container port, so the image is what binds 80), and `rancher` is a
 vendored chart.
 
+Refinement on NetBird specifically, verified by rendering `charts/netbird` with
+`deploy/netbird/values.yaml`: the two netbird findings (`dashboard`, `server`) are
+**not** `hostPort` bindings. Neither container sets a `hostPort` (the render has zero
+`hostPort` fields) and both are `hostNetwork: false`; the rule fires on
+`containerPort: 80` (port name `http`). So netbird raises a *different* question from
+the other five, which do bind privileged host ports - netbird is only exposing a
+privileged *container* port. `charts/netbird` is a first-party chart (`type:
+application`, no subchart dependency), and the dashboard's `containerPort: 80` is
+declared inline in `deploy/netbird/values.yaml` (dashboard container, port name
+`http`, with the HTTP probe also on `80`), so it *is* editable in-repo. But it is not
+the one-value "move to 8080" the original framing implied: the `netbirdio/dashboard`
+image binds 80 internally, so a move must change the containerPort, the HTTP probe, and
+the Service `targetPort` together and confirm the image can be told to listen
+elevated. It is the *most* tractable of the six because no client or public contract is
+attached, not a free change.
+
 Correction note: an earlier draft of this page asserted that `traefik-edge` declared
 `ports: 8000/8443` against `hostPort: 80/443`. That was wrong - I had misattributed
 the `vpn-transit` 8443 discussion to `traefik-edge` and never checked the template.
@@ -162,10 +214,23 @@ That is the mechanism, not a coincidence.
 **Consequence for the owner decision.** 229 findings cannot be driven to zero without
 either (a) teaching the harness to render cross-release secret/config dependencies it
 deliberately excludes, or (b) rewriting upstream application contracts. Neither is a
-chart edit. The `env-value-from` half (104) is arguably a harness-scope artifact and a
-legitimate candidate for a scope annotation; the `read-secret-from-env-var` half (125)
-is a genuine, accepted application design choice. They should not be dispositioned as
-one bucket.
+chart edit. There is no third lever: the harness gives **no suppression path** for
+these two rules. `ci/quality/debt/manifests.json` does carry 409 historical findings
+(`schema-unavailable`, `no-read-only-root-fs`, `image-digest`, `run-as-non-root`, …) but
+is hard-marked `acceptance: false`, and `ci/quality/common.py` refuses to let it decide
+success (`"Baseline regeneration is forbidden"`, `"No debt baseline or approval can hide
+it"`). Crucially `env-value-from` and `read-secret-from-env-var` are **not** in that
+historical set - the 229 sit in the live 761, and adding them to the debt file is exactly
+what the harness forbids. The one other non-blocking path in the harness cannot hold them
+either: `classify` in `ci/quality/common.py` returns `(findings, [])` for every check that
+is not `secrets`, and the manifests gate reports as `report("manifests", ...)`, so the
+exact-identity `secret-false-positives.json` allow-list is never consulted for kube-linter
+findings and its count is permanently `0 reviewed matches`. So the `env-value-from` half
+(104) is a harness-scope artifact with no annotation/waiver mechanism available, and the
+`read-secret-from-env-var` half (125) is a genuine, accepted application design choice with
+the same absence of a waiver.
+The only real exits are (a) and (b); they should not be dispositioned as one bucket, and
+neither can be resolved by suppressing the scanner.
 
 ## `unset-cpu/memory-requirements` is a real single authority, verified
 
