@@ -1074,34 +1074,48 @@ def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(
     deadline = module("moscow-native-return-deadline")
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
     c.save(mode="kubernetes")
     c.direct_permit.touch()
     monkeypatch.setattr(c, "prerequisites", lambda: None)
     monkeypatch.setattr(c, "_sandbox_owner", lambda: "1" * 64)
-    monkeypatch.setattr(m, "active", lambda _: False)
-    monkeypatch.setattr(c, "cni_gate", lambda _: None)
+    monkeypatch.setattr(m, "active", lambda _unit: False)
+    monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
     monkeypatch.setattr(c, "released", lambda: None)
     calls = []
-    def run(cmd: Sequence[str], **kwargs: object) -> None:
+
+    def run(cmd: Sequence[str], **_kwargs: object) -> None:
         if cmd[-2:] == ["stopp", "1" * 64]:
             assert not c.direct_permit.exists()
             return
         calls.append(cmd)
-        assert cmd == ["systemctl","stop",m.AGENT]
-        raise subprocess.TimeoutExpired(cmd, 75)
+        assert cmd == ["systemctl", "stop", m.AGENT]
+        raise subprocess.TimeoutExpired(cmd, TIMEOUT_STOP_SECONDS)
+
     monkeypatch.setattr(m, "run", run)
     with pytest.raises(subprocess.TimeoutExpired):
         c.activate("fixture lost worker stop confirmation")
     fresh = m.Controller()
     fresh.config.update(c.config)
-    assert fresh.state["mode"] == "hostport-withdrawal" and fresh.marker.is_file()
-    assert not fresh.direct_permit.exists() and not fresh.permit.exists()
+    assert fresh.state["mode"] == "hostport-withdrawal"
+    assert fresh.marker.is_file()
+    assert not fresh.direct_permit.exists()
+    assert not fresh.permit.exists()
     with pytest.raises(RuntimeError, match="ambiguous owner"):
-        deadline.execute(fresh, m, {"boot":"fixture","purpose":"return","due":50,"armed_ns":0}, 51)
-    assert calls == [["systemctl","stop",m.AGENT]]
-    assert fresh.marker.is_file() and not fresh.agent_allowed()
+        deadline.execute(
+            fresh,
+            m,
+            {"boot": "fixture", "purpose": "return", "due": 50, "armed_ns": 0},
+            TIMEOUT_GRACE_SECONDS,
+        )
+    assert calls == [["systemctl", "stop", m.AGENT]]
+    assert fresh.marker.is_file()
+    assert not fresh.agent_allowed()
 
 
 @pytest.mark.parametrize("cri_state", ["unreachable", "empty", "replacement"])
@@ -1115,35 +1129,49 @@ def test_withdrawal_loses_verified_claim_before_agent_stop(
     original = "a" * 64
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
     c.save(mode="kubernetes")
     c.direct_permit.touch()
     agent = True
     monkeypatch.setattr(m, "active", lambda u: agent if u == m.AGENT else False)
     monkeypatch.setattr(c, "prerequisites", lambda: None)
-    monkeypatch.setattr(c, "cni_gate", lambda mode: None)
+    monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
+
     def occupied() -> None:
-        raise OSError(errno.EADDRINUSE, "still owned")
+        errno_kind = errno.EADDRINUSE
+        raise OSError(errno_kind, "still owned")
+
     monkeypatch.setattr(m, "free_ports", occupied)
     actions = []
-    def command(argv: Sequence[str], **kwargs: object) -> object:
+
+    def command(argv: Sequence[str], **_kwargs: object) -> object:
         nonlocal agent
-        if argv == ["systemctl","stop",m.AGENT]:
-            actions.append("stop worker"); agent = False
-            return
-        assert argv[-2:] == ["public","claim-id"]
+        if argv == ["systemctl", "stop", m.AGENT]:
+            actions.append("stop worker")
+            agent = False
+            return None
+        assert argv[-2:] == ["public", "claim-id"]
         first = not c.marker.exists()
         if not first and cri_state == "unreachable":
-            raise subprocess.TimeoutExpired(argv, 35)
-        sid = original if first else ("b"*64 if cri_state == "replacement" else "")
+            raise subprocess.TimeoutExpired(argv, CRI_TIMEOUT_SECONDS)
+        sid = original if first else ("b" * 64 if cri_state == "replacement" else "")
         return subprocess.CompletedProcess(argv, 0, stdout=sid)
+
     monkeypatch.setattr(m, "run", command)
     with pytest.raises((RuntimeError, subprocess.TimeoutExpired)):
         c.activate("fixture runtime loss")
-    assert not actions and agent and c.marker.exists()
+    assert not actions
+    assert agent
+    assert c.marker.exists()
     assert c.state["mode"] == "hostport-withdrawal"
-    assert not c.direct_permit.exists() and not c.permit.exists() and not c.agent_allowed()
+    assert not c.direct_permit.exists()
+    assert not c.permit.exists()
+    assert not c.agent_allowed()
 
 
 @pytest.mark.parametrize("fault", ["none", "pre-release", "post-release", "worker-active"])
