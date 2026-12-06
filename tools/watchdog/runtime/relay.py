@@ -1107,8 +1107,17 @@ class Controller:
         self.save(mode="native", failures=0, healthy=True)
         self.receipt("direct-native-late-verified")
 
+    def _voter_tick(self) -> None:
+        """No legacy fallback if a voter timer lacks its commissioned adapter."""
+        raise RuntimeError("Workload-only relay timer has no commissioned adapter")
+
     def tick(self) -> None:
         """Run one supervision cycle of probe, decide and act."""
+        if "timer_policy" in self.config:
+            if self.config["timer_policy"] != "workload-only-v1":
+                raise RuntimeError("Unrecognized relay timer policy")
+            self._voter_tick()
+            return
         if self.config.get("warm_return_enabled") and self.state["mode"] in (
             "warming",
             "committing",

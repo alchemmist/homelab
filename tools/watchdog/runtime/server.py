@@ -67,6 +67,7 @@ class WatchdogConfig(TypedDict, total=False):
     listen_ports: list[ListenPort]
     native_unit_ports: dict[str, list[ListenPort]]
     preflight_files: list[str]
+    timer_policy: str
     writer_interlock: bool
     databases: list[str]
     tcp_endpoints: list[tuple[str, int]]
@@ -789,8 +790,16 @@ class Watchdog:
             self.cancel_warm_return()
             raise
 
+    def _voter_tick(self) -> dict[str, object]:
+        """Never enter legacy whole-node activation through an incomplete rollout."""
+        raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+
     def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
+        if "timer_policy" in self.config:
+            if self.config["timer_policy"] != "workload-only-v1":
+                raise RuntimeError("Unrecognized writer timer policy")
+            return self._voter_tick()
         if (self.state / "warming").exists():
             return self.cancel_warm_return()
         if (self.state / "inhibit").exists():
