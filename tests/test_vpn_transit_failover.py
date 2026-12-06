@@ -1179,42 +1179,79 @@ def test_direct_release_before_and_after_worker_stop(ctl: CtlFixture, tmp_path: 
     m, c = ctl
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
     sid = "a" * 64
-    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
-    c.save(mode="kubernetes"); c.direct_permit.touch()
+    monkeypatch.setattr(
+        m.Controller, "permit", property(lambda _p: tmp_path / "cluster")
+    )
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    c.save(mode="kubernetes")
+    c.direct_permit.touch()
     monkeypatch.setattr(c, "prerequisites", lambda: None)
     monkeypatch.setattr(c, "cni_gate", lambda _: None)
     monkeypatch.setattr(c, "healthy", lambda: True)
-    monkeypatch.setattr(c, "receipt", lambda *a, **kw: None)
+    monkeypatch.setattr(c, "receipt", lambda *_args, **_kwargs: None)
     events = []
+
     def active(unit: str) -> bool:
-        if unit == m.AGENT: return "stop" not in events or fault == "worker-active"
+        if unit == m.AGENT:
+            return "stop" not in events or fault == "worker-active"
         return "start" in events
+
     monkeypatch.setattr(m, "active", active)
+
     def claim() -> object:
         assert active(m.AGENT)
-        events.append("claim"); return sid
+        events.append("claim")
+        return sid
+
     monkeypatch.setattr(c, "_sandbox_owner", claim)
+
     def released() -> None:
         phase = "post-release" if "stop" in events else "pre-release"
         events.append(phase)
-        if phase == fault: raise RuntimeError("busy port")
+        if phase == fault:
+            failure = "busy port"
+            raise RuntimeError(failure)
+
     monkeypatch.setattr(c, "released", released)
-    def command(cmd: Sequence[str], **kw: object) -> object:
-        assert c.marker.exists() and not c.direct_permit.exists()
-        if cmd[-2:] == ["stopp",sid]: events.append("withdraw")
-        elif cmd == ["systemctl","stop",m.AGENT]: events.append("stop")
-        elif cmd == ["systemctl","start",m.NATIVE]: events.append("start")
-        else: assert cmd == ["/usr/local/sbin/homelab-vpn-external-probe"]; events.append("probe")
-    monkeypatch.setattr(m,"run",command)
+
+    def command(cmd: Sequence[str], **_kwargs: object) -> object:
+        assert c.marker.exists()
+        assert not c.direct_permit.exists()
+        if cmd[-2:] == ["stopp", sid]:
+            events.append("withdraw")
+        elif cmd == ["systemctl", "stop", m.AGENT]:
+            events.append("stop")
+        elif cmd == ["systemctl", "start", m.NATIVE]:
+            events.append("start")
+        else:
+            assert cmd == [COLD_WITNESS_COMMAND]
+            events.append("probe")
+        return None
+
+    monkeypatch.setattr(m, "run", command)
     if fault == "none":
         c.activate("fixture")
-        assert events == ["claim","claim","withdraw","pre-release","stop","post-release","start","probe"]
+        assert events == [
+            "claim",
+            "claim",
+            "withdraw",
+            "pre-release",
+            "stop",
+            "post-release",
+            "start",
+            "probe",
+        ]
         assert c.state["mode"] == "native"
     else:
-        with pytest.raises(RuntimeError): c.activate("fixture")
-        assert "start" not in events and c.state["mode"] == "hostport-withdrawal"
+        with pytest.raises(RuntimeError):
+            c.activate("fixture")
+        assert "start" not in events
+        assert c.state["mode"] == "hostport-withdrawal"
 
 
 def test_cold_witness_denial_before_stop_returns_to_abort_protocol(
@@ -1230,18 +1267,20 @@ def test_cold_witness_denial_before_stop_returns_to_abort_protocol(
     monkeypatch.setattr(c, "healthy", lambda: True)
     calls = []
 
-    def deny(cmd: Sequence[str], **kwargs: object) -> None:
+    def deny(cmd: Sequence[str], **_kwargs: object) -> None:
         calls.append(cmd)
-        raise RuntimeError("witness denied")
+        failure = "witness denied"
+        raise RuntimeError(failure)
 
     monkeypatch.setattr(m, "run", deny)
     from unittest.mock import Mock
 
     lock = Mock()
     lock.poll.return_value = None
-    c._cold_handoff(lock)
-    assert calls == [["/usr/local/sbin/homelab-vpn-external-probe"]]
-    assert c.state["mode"] == "native" and c.marker.exists()
+    attrgetter("_cold_handoff")(c)(lock)
+    assert calls == [[COLD_WITNESS_COMMAND]]
+    assert c.state["mode"] == "native"
+    assert c.marker.exists()
     assert list(tmp_path.glob("*-return-deferred.json"))
 
 
@@ -1273,12 +1312,19 @@ def test_direct_trigger_requires_public_path_evidence(
     m, c = ctl
     c.config.update(cluster_public_owner="traefik-direct")
 
-    def check(_config: object, *, host: object, detail: object, **kwargs: object) -> bool:
+    def check(
+        _config: object,
+        *,
+        host: object,
+        detail: dict[str, object],
+        **_kwargs: object,
+    ) -> bool:
         if host == "91.189.82.238":
-            assert kwargs == {"vpn_only": True}
+            assert _kwargs == {"vpn_only": True}
             if outcome == "healthy":
                 return True
-            detail.update(stage="tcp", errno=errno.ECONNREFUSED if outcome == "refused" else None)
+            errno_number = errno.ECONNREFUSED if outcome == "refused" else None
+            detail.update(stage="tcp", errno=errno_number)
             raise OSError
         assert host == "10.250.0.2"
         if not upstream:
@@ -1300,10 +1346,15 @@ def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(
     monkeypatch.setattr(m, "boot_id", lambda: "local")
     monkeypatch.setattr(c, "healthy", lambda: pytest.fail("composite ownership is not traffic"))
     monkeypatch.setattr(c, "activate", lambda *_: pytest.fail("must preserve owner"))
-    monkeypatch.setattr(m, "probe", lambda cfg, **kw: kw["host"] == "91.189.82.238" and kw["vpn_only"])
+    monkeypatch.setattr(
+        m,
+        "probe",
+        lambda _cfg, **kw: kw["host"] == "91.189.82.238" and kw["vpn_only"],
+    )
     for _ in range(5):
         c.tick()
-    assert c.state["failures"] == 0 and not c.marker.exists()
+    assert c.state["failures"] == 0
+    assert not c.marker.exists()
 
 
 def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(
@@ -1318,17 +1369,18 @@ def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(
     c.save(mode="hostport-withdrawal")
     c.marker.touch()
     c.direct_permit.touch()
-    monkeypatch.setattr(c, "cni_gate", lambda mode: None)
+    monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
     monkeypatch.setattr(c, "_sandbox_owner", lambda: original)
     monkeypatch.setattr(m, "active", lambda unit: unit != m.NATIVE)
     calls = []
-    monkeypatch.setattr(m, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(cmd))
     monkeypatch.setattr(c, "released", lambda: None)
-    c._release_direct_workload(original)
+    release_direct_workload = attrgetter("_release_direct_workload")
+    release_direct_workload(c)(original)
     assert calls == [["k3s", "crictl", "--timeout=15s", "stopp", original]]
     monkeypatch.setattr(c, "released", c.direct_permit.touch)
     with pytest.raises(RuntimeError, match="Admission reopened"):
-        c._release_direct_workload(original)
+        release_direct_workload(c)(original)
 
 
 @pytest.mark.parametrize("fault", ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"])
