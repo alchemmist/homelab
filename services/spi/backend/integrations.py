@@ -1485,6 +1485,15 @@ class Model:
                 " the topic title."
             )
         task += (
+            " In all sections, a restart total and last termination reason are historical state,"
+            " not an in-window OOM. Require a termination timestamp inside the alert window or"
+            " a counter increase for the same pod UID and container in that window; an increase"
+            " alone does not establish the reason. Do not infer publication delay from OOM:"
+            " cite measured queue age, publication latency or an overdue job in impact."
+            " For any observed impact cite its supporting artifact inline as [ID]; otherwise"
+            " write 'Service impact not established.' Separate alert resolution from service"
+            " recovery or operator action. Compare event and rule snapshot times before claiming"
+            " a configuration mismatch. Do not infer a distinct cause from missing logs."
             " Metric table decoding: columns name each cell; the labels cell"
             " follows label_columns (null means absent), merged with common_labels."
             " If label_values is present, non-null label cells are indices into"
@@ -1540,6 +1549,11 @@ class Model:
         }:
             msg = "INVALID_MATCH_TARGET"
             raise Failure(msg)
+        if ids is not None:
+            result = cast("dict[str, object]", report)
+            refs = set(re.findall(r"\[(E[0-9]+)\]", str(result["impact"])))
+            if not refs or not refs.issubset(ids):
+                result["impact"] = "Service impact not established."
         return report
 
 

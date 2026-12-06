@@ -80,3 +80,16 @@ The prompt also removes the inconsistent optional-period wording for facts.
 
 Original19135 stays red; the job already naturally completed19140, existing#16
 comment6806785355. This historical recovery is NOT acceptance of the new runtime.
+
+## Observed impact and incident timing
+
+The analyze stage distinguishes cumulative restart counts and last termination
+reasons from events inside the alert window. Compare timestamps or counter
+samples for the same pod UID and container before reporting a new restart.
+An alert resolving is not evidence that an operator intervened. Report a queue
+or publication delay only with a measured age, latency, or overdue job.
+
+When the artifact index is available, impact text must cite a known artifact
+inline (for example, `[E007]` if indexed). Without a recognized citation, or
+with an unknown numeric evidence citation, the backend substitutes `Service
+impact not established.` Citation validation checks identity, not entailment.

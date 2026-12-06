@@ -102,6 +102,21 @@ class ReferenceContractTests(unittest.TestCase):
         cast("Mock", m.http.request).assert_not_called()
         cast("Mock", m.store).reserve_llm.assert_not_called()
 
+    def test_impact_requires_a_known_artifact(self) -> None:
+        """Keep impact claims only when their evidence identifiers are indexed."""
+        evidence = {"bundle": {"model_context": self.data()["evidence"]["artifact_context"]}}
+        for impact, supported in (
+            ("Publication delayed.", False),
+            ("Publication delayed [E999].", False),
+            ("Oldest pending job exceeded the threshold [E007].", True),
+        ):
+            model = self.model()
+            with patch.object(model, "call", return_value={**f.report(), "impact": impact}):
+                report = cast(
+                    "dict[str, object]", model.analyze(f.event(), {"candidates": []}, evidence)
+                )
+            assert report["impact"] == (impact if supported else "Service impact not established.")
+
     def test_analysis_instructions_use_real_ids_not_a_fictional_example(self) -> None:
         """Put the real artifact ids, not a fictional example, in the task."""
         m = self.model()
