@@ -137,6 +137,94 @@ if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
 s = wait(lambda s: s.get("mode") == "native")
 tn = time.monotonic()
 run(*k, "create", "cm", "timer-native-write", "--from-literal=value=native-active")
+if sys.argv[1:] == ["--restart-voter"]:
+    # Separate restart experiment: pause only the lab return scheduler. Leave
+    # the native owner, grants, workload, coordinator and return deadline alone.
+    run("systemctl", "stop", "exit-watch.timer", "exit-watch.service")
+    from direct_sockets import parent_owns_barrier
+
+    c = r.Controller()
+    pin = c.config["direct_voter_gate"]
+    native = status()["native_pid"]
+    marker = c.marker.read_bytes()
+    assert c.config.get("fixture_udp_witness") is True
+    assert (
+        run("systemctl", "show", "relay-voter-lab", "-p", "KillMode", "--value")
+        == "process"
+    )
+
+    def verify_native():
+        assert (
+            status()["mode"] == "native"
+            and c.marker.read_bytes() == marker
+            and not os.path.lexists(c.direct_permit)
+        )
+        assert run("systemctl", "show", r.NATIVE, "-p", "MainPID", "--value") == native
+        assert pathlib.Path(f"/proc/{native}/exe").samefile(
+            "/run/cri-xray/app/bin/xray-linux-arm64"
+        )
+        assert parent_owns_barrier(
+            pathlib.Path("/proc/locks").read_text().splitlines(),
+            int(native),
+            pin["owner_device"],
+            pin["owner_inode"],
+        )
+        for proto, ports in [("t", r.TCP), ("u", r.UDP)]:
+            for port in ports:
+                rows = run(
+                    "ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)
+                ).splitlines()
+                assert (
+                    len(rows) == 1
+                    and f"pid={native}," in rows[0]
+                    and f"91.189.82.238:{port}" in rows[0]
+                )
+        run(
+            "ip",
+            "netns",
+            "exec",
+            "voter-udp",
+            "python3",
+            "-I",
+            "/tmp/moscow-wireguard-peer.py",
+        )
+
+    uid = run(*k, "get", "cm", "timer-native-write", "-o", "jsonpath={.metadata.uid}")
+    verify_native()
+    run("systemctl", "stop", "relay-voter-lab")
+    assert not pathlib.Path(f"/proc/{pid}").exists()
+    verify_native()
+    run("systemctl", "start", "relay-voter-lab")
+    newpid = run("systemctl", "show", "relay-voter-lab", "-p", "MainPID", "--value")
+    assert int(newpid) > 1 and newpid != pid
+    wait(
+        lambda _: (
+            subprocess.run(
+                k + ["get", "--raw=/readyz"],
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            ).returncode
+            == 0
+        )
+    )
+    verify_native()
+    assert (
+        run(*k, "get", "cm", "timer-native-write", "-o", "jsonpath={.metadata.uid}")
+        == uid
+    )
+    run(
+        *k,
+        "create",
+        "cm",
+        "voter-restarted-under-native",
+        "--from-literal=value=verified",
+    )
+    print(
+        "Xray PID, full public sockets and lifetime flock stable; new WG and AWG peers passed before, during and after voter stop; API write accepted",
+        flush=True,
+    )
+    pid = newpid
+    run("systemctl", "start", "exit-watch.timer")
 s = wait(
     lambda s: (
         s.get("mode") == "kubernetes"
@@ -156,5 +244,5 @@ assert (
 new = r.Controller()._live_direct_identity()
 assert new["cid"] != cid and new["sid"] == s["serving_identity"]["sid"]
 print(
-    f"timer-only round trip: native +{tn - t0:.1f}s, direct +{tf - t0:.1f}s; API write, new container same sandbox, voter PID unchanged, no claim or marker"
+    f"observed round trip: native +{tn - t0:.1f}s, direct +{tf - t0:.1f}s; API write, new container same sandbox, expected voter PID verified, no claim or marker"
 )

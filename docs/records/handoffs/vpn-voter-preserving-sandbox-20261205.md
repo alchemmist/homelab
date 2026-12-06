@@ -431,3 +431,19 @@ writer-lock refusal, then stopped native and verified gated Kubernetes handback.
 No production changes. This proves single-node writer exclusion, not replicated
 quorum or authenticated subscriber traffic; the panel is not a VPN probe. The
 separate 0/2/4 quorum and Moscow UDP receipts must not be presented as one run.
+
+Moscow workload-bearing restart (`moscow-voter-timer-fault.py --restart-voter`):
+real synthetic Xray serving under the lifetime interlock, gated chart Deployment,
+single embedded voter with kubelet/containerd and `KillMode=process`. After
+native acceptance, explicitly paused the disposable return timer and stopped
+only the lab K3s service. Before stop, with its old PID gone, and after restart
+with a different K3s PID, required identical native PID/executable, exclusive
+kernel flock, unchanged marker, absent direct grant, and all five public TCP /
+three UDP sockets owned by that Xray. Fresh kernel WireGuard and AmneziaWG
+peers completed handshake and ping in each of these three phases. API read
+back original ConfigMap UID and accepted a new write. Resumed return timer;
+coordinated return to a new direct container in the same sandbox passed with
+no claim or marker left. Native observed at +29.1s, final direct +46.6s from
+injection, not downtime. This was an intentionally managed K3s restart during
+native ownership, not a fully unattended fault run, existing-session continuity,
+three-site partition or power-cycle. No production service or client involved.
