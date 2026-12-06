@@ -10,11 +10,10 @@ spec:
   project: default
   source:
     repoURL: https://github.com/alchemmist/homelab.git
-    targetRevision: a1c192b221b4e1dda39e2a4e6280aede749cee80
+    targetRevision: 3a25b67e6e1d423b66359bdd566dadd1e9333df3
     path: charts/x-ui
     helm:
       releaseName: x-ui
-      valueFiles: [values-first-writer.yaml]
       parameters: []
   destination:
     namespace: x-ui
