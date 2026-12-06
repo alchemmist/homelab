@@ -619,3 +619,18 @@ at `2049:140353` mode 0444 through the candidate read-only bind paths. The
 native primary remained inactive and Kubernetes x-ui PID 793121 was unchanged.
 This verifies systemd bind/exec behavior, not admission, workload handoff or
 traffic. Neither service used the active native unit or Pod template.
+
+First migration negative deployment experiment (isolated embedded voter,
+chart-pinned 3x-ui image, synthetic DB, hostNetwork/three scheduler-reserved
+ports and Recreate). With native masked, a separate admission binding denied
+recreation of the legacy writer; a deliberately invalid gated launcher role
+caused the replacement to exit 1. After verifying the new Pod UID, exact
+fault command and terminal status, one recovery patch tested Deployment UID,
+generation and failed command, replacing only that command with the valid
+lifetime-lock launcher. No rollback to the ungated binary. The same voter PID
+survived. Decision at +1.282 s; maximum successful-reply gaps 3.614 s each
+(WG and AWG); new peers and both payloads passed at +4.363 s. This fixture
+measures a known, pre-admission launcher failure and workload-local CAS, not
+Argo reconciliation latency, production masked-unit commissioning, a stuck
+terminating Pod, or a return after a writer already received its grant. It
+does not license replay of an uncertain production patch.
