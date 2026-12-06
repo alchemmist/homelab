@@ -116,6 +116,125 @@ class TransitController(Protocol):
 CtlFixture = tuple[ModuleType, TransitController]
 
 
+class ColdReturnLock:
+    """Polling lock that can drop the claimed sandbox id mid-hand-off."""
+
+    def __init__(
+        self, m: ModuleType, units: dict[str, bool | str], fault: str
+    ) -> None:
+        """Capture the module, unit states and injected fault kind."""
+        self.m = m
+        self.units = units
+        self.fault = fault
+
+    def poll(self) -> int | None:
+        if self.fault == "claim-lost" and self.units[self.m.AGENT]:
+            return 1
+        return None
+
+
+class ColdReturnRig:
+    """Replay rig wiring and verifying the coordinated cold-return sequence."""
+
+    def __init__(
+        self,
+        ctl: CtlFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        fault: str,
+        owner: str,
+    ) -> None:
+        """Capture controller fixture and replay inputs for wiring."""
+        self.m, self.c = ctl
+        self.monkeypatch = monkeypatch
+        self.tmp_path = tmp_path
+        self.fault = fault
+        self.owner = owner
+        self.units: dict[str, bool | str] = {self.m.NATIVE: True, self.m.AGENT: False}
+        self.calls: list[object] = []
+        self.lock = ColdReturnLock(self.m, self.units, fault)
+
+    def wire(self) -> None:
+        m, c = self.m, self.c
+        c.config.update(
+            cluster_public_owner=self.owner,
+            verify_cni_release=True,
+            persistent_witness=True,
+            warm_return_enabled=True,
+        )
+        assert c.hostport_owner()
+        self.monkeypatch.setattr(m, "boot_id", lambda: "fixture-boot")
+        c.marker.touch()
+        c.save(mode="native")
+        self.monkeypatch.setattr(
+            m.Controller, "permit", property(lambda _p: self.tmp_path / "permit")
+        )
+        self.monkeypatch.setattr(m, "active", lambda unit: self.units[unit])
+        self.monkeypatch.setattr(m, "run", self.run)
+        self.monkeypatch.setattr(c, "healthy", lambda: True)
+        self.monkeypatch.setattr(c, "released", self.released)
+        self.monkeypatch.setattr(c, "cni_gate", self.cni_gate)
+        self.monkeypatch.setattr(c, "_claimed_probe", self.claimed_probe)
+        self.monkeypatch.setattr(c, "_sandbox_owner", self.sandbox_owner)
+
+    def handoff(self) -> None:
+        attrgetter("_cold_handoff")(self.c)(self.lock)
+
+    def run(self, cmd: Sequence[str], **_kwargs: object) -> None:
+        if cmd[0] == "systemctl":
+            if cmd[1] == "start":
+                assert not self.units[self.m.NATIVE]
+                assert self.c.agent_allowed()
+                assert "bind+cni" in self.calls
+            self.units[cmd[2]] = cmd[1] == "start"
+            self.calls.append(cmd[1])
+            return
+        assert cmd == [COLD_WITNESS_COMMAND]
+        self.calls.append("witness")
+        if self.fault == "external-reject" and self.units[self.m.AGENT]:
+            failure = "witness"
+            raise RuntimeError(failure)
+
+    def released(self) -> None:
+        assert not self.units[self.m.NATIVE]
+        assert not self.units[self.m.AGENT]
+        self.calls.append("bind+cni")
+        if self.fault == "unreleased":
+            failure = "DNAT still present"
+            raise RuntimeError(failure)
+
+    def cni_gate(self, mode: str) -> None:
+        self.calls.append(mode)
+        if self.fault == "before-stop":
+            failure = "stale DNAT"
+            raise RuntimeError(failure)
+
+    def claimed_probe(self) -> dict[str, object]:
+        self.calls.append("public-probe")
+        return {"verified_direct_owner": "a" * 64}
+
+    def sandbox_owner(self) -> str:
+        self.calls.append("claimed")
+        return "a" * 64
+
+    def verify_success(self) -> None:
+        c = self.c
+        assert c.state["mode"] == "kubernetes"
+        assert not c.marker.exists()
+
+    def verify_fault(self) -> None:
+        c = self.c
+        assert c.marker.exists()
+        assert not c.agent_allowed()
+        if self.fault == "before-stop":
+            assert self.units[self.m.NATIVE]
+        else:
+            assert c.state["mode"] == "cold-return-needs-inspection"
+            assert not self.units[self.m.NATIVE]
+        if self.fault == "unreleased":
+            assert not self.units[self.m.AGENT]
+
+
 @pytest.fixture
 def ctl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, TransitController]:
     """Test behavior for ctl."""
@@ -783,73 +902,11 @@ def test_hostport_status_requires_owner_before_and_after_public_probe(
 def test_coordinated_cold_return_order_and_fail_closed(
     ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str, owner: str
 ) -> None:
-    m, c = ctl
-    c.config.update(
-        cluster_public_owner=owner,
-        verify_cni_release=True,
-        persistent_witness=True,
-        warm_return_enabled=True,
-    )
-    assert c.hostport_owner()
-    monkeypatch.setattr(m, "boot_id", lambda: "fixture-boot")
-    c.marker.touch()
-    c.save(mode="native")
-    monkeypatch.setattr(m.Controller, "permit", property(lambda _p: tmp_path / "permit"))
-    units: dict[str, bool | str] = {m.NATIVE: True, m.AGENT: False}
-    calls: list[object] = []
-
-    class Lock:
-        def poll(self) -> int | None:
-            return 1 if fault == "claim-lost" and units[m.AGENT] else None
-
-    def run(cmd: Sequence[str], **_kwargs: object) -> None:
-        if cmd[0] == "systemctl":
-            if cmd[1] == "start":
-                assert not units[m.NATIVE]
-                assert c.agent_allowed()
-                assert "bind+cni" in calls
-            units[cmd[2]] = cmd[1] == "start"
-            calls.append(cmd[1])
-            return
-        assert cmd == [COLD_WITNESS_COMMAND]
-        calls.append("witness")
-        if fault == "external-reject" and units[m.AGENT]:
-            failure = "witness"
-            raise RuntimeError(failure)
-
-    def released() -> None:
-        assert not units[m.NATIVE]
-        assert not units[m.AGENT]
-        calls.append("bind+cni")
-        if fault == "unreleased":
-            failure = "DNAT still present"
-            raise RuntimeError(failure)
-
-    def gate(mode: str) -> None:
-        calls.append(mode)
-        if fault == "before-stop":
-            failure = "stale DNAT"
-            raise RuntimeError(failure)
-
-    def claimed_probe() -> dict[str, object]:
-        calls.append("public-probe")
-        return {"verified_direct_owner": "a" * 64}
-
-    def sandbox_owner() -> str:
-        calls.append("claimed")
-        return "a" * 64
-
-    monkeypatch.setattr(m, "active", lambda unit: units[unit])
-    monkeypatch.setattr(m, "run", run)
-    monkeypatch.setattr(c, "healthy", lambda: True)
-    monkeypatch.setattr(c, "released", released)
-    monkeypatch.setattr(c, "cni_gate", gate)
-    monkeypatch.setattr(c, "_claimed_probe", claimed_probe)
-    monkeypatch.setattr(c, "_sandbox_owner", sandbox_owner)
-    cold_handoff = attrgetter("_cold_handoff")
+    rig = ColdReturnRig(ctl, monkeypatch, tmp_path, fault, owner)
+    rig.wire()
     if fault == "none":
-        cold_handoff(c)(Lock())
-        assert calls == [
+        rig.handoff()
+        assert rig.calls == [
             "witness",
             "released",
             "stop",
@@ -859,21 +916,13 @@ def test_coordinated_cold_return_order_and_fail_closed(
             "witness",
             "claimed",
         ]
-        assert c.state["mode"] == "kubernetes"
-        assert not c.marker.exists()
+        rig.verify_success()
     else:
         with pytest.raises(RuntimeError):
-            cold_handoff(c)(Lock())
-        assert c.marker.exists()
-        assert not c.agent_allowed()
+            rig.handoff()
+        rig.verify_fault()
         if fault == "before-stop":
-            assert units[m.NATIVE]
-            assert "stop" not in calls
-        else:
-            assert c.state["mode"] == "cold-return-needs-inspection"
-            assert not units[m.NATIVE]
-        if fault == "unreleased":
-            assert not units[m.AGENT]
+            assert "stop" not in rig.calls
 
 
 def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl: CtlFixture) -> None:
