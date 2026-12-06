@@ -1,6 +1,25 @@
 # Socrat control plane and home ingress HA
 
-## Current voting and control-plane topology (2026-11-01)
+## Current production topology (2026-12-06)
+
+| Node | Kubernetes role | Embedded etcd |
+| --- | --- | --- |
+| `socrat-0` | Control plane | Voter |
+| `socrat-1` | Control plane | None |
+| `socrat-2` | Etcd-only server with workload agent | Voter |
+| `socrat-3` | Worker | None |
+| `socrat-4` | Control plane with workload agent | Voter |
+| `socrat-5` | Control plane | None |
+
+Quorum is two of **0/2/4**. NL and Moscow now hold two votes between them;
+continued production service during complete HOME isolation has not been tested.
+All six nodes were Ready after the transfer. The Moscow API passed `/readyz`,
+all ten Moscow Pods were ready, and fresh WG and AWG clients each completed an
+HTTPS request. This verifies the serving path, not automatic VPN failover.
+See the [production transfer record](#production-voter-transfer-2026-12-06)
+for the snapshot, API write check and disabled legacy watchdog.
+
+## Historical topology after retiring the socrat-3 voter (2026-11-01)
 
 Socrat-3 is now an ordinary worker. The HDD/Wi-Fi host no longer runs embedded
 etcd, the API server, scheduler or controller manager. Existing workload storage
@@ -13,8 +32,7 @@ and containers were preserved; desktop and OTel were not reconfigured.
 | `socrat-2` | etcd-only server with workload agent | Voter |
 | `socrat-3` | Worker agent only | None |
 
-Quorum is two of socrat-0/1/2. **Whole-home failure now removes both home votes
-and loses quorum**; the previous two-external-voters property no longer applies.
+At that time quorum was two of socrat-0/1/2, so whole-home failure would remove both home votes.
 Socrat-3 no longer provides an API endpoint at `10.250.0.5:6443`.
 
 Migration order: snapshot on socrat-0; promote socrat-1 and verify its healthy,
