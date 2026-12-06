@@ -430,3 +430,17 @@ ping passed. The source and destination here were synthetic voters. Member 1
 was etcd-only and retired in the fixture, not converted back to an API server;
 4 did not start as a workload-bearing worker. This is not qualification of
 those two in-place role changes or permission to operate on live member IDs.
+
+Retained HOME API extension to `--shift-vote`: 1 started as a voting API,
+accepted an authenticated canary before 4 joined, and continued until committed
+removal of its exact vote. Only after survivor membership and health agreed,
+stopped the old process and archived its etcd directory without deleting it.
+Restarted the same synthetic server data path, name and address with etcd
+disabled. API 1 returned the original canary UID and accepted a write visible
+through 4; no local TCP 2380 listener, and 0 still reported exactly 0/2/4.
+Then isolated **both** HOME interfaces (0 and 1); a restarted agent reconnected
+to 4, accepted API writes and two surviving etcd proposals plus separate WG
+ping passed. The role restart interrupts API 1 itself, not a seamless endpoint
+handoff. Servers in this test are agentless: workload-bearing node identity,
+existing containers/storage on 1, and worker-to-voting-server conversion on 4
+remain separate qualifications. Do not copy fixture commands onto production.

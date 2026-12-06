@@ -37,8 +37,9 @@ voters(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sy
 members(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert all(len(x["peerURLs"])==1 and not x.get("isLearner") and x["name"] for x in r);print(json.dumps({x["peerURLs"][0]:format(x["ID"],"x") for x in r},sort_keys=True))'; }
 start 0 --cluster-init;ready 0
 count=1
-for i in "${joins[@]}";do count=$((count+1));flags=();if [[ $i == 2 || $i == 1 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
+for i in "${joins[@]}";do count=$((count+1));flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
  if [[ ${1:-} == --shift-vote && $i == 4 ]];then
+  ready 1;k 1 create cm retained-api-canary --from-literal=value=before-demotion;retained_uid=$(k 1 get cm retained-api-canary -o jsonpath='{.metadata.uid}');[[ -n $retained_uid ]]
   voters 0 3;original=$(members 0);k 0 create cm original-canary --from-literal=value=three-voters;original_uid=$(k 0 get cm original-canary -o jsonpath='{.metadata.uid}');[[ -n $original_uid ]]
   ns 0 k3s etcd-snapshot save --data-dir="$d/0" --node-name=fixture-0 --name=before-shift --snapshot-compress >"$d/snapshot.log" 2>&1
   snaps=("$d"/0/server/db/snapshots/before-shift-*);[[ ${#snaps[@]} == 1 && -s ${snaps[0]} ]]
@@ -65,6 +66,15 @@ if [[ ${1:-} == --shift-vote ]];then
  [[ -n $old && $(members 0) == "$map" ]];et 0 member remove "$old";remaining=$(python3 -c 'import json,sys;m=json.loads(sys.argv[1]);del m["https://192.0.2.11:2380"];print(json.dumps(m,sort_keys=True))' "$map")
  for v in 0 2 4;do [[ $(members "$v") == "$remaining" ]];et "$v" endpoint health;done
  kill -TERM -- "-${pid[1]}" 2>/dev/null || :;wait "${pid[1]}" || :;unset 'pid[1]'
+ # Preserve the retired datastore on the same filesystem, never reset it or
+ # feed it back into an active voter. Only after confirmed committed removal.
+ retired="$d/1/server/db/etcd-retired";[[ ! -e $retired && -d $d/1/server/db/etcd ]];mv "$d/1/server/db/etcd" "$retired"
+ start 1 --disable-etcd --server="https://$(addr 0):6443" --token-file="$d/join1";ready 1
+ [[ $(k 1 get cm retained-api-canary -o jsonpath='{.metadata.uid}') == "$retained_uid" ]]
+ k 1 create cm retained-api-write --from-literal=value=nonvoter
+ [[ $(k 4 get cm retained-api-write -o jsonpath='{.data.value}') == nonvoter && $(members 0) == "$remaining" && -d $retired ]]
+ listeners=$(ns 1 ss -Hltn 'sport = :2380');[[ -z $listeners ]]
+ echo 'Former voting API 1 serves authenticated reads/writes at same address with no peer listener or vote'
  echo 'Single committed removal: original 0/2 and promoted 4 member IDs verified on all remaining endpoints'
 fi
 ready 4;k 4 create cm before-loss --from-literal=value=original
@@ -93,6 +103,7 @@ for i in 4 9;do wg genkey >"$d/key$i";wg pubkey <"$d/key$i" >"$d/pub$i";ns "$i" 
 ns 4 wg set testwg peer "$(cat "$d/pub9")" allowed-ips 198.18.11.9/32;ns 9 wg set testwg peer "$(cat "$d/pub4")" endpoint "$(addr 4):32085" allowed-ips 198.18.11.4/32
 ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
 ip link set qgeb0 down
+if [[ ${1:-} == --shift-vote ]];then ip link set qgeb1 down;if ns 9 ping -c1 -W1 "$(addr 1)" >/dev/null;then exit 1;fi;fi
 if ns 9 ping -c1 -W1 "$(addr 0)" >/dev/null;then exit 1;fi
 systemctl stop "$agent_unit";[[ ! -e /proc/$oldpid ]];ready 4;baseline=$(lease);[[ -n $baseline ]]
 agent;newpid=$(systemctl show "$agent_unit" -p MainPID --value);[[ $newpid -gt 1 && $newpid != "$oldpid" ]]
