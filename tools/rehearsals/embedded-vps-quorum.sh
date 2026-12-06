@@ -2,14 +2,14 @@
 # Fresh isolated target topology, not a production migration or restore command.
 set -euo pipefail
 [[ $(hostname) == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
-[[ $# == 0 || ( $# == 1 && ( $1 == --restart-voters || $1 == --supervised-restart ) ) ]] || exit 2
+[[ $# == 0 || ( $# == 1 && ( $1 == --restart-voters || $1 == --supervised-restart || $1 == --restore-snapshot ) ) ]] || exit 2
 supervised=false;[[ ${1:-} != --supervised-restart ]] || supervised=true
 umask 077
 d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
 bridge=qg-vps-lab
 ip link add "$bridge" type bridge
 agent_unit="qg-agent-${d##*.}"
-cleanup(){ if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 8 9;do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;ip link del "$bridge";rm -rf -- "$d"; }
+cleanup(){ if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 6 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 6 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 8 9;do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;if [[ ${1:-} == --restore-snapshot || -e "$d/restore-ns" ]];then ip netns del qg-vps-6 || :;fi;ip link del "$bridge";rm -rf -- "$d"; }
 trap cleanup EXIT
 ip link set "$bridge" up
 ns(){ local i=$1;shift;ip netns exec "qg-vps-$i" "$@"; }
@@ -79,6 +79,28 @@ ns 9 ping -c3 -W2 198.18.11.4 >/dev/null;for i in 2 4;do kill -0 "${pid[$i]}";do
 echo 'Embedded target: three voters; HOME isolated; VPS API read/write, both surviving etcd endpoints and separate WG tunnel passed'
 
 [[ $# == 1 ]] || exit 0
+if [[ $1 == --restore-snapshot ]];then
+ # Restore from only snapshot + local synthetic server token, on an island
+ # without a veth, route to any original member, agent, or production API.
+ object_uid=$(k 4 get cm after-loss -o jsonpath='{.metadata.uid}');[[ -n $object_uid ]]
+ ns 4 k3s etcd-snapshot save --data-dir="$d/4" --node-name=fixture-4 --name=lab-recovery --snapshot-compress >"$d/snapshot.log" 2>&1
+ snaps=("$d"/4/server/db/snapshots/lab-recovery-*);[[ ${#snaps[@]} == 1 && -s ${snaps[0]} ]];install -m0600 "${snaps[0]}" "$d/restore.zip";install -m0600 "$d/4/server/token" "$d/restore-token"
+ k 4 create cm after-snapshot --from-literal=value=source-only
+ ip netns add qg-vps-6;touch "$d/restore-ns";ns 6 ip link set lo up;ns 6 ip link add island type dummy;ns 6 ip addr add "$(addr 6)/32" dev island;ns 6 ip link set island up;ns 6 ip route add default dev island
+ mkdir -p "$d/6/server";install -m0600 "$d/restore-token" "$d/6/server/token";start 6 --cluster-reset --cluster-reset-restore-path="$d/restore.zip" --token-file="$d/restore-token"
+ for _ in {1..100};do if ! kill -0 "${pid[6]}" 2>/dev/null;then break;fi;sleep 1;done
+ ! kill -0 "${pid[6]}" 2>/dev/null || exit 1;if ! wait "${pid[6]}";then
+  echo 'Isolated snapshot restore process failed; refusing to start restored API' >&2
+  exit 1
+ fi;unset 'pid[6]'
+ start 6 --token-file="$d/restore-token"
+ kr(){ ns 6 k3s kubectl --server="https://$(addr 6):6443" --kubeconfig="$d/k0" --request-timeout=4s "$@"; }
+ for _ in {1..70};do if [[ $(kr get --raw=/readyz 2>/dev/null) == ok ]];then break;fi;sleep 1;done
+ voters 6 1;et 6 endpoint health;[[ $(kr get cm after-loss -o jsonpath='{.metadata.uid}') == "$object_uid" && $(kr get cm after-loss -o jsonpath='{.data.value}') == survived ]]
+ missing=$(kr get cm after-snapshot --ignore-not-found -o name);[[ -z $missing ]];kr create cm restored-write --from-literal=value=island;[[ $(kr get cm restored-write -o jsonpath='{.data.value}') == island ]]
+ voters 4 3;missing=$(k 4 get cm restored-write --ignore-not-found -o name);[[ -z $missing && $(k 4 get cm after-snapshot -o jsonpath='{.data.value}') == source-only ]]
+ echo 'Embedded K3s compressed snapshot restored to isolated single voter; original UID, snapshot boundary, separate writes and source membership verified';exit 0
+fi
 member_ids(){ et "$1" member list -w json | python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==3 and all(not x.get("isLearner") for x in r);print(sorted((x["name"],x["ID"],x["peerURLs"]) for x in r))'; }
 diagnose(){ local phase=$1 v peer alive api status
  echo "diagnostic phase=$phase"

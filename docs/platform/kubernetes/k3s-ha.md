@@ -372,3 +372,20 @@ reconnected and WG pings passed. This does **not** simulate the production VPN
 drop-ins, their state directories, the transport unit, or container descendants
 on a workload-bearing voter. A passing fixture is not authorization to change
 the installed fences or membership.
+
+### Isolated embedded snapshot recovery control
+
+`embedded-vps-quorum.sh --restore-snapshot` used K3s's own compressed snapshot
+from fixture 4 **after** a successful external API write with HOME disconnected.
+Restored to a fresh data directory in a network namespace with only loopback
+and a dummy interface, not attached to the original bridge. K3s v1.36.5+k3s1
+initially refused a fresh restore with the separate `--token-file` alone;
+installed the original synthetic server token 0600 at the restore data dir's
+`server/token` before cluster-reset/restore. No token supplied on argv or
+printed. The reset process exited, then normal startup produced one healthy
+voter. The original fixture CA/client accepted the recovered API. Pre-snapshot
+ConfigMap kept UID and data, a later source-only object was absent, and a new
+restore-only write/read succeeded without appearing on the source. Original
+source still reported three members. This is a **synthetic restore procedure
+receipt**, not an accepted production snapshot, recovery of PV contents or
+a rollback of live etcd membership. Never point this reset at a live datastore.
