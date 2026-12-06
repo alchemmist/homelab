@@ -8,6 +8,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   test-and-build:
+    name: Verify native SPI release
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -35,6 +36,7 @@ jobs:
             -v /var/run/postgresql:/var/run/postgresql -e SPI_TEST_PG_SOCKET=/var/run/postgresql \
             spi:test python tests/postgres/queue_read_concurrency.py
   publish:
+    name: Publish verified SPI image
     needs: test-and-build
     if: github.ref == 'refs/heads/main' && vars.SPI_RELEASE_ENABLED == 'true'
     environment: spi-triage-production
