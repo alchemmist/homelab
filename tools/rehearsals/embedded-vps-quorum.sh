@@ -2,13 +2,14 @@
 # Fresh isolated target topology, not a production migration or restore command.
 set -euo pipefail
 [[ $(hostname) == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
-[[ $# == 0 || ( $# == 1 && $1 == --restart-voters ) ]] || exit 2
+[[ $# == 0 || ( $# == 1 && ( $1 == --restart-voters || $1 == --supervised-restart ) ) ]] || exit 2
+supervised=false;[[ ${1:-} != --supervised-restart ]] || supervised=true
 umask 077
 d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
 bridge=qg-vps-lab
 ip link add "$bridge" type bridge
 agent_unit="qg-agent-${d##*.}"
-cleanup(){ systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 8 9;do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;ip link del "$bridge";rm -rf -- "$d"; }
+cleanup(){ if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 8 9;do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;ip link del "$bridge";rm -rf -- "$d"; }
 trap cleanup EXIT
 ip link set "$bridge" up
 ns(){ local i=$1;shift;ip netns exec "qg-vps-$i" "$@"; }
@@ -25,7 +26,8 @@ mount -t tmpfs tmpfs /run
 for p in /etc/rancher /var/lib/rancher;do mkdir -p "$p";mount -t tmpfs tmpfs "$p";done
 exec k3s server "$@"
 SHNS
-start(){ local i=$1;shift;mkdir -p "$d/$i";setsid ip netns exec "qg-vps-$i" unshare -m bash "$d/ns-start" --disable-agent --node-name="fixture-$i" --node-ip="$(addr "$i")" --advertise-address="$(addr "$i")" --tls-san="$(addr "$i")" --data-dir="$d/$i" --write-kubeconfig="$d/k$i" --disable=traefik,servicelb,metrics-server,coredns,local-storage "$@" >"$d/log$i" 2>&1 & pid[$i]=$!; }
+start(){ local i=$1;shift;mkdir -p "$d/$i";local cmd=(ip netns exec "qg-vps-$i" unshare -m bash "$d/ns-start" --disable-agent --node-name="fixture-$i" --node-ip="$(addr "$i")" --advertise-address="$(addr "$i")" --tls-san="$(addr "$i")" --data-dir="$d/$i" --write-kubeconfig="$d/k$i" "--disable=traefik,servicelb,metrics-server,coredns,local-storage" "$@")
+ if $supervised;then systemd-run --collect --unit="${agent_unit}-s$i" -p Restart=always -p RestartSec=3 -p "StandardOutput=append:$d/log$i" -p "StandardError=append:$d/log$i" "${cmd[@]}";pid[$i]=$(systemctl show "${agent_unit}-s$i" -p MainPID --value);[[ ${pid[$i]} -gt 1 ]];else setsid "${cmd[@]}" >"$d/log$i" 2>&1 & pid[$i]=$!;fi; }
 k(){ local i=$1;shift;ns 9 k3s kubectl --server="https://$(addr "$i"):6443" --kubeconfig="$d/k0" --request-timeout=4s "$@"; }
 et(){ local i=$1;shift;local cert="$d/$i/server/tls/etcd";ns "$i" "$ctl" --endpoints=https://127.0.0.1:2379 --cacert="$cert/server-ca.crt" --cert="$cert/client.crt" --key="$cert/client.key" --command-timeout=4s "$@"; }
 ready(){ local i=$1; for _ in {1..70};do if [[ $(k "$i" get --raw=/readyz 2>/dev/null) == ok ]];then return;fi;sleep 1;done;echo "API $i not ready" >&2;return 1; }
@@ -78,10 +80,26 @@ echo 'Embedded target: three voters; HOME isolated; VPS API read/write, both sur
 
 [[ $# == 1 ]] || exit 0
 member_ids(){ et "$1" member list -w json | python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==3 and all(not x.get("isLearner") for x in r);print(sorted((x["name"],x["ID"],x["peerURLs"]) for x in r))'; }
-members=$(member_ids 4)
+diagnose(){ local phase=$1 v peer alive api status
+ echo "diagnostic phase=$phase"
+ for v in 0 2 4;do
+  if $supervised;then systemctl show "${agent_unit}-s$v" -p MainPID -p NRestarts -p ActiveState;fi
+  alive=no;kill -0 "${pid[$v]}" 2>/dev/null && alive=yes
+  status=$(et "$v" endpoint status -w json 2>/dev/null | python3 -c 'import json,sys;s=json.load(sys.stdin)[0]["Status"];print("member=%s leader=%s term=%s applied=%s"%(s["header"]["member_id"],s.get("leader",0),s.get("raftTerm",0),s.get("raftAppliedIndex",0)))' 2>/dev/null) || status=unavailable
+  api=unavailable;if ns "$v" k3s kubectl --server="https://$(addr "$v"):6443" --kubeconfig="$d/k0" --request-timeout=3s get --raw=/readyz > /dev/null 2>&1;then api=ready;fi
+  echo "node=$v alive=$alive etcd=$status local_api=$api"
+  for peer in 0 2 4;do [[ $peer == "$v" ]] && continue;if ns "$v" ping -c1 -W1 "$(addr "$peer")" >/dev/null;then echo "$v->$peer up";else echo "$v->$peer down";fi;done
+  # Only emit fixed signatures; server logs can contain credentials.
+  for reason in 'leaderelection lost' 'leader election lost' 'context canceled' 'failed to validate server configuration' 'starting temporary etcd' 'stopping temporary etcd' 'failed to test datastore connection' 'level=fatal';do
+   if grep -Fqi "$reason" "$d/log$v";then echo "node=$v log-signature=$reason";fi
+  done
+ done
+}
+members=$(member_ids 4);object_uid=$(k 4 get cm after-loss -o jsonpath='{.metadata.uid}');[[ -n $object_uid ]]
 for i in 2 4;do
+ if $supervised;then pid[$i]=$(systemctl show "${agent_unit}-s$i" -p MainPID --value);[[ ${pid[$i]} -gt 1 ]];fi
  old=${pid[$i]};db="$d/$i/server/db/etcd/member/snap/db";[[ -s $db ]];before=$(stat -c '%d:%i' "$db")
- kill -TERM -- "-$old";wait "$old" || :;unset 'pid[$i]';[[ ! -e /proc/$old ]]
+ if $supervised;then systemctl stop "${agent_unit}-s$i";else kill -TERM -- "-$old";wait "$old" || :;fi;unset 'pid[$i]';[[ ! -e /proc/$old ]]
  # HOME plus either VPS unavailable leaves only one vote. An independent
  # kernel tunnel is not a quorum or API health signal.
  survivor=$((6-i));if et "$survivor" endpoint health >/dev/null 2>&1;then echo 'Unexpected quorum with one voter' >&2;exit 1;fi
@@ -89,6 +107,7 @@ for i in 2 4;do
  flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
  start "$i" --server="https://$(addr 0):6443" --token-file="$d/join$i" "${flags[@]}"
  [[ ${pid[$i]} != "$old" ]];if ! ready 4;then
+  diagnose partitioned-restart
   python3 - "$d/log$i" <<'PYLOG'
 from pathlib import Path
 import sys
@@ -98,14 +117,17 @@ for term in ('failed to get ca certs','cacerts','192.0.2.10:6443','bootstrap','d
 PYLOG
   # Change only the partition. Do not retry membership operations or change
   # tokens, peers, datastore files, the API endpoint or the starter PID.
-  ip link set qgeb0 up;ready 4;for v in 0 2 4;do et "$v" endpoint health;[[ $(member_ids "$v") == "$members" ]];done
+  ip link set qgeb0 up;if ! ready 4;then diagnose home-reconnected;exit 1;fi;diagnose home-ready;for v in 0 2 4;do et "$v" endpoint health;[[ $(member_ids "$v") == "$members" ]];done
   [[ $(stat -c '%d:%i' "$db") == "$before" ]];kill -0 "${pid[$i]}"
   k 4 create cm home-restored-control --from-literal=value=control
   echo "Negative result: HOME reconnection restored API writes and all three existing votes without another process restart" >&2
   exit 1
  fi
  for v in 2 4;do et "$v" endpoint health;[[ $(member_ids "$v") == "$members" ]];done
- [[ $(stat -c '%d:%i' "$db") == "$before" && $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]]
+ after=$(stat -c '%d:%i' "$db");echo "Restarted member $i backend file $before -> $after"
+ # A backend file can be replaced during startup. Require unchanged etcd
+ # membership/peer URLs above and original Kubernetes object UID plus data.
+ [[ $(k 4 get cm after-loss -o jsonpath='{.metadata.uid}') == "$object_uid" && $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]]
  k 4 create cm "restarted-$i" --from-literal=value=recovered;[[ $(k 4 get cm "restarted-$i" -o jsonpath='{.data.value}') == recovered ]]
  echo "Restarted initialized voter $i with HOME still isolated: IDs unchanged; quorum and external API write recovered"
 done

@@ -322,3 +322,25 @@ The earlier successful continuously running voter / separately restarted agent
 tests stand and do not imply server-restart recovery. Next discriminate component
 failures via per-member status/leader/term/applied index, process liveness,
 actual link reachability and local API readiness on 0 and 4 during recovery.
+
+### Supervised server restart control
+
+Instrumented the unsupervised negative case. While 2 could ping 4, local etcd
+status was unavailable on both. Both 0 and 4 server processes were **gone**,
+with `leaderelection lost` in their logs. Reconnecting HOME restored all six
+pairwise ICMP paths but did not resurrect either process. This explains why a
+network-only control could not restore API availability; it does not identify
+a registration URL failure. No leader or applied index can be inferred when a
+status endpoint does not respond.
+
+`--supervised-restart` runs servers as separate disposable systemd services
+with Restart=always. With HOME still isolated, restarted initialized members
+2 then 4, separately; required failed health proposal while only one vote was
+available, successful proposals on **both** external endpoints after each
+restart, all original member IDs/names/peer URLs, original ConfigMap UID and
+data, and a new confirmed write/read via API 4 after **each** restart. No member
+added, removed or reset; original join URL remained HOME. Backend DB inode
+changed on startup; file inode continuity is not etcd member identity.
+This is recovery after a temporary quorum outage, not uninterrupted writes or
+a host reboot. Supervision is a fixture condition; its exact production units,
+rate limits and interactions with the workload watchdog still need qualification.
