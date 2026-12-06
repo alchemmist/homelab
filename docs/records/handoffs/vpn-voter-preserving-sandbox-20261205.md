@@ -447,3 +447,14 @@ no claim or marker left. Native observed at +29.1s, final direct +46.6s from
 injection, not downtime. This was an intentionally managed K3s restart during
 native ownership, not a fully unattended fault run, existing-session continuity,
 three-site partition or power-cycle. No production service or client involved.
+
+Missing HOME coordinator (`--coordinator-loss`): rejected only the disposable
+loopback SSH coordinator connection before the direct-container fault. Direct
+still authenticated fresh WG/AWG peers. After the separately injected container
+stop, native acceptance +28.2s. Two different automatic return attempts recorded
+`witness-lock-not-granted`; after each, same native PID and marker, grant closed,
+no coordinator claim, fresh WG/AWG handshakes and ping succeeded. Removed only
+the fixture connection rejection. Timer completed authenticated same-sandbox
+return at +69.9s and released the SSH claim; K3s PID unchanged and earlier API
+write readable. No state edits, invented ticket or claim deletion. Not a whole
+HOME outage, an interrupted already-held claim, or continuity of old sessions.

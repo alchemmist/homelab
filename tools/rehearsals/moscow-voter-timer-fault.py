@@ -68,6 +68,51 @@ s = wait(
     lambda s: s.get("healthy") and (s.get("serving_identity") or {}).get("cid") == cid
 )
 assert not list(root.glob("*voter-native-accepted.json"))
+coordinator_loss = sys.argv[1:] == ["--coordinator-loss"]
+if coordinator_loss:
+    import atexit
+
+    assert r.Controller().config.get("fixture_udp_witness") is True
+    # Only the disposable loopback coordinator. Do not edit the durable claim,
+    # SSH policy, controller state, or timer to simulate an absent HOME site.
+    rule = [
+        "-o",
+        "lo",
+        "-d",
+        "127.0.0.1/32",
+        "-p",
+        "tcp",
+        "--dport",
+        "23222",
+        "-m",
+        "comment",
+        "--comment",
+        "fixture-coordinator-loss",
+        "-j",
+        "REJECT",
+        "--reject-with",
+        "tcp-reset",
+    ]
+    release = lambda: run("iptables", "-D", "OUTPUT", *rule)
+    run("iptables", "-I", "OUTPUT", "1", *rule)
+    atexit.register(release)
+
+    def tunnels():
+        run(
+            "ip",
+            "netns",
+            "exec",
+            "voter-udp",
+            "python3",
+            "-I",
+            "/tmp/moscow-wireguard-peer.py",
+        )
+
+    tunnels()
+    assert (
+        status()["mode"] == "kubernetes"
+        and r.Controller()._live_direct_identity()["cid"] == cid
+    )
 t0 = time.monotonic()
 run("k3s", "crictl", "stop", cid)
 if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
@@ -137,6 +182,36 @@ if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
 s = wait(lambda s: s.get("mode") == "native")
 tn = time.monotonic()
 run(*k, "create", "cm", "timer-native-write", "--from-literal=value=native-active")
+if coordinator_loss:
+    native = s["native_pid"]
+    c = r.Controller()
+    marker = c.marker.read_bytes()
+    claim = pathlib.Path("/var/lib/homelab-vpn-witness/transition.claim")
+
+    def deferred():
+        return {
+            p.name
+            for p in root.glob("*-return-deferred.json")
+            if json.loads(p.read_bytes()).get("reason") == "witness-lock-not-granted"
+        }
+
+    seen = deferred()
+    for _ in range(2):
+        wait(lambda state: state.get("mode") == "native" and bool(deferred() - seen))
+        seen = deferred()
+        tunnels()
+        assert (
+            run("systemctl", "show", r.NATIVE, "-p", "MainPID", "--value") == native
+            and c.marker.read_bytes() == marker
+            and not os.path.lexists(c.direct_permit)
+            and not os.path.lexists(claim)
+        )
+    release()
+    atexit.unregister(release)
+    print(
+        "Coordinator unreachable: direct survived; two automatic return deferrals kept native serving fresh WG/AWG with closed grant and no claim",
+        flush=True,
+    )
 if sys.argv[1:] == ["--restart-voter"]:
     # Separate restart experiment: pause only the lab return scheduler. Leave
     # the native owner, grants, workload, coordinator and return deadline alone.
