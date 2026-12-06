@@ -5,6 +5,11 @@ under `deploy/argocd/apps/rancher.yaml`: `rancher-post-delete`,
 `rancher-pre-upgrade`, and `observer-membership`. This note records why none is
 changed by a guessed TTL value.
 
+A fourth finding in the same rule class lives under
+`deploy/argocd/apps/cert-manager.yaml` (`cert-manager-startupapicheck`) and is
+fixed in `docs/quality/cert-manager-startupapicheck-ttl.md`; that chart ships an
+opt-in values path that `charts/rancher` does not have.
+
 `rancher-post-delete` and `rancher-pre-upgrade` are Helm hook Jobs in the
 vendored `charts/rancher` chart. Both templates already declare
 `"helm.sh/hook-delete-policy": before-hook-creation,hook-succeeded`. The post-delete
