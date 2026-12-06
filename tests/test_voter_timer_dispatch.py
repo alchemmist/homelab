@@ -52,3 +52,43 @@ def test_coordinator_rejects_mixed_modes_before_ssh(monkeypatch, config, explici
         c.coordinated_return(workload_transfer=transfer if explicit else None)
     popen.assert_not_called()
     transfer.assert_not_called()
+
+
+def test_relay_requires_distinct_lifetime_lock_and_tunnel_witness(monkeypatch):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    relay = importlib.import_module("relay")
+    cycle = importlib.import_module("voter_cycle")
+    c = object.__new__(relay.Controller)
+    policy = dict(device=3, inode=4, owner_device=3, owner_inode=4, sha256="a" * 64)
+    c.config = dict(
+        timer_policy="workload-only-v1",
+        voter_adapter="locked-relay-v1",
+        direct_voter_gate=policy,
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+        observe_direct_exit=True,
+    )
+    advance = Mock()
+    monkeypatch.setattr(cycle, "advance", advance)
+    with pytest.raises(RuntimeError, match="commissioned adapter"):
+        c.tick()
+    policy["owner_inode"] = 7
+    monkeypatch.setattr(relay.os, "access", lambda *_: False)
+    with pytest.raises(RuntimeError, match="witness not installed"):
+        c.tick()
+    advance.assert_not_called()
+    monkeypatch.setattr(relay.os, "access", lambda *_: True)
+    c.tick()
+    advance.assert_called_once()
+    witness = advance.call_args.args[2]
+    run = Mock(side_effect=RuntimeError("unreachable"))
+    monkeypatch.setattr(relay, "run", run)
+    with pytest.raises(RuntimeError, match="unreachable"):
+        witness()
+    run.assert_called_once_with(
+        ["/usr/local/sbin/homelab-vpn-fresh-tunnels"], timeout=15
+    )
