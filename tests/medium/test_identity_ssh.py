@@ -1,4 +1,9 @@
-"""Offline only: real OpenSSH key parser, fake HTTPS, local Ansible intent checks."""
+"""Offline only: real OpenSSH key parser, fake HTTPS, local Ansible intent checks.
+
+The fixtures under test come from the committed inventory: :data:`TIM`
+(:data:`KEY`) is an existing PUBLIC key, not a private fixture, and the
+inventory itself is kept byte-for-byte.
+"""
 
 import contextlib
 import copy
@@ -38,7 +43,6 @@ EXPORT_FILE_MODE = 0o600
 UUID = "11111111-2222-4333-8444-555555555555"
 OTHER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 SSH_PATH = shutil.which("sshd")
-# Existing PUBLIC key, not a private fixture; inventory itself is kept byte-for-byte.
 TIM = yaml.safe_load((ROOT / "ansible/inventory/group_vars/Socrat/users.yml").read_text())[
     "homelab_users"
 ][0]
@@ -179,7 +183,12 @@ class BindingTests(unittest.TestCase):
             ssh.bindings_map(duplicate)
 
     def test_missing_or_mutable_identity_and_reserved_names_rejected(self) -> None:
-        """Reject mutable identities and reserved names."""
+        """Reject mutable identities and reserved names.
+
+        The UUID fixture contains digits only, so ``UUID.upper()`` is
+        unchanged and is deliberately skipped as a non-mutation while the
+        other identifier spellings must still be refused.
+        """
         for name in ["root", "alchemmist", "ghactions", "bad;cmd", "-option", "Aname"]:
             with self.subTest(name=name), pytest.raises(ssh.Refused):
                 ssh.bindings_map(ledger(name))
@@ -190,7 +199,7 @@ class BindingTests(unittest.TestCase):
             "00000000-0000-0000-0000-000000000000",
         ]:
             if ident == UUID:
-                continue  # UUID contains digits only, so upper() is unchanged.
+                continue
             doc = ledger()
             cast("list[dict[str, object]]", doc["bindings"])[0]["uuid"] = ident
             with self.subTest(ident=ident), pytest.raises(ssh.Refused):
@@ -239,7 +248,10 @@ class BindingTests(unittest.TestCase):
                 plan(p=p)
 
     def test_transition_requires_retained_revocation_tombstones(self) -> None:
-        """Require retained revocation tombstones across transitions."""
+        """Require retained revocation tombstones across transitions.
+
+        The tombstone cannot vanish in a subsequent commit either.
+        """
         old = policy(hosts=["socrat-1", "socrat-2"])
         with pytest.raises(ssh.Refused):
             ssh.validate_transition(policy(), [old])
@@ -247,7 +259,6 @@ class BindingTests(unittest.TestCase):
         ssh.validate_transition(moved, [old])
         with pytest.raises(ssh.Refused):
             ssh.validate_transition({"assignments": []}, [old])
-        # The tombstone cannot vanish in a subsequent commit either.
         with pytest.raises(ssh.Refused):
             ssh.validate_transition(policy(), [moved])
 
@@ -595,12 +606,15 @@ class HostBindingTests(unittest.TestCase):
                     self.host.verify("guest", UUID, directory)
 
     def test_marked_nonstandard_home_rejected_before_key_writes(self) -> None:
-        """Reject nonstandard homes before any key writes."""
+        """Reject nonstandard homes before any key writes.
+
+        Ownership metadata is mocked only to allow a non-root offline test
+        process to exercise the root-owner checks.
+        """
         from types import SimpleNamespace
 
         with tempfile.TemporaryDirectory() as d:
             directory = Path(d)
-            # Metadata is mocked only to allow a non-root offline test process.
             original = Path.lstat
 
             def root_stat(path: Path) -> stat_result:
@@ -691,8 +705,15 @@ class HostBindingTests(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("sshd"), "actual OpenSSH sshd required")
     def test_real_openssh_hash_include_cannot_hide_match(self) -> None:
-        """Prove hashed includes cannot hide a contextual match."""
-        # Real daemon parsing demonstrates why shell comments are not adequate.
+        """Prove hashed includes cannot hide a contextual match.
+
+        Real daemon parsing demonstrates why shell comments in the config are
+        not adequate; old sshd lowercased ``-T`` output keys, so the assertions
+        compare case-insensitively, while OpenSSH 9.9+ keeps source case.
+        Quoted-hash, escaped-hash and trailing-comment Include arguments are
+        also outside the documented strict subset and must be refused, never
+        silently truncated.
+        """
         with tempfile.TemporaryDirectory() as d:
             directory = Path(d)
             key = directory / "host_key"
@@ -716,13 +737,10 @@ class HostBindingTests(unittest.TestCase):
                 text=True,
                 check=True,
             ).stdout
-            # Old sshd lowercased -T output keys; OpenSSH 9.9+ keeps source case.
             assert "authorizedkeysfile .ssh/authorized_keys\n" in normal.lower()
             assert "authorizedkeysfile /srv/old/%u.keys\n" in matched.lower()
             with pytest.raises(ValueError, match="Unsupported SSH Include"):
                 self.host.reject_contextual_config(config)
-            # Quoted hash, escaped hash and trailing-comment variants are also
-            # outside our documented strict subset, never silently truncated.
             for argument in [
                 '"' + str(included) + '"',
                 str(included).replace("#", "\\#"),
@@ -761,7 +779,6 @@ class HostBindingTests(unittest.TestCase):
             ):
                 keyfile.write_text(KEY + "\n")
                 assert self.host.verify_keys("guest", UUID, "present", expected)["keyCount"] == 1
-                # Rotation cannot pass while an old extra effective key remains.
                 keyfile.write_text("\n".join(TIM["authorized_keys"]) + "\n")
                 with pytest.raises(ValueError, match="fingerprints differ"):
                     self.host.verify_keys("guest", UUID, "present", expected)
@@ -777,7 +794,13 @@ class HostBindingTests(unittest.TestCase):
     def test_apply_lock_is_exclusive_and_spans_preflight_to_exact_verification(
         self,
     ) -> None:
-        """Keep the apply lock exclusive from preflight to verification."""
+        """Keep the apply lock exclusive from preflight to verification.
+
+        The ``else omit`` home default must stay present so manual users keep
+        the previous home behavior. The lock primitives are exercised directly
+        below without remote/root writes: a competing writer must fail, not
+        skip acquisition and proceed with another UUID.
+        """
         play = yaml.safe_load((ROOT / "ansible/playbooks/authentik-ssh-users.yml").read_text())[0]
         outer = play["tasks"][-1]["block"]
         acquire, protected = outer
@@ -794,10 +817,8 @@ class HostBindingTests(unittest.TestCase):
             t["ansible.builtin.user"]["home"] for t in user_tasks if "ansible.builtin.user" in t
         )
         assert "homelab_authentik_ssh_scoped | default(false)" in home
-        assert "else omit" in home  # manual users keep the previous home behavior
+        assert "else omit" in home
         assert protected["always"][0]["ansible.builtin.command"]["argv"][0] == "rmdir"
-        # Exercise the actual lock primitives without remote/root writes. A competing
-        # writer must fail, not skip acquisition and proceed with another UUID.
         with tempfile.TemporaryDirectory() as d:
             lock = Path(d) / "apply.lock"
             mkdir_command = ["mkdir", "-m", "0700", str(lock)]
@@ -819,7 +840,11 @@ class AnsibleIntentTests(unittest.TestCase):
         manual: bool = False,
         review: str | None = None,
     ) -> subprocess.CompletedProcess[str]:
-        """Run the committed playbook with intent-only or check flags."""
+        """Run the committed playbook with intent-only or check flags.
+
+        Every run staged through this helper must remain default intent-only or
+        ``--check``; never enable real apply.
+        """
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)
             (path / "inventory.yml").write_text(
@@ -852,7 +877,6 @@ class AnsibleIntentTests(unittest.TestCase):
                     }
                 )
             )
-            # Everything here MUST remain default intent-only or --check; never enable real apply.
             return subprocess.run(
                 [
                     "ansible-playbook",
