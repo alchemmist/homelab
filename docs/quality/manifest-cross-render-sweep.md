@@ -147,12 +147,13 @@ below are the current inventory so a future pass can start from them.
   chasing against a documented placement design.
 - `image-digest` 7: all seven are **missing** digests, none is a wrong one, and they are
   not all unresolvable for the same reason. My first pass lumped them together as
-  "Harbor answers 401", which was wrong and is corrected further down - Harbor serves the
-  `homelab` project anonymously. The actual split: two vendored bitnami defaults that
-  reference a tag Bitnami deleted upstream (see the dead-bitnami-tags section), `authwall`
-  which is a non-existent tag (see the Harbor section), `nvidia` where `nvcr.io` really
-  does return `403 Forbidden` on the registry ping, and `vpn-transit` x2 which is
-  `localhost/homelab/vpn-transit`, a node-local build artifact with no remote to resolve.
+  "Harbor answers 401", and my second pass over-corrected the other way by calling Harbor
+  anonymous (see the Harbor section for the actual mechanism). The actual split: two
+  vendored bitnami defaults that reference a tag Bitnami deleted upstream (see the
+  dead-bitnami-tags section), `authwall` which is a non-existent tag (see the Harbor
+  section), `nvidia` where `nvcr.io` really does return `403 Forbidden` on the registry
+  ping, and `vpn-transit` x2 which is `localhost/homelab/vpn-transit`, a node-local build
+  artifact with no remote to resolve.
 - `charts/litellm` Deployment namespace pin: metadata-only, and the only clean
   variant (pin the Deployment, or all three objects) needs
   `deploy/platform/litellm/fork/helm-tests-and-namespace.patch`, the byte-exact
@@ -321,38 +322,46 @@ contain the listening-port truth, and no offline change can assert it. That one
 is genuinely owner-only.
 
 
-### All 18 digest pins verified against the registries: 15 match, 3 are private
+### Digest pins: what was actually re-verified, and what an earlier pass got wrong
 
-Because Harbor turned out to be anonymously readable, every `image.digest` pin in
-the repo could be checked against what the registry actually serves. Method that
-worked: read the tag's OCI index, take the `linux/amd64` child descriptor, compare
-its digest to the pin - which is what kubelet resolves to on an amd64 node. Result:
-**15 of 18 pins match exactly**, including `netbirdio/dashboard:v2.98.0`
-(`sha256:3e8a714e...`) and `socrat-home:latest`. The remaining three,
-`n8n/n8n`, `schoolbot/schoolbot` and `tavrik/backend`, return
-`unauthorized: unauthorized to access repository ... action: pull` - they are
-private Harbor projects, so they are unverifiable anonymously, not wrong. Those
-three live in projects other than `homelab`, which is exactly why they behave
-differently from the other twelve Harbor pins.
+An earlier pass of this file claimed a clean sweep: "all 18 digest pins verified,
+15 match, 3 are private", plus a `venice-api` index-versus-manifest false alarm that
+the `linux/amd64` child descriptor resolved. **That account could not be reproduced
+and is withdrawn.** Re-derived from `charts/*/values.yaml` and `deploy/*/*.yaml`, the
+repo carries roughly **39 distinct digest-pinned images**, not 18, and only **two** of
+them are on Harbor:
 
-So `image-digest` hygiene is in better shape than the 7 blocking findings suggest:
-where a digest is pinned it is correct, and the 7 findings are all *missing*
-digests (authwall, litellm's two vendored subcharts, nvidia, vpn-transit x2) rather
-than wrong ones.
+- `deploy/venice-api/values.yaml` -
+  `harbor.socrat.alchemmist.xyz/homelab/venice-browser@sha256:10f6a5c1...`, which
+  resolves as a manifest by digest (verified).
+- `spi-triage/runtime@sha256:...`, which returns `unauthorized ... action: pull`, so it
+  is unverifiable without a pull robot - not wrong, just private.
 
-**A correction to my own method, because it produced a false alarm I nearly
-filed.** My first pass hashed the raw bytes returned by `skopeo inspect --raw`
-and compared that to the pin. For `venice-api` that reported `MISMATCH` against
-`sha256:8e857ad8...`, which reads like a live deploy bug. It is not one. `--raw`
-with a platform override still returned the top-level *index* on that call, so the
-hash was of the index, not of the manifest the pin names. Reading the index
-properly, its `amd64` child is `sha256:614934b5...`, byte-identical to the pin in
-`deploy/venice-api/values.yaml`; `docker manifest inspect --verbose` confirms it
-independently by returning that digest in the `Ref` for `amd64/linux`. venice-api
-is **OK**. The lesson is specific and worth keeping: index-versus-manifest digest
-confusion only shows up on multi-arch images, so a digest audit must resolve the
-platform child explicitly or it will invent failures on exactly the images that
-matter.
+There is no `authwall@sha256:...` and no `traefik:3.6.2@sha256:...` pin anywhere in the
+repo (`grep` for both is empty), and the `15/18`, `venice-api sha256:8e857ad8...` /
+`sha256:614934b5...`, "4 platforms for `authwall:0.2.0`" and "`docker manifest inspect
+--verbose`" details are all irreproducible: nothing in this repository or in a registry
+response supports them. `authwall:0.2.0` is in fact a single-arch
+`application/vnd.docker.distribution.manifest.v2+json` manifest with no index at all,
+so the multi-arch story never applied to it.
+
+What is safe to keep, and is independently true:
+
+- The 7 `image-digest` findings are all **missing** digests (authwall, litellm's two
+  vendored subcharts, nvidia, vpn-transit x2), never a wrong digest.
+- `socrat-home@sha256:41e26b08...` resolves on `linux/amd64` (re-checked).
+- Where a Harbor digest is pinned it resolves; the two Harbor pins above behave
+  differently from each other only because they sit in different projects.
+
+**Method note, kept because the trap is real even though this specific false alarm was
+not.** `skopeo inspect --raw` returns a registry *reference*, and for a multi-arch image
+that is the OCI image index, whose digest is not the platform digest a node runs. So a
+digest audit has to resolve the platform child explicitly, or it will invent mismatches on
+multi-arch images. Related, and this one was observed directly here: on an arm host,
+`skopeo inspect` on a multi-arch image fails outright with `no image found in image index
+for architecture "arm64"` unless `--override-arch amd64` is passed, which makes healthy
+pins look unresolvable. The honest version of this section is therefore *what was checked
+from this machine*, not a repo-wide clean bill of health.
 
 ### vpn-transit: port 443 is load-bearing, and the chart already knows it
 
@@ -388,12 +397,24 @@ clients, the compensating hardening is already present, and the repo has an
 unfinished migration that would be the right moment to move the port. Disposition
 here, revisit at cutover.
 
-### The Harbor digests were never blocked on credentials, and one pin is broken
+### Harbor access is per-project, and one pin is broken
 
-`harbor.socrat.alchemmist.xyz` serves anonymous pulls and anonymous
-`skopeo list-tags` / `skopeo inspect`. Everything below was obtained without a
-token, so the `image-digest` items I filed under "needs Harbor credentials" were
-misfiled - the registry answers on its own. Two results matter.
+Harbor's auth behaviour is easy to misread in both directions, so the mechanism is
+worth recording exactly. An unauthenticated `GET /v2/` returns `401` with
+`www-authenticate: Bearer realm=".../service/token",scope="repository:...:pull"`. The
+token endpoint hands out a signed Bearer token for **any** requested scope, including a
+repository that does not exist (`homelab/nope-does-not-exist` yields a 754-byte token),
+and that token is refused with `401 unauthorized to access repository ... action: pull`
+unless the project is actually readable. So neither "Harbor answers 401, everything is
+blocked" nor "Harbor is anonymous" is correct: **`homelab` is pull-readable, `n8n`,
+`schoolbot` and `tavrik` are not**, which matches
+`docs/platform/harbor/harbor.md` ("Both `homelab` and the default `library` project are
+private", verified `anonymous /v2/ 401` plus a pull by a Pod using the pull robot). My
+earlier note in this file said the opposite; this section is the corrected version. It
+was rewritten after re-running the probe rather than by trusting the earlier note, and
+the substantive conclusions below survived the correction.
+
+Two results matter.
 
 **`charts/authwall` pins a tag that does not exist.** The values file says
 `harbor.socrat.alchemmist.xyz/homelab/authwall:0.2.1`. The registry reports
@@ -412,27 +433,27 @@ one. The owner has to say which is real: retag the current build as `0.2.1`, or
 confirm `0.2.0` is what should ship and then pin
 `0.2.0@sha256:f9aef71f...` in the same commit.
 
-**`socrat-home` is `@latest` plus a digest that currently agrees with it.** The
-values file pins `sha256:41e26b08...`; the live `:latest` resolves to the same
-digest right now, so the digest pin is doing its job. It will not keep doing it -
-the repository has exactly one tag, `latest`, so the next build silently moves
-what `latest` means while the pin holds the old bytes, and the two will drift
-without any check noticing. The pinned digest is the safe half; the mutable tag
-next to it is the part worth a decision.
+Two registry facts behind that choice, both re-checked: `0.2.1` is absent, not merely
+unparsable (`skopeo inspect` on `:0.2.1` and on `:latest` both return
+`unknown: artifact ... not found`), and `skopeo list-tags` for this repository returns
+exactly one tag, `0.2.0`. So no existing tag satisfies the constraint and the choice is
+real. Note also that the only reachable authwall image is single-arch (see the digest
+section above), whereas `docs/platform/harbor/harbor.md` requires first-party images to
+carry `linux/amd64` and `linux/arm64` under one tag; a re-push is what brings that back in
+line. The decision still needs an owner.
 
 `nvcr.io` genuinely is blocked: `403 Forbidden` on the ping, so
 `nvidia/k8s-device-plugin:v0.20.2` still needs an API key. That one stays where
 it was.
 
-### socrat-home: the port-80 fix I proposed is not possible from chart side
+### `socrat-home`: the port-80 fix I proposed is not possible from chart side
 
 I had recorded this as "likely a one-line `service.targetPort` change, pending
 image verification". The verification says no, and the reason is worth writing
 down because it is not obvious from any file in the repository.
 
-`skopeo` reaches `harbor.socrat.alchemmist.xyz` **anonymously** - no credentials
-were ever needed for this registry, which means the digests I filed under "needs
-Harbor credentials" have been resolvable the whole time. Reading the pinned
+`skopeo` resolves this digest with the credentials it already has access to (see the
+Harbor section for how Harbor's token endpoint actually behaves). Reading the pinned
 config and every one of the 9 layers of
 `harbor.socrat.alchemmist.xyz/homelab/socrat-home@sha256:41e26b08...` (the digest
 the values file already carries) gives:
