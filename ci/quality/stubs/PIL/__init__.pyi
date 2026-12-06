@@ -25,3 +25,5 @@ from PIL import ImageDraw as ImageDraw
 from PIL import ImageFilter as ImageFilter
 from PIL import ImageFont as ImageFont
 from PIL import ImageOps as ImageOps
+
+__version__: str

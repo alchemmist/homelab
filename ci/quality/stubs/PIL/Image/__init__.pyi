@@ -148,6 +148,7 @@ class Image:
         method: int = ...,
         quality: int | None = ...,
         icc_profile: object = ...,
+        speed: int = ...,
     ) -> None:
         # Encode the image; only the WebP options the gallery sets are declared. All of
         # them stay positional-or-keyword, because Pillow spells `format` that way and
