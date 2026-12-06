@@ -24,7 +24,6 @@ SPEC.loader.exec_module(hr)
 
 BLOCKED_EXIT_CODE = 2
 UPSTREAM_TLS_PORT = 443
-# Constructed instead of a bare literal: this is refused test input, never a bind.
 ALL_INTERFACES_ADDRESS = str(ipaddress.IPv4Address(0))
 SSH_FORWARD_RULES = 2
 SSH_OBSERVED_PORTS = (22, 2222)
@@ -80,12 +79,15 @@ class HostRouterTests(unittest.TestCase):
     """Confirm the NetBird host router defaults to a blocked render check."""
 
     def test_default_check_is_render_only_and_blocked(self) -> None:
-        """The default check is render-only and blocked."""
+        """The default check is render-only and blocked.
+
+        The router subprocess runs with ``check=False`` so the captured blocked
+        exit code is asserted directly instead of raising.
+        """
         result = subprocess.run(
             [sys.executable, str(ROOT / "scripts/netbird-host-router.py"), "check"],
             capture_output=True,
             text=True,
-            # The captured exit code is asserted right below.
             check=False,
         )
         assert result.returncode == BLOCKED_EXIT_CODE
@@ -96,7 +98,11 @@ class HostRouterTests(unittest.TestCase):
         assert any("runtime not proven" in item for item in payload["blockers"])
 
     def test_plan_refuses_the_git_worktree(self) -> None:
-        """Planning refuses to write inside the git worktree."""
+        """Planning refuses to write inside the git worktree.
+
+        The planning subprocess runs with ``check=False`` so the captured
+        blocked exit code is asserted directly instead of raising.
+        """
         target = ROOT / "deploy/netbird/host-router-out"
         result = subprocess.run(
             [
@@ -108,7 +114,6 @@ class HostRouterTests(unittest.TestCase):
             ],
             capture_output=True,
             text=True,
-            # The captured exit code is asserted right below.
             check=False,
         )
         assert result.returncode == BLOCKED_EXIT_CODE
@@ -116,7 +121,11 @@ class HostRouterTests(unittest.TestCase):
         assert not target.exists()
 
     def test_default_plan_records_memory_and_ssh_split(self) -> None:
-        """The default plan records memory headroom and the SSH split."""
+        """The default plan records memory headroom and the SSH split.
+
+        The planning subprocess runs with ``check=False`` so the captured
+        blocked exit code is asserted directly instead of raising.
+        """
         with tempfile.TemporaryDirectory() as temporary:
             target = Path(temporary) / "plan"
             result = subprocess.run(
@@ -129,7 +138,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert result.returncode == BLOCKED_EXIT_CODE
@@ -219,7 +227,11 @@ class HostRouterTests(unittest.TestCase):
         assert hr.roles(hr.default_facts())["socrat-0"]["ssh_routing_peer"]
 
     def test_grafana_frontend_denies_other_names_and_binds(self) -> None:
-        """The Grafana frontend denies other names and stray binds."""
+        """The Grafana frontend denies other names and stray binds.
+
+        ``ALL_INTERFACES_ADDRESS`` is constructed from ``IPv4Address(0)``
+        instead of a bare literal: it is refused test input, never a bind.
+        """
         _plan, rendered = hr.build(hr.default_facts())
         frontend = load_frontend(rendered["socrat-0"]["grafana-frontend.py"])
         admit = frontend["admit"]
@@ -322,7 +334,13 @@ class HostRouterTests(unittest.TestCase):
             hr.validate(facts)
 
     def test_apply_copies_only_owned_files_after_blockers_clear(self) -> None:
-        """Apply copies only owned files, only after blockers clear."""
+        """Apply copies only owned files, only after blockers clear.
+
+        Every router subprocess here runs with ``check=False`` so each
+        captured exit code is asserted directly instead of raising; the
+        refused apply uses the default blocked plan because ``ready()``
+        facts carry no blockers, so the blocked variant is planned first.
+        """
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             facts_path = base / "facts.json"
@@ -340,7 +358,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert planned.returncode == 0, planned.stderr
@@ -358,10 +375,8 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
-            # ready() facts have no blockers, so replace the plan with the default blocked one
             assert blocked.returncode == 0, blocked.stderr
             default_out = base / "blocked"
             blocked_plan = subprocess.run(
@@ -374,7 +389,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert blocked_plan.returncode == BLOCKED_EXIT_CODE
@@ -392,7 +406,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert refused.returncode == BLOCKED_EXIT_CODE
@@ -415,7 +428,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert applied.returncode == 0, applied.stderr
@@ -442,7 +454,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert public.returncode == BLOCKED_EXIT_CODE
@@ -463,14 +474,17 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert again.returncode == BLOCKED_EXIT_CODE
             assert "digest mismatch" in _text(again.stderr)
 
     def test_apply_refuses_a_symlink_outside_root(self) -> None:
-        """Apply refuses a symlink pointing outside the root."""
+        """Apply refuses a symlink pointing outside the root.
+
+        Both router subprocesses run with ``check=False`` so each captured
+        exit code is asserted directly instead of raising.
+        """
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
             out = base / "plan"
@@ -488,7 +502,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert planned.returncode == 0, planned.stderr
@@ -513,7 +526,6 @@ class HostRouterTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
-                # The captured exit code is asserted right below.
                 check=False,
             )
             assert result.returncode == BLOCKED_EXIT_CODE
