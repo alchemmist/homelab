@@ -53,6 +53,23 @@ Three facts follow.
    uses. I checked this specifically because "a `0.2.1` pin would fail its
    probe" is the obvious story, and it is false.
 
+**The consequence that makes the direction of the fix unambiguous.** Authentik's
+login CSS is fetched by `ansible/roles/authentik/files/branding.py:216`:
+`scene_url = BASE + "/authwall/scene.css"`. Live, that URL serves CSS and the
+`/wallpapers` one does not:
+
+```
+/authwall/scene.css    200  text/css; charset=utf-8  68197b  server: BaseHTTP/0.6
+/wallpapers/scene.css  404  text/html; charset;=utf-8  33354b  server: uvicorn
+```
+
+So the live, working configuration - chart Ingress excluded, since the chart is not
+synced - is on `/authwall`, and `3bbeb56b9` moved the *source* to `/wallpapers`
+without moving the branding role, the live route, or the image. "Restore
+`/wallpapers`" therefore restored nothing that is currently wired: applying it as
+written would 404 the Authentik login stylesheet. That is why the right action is
+not "pin the newer build" either.
+
 ## The GitOps fact that makes this owner-only
 
 There is **no** `deploy/argocd/apps/authwall.yaml` (66 Applications exist there,
@@ -100,8 +117,10 @@ requires deciding whether this chart should exist as a GitOps application at all
 Reproduce the live half (anonymous, read-only):
 
 ```sh
-curl -sD- -o/dev/null https://auth.socrat.alchemmist.xyz/authwall/    # 302, BaseHTTP, next=/authwall/
-curl -sD- -o/dev/null https://auth.socrat.alchemmist.xyz/wallpapers/  # 404, uvicorn
+curl -sD- -o/dev/null https://auth.socrat.alchemmist.xyz/authwall/       # 302, BaseHTTP, next=/authwall/
+curl -sD- -o/dev/null https://auth.socrat.alchemmist.xyz/wallpapers/     # 404, uvicorn
+curl -s -o/dev/null -w'%{http_code} %{content_type}\n' https://auth.socrat.alchemmist.xyz/authwall/scene.css    # 200 text/css
+curl -s -o/dev/null -w'%{http_code} %{content_type}\n' https://auth.socrat.alchemmist.xyz/wallpapers/scene.css  # 404 text/html
 skopeo list-tags docker://harbor.socrat.alchemmist.xyz/homelab/authwall  # 0.2.0 only
 skopeo inspect --raw docker://harbor.socrat.alchemmist.xyz/homelab/authwall:0.2.0 | jq .mediaType
 ```
