@@ -198,10 +198,18 @@ That is the mechanism, not a coincidence.
 **Consequence for the owner decision.** 229 findings cannot be driven to zero without
 either (a) teaching the harness to render cross-release secret/config dependencies it
 deliberately excludes, or (b) rewriting upstream application contracts. Neither is a
-chart edit. The `env-value-from` half (104) is arguably a harness-scope artifact and a
-legitimate candidate for a scope annotation; the `read-secret-from-env-var` half (125)
-is a genuine, accepted application design choice. They should not be dispositioned as
-one bucket.
+chart edit. There is no third lever: the harness gives **no suppression path** for
+these two rules. `ci/quality/debt/manifests.json` does carry 409 historical findings
+(`schema-unavailable`, `no-read-only-root-fs`, `image-digest`, `run-as-non-root`, …) but
+is hard-marked `acceptance: false`, and `ci/quality/common.py` refuses to let it decide
+success (`"Baseline regeneration is forbidden"`, `"No debt baseline or approval can hide
+it"`). Crucially `env-value-from` and `read-secret-from-env-var` are **not** in that
+historical set - the 229 sit in the live 761, and adding them to the debt file is exactly
+what the harness forbids. So the `env-value-from` half (104) is a harness-scope artifact
+with no annotation/waiver mechanism available, and the `read-secret-from-env-var` half
+(125) is a genuine, accepted application design choice with the same absence of a waiver.
+The only real exits are (a) and (b); they should not be dispositioned as one bucket, and
+neither can be resolved by suppressing the scanner.
 
 ## `unset-cpu/memory-requirements` is a real single authority, verified
 
