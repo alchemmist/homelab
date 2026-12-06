@@ -874,3 +874,18 @@ it neither isolates a faulty hop nor witnesses service during HOME loss. No
 profile or client key was copied. The temporary socket closed and no service
 or forwarding policy was installed. Do not select this leg as a replacement
 commissioning gate or infer a stable baseline from the direct successes.
+
+NL capacity inspection: all 16 guest memory blocks of 128 MiB are online;
+there is a virtio balloon device, not evidence that the guest can increase
+its own allocation. Physical MemAvailable near 359 MiB; swap in use and
+nonzero memory PSI despite Kubernetes Ready/MemoryPressure=False. A read-only
+smaps_rollup PSS census joined to local Pod UIDs (one sample, not additive
+with the kernel's MemAvailable estimate): K3s service group 508 MiB,
+x-ui 169 MiB, serving Traefik edge 166 MiB, node OTel service 145 MiB,
+Redis HAProxy 88 MiB. Shared-entry readers and the staged NL reader remain
+intentional. No safe idle 160+ MiB identified. No cgroup reclaim, forced
+swap, cache drop, service eviction or resource-limit change. Installed
+f6744ce59 inactive under root ownership; on the real guest require_capacity
+refused before claim or withdrawal. Restore physical reserve before the next
+voluntary transfer. A provider-side RAM increase is a proposed infrastructure
+change, not evidence of online resize or permission to reboot the voter.
