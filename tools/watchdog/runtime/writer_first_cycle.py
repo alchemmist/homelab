@@ -1,0 +1,130 @@
+"""One-shot NL commissioning under an existing node mutex and durable SSH claim."""
+
+import json
+import os
+import subprocess
+import time
+
+from writer_argo import POLICY, REVISION, submit
+from writer_first_grant import accept, grant, native_fenced, waiter
+from writer_prestart import require_denial
+
+
+def first_cycle(
+    session, k, old, lock_pin, permit_pin, journal, check_source, check_recovery
+):
+    """Never reissue an uncertain Argo write; leave journal and claim for inspection."""
+
+    def held():
+        if session.poll() is not None:
+            raise RuntimeError("Lost first migration coordinator")
+        native_fenced()
+
+    def get(*args):
+        return json.loads(subprocess.check_output([*k, *args, "-o", "json"], timeout=5))
+
+    def log(phase):
+        path = journal / phase
+        with path.open("x") as out:
+            json.dump(
+                {
+                    "phase": phase,
+                    "boot": old["boot"],
+                    "uid": old["uid"],
+                    "monotonic": time.monotonic(),
+                },
+                out,
+            )
+            out.flush()
+            os.fsync(out.fileno())
+        fd = os.open(journal, os.O_DIRECTORY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+    def once_before_withdrawal():
+        held()
+        check_source(old)
+        check_recovery()
+        held()
+
+    once_before_withdrawal()
+    journal.mkdir(mode=0o700, exist_ok=False)
+    fd = os.open(journal.parent, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    log("submitting-fence")
+    submit(k, "fence", session, once_before_withdrawal)
+    limit = time.monotonic() + 35
+    while time.monotonic() < limit:
+        held()
+        app = get("-n", "argocd", "get", "application.argoproj.io", "x-ui")
+        op = app["status"]["operationState"]
+        r = op.get("syncResult", {})
+        applied = {
+            (x.get("group", ""), x["kind"], x["name"]) for x in r.get("resources", [])
+        }
+        if (
+            not app.get("operation")
+            and op["phase"] == "Succeeded"
+            and r.get("revision") == REVISION
+            and applied == set(POLICY)
+        ):
+            break
+        time.sleep(0.2)
+    else:
+        raise RuntimeError("No confirmed fence receipt")
+
+    def replace_allowed():
+        once_before_withdrawal()
+        require_denial()
+        held()
+
+    replace_allowed()
+    log("submitting-replace")
+    start = time.monotonic()
+    decision = start + 30
+    submit(k, "replace", session, replace_allowed)
+    while time.monotonic() < decision:
+        held()
+        rows = get("-n", "x-ui", "get", "pods", "-l", "app.kubernetes.io/name=x-ui")[
+            "items"
+        ]
+        if (
+            len(rows) == 1
+            and rows[0]["metadata"]["uid"] != old["uid"]
+            and rows[0]
+            .get("status", {})
+            .get("containerStatuses", [{}])[0]
+            .get("state", {})
+            .get("running")
+        ):
+            meta = rows[0]["metadata"]
+            pinned = waiter(meta["uid"])
+            break
+        time.sleep(0.15)
+    else:
+        raise RuntimeError("No waiting Pod inside decision budget")
+    log("granting-once")
+    grant(session, old, pinned, lock_pin, permit_pin, decision_deadline=decision)
+    while time.monotonic() < decision:
+        held()
+        row = get("-n", "x-ui", "get", "pod", meta["name"])
+        s = row["status"]["containerStatuses"][0]
+        if (
+            row["metadata"]["uid"] != pinned[0]
+            or s.get("containerID") != "containerd://" + pinned[1]
+        ):
+            raise RuntimeError("Granted Pod changed")
+        if s.get("ready") is True:
+            break
+        time.sleep(0.15)
+    else:
+        raise RuntimeError("Granted Pod not Ready inside decision budget")
+    accept(session, meta["name"], pinned, lock_pin, decision_deadline=decision)
+    held()
+    log("workload-accepted")
+    return {"mode": "kubernetes", "warm_return": True}
