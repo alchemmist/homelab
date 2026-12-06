@@ -4,16 +4,22 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict
+
+if TYPE_CHECKING:
+    import io
 
 import pytest
 
 SOURCE = Path(__file__).resolve().parents[1] / "charts/thanos/files/cascade.py"
 SPEC = importlib.util.spec_from_file_location("cascade", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 CASCADE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(CASCADE)
 
 DAY = 86400000
+EXPECTED_FREE_BYTES = 123
 FIVE = CASCADE.FIVE_RESOLUTION
 HOUR = CASCADE.HOUR_RESOLUTION
 FLOOR = CASCADE.DISK_FLOOR_BYTES
@@ -30,28 +36,45 @@ class _Plan(TypedDict):
     markHourSource: list[str]
 
 
-def block(ulid, start, end, resolution=0, deletion=False, size=None) -> dict[str, object]:
-    item = {
+def block(
+    ulid: str,
+    start: int,
+    end: int,
+    resolution: int = 0,
+    **flags: object,
+) -> dict[str, object]:
+    """Build one Thanos block metadata mapping with optional flags."""
+    item: dict[str, object] = {
         "ulid": ulid,
         "minTime": start,
         "maxTime": end,
         "resolution": resolution,
-        "deletionMark": deletion,
+        "deletionMark": flags.get("deletion", False),
     }
+    size = flags.get("size")
     if size is not None:
         item["bytes"] = size
     return item
 
 
-def call(raw, five=None, hour=None, now=100 * DAY, disk=None, five_up=True, hour_up=True) -> _Plan:
+def call(
+    raw: list[dict[str, object]],
+    shelf: list[dict[str, object]] | None = None,
+    hour: list[dict[str, object]] | None = None,
+    now: int = 100 * DAY,
+    **opts: object,
+) -> _Plan:
+    """Run one cascade plan against the reviewed shelf and reachability options."""
+    five_reachable = opts.get("unreachable") != "five"
+    hour_reachable = opts.get("unreachable") != "hour"
     result: _Plan = CASCADE.plan(
         raw,
-        five or [],
+        shelf or [],
         hour or [],
         now,
-        disk,
-        five_reachable=five_up,
-        hour_reachable=hour_up,
+        opts.get("disk"),
+        five_reachable=five_reachable,
+        hour_reachable=hour_reachable,
     )
     return result
 
@@ -149,7 +172,7 @@ class CascadePlanTests(unittest.TestCase):
         raw = [block("hour", 0, DAY, HOUR)]
         shelf = [block("five", 0, DAY, FIVE)]
         hours = [block("hour", 0, DAY, HOUR)]
-        result = call(raw, shelf, hours, now=40 * DAY, hour_up=False)
+        result = call(raw, shelf, hours, now=40 * DAY, unreachable="hour")
         assert result["copyHour"] == []
         assert result["markHourSource"] == []
         assert result["markFiveShelf"] == []
@@ -159,7 +182,7 @@ class CascadePlanTests(unittest.TestCase):
             block("five", 0, DAY, FIVE),
             block("hour", 0, DAY, HOUR),
         ]
-        result = call(raw, [block("five", 0, DAY, FIVE)], five_up=False)
+        result = call(raw, [block("five", 0, DAY, FIVE)], unreachable="five")
         assert result["copyFive"] == []
         assert result["markFiveSource"] == []
 
@@ -265,7 +288,9 @@ def test_shared_pressure_reads_only_one_fresh_bucket_sample(
     monkeypatch.setenv("FIVE_SHARED", "1")
     rows = [{"value": [0, "123"]}]
 
-    def fetch(url, timeout):
+    def fetch(url: str, *, timeout: float) -> "io.BytesIO":
+        timeout_ms = timeout * 1000
+        assert timeout_ms > 0
         query = parse_qs(urlparse(url).query)["query"][0]
         assert 'socrat_five_bucket_available_bytes{backing_node="socrat-0"}' in query
         assert "timestamp(" in query
@@ -273,7 +298,7 @@ def test_shared_pressure_reads_only_one_fresh_bucket_sample(
         return BytesIO(json.dumps({"status": "success", "data": {"result": rows}}).encode())
 
     monkeypatch.setattr(CASCADE.urllib.request, "urlopen", fetch)
-    assert CASCADE.disk_free_bytes("http://prom") == 123
+    assert CASCADE.disk_free_bytes("http://prom") == EXPECTED_FREE_BYTES
     rows *= 2
     assert CASCADE.disk_free_bytes("http://prom") is None
     rows.clear()
@@ -283,5 +308,8 @@ def test_shared_pressure_reads_only_one_fresh_bucket_sample(
 def test_invalid_pressure_response_is_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
     from io import BytesIO
 
-    monkeypatch.setattr(CASCADE.urllib.request, "urlopen", lambda *args, **kwargs: BytesIO(b""))
+    def empty_response(*_args: object, **_kwargs: object) -> "io.BytesIO":
+        return BytesIO(b"")
+
+    monkeypatch.setattr(CASCADE.urllib.request, "urlopen", empty_response)
     assert CASCADE.disk_free_bytes("http://prom") is None

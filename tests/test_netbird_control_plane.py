@@ -1,12 +1,14 @@
 """Control-plane deploy, bootstrap, and backup guards. Not a live acceptance test."""
 
+import hashlib
 import importlib.util
 import json
-import os
 import subprocess
+import sys
 import tempfile
 import types
 import unittest
+from os import environ
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +16,32 @@ import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+BLOCKED_EXIT = 2
+REFUSED_EXIT = 2
+PINNED_REPO = Path(tempfile.gettempdir()) / "netbird-v082-repo"
+PINNED_OPENAPI = Path(tempfile.gettempdir()) / "netbird-0.82.0"
+LOOPBACK_REFUSALS = (
+    "bootstrap requires a local http port-forward"
+    "|bootstrap target must be loopback"
+    "|public FQDN is not a bootstrap target"
+    "|do not pass an API path"
+)
+
+
+def entries(payload: object) -> "list[object]":
+    """Narrow an untyped JSON array before iteration."""
+    if not isinstance(payload, list):
+        msg = f"expected a JSON array, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
+def view(payload: object) -> "dict[str, object]":
+    """Narrow an untyped JSON mapping before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a JSON object, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
 
 
 def _text(value: str | None) -> str:
@@ -22,11 +50,14 @@ def _text(value: str | None) -> str:
     return value
 
 
-def load(name, filename) -> types.ModuleType:
+def load(name: str, filename: str) -> types.ModuleType:
     """Load an offline netbird runtime module from the scripts directory."""
     spec = importlib.util.spec_from_file_location(name, ROOT / filename)
+    assert spec is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module_loader = spec.loader
+    assert module_loader is not None
+    module_loader.exec_module(module)
     return module
 
 
@@ -73,22 +104,29 @@ class ControlPlaneTests(unittest.TestCase):
     def test_repo_check_reports_concrete_blockers_without_applying(self) -> None:
         """The repo check reports concrete blockers without applying."""
         result = subprocess.run(
-            [os.sys.executable, str(ROOT / "ansible/scripts/netbird-deploy.py"), "check"],
+            [sys.executable, str(ROOT / "ansible/scripts/netbird-deploy.py"), "check"],
             capture_output=True,
             text=True,
+            check=False,
         )
-        assert result.returncode == 2
+        assert result.returncode == BLOCKED_EXIT
         assert "BLOCKED" in _text(result.stderr)
-        report = json.loads(result.stdout)
+        report: dict[str, object] = json.loads(result.stdout)
         assert not report["apply_allowed"]
         assert not report["network_grant_allowed"]
         assert not report["management_ha"]
         assert report["approved_fqdn"] == "netbird.socrat.alchemmist.xyz"
         assert report["pilot_users"] == ["owner", "tim"]
-        assert not report["scope"]["netbird_edge_watched"]
-        assert not report["scope"]["netbird_pilot_watched"]
-        assert report["scope"]["crd_namespaces"] == ["argocd"]
-        blockers = "\n".join(report["apply_blockers"] + report["network_blockers"])
+        scope = view(report["scope"])
+        assert not scope["netbird_edge_watched"]
+        assert not scope["netbird_pilot_watched"]
+        assert scope["crd_namespaces"] == ["argocd"]
+        joined_blockers = [
+            str(item)
+            for group in ("apply_blockers", "network_blockers")
+            for item in entries(report[group])
+        ]
+        blockers = "\n".join(joined_blockers)
         assert "is not listening" not in blockers
         assert not report["udp_3478_preexisting"]
         assert not report["udp_3478_required_before_internal_apply"]
@@ -128,7 +166,7 @@ class ControlPlaneTests(unittest.TestCase):
         """The control plane does not require routers or grant resources."""
         inputs = control_inputs()
         nb.validate_control_plane(inputs)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="unexpected/missing input keys"):
             nb.validate(inputs)
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "rendered"
@@ -155,7 +193,7 @@ class ControlPlaneTests(unittest.TestCase):
             audit.write_text(json.dumps(cleared_audit()))
             result = subprocess.run(
                 [
-                    os.sys.executable,
+                    sys.executable,
                     str(ROOT / "ansible/scripts/netbird-deploy.py"),
                     "plan",
                     "--inputs",
@@ -167,8 +205,9 @@ class ControlPlaneTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
-            assert result.returncode == 2
+            assert result.returncode == BLOCKED_EXIT
             assert "BLOCKED" in _text(result.stderr)
             assert not out.exists()
 
@@ -195,7 +234,9 @@ class ControlPlaneTests(unittest.TestCase):
             incomplete.update(invalid)
             result = deploy.report(control_inputs(), candidates, incomplete, chart, delta)
             assert not result["internal_apply_allowed"]
-            assert any("port-forward sources required" in item for item in result["internal_blockers"])
+            assert any(
+                "port-forward sources required" in item for item in result["internal_blockers"]
+            )
         audit["udp_3478_listening"] = True
         blocked = deploy.report(control_inputs(), candidates, audit, chart, delta)
         assert blocked["internal_apply_allowed"]
@@ -224,7 +265,7 @@ class ControlPlaneTests(unittest.TestCase):
             argv = deploy.apply_argv(manifest, "lab")
             assert argv[:4] == ["kubectl", "--context", "lab", "apply"]
             assert "argocd" not in argv
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="explicit kubectl context required"):
                 deploy.apply_argv(manifest, "default")
 
     def test_auth_modes_match_upstream_startup_rules(self) -> None:
@@ -244,10 +285,10 @@ class ControlPlaneTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             witness = Path(directory) / "witness.json"
             witness.write_text(json.dumps({"external_connectors": 0}))
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="external IdP connector required"):
                 nb.witness_ready(witness)
             witness.write_text(json.dumps({"external_connectors": 1, "client_secret": "nope"}))
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="witness must contain only"):
                 nb.witness_ready(witness)
             witness.write_text(json.dumps({"external_connectors": 1}))
             nb.witness_ready(witness)
@@ -274,13 +315,13 @@ class ControlPlaneTests(unittest.TestCase):
                     }
                 )
             )
-            # Full validate is required by runtime-config; the dict above is incomplete for peers.
-            # Use the synthetic access fixture shape from the pilot tests via a local complete object.
+            # Full validate is required by runtime-config; the dict above is
+            # incomplete for peers, so reuse the complete pilot fixture shape.
             from tests.test_netbird_pilot import inputs
 
             source.write_text(json.dumps(inputs()))
             env = {
-                **os.environ,
+                **environ,
                 "NB_RELAY_SECRET": "relay-secret-" * 3,
                 "NB_COOKIE_KEY": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",  # replaced below
                 "NB_STORE_KEY": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
@@ -289,23 +330,25 @@ class ControlPlaneTests(unittest.TestCase):
 
             env["NB_COOKIE_KEY"] = base64.b64encode(b"a" * 32).decode()
             env["NB_STORE_KEY"] = base64.b64encode(b"b" * 32).decode()
+            pilot_argv = [
+                sys.executable,
+                str(ROOT / "scripts/netbird-pilot.py"),
+                "runtime-config",
+                "--auth-mode",
+                "idp-only",
+                "--inputs",
+                str(source),
+                "--out",
+                str(target),
+            ]
             result = subprocess.run(
-                [
-                    os.sys.executable,
-                    str(ROOT / "scripts/netbird-pilot.py"),
-                    "runtime-config",
-                    "--auth-mode",
-                    "idp-only",
-                    "--inputs",
-                    str(source),
-                    "--out",
-                    str(target),
-                ],
+                pilot_argv,
                 env=env,
                 capture_output=True,
                 text=True,
+                check=False,
             )
-            assert result.returncode == 2
+            assert result.returncode == BLOCKED_EXIT
             assert not target.exists()
             assert env["NB_STORE_KEY"] not in _text(result.stdout) + _text(result.stderr)
 
@@ -321,7 +364,10 @@ class BootstrapTests(unittest.TestCase):
             "http://10.250.0.2:80",
             "http://127.0.0.1:8080/api/setup",
         ]:
-            with self.subTest(origin=origin), pytest.raises(ValueError):
+            with (
+                self.subTest(origin=origin),
+                pytest.raises(ValueError, match=LOOPBACK_REFUSALS),
+            ):
                 bootstrap.assert_loopback(origin)
         body = bootstrap.setup_body("owner@example.com", "long-enough", "Owner")
         assert set(body) == {"email", "password", "name"}
@@ -329,9 +375,9 @@ class BootstrapTests(unittest.TestCase):
 
     def test_claim_redacts_token_and_requires_setup(self) -> None:
         """Claim redacts the token and requires setup."""
-        calls = []
+        calls: list[tuple[str, object]] = []
 
-        def opener(url, body) -> dict[str, object]:
+        def opener(url: str, body: object) -> dict[str, object]:
             calls.append((url, body))
             if url.endswith("/api/instance"):
                 return {"setup_required": True}
@@ -352,15 +398,14 @@ class BootstrapTests(unittest.TestCase):
         assert result["personal_access_token_redacted"]
         assert "nbp_secret_token" not in json.dumps(result)
         assert "long-enough" not in json.dumps(result)
-        assert (
-            calls[1][1].get("create_pat") if False else calls[1][1].get("create_pat", None)
-        ) is None
-        assert "create_pat" not in calls[1][1]
+        second_body = view(calls[1][1])
+        assert second_body.get("create_pat") is None
+        assert "create_pat" not in second_body
 
-        def claimed(_url, _body) -> dict[str, object]:
+        def claimed(_url: str, _body: object) -> dict[str, object]:
             return {"setup_required": False}
 
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="instance is not waiting for setup"):
             bootstrap.claim(
                 "http://127.0.0.1:18080",
                 "owner@example.com",
@@ -370,16 +415,15 @@ class BootstrapTests(unittest.TestCase):
             )
 
     @unittest.skipUnless(
-        (Path("/tmp/netbird-v082-repo/shared/management/http/api/openapi.yml")).is_file(),
+        (PINNED_REPO / "shared/management/http/api/openapi.yml").is_file(),
         "pinned schema not present",
     )
     def test_setup_body_matches_pinned_openapi(self) -> None:
         """The setup body matches the pinned OpenAPI schema."""
-        import hashlib
-
-        path = Path("/tmp/netbird-v082-repo/shared/management/http/api/openapi.yml")
+        path = PINNED_REPO / "shared/management/http/api/openapi.yml"
         lock = json.loads((ROOT / "deploy/netbird/upstream.lock.json").read_text())
-        assert hashlib.sha256(path.read_bytes()).hexdigest() == lock["sources"]["openapi"]["sha256"]
+        pinned_sha = hashlib.sha256(path.read_bytes()).hexdigest()
+        assert pinned_sha == lock["sources"]["openapi"]["sha256"]
         schema = yaml.safe_load(path.read_text())
         required = schema["components"]["schemas"]["SetupRequest"]["required"]
         body = bootstrap.setup_body("owner@example.com", "long-enough", "Owner")
@@ -387,35 +431,35 @@ class BootstrapTests(unittest.TestCase):
         assert set(body) == set(required)
 
     @unittest.skipUnless(
-        Path("/tmp/netbird-0.82.0/shared/management/http/api/openapi.yml").is_file()
-        and Path("/tmp/netbird-v082-repo/management/server/user.go").is_file(),
+        (PINNED_OPENAPI / "shared/management/http/api/openapi.yml").is_file()
+        and (PINNED_REPO / "management/server/user.go").is_file(),
         "pinned source not present",
     )
     def test_native_owner_transfer_updates_an_existing_subject(self) -> None:
-        """PUT /api/users/{userId} can move owner to an existing subject. It does not rewrite user IDs."""
-        import hashlib
-
-        source = Path("/tmp/netbird-v082-repo/management/server/user.go").read_text().splitlines()
-        assert (
-            "initiatorUser.Role == types.UserRoleOwner && initiatorUser.Id != update.Id && update.Role == types.UserRoleOwner"
-            in source[914]
+        """PUT /api/users/{userId} moves owner to a subject without rewriting IDs."""
+        source = (PINNED_REPO / "management/server/user.go").read_text().splitlines()
+        owner_transfer = (
+            "initiatorUser.Role == types.UserRoleOwner"
+            " && initiatorUser.Id != update.Id"
+            " && update.Role == types.UserRoleOwner"
         )
-        assert (
-            "initiatorUser.Role != types.UserRoleOwner && oldUser.Role == types.UserRoleOwner && update.Role != oldUser.Role"
-            in source[969]
+        assert owner_transfer in source[914]
+        role_transfer = (
+            "initiatorUser.Role != types.UserRoleOwner"
+            " && oldUser.Role == types.UserRoleOwner"
+            " && update.Role != oldUser.Role"
         )
+        assert role_transfer in source[969]
         joined = "\n".join(source)
         assert "return am.SaveOrAddUser(ctx, accountID, initiatorUserID, update, false)" in joined
         assert "updatedUser := oldUser.Copy()" in joined
         assert "updatedUser.Role = update.Role" in joined
         assert "updatedUser.Id = update.Id" not in joined
         assert "func (am *DefaultAccountManager) GetOrCreateAccountByUser" in joined
-        schema_path = Path("/tmp/netbird-0.82.0/shared/management/http/api/openapi.yml")
+        schema_path = PINNED_OPENAPI / "shared/management/http/api/openapi.yml"
         lock = json.loads((ROOT / "deploy/netbird/upstream.lock.json").read_text())
-        assert (
-            hashlib.sha256(schema_path.read_bytes()).hexdigest()
-            == lock["sources"]["openapi"]["sha256"]
-        )
+        pinned_sha = hashlib.sha256(schema_path.read_bytes()).hexdigest()
+        assert pinned_sha == lock["sources"]["openapi"]["sha256"]
         schema = yaml.safe_load(schema_path.read_text())
         operation = schema["paths"]["/api/users/{userId}"]["put"]
         assert (
@@ -453,7 +497,7 @@ class BackupTests(unittest.TestCase):
             out = Path(directory) / "backup"
             result = real_run(
                 [
-                    os.sys.executable,
+                    sys.executable,
                     str(ROOT / "scripts/netbird-backup.py"),
                     "plan",
                     "--node",
@@ -465,13 +509,14 @@ class BackupTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             assert result.returncode == 0, result.stderr
             pod = yaml.safe_load((out / "sqlite-copy-pod.yaml").read_text())
             assert pod["spec"]["containers"][0]["volumeMounts"][0]["readOnly"]
             refused = real_run(
                 [
-                    os.sys.executable,
+                    sys.executable,
                     str(ROOT / "scripts/netbird-backup.py"),
                     "execute",
                     "--node",
@@ -485,8 +530,9 @@ class BackupTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
-            assert refused.returncode == 2
+            assert refused.returncode == REFUSED_EXIT
 
 
 class AnsibleGuardTests(unittest.TestCase):

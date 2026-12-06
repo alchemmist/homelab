@@ -1,14 +1,21 @@
 """Offline Monori/www/VPN dispatcher compiler; no certificate or API access."""
 
+import argparse
 from ipaddress import IPv4Address, IPv4Network
+from pathlib import Path
+from typing import cast
 
-from ci.quality.closed_root_backend import view
+import yaml
+
+from ci.quality.closed_root_backend import entries, view
 from ci.quality.moscow_www_split import fixture as www_fixture
 
 HOST = "monori.alchemmist.xyz"
 
 
-def fixture(route, blog, blog_service, ingress, service):
+def fixture(
+    route: object, blog: object, blog_service: object, ingress: object, service: object
+) -> dict[str, object]:
     """Extend the reviewed split with the exact opted-in Monori frontend objects.
 
     Inputs may contain API-defaulted fields. Output references only disposable
@@ -24,7 +31,8 @@ def fixture(route, blog, blog_service, ingress, service):
             or meta.get("deletionTimestamp")
             or any(k.startswith("traefik.") for k in view(meta.get("annotations", {})))
         ):
-            raise ValueError("Monori owner changed")
+            failure = "Monori owner changed"
+            raise ValueError(failure)
     spec = view(ing["spec"])
     if view(view(ing["metadata"]).get("labels", {})).get(
         "homelab.alchemmist.xyz/public-web"
@@ -46,42 +54,42 @@ def fixture(route, blog, blog_service, ingress, service):
             }
         ],
     }:
-        raise ValueError("Monori route changed")
+        failure = "Monori route changed"
+        raise ValueError(failure)
     backend = view(svc["spec"])
+    cluster_ip: object = backend["clusterIP"]
     if (
         backend.get("selector") != {"app": "monori"}
         or backend.get("type") != "ClusterIP"
         or backend.get("ports")
         != [{"name": "http", "port": 80, "targetPort": "http", "protocol": "TCP"}]
-        or IPv4Address(backend["clusterIP"]) not in IPv4Network("10.43.0.0/16")
+        or IPv4Address(cast("str", cluster_ip)) not in IPv4Network("10.43.0.0/16")
     ):
-        raise ValueError("Monori frontend Service changed")
-    out["http"]["routers"]["monori"] = {
+        failure = "Monori frontend Service changed"
+        raise ValueError(failure)
+    http = view(out["http"])
+    routers = view(http["routers"])
+    services = view(http["services"])
+    routers["monori"] = {
         "entryPoints": ["websecure"],
         "rule": f"Host(`{HOST}`)",
         "service": "monori",
         "tls": {},
     }
-    out["http"]["services"]["monori"] = {
-        "loadBalancer": {"servers": [{"url": f"http://{backend['clusterIP']}:80"}]}
-    }
-    out["tls"]["certificates"].append(
+    services["monori"] = {"loadBalancer": {"servers": [{"url": f"http://{cluster_ip}:80"}]}}
+    tls = view(out["tls"])
+    entries(tls["certificates"]).append(
         {"certFile": "/fixture/monori.crt", "keyFile": "/fixture/monori.key"}
     )
     return out
 
 
-def main():
+def main() -> None:
     """Compile five local YAML objects to a closed Traefik dynamic file.
 
     Certificates must be disposable synthetic files mounted under /fixture.
     This does not start Traefik, read Secrets, or validate runtime readiness.
     """
-    import argparse
-    from pathlib import Path
-
-    import yaml
-
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("route", "blog", "blog-service", "ingress", "service"):
         parser.add_argument(name, type=Path)

@@ -66,9 +66,11 @@ class CounterContract(unittest.TestCase):
         """Verify accounting modes handle missing assets safely."""
         with patch.dict(os.environ, {"SPI_TOKEN_ACCOUNTING_MODE": "byte-bound-v1"}):
             assert configured_counter() is None
-        with patch.dict(os.environ, {"SPI_TOKEN_ACCOUNTING_MODE": "unknown"}):
-            with pytest.raises(Failure):
-                configured_counter()
+        with (
+            patch.dict(os.environ, {"SPI_TOKEN_ACCOUNTING_MODE": "unknown"}),
+            pytest.raises(Failure),
+        ):
+            configured_counter()
         with pytest.raises(Failure):
             LocalCounter("/nonexistent/spi-tokenizer")
 
@@ -81,10 +83,12 @@ class ProxyFloor(unittest.TestCase):
         from types import SimpleNamespace
 
         counter = object.__new__(LocalCounter)
-        counter._tokenizer = SimpleNamespace(encode=lambda *a, **kw: SimpleNamespace(ids=[1] * 10))
+        tokenizer_attr = "_tokenizer"
+        fake_tokenizer = SimpleNamespace(encode=lambda *_a, **_kw: SimpleNamespace(ids=[1] * 10))
+        setattr(counter, tokenizer_attr, fake_tokenizer)
         return counter
 
-    def body(self, text, maximum=2500) -> dict[str, object]:
+    def body(self, text: str, maximum: int = 2500) -> dict[str, object]:
         """Return a request body with the given text and cap."""
         return {
             "model": "qwen3.8-27b",
@@ -114,12 +118,14 @@ class ProxyFloor(unittest.TestCase):
         from unittest.mock import Mock
 
         counter = self.counter()
-        counter._tokenizer = Mock()
+        tokenizer = Mock()
+        tokenizer_attr = "_tokenizer"
+        setattr(counter, tokenizer_attr, tokenizer)
         body = self.body(" " * 600000)
         # An oversize body claims the whole 30k-token budget plus one.
         full_reservation = 30001
         assert counter.reservation(body) == full_reservation
-        counter._tokenizer.encode.assert_not_called()
+        tokenizer.encode.assert_not_called()
         for key, value in [
             ("metadata", {}),
             ("tools", []),

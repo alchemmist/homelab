@@ -6,6 +6,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from types import ModuleType
 
 import yaml
 
@@ -15,13 +16,15 @@ BRIDGE_CHART = "charts/n8n/scripts/n8n-otel-log-bridge.py"
 VALUES = ROOT / "charts" / "n8n" / "values.yaml"
 
 
-def load_bridge():
+def load_bridge() -> ModuleType:
     """Import the bridge module offline with the required environment."""
     import os
 
     os.environ.setdefault("LOKI_URL", "https://otel-loki.example:3100")
     os.environ.setdefault("LOKI_SERVER_NAME", "otel-loki.example")
     spec = importlib.util.spec_from_file_location("bridge", ROOT / BRIDGE_REL)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -37,7 +40,7 @@ class N8nOtelLogBridge(unittest.TestCase):
     def test_bridge_is_stdlib_only(self) -> None:
         """Only standard-library imports are allowed in the bridge."""
         tree = ast.parse((ROOT / BRIDGE_REL).read_text())
-        imported = set()
+        imported: set[str] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
@@ -51,6 +54,8 @@ class N8nOtelLogBridge(unittest.TestCase):
             "time",
             "urllib",
             "http",
+            "pathlib",
+            "typing",
         }
 
     def test_bridge_parses_locally(self) -> None:
@@ -132,7 +137,7 @@ class N8nOtelLogBridge(unittest.TestCase):
         assert values["otelLogBridge"]["enabled"] is True
         assert values["otelLogBridge"]["secretName"] == "otel-app-tls-n8n"
 
-        def disabled() -> subprocess.CompletedProcess:
+        def disabled() -> "subprocess.CompletedProcess[str]":
             """Render with the bridge force-disabled."""
             return subprocess.run(
                 [
@@ -169,14 +174,15 @@ class N8nOtelLogBridge(unittest.TestCase):
         """The bridge must not log payload contents nor request paths."""
         source = (ROOT / BRIDGE_REL).read_text()
         assert "def log_message" in source
-        assert "log_message(self, fmt, *args)" in source
+        assert "log_message(self, fmt: str, *args: object) -> None" in source
         assert "secret" not in source.lower()
 
     def test_loki_push_format(self) -> None:
         """The push payload matches the Loki streams JSON contract."""
         source = (ROOT / BRIDGE_REL).read_text()
         assert '"/loki/api/v1/push"' in source
-        assert "job" in source and "n8n" in source
+        assert "job" in source
+        assert "n8n" in source
 
     def test_labels_read_n8n_event_shape(self) -> None:
         """n8n log-streaming events nest workflowId in payload and use eventName."""
@@ -226,6 +232,7 @@ class N8nOtelLogBridge(unittest.TestCase):
                 config = doc
             if doc.get("kind") == "Role":
                 roles.append(doc)
+        assert config is not None
         destinations = json.loads(config["data"]["destinations.json"])
         n8n = next(d for d in destinations if d["application"] == "n8n")
         assert n8n == {

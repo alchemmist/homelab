@@ -18,9 +18,15 @@ HOST = "auth.socrat.alchemmist.xyz"
 BASE = "https://" + HOST
 OWNER_ID = "socrat-admin"
 MAPPING = "homelab-litellm-reviewed-identity"
+FREE_TIER_USERS = 5
 
 
-def identity_expression(owner_uid, owner_email, user_uuids=(), user_group=None):
+def identity_expression(
+    owner_uid: str,
+    owner_email: str,
+    user_uuids: Sequence[str] = (),
+    user_group: str | None = None,
+) -> str:
     # Identities/roles are selected by reviewed immutable subject, never email.
     """Document the identity expression operation."""
     return (
@@ -62,14 +68,17 @@ def main() -> None:
     )
     os.environ.setdefault("K3S_CONFIG_FILE", "/dev/null")
     kube = ["kubectl", "--kubeconfig", "/etc/rancher/k3s/k3s.yaml", "-n", "llm"]
-    credentials = json.loads((args.root / "credentials.json").read_text())
+    credentials = cast(
+        "dict[str, object]", json.loads((args.root / "credentials.json").read_text())
+    )
 
-    def api(method, path, payload=None):
+    def api(method: str, path: str, payload: object | None = None) -> object:
+        """Perform one reviewed Authentik API call."""
         req = urllib.request.Request(
             BASE + "/api/v3/" + path,
             method=method,
             headers={
-                "Authorization": "Bearer " + credentials["AUTHENTIK_BOOTSTRAP_TOKEN"],
+                "Authorization": "Bearer " + cast("str", credentials["AUTHENTIK_BOOTSTRAP_TOKEN"]),
                 "Content-Type": "application/json",
             },
             data=json.dumps(payload).encode() if payload is not None else None,
@@ -78,28 +87,37 @@ def main() -> None:
             body = r.read()
             return json.loads(body) if body else None
 
-    def kubectl(arguments, data=None):
-        r = subprocess.run(kube + arguments, input=data, capture_output=True, timeout=90)
+    def kubectl(arguments: list[str], data: bytes | None = None) -> bytes:
+        """Run one reviewed kubectl invocation, returning its stdout."""
+        r = subprocess.run(
+            kube + arguments, input=data, capture_output=True, timeout=90, check=False
+        )
         if r.returncode:
             msg = "Kubernetes operation failed; output suppressed to protect credentials"
             raise RuntimeError(msg)
         return r.stdout
 
-    def private(path, data, overwrite=False) -> None:
+    def private(path: Path, data: object, *, overwrite: bool = False) -> None:
+        """Persist one 0600 private JSON artifact."""
         if path.exists() and not overwrite:
             return
         with open(path, "w", opener=lambda p, f: os.open(p, f, 0o600)) as out:
             json.dump(data, out, indent=2)
         path.chmod(0o600)
 
-    def one(path, field, value):
-        rows = api(
-            "GET",
-            path
-            + "?page_size=100"
-            + ("&superuser_full_list=true" if path == "core/applications/" else ""),
-        )["results"]
-        found = [r for r in rows if r[field] == value]
+    def one(path: str, field: str, value: str) -> dict[str, object] | None:
+        """Return the unique reviewed Authentik record, if present."""
+        listing = cast(
+            "dict[str, object]",
+            api(
+                "GET",
+                path
+                + "?page_size=100"
+                + ("&superuser_full_list=true" if path == "core/applications/" else ""),
+            ),
+        )
+        rows = cast("list[dict[str, object]]", listing["results"])
+        found = [row for row in rows if row[field] == value]
         if len(found) > 1:
             msg = "Ambiguous configuration"
             raise RuntimeError(msg)
@@ -131,6 +149,9 @@ asyncio.run(main())
     )
     access_group = one("core/groups/", "name", "app-litellm-user")
     _require_access_group(access_group)
+    if owner is None or group is None or access_group is None:
+        msg = "Reviewed owner boundary missing after checks"
+        raise RuntimeError(msg)
     if not args.apply:
         print(
             "Preflight passed: native OIDC available, reviewed owner "
@@ -147,7 +168,7 @@ asyncio.run(main())
     manifest = json.loads((args.root / "service-icons/sources.json").read_text())
     app = _require_application(api, manifest, provider, one)
     _reconcile_bindings(api, app, group, access_group, granted)
-    _reconcile_secret(kubectl, clients, container)
+    _reconcile_secret(cast("Kube", kubectl), clients, container)
 
 
 def _require_versions(api: "ApiCall", container: object) -> None:
@@ -163,7 +184,7 @@ def _require_versions(api: "ApiCall", container: object) -> None:
 def _reviewed_rows(users: Sequence[dict[str, object]]) -> list[dict[str, object]]:
     """Return the reviewed proxy_admin rows, enforcing the capacity gate."""
     rows = [r for r in users if r["user_id"] == OWNER_ID and r["user_role"] == "proxy_admin"]
-    if len(rows) != 1 or len(users) > 5:
+    if len(rows) != 1 or len(users) > FREE_TIER_USERS:
         msg = "Reviewed owner identity / free-tier capacity gate failed"
         raise RuntimeError(msg)
     if any(r.get("password") for r in users if r["user_id"] != OWNER_ID):
@@ -192,7 +213,7 @@ def _granted_subjects(grants: object, owner: object, one: "One") -> list[dict[st
     """Verify and return the reviewed internal-user subjects."""
     if not isinstance(grants, dict):
         msg = "Invalid reviewed LiteLLM grants"
-        raise RuntimeError(msg)
+        raise TypeError(msg)
     granted = []
     for username, grant in cast("dict[str, object]", grants).items():
         entry = cast("dict[str, object]", grant)
@@ -277,9 +298,9 @@ def _scope_mapping(
         "name": MAPPING,
         "scope_name": "litellm_identity",
         "expression": identity_expression(
-            owner["uuid"],
-            owner_email,
-            [u["uuid"] for u in granted],
+            cast("str", owner["uuid"]),
+            cast("str", owner_email),
+            [cast("str", u["uuid"]) for u in granted],
             "app-litellm-user",
         ),
     }

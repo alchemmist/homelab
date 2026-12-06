@@ -1,7 +1,9 @@
 """Offline acceptance of captured NL auxiliary policy adoption; no transport."""
 
+from collections.abc import Mapping
 
-def accepted(application: dict, policy: dict) -> bool:
+
+def accepted(application: Mapping[str, object], policy: Mapping[str, object]) -> bool:
     """Require ownership, explicit opt-in and the exact bounded admission rule.
 
     Sync/health status is deliberately not an authorization signal.
@@ -17,13 +19,16 @@ def accepted(application: dict, policy: dict) -> bool:
             and policy["metadata"]["namespace"] == "identity"
             and policy["metadata"]["annotations"]["argocd.argoproj.io/tracking-id"]
             == "password-self-service:networking.k8s.io/NetworkPolicy:identity/password-self-service-nl-peer"
-            and policy["spec"] == {
+            and policy["spec"]
+            == {
                 "podSelector": {"matchLabels": {"app": "password-self-service"}},
                 "policyTypes": ["Ingress"],
-                "ingress": [{
-                    "from": [{"ipBlock": {"cidr": "10.42.0.0/32"}}],
-                    "ports": [{"protocol": "TCP", "port": 8080}],
-                }],
+                "ingress": [
+                    {
+                        "from": [{"ipBlock": {"cidr": "10.42.0.0/32"}}],
+                        "ports": [{"protocol": "TCP", "port": 8080}],
+                    }
+                ],
             }
         )
     except (KeyError, TypeError):

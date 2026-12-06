@@ -9,14 +9,20 @@ import subprocess
 import sys
 import time
 import urllib.request
+from collections.abc import Mapping
+from pathlib import Path
 
 UNIT = "homelab-otel-agent.service"
+QUEUE_CAPACITY_SCALE = 0.5
+QUEUE_GROWTH_SCALE = 0.01
+RESTART_SAMPLE_SECONDS = 40
 
 
-def metrics():
+def metrics() -> dict[str, float]:
+    """Scrape the local collector metrics endpoint and return its sample values."""
     with urllib.request.urlopen("http://127.0.0.1:8888/metrics", timeout=10) as response:
         text = response.read().decode()
-    result = {}
+    result: dict[str, float] = {}
     for line in text.splitlines():
         if not line or line.startswith("#"):
             continue
@@ -26,13 +32,14 @@ def metrics():
     return result
 
 
-def total(data, prefix):
+def total(data: Mapping[str, float], prefix: str) -> float:
+    """Sum one counter across its plain and _total-suffixed metric names."""
     base = prefix.removesuffix("_total")
     aliases = {base, base + "_total"}
     names = aliases.intersection(k.split("{")[0] for k in data)
     if len(names) > 1:
         raise ValueError("Ambiguous counter metric suffix: " + base)
-    return sum(v for k, v in data.items() if k.split("{")[0] in names)
+    return float(sum(v for k, v in data.items() if k.split("{")[0] in names))
 
 
 if __name__ != "__main__":
@@ -52,54 +59,65 @@ elif sys.argv[1] == "validate":
         ],
         env=environment,
         capture_output=True,
+        check=False,
     )
     print(json.dumps({"configValidated": outcome.returncode == 0}))
     sys.exit(outcome.returncode)
 elif sys.argv[1] == "baseline":
-    with open(sys.argv[2], "w") as output:
+    baseline_path = Path(sys.argv[2])
+    with baseline_path.open("w") as output:
         json.dump(metrics(), output)
-    os.chmod(sys.argv[2], 0o600)
+    baseline_path.chmod(0o600)
 elif sys.argv[1] == "health":
     # Compare two fresh post-restart samples: cumulative counters reset on restart.
     first = metrics()
-    time.sleep(40)
+    time.sleep(RESTART_SAMPLE_SECONDS)
     last = metrics()
-    report = {"freshMetrics": True}
-    for name in [
-        "otelcol_exporter_sent_metric_points_total",
-        "otelcol_exporter_sent_log_records_total",
-    ]:
-        report[name] = total(last, name) - total(first, name)
-    report["failedLogsDelta"] = total(
-        last, "otelcol_exporter_send_failed_log_records_total"
-    ) - total(first, "otelcol_exporter_send_failed_log_records_total")
-    report["refusedLogsDelta"] = total(last, "otelcol_receiver_refused_log_records") - total(
+    sent_metric_points = total(last, "otelcol_exporter_sent_metric_points_total") - total(
+        first, "otelcol_exporter_sent_metric_points_total"
+    )
+    sent_log_records = total(last, "otelcol_exporter_sent_log_records_total") - total(
+        first, "otelcol_exporter_sent_log_records_total"
+    )
+    failed_logs_delta = total(last, "otelcol_exporter_send_failed_log_records_total") - total(
+        first, "otelcol_exporter_send_failed_log_records_total"
+    )
+    refused_logs_delta = total(last, "otelcol_receiver_refused_log_records") - total(
         first, "otelcol_receiver_refused_log_records"
     )
-    report["enqueueFailedLogsDelta"] = total(
-        last, "otelcol_exporter_enqueue_failed_log_records"
-    ) - total(first, "otelcol_exporter_enqueue_failed_log_records")
-    report["queueStart"] = total(first, "otelcol_exporter_queue_size")
-    report["queueSize"] = total(last, "otelcol_exporter_queue_size")
-    report["queueCapacity"] = total(last, "otelcol_exporter_queue_capacity")
-    report["active"] = subprocess.run(["systemctl", "is-active", "--quiet", UNIT]).returncode == 0
-    report["queueGrowth"] = report["queueSize"] - report["queueStart"]
-    ok = (
-        report["active"]
-        and all(
-            report[n] == 0
-            for n in ["failedLogsDelta", "refusedLogsDelta", "enqueueFailedLogsDelta"]
-        )
-        and all(
-            report[n] > 0
-            for n in [
-                "otelcol_exporter_sent_metric_points_total",
-                "otelcol_exporter_sent_log_records_total",
-            ]
-        )
-        and report["queueSize"] < max(report["queueCapacity"], 1) * 0.5
-        and report["queueGrowth"] < max(report["queueCapacity"], 1) * 0.01
+    enqueue_failed_logs_delta = total(last, "otelcol_exporter_enqueue_failed_log_records") - total(
+        first, "otelcol_exporter_enqueue_failed_log_records"
     )
-    report["passed"] = ok
+    queue_start = total(first, "otelcol_exporter_queue_size")
+    queue_size = total(last, "otelcol_exporter_queue_size")
+    queue_capacity = total(last, "otelcol_exporter_queue_capacity")
+    active = (
+        subprocess.run(["systemctl", "is-active", "--quiet", UNIT], check=False).returncode == 0
+    )
+    queue_growth = queue_size - queue_start
+    report: dict[str, object] = {
+        "freshMetrics": True,
+        "otelcol_exporter_sent_metric_points_total": sent_metric_points,
+        "otelcol_exporter_sent_log_records_total": sent_log_records,
+        "failedLogsDelta": failed_logs_delta,
+        "refusedLogsDelta": refused_logs_delta,
+        "enqueueFailedLogsDelta": enqueue_failed_logs_delta,
+        "queueStart": queue_start,
+        "queueSize": queue_size,
+        "queueCapacity": queue_capacity,
+        "active": active,
+        "queueGrowth": queue_growth,
+    }
+    ok = (
+        active
+        and failed_logs_delta == 0
+        and refused_logs_delta == 0
+        and enqueue_failed_logs_delta == 0
+        and sent_metric_points > 0
+        and sent_log_records > 0
+        and queue_size < max(queue_capacity, 1) * QUEUE_CAPACITY_SCALE
+        and queue_growth < max(queue_capacity, 1) * QUEUE_GROWTH_SCALE
+    )
+    report["passed"] = bool(ok)
     print(json.dumps(report, sort_keys=True))
     sys.exit(0 if ok else 1)

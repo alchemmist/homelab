@@ -9,8 +9,11 @@ import pytest
 
 p = pathlib.Path(__file__).resolve().parents[2] / "charts/openhands/files/steward/publisher.py"
 s = importlib.util.spec_from_file_location("publisher", p)
+assert s is not None
 m = importlib.util.module_from_spec(s)
-s.loader.exec_module(m)
+module_loader = s.loader
+assert module_loader is not None
+module_loader.exec_module(m)
 
 
 class Publisher(unittest.TestCase):
@@ -32,21 +35,21 @@ class Publisher(unittest.TestCase):
                 "resolve",
                 "workflow_dispatch",
             ]:
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match="Invalid or disallowed operation"):
                     m.dispatch({"action": a})
 
             api.assert_not_called()
 
     def test_path(self) -> None:
         """Verify only sanctioned repository paths are writable."""
-        for p in [
+        for path in [
             "server/tests/../a.py",
             ".github/workflows/a.yml",
             "server/tests/x.sh",
             "server/app/.git/a.py",
         ]:
-            with pytest.raises(ValueError):
-                m.changes({p: "x"})
+            with pytest.raises(ValueError, match="Invalid or disallowed operation"):
+                m.changes({path: "x"})
 
     def test_other_branch(self) -> None:
         """Verify foreign branches are never pushed to."""
@@ -61,7 +64,7 @@ class Publisher(unittest.TestCase):
                 "user": {"login": "alchemmist"},
             },
         ) as api:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Invalid or disallowed operation"):
                 m.owned_pr(1, sha)
             assert api.call_count == 1
 
@@ -76,7 +79,7 @@ class Publisher(unittest.TestCase):
                 "body": "ordinary issue",
             },
         ) as api:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Invalid or disallowed operation"):
                 m.dispatch(
                     {
                         "action": "qa_create",
@@ -90,10 +93,10 @@ class Publisher(unittest.TestCase):
 
     def test_qa_files_and_credential_filter(self) -> None:
         """Verify QA file filtering and credential redaction."""
-        assert len(m.changes({"web/e2e/filter.spec.ts": "abc"}, True)) == 1
-        for v in ["Bearer token", "github_pat_fake", "https://host"]:
-            with pytest.raises(ValueError):
-                m.clean_text(v, 1, 90)
+        assert len(m.changes({"web/e2e/filter.spec.ts": "abc"}, qa=True)) == 1
+        for text in ["Bearer token", "github_pat_fake", "https://host"]:
+            with pytest.raises(ValueError, match="Invalid or disallowed operation"):
+                m.clean_text(text, 1, 90)
 
     def test_retired_mutation_branch_is_not_owned(self) -> None:
         sha = "a" * 40
@@ -107,5 +110,8 @@ class Publisher(unittest.TestCase):
             },
             "user": {"login": "alchemmist"},
         }
-        with patch.object(m, "api", return_value=pr), pytest.raises(ValueError):
+        with (
+            patch.object(m, "api", return_value=pr),
+            pytest.raises(ValueError, match="Invalid or disallowed operation"),
+        ):
             m.owned_pr(509, sha)

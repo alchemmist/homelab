@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "signal_check", ROOT / "scripts/netbird-signal-check.py"
 )
+assert spec is not None
+assert spec.loader is not None
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
@@ -34,11 +36,14 @@ class ProbeState(TypedDict, total=False):
 class ProbeTests(unittest.TestCase):
     """Exercise the NetBird signal probe with fake responders."""
 
-    def fake(self, registered=True, fail=False) -> tuple[SimpleNamespace, ProbeState]:
+    def fake(
+        self, *, registered: bool = True, fail: bool = False
+    ) -> tuple[SimpleNamespace, ProbeState]:
         """Build a fake grpc module and observable call state."""
 
         class RPCError(Exception):
-            def code(self):
+            def code(self) -> SimpleNamespace:
+                """Report the fake RPC status the probe reads."""
                 return SimpleNamespace(name="DEADLINE_EXCEEDED")
 
         state: ProbeState = {"closed": False, "cancelled": False}
@@ -49,7 +54,8 @@ class ProbeTests(unittest.TestCase):
         def close() -> None:
             state["closed"] = True
 
-        def metadata():
+        def metadata() -> "list[tuple[str, str]]":
+            """Serve the fake initial metadata, or fail like a cancelled RPC."""
             if fail:
                 raise RPCError
             return [("x-wiretrustee-peer-registered", "1")] if registered else []
@@ -60,19 +66,30 @@ class ProbeTests(unittest.TestCase):
             cancel=cancel,
         )
 
-        def invoke(requests, metadata, timeout):
+        def invoke(
+            requests: Iterable[object],
+            metadata: tuple[tuple[str, str], ...],
+            timeout: int,
+        ) -> object:
+            """Record the invocation arguments and hand back the live call handle."""
             state["requests"] = requests
             state["metadata"] = metadata
             state["timeout"] = timeout
             return call
 
-        def stream(path):
+        def stream(path: str) -> object:
+            """Record the streamed RPC path and return the bound invoker."""
             state["path"] = path
             return invoke
 
         channel = SimpleNamespace(stream_stream=stream, close=close)
 
-        def secure(address, credentials, options):
+        def secure(
+            address: str,
+            credentials: str,
+            options: "list[tuple[str, object]]",
+        ) -> object:
+            """Record the secure channel inputs and return the fake channel."""
             state["address"] = address
             state["credentials"] = credentials
             state["options"] = options
@@ -104,7 +121,7 @@ class ProbeTests(unittest.TestCase):
     def test_missing_header_and_rpc_error_fail_closed_and_release_stream(self) -> None:
         """Missing headers and RPC errors fail closed with the stream released."""
         for registered, fail in [(False, False), (False, True)]:
-            grpc, state = self.fake(registered, fail)
+            grpc, state = self.fake(registered=registered, fail=fail)
             result = check.probe(check.ENTRANCES[0], grpc_module=grpc)
             assert not result["registered_header"]
             assert result["rpc_code"] == "DEADLINE_EXCEEDED"
@@ -118,5 +135,5 @@ class ProbeTests(unittest.TestCase):
             (check.ENTRANCES[0], 0),
             (check.ENTRANCES[0], 11),
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="approved entrance and bounded timeout required"):
                 check.probe(address, deadline)

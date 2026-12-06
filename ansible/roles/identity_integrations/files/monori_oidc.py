@@ -3,42 +3,81 @@
 import json
 import os
 import secrets
+from pathlib import Path
+from typing import Protocol, cast
 from urllib.parse import urlencode
 
 from app_iam import rows, standard_scope_ids, validate_bindings
 
+CLIENT_SECRET_MIN_LENGTH = 32
 
-def configure_monori(root, api):
-    """Create a confidential provider and attach it only after owner admission exists."""
-    service = json.loads((root / "monori-services.json").read_text())["monori"]
+
+class Api(Protocol):
+    """Reviewed minimal HTTP surface of the Authentik API."""
+
+    def __call__(self, method: str, path: str, data: object = ...) -> object:
+        """Perform one reviewed API call."""
+        ...
+
+
+def _g(value: object) -> dict[str, object]:
+    """Narrow one decoded JSON document to a mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _service(root: Path) -> "dict[str, object]":
+    """Load the reviewed Monori service descriptor."""
+    doc = json.loads((root / "monori-services.json").read_text())
+    service = _g(doc["monori"])
     if service["groups"] != ["homelab-owner"]:
         msg = "Review Monori admission policy before expanding access"
         raise RuntimeError(msg)
+    return service
 
-    def match(path, field, value, required=True):
-        query = {field: value}
-        if path == "core/applications/":
-            query["superuser_full_list"] = "true"
-        records = rows(api, path + "?" + urlencode(query))
-        if any(not isinstance(r, dict) or field not in r or "pk" not in r for r in records):
-            raise RuntimeError("Malformed identity lookup: " + path)
-        found = [r for r in records if r[field] == value]
-        if len(found) > 1 or (required and not found):
-            raise RuntimeError("Missing or ambiguous identity configuration: " + value)
-        return found[0] if found else None
 
-    mapping = json.loads((root / "monori-account-mappings.json").read_text())["antropophag"]
-    member = match("core/users/", "username", "antropophag")
+def _find(
+    api: Api, path: str, field: str, value: object, *, required: bool = True
+) -> dict[str, object] | None:
+    """Find one identity row; raise on malformed, ambiguous or (optionally) missing."""
+    query: dict[str, object] = {field: value}
+    if path == "core/applications/":
+        query["superuser_full_list"] = "true"
+    records = rows(api, path + "?" + urlencode(query))
+    if any(field not in r or "pk" not in r for r in records):
+        msg = "Malformed identity lookup: " + path
+        raise RuntimeError(msg)
+    found = [r for r in records if r[field] == value]
+    if len(found) > 1 or (required and not found):
+        msg = "Missing or ambiguous identity configuration: " + str(value)
+        raise RuntimeError(msg)
+    return found[0] if found else None
+
+
+def _lookup(api: Api, path: str, field: str, value: object) -> dict[str, object]:
+    """Require exactly one reviewed identity row."""
+    row = _find(api, path, field, value)
+    if row is None:
+        msg = "Missing or ambiguous identity configuration: " + str(value)
+        raise RuntimeError(msg)
+    return row
+
+
+def _member_and_owner(root: Path, api: Api) -> "tuple[dict[str, object], str]":
+    """Admit Monori only for the one reviewed owner identity."""
+    mapping_doc = json.loads((root / "monori-account-mappings.json").read_text())
+    mapping = _g(cast("object", mapping_doc["antropophag"]))
+    member = _lookup(api, "core/users/", "username", "antropophag")
     if member.get("uuid") != mapping["idpUserUuid"] or member.get("is_active") is not True:
         msg = "Review Monori member identity"
         raise RuntimeError(msg)
-    owner = match("core/groups/", "name", "homelab-owner")["pk"]
-    app = match("core/applications/", "slug", "monori", False)
-    provider = match("providers/oauth2/", "name", "homelab-monori", False)
-    by_client = match("providers/oauth2/", "client_id", "socrat-monori", False)
-    if (by_client or {}).get("pk") != (provider or {}).get("pk"):
-        msg = "Monori client ID collision"
-        raise RuntimeError(msg)
+    owner = cast("str", _lookup(api, "core/groups/", "name", "homelab-owner")["pk"])
+    return member, owner
+
+
+def _retained_secret(
+    root: Path, app: "dict[str, object] | None", provider: "dict[str, object] | None"
+) -> str:
+    """Keep one private retained client secret; refuse adopting existing apps."""
     path = root / "monori-client-secret"
     if path.is_symlink() or (
         path.exists() and (path.stat().st_mode & 0o077 or path.stat().st_uid != os.geteuid())
@@ -52,26 +91,32 @@ def configure_monori(root, api):
         with open(path, "x", opener=lambda p, flags: os.open(p, flags, 0o600)) as out:
             out.write(secrets.token_urlsafe(48))
     secret = path.read_text().strip()
-    if len(secret) < 32:
+    if len(secret) < CLIENT_SECRET_MIN_LENGTH:
         msg = "Invalid retained secret; refusing rotation"
         raise RuntimeError(msg)
-    config = {
+    return secret
+
+
+def _provider_config(api: Api, service: dict[str, object]) -> dict[str, object]:
+    """Build the reviewed OAuth2 provider configuration."""
+    return {
         "name": "homelab-monori",
         "client_type": "confidential",
         "client_id": "socrat-monori",
-        "authentication_flow": match("flows/instances/", "slug", "default-authentication-flow")[
-            "pk"
-        ],
-        "authorization_flow": match(
+        "authentication_flow": _lookup(
+            api, "flows/instances/", "slug", "default-authentication-flow"
+        )["pk"],
+        "authorization_flow": _lookup(
+            api,
             "flows/instances/",
             "slug",
             "default-provider-authorization-explicit-consent",
         )["pk"],
-        "invalidation_flow": match(
-            "flows/instances/", "slug", "default-provider-invalidation-flow"
+        "invalidation_flow": _lookup(
+            api, "flows/instances/", "slug", "default-provider-invalidation-flow"
         )["pk"],
-        "signing_key": match(
-            "crypto/certificatekeypairs/", "name", "authentik Self-signed Certificate"
+        "signing_key": _lookup(
+            api, "crypto/certificatekeypairs/", "name", "authentik Self-signed Certificate"
         )["pk"],
         "property_mappings": standard_scope_ids(rows(api, "propertymappings/provider/scope/")),
         "redirect_uris": [
@@ -86,38 +131,31 @@ def configure_monori(root, api):
         "include_claims_in_id_token": True,
         "grant_types": ["authorization_code"],
     }
-    if provider:
-        retained = provider.get("client_secret")
-        if not isinstance(retained, str) or not secrets.compare_digest(
-            retained.encode(), secret.encode()
-        ):
-            msg = "Cannot verify retained Monori secret against provider; refusing reconciliation"
-            raise RuntimeError(msg)
-        for k, value in config.items():
-            current = provider.get(k)
-            if k == "property_mappings":
-                current, value = sorted(current or []), sorted(value)
-            if current != value:
-                raise RuntimeError("Review existing Monori provider drift: " + k)
-    if app and (
-        app.get("policy_engine_mode") != "any"
-        or app.get("provider") not in (None, (provider or {}).get("pk"))
+
+
+def _verify_existing(provider: dict[str, object], config: dict[str, object], secret: str) -> None:
+    """Refuse reconciliation unless the existing provider matches the review exactly."""
+    retained = provider.get("client_secret")
+    if not isinstance(retained, str) or not secrets.compare_digest(
+        retained.encode(), secret.encode()
     ):
-        msg = "Review existing Monori application drift"
+        msg = "Cannot verify retained Monori secret against provider; refusing reconciliation"
         raise RuntimeError(msg)
-    if not app:
-        app = api(
-            "POST",
-            "core/applications/",
-            {
-                "name": service["name"],
-                "slug": "monori",
-                "group": "Socrat",
-                "policy_engine_mode": "any",
-                "meta_launch_url": service["url"],
-                "meta_icon": service["icon"],
-            },
-        )
+    for key, desired in config.items():
+        current: object = provider.get(key)
+        wanted: object = desired
+        if key == "property_mappings":
+            current = sorted(cast("list[str]", current or []))
+            wanted = sorted(cast("list[str]", wanted))
+        if current != wanted:
+            msg = "Review existing Monori provider drift: " + key
+            raise RuntimeError(msg)
+
+
+def _ensure_bindings(
+    api: Api, app: dict[str, object], member: dict[str, object], owner: str
+) -> None:
+    """Create only the two reviewed bindings; refuse any drift elsewhere."""
     bindings = rows(api, "policies/bindings/?" + urlencode({"target": app["pk"]}))
     users = [b for b in bindings if b.get("user") is not None]
     if users and (
@@ -155,8 +193,50 @@ def configure_monori(root, api):
                 "failure_result": False,
             },
         )
+
+
+def configure_monori(root: Path, api: Api) -> str:
+    """Create a confidential provider and attach it only after owner admission exists."""
+    service = _service(root)
+    member, owner = _member_and_owner(root, api)
+    app = _find(api, "core/applications/", "slug", "monori", required=False)
+    provider = _find(api, "providers/oauth2/", "name", "homelab-monori", required=False)
+    by_client = _find(api, "providers/oauth2/", "client_id", "socrat-monori", required=False)
+    if (by_client or {}).get("pk") != (provider or {}).get("pk"):
+        msg = "Monori client ID collision"
+        raise RuntimeError(msg)
+    secret = _retained_secret(root, app, provider)
+    config = _provider_config(api, service)
+    if provider:
+        _verify_existing(provider, config, secret)
+    if app and (
+        app.get("policy_engine_mode") != "any"
+        or app.get("provider") not in (None, (provider or {}).get("pk"))
+    ):
+        msg = "Review existing Monori application drift"
+        raise RuntimeError(msg)
+    if not app:
+        app = cast(
+            "dict[str, object]",
+            api(
+                "POST",
+                "core/applications/",
+                {
+                    "name": service["name"],
+                    "slug": "monori",
+                    "group": "Socrat",
+                    "policy_engine_mode": "any",
+                    "meta_launch_url": service["url"],
+                    "meta_icon": service["icon"],
+                },
+            ),
+        )
+    _ensure_bindings(api, app, member, owner)
     if not provider:
-        provider = api("POST", "providers/oauth2/", {**config, "client_secret": secret})
+        provider = cast(
+            "dict[str, object]",
+            api("POST", "providers/oauth2/", {**config, "client_secret": secret}),
+        )
     if app.get("provider") is None:
         api("PATCH", "core/applications/monori/", {"provider": provider["pk"]})
     return secret

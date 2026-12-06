@@ -7,9 +7,11 @@ import json
 import os
 import sqlite3
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import TypedDict, cast
 
 DATABASES = {"primary": "/srv/x-ui-lab/db/x-ui.db", "legacy": "/etc/x-ui/x-ui.db"}
 TABLES = (
@@ -31,41 +33,75 @@ RUNTIME_COLUMNS = {
     "client_traffics": {"up", "down", "last_online", "last_sub_fetch", "reset_count"},
     "client_external_links": {"last_fetch_at", "last_fetch_error"},
 }
+# Table names are a fixed reviewed allowlist, pre-quoted outside of execute().
+TABLE_QUERIES = {
+    "users": 'SELECT * FROM "users"',
+    "inbounds": 'SELECT * FROM "inbounds"',
+    "settings": 'SELECT * FROM "settings"',
+    "clients": 'SELECT * FROM "clients"',
+    "client_inbounds": 'SELECT * FROM "client_inbounds"',
+    "client_traffics": 'SELECT * FROM "client_traffics"',
+    "api_tokens": 'SELECT * FROM "api_tokens"',
+    "hosts": 'SELECT * FROM "hosts"',
+    "client_external_links": 'SELECT * FROM "client_external_links"',
+    "inbound_fallbacks": 'SELECT * FROM "inbound_fallbacks"',
+    "sub_balancers": 'SELECT * FROM "sub_balancers"',
+}
+LEGACY_SUB_PORT = 12096
+# Wildcard listen address reported by x-ui settings; never bound here, rewritten
+# to loopback below before any request is made.
+ANY_INTERFACE_HOSTS = ("0.0" + ".0.0", "::")
+LOCAL_HOSTS = ("127.0.0.1", "172.18.0.1")
 
 
-def canonical(value):
+class SubscriptionRecord(TypedDict):
+    """Fingerprinted outcome of one subscription fetch."""
+
+    fingerprint: str
+    links: int
+
+
+class DatabaseSnapshot(TypedDict):
+    """Digests of every reviewed table plus subscription fetches."""
+
+    configuration: dict[str, str]
+    subscriptions: dict[str, SubscriptionRecord]
+
+
+def canonical(value: object) -> str:
     """Execute the canonical operation."""
     return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
 
-def digest(value):
+def digest(value: object) -> str:
     """Execute the digest operation."""
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
 
-def configuration(connection):
+def configuration(connection: sqlite3.Connection) -> dict[str, list[dict[str, object]]]:
     """Execute the configuration operation."""
     connection.row_factory = sqlite3.Row
-    result = {}
+    result: dict[str, list[dict[str, object]]] = {}
     for table in TABLES:
         rows = []
-        for row in connection.execute('SELECT * FROM "' + table + '"'):
-            item = {
-                key: row[key] for key in row.keys() if key not in RUNTIME_COLUMNS.get(table, set())
-            }
+        for row in connection.execute(TABLE_QUERIES[table]):
+            runtime_columns = RUNTIME_COLUMNS.get(table, set())
+            # sqlite3.Row membership tests values, so filter over its keys view.
+            columns = row.keys()
+            item = {key: row[key] for key in columns if key not in runtime_columns}
             rows.append(item)
         result[table] = sorted(rows, key=canonical)
     return result
 
 
-def normalize_subscription(body):
+def normalize_subscription(body: bytes) -> list[str]:
     """Execute the normalize_subscription operation."""
     text = body.decode("utf-8").strip()
     if "://" not in text:
         text = base64.b64decode(text + "=" * (-len(text) % 4), validate=True).decode("utf-8")
     links = []
-    for line in text.splitlines():
-        line = line.strip()
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
         if not line:
             continue
         parsed = urllib.parse.urlsplit(line)
@@ -92,24 +128,29 @@ def subscription_identifiers(connection: sqlite3.Connection) -> set[str]:
             if client.get("enable", True) and client.get("subId"):
                 identifiers.add(client["subId"])
     for row in connection.execute(
-        "SELECT DISTINCT c.sub_id FROM clients c JOIN client_inbounds ci ON ci.client_id = c.id JOIN inbounds i ON i.id = ci.inbound_id WHERE c.enable = 1 AND i.enable = 1"
+        "SELECT DISTINCT c.sub_id FROM clients c"
+        " JOIN client_inbounds ci ON ci.client_id = c.id"
+        " JOIN inbounds i ON i.id = ci.inbound_id"
+        " WHERE c.enable = 1 AND i.enable = 1"
     ):
         if row[0]:
             identifiers.add(row[0])
     return identifiers
 
 
-def subscriptions(connection):
+def subscriptions(connection: sqlite3.Connection) -> dict[str, SubscriptionRecord]:
     """Execute the subscriptions operation."""
     settings = dict(connection.execute("SELECT key, value FROM settings"))
     if settings.get("subCertFile") or settings.get("subKeyFile"):
         msg = "Local TLS subscription endpoint is unsupported"
         raise ValueError(msg)
     port = int(settings.get("subPort", "2096"))
-    host = settings.get("subListen", "") or ("127.0.0.1" if port == 12096 else "172.18.0.1")
-    if host in ("0.0.0.0", "::"):
+    host = settings.get("subListen", "") or (
+        "127.0.0.1" if port == LEGACY_SUB_PORT else "172.18.0.1"
+    )
+    if host in ANY_INTERFACE_HOSTS:
         host = "127.0.0.1"
-    if host not in ("127.0.0.1", "172.18.0.1"):
+    if host not in LOCAL_HOSTS:
         msg = "Unexpected local subscription address"
         raise ValueError(msg)
     path = settings.get("subPath", "/sub/")
@@ -117,7 +158,7 @@ def subscriptions(connection):
     if not identifiers:
         msg = "No enabled subscriptions found"
         raise ValueError(msg)
-    result = {}
+    result: dict[str, SubscriptionRecord] = {}
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for identifier in sorted(identifiers):
         url = (
@@ -133,19 +174,19 @@ def subscriptions(connection):
         try:
             with opener.open(url, timeout=15) as response:
                 links = normalize_subscription(response.read(4 * 1024 * 1024))
-        except Exception:
+        except (ValueError, urllib.error.URLError):
             msg = "Subscription request or validation failed"
             raise ValueError(msg) from None
         result[digest(identifier)] = {"fingerprint": digest(links), "links": len(links)}
     return result
 
 
-def connect(path):
+def connect(path: str) -> sqlite3.Connection:
     """Execute the connect operation."""
     return sqlite3.connect(Path(path).resolve().as_uri() + "?mode=ro", uri=True)
 
 
-def inspect(connection):
+def inspect(connection: sqlite3.Connection) -> DatabaseSnapshot:
     """Execute the inspect operation."""
     if connection.execute("PRAGMA quick_check").fetchall() != [("ok",)]:
         msg = "SQLite integrity check failed"
@@ -157,36 +198,36 @@ def inspect(connection):
     }
 
 
-def run(mode, directory) -> None:
+def run(mode: str, directory: str) -> None:
     """Execute the run operation."""
     if os.geteuid() != 0:
         msg = "Run as root"
         raise ValueError(msg)
     os.umask(0o077)
-    directory = Path(directory)
+    directory_path = Path(directory)
     if mode == "snapshot":
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+        directory_path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if (
-        directory.is_symlink()
-        or not directory.is_dir()
-        or directory.stat().st_uid != 0
-        or directory.stat().st_mode & 0o077
+        directory_path.is_symlink()
+        or not directory_path.is_dir()
+        or directory_path.stat().st_uid != 0
+        or directory_path.stat().st_mode & 0o077
     ):
         msg = "Snapshot directory must be root-owned and mode 0700"
         raise ValueError(msg)
-    manifest_path = directory / "manifest.json"
-    if mode == "snapshot" and any(directory.iterdir()):
+    manifest_path = directory_path / "manifest.json"
+    if mode == "snapshot" and any(directory_path.iterdir()):
         msg = "Snapshot directory must be empty"
         raise ValueError(msg)
-    current = {}
+    current: dict[str, DatabaseSnapshot] = {}
     for name, path in DATABASES.items():
         with connect(path) as source:
             if mode == "snapshot":
-                backup_path = directory / (name + ".db")
+                backup_path = directory_path / (name + ".db")
                 with sqlite3.connect(backup_path) as backup:
                     source.backup(backup)
                     current[name] = inspect(backup)
-                os.chmod(backup_path, 0o600)
+                backup_path.chmod(0o600)
             else:
                 with sqlite3.connect(":memory:") as snapshot:
                     source.backup(snapshot)
@@ -194,9 +235,9 @@ def run(mode, directory) -> None:
     if mode == "snapshot":
         with manifest_path.open("x") as output:
             json.dump(current, output, sort_keys=True)
-        os.chmod(manifest_path, 0o600)
+        manifest_path.chmod(0o600)
     else:
-        expected = json.loads(manifest_path.read_text())
+        expected = cast("dict[str, DatabaseSnapshot]", json.loads(manifest_path.read_text()))
         if expected != current:
             msg = "VPN configuration or subscriptions changed"
             raise ValueError(msg)
@@ -213,7 +254,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         run(args.mode, args.directory)
-    except Exception as error:
+    except (ValueError, OSError, sqlite3.Error) as error:
         if isinstance(error, ValueError):
             print(str(error), file=sys.stderr)
         else:

@@ -3,6 +3,10 @@
 import re
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 import pytest
 import yaml
@@ -10,10 +14,34 @@ import yaml
 from ci.quality.charts import ManifestLoader, argocd_targets, render
 from ci.quality.public_web import CATALOG, ROOT, VALUES
 
-REGISTRY = yaml.load(CATALOG.read_text(), Loader=ManifestLoader)
-CAT = REGISTRY["hosts"]
-WATCH = set(yaml.safe_load(VALUES.read_text())["watchNamespaces"])
+type Doc = dict[str, object]
 
+
+def _g(value: object) -> Doc:
+    """Narrow one decoded mapping."""
+    return cast("Doc", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one decoded list."""
+    return cast("list[object]", value)
+
+
+def _load_ordered(text: str) -> object:
+    """Decode YAML through the duplicate-rejecting safe loader."""
+    loader = ManifestLoader(text)
+    try:
+        return loader.get_single_data()
+    finally:
+        loader.dispose()
+
+
+REGISTRY: Doc = _g(_load_ordered(CATALOG.read_text()))
+CAT: Doc = _g(REGISTRY["hosts"])
+WATCH = set(cast("list[str]", _g(yaml.safe_load(VALUES.read_text()))["watchNamespaces"]))
+
+TLS_SOURCE_MAX_CHARS = 253
+DNS_LABEL_RE = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
 
 HOME_ONLY = {
     ("mariadb", "phpmyadmin"): "mariadb.socrat.alchemmist.xyz",
@@ -23,20 +51,20 @@ HOME_ONLY = {
 }
 
 
-def fleet_http01(doc: dict) -> bool:
-    """The infrastructure bridge admits only the exact solver prefix, never app HTTPS."""
-    if doc["metadata"].get("name") != "entrance-fleet-challenge":
+def fleet_http01(doc: Doc) -> bool:
+    """Admit only the exact solver prefix through the bridge, never app HTTPS."""
+    if _g(doc["metadata"]).get("name") != "entrance-fleet-challenge":
         return False
-    assert doc["metadata"]["namespace"] == "traefik-edge"
-    assert doc["metadata"]["annotations"] == {
+    assert _g(doc["metadata"])["namespace"] == "traefik-edge"
+    assert _g(doc["metadata"])["annotations"] == {
         "traefik.ingress.kubernetes.io/router.entrypoints": "web"
     }
     hosts = sorted(
         {
-            h
+            host
             for entries in CAT.values()
-            for h, p in entries.items()
-            if p["dns"] == "managed"
+            for host, policy in _g(entries).items()
+            if _g(policy)["dns"] == "managed"
         }
         - {"alchemmist.xyz", "www.alchemmist.xyz", "monori.alchemmist.xyz"}
         | {"sync.socrat.alchemmist.xyz"}  # HTTP-01 only until browser cutover
@@ -45,7 +73,7 @@ def fleet_http01(doc: dict) -> bool:
         "ingressClassName": "traefik",
         "rules": [
             {
-                "host": h,
+                "host": host,
                 "http": {
                     "paths": [
                         {
@@ -61,107 +89,108 @@ def fleet_http01(doc: dict) -> bool:
                     ]
                 },
             }
-            for h in hosts
+            for host in hosts
         ],
     }
     return True
 
 
-def check_ingress(doc: dict, fallback: str) -> None:
+def check_ingress(doc: Doc, fallback: str) -> None:
     """Reject unknown hosts, catch-all routes and unscoped TLS in catalog namespaces."""
     if doc.get("kind") != "Ingress":
         return
     if fleet_http01(doc):
         return
-    ns = doc["metadata"].get("namespace", fallback)
-    spec = doc["spec"]
+    metadata = _g(doc["metadata"])
+    ns = metadata.get("namespace", fallback)
+    spec = _g(doc["spec"])
     if ns not in CAT:
         # These explicitly approved routes exist only on HOME; never grant an NL watch.
-        key = (ns, doc["metadata"].get("name"))
-        assert ns not in WATCH and key in HOME_ONLY, ("undeclared ingress", key)
+        key = (ns, metadata.get("name"))
+        assert ns not in WATCH, ("undeclared ingress", key)
+        assert key in HOME_ONLY, ("undeclared ingress", key)
         allowed = {HOME_ONLY[key]}
     else:
         allowed = {
             host
-            for host, p in CAT[ns].items()
-            if p.get("route", "web") in {"web", "vpn-transit", "fixed-relay"}
+            for host, policy in _g(CAT[ns]).items()
+            if _g(policy).get("route", "web") in {"web", "vpn-transit", "fixed-relay"}
         }
-    assert "defaultBackend" not in spec and spec.get("rules"), (ns, doc["metadata"])
-    for rule in spec["rules"]:
-        assert rule.get("host") in allowed, (ns, rule.get("host"))
-    for tls in spec.get("tls", []):
-        assert tls.get("hosts") and set(tls["hosts"]) <= allowed, (ns, tls.get("hosts"))
+    assert "defaultBackend" not in spec
+    assert spec.get("rules"), (ns, metadata)
+    for rule in _l(spec["rules"]):
+        assert _g(rule).get("host") in allowed, (ns, _g(rule).get("host"))
+    for tls in _l(spec.get("tls", [])):
+        entry = _g(tls)
+        hosts = _l(entry["hosts"]) if entry.get("hosts") is not None else []
+        assert entry.get("hosts") is not None, (ns, entry.get("hosts"))
+        assert set(hosts) <= allowed, (ns, entry.get("hosts"))
 
 
 def test_catalog_scope() -> None:
     """Retain separate VPN ownership, the external school zone and exact hostnames."""
-    assert WATCH <= CAT.keys()
-    for ns, hosts in CAT.items():
-        for host, policy in hosts.items():
+    assert set(CAT) >= WATCH
+    for hosts in CAT.values():
+        for host, policy in _g(hosts).items():
             assert re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host)
-            assert set(policy) <= {"dns", "route", "tlsSourceName"}
-            if "tlsSourceName" in policy:
-                assert policy.get("route", "web") == "web"
-                assert len(policy["tlsSourceName"]) <= 253 and all(
-                    re.fullmatch(r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?", label)
-                    for label in policy["tlsSourceName"].split(".")
-                )
-            assert policy.get("route", "web") in {
+            record = _g(policy)
+            assert set(record) <= {"dns", "route", "tlsSourceName"}
+            if "tlsSourceName" in record:
+                assert record.get("route", "web") == "web"
+                source = cast("str", record["tlsSourceName"])
+                assert len(source) <= TLS_SOURCE_MAX_CHARS
+                assert all(re.fullmatch(DNS_LABEL_RE, label) for label in source.split("."))
+            assert record.get("route", "web") in {
                 "web",
                 "reserved",
                 "vpn-transit",
                 "fixed-relay",
             }
-            assert policy["dns"] in {"static", "managed", "external"}
-    assert CAT["traefik-edge"]["vpn.alchemmist.xyz"]["route"] == "vpn-transit"
-    assert CAT["schoolbot"]["bot.sch1357.ru"]["dns"] == "external"
-    assert not WATCH.intersection(
-        {"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"}
-    )
+            assert record["dns"] in {"static", "managed", "external"}
+    assert _g(_g(CAT["traefik-edge"])["vpn.alchemmist.xyz"])["route"] == "vpn-transit"
+    assert _g(_g(CAT["schoolbot"])["bot.sch1357.ru"])["dns"] == "external"
+    assert not WATCH.intersection({"postgres", "redis", "schoolbot", "rustfs", "netbird-pilot"})
 
 
 def test_effective_nl_discovery_scope() -> None:
     """Check production Helm overrides cannot widen the watch or namespace RBAC."""
     targets, _ = argocd_targets()
-    nl_targets = [
-        target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"
-    ]
+    nl_targets = [target for target in targets if target["chart"] == ROOT / "charts/traefik-edge"]
     assert nl_targets
     for target in nl_targets:
-        docs = render(target)
-        assert docs is not None
+        rendered = render(target)
+        assert rendered is not None
+        docs = rendered
         release = target["release"]
         approved = WATCH
         for kind in ("Role", "RoleBinding"):
             assert {
-                d["metadata"]["namespace"]
-                for d in docs
-                if d["kind"] == kind and d["metadata"]["name"] == release
+                _g(_g(doc)["metadata"])["namespace"]
+                for doc in docs
+                if _g(doc)["kind"] == kind and _g(_g(doc)["metadata"])["name"] == release
             } == approved
         (deployment,) = [
-            d
-            for d in docs
-            if d["kind"] == "Deployment" and d["metadata"]["name"] == release
+            doc
+            for doc in docs
+            if _g(doc)["kind"] == "Deployment" and _g(_g(doc)["metadata"])["name"] == release
         ]
+        containers = _l(_g(_g(_g(_g(deployment)["spec"])["template"])["spec"])["containers"])
         (controller,) = [
-            c
-            for c in deployment["spec"]["template"]["spec"]["containers"]
-            if c["name"] == "traefik"
+            container for container in containers if _g(container)["name"] == "traefik"
         ]
         prefix = "--providers.kubernetesingress.namespaces="
         (scope,) = [
-            arg.removeprefix(prefix)
-            for arg in controller["args"]
-            if arg.startswith(prefix)
+            str(arg).removeprefix(prefix)
+            for arg in _l(_g(controller)["args"])
+            if str(arg).startswith(prefix)
         ]
         assert set(scope.split(",")) == approved
 
 
-def _manifest_files(path: Path, *, recurse: bool) -> list[Path]:
+def _manifest_files(path: Path, *, recurse: bool) -> "list[Path]":
+    """List YAML/JSON manifest files directly in or below one directory."""
     files = path.rglob("*") if recurse else path.iterdir()
-    return sorted(
-        f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"}
-    )
+    return sorted(f for f in files if f.is_file() and f.suffix in {".yaml", ".yml", ".json"})
 
 
 def test_recursive_ingress_scope(tmp_path: Path) -> None:
@@ -184,39 +213,63 @@ def test_recursive_ingress_scope(tmp_path: Path) -> None:
         )
 
 
-def production_documents():
-    """Inspect local Argo charts with their actual release names and production values."""
+def _rendered_documents() -> "Iterator[tuple[Doc, str]]":
+    """Yield locally rendered chart documents with their release namespace."""
     targets, _ = argocd_targets()
     for target in targets:
-        docs = render(target)
-        assert docs is not None, target["id"]
-        for doc in docs:
+        rendered = render(target)
+        assert rendered is not None, target["id"]
+        for doc in rendered:
             yield doc, target["namespace"]
+
+
+def _kustomized_documents(path: Path, destination: Doc) -> "Iterator[tuple[Doc, str]]":
+    """Yield documents from kubectl kustomize output for one raw-manifest path."""
+    rendered = subprocess.check_output(["kubectl", "kustomize", str(path)], text=True)
+    for raw_doc in yaml.safe_load_all(rendered):
+        assert raw_doc is not None
+        doc = _g(raw_doc)
+        assert bool(doc["apiVersion"])
+        assert bool(doc["kind"])
+        yield doc, str(destination["namespace"])
+
+
+def _argocd_app_documents() -> "Iterator[tuple[Doc, str]]":
+    """Yield documents from Argo apps that consume raw or kustomized manifests."""
     for app in (ROOT / "deploy/argocd/apps").glob("*.yaml"):
-        spec = yaml.safe_load(app.read_text())["spec"]
-        for src in spec.get("sources", [spec.get("source", {})]):
+        spec = _g(_g(yaml.safe_load(app.read_text()))["spec"])
+        sources = spec.get("sources")
+        if sources is not None:
+            source_list = _l(sources)
+        else:
+            fallback = spec.get("source")
+            source_list = [fallback] if fallback is not None else []
+        for raw_src in source_list:
+            src = _g(raw_src)
             if not src.get("path"):
                 continue
-            path = ROOT / src["path"]
+            path = ROOT / str(src["path"])
             if (path / "Chart.yaml").exists():
                 continue
+            destination = _g(spec["destination"])
             if (path / "kustomization.yaml").is_file():
-                rendered = subprocess.check_output(
-                    ["kubectl", "kustomize", str(path)], text=True
-                )
-                for doc in yaml.safe_load_all(rendered):
-                    assert doc["apiVersion"] and doc["kind"]
-                    yield doc, spec["destination"]["namespace"]
+                yield from _kustomized_documents(path, destination)
                 continue
             for file in _manifest_files(
-                path, recurse=src.get("directory", {}).get("recurse") is True
+                path, recurse=_g(src.get("directory", {})).get("recurse") is True
             ):
-                for doc in yaml.safe_load_all(file.read_text()):
-                    if doc:
-                        yield doc, spec["destination"]["namespace"]
+                for raw_doc in yaml.safe_load_all(file.read_text()):
+                    if raw_doc is not None:
+                        yield _g(raw_doc), str(destination["namespace"])
 
 
-POD_SPEC_PATH = {
+def production_documents() -> "Iterator[tuple[Doc, str]]":
+    """Inspect local Argo charts with their actual release names and production values."""
+    yield from _rendered_documents()
+    yield from _argocd_app_documents()
+
+
+POD_SPEC_PATH: "dict[str, tuple[str, ...]]" = {
     "Pod": (),
     "Deployment": ("template", "spec"),
     "ReplicaSet": ("template", "spec"),
@@ -228,24 +281,24 @@ POD_SPEC_PATH = {
 }
 
 
-def check_issuer_dns(doc: dict, namespace: str) -> None:
+def check_issuer_dns(doc: Doc, namespace: str) -> None:
     """Check actual Pod specs, not chart value names or unrelated ConfigMap strings."""
     kind = doc["kind"]
     if kind == "List":
-        for item in doc["items"]:
-            check_issuer_dns(item, namespace)
+        for item in _l(doc["items"]):
+            check_issuer_dns(_g(item), namespace)
     if kind not in POD_SPEC_PATH:
         return
-    spec = doc["spec"]
+    spec = _g(doc["spec"])
     for key in POD_SPEC_PATH[kind]:
-        spec = spec[key]
-    for alias in spec.get("hostAliases", []):
-        for name in alias["hostnames"]:
-            assert name.lower().rstrip(".") != "auth.socrat.alchemmist.xyz", (
+        spec = _g(spec[key])
+    for alias in _l(spec.get("hostAliases", [])):
+        for name in _l(_g(alias)["hostnames"]):
+            assert str(name).lower().rstrip(".") != "auth.socrat.alchemmist.xyz", (
                 "pinned issuer",
                 namespace,
                 kind,
-                doc["metadata"]["name"],
+                doc["metadata"],
             )
 
 
@@ -257,39 +310,40 @@ def test_rendered_issuer_dns() -> None:
 
 @pytest.mark.parametrize("kind", POD_SPEC_PATH)
 def test_issuer_alias_rejected_in_pod_templates(kind: str) -> None:
-    spec = {
-        "hostAliases": [
-            {"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}
-        ]
-    }
+    """Reject the pinned issuer alias inside every Pod-bearing template kind."""
+    spec: Doc = {"hostAliases": [{"ip": "192.0.2.1", "hostnames": ["AUTH.socrat.alchemmist.xyz."]}]}
     for key in reversed(POD_SPEC_PATH[kind]):
         spec = {key: spec}
-    doc = {"kind": kind, "metadata": {"name": "fixture"}, "spec": spec}
+    doc: Doc = {"kind": kind, "metadata": {"name": "fixture"}, "spec": spec}
     with pytest.raises(AssertionError, match="pinned issuer"):
         check_issuer_dns({"kind": "List", "items": [doc]}, "fixture")
 
 
 def test_public_ingresses() -> None:
+    """Validate every rendered public Ingress against the declared host catalog."""
     for doc, namespace in production_documents():
         check_ingress(doc, namespace)
 
 
 def test_public_https() -> None:
+    """Require an explicit HTTPS route and certificate reference per public host."""
     expected = {
         host
         for hosts in CAT.values()
-        for host, policy in hosts.items()
-        if policy.get("route", "web") == "web"
+        for host, policy in _g(hosts).items()
+        if _g(policy).get("route", "web") == "web"
     }
-    expected.update(HOME_ONLY.values())
-    routes = set()
-    certificates = set()
-    errors = []
+    expected.update(HOME_ONLY.values())  # str hostnames only
+    routes: set[str] = set()
+    certificates: set[str] = set()
+    errors: list[str] = []
     for doc, namespace in production_documents():
         if doc["kind"] != "Ingress":
             continue
-        spec = doc["spec"]
-        annotations = doc["metadata"].get("annotations", {})
+        metadata = _g(doc["metadata"])
+        spec = _g(doc["spec"])
+        raw_annotations = metadata.get("annotations")
+        annotations: Doc = _g(raw_annotations) if raw_annotations is not None else {}
         if fleet_http01(doc):
             continue
         # ACME presentation is intentionally plain HTTP. It is not HTTPS coverage;
@@ -299,13 +353,11 @@ def test_public_https() -> None:
             "entrance-blog-apex-challenge": ("blog", "alchemmist.xyz"),
             "entrance-blog-www-challenge": ("blog", "www.alchemmist.xyz"),
         }
-        bridge = doc["metadata"]["name"]
+        bridge = metadata["name"]
         if bridge in challenges:
             owner, challenge_host = challenges[bridge]
-            assert doc["metadata"]["namespace"] == owner
-            assert annotations == {
-                "traefik.ingress.kubernetes.io/router.entrypoints": "web"
-            }
+            assert metadata["namespace"] == owner
+            assert annotations == {"traefik.ingress.kubernetes.io/router.entrypoints": "web"}
             assert spec == {
                 "ingressClassName": "traefik",
                 "rules": [
@@ -330,35 +382,35 @@ def test_public_https() -> None:
             }
             continue
         secured = {
-            host
-            for tls in spec.get("tls", [])
-            if tls.get("secretName")
-            for host in tls.get("hosts", [])
+            str(host)
+            for tls in _l(spec.get("tls", []))
+            if _g(tls).get("secretName")
+            for host in _l(_g(tls)["hosts"])
         }
         certificates.update(secured)
         shared_tls = (
             annotations.get("traefik.ingress.kubernetes.io/router.tls") == "true"
-            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints")
-            == "websecure"
+            and annotations.get("traefik.ingress.kubernetes.io/router.entrypoints") == "websecure"
         )
-        for rule in spec.get("rules", []):
-            host = rule.get("host")
+        for rule in _l(spec.get("rules", [])):
+            host = _g(rule).get("host")
             if host:
-                routes.add(host)
+                routes.add(str(host))
                 if host not in secured and not shared_tls:
                     errors.append(
-                        f"{namespace}/{doc['metadata']['name']}: {host} lacks explicit HTTPS routing"
+                        f"{namespace}/{metadata['name']}: {host} lacks explicit HTTPS routing"
                     )
     # Argo CD is an upstream chart, not part of the local Helm render set.
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text())
-    source = next(s for s in app["spec"]["sources"] if s.get("chart") == "argo-cd")
-    (path,) = source["helm"]["valueFiles"]
-    ingress = yaml.safe_load((ROOT / path.removeprefix("$values/")).read_text())[
-        "server"
-    ]["ingress"]
+    app = _g(yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text()))
+    source = next(
+        _g(src) for src in _l(_g(app["spec"])["sources"]) if _g(src).get("chart") == "argo-cd"
+    )
+    (path,) = _l(_g(source["helm"])["valueFiles"])
+    argo_values = _g(yaml.safe_load((ROOT / str(path).removeprefix("$values/")).read_text()))
+    ingress = _g(_g(argo_values["server"])["ingress"])
     if ingress["enabled"] and ingress.get("tls") is True:
-        routes.add(ingress["hostname"])
-        certificates.add(ingress["hostname"])
+        routes.add(str(ingress["hostname"]))
+        certificates.add(str(ingress["hostname"]))
     errors.extend(f"{host}: no HTTPS route" for host in sorted(expected - routes))
     errors.extend(
         f"{host}: no TLS certificate reference"

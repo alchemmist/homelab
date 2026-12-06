@@ -155,7 +155,7 @@ class RoleConfigTests(unittest.TestCase):
     def test_rejects_symlink_and_non_mapping(self) -> None:
         """Refuse non-mapping documents and symlinked config paths."""
         self.write(["invalid"])
-        with pytest.raises(ValueError):
+        with pytest.raises(TypeError):
             MODULE.configure(self.args)
         target = self.path.with_name("target.yaml")
         self.path.rename(target)

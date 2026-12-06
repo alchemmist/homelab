@@ -15,6 +15,15 @@ import yaml
 from tests.portable_placement import home_affinity
 
 ROOT = Path(__file__).resolve().parents[1]
+EXPECTED_RESOURCE_COUNT = 77
+OTEL_COLLECTOR_IMAGE = (
+    "docker.io/otel/opentelemetry-collector-contrib"
+    "@sha256:ac0bb9cdc844b55d2fd2655d03e596243787d6a8c52dd408b1dc96dd1bd372ee"
+)
+SOFTWARE_UPDATE_CONFIG_SHA256 = "db9921b7fe480086f1378726a72c2159cababf78c4cc45eb9ad8e2f212698067"
+JOB_FAILURES_KEY = (
+    "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-homelab-job-failures"
+)
 COMPONENTS = (
     "prometheus",
     "alertmanager",
@@ -29,9 +38,14 @@ CLUSTER = {
     "MutatingWebhookConfiguration",
     "ValidatingWebhookConfiguration",
 }
-yaml.SafeLoader.add_constructor(
-    "tag:yaml.org,2002:value", lambda loader, node: loader.construct_scalar(node)
-)
+
+
+def _explicit_value(loader: yaml.loader.SafeLoader, node: yaml.ScalarNode) -> str:
+    """Construct one explicit YAML value as its scalar text."""
+    return loader.construct_scalar(node)
+
+
+yaml.SafeLoader.add_constructor("tag:yaml.org,2002:value", _explicit_value)
 
 
 class _Metadata(TypedDict):
@@ -57,6 +71,10 @@ class _Spec(TypedDict, total=False):
     type: str
     podMetadata: dict[str, dict[str, str]]
     volumes: list[dict[str, object]]
+    groups: list[dict[str, object]]
+    endpoints: list[dict[str, object]]
+    template: dict[str, object]
+    thanos: dict[str, object]
 
 
 class _RenderedDoc(TypedDict, total=False):
@@ -67,7 +85,7 @@ class _RenderedDoc(TypedDict, total=False):
 
 
 @cache
-def render(name) -> list[_RenderedDoc]:
+def render(name: str) -> list[_RenderedDoc]:
     """Test behavior for render."""
     text = subprocess.check_output(
         [
@@ -88,20 +106,20 @@ def render(name) -> list[_RenderedDoc]:
     ]
 
 
-def key(d) -> str:
+def key(d: _RenderedDoc) -> str:
     """Test behavior for key."""
     return "/".join(
         [
             d["kind"],
             ""
             if d["kind"] in CLUSTER
-            else d["metadata"].get("namespace", "cattle-monitoring-system"),
+            else str(d["metadata"].get("namespace", "cattle-monitoring-system")),
             d["metadata"]["name"],
         ]
     )
 
 
-def software_update_extension(document) -> None:
+def software_update_extension(document: _RenderedDoc) -> None:
     """Review the one additive receiver without refreshing any handoff hash."""
     assert document == {
         "apiVersion": "v1",
@@ -235,96 +253,111 @@ def software_update_extension(document) -> None:
     }, "Software update receiver scope changed"
 
 
-def migration_payload(document) -> dict[str, object]:
-    """Check declared runtime overrides before comparing the unchanged handoff payload."""
-    kind = document["kind"]
-    name = document["metadata"]["name"]
-    if (kind, name) == ("PrometheusRule", "kube-prometheus-stack-node-exporter"):
-        result = copy.deepcopy(document)
-        (group,) = result["spec"]["groups"]
-        assert not any(rule.get("alert") == "NodeSystemSaturation" for rule in group["rules"])
-        # Restore the one replaced upstream rule for comparison with the frozen handoff.
-        group["rules"].insert(
-            17, json.loads((ROOT / "tests/fixtures/upstream-node-saturation.json").read_text())
-        )
-        return result
-    if (kind, name) == ("PrometheusRule", "kube-prometheus-stack-kubernetes-apps"):
-        # Undo just the retired upstream rule for comparison to the frozen handoff.
-        result = copy.deepcopy(document)
-        (group,) = result["spec"]["groups"]
-        assert group["name"] == "kubernetes-apps"
-        assert not any(rule.get("alert") == "KubeJobFailed" for rule in group["rules"])
-        group["rules"].insert(
-            13,
-            {
-                "alert": "KubeJobFailed",
-                "expr": 'kube_job_failed{job="kube-state-metrics", namespace=~".*"}  > 0',
-                "for": "15m",
-                "labels": {"severity": "warning"},
-                "annotations": {
-                    "description": "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete. "
-                    "Removing failed job after investigation should clear this alert on cluster {{ $labels.cluster }}.",
-                    "runbook_url": "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed",
-                    "summary": "Job failed to complete.",
-                },
-            },
-        )
-        return result
-    if kind not in {"Prometheus", "Alertmanager", "Deployment"} and (kind, name) != (
-        "ServiceMonitor",
-        "kube-prometheus-stack-apiserver",
-    ):
-        return cast("dict[str, object]", document)
+def _saturation_patch(document: _RenderedDoc) -> "dict[str, object]":
+    """Restore the one replaced upstream node saturation rule for comparison."""
     result = copy.deepcopy(document)
-    spec = result["spec"]
-    if kind == "ServiceMonitor":
-        (endpoint,) = spec["endpoints"]
-        (rule,) = endpoint["relabelings"]
-        assert rule["regex"] == r"10\.250\.0\.(1|3|41):6443"
-        rule["regex"] = r"10\.250\.0\.(1|3|5):6443"
-        return result
-    if kind in {"Alertmanager", "Deployment"}:
-        pod = spec if kind == "Alertmanager" else spec["template"]["spec"]
-        assert pod["nodeSelector"] == {"kubernetes.io/os": "linux"}
-        if kind == "Deployment":
-            assert pod.pop("affinity") == home_affinity()
-        if name == "kube-prometheus-stack-kube-state-metrics":
-            pod["nodeSelector"].clear()
-        pod["nodeSelector"]["kubernetes.io/hostname"] = "socrat-1"
-        return result
-    # Reverse only the verified warm-S3 shipper delta (2948f0e2).
-    shipper = spec["thanos"]
+    (group,) = result["spec"]["groups"]
+    rules = cast("list[dict[str, object]]", group["rules"])
+    assert not any(rule.get("alert") == "NodeSystemSaturation" for rule in rules)
+    # Restore the one replaced upstream rule for comparison with the frozen handoff.
+    rules.insert(
+        17, json.loads((ROOT / "tests/fixtures/upstream-node-saturation.json").read_text())
+    )
+    group["rules"] = rules
+    return cast("dict[str, object]", result)
+
+
+def _apps_patch(document: _RenderedDoc) -> "dict[str, object]":
+    """Undo just the retired upstream apps rule for comparison."""
+    result = copy.deepcopy(document)
+    (group,) = result["spec"]["groups"]
+    assert group["name"] == "kubernetes-apps"
+    rules = cast("list[dict[str, object]]", group["rules"])
+    assert not any(rule.get("alert") == "KubeJobFailed" for rule in rules)
+    rules.insert(
+        13,
+        {
+            "alert": "KubeJobFailed",
+            "expr": 'kube_job_failed{job="kube-state-metrics", namespace=~".*"}  > 0',
+            "for": "15m",
+            "labels": {"severity": "warning"},
+            "annotations": {
+                "description": (
+                    "Job {{ $labels.namespace }}/{{ $labels.job_name }} failed to complete. "
+                    "Removing failed job after investigation should clear this alert on "
+                    "cluster {{ $labels.cluster }}."
+                ),
+                "runbook_url": (
+                    "https://runbooks.prometheus-operator.dev/runbooks/kubernetes/kubejobfailed"
+                ),
+                "summary": "Job failed to complete.",
+            },
+        },
+    )
+    group["rules"] = rules
+    return cast("dict[str, object]", result)
+
+
+def _monitor_patch(spec: _Spec) -> None:
+    """Reverse the verified apiserver relabeling address delta."""
+    (endpoint,) = spec["endpoints"]
+    (rule,) = cast("list[dict[str, object]]", endpoint["relabelings"])
+    assert rule["regex"] == r"10\.250\.0\.(1|3|41):6443"
+    rule["regex"] = r"10\.250\.0\.(1|3|5):6443"
+
+
+def _placement_patch(spec: _Spec, kind: str, name: str) -> None:
+    """Reverse the reviewed node placement overrides for stateful monitors."""
+    pod = (
+        cast("dict[str, object]", spec)
+        if kind == "Alertmanager"
+        else cast("dict[str, object]", spec["template"]["spec"])
+    )
+    selectors = cast("dict[str, str]", pod["nodeSelector"])
+    assert selectors == {"kubernetes.io/os": "linux"}
+    if kind == "Deployment":
+        assert pod.pop("affinity") == home_affinity()
+    if name == "kube-prometheus-stack-kube-state-metrics":
+        selectors.clear()
+    selectors["kubernetes.io/hostname"] = "socrat-1"
+
+
+def _shipper_patch(document: _RenderedDoc) -> "dict[str, object]":
+    """Reverse only the verified warm-S3 shipper delta (2948f0e2)."""
+    result = copy.deepcopy(document)
+    reviewed = result["spec"]
+    shipper = reviewed["thanos"]
     assert shipper["objectStorageConfig"] == {"name": "thanos-warm-shipper", "key": "objstore.yml"}
-    shipper["objectStorageConfig"]["name"] = "thanos-objstore-raw"
+    storage = cast("dict[str, object]", shipper["objectStorageConfig"])
+    storage["name"] = "thanos-objstore-raw"
     assert shipper["volumeMounts"] == [
         {"mountPath": "/trust", "name": "thanos-warm-ca", "readOnly": True}
     ]
     shipper["volumeMounts"] = [{"mountPath": "/var/lib/socrat-thanos", "name": "thanos-data"}]
-    assert spec["volumes"][0] == {
+    assert reviewed["volumes"][0] == {
         "name": "thanos-warm-ca",
         "secret": {
             "secretName": "thanos-warm-api-tls",
             "items": [{"key": "ca.crt", "path": "ca.crt"}],
         },
     }
-    spec["volumes"][0] = {
+    reviewed["volumes"][0] = {
         "name": "thanos-data",
         "hostPath": {"path": "/var/lib/socrat-thanos", "type": "Directory"},
     }
     source = yaml.safe_load((ROOT / "charts/prometheus/values.yaml").read_text())[
         "kube-prometheus-stack"
     ]["prometheus"]["prometheusSpec"]
-    assert spec["containers"] == source["containers"], "OTel overrides differ from owning inputs"
-    collector, probes = spec["containers"]
+    assert reviewed["containers"] == source["containers"], (
+        "OTel overrides differ from owning inputs"
+    )
+    collector, probes = reviewed["containers"]
     assert collector["name"] == "otel-cluster"
     assert collector["args"] == [
         "--config=/etc/otel/config/collector.yaml",
         "--config=/etc/otel/software-updates/collector.yaml",
     ]
-    assert (
-        collector["image"]
-        == "docker.io/otel/opentelemetry-collector-contrib@sha256:ac0bb9cdc844b55d2fd2655d03e596243787d6a8c52dd408b1dc96dd1bd372ee"
-    )
+    assert collector["image"] == OTEL_COLLECTOR_IMAGE
     assert collector["securityContext"] == {
         "allowPrivilegeEscalation": False,
         "capabilities": {"drop": ["ALL"]},
@@ -360,26 +393,55 @@ def migration_payload(document) -> dict[str, object]:
     assert probes == {
         "name": "prometheus",
         **{
-            name: {
-                "exec": {"command": ["/bin/promtool", "check", kind, "--url=http://127.0.0.1:9090"]}
+            probe: {
+                "exec": {
+                    "command": ["/bin/promtool", "check", probe_kind, "--url=http://127.0.0.1:9090"]
+                }
             }
-            for name, kind in [
+            for probe, probe_kind in [
                 ("livenessProbe", "healthy"),
                 ("readinessProbe", "ready"),
                 ("startupProbe", "ready"),
             ]
         },
     }
-    assert spec.pop("podMetadata") == {
+    assert reviewed.pop("podMetadata") == {
         "annotations": {
             "homelab.alchemmist.xyz/software-update-scrape-version": "2",
-            "homelab.alchemmist.xyz/otel-config-sha256": "db9921b7fe480086f1378726a72c2159cababf78c4cc45eb9ad8e2f212698067",
+            "homelab.alchemmist.xyz/otel-config-sha256": SOFTWARE_UPDATE_CONFIG_SHA256,
         }
     }
-    spec.pop("containers")
-    extension = {"name": "software-update-otel", "configMap": {"name": "software-update-otel"}}
-    assert spec["volumes"].count(extension) == 1
-    spec["volumes"].remove(extension)
+    reviewed.pop("containers")
+    extension: dict[str, object] = {
+        "name": "software-update-otel",
+        "configMap": {"name": "software-update-otel"},
+    }
+    assert reviewed["volumes"].count(extension) == 1
+    reviewed["volumes"].remove(extension)
+    return cast("dict[str, object]", result)
+
+
+def migration_payload(document: _RenderedDoc) -> dict[str, object]:
+    """Check declared runtime overrides before comparing the unchanged handoff payload."""
+    kind = document["kind"]
+    name = document["metadata"]["name"]
+    if (kind, name) == ("PrometheusRule", "kube-prometheus-stack-node-exporter"):
+        return _saturation_patch(document)
+    if (kind, name) == ("PrometheusRule", "kube-prometheus-stack-kubernetes-apps"):
+        return _apps_patch(document)
+    if kind not in {"Prometheus", "Alertmanager", "Deployment"} and (kind, name) != (
+        "ServiceMonitor",
+        "kube-prometheus-stack-apiserver",
+    ):
+        return cast("dict[str, object]", document)
+    result = copy.deepcopy(document)
+    spec = result["spec"]
+    if kind == "ServiceMonitor":
+        _monitor_patch(spec)
+    elif kind in {"Alertmanager", "Deployment"}:
+        _placement_patch(spec, kind, name)
+    else:
+        return _shipper_patch(document)
     return cast("dict[str, object]", result)
 
 
@@ -396,10 +458,10 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
             if k == "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-node-saturation":
                 assert name == "node-exporter"
                 (group,) = d["spec"]["groups"]
-                (rule,) = group["rules"]
+                (rule,) = cast("list[dict[str, object]]", group["rules"])
                 assert rule["alert"] == "NodeSystemSaturation"
                 assert rule["for"] == "15m"
-                special, normal = rule["expr"].split("\nor\n")
+                special, normal = str(rule["expr"]).split("\nor\n")
                 assert 'node="socrat-4"' in special
                 assert special.endswith("> 6)")
                 assert 'node!="socrat-4"' in normal
@@ -409,13 +471,11 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                 assert name == "prometheus"
                 software_update_extension(d)
                 continue
-            if (
-                k
-                == "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-homelab-job-failures"
-            ):
+            if k == JOB_FAILURES_KEY:
                 assert name == "prometheus"
                 (group,) = d["spec"]["groups"]
-                assert [r["alert"] for r in group["rules"]] == [
+                rules = cast("list[dict[str, object]]", group["rules"])
+                assert [r["alert"] for r in rules] == [
                     "KubeJobFailed",
                     "SocratScheduledJobStale",
                     "SocratPrAgentWebhookRedeliveryFailed",
@@ -439,9 +499,9 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
     assert set(all_owners) == set(fixture) | {
         "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-node-saturation",
         "ConfigMap/cattle-monitoring-system/software-update-otel",
-        "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-homelab-job-failures",
+        JOB_FAILURES_KEY,
     }
-    assert len(actual) == 77
+    assert len(actual) == EXPECTED_RESOURCE_COUNT
     assert actual == fixture
 
 

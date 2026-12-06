@@ -14,7 +14,7 @@ import textwrap
 from collections import defaultdict
 from collections.abc import Iterator
 from pathlib import Path
-from typing import override
+from typing import cast, override
 
 import yaml
 
@@ -103,7 +103,8 @@ def diagnostic(expr: str) -> tuple[str, float | None, str]:
     return (
         expr,
         None,
-        "Exact rule expression; gaps mean no matching evaluation or missing telemetry, not proof of health.",
+        "Exact rule expression; gaps mean no matching evaluation "
+        "or missing telemetry, not proof of health.",
     )
 
 
@@ -124,22 +125,28 @@ def operands(expr: str) -> list[tuple[str, float | None, str]]:
     return [(value, None, reason)]
 
 
-def render_owner(owner):
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{owner}.yaml").read_text())
-    source = app["spec"].get("source")
+def render_owner(owner: str) -> list[dict[str, object]]:
+    """Render the owning chart and keep only its PrometheusRule documents."""
+    app = cast(
+        "dict[str, object]",
+        yaml.safe_load((ROOT / "deploy/argocd/apps" / f"{owner}.yaml").read_text()),
+    )
+    spec = cast("dict[str, object]", app["spec"])
+    source = cast("dict[str, object] | None", spec.get("source"))
     if source is None:
-        source = next(s for s in app["spec"]["sources"] if s.get("path", "").startswith("charts/"))
-    helm = source.get("helm", {})
-    chart = ROOT / source["path"]
+        sources = cast("list[dict[str, object]]", spec["sources"])
+        source = next(s for s in sources if str(s.get("path", "")).startswith("charts/"))
+    helm = cast("dict[str, object]", source.get("helm", {}))
+    chart = ROOT / cast("str", source["path"])
     args = [
         "helm",
         "template",
-        helm.get("releaseName", owner),
+        str(helm.get("releaseName", owner)),
         str(chart),
         "--namespace",
-        app["spec"]["destination"]["namespace"],
+        str(cast("dict[str, object]", spec["destination"])["namespace"]),
     ]
-    for filename in helm.get("valueFiles", []):
+    for filename in cast("list[str]", helm.get("valueFiles", [])):
         if filename == "alert-graphs.values.yaml":
             continue
         args += ["-f", str(chart / filename)]
@@ -150,28 +157,36 @@ def render_owner(owner):
     ]
 
 
-def _rule_entries(resource: str, owner: str, resource_name: str) -> list[dict]:
+def _rule_entries(
+    resource: dict[str, object], owner: str, resource_name: str
+) -> list[dict[str, object]]:
     """Flatten a rendered PrometheusRule into one entry per alert rule."""
-    entries = []
-    for group in resource["spec"]["groups"]:
-        for rule in group["rules"]:
-            if "alert" in rule:
-                entries.append(
-                    {
-                        "owner": owner,
-                        "resource": resource_name,
-                        "group": group["name"],
-                        "rule": rule,
-                    }
-                )
+    entries: list[dict[str, object]] = []
+    for group in cast(
+        "list[dict[str, object]]", cast("dict[str, object]", resource["spec"])["groups"]
+    ):
+        entries.extend(
+            {
+                "owner": owner,
+                "resource": resource_name,
+                "group": group["name"],
+                "rule": rule,
+            }
+            for rule in cast("list[dict[str, object]]", group["rules"])
+            if "alert" in rule
+        )
     return entries
 
 
-def _grafana_entry(path: Path, rule: dict) -> dict:
+def _grafana_entry(path: Path, rule: dict[str, object]) -> dict[str, object]:
     """Build an inventory entry for one Grafana-managed alert rule."""
-    queries = [q["model"]["expr"] for q in rule["data"] if q.get("model", {}).get("expr")]
+    queries = [
+        str(cast("dict[str, object]", q["model"])["expr"])
+        for q in cast("list[dict[str, object]]", rule["data"])
+        if isinstance(q.get("model"), dict) and cast("dict[str, object]", q["model"]).get("expr")
+    ]
     if not queries:
-        raise ValueError("Grafana rule missing real metric query: " + rule["uid"])
+        raise ValueError("Grafana rule missing real metric query: " + str(rule["uid"]))
     return {
         "owner": "grafana-managed",
         "resource": str(path.relative_to(ROOT)),
@@ -181,11 +196,16 @@ def _grafana_entry(path: Path, rule: dict) -> dict:
     }
 
 
-def inventory():
-    rules = []
+def inventory() -> list[dict[str, object]]:
+    """Collect flattened alert-rule entries from every owning chart and registry."""
+    rules: list[dict[str, object]] = []
     for owner in OWNERS:
         for resource in render_owner(owner):
-            rules += _rule_entries(resource, owner, resource["metadata"]["name"])
+            rules.extend(
+                _rule_entries(
+                    resource, owner, str(cast("dict[str, object]", resource["metadata"])["name"])
+                )
+            )
     observer = ROOT / "deploy/platform/rancher/public-entry"
     rendered = subprocess.check_output(
         [
@@ -200,13 +220,21 @@ def inventory():
     )
     for resource in yaml.safe_load_all(rendered):
         if isinstance(resource, dict) and resource.get("kind") == "PrometheusRule":
-            rules += _rule_entries(resource, "rancher", resource["metadata"]["name"])
+            rules.extend(
+                _rule_entries(
+                    resource,
+                    "rancher",
+                    str(cast("dict[str, object]", resource["metadata"])["name"]),
+                )
+            )
     for path in [
         ROOT / "docs/n8n/spi/alerts.json",
         ROOT / "docs/n8n/yandex-session-alerts.json",
     ]:
-        for rule in json.loads(path.read_text())["rules"]:
-            rules.append(_grafana_entry(path, rule))
+        rules.extend(
+            _grafana_entry(path, rule)
+            for rule in cast("list[dict[str, object]]", json.loads(path.read_text())["rules"])
+        )
     return rules
 
 
@@ -220,11 +248,17 @@ def _validate_panel_ids(panel_ids: dict[str, dict[str, int]]) -> None:
             raise ValueError("Invalid or duplicate persistent panel IDs: " + uid)
 
 
-def _variant_targets(variants: list[dict]) -> tuple[list[dict], list[str], list[float]]:
+def _variant_targets(
+    variants: "list[dict[str, object]]",
+) -> "tuple[list[dict[str, object]], list[str], list[float]]":
     """Collect condition-input targets, reasons, and thresholds for alert variants."""
-    targets, reasons, thresholds = [], [], []
+    targets: list[dict[str, object]] = []
+    reasons: list[str] = []
+    thresholds: list[float] = []
     for item in variants:
-        for expr, threshold, reason in operands(str(item["rule"]["expr"])):
+        for expr, threshold, reason in operands(
+            str(cast("dict[str, object]", item["rule"])["expr"])
+        ):
             if expr in ("vector(0)", "vector(1)") and len(variants) > 1:
                 continue
             if expr not in {t["expr"] for t in targets}:
@@ -241,7 +275,7 @@ def _variant_targets(variants: list[dict]) -> tuple[list[dict], list[str], list[
     return targets, reasons, thresholds
 
 
-def _apply_update_override(panel: dict) -> None:
+def _apply_update_override(panel: "dict[str, object]") -> None:
     """Replace the update-available panel with one line per application identity."""
     # The alert has a single cluster identity; the diagnostic keeps stable app identities.
     panel["targets"] = [
@@ -249,11 +283,13 @@ def _apply_update_override(panel: dict) -> None:
             "refId": "1",
             "datasource": panel["datasource"],
             "legendFormat": "{{app}}",
-            "expr": 'max by (app) (socrat_software_update_available{job="monitoring-update-watch",latest!=""})',
+            "expr": "max by (app) (socrat_software_update_available"
+            '{job="monitoring-update-watch",latest!=""})',
         }
     ]
     panel["description"] = (
-        "One line per application: 0 = up to date, 1 = newer stable release. Failed checks leave gaps."
+        "One line per application: 0 = up to date, 1 = newer stable release. "
+        "Failed checks leave gaps."
     )
     panel["fieldConfig"] = {
         "defaults": {
@@ -266,16 +302,26 @@ def _apply_update_override(panel: dict) -> None:
     }
 
 
-def build(rules, panel_ids=None):
-    # Append-only IDs preserve historical graph URLs when sorted rule names grow.
-    panel_ids = {} if panel_ids is None else panel_ids
+def build(
+    rules: "list[dict[str, object]]", panel_ids: "dict[str, dict[str, int]] | None" = None
+) -> "tuple[dict[str, dict[str, object]], dict[str, dict[str, object]], list[dict[str, object]]]":
+    """Group rules into dashboards, panel ID mappings, and inventory rows.
+
+    Append-only IDs preserve historical graph URLs when sorted rule names grow.
+    """
+    if panel_ids is None:
+        panel_ids = {}
     _validate_panel_ids(panel_ids)
-    grouped = defaultdict(list)
+    grouped: defaultdict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     for item in rules:
-        grouped[(item["owner"], item["rule"]["alert"])].append(item)
-    dashboards, mappings, rows = {}, defaultdict(dict), []
+        grouped[(str(item["owner"]), str(cast("dict[str, object]", item["rule"])["alert"]))].append(
+            item
+        )
+    dashboards: dict[str, dict[str, object]] = {}
+    mappings: defaultdict[str, dict[str, object]] = defaultdict(dict)
+    rows: list[dict[str, object]] = []
     for (owner, name), variants in sorted(grouped.items()):
-        group = variants[0]["group"]
+        group = str(variants[0]["group"])
         uid = "alerts-" + hashlib.sha256((owner + "/" + group).encode()).hexdigest()[:16]
         dashboard = dashboards.setdefault(
             uid,
@@ -298,7 +344,7 @@ def build(rules, panel_ids=None):
         if name not in known:
             known[name] = max(known.values(), default=-1) + 2
         base = known[name]
-        panel = {
+        panel: dict[str, object] = {
             "id": base,
             "type": "timeseries",
             "title": name,
@@ -306,7 +352,8 @@ def build(rules, panel_ids=None):
             + name
             + ". "
             + " ".join(sorted(set(reasons)))
-            + " This rule-scoped panel may show multiple affected series; identify the alert target by its legend labels.",
+            + " This rule-scoped panel may show multiple affected series; "
+            "identify the alert target by its legend labels.",
             "datasource": {"type": "prometheus", "uid": "prometheus"},
             "targets": targets,
             "gridPos": {"x": 0, "y": (base - 1) * 8, "w": 24, "h": 8},
@@ -333,19 +380,23 @@ def build(rules, panel_ids=None):
         if (owner, name) == ("monitoring-k3s", "SocratWireGuardMeshProbesIncomplete"):
             # Directions and fresh sources are distinct counts with different limits.
             # A shared horizontal threshold misrepresents both series.
-            panel["fieldConfig"]["defaults"].pop("thresholds")
-            panel["description"] += " Expected: 30 directed paths and six fresh sources."
-        dashboard["panels"].append(panel)
-        state = {
+            field_config = cast("dict[str, object]", panel["fieldConfig"])
+            cast("dict[str, object]", field_config["defaults"]).pop("thresholds")
+            panel["description"] = str(panel["description"]) + (
+                " Expected: 30 directed paths and six fresh sources."
+            )
+        cast("list[dict[str, object]]", dashboard["panels"]).append(panel)
+        state: dict[str, object] = {
             **panel,
             "id": base + 1,
             "title": name + " / matching rule evaluations",
-            "description": "Exact firing-condition query. Empty is not zero: it may mean false condition or missing telemetry.",
+            "description": "Exact firing-condition query. Empty is not zero: "
+            "it may mean false condition or missing telemetry.",
             "gridPos": {"x": 0, "y": (base - 1) * 8 + 8, "w": 24, "h": 8},
             "targets": [
                 {
                     "refId": str(i + 1),
-                    "expr": str(item["rule"]["expr"]),
+                    "expr": str(cast("dict[str, object]", item["rule"])["expr"]),
                     "datasource": {"type": "prometheus", "uid": "prometheus"},
                 }
                 for i, item in enumerate(variants)
@@ -353,8 +404,8 @@ def build(rules, panel_ids=None):
         }
         if (owner, name) == ("monitoring-k3s", "SocratSoftwareUpdateAvailable"):
             _apply_update_override(panel)
-        dashboard["panels"].append(state)
-        spec = {
+        cast("list[dict[str, object]]", dashboard["panels"]).append(state)
+        spec: dict[str, object] = {
             "version": 1,
             "graphs": [
                 {
@@ -378,18 +429,18 @@ def build(rules, panel_ids=None):
             ],
         }
         mappings[owner][name] = spec
-        for item in variants:
-            rows.append(
-                {
-                    "owner": owner,
-                    "resource": item["resource"],
-                    "group": item["group"],
-                    "alert": name,
-                    "expr": str(item["rule"]["expr"]),
-                    "uid": item.get("uid"),
-                    "graphs": spec,
-                }
-            )
+        rows.extend(
+            {
+                "owner": owner,
+                "resource": item["resource"],
+                "group": item["group"],
+                "alert": name,
+                "expr": str(cast("dict[str, object]", item["rule"])["expr"]),
+                "uid": item.get("uid"),
+                "graphs": spec,
+            }
+            for item in variants
+        )
     return dashboards, dict(mappings), rows
 
 
@@ -402,9 +453,9 @@ KUBE_PROMETHEUS_OWNERS = (
 )
 
 
-def _kube_prometheus_value(owner: str, mapping: dict) -> dict:
+def _kube_prometheus_value(owner: str, mapping: "dict[str, object]") -> "dict[str, object]":
     """Render annotation overrides layered on kube-prometheus-stack defaults."""
-    value = {
+    value: dict[str, object] = {
         "kube-prometheus-stack": {
             "defaultRules": {
                 "additionalRuleAnnotations": {
@@ -414,21 +465,27 @@ def _kube_prometheus_value(owner: str, mapping: dict) -> dict:
             }
         }
     }
-    defaults = yaml.safe_load((ROOT / "charts" / owner / "values.yaml").read_text())[
-        "kube-prometheus-stack"
-    ]
+    defaults = cast(
+        "dict[str, object]",
+        yaml.safe_load((ROOT / "charts" / owner / "values.yaml").read_text())[
+            "kube-prometheus-stack"
+        ],
+    )
     extra = defaults.get("additionalPrometheusRulesMap")
     if extra:
         # Helm replaces lists: retain every original field/group/recording
         # rule, changing annotations only, and verify exact rendered rules.
-        for resource in extra.values():
-            for group in resource.get("groups", []):
-                for rule in group.get("rules", []):
+        for resource in cast("dict[str, dict[str, object]]", extra).values():
+            for group in cast("list[dict[str, object]]", resource.get("groups", [])):
+                for rule in cast("list[dict[str, object]]", group.get("rules", [])):
                     if rule.get("alert") in mapping:
-                        rule.setdefault("annotations", {})["spi_graphs"] = json.dumps(
-                            mapping[rule["alert"]], separators=(",", ":")
+                        annotations = cast("dict[str, object]", rule.setdefault("annotations", {}))
+                        annotations["spi_graphs"] = json.dumps(
+                            mapping[str(rule["alert"])], separators=(",", ":")
                         )
-        value["kube-prometheus-stack"]["additionalPrometheusRulesMap"] = extra
+        cast("dict[str, object]", value["kube-prometheus-stack"])[
+            "additionalPrometheusRulesMap"
+        ] = extra
     return value
 
 
@@ -490,14 +547,19 @@ def _dump_graph_values(value: dict[str, object]) -> str:
     )
 
 
-def outputs(rules):
+def outputs(
+    rules: "list[dict[str, object]]",
+) -> "tuple[dict[Path, str], dict[str, dict[str, object]]]":
+    """Assemble every generated alert-graph artifact keyed by output path."""
     registry_path = ROOT / "deploy/monitoring/alert-graph-panel-ids.json"
-    registry = json.loads(registry_path.read_text())
+    registry = cast("dict[str, object]", json.loads(registry_path.read_text()))
     if registry["schemaVersion"] != 1:
         msg = "Unsupported panel ID registry schema"
         raise ValueError(msg)
-    dashboards, mappings, rows = build(rules, registry["dashboards"])
-    result = {registry_path: json.dumps(registry, indent=2, sort_keys=True) + "\n"}
+    dashboards, mappings, rows = build(
+        rules, cast("dict[str, dict[str, int]]", registry["dashboards"])
+    )
+    result: dict[Path, str] = {registry_path: json.dumps(registry, indent=2, sort_keys=True) + "\n"}
     for uid, dashboard in dashboards.items():
         result[ROOT / "charts/monitoring-k3s/alert-dashboards" / f"{uid}.json"] = (
             json.dumps(dashboard, indent=2) + "\n"
@@ -505,10 +567,10 @@ def outputs(rules):
     result[ROOT / "docs/observability/monitoring/alert-graphs.inventory.json"] = (
         json.dumps(rows, indent=2) + "\n"
     )
-    policy = {
+    policy: dict[str, list[str]] = {
         uid + ":" + str(panel["id"]): []
         for uid, dashboard in dashboards.items()
-        for panel in dashboard["panels"]
+        for panel in cast("list[dict[str, object]]", dashboard["panels"])
     }
     result[ROOT / "charts/grafana/alert-graphs.policy.values.yaml"] = yaml.safe_dump(
         {"alertGraphs": {"panels": policy}},
@@ -540,6 +602,7 @@ def outputs(rules):
 
 
 def main() -> None:
+    """Regenerate every alert-graph artifact from the rendered owning charts."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.parse_args()
     rules = inventory()
@@ -549,14 +612,14 @@ def main() -> None:
         path.write_text(content)
     for relative in ("docs/n8n/spi/alerts.json", "docs/n8n/yandex-session-alerts.json"):
         path = ROOT / relative
-        obj = json.loads(path.read_text())
-        for rule in obj["rules"]:
-            spec = mappings["grafana-managed"][rule["title"]]
-            rule.setdefault("annotations", {})["spi_graphs"] = json.dumps(
-                spec, separators=(",", ":")
-            )
-            rule["annotations"]["__dashboardUid__"] = spec["graphs"][0]["dashboard_uid"]
-            rule["annotations"]["__panelId__"] = str(spec["graphs"][0]["panel_id"])
+        obj = cast("dict[str, object]", json.loads(path.read_text()))
+        for rule in cast("list[dict[str, object]]", obj["rules"]):
+            spec = cast("dict[str, object]", mappings["grafana-managed"][str(rule["title"])])
+            annotations = cast("dict[str, object]", rule.setdefault("annotations", {}))
+            annotations["spi_graphs"] = json.dumps(spec, separators=(",", ":"))
+            graphs = cast("list[dict[str, object]]", spec["graphs"])
+            annotations["__dashboardUid__"] = graphs[0]["dashboard_uid"]
+            annotations["__panelId__"] = str(graphs[0]["panel_id"])
         path.write_text(json.dumps(obj, indent=2) + "\n")
     print(
         "Rules:",

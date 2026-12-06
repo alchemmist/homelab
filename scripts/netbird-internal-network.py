@@ -9,6 +9,7 @@ admin peer INPUT policy; remote WG addresses use resource FORWARD policies.
 
 import importlib.util
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -54,15 +55,17 @@ def peers() -> list[dict[str, object]]:
     return docs
 
 
-def router_body(peer_id) -> dict[str, object]:
+def router_body(peer_id: str) -> dict[str, object]:
     """Build the network router enablement body for the exact enrolled peer."""
-    if not isinstance(peer_id, str) or not peer_id:
+    if not peer_id:
         msg = "exact enrolled router peer ID required"
         raise ValueError(msg)
     return {"peer": peer_id, "enabled": True, "masquerade": True, "metric": 100}
 
 
-def resource_body(host, address, *, local_input_authorized=False) -> dict[str, object]:
+def resource_body(
+    host: str, address: str, *, local_input_authorized: bool = False
+) -> dict[str, object]:
     """Build a reviewed /32 node resource body, guarding the gateway's own address."""
     if host not in NETWORKS or address not in NETWORKS[host][1]:
         msg = "only reviewed WG node /32 destinations allowed"
@@ -79,7 +82,7 @@ def resource_body(host, address, *, local_input_authorized=False) -> dict[str, o
     }
 
 
-def policy_body(source_group, resource_id) -> dict[str, object]:
+def policy_body(source_group: str, resource_id: str) -> dict[str, object]:
     """Build the admin-to-node policy body binding distinct source group and resource."""
     if not source_group or not resource_id or source_group == resource_id:
         msg = "distinct genuine admin JWT group and resource required"
@@ -87,7 +90,10 @@ def policy_body(source_group, resource_id) -> dict[str, object]:
     return {
         "name": "admin-wg-" + resource_id,
         "enabled": True,
-        "description": "Explicit administrators to one WireGuard node; native SSH/application authorization remains",
+        "description": (
+            "Explicit administrators to one WireGuard node; "
+            "native SSH/application authorization remains"
+        ),
         "rules": [
             {
                 "name": "admin-to-wg-node",
@@ -102,7 +108,7 @@ def policy_body(source_group, resource_id) -> dict[str, object]:
     }
 
 
-def gateway_input_policy(source_group, gateway_destination_group) -> dict[str, object]:
+def gateway_input_policy(source_group: str, gateway_destination_group: str) -> dict[str, object]:
     """Build the native gateway local INPUT ACL policy body for genuine admins."""
     if (
         not source_group
@@ -114,7 +120,9 @@ def gateway_input_policy(source_group, gateway_destination_group) -> dict[str, o
     return {
         "name": "admin-gateway-local-input",
         "enabled": True,
-        "description": "Native peer INPUT ACL for gateway own WG/local addresses; no observer grant",
+        "description": (
+            "Native peer INPUT ACL for gateway own WG/local addresses; no observer grant"
+        ),
         "rules": [
             {
                 "name": "admin-local-input",
@@ -129,17 +137,19 @@ def gateway_input_policy(source_group, gateway_destination_group) -> dict[str, o
     }
 
 
-def genuine_admin_group(groups) -> str:
+def genuine_admin_group(groups: "list[dict[str, object]]") -> str:
     """Resolve the single authentic, resource-free admin JWT group from the listing."""
     candidates = [g for g in groups if g.get("name") == ADMIN_GROUP]
     if len(candidates) != 1 or candidates[0].get("issued") != "jwt":
-        msg = "real personally refreshed OIDC admin JWT group required; never synthesize API source group"
+        msg = (
+            "real personally refreshed OIDC admin JWT group required; "
+            "never synthesize API source group"
+        )
         raise ValueError(msg)
     if candidates[0].get("resources"):
         msg = "admin source must not contain network resources"
         raise ValueError(msg)
-    admin_id: str = candidates[0]["id"]
-    return admin_id
+    return cast("str", candidates[0]["id"])
 
 
 if __name__ == "__main__":

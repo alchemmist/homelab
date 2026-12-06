@@ -56,13 +56,14 @@ def private_write(path: Path, data: bytes) -> None:
         msg = "Unsafe destination"
         raise ValueError(msg)
     fd, tmp = tempfile.mkstemp(prefix=".mcp-", dir=path.parent)
+    staged = Path(tmp)
     try:
         with os.fdopen(fd, "wb") as f:
             f.write(data)
-        os.replace(tmp, path)
+        staged.replace(path)
     finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        if staged.exists():
+            staged.unlink()
 
 
 def install_runtime(target: Path, *, offline: bool, archive: Path | None) -> None:
@@ -100,7 +101,10 @@ def install_runtime(target: Path, *, offline: bool, archive: Path | None) -> Non
         msg = "Platform not reviewed; add a verified stable release artifact/checksum first."
         raise SystemExit(msg)
     suffix, digest = art
-    url = f"https://github.com/prometheus/prometheus-mcp/releases/download/v{VERSION}/prometheus-mcp-server_{VERSION}_{suffix}.tar.gz"
+    url = (
+        f"https://github.com/prometheus/prometheus-mcp/releases/download/"
+        f"v{VERSION}/prometheus-mcp-server_{VERSION}_{suffix}.tar.gz"
+    )
     if offline and not archive:
         msg = "Offline setup requires a checksum-verified --archive"
         raise ValueError(msg)
@@ -128,7 +132,10 @@ def install_runtime(target: Path, *, offline: bool, archive: Path | None) -> Non
 
 def write_viewer_credentials(ssh_host: str, folder: Path) -> None:
     """Reuse existing Grafana Viewer credentials without rotating them."""
-    cmd = "K3S_CONFIG_FILE=/dev/null kubectl -n cattle-monitoring-system get secret grafana-mcp-credentials -o json"
+    cmd = (
+        "K3S_CONFIG_FILE=/dev/null kubectl -n cattle-monitoring-system "
+        "get secret grafana-mcp-credentials -o json"
+    )
     result = subprocess.run(
         ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=6", ssh_host, cmd],
         capture_output=True,
@@ -160,14 +167,21 @@ def configure_project_files(project: Path, *, target: Path, folder: Path) -> Non
         subprocess.run(
             ["git", "-C", str(project), "ls-files", "--error-unmatch", relative],
             capture_output=True,
+            check=False,
         ).returncode
         == 0
     )
     ignored = (
-        subprocess.run(["git", "-C", str(project), "check-ignore", "-q", relative]).returncode == 0
+        subprocess.run(
+            ["git", "-C", str(project), "check-ignore", "-q", relative], check=False
+        ).returncode
+        == 0
     )
     if tracked or not ignored:
-        msg = "Refuse to overwrite tracked/unignored project config; use an ignored local configuration."
+        msg = (
+            "Refuse to overwrite tracked/unignored project config; "
+            "use an ignored local configuration."
+        )
         raise ValueError(msg)
     if destination.parent.is_symlink() or destination.is_symlink():
         msg = "Refuse symlink project config"
@@ -193,7 +207,8 @@ def configure_project_files(project: Path, *, target: Path, folder: Path) -> Non
             )
     private_write(destination, (json.dumps(config, indent=2) + "\n").encode())
     print(
-        "Ignored project MCP settings updated with cached runtime paths; old private settings backed up. Tracked work untouched."
+        "Ignored project MCP settings updated with cached runtime paths; "
+        "old private settings backed up. Tracked work untouched."
     )
 
 
@@ -214,7 +229,10 @@ def main() -> None:
     p.add_argument(
         "--configure-project",
         type=Path,
-        help="Install cached-path settings into a checkout where .pi/mcp.json remains ignored/untracked; backup first, never merge/reset tracked work",
+        help=(
+            "Install cached-path settings into a checkout where .pi/mcp.json remains "
+            "ignored/untracked; backup first, never merge/reset tracked work"
+        ),
     )
     args = p.parse_args()
     target = Path.home() / ".local/share/homelab/mcp"
@@ -224,10 +242,12 @@ def main() -> None:
     if args.configure_project:
         configure_project_files(args.configure_project.resolve(), target=target, folder=folder)
     print(
-        "Installed pinned official stdio clients; existing Grafana Viewer/client credentials reused, not rotated."
+        "Installed pinned official stdio clients; existing Grafana Viewer/client "
+        "credentials reused, not rotated."
     )
     print(
-        "n8n requires owner to enable Instance-level MCP; Umami requires its own authorized API key. See docs/official-mcp.md."
+        "n8n requires owner to enable Instance-level MCP; Umami requires its own "
+        "authorized API key. See docs/official-mcp.md."
     )
 
 

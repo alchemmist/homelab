@@ -4,6 +4,10 @@ import pathlib
 import shutil
 import subprocess
 import unittest
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -12,7 +16,9 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 class AlertGraphsChartTests(unittest.TestCase):
     """Tests for the alert graphs chart template."""
 
-    def render(self, enabled=False, extra=()) -> subprocess.CompletedProcess[str]:
+    def render(
+        self, *, enabled: bool = False, extra: "Sequence[str]" = ()
+    ) -> subprocess.CompletedProcess[str]:
         """Run helm template for the chart, optionally with alert graphs enabled."""
         args = [
             "helm",
@@ -37,7 +43,9 @@ class AlertGraphsChartTests(unittest.TestCase):
                 "--set",
                 "alertGraphs.panels.service-health:12[0]=service",
             ]
-        return subprocess.run(args + list(extra), cwd=ROOT, capture_output=True, text=True)
+        return subprocess.run(
+            [*args, *extra], cwd=ROOT, capture_output=True, text=True, check=False
+        )
 
     def test_disabled_has_no_resources(self) -> None:
         """Default render produces no alert-graphs resources."""
@@ -47,7 +55,7 @@ class AlertGraphsChartTests(unittest.TestCase):
 
     def test_enabled_isolated_role(self) -> None:
         """Enabled render ships an isolated, digest-pinned gateway deployment."""
-        result = self.render(True)
+        result = self.render(enabled=True)
         assert result.returncode == 0, result.stderr
         assert "/app/graph_gateway.py" in result.stdout
         assert "name: socrat-alert-graphs" in result.stdout
@@ -62,8 +70,7 @@ class AlertGraphsChartTests(unittest.TestCase):
     def test_release_values_render_real_valid_images(self) -> None:
         """Release values render valid immutable images and renderer limits."""
         result = self.render(
-            False,
-            [
+            extra=[
                 "-f",
                 "charts/grafana/alert-graphs.policy.values.yaml",
                 "-f",
@@ -111,7 +118,7 @@ class AlertGraphsChartTests(unittest.TestCase):
             "monitoringProxy"
         ]
 
-        def term(nodes) -> dict[str, object]:
+        def term(nodes: "list[str]") -> "dict[str, object]":
             return {
                 "matchExpressions": [
                     {"key": "kubernetes.io/hostname", "operator": "In", "values": nodes}
@@ -131,22 +138,26 @@ class AlertGraphsChartTests(unittest.TestCase):
 
     def test_requires_immutable_image(self) -> None:
         """Non-digest gateway images are rejected as non-immutable."""
-        result = self.render(True, ["--set", "gateway.digest=latest"])
+        result = self.render(enabled=True, extra=["--set", "gateway.digest=latest"])
         assert result.returncode != 0
         assert "immutable" in result.stderr
 
     def test_requires_renderer(self) -> None:
         """Enabling alert graphs without the remote imageRenderer fails renders."""
-        result = self.render(True, ["--set", "grafana.imageRenderer.enabled=false"])
+        result = self.render(enabled=True, extra=["--set", "grafana.imageRenderer.enabled=false"])
         assert result.returncode != 0
         assert "remote imageRenderer" in result.stderr
 
     def test_bot_sources_are_exact_only(self) -> None:
         """Bot source CIDRs must be exact /32 or /128 addresses."""
-        result = self.render(True, ["--set", "alertGraphs.botSourceCIDRs[0]=10.0.0.0/8"])
+        result = self.render(
+            enabled=True, extra=["--set", "alertGraphs.botSourceCIDRs[0]=10.0.0.0/8"]
+        )
         assert result.returncode != 0
         assert "exact /32 or /128" in result.stderr
-        result = self.render(True, ["--set", "alertGraphs.botSourceCIDRs[0]=10.250.0.2/32"])
+        result = self.render(
+            enabled=True, extra=["--set", "alertGraphs.botSourceCIDRs[0]=10.250.0.2/32"]
+        )
         assert result.returncode == 0, result.stderr
 
 

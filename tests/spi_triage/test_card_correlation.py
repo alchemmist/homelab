@@ -6,12 +6,23 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "charts/spi-triage/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "charts/spi-triage/files"))
 import pytest
 from card_correlation import record_receipt
 from core import Failure, Store, normalize
+
+
+def view(payload: object) -> dict[str, object]:
+    """Narrow an untyped JSON mapping before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a JSON object, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
+ROOT = Path(__file__).resolve().parents[2]
 
 # The handoff node sends two copies per receipt and waits 5s for the API answer.
 COPIES_PER_RECEIPT = 2
@@ -21,11 +32,12 @@ HANDOFF_TIMEOUT_MS = 5000
 class CorrelationTests(unittest.TestCase):
     """Tests for SPI card correlation across reports."""
 
+    @override
     def setUp(self) -> None:
         """Open a fresh store and card payload fixture."""
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name) / "jobs.sqlite")
-        self.payload = {
+        self.payload: dict[str, object] = {
             "version": 1,
             "source": "https://am.example",
             "alert": {
@@ -44,6 +56,7 @@ class CorrelationTests(unittest.TestCase):
             },
         }
 
+    @override
     def tearDown(self) -> None:
         """Close the scratch store."""
         self.tmp.cleanup()
@@ -64,11 +77,11 @@ class CorrelationTests(unittest.TestCase):
     def test_resolved_flap_and_unknown(self) -> None:
         """Verify resolution flaps tie episodes and stay bounded."""
         firing = record_receipt(self.store, self.payload)
-        self.payload["alert"]["status"] = "resolved"
+        view(self.payload["alert"])["status"] = "resolved"
         resolved = record_receipt(self.store, self.payload)
         assert firing["episode"] == resolved["episode"]
         assert firing["event_key"] != resolved["event_key"]
-        self.payload["alert"]["startsAt"] = "2026-01-02T00:00:00Z"
+        view(self.payload["alert"])["startsAt"] = "2026-01-02T00:00:00Z"
         self.payload["receipt"] = {"error": {"message": "private"}}
         new = record_receipt(self.store, self.payload)
         assert new["episode"] != firing["episode"]
@@ -76,10 +89,10 @@ class CorrelationTests(unittest.TestCase):
 
     def test_invalid_copy_and_empty_receipt(self) -> None:
         """Verify invalid copies and empty receipts fail closed."""
-        self.payload["receipt"]["copies"] = [{"chat_id": 1, "message_id": "2"}]
+        view(self.payload["receipt"])["copies"] = [{"chat_id": 1, "message_id": "2"}]
         with pytest.raises(Failure):
             record_receipt(self.store, self.payload)
-        self.payload["receipt"]["copies"] = []
+        view(self.payload["receipt"])["copies"] = []
         assert record_receipt(self.store, self.payload)["state"] == "unknown"
 
     def test_workflow_graph_and_actual_splitter(self) -> None:
@@ -105,7 +118,7 @@ class CorrelationTests(unittest.TestCase):
         )
         assert nodes["Post Telegram Message"]["onError"] == "continueRegularOutput"
         script = nodes["One item per alert"]["parameters"]["jsCode"]
-        alert = self.payload["alert"]
+        alert = view(self.payload["alert"])
         alert["endsAt"] = "2026-01-01T01:00:00Z"
         js = (
             "const items = "
@@ -130,4 +143,4 @@ class CorrelationTests(unittest.TestCase):
         for item in output:
             assert item["json"]["source"] == "https://am.example"
             for field in ["startsAt", "endsAt", "fingerprint"]:
-                assert item["json"]["alert"][field] == alert[field]
+                assert item["json"]["alert"][field] == view(alert)[field]

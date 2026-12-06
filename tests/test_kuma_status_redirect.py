@@ -1,15 +1,26 @@
 """Source contracts for the read-only Gatus proxy that preserves legacy Kuma URLs."""
 
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 import pytest
 
 from tests.public_entry_contract import assert_read_only_status_policy, render
+
+KUMA_PROXY = "public-web-kuma-proxy"
+SPREAD_REPLICAS = 2
+MIN_READY_SECONDS = 5
+THREE_SITE_REPLICAS = 3
 
 
 @pytest.fixture(scope="module")
 def rendered_policy() -> str:
     """Inspect the ConfigMap actually emitted by the owner chart, without a cluster."""
     [config] = [d for d in render("uptime-kuma") if d["kind"] == "ConfigMap"]
-    return config["data"]["nginx.conf"]
+    data = cast("dict[str, object]", config["data"])
+    return cast("str", data["nginx.conf"])
 
 
 def test_public_read_only_status_and_legacy_https_redirect(
@@ -33,9 +44,7 @@ def test_public_read_only_status_and_legacy_https_redirect(
         ("location / { return 404; }", "location / { proxy_pass http://kuma; }"),
     ],
 )
-def test_proxy_rejects_unsafe_mutations(
-    rendered_policy: str, old: str, new: str
-) -> None:
+def test_proxy_rejects_unsafe_mutations(rendered_policy: str, old: str, new: str) -> None:
     """Mutate the real policy only after passing the positive control."""
     assert_read_only_status_policy(rendered_policy)
     assert old in rendered_policy
@@ -43,18 +52,14 @@ def test_proxy_rejects_unsafe_mutations(
         assert_read_only_status_policy(rendered_policy.replace(old, new))
 
 
-def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect() -> (
-    None
-):
+def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect() -> None:
     import subprocess
 
     import yaml
 
     from tests.public_entry_contract import ROOT
 
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/uptime-kuma.yaml").read_text())[
-        "spec"
-    ]
+    app = yaml.safe_load((ROOT / "deploy/argocd/apps/uptime-kuma.yaml").read_text())["spec"]
     src = app["source"]
     helm = src["helm"]
     base = [
@@ -66,10 +71,11 @@ def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect()
         app["destination"]["namespace"],
     ]
 
-    def parameters(*, omit=()):
-        options = []
+    def parameters(*, omit: object = ()) -> list[str]:
+        options: list[str] = []
+        excluded = frozenset(omit) if isinstance(omit, (set, frozenset)) else ()
         for p in helm["parameters"]:
-            if p["name"] in omit:
+            if p["name"] in excluded:
                 continue
             flag = "--set-string" if p.get("forceString", False) else "--set"
             options.extend([flag, p["name"] + "=" + p["value"]])
@@ -77,52 +83,54 @@ def test_exact_status_owner_label_preserves_readonly_proxy_and_legacy_redirect()
 
     options = parameters()
 
-    def docs(args):
-        return list(yaml.safe_load_all(subprocess.check_output(base + args, text=True)))
+    def docs(args: list[str]) -> list[dict[str, object]]:
+        rendered = list(yaml.safe_load_all(subprocess.check_output(base + args, text=True)))
+        return [d for d in rendered if d]
 
-    def reader(objects):
-        (obj,) = [
+    def reader(objects: list[dict[str, object]]) -> dict[str, object]:
+        candidates = [
             d
             for d in objects
-            if d and d["kind"] == "Ingress" and d["metadata"]["name"] == "uptime-kuma"
+            if d
+            and d.get("kind") == "Ingress"
+            and _child(d, "metadata").get("name") == "uptime-kuma"
         ]
+        (obj,) = candidates
         return obj
 
     key = "homelab.alchemmist.xyz/public-web"
     expected = docs(parameters(omit={"publicStatusHost"}))
-    labels = reader(expected)["metadata"].setdefault("labels", {})
+    meta = _child(reader(expected), "metadata")
+    labels = cast("dict[str, object]", meta.setdefault("labels", {}))
     assert key not in labels
     labels[key] = "true"
     current = docs(options)
     assert expected == current
-    (rule,) = reader(current)["spec"]["rules"]
+    (rule,) = _kids(_child(reader(current), "spec"), "rules")
     assert rule["host"] == "status.alchemmist.xyz"
-    (route,) = rule["http"]["paths"]
-    assert route["backend"]["service"] == {
+    (route,) = _kids(_child(rule, "http"), "paths")
+    assert _child(_child(route, "backend"), "service") == {
         "name": "public-web-kuma-proxy",
         "port": {"number": 80},
     }
     retained = [p for p in helm["parameters"] if p["name"] != "host"]
-    assert [p["value"] for p in retained if p["name"] == "publicStatusHost"] == [
-        rule["host"]
-    ]
+    assert [p["value"] for p in retained if p["name"] == "publicStatusHost"] == [rule["host"]]
     mismatched = parameters(omit={"host"})
     changed = reader(docs([*mismatched, "--set-string", "host=other.invalid"]))
-    assert changed["spec"]["rules"][0][
-        "host"
-    ] == "other.invalid" and key not in changed["metadata"].get("labels", {})
+    assert _kids(_child(changed, "spec"), "rules")[0]["host"] == "other.invalid"
+    stale_labels = cast("dict[str, object]", _child(changed, "metadata").get("labels", {}))
+    assert key not in stale_labels
     invalid = subprocess.run(
         [*base, *options, "--set", "publicEntry.kumaPolicyProxy.enabled=false"],
         capture_output=True,
         text=True,
         check=False,
     )
-    assert invalid.returncode and "read-only policy proxy" in invalid.stderr
+    assert invalid.returncode
+    assert "read-only policy proxy" in invalid.stderr
 
 
-def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_independent() -> (
-    None
-):
+def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_independent() -> None:
     from copy import deepcopy
 
     import yaml
@@ -135,46 +143,74 @@ def test_closed_status_requires_reviewed_policy_and_keeps_host_decisions_indepen
     yes = {"closedStatus": True, "closedStatusRedirect": True}
     no = dict.fromkeys(yes, False)
     assert admission(docs, catalog) == yes
-    for kind, name, change in [
-        ("ConfigMap", "public-web-kuma-policy", lambda d: d["data"].clear()),
-        (
-            "Deployment",
-            PROXY,
-            lambda d: d["spec"]["template"]["spec"]["volumes"].clear(),
-        ),
-        ("Service", PROXY, lambda d: d["spec"]["selector"].update(app="gatus")),
-        (
-            "Deployment",
-            "gatus",
-            lambda d: d["spec"]["template"]["metadata"]["labels"].update(app=PROXY),
-        ),
-    ]:
-        clone = deepcopy(docs)
+    mutations: list[tuple[str, str, Callable[[dict[str, object]], None]]] = [
+        ("ConfigMap", "public-web-kuma-policy", _wipe_policy_config),
+        ("Deployment", PROXY, _wipe_proxy_volumes),
+        ("Service", PROXY, _repoint_proxy_selector),
+        ("Deployment", "gatus", _mislabel_gatus),
+    ]
+    for kind, name, change in mutations:
+        clone: list[dict[str, object]] = deepcopy(docs)
         change(
-            next(
-                d for d in clone if d["kind"] == kind and d["metadata"]["name"] == name
-            )
+            next(d for d in clone if d["kind"] == kind and _child(d, "metadata")["name"] == name)
         )
         assert admission(clone, catalog) == no
     for host, key in [
         (NS, "closedStatus"),
         ("kuma-admin-browser", "closedStatusRedirect"),
     ]:
-        clone = deepcopy(docs)
+        clone_ing: list[dict[str, object]] = deepcopy(docs)
         ing = next(
-            d for d in clone if d["kind"] == "Ingress" and d["metadata"]["name"] == host
+            d for d in clone_ing if d["kind"] == "Ingress" and _child(d, "metadata")["name"] == host
         )
-        ing["metadata"]["labels"].clear()
-        assert admission(clone, catalog) == {**yes, key: False}
-        ing["spec"]["rules"][0]["host"] = "*.alchemmist.xyz"
-        assert admission(clone, catalog) == no
+        _child(_child(ing, "metadata"), "labels").clear()
+        assert admission(clone_ing, catalog) == {**yes, key: False}
+        _kids(_child(ing, "spec"), "rules")[0]["host"] = "*.alchemmist.xyz"
+        assert admission(clone_ing, catalog) == no
 
 
-def _indexed(rows):
-    return {(r["kind"], r["metadata"]["name"]): r for r in rows if r}
+def _child(holder: dict[str, object], key: str) -> dict[str, object]:
+    return cast("dict[str, object]", holder[key])
 
 
-def _spread_args():
+def _kids(holder: dict[str, object], key: str) -> list[dict[str, object]]:
+    return cast("list[dict[str, object]]", holder[key])
+
+
+def _wipe_policy_config(doc: dict[str, object]) -> None:
+    cast("dict[str, object]", doc["data"]).clear()
+
+
+def _wipe_proxy_volumes(doc: dict[str, object]) -> None:
+    volumes = _pod_spec(doc)["volumes"]
+    cast("list[object]", volumes).clear()
+
+
+def _repoint_proxy_selector(doc: dict[str, object]) -> None:
+    _child(_child(doc, "spec"), "selector").update(app="gatus")
+
+
+def _mislabel_gatus(doc: dict[str, object]) -> None:
+    _child(_child(_doc_template(doc), "metadata"), "labels").update(app=KUMA_PROXY)
+
+
+def _doc_template(doc: dict[str, object]) -> dict[str, object]:
+    return _child(_child(doc, "spec"), "template")
+
+
+def _pod_spec(doc: dict[str, object]) -> dict[str, object]:
+    return _child(_doc_template(doc), "spec")
+
+
+def _indexed(
+    rows: list[dict[str, object]],
+) -> dict[tuple[str, str], dict[str, object]]:
+    return {
+        (cast("str", r["kind"]), cast("str", _child(r, "metadata")["name"])): r for r in rows if r
+    }
+
+
+def _spread_args() -> list[str]:
     from ci.quality.closed_status_owner import NS
     from ci.quality.public_web import ROOT
 
@@ -199,17 +235,22 @@ def test_spread_changes_only_proxy_placement_not_gatus_or_any_route() -> None:
 
     selected = _indexed(owner_objects())
     args = _spread_args()
-    fallback = _indexed(yaml.safe_load_all(subprocess.check_output(args)))
-    new = selected["Deployment", PROXY]["spec"]
-    old = fallback["Deployment", PROXY]["spec"]
-    assert new["replicas"] == 2 and old["replicas"] == 1
+    fallback_render = list(yaml.safe_load_all(subprocess.check_output(args)))
+    fallback = _indexed([d for d in fallback_render if d])
+    new = _child(selected[("Deployment", PROXY)], "spec")
+    old = _child(fallback[("Deployment", PROXY)], "spec")
+    assert new["replicas"] == SPREAD_REPLICAS
+    assert old["replicas"] == 1
     new["replicas"] = 1
-    assert new.pop("minReadySeconds") == 5 and new.pop("strategy") == {
+    min_ready = new.pop("minReadySeconds")
+    strategy = new.pop("strategy")
+    assert min_ready == MIN_READY_SECONDS
+    assert strategy == {
         "type": "RollingUpdate",
         "rollingUpdate": {"maxUnavailable": 1, "maxSurge": 1},
     }
-    pod = new["template"]["spec"]
-    labels = new["template"]["metadata"]["labels"]
+    pod = _child(_child(new, "template"), "spec")
+    labels = _child(_child(_child(new, "template"), "metadata"), "labels")
     spread = "homelab.alchemmist.xyz/status-proxy-replica"
     assert labels.pop(spread) == "spread"
     assert pod.pop("affinity") == {
@@ -243,10 +284,11 @@ def test_spread_changes_only_proxy_placement_not_gatus_or_any_route() -> None:
     invalid = subprocess.run(
         [*args, "--set-string", SPREAD + "=false"], capture_output=True, check=False
     )
-    assert invalid.returncode and b"must be boolean" in invalid.stderr
+    assert invalid.returncode
+    assert b"must be boolean" in invalid.stderr
 
 
-def test_optional_three_site_spread_changes_only_three_placement_fields():
+def test_optional_three_site_spread_changes_only_three_placement_fields() -> None:
     import subprocess
 
     import yaml
@@ -258,8 +300,9 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
     args = _spread_args()
     baseline = _indexed(owner_objects())
 
-    def render(*flags):
-        return _indexed(yaml.safe_load_all(subprocess.check_output([*args, *flags])))
+    def render(*flags: str) -> dict[tuple[str, str], dict[str, object]]:
+        rendered = list(yaml.safe_load_all(subprocess.check_output([*args, *flags])))
+        return _indexed([d for d in rendered if d])
 
     spread = ["--set", SPREAD + "=true"]
     assert render(*spread, "--set", flag + "=false") == baseline
@@ -268,10 +311,10 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
     accepted = {"closedStatus": True, "closedStatusRedirect": True}
     assert admission(list(baseline.values()), catalog) == accepted
     assert admission(list(three.values()), catalog) == dict.fromkeys(accepted, False)
-    spec = three["Deployment", PROXY]["spec"]
-    assert spec["replicas"] == 3
+    spec = _child(three[("Deployment", PROXY)], "spec")
+    assert spec["replicas"] == THREE_SITE_REPLICAS
     spec["replicas"] = 2
-    pod = spec["template"]["spec"]
+    pod = _child(_child(spec, "template"), "spec")
     assert "nodeSelector" not in pod
     assert pod.pop("tolerations") == [
         {
@@ -281,10 +324,12 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
             "effect": "NoSchedule",
         }
     ]
-    terms = pod["affinity"]["nodeAffinity"][
-        "requiredDuringSchedulingIgnoredDuringExecution"
-    ]["nodeSelectorTerms"]
-    nodes = terms[0]["matchExpressions"][0]["values"]
+    affinity_root = _child(pod, "affinity")
+    node_affinity = _child(affinity_root, "nodeAffinity")
+    required = _child(node_affinity, "requiredDuringSchedulingIgnoredDuringExecution")
+    selector_terms = _kids(required, "nodeSelectorTerms")
+    expressions = _kids(selector_terms[0], "matchExpressions")
+    nodes = cast("list[str]", expressions[0]["values"])
     assert nodes == ["socrat-0", "socrat-2", "socrat-4"]
     nodes.pop()
     assert three == baseline
@@ -293,4 +338,5 @@ def test_optional_three_site_spread_changes_only_three_placement_fields():
         ([*spread, "--set-string", flag + "=false"], b"must be boolean"),
     ]:
         result = subprocess.run([*args, *opts], capture_output=True, check=False)
-        assert result.returncode and reason in result.stderr
+        assert result.returncode
+        assert reason in result.stderr

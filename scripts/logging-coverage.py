@@ -13,7 +13,7 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import cast
+from typing import TypedDict, cast
 
 SAFE = re.compile(r"[A-Za-z0-9_.@:-]{1,253}")
 SEVERITIES = {"trace", "debug", "info", "warn", "error", "fatal", "unknown"}
@@ -27,43 +27,65 @@ LABELS = {
     "audit_unit",
 }
 GROUP = ",".join(sorted(LABELS))
+MAX_SERIES = 10_000
+BODY_BUDGET = 8 * 1024 * 1024
+READ_LIMIT = BODY_BUDGET + 1
+
+
+class Observation(TypedDict):
+    """One aggregated metadata point with its validated labels."""
+
+    labels: dict[str, object]
+    count: float
+
+
+def _mapping(value: object) -> dict[str, object]:
+    """Narrow one JSON value to its mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _mappings(value: object) -> list[dict[str, object]]:
+    """Narrow one JSON value to its list of mappings."""
+    return cast("list[dict[str, object]]", value)
 
 
 def query(selector: str, window: int) -> str:
+    """Build one bounded Loki metadata aggregation for the reviewed labels."""
     # Extract structured metadata before aggregation, without returning any log lines.
+    label_format = (
+        ' | label_format audit_pod="{{.k8s_pod_name}}", '
+        'audit_container="{{.k8s_container_name}}", '
+        'audit_unit="{{.systemd_unit}}" ['
+    )
     return (
-        "sum by ("
-        + GROUP
-        + ") (count_over_time("
-        + selector
-        + ' | label_format audit_pod="{{.k8s_pod_name}}", audit_container="{{.k8s_container_name}}", audit_unit="{{.systemd_unit}}" ['
-        + str(window)
-        + "s]))"
+        "sum by (" + GROUP + ") (count_over_time(" + selector + label_format + str(window) + "s]))"
     )
 
 
-def validate(document) -> list[dict[str, object]]:
+def validate(document: object) -> list[Observation]:
+    """Reject unsafe or partial metadata responses before any classification."""
+    doc = _mapping(document)
     if (
-        document.get("status") != "success"
-        or document.get("warnings")
-        or document.get("data", {}).get("resultType") != "vector"
+        doc.get("status") != "success"
+        or doc.get("warnings")
+        or _mapping(doc.get("data", {})).get("resultType") != "vector"
     ):
         msg = "Invalid or partial metadata response"
         raise ValueError(msg)
-    points = document["data"]["result"]
-    if len(points) > 10000:
+    points = _mappings(_mapping(doc["data"])["result"])
+    if len(points) > MAX_SERIES:
         msg = "Series budget exceeded"
         raise ValueError(msg)
-    clean = []
+    clean: list[Observation] = []
     for point in points:
-        labels = point["metric"]
+        labels = _mapping(point["metric"])
         if any(
             k not in LABELS or not isinstance(v, str) or (v and not SAFE.fullmatch(v))
             for k, v in labels.items()
         ):
             msg = "Unsafe metadata"
             raise ValueError(msg)
-        count = float(point["value"][1])
+        count = float(cast("tuple[object, float]", point["value"])[1])
         if not math.isfinite(count) or count < 0:
             msg = "Invalid count"
             raise ValueError(msg)
@@ -71,39 +93,42 @@ def validate(document) -> list[dict[str, object]]:
     return clean
 
 
-def inventory(pods, workloads, hosts) -> list[dict[str, object]]:
-    sources = []
-    for pod in pods.get("items", []):
-        meta, spec = pod["metadata"], pod["spec"]
+def inventory(
+    pods: object, workloads: object, hosts: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    """Assemble the full coverage denominator from pods, controllers and hosts."""
+    sources: list[dict[str, object]] = []
+    for pod in _mappings(_mapping(pods).get("items", [])):
+        meta, spec = _mapping(pod["metadata"]), _mapping(pod["spec"])
         for kind in ("containers", "initContainers", "ephemeralContainers"):
-            for container in spec.get(kind, []):
-                sources.append(
-                    {
-                        "kind": "container",
-                        "namespace": meta["namespace"],
-                        "pod": meta["name"],
-                        "container": container["name"],
-                        "containerType": kind,
-                        "exists": True,
-                        "emission": "unknown",
-                        "phase": pod.get("status", {}).get("phase", "Unknown"),
-                    }
-                )
+            sources.extend(
+                {
+                    "kind": "container",
+                    "namespace": meta["namespace"],
+                    "pod": meta["name"],
+                    "container": container["name"],
+                    "containerType": kind,
+                    "exists": True,
+                    "emission": "unknown",
+                    "phase": _mapping(pod.get("status", {})).get("phase", "Unknown"),
+                }
+                for container in _mappings(spec.get(kind, []))
+            )
     # Controllers without pods must not disappear from the coverage denominator.
-    for obj in workloads.get("items", []):
-        sources.append(
-            {
-                "kind": "workload",
-                "namespace": obj["metadata"]["namespace"],
-                "name": obj["metadata"]["name"],
-                "workloadKind": obj["kind"],
-                "exists": True,
-                "emission": "unknown",
-            }
-        )
+    sources.extend(
+        {
+            "kind": "workload",
+            "namespace": _mapping(obj["metadata"])["namespace"],
+            "name": _mapping(obj["metadata"])["name"],
+            "workloadKind": obj["kind"],
+            "exists": True,
+            "emission": "unknown",
+        }
+        for obj in _mappings(_mapping(workloads).get("items", []))
+    )
     for host in hosts:
         if set(host) - {"host", "unit", "exists", "emission"} or not all(
-            SAFE.fullmatch(host[k]) for k in ("host", "unit")
+            SAFE.fullmatch(cast("str", host[k])) for k in ("host", "unit")
         ):
             msg = "Invalid host registry"
             raise ValueError(msg)
@@ -124,7 +149,7 @@ def inventory(pods, workloads, hosts) -> list[dict[str, object]]:
     return sources
 
 
-def host_registry(snapshots) -> list[dict[str, object]]:
+def host_registry(snapshots: object) -> list[dict[str, object]]:
     """Normalize reviewed Ansible service_facts snapshots, never infer emission.
 
     Input: [{"host": canonical_host_name, "services": ansible_facts.services}].
@@ -132,13 +157,13 @@ def host_registry(snapshots) -> list[dict[str, object]]:
     """
     registry = []
     seen = set()
-    for snapshot in snapshots:
-        host = snapshot["host"]
+    for snapshot in _mappings(snapshots):
+        host: object = snapshot["host"]
         if not isinstance(host, str) or not SAFE.fullmatch(host):
             msg = "Invalid inventory host"
             raise ValueError(msg)
-        for unit, facts in snapshot["services"].items():
-            if facts.get("source") != "systemd" or not unit.endswith(".service"):
+        for unit, facts in _mapping(snapshot["services"]).items():
+            if _mapping(facts).get("source") != "systemd" or not unit.endswith(".service"):
                 continue
             if not SAFE.fullmatch(unit) or (host, unit) in seen:
                 msg = "Invalid or duplicate inventory unit"
@@ -148,7 +173,8 @@ def host_registry(snapshots) -> list[dict[str, object]]:
     return registry
 
 
-def canonical_identity(source, labels) -> bool:
+def canonical_identity(source: dict[str, object], labels: dict[str, object]) -> bool:
+    """Decide whether one observed point carries its canonical identity labels."""
     required: tuple[str, ...] = ("host_name", "service_name")
     if source["kind"] == "container":
         required += ("k8s_namespace_name", "audit_pod", "audit_container")
@@ -162,7 +188,8 @@ def canonical_identity(source, labels) -> bool:
     )
 
 
-def matches(source, labels) -> bool:
+def matches(source: dict[str, object], labels: dict[str, object]) -> bool:
+    """Report whether one observed point belongs to the given source."""
     if source["kind"] == "container":
         return all(
             labels.get(k) == source[v]
@@ -180,7 +207,12 @@ def matches(source, labels) -> bool:
     return False
 
 
-def assess(sources, recent, hour) -> list[dict[str, object]]:
+def assess(
+    sources: list[dict[str, object]],
+    recent: list[Observation],
+    hour: list[Observation],
+) -> list[dict[str, object]]:
+    """Classify every source against fresh and one-hour observation windows."""
     rows = []
     for source in sources:
         fresh = [p for p in recent if p["count"] > 0 and matches(source, p["labels"])]
@@ -206,7 +238,8 @@ def assess(sources, recent, hour) -> list[dict[str, object]]:
     return rows
 
 
-def kubectl(resource) -> dict[str, object]:
+def kubectl(resource: str) -> dict[str, object]:
+    """Read one kind of cluster resource list via the read-only kubectl client."""
     result = subprocess.run(
         [
             "kubectl",
@@ -219,6 +252,7 @@ def kubectl(resource) -> dict[str, object]:
         ],
         capture_output=True,
         timeout=20,
+        check=False,
     )
     if result.returncode:
         msg = "Read-only inventory request failed"
@@ -226,17 +260,19 @@ def kubectl(resource) -> dict[str, object]:
     return cast("dict[str, object]", json.loads(result.stdout))
 
 
-def fetch(base, context, selector, window) -> list[dict[str, object]]:
+def fetch(base: str, context: ssl.SSLContext, selector: str, window: int) -> list[Observation]:
+    """Fetch one bounded metadata aggregation over the private mTLS connection."""
     url = base + "/loki/api/v1/query?" + urllib.parse.urlencode({"query": query(selector, window)})
     with urllib.request.urlopen(url, context=context, timeout=15) as response:
-        body = response.read(8 * 1024 * 1024 + 1)
-    if len(body) > 8 * 1024 * 1024:
+        body = response.read(READ_LIMIT)
+    if len(body) > BODY_BUDGET:
         msg = "Response budget exceeded"
         raise ValueError(msg)
     return validate(json.loads(body))
 
 
 def main() -> None:
+    """Run the metadata-only acceptance and write its gate report."""
     parser = argparse.ArgumentParser(description=__doc__)
     hosts = parser.add_mutually_exclusive_group(required=True)
     hosts.add_argument(
@@ -269,7 +305,7 @@ def main() -> None:
         context = ssl.create_default_context(cafile=str(args.tls_dir / "ca.crt"))
         context.load_cert_chain(str(args.tls_dir / "client.crt"), str(args.tls_dir / "client.key"))
         # Exactly four bounded queries, at most two concurrent. No retries.
-        jobs = [
+        jobs: list[tuple[str, int]] = [
             (selector, seconds)
             for seconds in (600, 3600)
             for selector in ('{k8s_namespace_name!=""}', '{host_name!=""}')

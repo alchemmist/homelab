@@ -14,15 +14,19 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "credential", ROOT / "ansible/scripts/netbird-node-credential.py"
 )
+if spec is None or spec.loader is None:
+    failure = "credential helper missing for test"
+    raise SystemExit(failure)
 c = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(c)
+EXPECTED_ISSUED_ID = "new-id"
 
 
 class CredentialTest(unittest.TestCase):
     """Exercise NetBird node credential renewal against a fake runtime."""
 
     def setup_runtime(
-        self, folder, days
+        self, folder: Path, days: int
     ) -> tuple[type, list[tuple[str, str]], list[dict[str, object]]]:
         """Install a fixture credential and build a patched API runtime."""
         old = {
@@ -44,10 +48,13 @@ class CredentialTest(unittest.TestCase):
         ]
 
         class Runtime:
-            def __init__(self, root, config) -> None:
+            def __init__(self, root: Path, config: dict[str, object]) -> None:
+                """Keep the reviewed runtime constructor signature; both unused."""
+                del root, config
                 self.auth = dict(old)
 
-            def api(self, method, path, _body=None):
+            def api(self, method: str, path: str, _body: dict[str, object] | None = None) -> object:
+                """Record the call sequence and answer from the fixture fixtures."""
                 calls.append((method, path))
                 if method == "GET":
                     return users
@@ -64,7 +71,8 @@ class CredentialTest(unittest.TestCase):
                 if method == "DELETE":
                     # On-disk new credential is verified and committed before old revocation.
                     assert (
-                        json.loads((folder / "credential.json").read_text())["token_id"] == "new-id"
+                        json.loads((folder / "credential.json").read_text())["token_id"]
+                        == EXPECTED_ISSUED_ID
                     )
                 return None
 
@@ -109,7 +117,10 @@ class CredentialTest(unittest.TestCase):
                 users[0][field] = value
                 with (
                     patch.object(c.mod, "Runtime", runtime),
-                    pytest.raises(ValueError),
+                    pytest.raises(
+                        ValueError,
+                        match=r"^bound service account changed; no automatic role repair$",
+                    ),
                 ):
                     c.renew(folder, {})
                 assert calls == [("GET", "users")]
@@ -119,10 +130,18 @@ class CredentialTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             folder = Path(t)
             (folder / "credential-intent.json").write_text("{}")
-            with pytest.raises(ValueError):
+            with pytest.raises(
+                ValueError, match=r"^uncertain prior credential operation; inspect locally$"
+            ):
                 c.renew(folder, {})
 
     def test_missing_credential_needs_explicit_bootstrap(self) -> None:
         """A missing credential requires explicit bootstrap."""
-        with tempfile.TemporaryDirectory() as t, pytest.raises(ValueError):
+        with (
+            tempfile.TemporaryDirectory() as t,
+            pytest.raises(
+                ValueError,
+                match=r"^initial credential needs explicit trusted bootstrap-token-file$",
+            ),
+        ):
             c.renew(Path(t), {})

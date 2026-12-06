@@ -4,16 +4,40 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _g(payload: object) -> "dict[str, object]":
+    """Narrow one rendered manifest fragment to a mapping."""
+    if not isinstance(payload, dict):
+        failure = f"expected a mapping, got {type(payload).__name__}"
+        raise TypeError(failure)
+    return cast("dict[str, object]", payload)
+
+
+def _l(payload: object) -> "list[object]":
+    """Narrow one rendered manifest fragment to a list."""
+    if not isinstance(payload, list):
+        failure = f"expected a list, got {type(payload).__name__}"
+        raise TypeError(failure)
+    return cast("list[object]", payload)
+
+
+def _pod_spec(doc: "dict[str, object]") -> "dict[str, object]":
+    """Return the pod spec block of one rendered workload manifest."""
+    template = _g(_g(doc["spec"])["template"])
+    return _g(template["spec"])
+
+
 class FullServiceBundleTests(unittest.TestCase):
     """Render the SPI full-service bundle chart for inspection."""
 
-    def render(self, bundled=False) -> dict[tuple[str, str, str], dict[str, object]]:
+    def render(self, *, bundled: bool = False) -> "dict[tuple[str, str, str], dict[str, object]]":
+        """Render the bundle chart either full-service or split into subsidiaries."""
         args = [
             "helm",
             "template",
@@ -39,69 +63,68 @@ class FullServiceBundleTests(unittest.TestCase):
                 "--set",
                 "image.digest=sha256:" + "a" * 64,
             ]
+        documents = [
+            cast("dict[str, object]", item)
+            for item in yaml.safe_load_all(subprocess.check_output(args, timeout=60))
+            if isinstance(item, dict)
+        ]
         return {
             (
-                x["kind"],
-                x["metadata"].get("namespace", "automation"),
-                x["metadata"]["name"],
-            ): x
-            for x in yaml.safe_load_all(subprocess.check_output(args))
-            if x
+                str(doc["kind"]),
+                str(_g(doc["metadata"]).get("namespace", "automation")),
+                str(_g(doc["metadata"])["name"]),
+            ): doc
+            for doc in documents
         }
 
     def test_same_release_image_for_backend_frontend_and_scoped_broker(self) -> None:
-        docs = self.render(True)
+        docs = self.render(bundled=True)
         image = "harbor.socrat.alchemmist.xyz/homelab/spi-triage@sha256:" + "a" * 64
         for name in ("spi-triage", "spi-queue-ui"):
-            pod = docs["Deployment", "automation", name]["spec"]["template"]["spec"]
-            assert pod["containers"][0]["image"] == image
-            assert not any(v["name"] in ("code", "ui") for v in pod["volumes"])
-        pod = docs["CronJob", "pr-agent", "spi-github-broker"]["spec"]["jobTemplate"]["spec"][
-            "template"
-        ]["spec"]
-        assert pod["containers"][0]["image"] == image
+            pod = _pod_spec(docs["Deployment", "automation", name])
+            assert _g(_l(pod["containers"])[0])["image"] == image
+            assert not any(_g(v)["name"] in ("code", "ui") for v in _l(pod["volumes"]))
+        broker = docs["CronJob", "pr-agent", "spi-github-broker"]
+        job_template = _g(_g(broker["spec"])["jobTemplate"])
+        pod = _g(_g(_g(job_template["spec"])["template"])["spec"])
+        assert _g(_l(pod["containers"])[0])["image"] == image
         assert "volumes" not in pod
         assert ("ConfigMap", "automation", "spi-triage-code") not in docs
         assert ("ConfigMap", "pr-agent", "spi-github-broker-code") not in docs
         assert ("ConfigMap", "automation", "spi-queue-ui") not in docs
 
     def test_queue_identity_is_not_replaced_or_exposed_to_web(self) -> None:
-        docs = self.render(True)
+        docs = self.render(bundled=True)
         dep = docs["Deployment", "automation", "spi-triage"]
-        assert dep["spec"]["replicas"] == 1
-        assert dep["spec"]["strategy"] == {"type": "Recreate"}
-        pod = dep["spec"]["template"]["spec"]
+        assert _g(dep["spec"])["replicas"] == 1
+        assert _g(dep["spec"])["strategy"] == {"type": "Recreate"}
+        pod = _pod_spec(dep)
         assert {
             "name": "data",
             "persistentVolumeClaim": {"claimName": "spi-triage-socrat5"},
-        } in pod["volumes"]
-        frontend = docs["Deployment", "automation", "spi-queue-ui"]["spec"]["template"]["spec"]
+        } in list(_l(pod["volumes"]))
+        frontend = _pod_spec(docs["Deployment", "automation", "spi-queue-ui"])
         assert not frontend["automountServiceAccountToken"]
-        assert "envFrom" not in frontend["containers"][0]
+        assert "envFrom" not in _g(_l(frontend["containers"])[0])
         assert frontend["volumes"] == [
             {
                 "name": "queue-control",
                 "secret": {"secretName": "spi-queue-control", "defaultMode": 288},
             }
         ]
-        assert (
-            "Delete=false"
-            in docs["PersistentVolumeClaim", "automation", "spi-triage-data"]["metadata"][
-                "annotations"
-            ]["argocd.argoproj.io/sync-options"]
+        pvc = docs["PersistentVolumeClaim", "automation", "spi-triage-data"]
+        sync_options = str(
+            _g(_g(pvc["metadata"])["annotations"])["argocd.argoproj.io/sync-options"]
         )
+        assert "Delete=false" in sync_options
 
     def test_bundle_does_not_change_resources_credentials_fences_or_quotas(
         self,
     ) -> None:
         legacy = self.render()
-        bundled = self.render(True)
-        a = legacy["Deployment", "automation", "spi-triage"]["spec"]["template"]["spec"][
-            "containers"
-        ][0]
-        b = bundled["Deployment", "automation", "spi-triage"]["spec"]["template"]["spec"][
-            "containers"
-        ][0]
+        bundled = self.render(bundled=True)
+        a = _l(_pod_spec(legacy["Deployment", "automation", "spi-triage"])["containers"])[0]
+        b = _l(_pod_spec(bundled["Deployment", "automation", "spi-triage"])["containers"])[0]
         for field in (
             "env",
             "envFrom",
@@ -111,7 +134,7 @@ class FullServiceBundleTests(unittest.TestCase):
             "readinessProbe",
             "livenessProbe",
         ):
-            assert a[field] == b[field], field
+            assert _g(a)[field] == _g(b)[field], field
         for kind in (
             "PersistentVolumeClaim",
             "Service",
@@ -127,19 +150,28 @@ class FullServiceBundleTests(unittest.TestCase):
     def test_legacy_code_is_frozen_and_no_second_argo_publisher_exists(self) -> None:
         import hashlib
 
-        manifest = json.loads((ROOT / "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json").read_text())
-        for name, digest in manifest["backend_sha256"].items():
+        manifest = cast(
+            "dict[str, object]",
+            json.loads((ROOT / "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json").read_text()),
+        )
+        for name, digest in cast("dict[str, str]", manifest["backend_sha256"]).items():
             assert (
                 hashlib.sha256((ROOT / "charts/spi-triage/files" / name).read_bytes()).hexdigest()
                 == digest
             ), name
         assert not (ROOT / "deploy/argocd/apps/spi-queue-ui.yaml").exists()
-        app = yaml.safe_load((ROOT / "deploy/argocd/apps/spi-triage.yaml").read_text())
-        assert app["spec"]["source"]["helm"]["parameters"] == []
-        assert app["spec"]["source"]["helm"]["valueFiles"] == [
-            "../../deploy/spi-triage/values.yaml"
+        app = cast(
+            "dict[str, object]",
+            yaml.safe_load((ROOT / "deploy/argocd/apps/spi-triage.yaml").read_text()),
+        )
+        spec = _g(app["spec"])
+        source = _g(spec["source"])
+        helm = _g(source["helm"])
+        assert helm["parameters"] == []
+        assert helm["valueFiles"] == [
+            "../../deploy/spi-triage/values.yaml",
         ]
-        assert app["spec"]["project"] == "default"
+        assert spec["project"] == "default"
 
 
 if __name__ == "__main__":

@@ -4,11 +4,15 @@ import importlib.util
 import json
 import unittest
 from pathlib import Path
+from typing import override
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("retention", ROOT / "scripts/otel-loki-retention.py")
+if spec is None or spec.loader is None:
+    failure = "retention module spec could not be loaded"
+    raise ImportError(failure)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
@@ -16,6 +20,7 @@ spec.loader.exec_module(m)
 class RetentionTests(unittest.TestCase):
     """Check Loki retention policy against the deployed configuration."""
 
+    @override
     def setUp(self) -> None:
         """Load the reviewed retention policy."""
         self.policy = json.loads(m.POLICY.read_text())
@@ -45,10 +50,10 @@ class RetentionTests(unittest.TestCase):
         for value in (0, 23, 8761, True, "72", 8760):
             with self.subTest(value=value):
                 self.policy["severityHours"]["error"] = value
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match=r"\w"):
                     m.rules(self.policy)
 
-    def approval(self):
+    def approval(self) -> dict[str, object]:
         """Build a complete capacity approval record."""
         return {
             "measuredAt": "2026-11-04",
@@ -72,10 +77,10 @@ class RetentionTests(unittest.TestCase):
                 with self.subTest(level=level, value=value):
                     policy = json.loads(m.POLICY.read_text())
                     policy["severityHours"][level] = value
-                    with pytest.raises(ValueError):
+                    with pytest.raises(ValueError, match=r"\w"):
                         m.rules(policy)
         self.policy["services"] = {"example": {"debug": 337}}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"\w"):
             m.rules(self.policy)
 
     def test_capacity_gate(self) -> None:
@@ -94,7 +99,7 @@ class RetentionTests(unittest.TestCase):
             with self.subTest(key=key):
                 self.policy["capacityApproval"] = self.approval()
                 self.policy["capacityApproval"][key] = value
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match=r"\w"):
                     m.rules(self.policy)
 
     def test_unknown_and_fallback_preserved(self) -> None:
@@ -107,13 +112,13 @@ class RetentionTests(unittest.TestCase):
                 policy["severityHours"]["unknown"] = 168
             else:
                 policy["services"] = {"example": {"unknown": 168}}
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"\w"):
                 m.rules(policy)
 
     def test_reject_selector_injection(self) -> None:
         """Selector injection is rejected."""
         self.policy["services"] = {'bad"}': {"error": 336}}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"\w"):
             m.rules(self.policy)
 
 

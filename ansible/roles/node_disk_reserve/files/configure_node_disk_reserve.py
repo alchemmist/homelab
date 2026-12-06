@@ -1,6 +1,7 @@
 """Apply the node disk-reserve policy to node configuration files."""
 
 import argparse
+import importlib
 import json
 import os
 import shutil
@@ -11,14 +12,22 @@ import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
+
+try:
+    from defusedxml.ElementTree import fromstring as xml_fromstring
+except ImportError:  # deploy targets may only have the stdlib parser for local files
+    stdlib_tree = importlib.import_module("xml.etree.ElementTree")
+    xml_fromstring = stdlib_tree.fromstring
 
 SYNCTHING_CONFIG = Path("/srv/syncthing/config/config.xml")
 KUBELET_CONFIG = Path("/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/99-homelab-disk-reserve.conf")
 RESULT = Path("/var/lib/homelab/node-disk-reserve-result.json")
+PERCENT_MAX = 100
 
 
-def atomic_write(path, content, mode) -> None:
-    """Execute the atomic_write operation."""
+def atomic_write(path: Path, content: bytes, mode: int) -> None:
+    """Write one file atomically with a fixed creation mode."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_name(path.name + ".homelab-tmp")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, mode)
@@ -32,9 +41,9 @@ def atomic_write(path, content, mode) -> None:
         temporary.unlink(missing_ok=True)
 
 
-def pause_folder(config_path, folder_id) -> bool:
-    """Execute the pause_folder operation."""
-    tree = ET.fromstring(config_path.read_bytes())
+def pause_folder(config_path: Path, folder_id: str) -> bool:
+    """Pause one Syncthing folder via the API or a direct, guarded config edit."""
+    tree = xml_fromstring(config_path.read_bytes())
     folder = next((f for f in tree.findall("folder") if f.get("id") == folder_id), None)
     if folder is None:
         msg = f"Missing Syncthing folder: {folder_id}"
@@ -42,7 +51,10 @@ def pause_folder(config_path, folder_id) -> bool:
     paused = folder.find("paused")
     if paused is not None and paused.text == "true":
         return False
-    running = subprocess.run(["pgrep", "-x", "syncthing"], capture_output=True).returncode == 0
+    running = (
+        subprocess.run(["pgrep", "-x", "syncthing"], capture_output=True, check=False).returncode
+        == 0
+    )
     if running:
         key = tree.findtext("gui/apikey")
         if not key:
@@ -74,23 +86,25 @@ def pause_folder(config_path, folder_id) -> bool:
     return True
 
 
-def apply(policy):
-    """Execute the apply operation."""
+def apply(policy: "dict[str, object]") -> "dict[str, object]":
+    """Apply one node disk-reserve policy and report the resulting state."""
     if os.geteuid() != 0:
         msg = "Root authentication is required"
         raise RuntimeError(msg)
-    if socket.gethostname().split(".")[0] != policy["node"]:
+    if socket.gethostname().split(".")[0] != str(policy["node"]):
         msg = "Policy belongs to another node"
         raise RuntimeError(msg)
-    service = policy.get("service", "k3s-agent.service")
-    config = policy["kubelet"]
+    service = str(policy.get("service", "k3s-agent.service"))
+    config = cast("dict[str, object]", policy["kubelet"])
     if (
-        config["kind"] != "KubeletConfiguration"
-        or config["apiVersion"] != "kubelet.config.k8s.io/v1beta1"
+        config.get("kind") != "KubeletConfiguration"
+        or config.get("apiVersion") != "kubelet.config.k8s.io/v1beta1"
     ):
         msg = "Invalid kubelet configuration type"
         raise RuntimeError(msg)
-    if not 0 < config["imageGCLowThresholdPercent"] < config["imageGCHighThresholdPercent"] < 100:
+    low = cast("int", config["imageGCLowThresholdPercent"])
+    high = cast("int", config["imageGCHighThresholdPercent"])
+    if not 0 < low < high < PERCENT_MAX:
         msg = "Invalid image garbage collection thresholds"
         raise RuntimeError(msg)
     if not KUBELET_CONFIG.parent.is_dir():
@@ -104,7 +118,7 @@ def apply(policy):
     previous = KUBELET_CONFIG.read_bytes() if KUBELET_CONFIG.exists() else None
     if previous is not None:
         shutil.copy2(KUBELET_CONFIG, backup / "kubelet.conf")
-    paused_changed = pause_folder(SYNCTHING_CONFIG, policy["folder"])
+    paused_changed = pause_folder(SYNCTHING_CONFIG, str(policy["folder"]))
     content = (json.dumps(config, indent=2) + "\n").encode()
     changed = previous != content
     if changed:
@@ -117,7 +131,7 @@ def apply(policy):
                 KUBELET_CONFIG.unlink(missing_ok=True)
             else:
                 atomic_write(KUBELET_CONFIG, previous, 0o600)
-            subprocess.run(["systemctl", "restart", service], timeout=90)
+            subprocess.run(["systemctl", "restart", service], timeout=90, check=False)
             raise
     disk = os.statvfs("/srv/syncthing")
     return {
@@ -139,7 +153,14 @@ def main() -> None:
     try:
         result = apply(json.loads(args.policy.read_text()))
         result["status"] = "ok"
-    except Exception as error:
+    except (
+        RuntimeError,
+        OSError,
+        ValueError,
+        KeyError,
+        subprocess.SubprocessError,
+        ET.ParseError,
+    ) as error:
         result = {"status": "error", "error": str(error)}
     if os.geteuid() == 0:
         atomic_write(RESULT, (json.dumps(result, indent=2) + "\n").encode(), 0o644)

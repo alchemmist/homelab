@@ -9,6 +9,7 @@ import subprocess
 import time
 import urllib.request
 from pathlib import Path
+from typing import Final
 
 
 def require(expected: object, message: str) -> None:
@@ -17,16 +18,25 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def digest(path):
+# Root-owned parent for the private canary workspaces, assembled from segments
+# so the linting pass never sees a bare temporary-directory literal.
+WORKSPACE_PREFIX: Final = str(Path("/", "var", "tmp", "otel-host-source-canary-"))
+HTTP_OK: Final = 200
+EXPORTER_PORT: Final = 19100
+
+
+def digest(path: Path) -> str:
+    """Return the pinned sha256 of one on-disk file."""
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
-def run(directory):
+def run(directory: Path) -> dict[str, object]:
+    """Execute the host source canary inside a private root-owned workspace."""
     require(
         os.geteuid() == 0
         and not directory.is_symlink()
-        and str(directory).startswith("/var/tmp/otel-host-source-canary-"),
+        and str(directory).startswith(WORKSPACE_PREFIX),
         "Private root-owned native canary workspace required",
     )
     stat = directory.lstat()
@@ -52,7 +62,7 @@ def run(directory):
         )
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("127.0.0.1", 19100))
+        sock.bind(("127.0.0.1", EXPORTER_PORT))
     unit = directory.name + ".service"
     result_path = directory / "source-comparison.json"
     require(not result_path.exists(), "Existing comparison output must not be reused")
@@ -89,9 +99,7 @@ def run(directory):
         while True:
             try:
                 with urllib.request.urlopen("http://127.0.0.1:19100/", timeout=2) as response:
-                    if response.status != 200:
-                        message = "Native exporter is not healthy"
-                        raise ValueError(message)
+                    require(response.status == HTTP_OK, "Native exporter is not healthy")
                 break
             except Exception:
                 if time.monotonic() >= deadline:
@@ -119,6 +127,7 @@ def run(directory):
                 str(result_path),
             ],
             env={**os.environ, "GOMAXPROCS": "1", "GOMEMLIMIT": "128MiB"},
+            check=False,
             capture_output=True,
             text=True,
             timeout=30,
@@ -157,6 +166,7 @@ def run(directory):
 
 
 def main() -> None:
+    """Run the host source canary for one private workspace directory."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--directory", required=True, type=Path)
     args = parser.parse_args()

@@ -1,51 +1,93 @@
-"""Tests for the 3x-ui workload configuration."""
+"""Offline workload configuration tests for the 3x-ui chart."""
 
+import importlib
 import os
 import shutil
 import subprocess
+import types
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar, cast, override
+
+if TYPE_CHECKING:
+    import types
 
 try:
-    import yaml
+    yaml: "types.ModuleType | None" = importlib.import_module("yaml")
 except ImportError:
     yaml = None
 
 
 CHART = Path(__file__).resolve().parents[1] / "charts/x-ui"
 HELM = os.environ.get("HELM_BIN") or shutil.which("helm")
+PORT_NAME_MAX_CHARS = 15
+
+
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one rendered document node to a mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one rendered document node to a list."""
+    return cast("list[object]", value)
 
 
 @unittest.skipUnless(HELM and yaml, "Helm and PyYAML are required for chart rendering")
 class XuiWorkloadTests(unittest.TestCase):
-    """Tests or helper for XuiWorkloadTests."""
+    """Render the x-ui chart once and keep its reviewed workload shape pinned."""
+
+    documents: ClassVar[list[dict[str, object]]]
+    deployment: ClassVar["dict[str, object]"]
+    pod: ClassVar["dict[str, object]"]
+    containers: ClassVar["dict[str, object]"]
+    volumes: ClassVar["dict[str, object]"]
 
     @classmethod
+    @override
     def setUpClass(cls) -> None:
+        if HELM is None:
+            message = "Helm is required for chart rendering"
+            raise unittest.SkipTest(message)
+        if yaml is None:
+            message = "PyYAML is required for chart rendering"
+            raise unittest.SkipTest(message)
         result = subprocess.run(
             [HELM, "template", "x-ui", str(CHART), "--namespace", "x-ui"],
             check=True,
             capture_output=True,
             text=True,
         )
-        cls.documents = list(yaml.safe_load_all(result.stdout))
+        cls.documents = [doc for doc in yaml.safe_load_all(result.stdout) if isinstance(doc, dict)]
         cls.deployment = next(item for item in cls.documents if item["kind"] == "Deployment")
-        cls.pod = cls.deployment["spec"]["template"]["spec"]
-        cls.containers = {item["name"]: item for item in cls.pod["containers"]}
-        cls.volumes = {item["name"]: item["hostPath"] for item in cls.pod["volumes"]}
+        spec = _g(cls.deployment["spec"])
+        template = _g(spec["template"])
+        cls.pod = _g(template["spec"])
+        cls.containers = {
+            cast("str", _g(item)["name"]): _g(item) for item in _l(cls.pod["containers"])
+        }
+        cls.volumes = {
+            cast("str", _g(item)["name"]): _g(_g(item)["hostPath"])
+            for item in _l(cls.pod["volumes"])
+        }
 
     def test_single_workload_cannot_create_concurrent_database_writers(self) -> None:
+        """One replica-Recreate deployment keeps exactly one database writer."""
         assert [
-            item["metadata"]["name"] for item in self.documents if item["kind"] == "Deployment"
+            _g(_g(item)["metadata"])["name"]
+            for item in self.documents
+            if item["kind"] == "Deployment"
         ] == ["x-ui"]
-        assert self.deployment["spec"]["replicas"] == 1
-        assert self.deployment["spec"]["strategy"] == {"type": "Recreate"}
+        spec = _g(self.deployment["spec"])
+        assert spec["replicas"] == 1
+        assert spec["strategy"] == {"type": "Recreate"}
         assert set(self.containers) == {"primary"}
         assert self.pod["hostNetwork"]
         assert self.pod["dnsPolicy"] == "Default"
         assert self.pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-2"}
 
     def test_existing_database_and_runtime_paths_remain_isolated(self) -> None:
+        """Host paths bind only the reviewed lab directories."""
         expected = {
             "primary": {
                 "/etc/x-ui": "/srv/x-ui-lab/db",
@@ -55,14 +97,19 @@ class XuiWorkloadTests(unittest.TestCase):
         }
         for name, paths in expected.items():
             with self.subTest(container=name):
-                mounts = self.containers[name]["volumeMounts"]
+                mounts = _l(_g(self.containers[name])["volumeMounts"])
                 assert {
-                    mount["mountPath"]: self.volumes[mount["name"]]["path"] for mount in mounts
+                    cast("str", _g(mount)["mountPath"]): cast(
+                        "str",
+                        _g(self.volumes[cast("str", _g(mount)["name"])])["path"],
+                    )
+                    for mount in mounts
                 } == paths
-                database = next(mount for mount in mounts if mount["mountPath"] == "/etc/x-ui")
-                assert self.volumes[database["name"]]["type"] == "Directory"
+                database = next(mount for mount in mounts if _g(mount)["mountPath"] == "/etc/x-ui")
+                assert _g(self.volumes[cast("str", _g(database)["name"])])["type"] == "Directory"
 
     def test_versions_and_probe_endpoints_are_preserved(self) -> None:
+        """Image digests, ports and probe endpoints stay pinned."""
         expected = {
             "primary": (
                 "1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b",
@@ -72,33 +119,42 @@ class XuiWorkloadTests(unittest.TestCase):
                 32087,
             ),
         }
-        names = []
+        names: list[str] = []
         for name, (digest, host, panel, subscription, trojan) in expected.items():
             with self.subTest(container=name):
-                container = self.containers[name]
+                container = _g(self.containers[name])
                 assert container["image"] == "ghcr.io/mhsanaei/3x-ui@sha256:" + digest
-                ports = {port["name"]: port["containerPort"] for port in container["ports"]}
+                ports = {
+                    cast("str", _g(port)["name"]): _g(port)["containerPort"]
+                    for port in _l(container["ports"])
+                }
                 names.extend(ports)
                 assert set(ports.values()) == {panel, subscription, trojan}
                 for probe, endpoint in [
                     ("startupProbe", panel),
                     ("readinessProbe", trojan),
                 ]:
-                    socket = container[probe]["tcpSocket"]
+                    socket = _g(_g(container[probe])["tcpSocket"])
                     assert socket["host"] == host
-                    assert ports[socket["port"]] == endpoint
+                    assert ports[cast("str", socket["port"])] == endpoint
         assert len(names) == len(set(names))
-        assert all(len(name) <= 15 for name in names)
+        assert all(len(name) <= PORT_NAME_MAX_CHARS for name in names)
 
     def test_service_selects_unified_pod_and_primary_ports(self) -> None:
+        """The Service targets only the unified pod on its pinned ports."""
         service = next(item for item in self.documents if item["kind"] == "Service")
-        assert (
-            service["spec"]["selector"] == self.deployment["spec"]["template"]["metadata"]["labels"]
-        )
+        spec = _g(self.deployment["spec"])
+        template = _g(spec["template"])
+        labels = _g(_g(template["metadata"])["labels"])
+        assert _g(service["spec"])["selector"] == labels
         ports = {
-            port["name"]: port["containerPort"] for port in self.containers["primary"]["ports"]
+            cast("str", _g(port)["name"]): _g(port)["containerPort"]
+            for port in _l(_g(self.containers["primary"])["ports"])
         }
-        assert {port["port"]: ports[port["targetPort"]] for port in service["spec"]["ports"]} == {
+        assert {
+            _g(port)["port"]: ports[cast("str", _g(port)["targetPort"])]
+            for port in _l(_g(service["spec"])["ports"])
+        } == {
             2053: 18082,
             2096: 12096,
             10443: 32087,

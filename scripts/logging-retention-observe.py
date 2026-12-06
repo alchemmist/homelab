@@ -14,18 +14,36 @@ from urllib.request import urlopen
 
 QUERIES = {
     "targetUp": 'min(up{job="otel-loki",scrape_owner="otel-cluster"})',
-    "sampleAgeSeconds": 'max(time() - timestamp(loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="otel-loki"}))',
-    "lastSuccessAgeSeconds": 'max(time() - loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="otel-loki"})',
-    "retentionSuccesses": 'sum(loki_compactor_apply_retention_operation_total{job="otel-loki",status="success"})',
-    "retentionFailures": 'sum(loki_compactor_apply_retention_operation_total{job="otel-loki",status="failure"})',
-    "markerFiles": 'sum(loki_boltdb_shipper_retention_sweeper_marker_files_current{job="otel-loki"})',
-    "sweptMarkers": 'sum(loki_boltdb_shipper_retention_sweeper_marker_files_deleted_total{job="otel-loki"})',
+    "sampleAgeSeconds": (
+        "max(time() - "
+        "timestamp(loki_compactor_apply_retention_last_successful_run_timestamp_seconds"
+        '{job="otel-loki"}))'
+    ),
+    "lastSuccessAgeSeconds": (
+        "max(time() - "
+        'loki_compactor_apply_retention_last_successful_run_timestamp_seconds{job="otel-loki"})'
+    ),
+    "retentionSuccesses": (
+        'sum(loki_compactor_apply_retention_operation_total{job="otel-loki",status="success"})'
+    ),
+    "retentionFailures": (
+        'sum(loki_compactor_apply_retention_operation_total{job="otel-loki",status="failure"})'
+    ),
+    "markerFiles": (
+        'sum(loki_boltdb_shipper_retention_sweeper_marker_files_current{job="otel-loki"})'
+    ),
+    "sweptMarkers": (
+        'sum(loki_boltdb_shipper_retention_sweeper_marker_files_deleted_total{job="otel-loki"})'
+    ),
     "processStart": 'min(process_start_time_seconds{job="otel-loki"})',
     "retentionAlerts": 'count(ALERTS{alertname=~"LokiRetention.*",alertstate="firing"})',
 }
+DAY_SECONDS = 86400
+MIN_INTERVAL_SECONDS = 60
 
 
-def sample(base) -> dict[str, object]:
+def sample(base: str) -> dict[str, object]:
+    """Read one bounded metadata snapshot of the observed retention metrics."""
     metrics: dict[str, list[object]] = {}
     result: dict[str, object] = {
         "observedAtUnix": time.time(),
@@ -46,14 +64,19 @@ def sample(base) -> dict[str, object]:
 
 
 def main() -> None:
+    """Observe metadata-only retention indicators for one bounded window."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--prometheus", default="http://127.0.0.1:18099")
     p.add_argument("--duration-seconds", type=int, default=86400)
     p.add_argument("--interval-seconds", type=int, default=300)
     p.add_argument("--output", type=Path, required=True)
     args = p.parse_args()
-    if not 0 <= args.duration_seconds <= 86400 or args.interval_seconds < 60:
-        p.error("duration must be 0..86400 and interval at least60 seconds")
+    duration_ok = 0 <= args.duration_seconds <= DAY_SECONDS
+    if not duration_ok or args.interval_seconds < MIN_INTERVAL_SECONDS:
+        p.error(
+            f"duration must be 0..{DAY_SECONDS} "
+            f"and interval at least {MIN_INTERVAL_SECONDS} seconds"
+        )
     deadline = time.monotonic() + args.duration_seconds
     with args.output.open("x") as output:
         while True:

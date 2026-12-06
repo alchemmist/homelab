@@ -12,7 +12,9 @@ import os
 import socket
 import subprocess
 import tempfile
+from collections.abc import Mapping
 from pathlib import Path
+from typing import cast
 
 EXPECTED = [
     "dd if=/dev/zero of=/swap.img bs=1MiB count=512",
@@ -20,21 +22,32 @@ EXPECTED = [
     "chmod 0600 /swap.img",
     "swapon /swap.img",
 ]
-OVERRIDE = "# Managed by homelab: existing swap is activated by fstab/systemd.\n# Never recreate or reformat an active swap file at boot.\nbootcmd: []\n"
+OVERRIDE = (
+    "# Managed by homelab: existing swap is activated by fstab/systemd.\n"
+    "# Never recreate or reformat an active swap file at boot.\n"
+    "bootcmd: []\n"
+)
 DEST = Path("/etc/cloud/cloud.cfg.d/99-homelab-preserve-swap.cfg")
 RECEIPT = Path("/var/lib/homelab-recovery/20261114-cloud-init-swap")
 
 
-def require(condition, message) -> None:
+def require(condition: object, message: str) -> None:
     """Raise an error when a required condition is not met."""
     if not condition:
         raise RuntimeError(message)
 
 
-def validate(base, others, swaps, fstab, size) -> None:
-    """Perform the validate operation."""
+def validate(
+    base: Mapping[str, object],
+    others: "list[object]",
+    swaps: str,
+    fstab: str,
+    size: int,
+) -> None:
+    """Validate the provider bootcmd, active swap and fstab contract."""
     require(base.get("bootcmd") == EXPECTED, "Provider bootcmd differs; refuse")
-    require(not any("bootcmd" in d for d in others), "Another bootcmd owner exists")
+    owner_maps = cast("list[dict[str, object]]", others)
+    require(not any("bootcmd" in d for d in owner_maps), "Another bootcmd owner exists")
     rows = [line.split() for line in swaps.splitlines()[1:] if line.strip()]
     require(any(r[0] == "/swap.img" and r[1] == "file" for r in rows), "Swap is not active")
     entries = [
@@ -51,29 +64,30 @@ def validate(base, others, swaps, fstab, size) -> None:
     require(size == 512 * 1024 * 1024, "Unexpected swap file size")
 
 
-def command(argv):
-    """Perform the command operation."""
+def command(argv: "list[str]") -> str:
+    """Run one reviewed command and return its captured stdout."""
     return subprocess.run(argv, check=True, capture_output=True, text=True).stdout
 
 
-def atomic(path, text, mode) -> None:
-    """Perform the atomic operation."""
+def atomic(path: Path, text: str, mode: int) -> None:
+    """Write one file durably via the same-directory temporary and rename."""
     fd, tmp = tempfile.mkstemp(dir=path.parent)
+    tmp_path = Path(tmp)
     try:
         os.fchmod(fd, mode)
         with os.fdopen(fd, "w") as out:
             out.write(text)
             out.flush()
             os.fsync(out.fileno())
-        os.replace(tmp, path)
+        tmp_path.replace(path)
         directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
         try:
             os.fsync(directory)
         finally:
             os.close(directory)
     finally:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
+        if tmp_path.exists():
+            tmp_path.unlink()
 
 
 def main() -> None:
@@ -126,7 +140,7 @@ def main() -> None:
         print(json.dumps({"preflight": "accepted", "changes": [str(DEST)], "before": before}))
         return
     RECEIPT.mkdir(parents=True, mode=0o700)
-    os.chmod(RECEIPT, 0o700)
+    RECEIPT.chmod(0o700)
     atomic(RECEIPT / "before.json", json.dumps(before, indent=2), 0o600)
     atomic(RECEIPT / "provider-cloud.cfg.private", raw, 0o600)
     atomic(
@@ -140,6 +154,7 @@ def main() -> None:
         ["cloud-init", "single", "--name", "bootcmd", "--frequency", "always"],
         capture_output=True,
         text=True,
+        check=False,
     )
     atomic(RECEIPT / "module.private.log", result.stdout + result.stderr, 0o600)
     require(

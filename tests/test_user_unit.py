@@ -7,16 +7,32 @@ import pwd
 import subprocess
 import sys
 from pathlib import Path
+from typing import Protocol
 
 import pytest
 import yaml
 
 ROLE = Path(__file__).resolve().parents[1] / "ansible/roles/desktop_environment"
 UNIT = "caffeine-lid-inhibit.service"
+EXPECTED_MODE = 0o644
+RESTRICTED_MODE = 0o600
+
+
+class PlayRunner(Protocol):
+    """One ansible-playbook invocation bound to the synthetic home fixture."""
+
+    def __call__(
+        self,
+        *,
+        changed: bool = ...,
+        check: bool = ...,
+        fails: bool = ...,
+    ) -> list[str]: ...
 
 
 @pytest.fixture
-def desktop(tmp_path: Path):
+def desktop(tmp_path: Path) -> "tuple[Path, PlayRunner]":
+    """Execute the actual role task with a synthetic home and a fake manager."""
     # Execute the actual role task with a synthetic home; not a repository play or inventory.
     (task,) = yaml.safe_load((ROLE / "tasks/caffeine.yml").read_text())
     user = pwd.getpwuid(os.geteuid()).pw_name
@@ -83,7 +99,8 @@ def desktop(tmp_path: Path):
     path = tmp_path / "play.yml"
     path.write_text(yaml.safe_dump([play], sort_keys=False))
 
-    def run(*, changed=True, check=False, fails=False):
+    def run(*, changed: bool = True, check: bool = False, fails: bool = False) -> list[str]:
+        """Run the play once, asserting its exit verdict and unit events."""
         events.unlink(missing_ok=True)
         result = subprocess.run(
             [
@@ -101,6 +118,7 @@ def desktop(tmp_path: Path):
             text=True,
             capture_output=True,
             timeout=60,
+            check=False,
             env={
                 **os.environ,
                 "ANSIBLE_CONFIG": str(cfg),
@@ -118,23 +136,25 @@ def desktop(tmp_path: Path):
     return dest, run
 
 
-def test_user_unit_converges_before_continuation_and_leaves_handlers_queued(desktop) -> None:
+def test_user_unit_converges_before_continuation_and_leaves_handlers_queued(
+    desktop: "tuple[Path, PlayRunner]",
+) -> None:
     dest, run = desktop
     assert run(check=True) == []
     assert not list(dest.parent.iterdir())
     assert run() == ["reload", "continue", "terminal"]
-    assert dest.stat().st_mode & 0o777 == 0o644
+    assert dest.stat().st_mode & 0o777 == EXPECTED_MODE
     assert run(changed=False) == ["continue", "terminal"]
     assert run(check=True, changed=False) == []
-    dest.chmod(0o600)
+    dest.chmod(RESTRICTED_MODE)
     assert run(check=True) == []
-    assert dest.stat().st_mode & 0o777 == 0o600
+    assert dest.stat().st_mode & 0o777 == RESTRICTED_MODE
     assert run() == ["reload", "continue", "terminal"]
-    assert dest.stat().st_mode & 0o777 == 0o644
+    assert dest.stat().st_mode & 0o777 == EXPECTED_MODE
 
 
 def test_failed_reload_blocks_later_tasks_and_retries_with_unchanged_bytes(
-    desktop, tmp_path: Path
+    desktop: "tuple[Path, PlayRunner]", tmp_path: Path
 ) -> None:
     dest, run = desktop
     target = tmp_path / "overridden-unit"
@@ -156,7 +176,9 @@ def test_failed_reload_blocks_later_tasks_and_retries_with_unchanged_bytes(
     assert run(changed=False) == ["continue", "terminal"]
 
 
-def test_install_failure_never_reloads_or_runs_later_work(desktop) -> None:
+def test_install_failure_never_reloads_or_runs_later_work(
+    desktop: "tuple[Path, PlayRunner]",
+) -> None:
     dest, run = desktop
     dest.mkdir()
     assert run(fails=True) == []

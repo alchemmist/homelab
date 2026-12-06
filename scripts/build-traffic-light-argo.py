@@ -4,10 +4,12 @@
 import copy
 import json
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json"
 OUTPUT = SOURCE
+PANEL_ID = 909
 DS = {"type": "prometheus", "uid": "prometheus"}
 STATES = [
     ("Ready", 4, "#26783D"),
@@ -19,12 +21,14 @@ STATES = [
 ]
 
 
-def queries(include_root=False):
+def queries(*, include_root: bool = False) -> "tuple[str, list[tuple[str, str, str]], str]":
+    """Build the reviewed partition, per-state assertions and full strip query."""
     selector = 'job="socrat-argocd"' + ("" if include_root else ',name!="root"')
     raw = f"argocd_app_info{{{selector}}}"
     newest = f"max by(name) (timestamp({raw}))"
 
-    def latest(extra="") -> str:
+    def latest(extra: str = "") -> str:
+        """Return one freshness-gated metric expression for a label filter."""
         metric = f"argocd_app_info{{{selector}{',' + extra if extra else ''}}}"
         # Discard old label sets lingering after a state change in OTLP storage.
         return (
@@ -34,7 +38,8 @@ def queries(include_root=False):
 
     apps = f"max by(name) ({latest()})"
 
-    def state(code, extra) -> str:
+    def state(code: int, extra: str) -> str:
+        """Wrap one severity code with its freshest matching series maximum."""
         return f"({code} * max by(name) ({latest(extra)}))"
 
     # Union is left-biased after aggregation by name: exactly one code per app.
@@ -89,17 +94,21 @@ def application_query() -> str:
     return f"(({queries(include_root=True)[0]} + 1) and on() {gate}) and on() {complete}"
 
 
-def build():
-    d = copy.deepcopy(json.loads(SOURCE.read_text()))
-    panel = next(p for p in d["panels"] if p["id"] == 909)
-    had_overrides = "overrides" in panel.get("fieldConfig", {})
+def build() -> "dict[str, object]":
+    """Rebuild the dashboards strip panel while preserving owner geometry."""
+    d = cast("dict[str, object]", copy.deepcopy(json.loads(SOURCE.read_text())))
+    panels = cast("list[dict[str, object]]", d["panels"])
+    panel = next(p for p in panels if p["id"] == PANEL_ID)
+    field_config = cast("dict[str, object]", panel.get("fieldConfig", {}))
+    had_overrides = "overrides" in field_config
     grid = copy.deepcopy(panel["gridPos"])  # Owner geometry is authoritative.
     plugin_version = panel.get("pluginVersion")
-    thresholds = copy.deepcopy(panel["fieldConfig"]["defaults"].get("thresholds"))
+    defaults = cast("dict[str, object]", field_config["defaults"])
+    thresholds = copy.deepcopy(defaults.get("thresholds"))
     panel.clear()
     panel.update(
         {
-            "id": 909,
+            "id": PANEL_ID,
             "title": "",
             "transparent": True,
             "type": "bargauge",
@@ -160,7 +169,10 @@ def build():
                     "links": [
                         {
                             "title": "${__field.name}",
-                            "url": "https://argocd.socrat.alchemmist.xyz/applications/argocd/${__field.name}",
+                            "url": (
+                                "https://argocd.socrat.alchemmist.xyz"
+                                "/applications/argocd/${__field.name}"
+                            ),
                             "targetBlank": True,
                         }
                     ],
@@ -212,9 +224,13 @@ def build():
     if plugin_version is not None:
         panel["pluginVersion"] = plugin_version
     if thresholds is not None:
-        panel["fieldConfig"]["defaults"]["thresholds"] = thresholds
-    if not had_overrides and not panel["fieldConfig"].get("overrides"):
-        panel["fieldConfig"].pop("overrides", None)
+        rebuilt = cast("dict[str, object]", panel["fieldConfig"])
+        rebuilt_defaults = cast("dict[str, object]", rebuilt["defaults"])
+        rebuilt_defaults["thresholds"] = thresholds
+    if not had_overrides:
+        rebuilt = cast("dict[str, object]", panel["fieldConfig"])
+        if not rebuilt.get("overrides"):
+            rebuilt.pop("overrides", None)
     return d
 
 

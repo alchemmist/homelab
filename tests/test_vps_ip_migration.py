@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -22,6 +23,9 @@ BACKUP_DIR_MODE = 0o700
 SPEC = importlib.util.spec_from_file_location(
     "vps_migration", ROOT / "ansible/scripts/vps-ip-migration.py"
 )
+if SPEC is None or SPEC.loader is None:
+    failure = "vps migration module missing for test"
+    raise SystemExit(failure)
 M = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(M)
 OLD, NEW = "1.1.1.1", "8.8.8.8"
@@ -55,6 +59,7 @@ class AddressTests(unittest.TestCase):
 class RepositoryTests(unittest.TestCase):
     """Tests for RepositoryTests."""
 
+    @override
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -106,7 +111,7 @@ class RepositoryTests(unittest.TestCase):
         outside.write_text(OLD)
         source = self.repo / M.SOURCE_FILES[0]
         source.chmod(0o640)
-        report = M.repository(self.repo, OLD, NEW, True, self.backup)
+        report = M.repository(self.repo, OLD, NEW, apply=True, backup_root=self.backup)
         assert report["changed"]
         assert historical.read_text() == OLD
         assert outside.read_text() == OLD
@@ -115,13 +120,13 @@ class RepositoryTests(unittest.TestCase):
         assert OLD in preimage.read_text()
         assert stat.S_IMODE(preimage.stat().st_mode) == PREIMAGE_FILE_MODE
         assert stat.S_IMODE(self.backup.stat().st_mode) == BACKUP_DIR_MODE
-        again = M.repository(self.repo, OLD, NEW, True, self.backup)
+        again = M.repository(self.repo, OLD, NEW, apply=True, backup_root=self.backup)
         assert not again["changed"]
         assert len(list(self.backup.iterdir())) == 1
 
     def test_backup_must_be_outside_worktree(self) -> None:
         with pytest.raises(M.MigrationError):
-            M.repository(self.repo, OLD, NEW, True, self.repo / "private")
+            M.repository(self.repo, OLD, NEW, apply=True, backup_root=self.repo / "private")
 
     def test_third_address_anchor_fails_closed(self) -> None:
         (self.repo / "ansible/scripts/public_dns_zone.py").write_text('VPS = "9.9.9.9"\n')
@@ -147,7 +152,7 @@ class RepositoryTests(unittest.TestCase):
         path = self.repo / M.SOURCE_FILES[0]
         path.write_text(path.read_text() + "concurrent change")
         with pytest.raises(M.MigrationError):
-            M.repository(self.repo, OLD, NEW, True, self.backup)
+            M.repository(self.repo, OLD, NEW, apply=True, backup_root=self.backup)
         assert "concurrent change" in path.read_text()
         assert not self.backup.exists()
 
@@ -164,9 +169,11 @@ class RepositoryTests(unittest.TestCase):
         assert (outside / "values.yaml").read_text() == OLD
 
     def test_source_failure_leaves_stop_receipt(self) -> None:
-        with patch.object(M, "write_changes", side_effect=M.MigrationError("injected failure")):
-            with pytest.raises(M.MigrationError):
-                M.repository(self.repo, OLD, NEW, True, self.backup)
+        with (
+            patch.object(M, "write_changes", side_effect=M.MigrationError("injected failure")),
+            pytest.raises(M.MigrationError),
+        ):
+            M.repository(self.repo, OLD, NEW, apply=True, backup_root=self.backup)
         receipts = list(self.backup.glob("*/receipt.json"))
         assert len(receipts) == 1
         assert (
@@ -185,6 +192,7 @@ class RepositoryTests(unittest.TestCase):
 class DatabaseTests(unittest.TestCase):
     """Tests for DatabaseTests."""
 
+    @override
     def setUp(self) -> None:
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -232,7 +240,11 @@ class RuntimeTests(unittest.TestCase):
 
     def test_only_old_peer_endpoint_is_selected(self) -> None:
         a, b = "A" * 43 + "=", "B" * 43 + "="
-        text = f"[Peer]\nPublicKey = {a}\nEndpoint = {OLD}:51830\nAllowedIPs = 10.250.0.2/32\n[Peer]\nPublicKey = {b}\nEndpoint = 127.0.0.1:51840\n"
+        text = (
+            f"[Peer]\nPublicKey = {a}\nEndpoint = {OLD}:51830\n"
+            f"AllowedIPs = 10.250.0.2/32\n"
+            f"[Peer]\nPublicKey = {b}\nEndpoint = 127.0.0.1:51840\n"
+        )
         assert M.wg_endpoint_changes(text, OLD, NEW) == [(a, NEW + ":51830")]
         with pytest.raises(M.MigrationError):
             M.wg_endpoint_changes("[Peer]\nEndpoint = " + OLD + ":123", OLD, NEW)
@@ -263,41 +275,61 @@ class RuntimeTests(unittest.TestCase):
             "wireguard-tcp-transport-guard.service",
         ]
         states = dict(zip(services, ["activating", "inactive"], strict=True))
-        with patch.object(
-            M,
-            "run",
-            side_effect=lambda a: "auto-restart" if "SubState" in a else states[a[2]],
+
+        def fake_show(argv: list[str]) -> str:
+            """Answer systemctl probes with the recorded unit states."""
+            if "SubState" in argv:
+                return "auto-restart"
+            return states[argv[2]]
+
+        with (
+            patch.object(M, "run", side_effect=fake_show),
+            pytest.raises(M.MigrationError),
         ):
-            with pytest.raises(M.MigrationError):
-                M.service_plan(services)
+            M.service_plan(services)
+        with patch.object(M, "run", side_effect=fake_show):
             assert M.service_plan(services, states) == ([services[0]], [services[1]])
             with pytest.raises(M.MigrationError):
                 M.service_plan(services, {services[0]: "inactive"})
 
     def test_reviewed_dormant_service_becoming_active_stops(self) -> None:
-        with patch.object(M, "run", return_value="active"):
-            with pytest.raises(M.MigrationError, match="drifted"):
-                M.service_plan(["knot.service"], {"knot.service": "inactive"})
+        with (
+            patch.object(M, "run", return_value="active"),
+            pytest.raises(M.MigrationError, match="drifted"),
+        ):
+            M.service_plan(["knot.service"], {"knot.service": "inactive"})
 
     def test_wrong_host_and_unassigned_address_fail_before_files(self) -> None:
-        with patch.object(socket, "gethostname", return_value="socrat-2"):
-            with pytest.raises(M.MigrationError):
-                M.host("socrat-0", OLD, NEW)
-            with patch.object(M, "run", return_value="[]"):
-                with pytest.raises(M.MigrationError):
-                    M.host("socrat-2", OLD, NEW, require_assigned=True)
+        with (
+            patch.object(socket, "gethostname", return_value="socrat-2"),
+            pytest.raises(M.MigrationError),
+        ):
+            M.host("socrat-0", OLD, NEW)
+        with (
+            patch.object(M, "run", return_value="[]"),
+            pytest.raises(M.MigrationError),
+        ):
+            M.host("socrat-2", OLD, NEW, require_assigned=True)
 
     def test_command_failure_never_echoes_secret_stderr(self) -> None:
         fake = type("Result", (), {"returncode": 1, "stderr": "private-sentinel", "stdout": ""})()
-        with patch.object(M.subprocess, "run", return_value=fake):
-            with pytest.raises(M.MigrationError) as caught:
-                M.run(["example", "private-argument"])
+        with (
+            patch.object(M.subprocess, "run", return_value=fake),
+            pytest.raises(M.MigrationError) as caught,
+        ):
+            M.run(["example", "private-argument"])
         assert "private" not in str(caught.value)
 
     def test_guard_adds_new_before_removing_exact_old_rule(self) -> None:
         calls: list[list[str]] = []
+
+        def record(argv: list[str]) -> str:
+            """Record one audited iptables argv and report success."""
+            calls.append(argv)
+            return ""
+
         with (
-            patch.object(M, "run", side_effect=lambda a: calls.append(a) or ""),
+            patch.object(M, "run", side_effect=record),
             patch.object(M.subprocess, "run", return_value=type("R", (), {"returncode": 0})()),
         ):
             M.refresh_guard(

@@ -12,6 +12,7 @@ from typing import override
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+RECEIVE_ATTEMPTS = 2
 
 
 def _mapping(value: object) -> dict[str, object]:
@@ -28,6 +29,12 @@ def _documents(value: object) -> list[dict[str, object]]:
     return documents
 
 
+def _text(value: object) -> str:
+    """Return the assert-verified string view of a parsed YAML value."""
+    assert isinstance(value, str)
+    return value
+
+
 def _mapping_path(document: dict[str, object], *keys: str) -> dict[str, object]:
     """Walk nested mappings of a parsed document and return the final mapping."""
     value: object = document
@@ -38,6 +45,9 @@ def _mapping_path(document: dict[str, object], *keys: str) -> dict[str, object]:
 
 class Worker5MigrationTest(unittest.TestCase):
     """Check the n8n migration to worker node 5 renders safely."""
+
+    values: dict[str, object]
+    docs: list[dict[str, object]]
 
     @classmethod
     @override
@@ -60,10 +70,12 @@ class Worker5MigrationTest(unittest.TestCase):
             )
         )
 
-    def resource(self, kind, name) -> dict[str, object]:
+    def resource(self, kind: str, name: str) -> dict[str, object]:
         """Return the rendered document of the given kind and name."""
         document: dict[str, object] = next(
-            d for d in self.docs if d and d["kind"] == kind and d["metadata"]["name"] == name
+            d
+            for d in self.docs
+            if d and d["kind"] == kind and _text(_mapping(d["metadata"])["name"]) == name
         )
         return document
 
@@ -106,9 +118,9 @@ class Worker5MigrationTest(unittest.TestCase):
 
     def test_recovery_is_separate_retained_and_node_affine(self) -> None:
         """Recovery storage is separate, retained and node-affine."""
-        config = self.values["recoveryStorage"]
+        config = _mapping(self.values["recoveryStorage"])
         assert config["name"] != "n8n-socrat5"
-        pv = _mapping(self.resource("PersistentVolume", config["name"])["spec"])
+        pv = _mapping(self.resource("PersistentVolume", _text(config["name"]))["spec"])
         assert pv["persistentVolumeReclaimPolicy"] == "Retain"
         assert _mapping(pv["local"])["path"] == config["path"]
         assert _mapping(pv["claimRef"])["name"] == config["name"]
@@ -116,7 +128,7 @@ class Worker5MigrationTest(unittest.TestCase):
         terms = _documents(required["nodeSelectorTerms"])
         affinity = _documents(_mapping(terms[0])["matchExpressions"])[0]
         assert affinity["values"] == [config["nodeName"]]
-        pvc = self.resource("PersistentVolumeClaim", config["name"])
+        pvc = self.resource("PersistentVolumeClaim", _text(config["name"]))
         assert _mapping(pvc["spec"])["volumeName"] == config["name"]
         assert (
             _mapping(_mapping(pvc["metadata"])["annotations"])["argocd.argoproj.io/sync-options"]
@@ -152,12 +164,12 @@ class Worker5MigrationTest(unittest.TestCase):
             for x in docs
             if x
             and x["kind"] == "PersistentVolume"
-            and x["metadata"]["name"] == self.values["recoveryStorage"]["name"]
+            and x["metadata"]["name"] == _mapping(self.values["recoveryStorage"])["name"]
         )
         expr = recovery["spec"]["nodeAffinity"]["required"]["nodeSelectorTerms"][0][
             "matchExpressions"
         ][0]
-        assert expr["values"] == [self.values["recoveryStorage"]["nodeName"]]
+        assert expr["values"] == [_mapping(self.values["recoveryStorage"])["nodeName"]]
 
     def test_receiver_rejects_commands_and_uses_private_append_versions(self) -> None:
         """The receiver rejects commands and appends private versions."""
@@ -169,6 +181,7 @@ class Worker5MigrationTest(unittest.TestCase):
                 env=env,
                 input=b"not an archive",
                 capture_output=True,
+                check=False,
             )
             assert p.returncode != 0
             env["SSH_ORIGINAL_COMMAND"] = "receive-n8n-backup"
@@ -178,18 +191,19 @@ class Worker5MigrationTest(unittest.TestCase):
                     member = tarfile.TarInfo(name)
                     member.size = 4
                     archive.addfile(member, io.BytesIO(b"test"))
-            for _ in range(2):
+            for _ in range(RECEIVE_ATTEMPTS):
                 p = subprocess.run(
                     ["python3", str(receiver)],
                     env=env,
                     input=content.getvalue(),
                     capture_output=True,
+                    check=False,
                 )
                 assert p.returncode == 0, p.stderr
             archives = list((Path(home) / "backups/n8n").glob("*.tar.gz"))
-            assert len(archives) == 2
+            assert len(archives) == RECEIVE_ATTEMPTS
             assert all(p.stat().st_mode & 63 == 0 for p in archives)
-            assert len(list(archives[0].parent.glob("*.sha256"))) == 2
+            assert len(list(archives[0].parent.glob("*.sha256"))) == RECEIVE_ATTEMPTS
 
     def test_only_named_local_claim_is_admitted(self) -> None:
         """Only the named local claim is admitted by the policy."""

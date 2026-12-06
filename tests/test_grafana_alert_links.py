@@ -12,20 +12,39 @@ MODULE_PATH = (
     / "ansible/roles/monitoring_k3s/files/resolve_alert_links.py"
 )
 SPEC = importlib.util.spec_from_file_location("resolve_alert_links", MODULE_PATH)
+if SPEC is None or SPEC.loader is None:
+    failure = "alert link resolver module missing for test"
+    raise SystemExit(failure)
 LINKS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(LINKS)
 
 RULE = {
     "name": "SocratNodeResourceContention",
     "type": "alerting",
-    "query": 'socrat:node_pressure_waiting:ratio5m{resource="cpu"} > 0.25 or socrat:node_pressure_waiting:ratio5m{resource=~"memory|io"} > 0.1',
+    "query": (
+        'socrat:node_pressure_waiting:ratio5m{resource="cpu"} > 0.25 or '
+        'socrat:node_pressure_waiting:ratio5m{resource=~"memory|io"} > 0.1'
+    ),
     "labels": {"severity": "warning"},
     "annotations": {
-        "description": "Node {{ $labels.node }} has sustained {{ $labels.resource }} PSI some pressure for 10m: above 50% for CPU or 25% for memory or I/O, averaged over 5m. This measures time with at least one stalled task, not resource utilization or Kubernetes eviction pressure.",
-        "rancher_url": "https://rancher.socrat.alchemmist.xyz/dashboard/c/local/explorer/node/{{ $labels.node }}",
+        "description": (
+            "Node {{ $labels.node }} has sustained {{ $labels.resource }} PSI some "
+            "pressure for 10m: above 50% for CPU or 25% for memory or I/O, "
+            "averaged over 5m. This measures time with at least one stalled "
+            "task, not resource utilization or Kubernetes eviction pressure."
+        ),
+        "rancher_url": (
+            "https://rancher.socrat.alchemmist.xyz/dashboard/c/local/explorer/"
+            "node/{{ $labels.node }}"
+        ),
         "summary": "Tasks are persistently waiting for a node resource.",
     },
 }
+
+
+JS_HASH_EMOJI = 1772899
+JS_HASH_HELLO_WORLD = 1794106052
+DISTINCT_ALERT_LINKS = 3
 
 
 class AlertLinksTest(unittest.TestCase):
@@ -45,12 +64,14 @@ class AlertLinksTest(unittest.TestCase):
     def test_expression_change_changes_fingerprint(self) -> None:
         """Treat expression changes as fingerprint changes only with provenance."""
         assert LINKS.rule_hash(RULE) != LINKS.rule_hash(dict(RULE, query="up == 0"))
-        assert LINKS.rule_hash(RULE, True) == LINKS.rule_hash(dict(RULE, query="up == 0"), True)
+        assert LINKS.rule_hash(RULE, primary=True) == LINKS.rule_hash(
+            dict(RULE, query="up == 0"), primary=True
+        )
 
     def test_javascript_utf16_hash(self) -> None:
         """Match the JavaScript string hash over UTF-16 code units."""
-        assert LINKS.js_hash("😀") == 1772899
-        assert LINKS.js_hash("hello world") == 1794106052
+        assert LINKS.js_hash("😀") == JS_HASH_EMOJI
+        assert LINKS.js_hash("hello world") == JS_HASH_HELLO_WORLD
 
     def test_native_escaping(self) -> None:
         """Escape file and group names the same way as upstream."""
@@ -71,8 +92,11 @@ class AlertLinksTest(unittest.TestCase):
                     "id": 1,
                     "targets": [
                         {
-                            "expr": 'ALERTS{alertname=~"SocratNodeResourceContention|Other"} or ALERTS{alertname="Other"} or up{alertname="Unrelated"}'
-                        }
+                            "expr": (
+                                'ALERTS{alertname=~"SocratNodeResourceContention|Other"} or '
+                                'ALERTS{alertname="Other"} or up{alertname="Unrelated"}'
+                            )
+                        },
                     ],
                 }
             ]
@@ -81,8 +105,8 @@ class AlertLinksTest(unittest.TestCase):
             "data": {"groups": [{"name": "group", "file": "/x", "rules": [RULE, other, warning]}]}
         }
         links = LINKS.resolve(dashboard, response, {})["nodeAlertLinks"]["1"]
-        assert len(links) == 3
-        assert len({link["url"] for link in links}) == 3
+        assert len(links) == DISTINCT_ALERT_LINKS
+        assert len({link["url"] for link in links}) == DISTINCT_ALERT_LINKS
         assert "Other · critical" in [link["title"] for link in links]
 
     def test_missing_rule_fails_instead_of_incomplete_links(self) -> None:
@@ -112,7 +136,9 @@ class AlertLinksTest(unittest.TestCase):
             (RULE, "ns-resource-old.yaml"),
         ]:
             group = {"name": "group", "file": "/rules/" + filename, "rules": [rule]}
-            with pytest.raises(ValueError):
+            with pytest.raises(
+                ValueError, match=r"^Prometheus has not loaded current rule definitions"
+            ):
                 LINKS.require_convergence({"data": {"groups": [group]}}, expected)
 
     def test_expected_rule_formatting_is_cached(self) -> None:
@@ -165,7 +191,9 @@ class AlertLinksTest(unittest.TestCase):
                     "id": 301,
                     "targets": [
                         {
-                            "expr": 'ALERTS{alertname="SocratServiceBlogUnavailable",service_id="blog"}'
+                            "expr": (
+                                'ALERTS{alertname="SocratServiceBlogUnavailable",service_id="blog"}'
+                            )
                         }
                     ],
                 },
@@ -211,7 +239,10 @@ class AlertLinksTest(unittest.TestCase):
                     "id": 301,
                     "targets": [
                         {
-                            "expr": 'ALERTS{alertname="SocratServiceBlogUnavailable"} or ALERTS{alertname="Other"}'
+                            "expr": (
+                                'ALERTS{alertname="SocratServiceBlogUnavailable"} or '
+                                'ALERTS{alertname="Other"}'
+                            )
                         }
                     ],
                 }

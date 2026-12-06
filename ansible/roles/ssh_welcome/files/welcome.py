@@ -9,19 +9,27 @@ import sys
 import textwrap
 import unicodedata
 from pathlib import Path
+from typing import cast
 from urllib.parse import quote, urlencode, urlsplit
 
 ROOT = Path("/etc/homelab-welcome")
+CONTROL_CHAR_LIMIT = 32
+NOTE_TEXT = (
+    "This node is managed by the root user alchemmist. If you need to change system "
+    "dependencies or perform other root operations, contact him via email: "
+    "anton.ingrish@gmail.com or telegram: @alchemmist. More info about cluster on "
+    "https://wiki.socrat.alchemmist.xyz/"
+)
 
 
-def clean(value):
+def clean(value: object) -> str:
     """Execute the clean operation."""
     return "".join(
         c if not unicodedata.category(c).startswith("C") else " " for c in str(value)
     ).strip()
 
 
-def role(labels):
+def role(labels: str) -> str:
     """Execute the role operation."""
     roles = []
     if any(f"node-role.kubernetes.io/{key}" in labels for key in ("control-plane", "master")):
@@ -31,15 +39,19 @@ def role(labels):
     return " + ".join(roles) or "worker"
 
 
-def urls(config, ip):
+def urls(config: "dict[str, object]", ip: str) -> "tuple[str, str]":
     """Execute the urls operation."""
-    base = config["rancher_url"].rstrip("/")
+    base = str(config["rancher_url"]).rstrip("/")
     parsed = urlsplit(base)
-    if parsed.scheme != "https" or not parsed.netloc or any(ord(c) < 32 for c in base):
+    if (
+        parsed.scheme != "https"
+        or not parsed.netloc
+        or any(ord(c) < CONTROL_CHAR_LIMIT for c in base)
+    ):
         msg = "Rancher must have an HTTPS URL"
         raise ValueError(msg)
-    cluster = quote(config["cluster"], safe="")
-    node = quote(config["node"], safe="")
+    cluster = quote(str(config["cluster"]), safe="")
+    node = quote(str(config["node"]), safe="")
     address = f"[{ip}]" if ":" in ip else ip
     query = urlencode(
         {
@@ -55,17 +67,17 @@ def urls(config, ip):
             "var-exporter_instance": "",
         }
     )
-    prefix = "" if config["cluster"] == "local" else f"/k8s/clusters/{cluster}"
+    prefix = "" if str(config["cluster"]) == "local" else f"/k8s/clusters/{cluster}"
     return (
         f"{base}{prefix}/api/v1/namespaces/cattle-monitoring-system/services/http:rancher-monitoring-grafana:80/proxy/d/rancher-node-detail-1/node-detail?{query}",
         f"{base}/dashboard/c/{cluster}/explorer/node/{node}",
     )
 
 
-def metrics(disk):
+def metrics(disk: str) -> "list[tuple[str, str]]":
     """Execute the metrics operation."""
     os_name = platform.freedesktop_os_release().get("PRETTY_NAME", platform.system())
-    memory = {}
+    memory: dict[str, int] = {}
     for line in Path("/proc/meminfo").read_text().splitlines():
         key, value = line.split(":", 1)
         memory[key] = int(value.split()[0]) * 1024
@@ -81,7 +93,7 @@ def metrics(disk):
     threads = os.cpu_count() or 1
     cpu = f"{len(cores)} cores / {threads} threads" if cores else f"{threads} logical CPUs"
 
-    def gib(n) -> str:
+    def gib(n: int) -> str:
         return f"{n / 2**30:.1f}"
 
     return [
@@ -95,22 +107,34 @@ def metrics(disk):
     ]
 
 
-def render(config, portraits, stats, width=100, color=True, hyperlinks=False, logo_frame=None):
+def render(
+    config: "dict[str, object]",
+    portraits: "dict[str, object]",
+    stats: "list[tuple[str, str]]",
+    *,
+    width: int = 100,
+    color: bool = True,
+    hyperlinks: bool = False,
+    logo_frame: "list[str] | None" = None,
+) -> str:
     """Execute the render operation."""
-    logo = next(v["lines"] for v in portraits["variants"] if v["id"] == config["logo"])
+    variants = cast("list[dict[str, object]]", portraits["variants"])
+    logo = next(cast("list[str]", v["lines"]) for v in variants if v["id"] == config["logo"])
     logo = [line.rstrip() for line in logo]
-    ip = next((a["address"] for a in config["addresses"] if a["type"] == "InternalIP"), "unknown")
+    addresses = cast("list[dict[str, object]]", config["addresses"])
+    ip = str(next((a["address"] for a in addresses if a["type"] == "InternalIP"), "unknown"))
     monitoring, rancher = urls(config, ip)
     title = f"{clean(config['node'])} · Socrat k3s cluster"
     entries = [
         ("Node", config["node"]),
-        ("Role", role(config["labels"])),
+        ("Role", role(str(config["labels"]))),
         ("Internal IP", ip),
         *stats,
     ]
     entries += [("Description", config.get("description") or "Not set in Rancher")]
     entries += [("Monitoring", monitoring), ("Rancher", rancher)]
-    entries += [(key, value) for key, value in config.get("contacts", {}).items() if value]
+    contacts = cast("dict[str, object]", config.get("contacts", {}))
+    entries += [(key, value) for key, value in contacts.items() if value]
     logo_width = max(map(len, logo))
     side = width >= logo_width + 45
     available = max(24, width - logo_width - 4 if side else width - 2)
@@ -121,19 +145,20 @@ def render(config, portraits, stats, width=100, color=True, hyperlinks=False, lo
             chunks = textwrap.wrap(
                 f"{label} {value}", available, subsequent_indent="  ", break_on_hyphens=False
             )
-            for index, chunk in enumerate(chunks):
+            for index, chunk_text in enumerate(chunks):
+                text = chunk_text
                 if index == 0:
                     heading = f"\033[1m{label}\033[0m" if color else label
-                    chunk = heading + chunk[len(label) :]
+                    text = heading + text[len(label) :]
                 if hyperlinks:
-                    chunk = f"\033]8;;{value}\033\\{chunk}\033]8;;\033\\"
-                info.append(chunk)
+                    text = f"\033]8;;{value}\033\\{text}\033]8;;\033\\"
+                info.append(text)
         else:
             info.extend(
                 textwrap.wrap(f"{clean(key)}: {clean(value)}", available, subsequent_indent="  ")
             )
 
-    def tint(s):
+    def tint(s: str) -> str:
         return f"\033[38;5;109m{s}\033[0m" if color else s
 
     lines = [""]
@@ -157,7 +182,7 @@ def render(config, portraits, stats, width=100, color=True, hyperlinks=False, lo
     lines.append("")
     lines.extend(
         textwrap.wrap(
-            "This node is managed by the root user alchemmist. If you need to change system dependencies or perform other root operations, contact him via email: anton.ingrish@gmail.com or telegram: @alchemmist. More info about cluster on https://wiki.socrat.alchemmist.xyz/",
+            NOTE_TEXT,
             min(76, max(24, width - 2)),
         )
     )
@@ -173,49 +198,64 @@ def main() -> None:
     parser.add_argument("--plain", action="store_true")
     parser.add_argument("--no-animation", action="store_true")
     args = parser.parse_args()
-    config = json.loads(args.config.read_text())
-    portraits = json.loads(args.portraits.read_text())
+    config = cast("dict[str, object]", json.loads(args.config.read_text()))
+    portraits = cast("dict[str, object]", json.loads(args.portraits.read_text()))
     terminal = sys.stdout.isatty() and not args.plain
     geometry = shutil.get_terminal_size()
-    stats = metrics(config["disk"])
+    stats = metrics(str(config["disk"]))
     color = terminal and "NO_COLOR" not in os.environ and os.environ.get("TERM", "dumb") != "dumb"
     hyperlinks = terminal and os.environ.get("HOMELAB_WELCOME_HYPERLINKS", "0") == "1"
-    sample = next(v for v in portraits["variants"] if v["id"] == config["logo"])
+    variants = cast("list[dict[str, object]]", portraits["variants"])
+    sample = next(v for v in variants if v["id"] == config["logo"])
     animate = (
-        config.get("animation", False)
+        bool(config.get("animation", False))
         and color
         and sys.stdin.isatty()
         and not args.no_animation
         and os.environ.get("HOMELAB_WELCOME_ANIMATION", "1") != "0"
-        and geometry.lines >= sample["rows"] + 3
-        and geometry.columns >= sample["columns"] + 45
+        and geometry.lines >= cast("int", sample["rows"]) + 3
+        and geometry.columns >= cast("int", sample["columns"]) + 45
     )
     if animate:
         from portrait_animation import DURATION, play, portrait_frame
 
-        colors = json.loads((ROOT / "patina.json").read_text())[config["logo"]]
+        colors = cast(
+            "list[list[list[int]]]",
+            cast("dict[str, object]", json.loads((ROOT / "patina.json").read_text()))[
+                cast("str", config["logo"])
+            ],
+        )
         final = render(
             config,
             portraits,
             stats,
-            geometry.columns,
-            color,
-            hyperlinks,
-            portrait_frame(sample, colors, DURATION),
+            width=geometry.columns,
+            color=color,
+            hyperlinks=hyperlinks,
+            logo_frame=portrait_frame(sample, colors, DURATION),
         )
         initial = render(
             config,
             portraits,
             stats,
-            geometry.columns,
-            color,
-            hyperlinks,
-            [" " * sample["columns"]] * sample["rows"],
+            width=geometry.columns,
+            color=color,
+            hyperlinks=hyperlinks,
+            logo_frame=[" " * cast("int", sample["columns"])] * cast("int", sample["rows"]),
         )
         if not play(initial, final, sample, colors, geometry, sys.stdout):
             return
         print()
-    print(render(config, portraits, stats, shutil.get_terminal_size().columns, color, hyperlinks))
+    print(
+        render(
+            config,
+            portraits,
+            stats,
+            width=shutil.get_terminal_size().columns,
+            color=color,
+            hyperlinks=hyperlinks,
+        )
+    )
 
 
 if __name__ == "__main__":

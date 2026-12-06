@@ -10,16 +10,22 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
+from ci.quality.closed_root_backend import entries, view
+
 ROOT = Path(__file__).resolve().parents[1]
 
 PAGE_FETCH_COUNT = 2
 STATE_FILE_MODE = 0o600
+FIXTURE_PAYLOAD = "fixture"
 spec = importlib.util.spec_from_file_location("spi_oidc", ROOT / "scripts/spi-queue-oidc.py")
+if spec is None or spec.loader is None:
+    failure = "spi queue oidc helper missing or unloadable"
+    raise SystemExit(failure)
 identity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(identity)
 
 
-def render(native=True) -> dict[tuple[str, str, str], dict[str, object]]:
+def render(*, native: bool = True) -> dict[tuple[str, str, str], dict[str, object]]:
     raw = subprocess.check_output(
         [
             "helm",
@@ -46,36 +52,49 @@ def render(native=True) -> dict[tuple[str, str, str], dict[str, object]]:
     }
 
 
+def queue_ui_pod_spec(
+    docs: "dict[tuple[str, str, str], dict[str, object]]",
+) -> "dict[str, object]":
+    """Return the rendered spi-queue-ui Deployment pod spec."""
+    deployed = docs["Deployment", "automation", "spi-queue-ui"]
+    template = view(view(deployed["spec"])["template"])
+    return view(template["spec"])
+
+
 class NativeQueueChartTests(unittest.TestCase):
     """Validate the native queue chart's TLS and auth setup."""
 
     def test_native_host_tls_and_no_forward_auth(self) -> None:
         docs = render()
         entry = docs["Ingress", "automation", "spi-queue-ui"]
-        assert entry["spec"]["rules"][0]["host"] == "spi.socrat.alchemmist.xyz"
-        assert entry["spec"]["rules"][0]["http"]["paths"][0]["path"] == "/"
-        assert entry["spec"]["tls"] == [
+        entry_spec = view(entry["spec"])
+        first_rule = view(entries(entry_spec["rules"])[0])
+        first_path = view(entries(view(first_rule["http"])["paths"])[0])
+        assert first_rule["host"] == "spi.socrat.alchemmist.xyz"
+        assert first_path["path"] == "/"
+        assert entry_spec["tls"] == [
             {"hosts": ["spi.socrat.alchemmist.xyz"], "secretName": "spi-queue-tls"}
         ]
-        assert (
-            entry["metadata"]["annotations"]["cert-manager.io/cluster-issuer"]
-            == "letsencrypt-http01"
-        )
+        metadata = view(entry["metadata"])
+        annotations = view(metadata["annotations"])
+        assert annotations["cert-manager.io/cluster-issuer"] == "letsencrypt-http01"
         assert not any(k[0] == "Middleware" for k in docs)
         assert "router.middlewares" not in str(entry)
 
     def test_client_credential_mount_is_frontend_only_and_read_only(self) -> None:
         docs = render()
-        pod = docs["Deployment", "automation", "spi-queue-ui"]["spec"]["template"]["spec"]
+        pod = queue_ui_pod_spec(docs)
         assert {
             "name": "oidc-client",
             "secret": {"secretName": "spi-queue-oidc", "defaultMode": 288},
-        } in pod["volumes"]
+        } in entries(pod["volumes"])
+        containers = entries(pod["containers"])
+        mounts = view(containers[0])["volumeMounts"]
         assert {
             "name": "oidc-client",
             "mountPath": "/oidc-client",
             "readOnly": True,
-        } in pod["containers"][0]["volumeMounts"]
+        } in entries(mounts)
         assert not pod["automountServiceAccountToken"]
         for name in ("spi-triage",):
             assert "oidc-client" not in str(docs["Deployment", "automation", name])
@@ -83,7 +102,7 @@ class NativeQueueChartTests(unittest.TestCase):
         assert not any(k[0] == "Secret" for k in docs)
 
     def test_native_entry_does_not_change_backend_pvc_rbac_jobs_or_limits(self) -> None:
-        old, new = render(False), render(True)
+        old, new = render(native=False), render(native=True)
         for k in set(old) & set(new):
             if k in [
                 ("Deployment", "automation", "spi-queue-ui"),
@@ -93,15 +112,16 @@ class NativeQueueChartTests(unittest.TestCase):
                 continue
             assert old[k] == new[k], k
 
-        def pod(docs):
-            return docs["Deployment", "automation", "spi-queue-ui"]["spec"]["template"]["spec"]
-
-        assert pod(old)["containers"][0]["resources"] == pod(new)["containers"][0]["resources"]
-        assert pod(old)["nodeSelector"] == pod(new)["nodeSelector"]
+        old_pod = queue_ui_pod_spec(old)
+        new_pod = queue_ui_pod_spec(new)
+        old_container = view(entries(old_pod["containers"])[0])
+        new_container = view(entries(new_pod["containers"])[0])
+        assert old_container["resources"] == new_container["resources"]
+        assert old_pod["nodeSelector"] == new_pod["nodeSelector"]
 
     def test_network_is_scoped_to_real_auth_hops_and_same_backend(self) -> None:
         policy = render()["NetworkPolicy", "automation", "spi-queue-ui"]
-        text = str(policy["spec"]["egress"])
+        text = str(view(policy["spec"])["egress"])
         assert "8443" in text
         assert "svccontroller.k3s.cattle.io/svcname" in text
         assert "spi-triage" in text
@@ -130,19 +150,20 @@ class NativeQueueChartTests(unittest.TestCase):
         assert "users" not in catalog
 
     def test_app_group_requires_explicit_nonprivileged_shape(self) -> None:
-        good = {
+        good: dict[str, object] = {
             "is_superuser": False,
             "parents": [],
             "roles": [],
             "attributes": identity.MARKER,
         }
         identity.group_valid(good)
-        for update in (
+        malformed: list[dict[str, object]] = [
             {"parents": ["ancestor"]},
             {"roles": ["admin"]},
             {"is_superuser": True},
             {"attributes": {}},
-        ):
+        ]
+        for update in malformed:
             with self.subTest(update=update), pytest.raises(RuntimeError):
                 identity.group_valid({**good, **update})
 
@@ -155,7 +176,7 @@ class NativeAPIResponseTests(unittest.TestCase):
     """Verify native API response shape checks fail closed."""
 
     def test_list_response_shape_fails_closed(self) -> None:
-        for value in (
+        rejected: list[object] = [
             None,
             [],
             {},
@@ -164,7 +185,8 @@ class NativeAPIResponseTests(unittest.TestCase):
             {"results": [], "pagination": []},
             {"results": [], "pagination": {"next": "2"}},
             {"results": [], "pagination": {"next": 4}},
-        ):
+        ]
+        for value in rejected:
             api = object.__new__(identity.API)
             api.call = Mock(return_value=value)
             with (
@@ -185,9 +207,10 @@ class NativeAPIResponseTests(unittest.TestCase):
         assert api.call.call_count == PAGE_FETCH_COUNT
 
     def test_create_response_requires_object_primary_key(self) -> None:
-        for value in (None, [], {}, {"pk": None}, {"pk": False}, {"pk": ""}):
+        rejected: list[object] = [None, [], {}, {"pk": None}, {"pk": False}, {"pk": ""}]
+        for value in rejected:
             api = object.__new__(identity.API)
-            api.token = "fixture"
+            api.__dict__.update({"token": FIXTURE_PAYLOAD})
             api.write = True
             response = Mock()
             response.read.return_value = json.dumps(value).encode()

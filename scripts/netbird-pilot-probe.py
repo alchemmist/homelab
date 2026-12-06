@@ -19,11 +19,25 @@ from pathlib import Path
 SPEC = importlib.util.spec_from_file_location(
     "netbird_pilot", Path(__file__).with_name("netbird-pilot.py")
 )
+if SPEC is None or SPEC.loader is None:
+    failure = "netbird-pilot module missing or unloadable"
+    raise SystemExit(failure)
 nb = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(nb)
 
+MAX_ATTEMPTS = 30
+MAX_INTERVAL_SECONDS = 60
+MAX_PORT = 65535
 
-def probe(ip, port, dns_name=None, tls=False, timeout=4):
+
+def probe(
+    ip: str,
+    port: int,
+    dns_name: "str | None" = None,
+    *,
+    tls: bool = False,
+    timeout: float = 4,
+) -> "dict[str, object]":
     """Connect once and record only class-level reachability evidence, no payloads."""
     started = time.monotonic()
     result = {"ip": ip, "port": port, "tcp_connected": False, "tls_verified": False}
@@ -41,22 +55,56 @@ def probe(ip, port, dns_name=None, tls=False, timeout=4):
     return result
 
 
-def run(c, expect, phase, attempts=1, interval=2, negative=None):
+def _validated_resource(resource: object) -> "tuple[str, list[object]]":
+    """Return the assert-checked network address and ports of one probe resource."""
+    if not isinstance(resource, dict):
+        failure = "probe resource must be a mapping"
+        raise TypeError(failure)
+    ip = str(ipaddress.ip_network(str(resource["address"])).network_address)
+    ports = resource["ports"]
+    if not isinstance(ports, list):
+        failure = "probe resource ports must form a list"
+        raise TypeError(failure)
+    return ip, ports
+
+
+def _dns_matches(resource: "dict[str, object]", ip: str, expect: str) -> bool:
+    """Return whether the resource DNS name resolves to its exact network address."""
+    if expect != "allow" or not resource.get("dns_name"):
+        return True
+    # Do not let DNS failure turn an expected denial into a pass.
+    try:
+        resolved = {x[4][0] for x in socket.getaddrinfo(str(resource["dns_name"]), None)}
+    except OSError:
+        return False
+    return resolved == {ip}
+
+
+def run(
+    c: "dict[str, object]",
+    expect: str,
+    phase: str,
+    attempts: int = 1,
+    interval: float = 2,
+    negative: "dict[str, object] | None" = None,
+) -> "list[dict[str, object]]":
     """Probe with retries until the expected allow/deny outcome is observed."""
-    results = []
+    results: list[dict[str, object]] = []
     for attempt in range(attempts):
-        for r in c["resources"] if negative is None else [negative]:
-            ip = str(ipaddress.ip_network(r["address"]).network_address)
-            dns_ok = True
-            # Do not let DNS failure turn an expected denial into a pass.
-            if r.get("dns_name") and expect == "allow":
-                try:
-                    resolved = {x[4][0] for x in socket.getaddrinfo(r["dns_name"], None)}
-                    dns_ok = resolved == {ip}
-                except OSError:
-                    dns_ok = False
-            for port in r["ports"]:
-                result = dict(probe(ip, port, r.get("dns_name"), tls=r["kind"] == "web"))
+        resources = c["resources"] if negative is None else [negative]
+        if not isinstance(resources, list):
+            failure = "probe resources must form a list"
+            raise TypeError(failure)
+        for r in resources:
+            ip, ports = _validated_resource(r)
+            if not isinstance(r, dict):
+                continue
+            dns_ok = _dns_matches(r, ip, expect)
+            for raw_port in ports:
+                if not isinstance(raw_port, int):
+                    failure = "probe resource port must be an integer"
+                    raise TypeError(failure)
+                result = dict(probe(ip, raw_port, r.get("dns_name"), tls=r["kind"] == "web"))
                 result.update(
                     phase=phase,
                     resource=r["name"],
@@ -65,15 +113,16 @@ def run(c, expect, phase, attempts=1, interval=2, negative=None):
                     expected=expect,
                     dns_matches=dns_ok,
                 )
-                result["passed"] = (
-                    (
-                        result["tcp_connected"]
-                        and dns_ok
-                        and (r["kind"] != "web" or result["tls_verified"])
+                connected = result["tcp_connected"]
+                if not isinstance(connected, bool):
+                    failure = "probe result tcp flag must be boolean"
+                    raise TypeError(failure)
+                if expect == "allow":
+                    result["passed"] = (
+                        connected and dns_ok and (r["kind"] != "web" or result["tls_verified"])
                     )
-                    if expect == "allow"
-                    else not result["tcp_connected"]
-                )
+                else:
+                    result["passed"] = not connected
                 results.append(result)
         if attempt + 1 < attempts:
             time.sleep(interval)
@@ -97,10 +146,10 @@ def main() -> int:
     a = p.parse_args()
     c = nb.validate(json.loads(a.inputs.read_text()))
     nb.require(
-        1 <= a.attempts <= 30 and 0 <= a.interval <= 60,
+        1 <= a.attempts <= MAX_ATTEMPTS and 0 <= a.interval <= MAX_INTERVAL_SECONDS,
         "bounded attempts/interval required",
     )
-    negative = None
+    negative: dict[str, object] | None = None
     if a.negative_ip is not None or a.negative_port is not None:
         nb.require(
             a.expect == "deny" and a.negative_ip and a.negative_port is not None,
@@ -108,7 +157,7 @@ def main() -> int:
         )
         ip = ipaddress.IPv4Address(a.negative_ip)
         nb.require(
-            not ip.is_multicast and not ip.is_unspecified and 1 <= a.negative_port <= 65535,
+            not ip.is_multicast and not ip.is_unspecified and 1 <= a.negative_port <= MAX_PORT,
             "invalid negative target",
         )
         negative = {

@@ -9,6 +9,8 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast, override
 
 import pytest
 import yaml
@@ -17,15 +19,38 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "openhands_oidc", ROOT / "scripts/provision-openhands-oidc.py"
 )
+assert spec is not None
 m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+module_loader = spec.loader
+assert module_loader is not None
+module_loader.exec_module(m)
+
+PLANNED_CREATES = 3
+
+
+def entries(payload: object) -> list[object]:
+    """Narrow an untyped rendered list before indexed access."""
+    if not isinstance(payload, list):
+        msg = f"expected a manifest list, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
+def view(payload: object) -> "dict[str, object]":
+    """Narrow an untyped rendered manifest before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a manifest mapping, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
 
 
 class NativeOIDC(unittest.TestCase):
     """Tests for the native OpenHands OIDC configuration."""
 
     bindings: "list[dict[str, object]]"
+    journal: "dict[str, object] | None"
 
+    @override
     def setUp(self) -> None:
         """Load the owner identity and journal fixture."""
         self.owner = {"pk": "owner"}
@@ -52,11 +77,11 @@ class NativeOIDC(unittest.TestCase):
     def validate(self) -> None:
         """Run the validator against the scripted API journal."""
 
-        class API:
-            def rows(_, path) -> "list[dict[str, object]]":
-                return self.bindings
+        def rows(_path: object) -> "list[dict[str, object]]":
+            return list(self.bindings)
 
-        m.validate(API(), self.owner, self.settings, self.provider, self.app, self.journal)
+        api = SimpleNamespace(rows=rows)
+        m.validate(api, self.owner, self.settings, self.provider, self.app, self.journal)
 
     def test_cookie_secret_uses_go_raw_url_alphabet(self) -> None:
         """Verify the cookie secret uses the Go raw-url alphabet."""
@@ -74,7 +99,7 @@ class NativeOIDC(unittest.TestCase):
 
     def test_no_adoption_or_rotation(self) -> None:
         """Verify provider keys are neither adopted nor rotated silently."""
-        original = copy.deepcopy(self.journal)
+        original: dict[str, object] = view(copy.deepcopy(self.journal))
         for value in (
             None,
             {**original, "status": "pending"},
@@ -126,14 +151,15 @@ def test_read_only_plan_and_stale_approval_stop_before_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     """Use only a temporary journal directory and a synthetic, read-only API."""
-    calls = []
+    calls: list[bool] = []
 
-    def api(path, *, write=False):
-        assert path == tmp_path / "unused" and not write
+    def api(path: Path, *, write: bool = False) -> object:
+        assert path == tmp_path / "unused"
+        assert not write
         calls.append(write)
         return object()
 
-    def forbidden(*args, **kwargs):
+    def forbidden(*_args: object, **_kwargs: object) -> None:
         pytest.fail("Plan or stale approval reached credential delivery")
 
     monkeypatch.setattr(m.iam, "API", api)
@@ -146,7 +172,7 @@ def test_read_only_plan_and_stale_approval_stop_before_delivery(
     locks = []
     flock = m.fcntl.flock
 
-    def track_lock(fd, operation):
+    def track_lock(fd: int, operation: int) -> None:
         locks.append(fd)
         flock(fd, operation)
 
@@ -162,7 +188,8 @@ def test_read_only_plan_and_stale_approval_stop_before_delivery(
             else:
                 m.main()
                 result = json.loads(capsys.readouterr().out)
-                assert result["creates"] == 3 and not result["existing_identities_modified"]
+                assert result["creates"] == PLANNED_CREATES
+                assert not result["existing_identities_modified"]
             assert [p.name for p in location.iterdir()] == ["lock"]
     finally:
         os.umask(original_umask)
@@ -174,7 +201,7 @@ def test_read_only_plan_and_stale_approval_stop_before_delivery(
 class OIDCRender(unittest.TestCase):
     """Tests for rendered OIDC helm values."""
 
-    def helm(self, *args):
+    def helm(self, *args: str) -> "subprocess.CompletedProcess[str]":
         """Render the chart with helm template and the extra args."""
         return subprocess.run(
             [
@@ -190,40 +217,49 @@ class OIDCRender(unittest.TestCase):
             ],
             text=True,
             capture_output=True,
+            check=False,
         )
 
-    def objects(self):
+    def objects(self) -> list[dict[str, object]]:
         """Return every rendered manifest object."""
         r = self.helm()
         assert r.returncode == 0, r.stderr
-        return [v for v in yaml.safe_load_all(r.stdout) if v]
+        return [view(v) for v in yaml.safe_load_all(r.stdout) if v]
 
     def test_only_ingress_terminates_at_oidc(self) -> None:
         """Verify only the Ingress terminates TLS at the OIDC proxy."""
         ingresses = [v for v in self.objects() if v["kind"] == "Ingress"]
         assert len(ingresses) == 1
         i = ingresses[0]
-        assert i["metadata"]["namespace"] == "identity"
-        assert (
-            i["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"]["name"]
-            == "openhands-oidc"
-        )
+        metadata = view(i["metadata"])
+        assert metadata["namespace"] == "identity"
+        spec = view(i["spec"])
+        rule = view(entries(spec["rules"])[0])
+        http = view(rule["http"])
+        path = view(entries(http["paths"])[0])
+        backend = view(path["backend"])
+        service = view(backend["service"])
+        assert service["name"] == "openhands-oidc"
 
     def test_tls_is_tracked_not_hidden_by_healthy_proxy(self) -> None:
         """Verify TLS state is tracked, not masked by a healthy proxy."""
         cert = next(v for v in self.objects() if v["kind"] == "Certificate")
-        assert cert["spec"]["secretName"] == "openhands-oidc-tls"
-        assert cert["spec"]["dnsNames"] == ["openhands.socrat.alchemmist.xyz"]
-        assert cert["spec"]["issuerRef"]["kind"] == "ClusterIssuer"
+        cert_spec = view(cert["spec"])
+        assert cert_spec["secretName"] == "openhands-oidc-tls"
+        assert cert_spec["dnsNames"] == ["openhands.socrat.alchemmist.xyz"]
+        issuer = view(cert_spec["issuerRef"])
+        assert issuer["kind"] == "ClusterIssuer"
 
     def test_backend_only_reachable_from_gateway(self) -> None:
         """Verify the backend is reachable only from the gateway namespace."""
         p = next(
             v
             for v in self.objects()
-            if v["kind"] == "NetworkPolicy" and v["metadata"]["name"] == "openhands-boundary"
+            if v["kind"] == "NetworkPolicy" and view(v["metadata"])["name"] == "openhands-boundary"
         )
-        assert p["spec"]["ingress"][0]["from"] == [
+        p_spec = view(p["spec"])
+        rule = view(entries(p_spec["ingress"])[0])
+        assert rule["from"] == [
             {
                 "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "identity"}},
                 "podSelector": {"matchLabels": {"app": "openhands-oidc"}},
@@ -235,19 +271,22 @@ class OIDCRender(unittest.TestCase):
         p = next(
             v
             for v in self.objects()
-            if v["kind"] == "NetworkPolicy" and v["metadata"]["name"] == "openhands-oidc"
+            if v["kind"] == "NetworkPolicy" and view(v["metadata"])["name"] == "openhands-oidc"
         )
-        assert {"ipBlock": {"cidr": "10.42.0.0/32"}} in p["spec"]["ingress"][0]["from"]
-        assert p["spec"]["ingress"][0]["ports"] == [{"port": 4180, "protocol": "TCP"}]
+        p_spec = view(p["spec"])
+        rule = view(entries(p_spec["ingress"])[0])
+        assert {"ipBlock": {"cidr": "10.42.0.0/32"}} in entries(rule["from"])
+        assert rule["ports"] == [{"port": 4180, "protocol": "TCP"}]
 
     def test_identity_uses_immutable_subject_not_unverified_mail(self) -> None:
         """Verify identity binds to the immutable subject, not the email."""
         d = next(
             v
             for v in self.objects()
-            if v["kind"] == "Deployment" and v["metadata"]["name"] == "openhands-oidc"
+            if v["kind"] == "Deployment" and view(v["metadata"])["name"] == "openhands-oidc"
         )
-        args = d["spec"]["template"]["spec"]["containers"][0]["args"]
+        container = view(entries(self.pod_spec(d)["containers"])[0])
+        args = [cast("str", a) for a in entries(container["args"])]
         assert "--oidc-email-claim=sub" in args
         assert "--scope=openid profile groups offline_access" in args
         assert "--allowed-group=homelab-owner" in args
@@ -260,12 +299,13 @@ class OIDCRender(unittest.TestCase):
         d = next(
             v
             for v in self.objects()
-            if v["kind"] == "Deployment" and v["metadata"]["name"] == "openhands-oidc"
+            if v["kind"] == "Deployment" and view(v["metadata"])["name"] == "openhands-oidc"
         )
-        pod = d["spec"]["template"]["spec"]
-        c = pod["containers"][0]
+        pod = self.pod_spec(d)
+        c = view(entries(pod["containers"])[0])
         assert not pod["automountServiceAccountToken"]
-        assert "@sha256:" in c["image"]
+        assert "@sha256:" in cast("str", c["image"])
+        args = [cast("str", a) for a in entries(c["args"])]
         for flag in [
             "--provider=oidc",
             "--allowed-group=homelab-owner",
@@ -273,27 +313,32 @@ class OIDCRender(unittest.TestCase):
             "--cookie-secure=true",
             "--code-challenge-method=S256",
         ]:
-            assert flag in c["args"]
-        assert not any("insecure" in a or "skip-auth-route" in a for a in c["args"])
+            assert flag in args
+        assert not any("insecure" in a or "skip-auth-route" in a for a in args)
         canvas = next(v for v in self.objects() if v["kind"] == "StatefulSet")
-        assert "openhands-oidc" not in str(canvas["spec"]["template"]["spec"].get("volumes", []))
+        canvas_pod = self.pod_spec(canvas)
+        assert "openhands-oidc" not in str(canvas_pod.get("volumes", []))
 
     def test_refresh_uses_server_side_sessions_without_weakening_expiry(self) -> None:
         """Verify refresh uses server-side sessions with expiry intact."""
         d = next(
             v
             for v in self.objects()
-            if v["kind"] == "Deployment" and v["metadata"]["name"] == "openhands-oidc"
+            if v["kind"] == "Deployment" and view(v["metadata"])["name"] == "openhands-oidc"
         )
-        c = d["spec"]["template"]["spec"]["containers"][0]
+        c = view(entries(self.pod_spec(d)["containers"])[0])
+        args = [cast("str", a) for a in entries(c["args"])]
         for flag in [
             "--session-store-type=redis",
             "--cookie-expire=8h",
             "--cookie-refresh=2m",
         ]:
-            assert flag in c["args"]
-        env = next(x for x in c["env"] if x["name"] == "OAUTH2_PROXY_REDIS_PASSWORD")
-        assert env["valueFrom"]["secretKeyRef"] == {
+            assert flag in args
+        env = view(
+            next(x for x in entries(c["env"]) if view(x)["name"] == "OAUTH2_PROXY_REDIS_PASSWORD")
+        )
+        value_from = view(env["valueFrom"])
+        assert view(value_from["secretKeyRef"]) == {
             "name": "openhands-oidc-sessions",
             "key": "password",
         }
@@ -303,27 +348,37 @@ class OIDCRender(unittest.TestCase):
         d = next(
             v
             for v in self.objects()
-            if v["kind"] == "Deployment" and v["metadata"]["name"] == "openhands-oidc-sessions"
+            if v["kind"] == "Deployment"
+            and view(v["metadata"])["name"] == "openhands-oidc-sessions"
         )
-        pod = d["spec"]["template"]["spec"]
-        c = pod["containers"][0]
-        assert d["spec"]["strategy"]["type"] == "Recreate"
+        pod = self.pod_spec(d)
+        c = view(entries(pod["containers"])[0])
+        strategy = view(view(d["spec"])["strategy"])
+        assert strategy["type"] == "Recreate"
         assert not pod["automountServiceAccountToken"]
-        assert c["securityContext"]["readOnlyRootFilesystem"]
-        assert "@sha256:" in c["image"]
-        assert not any("persistentVolumeClaim" in v for v in pod["volumes"])
+        security = view(c["securityContext"])
+        assert security["readOnlyRootFilesystem"]
+        assert "@sha256:" in cast("str", c["image"])
+        assert not any("persistentVolumeClaim" in str(v) for v in entries(pod["volumes"]))
         p = next(
             v
             for v in self.objects()
-            if v["kind"] == "NetworkPolicy" and v["metadata"]["name"] == "openhands-oidc-sessions"
+            if v["kind"] == "NetworkPolicy"
+            and view(v["metadata"])["name"] == "openhands-oidc-sessions"
         )
-        assert p["spec"]["ingress"] == [
+        policy_spec = view(p["spec"])
+        assert policy_spec["ingress"] == [
             {
                 "from": [{"podSelector": {"matchLabels": {"app": "openhands-oidc"}}}],
                 "ports": [{"port": 6379, "protocol": "TCP"}],
             }
         ]
-        assert p["spec"]["egress"] == []
+        assert policy_spec["egress"] == []
+
+    def pod_spec(self, manifest: "dict[str, object]") -> "dict[str, object]":
+        """Return the pod spec of a workload manifest."""
+        template = view(view(manifest["spec"])["template"])
+        return view(template["spec"])
 
     def test_no_unprotected_ingress_or_bootstrap(self) -> None:
         """Verify enabling the ingress or bootstrap never leaves open paths."""

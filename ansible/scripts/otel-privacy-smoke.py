@@ -11,6 +11,7 @@ import urllib.error
 import urllib.request
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import cast
 
 
 def require(expected: object, message: str) -> None:
@@ -38,29 +39,50 @@ def await_sanitized_export(process: subprocess.Popen[bytes], output: Path, deadl
         time.sleep(0.1)
 
 
-def isolated_config(source, output):
-    document = json.loads(json.dumps(source))
-    receiver = document["receivers"]["otlp"]["protocols"]["http"]
+def isolated_config(source: dict[str, object], output: Path) -> dict[str, object]:
+    """Isolate the collector config to loopback HTTP and a private export file."""
+    document = cast("dict[str, object]", json.loads(json.dumps(source)))
+    service = cast("dict[str, object]", document["service"])
+    pipelines = cast("dict[str, object]", service["pipelines"])
+    logs = cast("dict[str, object]", pipelines["logs"])
+    receiver = cast(
+        "dict[str, object]",
+        cast(
+            "dict[str, object]",
+            cast("dict[str, object]", cast("dict[str, object]", document["receivers"])["otlp"])[
+                "protocols"
+            ],
+        )["http"],
+    )
     receiver["endpoint"] = "127.0.0.1:14318"
     document["receivers"] = {"otlp": {"protocols": {"http": receiver}}}
     document["processors"] = {
-        name: document["processors"][name]
-        for name in document["service"]["pipelines"]["logs"]["processors"]
+        name: cast("dict[str, object]", document["processors"])[name]
+        for name in cast("list[str]", logs["processors"])
     }
     document["exporters"] = {"file": {"path": str(output), "flush_interval": "100ms"}}
-    document["extensions"] = {"file_storage": document["extensions"]["file_storage"]}
-    document["service"]["extensions"] = ["file_storage"]
-    document["service"]["pipelines"] = {
+    document["extensions"] = {
+        "file_storage": cast("dict[str, object]", document["extensions"])["file_storage"]
+    }
+    service["extensions"] = ["file_storage"]
+    source_logs = cast(
+        "dict[str, object]",
+        cast("dict[str, object]", cast("dict[str, object]", source["service"])["pipelines"])[
+            "logs"
+        ],
+    )
+    service["pipelines"] = {
         "logs": {
             "receivers": ["otlp"],
-            "processors": source["service"]["pipelines"]["logs"]["processors"],
+            "processors": source_logs["processors"],
             "exporters": ["file"],
         }
     }
     return document
 
 
-def send(context, payload) -> None:
+def send(context: ssl.SSLContext, payload: object) -> None:
+    """POST one synthetic OTLP payload over the provided mTLS context."""
     request = urllib.request.Request(
         "https://127.0.0.1:14318/v1/logs",
         data=json.dumps(payload).encode(),
@@ -73,9 +95,10 @@ def send(context, payload) -> None:
         raise ValueError(msg)
 
 
-def run(binary, config, tls, workspace):
+def run(binary: Path, config: Path, tls: Path, workspace: Path) -> dict[str, object]:
+    """Run the isolated privacy smoke and return the recorded result."""
     require(
-        os.readlink("/proc/self/ns/net") != os.readlink("/proc/1/ns/net"),
+        Path("/proc/self/ns/net").readlink() != Path("/proc/1/ns/net").readlink(),
         "A separate network namespace is mandatory",
     )
     workspace.mkdir(mode=0o700, exist_ok=False)
@@ -104,7 +127,10 @@ def run(binary, config, tls, workspace):
         {
             "timeUnixNano": str(now),
             "body": {
-                "stringValue": "plain-sentinel password=FIXTURE_PASSWORD token=FIXTURE_TOKEN Bearer FIXTURE_BEARER alice@example.invalid"
+                "stringValue": (
+                    "plain-sentinel password=FIXTURE_PASSWORD token=FIXTURE_TOKEN "
+                    "Bearer FIXTURE_BEARER alice@example.invalid"
+                )
             },
         },
         {
@@ -229,6 +255,7 @@ def run(binary, config, tls, workspace):
 
 
 def main() -> None:
+    """Run the privacy smoke from CLI arguments."""
     parser = argparse.ArgumentParser()
     for name in ["binary", "config", "tls", "workspace"]:
         parser.add_argument("--" + name, type=Path, required=True)

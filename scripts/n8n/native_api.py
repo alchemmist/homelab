@@ -11,11 +11,16 @@ JS = r"""let b='';process.stdin.on('data',x=>b+=x);process.stdin.on('end',async(
 const x=JSON.parse(b);const r=await fetch('http://127.0.0.1:5678/api/v1/'+x.path,
  {method:x.method,redirect:'error',headers:{'X-N8N-API-KEY':x.key,'Content-Type':'application/json'},
  body:x.body===null?undefined:JSON.stringify(x.body),signal:AbortSignal.timeout(20000)});
-if(!r.ok)throw Error('HTTP_'+r.status);const t=await r.text();if(t.length>4194304)throw Error('SIZE_BOUND');
+if(!r.ok)throw Error('HTTP_'+r.status);
+const t=await r.text();if(t.length>4194304)throw Error('SIZE_BOUND');
 console.log(t||'{}');}catch(e){console.error(/^HTTP_[0-9]+$|^SIZE_BOUND$/.test(e.message)?e.message:'NATIVE_API_FAILED');process.exitCode=1;}});"""
 
 
-def api(method, path, body=None) -> dict[str, object]:
+MAX_RESPONSE_BYTES = 4_194_304
+
+
+def api(method: str, path: str, body: dict[str, object] | None = None) -> dict[str, object]:
+    """Call one reviewed n8n workflow API operation over the private SSH channel."""
     if method not in {"GET", "POST", "PUT"} or not re.fullmatch(
         r"workflows(?:/[A-Za-z0-9_-]+(?:/activate)?)?(?:\?limit=250)?", path
     ):
@@ -40,8 +45,9 @@ def api(method, path, body=None) -> dict[str, object]:
         input=json.dumps(payload).encode(),
         capture_output=True,
         timeout=35,
+        check=False,
     )
-    if p.returncode or len(p.stdout) > 4194304:
+    if p.returncode or len(p.stdout) > MAX_RESPONSE_BYTES:
         msg = "Native n8n API failed; stop and inspect private receipts, no automatic retry"
         raise RuntimeError(msg)
     return cast("dict[str, object]", json.loads(p.stdout))

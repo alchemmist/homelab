@@ -3,12 +3,59 @@
 
 import importlib.util
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+class _Iam(Protocol):
+    """The shared iam helper surface used by these OIDC registrations."""
+
+    def one(self, api: object, path: str, field: str, value: str) -> "dict[str, object] | None":
+        """Return the single reviewed row matching one field value."""
+        ...
+
+
+class _RowsClient(Protocol):
+    """Authentik row collection surface backing the binding probe."""
+
+    def rows(self, path: str) -> "list[dict[str, object]]":
+        """Collect all rows for an API path."""
+        ...
+
+
+class _PgadminModule(Protocol):
+    """Attributes and callables mutated by one wrapped OIDC registration."""
+
+    HOST: str
+    CLIENT: str
+    APP: "dict[str, object]"
+    PROVIDER: "dict[str, object]"
+    iam: _Iam
+
+    def check(self, ok: object, message: str) -> None:
+        """Forward a checked precondition to the shared iam gate."""
+        ...
+
+    def main(
+        self,
+        namespace: str = ...,
+        extra_bindings: "Callable[[object, object], dict[str, object]]" = ...,
+    ) -> None:
+        """Run the shared guarded registration using the patched values."""
+        ...
+
 
 spec = importlib.util.spec_from_file_location(
     "oidc", Path(__file__).with_name("provision-pgadmin-oidc.py")
 )
-oidc = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(oidc)
+if spec is None or spec.loader is None:
+    msg = "OIDC registration module could not be loaded"
+    raise RuntimeError(msg)
+loaded = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(loaded)
+oidc = cast("_PgadminModule", loaded)
 oidc.HOST = "mariadb.socrat.alchemmist.xyz"
 oidc.CLIENT = "socrat-phpmyadmin"
 oidc.APP.update(
@@ -22,12 +69,12 @@ oidc.PROVIDER.update(
     client_id=oidc.CLIENT,
     redirect_uris=[{"matching_mode": "strict", "url": "https://" + oidc.HOST + "/oauth2/callback"}],
 )
-
 READERS = "phpmyadmin-reader"
 ATTRS = {"homelab_public_web_role": READERS}
 
 
-def reader_group(api):
+def reader_group(api: object) -> "dict[str, object] | None":
+    """Return the reviewed readers group after verifying its guarded shape."""
     group = oidc.iam.one(api, "core/groups/", "name", READERS)
     if group:
         oidc.check(
@@ -39,9 +86,13 @@ def reader_group(api):
     return group
 
 
-def extra_bindings(api, app):
+def extra_bindings(api: object, app: object) -> "dict[str, object]":
+    """Report the readers-group binding that guards this application."""
     group = reader_group(api)
-    bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
+    rows_api = cast("_RowsClient", api)
+    bindings = rows_api.rows(
+        "policies/bindings/?target=" + str(cast("dict[str, object]", app)["pk"])
+    )
     return (
         {READERS: group["pk"]}
         if group and any(b.get("group") == group["pk"] for b in bindings)

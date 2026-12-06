@@ -58,7 +58,10 @@ def replica_values(
     home_up = True
     vps_up = True
     zone = runpy.run_path(str(ROOT / "ansible/scripts/public_dns_zone.py"))["render"](
-        serial, home_up, vps_up, web_answers=dict.fromkeys(owners, address)
+        serial,
+        home_up=home_up,
+        vps_up=vps_up,
+        web_answers=dict.fromkeys(owners, address),
     )
     return {"instance": instance, "publications": publications, "zoneFile": zone}
 

@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+ANSIBLE_LINT_VIOLATIONS_EXIT = 2
 
 
 @pytest.mark.parametrize(
@@ -17,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[1]
         ({"unavailable.collection.fake_module": {}}, "syntax-check"),
     ],
 )
-def test_real_linter_rejects_unsafe_or_unresolved_tasks(tmp_path: Path, task, rule) -> None:
+def test_real_linter_rejects_unsafe_or_unresolved_tasks(
+    tmp_path: Path, task: dict[str, object], rule: str
+) -> None:
     """Reject unsafe or unresolved tasks with offline ansible-lint."""
     import yaml
 
@@ -51,8 +54,9 @@ def test_real_linter_rejects_unsafe_or_unresolved_tasks(tmp_path: Path, task, ru
         capture_output=True,
         text=True,
         timeout=45,
+        check=False,
     )
-    assert result.returncode == 2
+    assert result.returncode == ANSIBLE_LINT_VIOLATIONS_EXIT
     rules = {
         f["ruleId"] for run in json.loads(result.stdout)["runs"] for f in run.get("results", [])
     }
@@ -64,11 +68,11 @@ def test_unit_probe_preserves_systemctl_status(
     prop: None | str, rc: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Keep the real active-state exit status for the caller's failure policy."""
+    import importlib
     import runpy
     from unittest.mock import Mock
 
-    from ansible.module_utils import basic
-
+    basic = importlib.import_module("ansible.module_utils.basic")
     module = Mock(check_mode=False, params={"units": ["test.service"], "property": prop})
     module.run_command.return_value = (rc, "loaded\n", "message\n")
     module.exit_json.side_effect = SystemExit(0)

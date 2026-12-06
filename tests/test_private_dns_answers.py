@@ -7,8 +7,10 @@ from pathlib import Path
 import pytest
 import yaml
 
+from ci.quality import common as audit_common
 from ci.quality import private_dns_answers as audit
 from ci.quality.private_dns_answers import check_reply
+from ci.quality.public_web import CATALOG
 
 REPLY = """;; ->>HEADER<<- opcode: QUERY, status: NOERROR, id: 15
 ;; flags: qr aa; QUERY: 1, ANSWER: 1, AUTHORITY: 0, ADDITIONAL: 0
@@ -117,12 +119,12 @@ alchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. 2026112
 """
 
 
-def test_private_aaaa_accepts_maximum_record_ttl_and_unsigned_serial():
+def test_private_aaaa_accepts_maximum_record_ttl_and_unsigned_serial() -> None:
     wire = NODATA.replace("60 IN SOA", "2147483647 IN SOA").replace("2026112601", "4294967295")
     audit.check_empty_aaaa(wire, ["monori.alchemmist.xyz"])
 
 
-def test_private_aaaa_nodata():
+def test_private_aaaa_nodata() -> None:
     audit.check_empty_aaaa(NODATA, ["monori.alchemmist.xyz"])
 
 
@@ -144,12 +146,12 @@ def test_private_aaaa_nodata():
         (" 30 ", " -1 "),
     ],
 )
-def test_private_aaaa_refuses_incomplete_or_wrong_evidence(old, new):
-    with pytest.raises(ValueError):
+def test_private_aaaa_refuses_incomplete_or_wrong_evidence(old: str, new: str) -> None:
+    with pytest.raises(ValueError, match="invalid AAAA"):
         audit.check_empty_aaaa(NODATA.replace(old, new), ["monori.alchemmist.xyz"])
 
 
-def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
+def test_private_aaaa_dig_batch_separators_and_missing_neighbor() -> None:
     wire = ";; Got answer:\n" + NODATA + "\n;; Got answer:\n" + NODATA.replace(";monori.", ";cats.")
     names = ["monori.alchemmist.xyz", "cats.alchemmist.xyz"]
     audit.check_empty_aaaa(wire, names)
@@ -158,12 +160,12 @@ def test_private_aaaa_dig_batch_separators_and_missing_neighbor():
 
 
 @pytest.mark.parametrize("prefix", [";; partial reply\n", "unframed bytes\n"])
-def test_private_aaaa_does_not_discard_unaccounted_prefix(prefix):
+def test_private_aaaa_does_not_discard_unaccounted_prefix(prefix: str) -> None:
     with pytest.raises(ValueError, match="incomplete AAAA batch"):
         audit.check_empty_aaaa(prefix + NODATA, ["monori.alchemmist.xyz"])
 
 
-def test_aaaa_validator_accepts_each_committed_authority_soa():
+def test_aaaa_validator_accepts_each_committed_authority_soa() -> None:
     fleet = (
         Path(__file__).resolve().parents[1] / "deploy/public-web/private-dns-fleet/resources.yaml"
     )
@@ -181,32 +183,35 @@ def test_aaaa_validator_accepts_each_committed_authority_soa():
             ["monori.alchemmist.xyz"],
         )
         seen.append(resource["metadata"]["name"])
-    replicas = yaml.safe_load(audit.CATALOG.read_text(encoding="utf-8"))["replicas"]
+    replicas = yaml.safe_load(CATALOG.read_text(encoding="utf-8"))["replicas"]
     expected = sorted("authority-" + site + "-dns" for site in replicas)
-    assert expected and sorted(seen) == expected
+    assert bool(expected)
+    assert sorted(seen) == expected
 
 
 @pytest.mark.parametrize("prefix", [";; partial reply\n", "unframed bytes\n"])
-def test_a_rejects_unaccounted_question_prefix(prefix):
+def test_a_rejects_unaccounted_question_prefix(prefix: str) -> None:
     with pytest.raises(ValueError, match="incomplete dig batch"):
         check_reply(prefix + REPLY, ["example.test"], "192.0.2.1")
 
 
-def test_a_accepts_dig_batch_separators():
+def test_a_accepts_dig_batch_separators() -> None:
     check_reply(";; Got answer:\n" + REPLY, ["example.test"], "192.0.2.1")
 
 
 @pytest.mark.parametrize("transport", ["TCP", "", "quic"])
-def test_unknown_transport_rejected_before_commands(monkeypatch, transport):
-    def forbidden(*args, **kwargs):
+def test_unknown_transport_rejected_before_commands(
+    monkeypatch: pytest.MonkeyPatch, transport: str
+) -> None:
+    def forbidden(*_args: object, **_kwargs: object) -> None:
         pytest.fail("invalid transport must not execute commands")
 
-    monkeypatch.setattr(audit.common, "command", forbidden)
+    monkeypatch.setattr(audit_common, "command", forbidden)
     with pytest.raises(ValueError, match="unsupported DNS transport"):
         audit.check_case("fixture", "home", {}, ["example.test"], transport)
 
 
-def test_a_rejects_interleaved_question_sections():
+def test_a_rejects_interleaved_question_sections() -> None:
     """A later question must not be silently attributed to the next response."""
     wire = (
         REPLY
@@ -214,5 +219,7 @@ def test_a_rejects_interleaved_question_sections():
         + REPLY.replace("example.test.", "two.test.")
         + ";; QUESTION SECTION:\n;example.test. IN A\n"
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError, match=re.escape("example.test: missing question or answer section")
+    ):
         check_reply(wire, ["example.test", "two.test"], "192.0.2.1")

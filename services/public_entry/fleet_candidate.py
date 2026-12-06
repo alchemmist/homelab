@@ -3,35 +3,52 @@
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 from ci.quality.public_web import CATALOG, replica_values
-from services.public_entry import native_bundle as bundle
+from services.public_entry import (
+    argocd_archive,
+    authentik_fixture,
+    harbor_fixture,
+    litellm_fixture,
+    n8n_fixture,
+    netbird_fixture,
+    rustfs_private,
+    socrat_home_fixture,
+)
+from services.public_entry.native_bundle import bot_routes, render
+from services.public_entry.route_bundle import compose
 
 
-def compile_fleet(archive: Path, serial: int) -> dict:
+def compile_fleet(archive: Path, serial: int) -> "dict[str, object]":
     """Never select routes per site. Keep fixture TLS assumptions out of live charts."""
     catalog = yaml.safe_load(CATALOG.read_text())
-    graph = bundle.compose(
+    sections = compose(
         [
-            bundle.render(),
-            bundle.authentik_fixture.render(),
-            bundle.netbird_fixture.render(),
-            bundle.socrat_home_fixture.render(),
-            bundle.n8n_fixture.render(),
-            bundle.litellm_fixture.render(),
-            bundle.bot_routes(),
-            bundle.argocd_archive.render(archive),
-            bundle.harbor_fixture.render(source_strict=False),
+            render(),
+            authentik_fixture.render(),
+            netbird_fixture.render(),
+            socrat_home_fixture.render(),
+            n8n_fixture.render(),
+            litellm_fixture.render(),
+            bot_routes(),
+            argocd_archive.render(archive),
+            harbor_fixture.render(source_strict=False),
         ]
     )
-    graph = bundle.rustfs_private.extend(graph, catalog)
+    graph = rustfs_private.extend(cast("dict[str, object]", sections), catalog)
     # Production leafs use Traefik system roots, never the rehearsal trust file.
-    auth = graph["http"]["middlewares"]["rustfs-local-auth"]["forwardAuth"]
+    http = cast("dict[str, object]", graph["http"])
+    middlewares = cast("dict[str, object]", http["middlewares"])
+    rustfs_local_auth = cast("dict[str, object]", middlewares["rustfs-local-auth"])
+    auth = cast("dict[str, dict[str, object]]", rustfs_local_auth["forwardAuth"])
     if auth.pop("tls") != {"ca": "/fixture/tls.crt"}:
-        raise ValueError("unexpected RustFS trust policy")
+        failure = "unexpected RustFS trust policy"
+        raise ValueError(failure)
     hosts = {
         host
         for entries in catalog["hosts"].values()
@@ -39,13 +56,17 @@ def compile_fleet(archive: Path, serial: int) -> dict:
         if plan.get("route", "web") == "web"
     }
     routed = set()
-    for router in graph["http"]["routers"].values():
-        match = re.match(r"^Host\(`([^`]+)`\)(?: && |$)", router["rule"])
-        if not match or router["entryPoints"] != ["websecure"] or router["tls"] != {}:
-            raise ValueError("unscoped fleet route")
+    routers = cast("dict[str, object]", http["routers"])
+    for router in routers.values():
+        config = cast("dict[str, object]", router)
+        match = re.match(r"^Host\(`([^`]+)`\)(?: && |$)", cast("str", config["rule"]))
+        if not match or config["entryPoints"] != ["websecure"] or config["tls"] != {}:
+            failure = "unscoped fleet route"
+            raise ValueError(failure)
         routed.add(match[1])
     if routed != hosts or set(catalog["replicas"]) != {"home", "nl", "moscow"}:
-        raise ValueError(f"fleet inventory mismatch: {sorted(routed ^ hosts)}")
+        failure = f"fleet inventory mismatch: {sorted(routed ^ hosts)}"
+        raise ValueError(failure)
     return {
         "privateCandidateOnly": True,
         "sharedDynamicConfig": graph,
@@ -62,7 +83,8 @@ def main() -> None:
     parser.add_argument("--argo-archive", type=Path, required=True)
     parser.add_argument("--serial", type=int, required=True)
     args = parser.parse_args()
-    print(json.dumps(compile_fleet(args.argo_archive, args.serial), sort_keys=True))
+    fleet = json.dumps(compile_fleet(args.argo_archive, args.serial), sort_keys=True)
+    sys.stdout.write(fleet + "\n")
 
 
 if __name__ == "__main__":
