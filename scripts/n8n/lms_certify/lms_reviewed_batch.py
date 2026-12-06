@@ -48,7 +48,8 @@ SPECS = {
         [
             (
                 "either valid",
-                "a=input();b=input();print('ВЕРНО' if a in ('да','нет') or b in ('да','нет') else 'НЕВЕРНО')",
+                "a=input();b=input();"
+                "print('ВЕРНО' if a in ('да','нет') or b in ('да','нет') else 'НЕВЕРНО')",
             ),
             (
                 "only equal",
@@ -56,7 +57,8 @@ SPECS = {
             ),
             (
                 "ignore case",
-                "a=input().lower();b=input().lower();print('ВЕРНО' if a in ('да','нет') and b in ('да','нет') else 'НЕВЕРНО')",
+                "a=input().lower();b=input().lower();"
+                "print('ВЕРНО' if a in ('да','нет') and b in ('да','нет') else 'НЕВЕРНО')",
             ),
         ],
     ),
@@ -67,7 +69,8 @@ SPECS = {
         [
             (
                 "allow digits",
-                "a=input();b=input();c=input();print('ГОРИ' if [a,b,c] in [['раз','два','три'],['1','2','3']] else 'НЕ ГОРИ')",
+                "a=input();b=input();c=input();"
+                "print('ГОРИ' if [a,b,c] in [['раз','два','три'],['1','2','3']] else 'НЕ ГОРИ')",
             ),
             (
                 "first only",
@@ -75,7 +78,8 @@ SPECS = {
             ),
             (
                 "unordered",
-                "a=input();b=input();c=input();print('ГОРИ' if sorted([a,b,c])==sorted(['раз','два','три']) else 'НЕ ГОРИ')",
+                "a=input();b=input();c=input();"
+                "print('ГОРИ' if sorted([a,b,c])==sorted(['раз','два','три']) else 'НЕ ГОРИ')",
             ),
         ],
     ),
@@ -112,15 +116,18 @@ SPECS = {
         [
             (
                 "lower inclusive",
-                "n=float(input());print('ХОЛОДНО' if n<=15.5 else 'ЖАРКО' if n>28 else 'НОРМАЛЬНО')",
+                "n=float(input());"
+                "print('ХОЛОДНО' if n<=15.5 else 'ЖАРКО' if n>28 else 'НОРМАЛЬНО')",
             ),
             (
                 "upper inclusive",
-                "n=float(input());print('ХОЛОДНО' if n<15.5 else 'ЖАРКО' if n>=28 else 'НОРМАЛЬНО')",
+                "n=float(input());"
+                "print('ХОЛОДНО' if n<15.5 else 'ЖАРКО' if n>=28 else 'НОРМАЛЬНО')",
             ),
             (
                 "integer truncation",
-                "n=int(float(input()));print('ХОЛОДНО' if n<15.5 else 'ЖАРКО' if n>28 else 'НОРМАЛЬНО')",
+                "n=int(float(input()));"
+                "print('ХОЛОДНО' if n<15.5 else 'ЖАРКО' if n>28 else 'НОРМАЛЬНО')",
             ),
         ],
     ),
@@ -135,7 +142,8 @@ SPECS = {
             ),
             (
                 "deduplicate",
-                "a=int(input());b=int(input());c=int(input());print(*sorted(set([a,b,c]),reverse=True),sep='\\n')",
+                "a=int(input());b=int(input());c=int(input());"
+                "print(*sorted(set([a,b,c]),reverse=True),sep='\\n')",
             ),
             (
                 "lexicographic",
@@ -160,7 +168,9 @@ ORACLE_JS = r"""
  }
  if(['xmas','parrot','reverse'].includes(data.contract)) {
   if(lines.length!==3 || input.includes('\r'))return null;
-  if(data.contract==='xmas')return (JSON.stringify(lines)===JSON.stringify(['раз','два','три'])?'ГОРИ':'НЕ ГОРИ')+'\n';
+  if(data.contract==='xmas')
+  return (JSON.stringify(lines)===JSON.stringify(['раз','два','три'])
+   ?'ГОРИ':'НЕ ГОРИ')+'\n';
   return (data.contract==='reverse'?[...lines].reverse():lines).join('\n')+'\n';
  }
  if(data.contract==='temperature') {
@@ -188,6 +198,7 @@ for slug, contract, stop, wrong_stop, alternate in [
 ]:
 
     def probe(condition: str, *, inclusive: bool = False) -> str:
+        """Build one candidate stop-condition probe for the reviewed loop task."""
         return (
             'import sys\nfor line in sys.stdin:\n s=line.rstrip("\\n")\n if '
             + condition
@@ -212,7 +223,8 @@ ORACLE_JS += r"""
   const prefix=[];
   for(const s of lines){
    if(data.contract!=='until_empty' && !/^(?:0|-?[1-9]\d{0,8})$/.test(s))return null;
-   if(data.contract==='until_empty'?s==='':data.contract==='until_zero'?Number(s)===0:Number(s)%10!==0)
+   if(data.contract==='until_empty'?s==='':data.contract==='until_zero'?Number(s)===0
+   :Number(s)%10!==0)
     return prefix.map(x=>x+'\n').join('');
    prefix.push(s);
   }
@@ -220,13 +232,16 @@ ORACLE_JS += r"""
  }
 """
 
+XMAS3_EXTRA_INPUT = 3
+
 for version in (2, 3):
     contract = f"xmas{version}"
     valid = [["раз", "два", "три"], ["1", "2", "3"]] + (
-        [["один", "два", "три"]] if version == 3 else []
+        [["один", "два", "три"]] if version == XMAS3_EXTRA_INPUT else []
     )
 
     def probe_expr(expr: str) -> str:
+        """Build one xmas-tree candidate expression probe."""
         return "a=[input() for _ in range(3)];print('ГОРИ' if " + expr + " else 'НЕ ГОРИ')"
 
     SPECS[f"conditionals/xmas-tree-{version}"] = (
@@ -254,7 +269,9 @@ ORACLE_JS += r"""
  if(data.contract==='xmas2'||data.contract==='xmas3') {
   if(lines.length!==3 || input.includes('\r'))return null;
   const seq=lines.join('\n');
-  return (seq==='раз\nдва\nтри'||seq==='1\n2\n3'||(data.contract==='xmas3'&&seq==='один\nдва\nтри')?'ГОРИ':'НЕ ГОРИ')+'\n';
+  const exact=seq==='раз\nдва\nтри'||seq==='1\n2\n3'
+   ||(data.contract==='xmas3'&&seq==='один\nдва\nтри');
+  return (exact?'ГОРИ':'НЕ ГОРИ')+'\n';
  }
 """
 
@@ -288,13 +305,15 @@ ORACLE_JS += r"""
  if(data.contract==='fizzbuzz') {
   if(lines.length!==2 || !lines.every(x=>/^[1-9]\d{0,5}$/.test(x)))return null;
   const [a,b]=lines.map(Number); if(a>=b || b-a>50)return null;
-  const result=[]; for(let i=a;i<=b;i++)result.push((i%3===0?'Fizz':'')+(i%5===0?'Buzz':'')||String(i));
+  const result=[];
+  for(let i=a;i<=b;i++)result.push((i%3===0?'Fizz':'')+(i%5===0?'Buzz':'')||String(i));
   return result.join('\n')+'\n';
  }
 """
 
 
 def count_probe(initial: int, condition: str) -> str:
+    """Build one counting-loop probe from a pinned start and stop condition."""
     return f"n={initial}\nwhile True:\n s=input(); n+=1\n if {condition}: break\nprint(n)"
 
 
@@ -311,6 +330,7 @@ SPECS["while-intro/count-lines"] = (
 
 
 def table_probe(i: str, j: str, value: str) -> str:
+    """Build one nested-loop table probe with the reviewed value formula."""
     return f'n=int(input())\nfor i in {i}:\n for j in {j}:\n  print(f"{{i}} * {{j}} = {{{value}}}")'
 
 
