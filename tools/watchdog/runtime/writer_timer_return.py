@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 from writer_acceptance import confirm, native_identity
+from writer_capacity import require_capacity
 from writer_cluster import identity, query
 from writer_first_grant import accept, native_fenced, waiter
 from writer_once import LOCK_PIN, PERMIT_PIN
@@ -52,8 +53,18 @@ def resume(watchdog, journal, boot):
     if time.monotonic() - saved["accepted"] < 1800:
         return {"mode": "native", "return_deferred": True}
 
+    try:
+        require_capacity()
+    except (OSError, RuntimeError, ValueError):
+        return {
+            "mode": "native",
+            "return_deferred": True,
+            "reason": "capacity-unconfirmed",
+        }
+
     def transfer(session):
         def preflight():
+            require_capacity()
             native_fenced()
             require_denial()
             require_closed()

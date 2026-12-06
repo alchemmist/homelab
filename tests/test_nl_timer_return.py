@@ -17,6 +17,7 @@ def test_timer_return(monkeypatch, tmp_path, case):
         str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
     )
     m = importlib.import_module("writer_timer_return")
+    monkeypatch.setattr(m, "require_capacity", Mock())
     j = tmp_path / "live"
     j.mkdir()
     owner = (8756432, "8", 1, 2, 3, 4, 5, 6)

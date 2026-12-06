@@ -59,6 +59,7 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
     monkeypatch.setattr(w, "BASE", base)
     monkeypatch.setattr(w, "SOURCE", src)
     monkeypatch.setattr(w, "JOURNAL", base / "journal")
+    monkeypatch.setattr(w, "require_capacity", Mock())
     source = Mock()
     monkeypatch.setattr(w, "commissioned_source", source)
     monkeypatch.setattr(w, "ready", Mock())

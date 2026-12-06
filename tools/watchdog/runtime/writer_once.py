@@ -9,6 +9,7 @@ import subprocess
 from pathlib import Path
 
 from writer_argo import patch
+from writer_capacity import require_capacity
 from writer_first_cycle import commissioned_source
 from writer_first_grant import native_fenced
 from writer_native_admission import commissioned
@@ -88,6 +89,7 @@ def execute(watchdog):
         old = json.loads(SOURCE.read_bytes())
 
         def gate():
+            require_capacity()
             if any(
                 os.path.lexists(watchdog.state / name) for name in ("active", "inhibit")
             ):
