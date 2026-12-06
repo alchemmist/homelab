@@ -54,7 +54,7 @@ def execute(watchdog):
         or watchdog.config.get("persistent_witness") is not True
     ):
         raise RuntimeError("Workload coordinator policy not selected")
-    k = ["kubectl", "--kubeconfig=" + KUBECONFIG, "--request-timeout=4s"]
+    k = ["/usr/local/bin/k3s", "kubectl", "--kubeconfig=" + KUBECONFIG, "--request-timeout=4s"]
     mutex_path = watchdog.state / "lock"
     fd = os.open(mutex_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as mutex:

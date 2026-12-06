@@ -80,7 +80,7 @@ def tick(watchdog):
         log("coordinator-locked")
         return recover(
             session,
-            k,
+            ["/usr/local/bin/k3s", *k],
             name,
             owner[:4],
             LOCK_PIN,

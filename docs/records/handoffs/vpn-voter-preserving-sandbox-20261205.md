@@ -679,3 +679,15 @@ COMMIT/RELEASED at +6.574 s. Decision +3.553 s, successful reply gaps
 not change. This is a timed acceptance for this fault and fixture adapters,
 not a production rollout. The prior failed guest was not replayed or used to
 supply evidence for this transaction.
+
+First joint timer trial did not reach the transfer: the generic dry-run Pod
+matched both denials and the API reported the stale-command veto, not the
+fixture freeze. The isolated qualified gate command was actually denied by the
+freeze. In a separate diagnostic transaction with the failed writer still
+running, both local listeners were absent, the timer obtained LOCKED, then
+failed on its first direct Pod inventory because it invoked standalone kubectl
+(which was not installed in the disposable guest). No permit movement, stop,
+release or failback occurred. The local coordinator claim and locked journal
+were left intact. The PATH dependency is removed for direct CLI uses; the
+production node does have kubectl, so this is not evidence of a production
+failure. Neither transaction supplies an accepted round-trip time.
