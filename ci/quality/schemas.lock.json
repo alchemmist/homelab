@@ -232,6 +232,14 @@
       "kind": "Cluster"
     },
     {
+      "path": "database-postgresql-v1.json",
+      "source": "https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/30cca36d32328a78dc96c51db966ce629d5b72db/config/crd/bases/postgresql.cnpg.io_databases.yaml",
+      "inputSha256": "ff37a44e961fa4f7d0122e71077f917e212632c41616579bba154bbd3ad2902d",
+      "sha256": "f85e75f15ee84708597be186d36cf6c1f4afc3291877b10591d73eeb6bb0b3ae",
+      "apiVersion": "postgresql.cnpg.io/v1",
+      "kind": "Database"
+    },
+    {
       "path": "middleware-traefik-v1alpha1.json",
       "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_middlewares.yaml",
       "inputSha256": "464688938e29a02afc3d79c42b5580024e6ee0498fad7d43dbd8fc840c1a535b",
@@ -247,6 +255,30 @@
       "apiVersion": "apiextensions.k8s.io/v1",
       "kind": "CustomResourceDefinition",
       "component": "io.k8s.apiextensions-apiserver.pkg.apis.apiextensions.v1.CustomResourceDefinition"
+    },
+    {
+      "path": "ingressroute-traefik-v1alpha1.json",
+      "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_ingressroutes.yaml",
+      "inputSha256": "b925ea261f5c124a37cfc6b20dd27e2c747184d5c023bd45a8f0bda9b1d8e9a2",
+      "sha256": "ab78d66efc61c4f32418f1465cd4f5022bb14f1cea5df16e7dfb6cff38b2af31",
+      "apiVersion": "traefik.io/v1alpha1",
+      "kind": "IngressRoute"
+    },
+    {
+      "path": "ingressroutetcp-traefik-v1alpha1.json",
+      "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_ingressroutetcps.yaml",
+      "inputSha256": "69791950caa98e4da16b8631ce5ef050a8e9cfcb686dc674ac4250ebbf3452d0",
+      "sha256": "d7f34b9b333d0d372abf0f6d6a0c325e1ca385e8931aff4bc56278299ce37757",
+      "apiVersion": "traefik.io/v1alpha1",
+      "kind": "IngressRouteTCP"
+    },
+    {
+      "path": "ingressrouteudp-traefik-v1alpha1.json",
+      "source": "helm template traefik-crd traefik-crd-40.1.5+up40.1.0.tgz -s templates/traefik.io_ingressrouteudps.yaml",
+      "inputSha256": "0641db7fc47dc8d50fadd319cc82ff9ac026bc343122afe42f5a3eddce7c4b12",
+      "sha256": "9bfb79e823393dfce57fbc60e1f69efd8ec28d1bdeb59b163c869f2e123cefc5",
+      "apiVersion": "traefik.io/v1alpha1",
+      "kind": "IngressRouteUDP"
     }
   ],
   "unavailable": [

@@ -69,6 +69,19 @@ resources:
 startupapicheck:
   image:
     digest: sha256:6b9e17adc075c80c0c5cb1f901654f0efa4c5d4b1a8b369985ac67f5bbb0b8d2
+  # Upstream documents this key; setting it lets the post-install check Job clean
+  # itself up instead of lingering. Verified locally against the quality gate:
+  # exactly one kube-linter job-ttl-seconds-after-finished finding disappears and
+  # no other finding changes (777 -> 776 on origin/main cc5d43919).
+  #
+  # Argo CD v3.5.6 treats helm.sh/hook objects as sync hooks, not managed
+  # resources: they are excluded from the normal diff (gitops-engine state.go) and
+  # therefore never pruned or recreated by selfHeal. The job's
+  # hook-delete-policy before-hook-creation,hook-succeeded deletes it as soon as
+  # it succeeds, so the "Argo re-creates a GC'd Job forever" loop that TTL causes
+  # for selfHeal-managed Jobs does not apply here. TTL stays long (1h) so the
+  # controller log and events remain available for triage.
+  ttlSecondsAfterFinished: 3600
   resources:
     limits:
       memory: 128Mi

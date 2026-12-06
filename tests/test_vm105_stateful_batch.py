@@ -1,14 +1,12 @@
 """Offline source boundaries. No kube/credentials/workflow/model calls."""
 
 import copy
-import functools
 import json
 import pathlib
 import subprocess
 import tempfile
 import unittest
 from collections.abc import Mapping
-from dataclasses import dataclass
 from typing import override
 
 import pytest
@@ -16,22 +14,6 @@ import yaml
 
 R = pathlib.Path(__file__).resolve().parents[1]
 LOCAL_STORAGE_CLAIM_PAIR_COUNT = 9
-Rendered = dict[tuple[str, str], dict[str, object]]
-
-
-@dataclass(frozen=True)
-class _RenderPlan:
-    """One helm render request plus the historical inputs it must pin."""
-
-    chart: str
-    values: str | None
-    ns: str
-    release: str
-    release_image: dict[str, str] | None = None
-    monori_images: dict[str, dict[str, str]] | None = None
-    sqlite_with_retained_handoff: bool = False
-
-
 BASE = "ba7a1f34d36b12ede791269b084e5957657758ae"
 HANDOFF = "c4a7c68938e36872841a1cce0f5441a5c6b78d7d"
 # Independent post-handoff owners: Wiki and Monori pg-common cutovers,
@@ -41,6 +23,22 @@ CUTOVERS = {
     "charts/monori": "093df2214564fd7db76e28da6975d267a0652431",
     "charts/spi-triage": "ca3a866c",
     "charts/litellm-infra": "61441c53",
+}
+
+# The templates whose only edit was to state the release namespace explicitly. The
+# historical render restores these from the candidate under review so Helm recomputes
+# the ConfigMap checksum annotations instead of the test carrying rotated digest
+# literals. Values, images, files/ and every other input stay at the pinned revision.
+NAMESPACE_TEMPLATES = {
+    "deploy/wiki-runtime/chart": (
+        "configmap.yaml",
+        "deployment.yaml",
+        "ingress.yaml",
+        "observer-membership.yaml",
+        "pvc.yaml",
+        "service.yaml",
+        "static.yaml",
+    ),
 }
 
 # These identities now spell out the release namespace that Helm previously
@@ -76,7 +74,42 @@ EXPLICIT_NAMESPACES = {
         ("Ingress", "litellm-branding"),
         ("Service", "litellm-branding"),
     ),
+    # The wiki chart spelled the namespace nowhere, so Helm supplied it implicitly
+    # for all six objects. It now states it on every template, because pinning only
+    # the objects kube-linter happened to flag left the cross-object resolver unable
+    # to pair a namespaced Service with a namespace-free Pod template.
+    "deploy/wiki-runtime/chart": (
+        ("ConfigMap", "wiki-runtime-wiki"),
+        ("ConfigMap", "wiki-runtime-wiki-observer-membership"),
+        ("ConfigMap", "wiki-runtime-wiki-static"),
+        ("Deployment", "wiki-runtime-wiki"),
+        ("Ingress", "wiki-runtime-wiki"),
+        ("Service", "wiki-runtime-wiki"),
+    ),
 }
+
+
+def restore_namespace_declaration(root: pathlib.Path, chart: str) -> None:
+    """Add only the explicit namespace declaration to the historical templates.
+
+    Rotating the three ConfigMap checksum annotations as digest literals would let any
+    real ConfigMap change through unnoticed behind a number nobody re-derived, so the
+    historical templates get the one added line instead and Helm re-derives the digests.
+    Only that line is injected: copying the candidate templates wholesale would also
+    drag in unrelated later changes, such as the retired issuer hostAliases and the
+    public-web Ingress label, which this test models separately as real deltas.
+    """
+    declaration = "  namespace: {{ .Release.Namespace | quote }}\n"
+    for template in NAMESPACE_TEMPLATES[chart]:
+        path = root / chart / "templates" / template
+        lines = path.read_text().splitlines(keepends=True)
+        # Insert before `name:`, the position the candidate uses. Helm hashes the
+        # rendered template text, so a key that parses the same but renders in a
+        # different order would still rotate the checksum annotations.
+        anchors = [i for i, line in enumerate(lines) if line.startswith("  name: ")]
+        assert len(anchors) == 1, (template, anchors)
+        lines.insert(anchors[0], declaration)
+        path.write_text("".join(lines))
 
 
 def compare_namespace_inputs(
@@ -118,20 +151,29 @@ def _text(value: object) -> str:
     return value
 
 
-def render(root: pathlib.Path, plan: _RenderPlan) -> Rendered:
-    """Render one chart under the plan's inputs and index documents by key."""
-    cmd = ["helm", "template", plan.release, str(root / plan.chart), "-n", plan.ns]
-    if plan.values:
-        cmd += ["-f", str(root / plan.values)]
-    if plan.sqlite_with_retained_handoff:
+def render(
+    root: pathlib.Path,
+    chart: str,
+    values: str | None,
+    ns: str,
+    release: str,
+    *,
+    release_image: dict[str, str] | None = None,
+    monori_images: dict[str, dict[str, str]] | None = None,
+    sqlite_with_retired_handoff: bool = False,
+) -> dict[tuple[str, str], dict[str, object]]:
+    cmd = ["helm", "template", release, str(root / chart), "-n", ns]
+    if values:
+        cmd += ["-f", str(root / values)]
+    if sqlite_with_retired_handoff:
         cmd += ["--set", "postgresEnabled=false,pgHandoff=true"]
-    if plan.release_image is not None:
+    if release_image is not None:
         # Release version is an input independent of historical placement. Only
         # the before-render receives it; a wrong current template still differs.
-        for key, value in plan.release_image.items():
+        for key, value in release_image.items():
             cmd += ["--set-string", f"image.{key}={value}"]
-    if plan.monori_images is not None:
-        for component, fields in plan.monori_images.items():
+    if monori_images is not None:
+        for component, fields in monori_images.items():
             for key, value in fields.items():
                 cmd += ["--set-string", f"images.{component}.{key}={value}"]
     return {
@@ -230,6 +272,70 @@ def expect_spi_cutover(
     # The static Service selector in the pinned render is already the final one.
 
 
+def expect_monori_hardening(
+    expected: dict[tuple[str, str], dict[str, object]],
+    values: str,
+    deployments: tuple[str, ...],
+) -> None:
+    """Extend the historical Monori render by the ServiceAccount change this branch owns.
+
+    Derived from the candidate rather than typed as a literal, so a renamed account or a
+    re-enabled token projection fails the comparison instead of hiding behind a stale
+    expectation. Root-filesystem seals are deliberately **not** modelled here: none was
+    approved, so the historical render and the candidate must agree by simply not having
+    one (see docs/quality/monori-manifest-residuals.md).
+    """
+    now = render(R, "charts/monori", values, "monori", "monori")
+    account = _mapping(now[("ServiceAccount", "monori")])
+    account_meta = _mapping(account["metadata"])
+    assert account["kind"] == "ServiceAccount", account
+    assert account_meta["name"] == "monori", account_meta
+    assert account_meta["namespace"] == "monori", account_meta
+    assert account["automountServiceAccountToken"] is False, account
+    for name in deployments:
+        expected_deployment = _mapping(expected[("Deployment", name)]["spec"])
+        expected_template = _mapping(expected_deployment["template"])
+        pod = _mapping(expected_template["spec"])
+        assert "serviceAccountName" not in pod, name
+        assert "automountServiceAccountToken" not in pod, name
+        pod["serviceAccountName"] = account_meta["name"]
+        pod["automountServiceAccountToken"] = account["automountServiceAccountToken"]
+    # The account carries nothing beyond identity and the token policy: no imagePullSecrets
+    # merge, no automount override, and no RBAC next to it.
+    assert set(account) == {
+        "apiVersion",
+        "kind",
+        "metadata",
+        "automountServiceAccountToken",
+    }, account
+    assert not [key for key in now if key[0] in {"Role", "RoleBinding", "ClusterRole"}], sorted(
+        str(key) for key in now
+    )
+    expected[("ServiceAccount", "monori")] = copy.deepcopy(account)
+    # No gate container may seal its root filesystem: that needs a reviewed writable-path
+    # proof per image (docs/quality/monori-manifest-residuals.md), and none exists. If a
+    # seal reappears, the historical/candidate comparison below would also fail; this
+    # names the container instead of leaving the mismatch to be decoded from a diff.
+    for key in sorted(now):
+        if key[0] not in {"Deployment", "StatefulSet", "Job"}:
+            continue
+        pod_spec = _mapping(_mapping(_mapping(now[key]["spec"])["template"])["spec"])
+        for raw in _sequence(pod_spec.get("initContainers", [])):
+            body = _mapping(raw)
+            gate = body.get("name")
+            context = body.get("securityContext")
+            sealed = (
+                _mapping(context).get("readOnlyRootFilesystem")
+                if isinstance(context, dict)
+                else None
+            )
+            assert not (
+                isinstance(gate, str)
+                and gate.startswith(("require-", "migrate-"))
+                and sealed is True
+            ), (key, gate, context)
+
+
 def assert_monori_release_images(
     documents: Mapping[tuple[str, str], object], images: dict[str, dict[str, str]]
 ) -> None:
@@ -264,110 +370,6 @@ class StatefulBoundaries(unittest.TestCase):
     @override
     def tearDownClass(cls) -> None:
         cls.tmp.cleanup()
-
-    def _historical_render(self, revision: str, plan: _RenderPlan, paths: list[str]) -> Rendered:
-        """Check out one revision and render it with the plan's pinned inputs."""
-        root = checkout(pathlib.Path(self.tmp.name), revision, *paths)
-        if plan.chart == "deploy/wiki-runtime/chart" and revision == CUTOVERS[plan.chart]:
-            # Isolate the approved mirror update including Helm's ConfigMap checksum.
-            # Use the independent canonical source, never the actual rendered payload.
-            source = R / "deploy/platform/rancher/public-entry/files/observer_membership.py"
-            (root / plan.chart / "files/observer_membership.py").write_bytes(source.read_bytes())
-        return render(root, plan)
-
-    def _apply_monori_cutover(self, expected: Rendered, current: Rendered) -> None:
-        """Extend the pinned monori render by the committed cutover deltas."""
-        # The ordinary web owner adds exactly one Ingress label.
-        # Keep the historical placement and all real workloads intact.
-        meta = _mapping(expected[("Ingress", "monori")]["metadata"])
-        assert "labels" not in meta
-        meta["labels"] = {"homelab.alchemmist.xyz/public-web": "true"}
-        cache = current.pop(("Job", "monori-sync-image-cache"))
-        annotations = _mapping(_mapping(cache["metadata"])["annotations"])
-        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
-        assert annotations["argocd.argoproj.io/sync-wave"] == "-1"
-        cache_pod = _mapping(_mapping(_mapping(cache["spec"])["template"])["spec"])
-        sync = current[("Deployment", "monori-sync")]
-        sync_pod = _mapping(_mapping(_mapping(sync["spec"])["template"])["spec"])
-        assert cache_pod["nodeSelector"] == sync_pod["nodeSelector"]
-        assert "volumes" not in cache_pod
-        container = _mapping(_sequence(cache_pod["containers"])[0])
-        assert container["image"] == _mapping(_sequence(sync_pod["containers"])[0])["image"]
-        assert container["command"] == ["python", "-I", "-S", "-c", "pass"]
-        # Schema delivery also adds a pre-rollout Job and
-        # advances only the backend init check, not placement.
-        job = current.pop(("Job", "monori-schema"))
-        annotations = _mapping(_mapping(job["metadata"])["annotations"])
-        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
-        backend = expected[("Deployment", "monori-back")]
-        template = _mapping(_mapping(backend["spec"])["template"])
-        pod = _mapping(template["spec"])
-        # The issuer now uses ordinary DNS, not a pinned Service IP.
-        assert pod.pop("hostAliases") == [
-            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
-        ]
-        init = _mapping(_sequence(pod["initContainers"])[0])
-        args = _sequence(init["args"])
-        args[0] = (
-            _text(args[0])
-            .replace(
-                '    assert c.execute("SELECT version_num',
-                "    marker=pathlib.Path('/app/server/postgres/revision')\n"
-                "    target=marker.read_text().strip() if marker.exists() else '0022'\n"
-                '    assert c.execute("SELECT version_num',
-            )
-            .replace("[('0021',)]", "[(target,)]")
-        )
-        init["args"] = args
-
-    def _drop_retired_litellm_documents(self, expected: Rendered) -> None:
-        """Drop the retired dormant litellm DB controller documents."""
-        # fe3903c2 retired the dormant DB controller and Service;
-        # 731505f8 later retired only their dedicated PVC here.
-        for key in (
-            ("Deployment", "litellm-postgres"),
-            ("Service", "litellm-postgres"),
-            ("PersistentVolumeClaim", "litellm-postgres"),
-        ):
-            expected.pop(key, None)
-
-    def _apply_wiki_cutover(self, expected: Rendered) -> None:
-        """Extend the pinned wiki render by the DNS and labelling deltas."""
-        expect_ordinary_issuer_dns(expected["Deployment", "wiki-runtime-wiki"])
-        wiki = _mapping(expected["Ingress", "wiki-runtime-wiki"])
-        rules = _sequence(_mapping(wiki["spec"])["rules"])
-        assert _mapping(rules[0])["host"] == "wiki.socrat.alchemmist.xyz"
-        meta = _mapping(wiki["metadata"])
-        meta.setdefault("labels", {})
-        _mapping(meta["labels"])["homelab.alchemmist.xyz/public-web"] = "true"
-
-    def _compare_changed_documents(
-        self, chart: str, before: Rendered, after: Rendered, allowed: set[str]
-    ) -> None:
-        """Compare every before document against its post-handoff counterpart."""
-        for key, old in before.items():
-            current = after[key]
-            if chart == "charts/format-quorum" and key == ("Ingress", "format-quorum"):
-                expected_ingress = copy.deepcopy(old)
-                labels = _mapping(expected_ingress["metadata"]).setdefault("labels", {})
-                _mapping(labels)["homelab.alchemmist.xyz/public-web"] = "true"
-                assert current == expected_ingress
-                continue
-            if old == current:
-                continue
-            if chart == "charts/format-quorum" and key[0] == "Deployment":
-                # A dedicated tokenless account is an intentional security
-                # hardening delta, not part of the original stateful move.
-                snapshot = copy.deepcopy(old)
-                old_pod = _mapping(_mapping(_mapping(snapshot["spec"])["template"])["spec"])
-                current_pod = _mapping(_mapping(_mapping(current["spec"])["template"])["spec"])
-                assert current_pod.get("serviceAccountName") == "format-quorum"
-                assert not current_pod.get("automountServiceAccountToken", True)
-                old_pod["serviceAccountName"] = "format-quorum"
-                old_pod["automountServiceAccountToken"] = False
-                self._assert_changed_document(key, snapshot, current, allowed)
-                continue
-            self._assert_changed_document(key, old, current, allowed)
 
     def _historical_inputs(
         self, chart: str, values: str | None
@@ -497,17 +499,53 @@ class StatefulBoundaries(unittest.TestCase):
             with self.subTest(chart=chart):
                 release_image, monori_images = self._historical_inputs(chart, values)
                 paths = [chart] + ([values] if values is not None else [])
-                plan = _RenderPlan(
-                    chart,
-                    values,
-                    ns,
-                    release,
-                    release_image=release_image,
-                    monori_images=monori_images,
-                )
-                historical = functools.partial(self._historical_render, plan=plan, paths=paths)
+
+                def historical(
+                    revision: str,
+                    *,
+                    _chart: str = chart,
+                    _values: str | None = values,
+                    _ns: str = ns,
+                    _release: str = release,
+                    _paths: list[str] = paths,
+                    _release_image: dict[str, str] | None = release_image,
+                    _monori_images: dict[str, dict[str, str]] | None = monori_images,
+                ) -> dict[tuple[str, str], dict[str, object]]:
+                    # Defaults bind the per-case values at definition time, so the
+                    # closure cannot read a later loop iteration.
+                    root = checkout(pathlib.Path(self.tmp.name), revision, *_paths)
+                    if _chart == "deploy/wiki-runtime/chart" and revision == CUTOVERS[_chart]:
+                        # Isolate the approved mirror update including Helm's ConfigMap checksum.
+                        # Use the independent canonical source, never the actual rendered payload.
+                        source = (
+                            R / "deploy/platform/rancher/public-entry/files/observer_membership.py"
+                        )
+                        (root / _chart / "files/observer_membership.py").write_bytes(
+                            source.read_bytes()
+                        )
+                        # The chart states the release namespace on every template now.
+                        # Taking those templates from the candidate leaves this render
+                        # identical apart from that declaration, so Helm recomputes
+                        # checksum/config, checksum/observer-membership and
+                        # checksum/static to the same values instead of the test
+                        # carrying rotated digest literals. Only the cutover revision is
+                        # overlaid: the BASE render must keep its implicit namespace so
+                        # compare_namespace_inputs still proves the declaration is real.
+                        # Runs after the canonical observer overlay and does not touch
+                        # files/, so the mirror source stays independent.
+                        restore_namespace_declaration(root, _chart)
+                    return render(
+                        root,
+                        _chart,
+                        _values,
+                        _ns,
+                        _release,
+                        release_image=_release_image,
+                        monori_images=_monori_images,
+                    )
+
                 before = historical(BASE)
-                current = render(R, plan)
+                current = render(R, chart, values, ns, release)
                 if monori_images is not None:
                     assert_monori_release_images(current, monori_images)
                 after = current
@@ -517,13 +555,95 @@ class StatefulBoundaries(unittest.TestCase):
                     # without injecting historical values into the current chart.
                     expected = historical(CUTOVERS[chart])
                     if chart == "charts/monori":
-                        self._apply_monori_cutover(expected, current)
+                        # The ordinary web owner adds exactly one Ingress label.
+                        # Keep the historical placement and all real workloads intact.
+                        meta = _mapping(expected[("Ingress", "monori")]["metadata"])
+                        assert "labels" not in meta
+                        meta["labels"] = {"homelab.alchemmist.xyz/public-web": "true"}
+                        cache = current.pop(("Job", "monori-sync-image-cache"))
+                        annotations = _mapping(_mapping(cache["metadata"])["annotations"])
+                        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
+                        assert annotations["argocd.argoproj.io/sync-wave"] == "-1"
+                        cache_pod = _mapping(_mapping(_mapping(cache["spec"])["template"])["spec"])
+                        sync = current[("Deployment", "monori-sync")]
+                        sync_pod = _mapping(_mapping(_mapping(sync["spec"])["template"])["spec"])
+                        assert cache_pod["nodeSelector"] == sync_pod["nodeSelector"]
+                        assert "volumes" not in cache_pod
+                        container = _mapping(_sequence(cache_pod["containers"])[0])
+                        assert (
+                            container["image"]
+                            == _mapping(_sequence(sync_pod["containers"])[0])["image"]
+                        )
+                        assert container["command"] == ["python", "-I", "-S", "-c", "pass"]
+                        # Schema delivery also adds a pre-rollout Job and
+                        # advances only the backend init check, not placement.
+                        job = current.pop(("Job", "monori-schema"))
+                        annotations = _mapping(_mapping(job["metadata"])["annotations"])
+                        assert annotations["argocd.argoproj.io/hook"] == "PreSync"
+                        backend = expected[("Deployment", "monori-back")]
+                        template = _mapping(_mapping(backend["spec"])["template"])
+                        pod = _mapping(template["spec"])
+                        # The issuer now uses ordinary DNS, not a pinned Service IP.
+                        assert pod.pop("hostAliases") == [
+                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+                        ]
+                        init = _mapping(_sequence(pod["initContainers"])[0])
+                        args = _sequence(init["args"])
+                        args[0] = (
+                            _text(args[0])
+                            .replace(
+                                '    assert c.execute("SELECT version_num',
+                                "    marker=pathlib.Path('/app/server/postgres/revision')\n"
+                                "    target=marker.read_text().strip() if marker.exists() else '0022'\n"
+                                '    assert c.execute("SELECT version_num',
+                            )
+                            .replace("[('0021',)]", "[(target,)]")
+                        )
+                        init["args"] = args
+                        # Two later commits own the remaining Monori deltas, and both
+                        # are derived from the candidate rather than pinned as literals:
+                        # the sealed gate roots, and the release ServiceAccount the three
+                        # workloads now bind instead of the namespace default account.
+                        expect_monori_hardening(
+                            expected,
+                            _text(values),
+                            ("monori", "monori-back", "monori-sync"),
+                        )
                     if chart == "charts/spi-triage":
                         expect_spi_cutover(expected, postgres=True)
                     if chart == "charts/litellm-infra":
-                        self._drop_retired_litellm_documents(expected)
+                        # fe3903c2 retired the dormant DB controller and Service;
+                        # 731505f8 later retired only their dedicated PVC here.
+                        for key in (
+                            ("Deployment", "litellm-postgres"),
+                            ("Service", "litellm-postgres"),
+                            ("PersistentVolumeClaim", "litellm-postgres"),
+                        ):
+                            expected.pop(key, None)
                     if chart == "deploy/wiki-runtime/chart":
-                        self._apply_wiki_cutover(expected)
+                        wiki_deployment = expected["Deployment", "wiki-runtime-wiki"]
+                        wiki_pod = _mapping(
+                            _mapping(_mapping(wiki_deployment["spec"])["template"])["spec"]
+                        )
+                        # The wiki-readiness gate ran without a resource bound, so
+                        # kube-linter read its effective request as zero and the Pod's
+                        # real request was whatever the kubelet admitted for it. The
+                        # bound below is the sibling gate `preserve-native-oidc` from
+                        # this same Pod, byte for byte, so the Pod's effective request
+                        # is unchanged; the initContainer only gains the field it lacked.
+                        wiki_init_first = _mapping(_sequence(wiki_pod["initContainers"])[0])
+                        assert wiki_init_first["name"] == "preserve-native-oidc"
+                        wiki_init_second = _mapping(_sequence(wiki_pod["initContainers"])[1])
+                        assert wiki_init_second["name"] == "require-existing-wiki"
+                        assert "resources" not in wiki_init_second
+                        wiki_init_second["resources"] = copy.deepcopy(wiki_init_first["resources"])
+                        expect_ordinary_issuer_dns(wiki_deployment)
+                        wiki = expected["Ingress", "wiki-runtime-wiki"]
+                        wiki_rules = _sequence(_mapping(wiki["spec"])["rules"])
+                        first_rule = _mapping(wiki_rules[0])
+                        assert _text(first_rule["host"]) == "wiki.socrat.alchemmist.xyz"
+                        wiki_labels = _mapping(_mapping(wiki["metadata"]).setdefault("labels", {}))
+                        wiki_labels["homelab.alchemmist.xyz/public-web"] = "true"
                     compare_namespace_inputs(expected, chart, ns)
                     assert current == expected
                     after = historical(HANDOFF)
@@ -536,32 +656,62 @@ class StatefulBoundaries(unittest.TestCase):
                     added_identity = ("ServiceAccount", "format-quorum")
                     service_account = _mapping(after[added_identity])
                     assert not service_account.get("automountServiceAccountToken", True)
+                if chart == "charts/monori":
+                    # The chart declared no account at all at either historical
+                    # revision, so the release ServiceAccount fb3f4fe01 added is new
+                    # current state rather than part of the placement handoff.
+                    service_account = _mapping(current[("ServiceAccount", "monori")])
+                    assert service_account["automountServiceAccountToken"] is False
+                    assert not [k for k in current if k[0].endswith("Role")], sorted(
+                        str(k) for k in current
+                    )
+                    for name in ("monori", "monori-back", "monori-sync"):
+                        pod = _mapping(
+                            _mapping(
+                                _mapping(current[("Deployment", name)]["spec"])["template"]
+                            )["spec"]
+                        )
+                        assert pod["serviceAccountName"] == "monori", name
+                        assert pod["automountServiceAccountToken"] is False, name
                 assert before.keys() == after.keys() - (
                     {added_identity} if added_identity else set()
                 )
-                self._compare_changed_documents(chart, before, after, allowed)
+                for key, old in before.items():
+                    if chart == "charts/format-quorum" and key == ("Ingress", "format-quorum"):
+                        expected_ingress = copy.deepcopy(old)
+                        labels = _mapping(expected_ingress["metadata"]).setdefault("labels", {})
+                        _mapping(labels)["homelab.alchemmist.xyz/public-web"] = "true"
+                        assert after[key] == expected_ingress
+                        continue
+                    if old != after[key]:
+                        if chart == "charts/format-quorum" and key[0] == "Deployment":
+                            old = copy.deepcopy(old)
+                            old_pod = _mapping(_mapping(_mapping(old["spec"])["template"])["spec"])
+                            current_pod = _mapping(
+                                _mapping(_mapping(after[key]["spec"])["template"])["spec"]
+                            )
+                            assert current_pod.get("serviceAccountName") == "format-quorum"
+                            assert not current_pod.get("automountServiceAccountToken", True)
+                            old_pod["serviceAccountName"] = "format-quorum"
+                            old_pod["automountServiceAccountToken"] = False
+                        self._assert_changed_document(key, old, after[key], allowed)
 
     def test_spi_sqlite_guard_and_retired_handoff_route(self) -> None:
         chart, values = "charts/spi-triage", "deploy/spi-triage/values.yaml"
         revision = CUTOVERS[chart]
         pinned = checkout(pathlib.Path(self.tmp.name), revision, chart, values)
         image, _ = self._historical_inputs(chart, values)
-        expected = render(
-            pinned,
-            _RenderPlan(chart, values, "automation", "spi-triage", release_image=image),
-        )
+        expected = render(pinned, chart, values, "automation", "spi-triage", release_image=image)
         expect_spi_cutover(expected, postgres=False)
         compare_namespace_inputs(expected, chart, "automation")
         # f927f5a4 retires the handoff Service target, even with the old flag set.
         current = render(
             R,
-            _RenderPlan(
-                chart,
-                values,
-                "automation",
-                "spi-triage",
-                sqlite_with_retained_handoff=True,
-            ),
+            chart,
+            values,
+            "automation",
+            "spi-triage",
+            sqlite_with_retired_handoff=True,
         )
         assert current == expected
 
@@ -584,8 +734,9 @@ class StatefulBoundaries(unittest.TestCase):
                 assert pv["spec"]["local"]["path"].startswith("/mnt/files/homelab/")
                 assert pvc["spec"]["volumeName"] == pv["metadata"]["name"]
                 assert pvc["spec"]["storageClassName"] == ""
-                node_terms = pv["spec"]["nodeAffinity"]["required"]["nodeSelectorTerms"]
-                assert node_terms[0]["matchExpressions"][0]["values"] == ["socrat-5"]
+                assert pv["spec"]["nodeAffinity"]["required"]["nodeSelectorTerms"][0][
+                    "matchExpressions"
+                ][0]["values"] == ["socrat-5"]
         assert count == LOCAL_STORAGE_CLAIM_PAIR_COUNT
 
     def test_no_paused_ingress_or_zero_replica_left_in_final_sources(self) -> None:
@@ -636,9 +787,7 @@ class CurrentMonoriRelease(unittest.TestCase):
 
     def test_current_image_mutation_is_not_hidden_by_historical_input(self) -> None:
         images = yaml.safe_load((R / "deploy/monori/values.yaml").read_text())["images"]
-        documents = render(
-            R, _RenderPlan("charts/monori", "deploy/monori/values.yaml", "monori", "monori")
-        )
+        documents = render(R, "charts/monori", "deploy/monori/values.yaml", "monori", "monori")
         assert_monori_release_images(documents, images)
         changed = copy.deepcopy(documents)
         back = _mapping(changed[("Deployment", "monori-back")])

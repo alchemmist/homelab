@@ -125,6 +125,11 @@ class AuthentikBrandingTests(unittest.TestCase):
         assert "::part(drawer-content)" in css
         assert "https://" not in css
 
+    def test_signup_label_text_has_explicit_ink(self) -> None:
+        """The native prompt label span must not inherit a dark-mode foreground."""
+        css = (THEME / "theme.css").read_text()
+        assert ":host(ak-stage-prompt) .pf-c-form__label-text{color:#15223c!important}" in css
+
     def test_primary_action_style_also_covers_native_redirect_anchor(self) -> None:
         """Primary action styling also styles native redirect anchors."""
         css = (THEME / "theme.css").read_text()

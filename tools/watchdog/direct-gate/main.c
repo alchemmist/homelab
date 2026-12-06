@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/prctl.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -43,6 +44,39 @@ static int admitted(void) {
          !(s.st_mode & 022) && lstat(OWNER "cluster", &s) < 0 &&
          errno == ENOENT;
 }
+#ifdef VOTER_ADMISSION_BARRIER
+/* Lock across the final admission decision and all binds, not while waiting
+ * for a permit. Keep clear of the socket activation FD range [3,3+COUNT).
+ * CLOEXEC releases only after sockets belong to the controller image. */
+static void enter_admission_barrier(void) {
+  int low = open(OWNER "admission.lock", O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK);
+  struct stat s;
+  if (low < 0 || fstat(low, &s) || !S_ISREG(s.st_mode) || s.st_uid != 0 ||
+      (s.st_mode & 0777) != 0444 || s.st_nlink != 1)
+    fail("admission lock identity");
+  int fd = fcntl(low, F_DUPFD_CLOEXEC, 3 + COUNT);
+  if (fd < 0)
+    fail("admission lock descriptor");
+  close(low);
+  if (flock(fd, LOCK_SH) || !admitted())
+    fail("admission revoked before bind");
+}
+#endif
+#ifdef VOTER_LIFETIME_OWNER
+#ifndef VOTER_ADMISSION_BARRIER
+#error "a lifetime owner also requires a commissioned admission barrier"
+#endif
+static void take_owner(void) {
+  int fd = open(OWNER "serving.lock", O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+  struct stat st;
+  if (fd < 0 || fstat(fd, &st) || st.st_mode != (S_IFREG | 0444) ||
+      st.st_uid != 0 || st.st_nlink != 1 || flock(fd, LOCK_EX | LOCK_NB))
+    fail("exclusive lifetime owner");
+  // Outside the inherited socket range. Deliberately survive exec.
+  if (fcntl(fd, F_DUPFD, 64) < 0) fail("inherit lifetime owner");
+  close(fd);
+}
+#endif
 int main(int argc, char **argv) {
   int fds[COUNT];
   char names[192] = {0}, pid[32], count[16], flags[COUNT][120];
@@ -72,6 +106,12 @@ int main(int argc, char **argv) {
   }
   while (!admitted())
     usleep(100000);
+#ifdef VOTER_ADMISSION_BARRIER
+  enter_admission_barrier();
+#ifdef VOTER_LIFETIME_OWNER
+  take_owner();
+#endif
+#endif
   for (int i = 0; i < COUNT; i++) {
     const struct endpoint *e = &endpoints[i];
     struct sockaddr_in a = {.sin_family = AF_INET, .sin_port = htons(e->port)};

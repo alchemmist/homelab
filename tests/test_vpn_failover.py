@@ -733,3 +733,96 @@ class ReturnTransactionTests(unittest.TestCase):
                 native.return_value = {"healthy": True}
                 assert w.tick()["mode"] == "kubernetes"
                 attempt.assert_called_once_with()
+
+
+@pytest.mark.parametrize("missing_binary", [False, True])
+def test_unavailable_external_witness_is_not_a_return_receipt(tmp_path, missing_binary):
+    import subprocess
+
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
+    failure = FileNotFoundError() if missing_binary else subprocess.CalledProcessError(255, "synthetic")
+    with mock.patch.object(MODULE.subprocess, "run", side_effect=failure) as cmd:
+        with pytest.raises(RuntimeError, match="External VPN witness unavailable"):
+            controller.confirm_return_path("synthetic")
+    cmd.assert_called_once()
+    assert json.loads((tmp_path / "external-validation.json").read_text())["status"] == "unavailable"
+
+
+def test_empty_running_pod_list_is_not_a_guarded_writer(tmp_path):
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
+    with mock.patch.object(controller, "cluster_query", return_value='{"items":[]}'):
+        assert not controller.guarded_workloads(running=True)
+
+
+@pytest.mark.parametrize("suffix", ["", "-wal", "-shm", "-journal"])
+def test_unknown_process_with_db_inode_blocks_native_even_via_alias(tmp_path, suffix):
+    import os
+
+    db = tmp_path / "database"
+    db.touch()
+    target = tmp_path / (db.name + suffix)
+    target.touch()
+    fds = tmp_path / "proc/812/fd"
+    fds.mkdir(parents=True)
+    os.link(target, fds / "7")
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "databases": [str(db)]})
+    with pytest.raises(RuntimeError, match="still open"):
+        controller.verify_database_idle(tmp_path / "proc")
+    (fds / "7").unlink()
+    controller.verify_database_idle(tmp_path / "proc")
+
+
+def test_writer_prestart_does_not_replace_kubernetes_fence(tmp_path):
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path)})
+    with mock.patch.object(controller, "verify_database_idle") as scan:
+        with pytest.raises(RuntimeError, match="verified Kubernetes fencing"):
+            controller.writer_guard()
+        scan.assert_not_called()
+
+
+@pytest.mark.parametrize("variant", ["matching", "legacy", "other-inode", "writable"])
+def test_opt_in_watchdog_validates_rendered_writer_admission(tmp_path, variant):
+    import subprocess
+
+    import yaml
+
+    def deployment(chart, *args):
+        output = subprocess.check_output(["helm", "template", chart, str(SOURCE.parents[4] / "charts" / chart), *args])
+        return next(d for d in yaml.safe_load_all(output) if d and d["kind"] == "Deployment")
+
+    xui = deployment("x-ui", "--set", "writerInterlock=" + ("false" if variant == "legacy" else "true"))
+    edge = deployment("traefik-edge", "--set", "warmReturnGate=true")
+    spec = xui["spec"]["template"]["spec"]
+    if variant == "other-inode":
+        next(v for v in spec["volumes"] if v["name"] == "writer-lock")["hostPath"]["path"] += ".other"
+    if variant == "writable":
+        next(v for v in spec["containers"][0]["volumeMounts"] if v["name"] == "writer-lock")["readOnly"] = False
+    controller = MODULE.Watchdog({"state_dir": str(tmp_path), "writer_interlock": True})
+
+    def query(*args):
+        doc = xui if args[1] == "x-ui" else edge
+        return json.dumps({"items": []} if args[3] == "pods" else doc)
+
+    with mock.patch.object(controller, "cluster_query", side_effect=query), mock.patch.object(controller, "service_active", return_value=False), mock.patch.object(controller, "processes", return_value=[]):
+        assert controller.guarded_workloads() is (variant == "matching")
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_native_writer_unit_opt_in_preserves_prestart_fence(enabled):
+    import jinja2
+
+    role = SOURCE.parents[1]
+    template = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string((role / "templates/vpn.service.j2").read_text())
+    rendered = template.render(item={"name": "primary", "database": "/fixture/db", "cert": "/fixture/cert", "acme": "/fixture/acme", "runtime": "", "timezone": "UTC"}, vpn_failover_root="/fixture/root", vpn_failover_state="/fixture/state", vpn_failover_writer_interlock=enabled)
+    assert "ExecStartPre=/usr/bin/python3 /usr/local/sbin/homelab-vpn-failover writer_guard" in rendered
+    assert ("ExecStart=/writer-gate native" in rendered) is enabled
+    assert ("ExecStart=/app/x-ui" in rendered) is not enabled
+    assert ("BindReadOnlyPaths=/var/lib/homelab-vpn-owner/writer.lock:/run/vpn-owner/writer.lock" in rendered) is enabled
+
+
+@pytest.mark.parametrize("override", ["warmReturnGate=false", "replicaCount=2", "instances.compatibility.enabled=true"])
+def test_render_refuses_unsafe_interlock_combination(override):
+    import subprocess
+
+    result = subprocess.run(["helm", "template", "x-ui", str(SOURCE.parents[4] / "charts/x-ui"), "--set", "writerInterlock=true", "--set", override], capture_output=True, text=True, check=False)
+    assert result.returncode and "Writer interlock" in result.stderr

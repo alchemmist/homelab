@@ -1,6 +1,7 @@
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  namespace: {{ $.Release.Namespace | quote }}
   name: {{ .Release.Name }}
 spec:
   replicas: {{ .Values.replicaCount }}
@@ -16,6 +17,13 @@ spec:
         app.kubernetes.io/name: {{ .Chart.Name }}
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
+      # The chart uses no Kubernetes API: every input is a secretKeyRef credential
+      # or the attachments PVC. The Pod therefore names a dedicated zero-RBAC
+      # account whose API-token automount is disabled, instead of relying on the
+      # namespace default account. Probes, identity, mounts and node placement are
+      # untouched.
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -1,3 +1,6 @@
+{{- if and .Values.writerInterlock (or (not .Values.warmReturnGate) (ne (int .Values.replicaCount) 1) (ne .Values.nodeName "socrat-2")) }}
+{{- fail "Writer interlock requires one gated primary on socrat-2" }}
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -31,7 +34,10 @@ spec:
         {{- $prefix := ternary "primary" "compat" (eq $name "primary") }}
         - name: {{ $name }}
           image: {{ $instance.image | quote }}
-          {{- if $.Values.warmReturnGate }}
+          {{- if $.Values.writerInterlock }}
+          {{- if ne $name "primary" }}{{ fail "Writer interlock supports only the primary instance" }}{{ end }}
+          command: ["/bin/sh", "-ec", 'until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec /writer-gate cluster', "--"]
+          {{- else if $.Values.warmReturnGate }}
           command: ["/bin/sh", "-ec", 'until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec /app/DockerEntrypoint.sh', "--"]
           {{- end }}
           imagePullPolicy: IfNotPresent
@@ -74,6 +80,10 @@ spec:
             periodSeconds: 3
             failureThreshold: 3
           volumeMounts:
+            {{- if $.Values.writerInterlock }}
+            - {name: writer-gate, mountPath: /writer-gate, readOnly: true}
+            - {name: writer-lock, mountPath: /run/vpn-owner/writer.lock, readOnly: true}
+            {{- end }}
             {{- if $.Values.warmReturnGate }}
             - name: vpn-owner
               mountPath: /run/vpn-owner
@@ -94,6 +104,10 @@ spec:
         {{- end }}
         {{- end }}
       volumes:
+        {{- if $.Values.writerInterlock }}
+        - {name: writer-gate, hostPath: {path: /usr/local/libexec/vpn-writer-gate, type: File}}
+        - {name: writer-lock, hostPath: {path: /var/lib/homelab-vpn-owner/writer.lock, type: File}}
+        {{- end }}
         {{- if $.Values.warmReturnGate }}
         - name: vpn-owner
           hostPath:

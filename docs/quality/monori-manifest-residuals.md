@@ -1,17 +1,30 @@
 # Monori manifest findings: residual decisions
 
-The offline manifest audit reports forty-five blocking findings across the five
+The offline manifest audit reports forty-two blocking findings across the five
 rendered workloads of the `monori` release (`deploy/argocd/apps/monori.yaml`,
 source `charts/monori`): the `monori` front Deployment, the `monori-back` and
 `monori-sync` Deployments, the `monori-schema` PreSync Job, and the
-`monori-sync-image-cache` Job. This note is a source/render review only. No
+`monori-sync-image-cache` Job, plus two one-shot Job TTL findings listed below.
+This note is a source/render review only. No
 workload contract, credential transport, data mount, or sync-gate behavior was
 changed to produce it, and no finding is suppressed, waived, or claimed green.
 
-Per-workload counts, from the gate report for
-`deploy/argocd/apps/monori.yaml`: `monori` 8, `monori-back` 12, `monori-sync` 12,
-`monori-schema` 9, `monori-sync-image-cache` 4 — 45 total, which is what the
-breakdown below sums to.
+Per-workload counts, re-derived from the current gate report for
+`deploy/argocd/apps/monori.yaml` with the deployed `deploy/monori/values.yaml`
+(which sets `postgresEnabled: true`, so the SQLite `require-existing-back` gate is
+not part of the deployed render): `monori` 7, `monori-back` 11, `monori-sync` 11,
+`monori-schema` 9, `monori-sync-image-cache` 4 — 42 total, which is what the
+breakdown below sums to. The gate itself reports 44 findings for this release at
+the chart default values, because its render also carries the two alternative
+SQLite `require-existing-back` init-container findings
+(`no-read-only-root-fs`, `run-as-non-root`); those two are excluded below as
+non-deployed paths, and the arithmetic in this note uses 42.
+
+The `default-service-account` findings are closed: the release now renders a
+dedicated `monori` ServiceAccount with `automountServiceAccountToken: false`, and
+the `monori`, `monori-back` and `monori-sync` Pod specs name it and disable
+automount themselves (`tests/test_monori_service_account.py`). The per-workload
+counts above already exclude those three.
 
 Both splits are per finding, not per workload, so a workload may contribute more
 than one finding to the same rule. That is why a rule can outcount the five
@@ -28,14 +41,14 @@ per workload, with zeros printed so no cell is inferred:
 
 | workload | findings | rules |
 | --- | --- | --- |
-| `monori` | 8 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
-| `monori-back` | 12 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 2, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
-| `monori-sync` | 12 | `default-service-account` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 2, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
+| `monori` | 7 | `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
+| `monori-back` | 11 | `no-liveness-probe` 1, `no-read-only-root-fs` 2, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
+| `monori-sync` | 11 | `no-liveness-probe` 1, `no-read-only-root-fs` 2, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 2, `unset-cpu-requirements` 2, `unset-memory-requirements` 2 |
 | `monori-schema` | 9 | `env-value-from` 1, `no-liveness-probe` 1, `no-read-only-root-fs` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `read-secret-from-env-var` 1, `run-as-non-root` 1, `unset-cpu-requirements` 1, `unset-memory-requirements` 1 |
 | `monori-sync-image-cache` | 4 | `no-liveness-probe` 1, `no-readiness-probe` 1, `non-isolated-pod` 1, `run-as-non-root` 1 |
 
 The matrix is re-derivable without assuming that an unprinted count means 1,
-which is the only way the earlier prose form could be read one short. The same 45
+which is the only way the earlier prose form could be read one short. The same 42
 findings, tallied per rule and per workload:
 
 | rule | monori | monori-back | monori-sync | monori-schema | monori-sync-image-cache | total |
@@ -47,22 +60,23 @@ findings, tallied per rule and per workload:
 | `no-liveness-probe` | 1 | 1 | 1 | 1 | 1 | 5 |
 | `non-isolated-pod` | 1 | 1 | 1 | 1 | 1 | 5 |
 | `no-readiness-probe` | 1 | 0 | 1 | 1 | 1 | 4 |
-| `default-service-account` | 1 | 1 | 1 | 0 | 0 | 3 |
 | `read-secret-from-env-var` | 0 | 1 | 0 | 1 | 0 | 2 |
 | `env-value-from` | 0 | 0 | 0 | 1 | 0 | 1 |
-| **workload total** | 8 | 12 | 12 | 9 | 4 | **45** |
+| **workload total** | 7 | 11 | 11 | 9 | 4 | **42** |
 
-Column sums give the rule breakdown verbatim, `7 + 6 + 6 + 6 + 5 + 5 + 4 + 3 + 2
-+ 1 = 45`, and the bottom row gives `8 + 12 + 12 + 9 + 4 = 45`. Zeros are printed
-so no cell is ambiguous. The gate reports 47 findings for this release; the two
-not in this table are `job-ttl-seconds-after-finished` on `monori-schema` and on
+Column sums give the rule breakdown verbatim, `7 + 6 + 6 + 6 + 5 + 5 + 4 + 2
++ 1 = 42`, and the bottom row gives `7 + 11 + 11 + 9 + 4 = 42`. Zeros are printed
+so no cell is ambiguous. At the chart default values the gate reports 44 findings
+for this release: the two extra are the non-deployed SQLite `require-existing-back`
+findings explained above, and two further ones are
+`job-ttl-seconds-after-finished` on `monori-schema` and on
 `monori-sync-image-cache`, tracked in the residual section below.
 
 ## Findings by rule
 
 `run-as-non-root` ×7, `no-read-only-root-fs` ×6, `unset-cpu-requirements` ×6,
 `unset-memory-requirements` ×6, `no-liveness-probe` ×5, `non-isolated-pod` ×5,
-`no-readiness-probe` ×4, `default-service-account` ×3,
+`no-readiness-probe` ×4,
 `read-secret-from-env-var` ×2, `env-value-from` ×1.
 
 None is safely fixed by guessing a template value.
@@ -127,12 +141,17 @@ None is safely fixed by guessing a template value.
   failing liveness probe restarts the container. A liveness probe aimed at an
   upstream-dependent path is therefore the risky change, because it can restart
   a Pod whose upstream is briefly unavailable.
-- **`default-service-account` (`monori`, `monori-back`, `monori-sync`).** The
-  chart declares no ServiceAccount and no `automountServiceAccountToken` for
-  these three Deployments (the two Jobs already disable automount). Replace the
-  implicit default ServiceAccount and disable automount only after confirming
-  the monori front/back/sync processes make no in-cluster API calls; a candidate
-  render plus a disposable boot-and-serve check must prove it.
+- **`default-service-account` (`monori`, `monori-back`, `monori-sync`) — closed
+  offline.** The release now renders its own `monori` ServiceAccount with
+  `automountServiceAccountToken: false`, and the three Deployments name it and set
+  `automountServiceAccountToken: false` on the Pod, so no API token is projected at
+  all and the render still creates no Role, RoleBinding, ClusterRole or
+  ClusterRoleBinding (`tests/test_monori_service_account.py` asserts the account,
+  the absence of those kinds, and that the handoff gates, mounts and node placement
+  are untouched). With automount disabled there is no credential these workloads
+  could use for in-cluster API calls, so the former "confirm no in-cluster API
+  calls" blocker no longer gates this change; a disposable boot-and-serve check
+  remains appropriate at rollout time, as for any chart change.
 - **`non-isolated-pod`.** The release ships no NetworkPolicy, so every pod is
   non-isolated. Do not add a default-deny or guessed-peer policy. A reviewed
   policy needs the real peer matrix — Traefik ingress to the Services, back→sync

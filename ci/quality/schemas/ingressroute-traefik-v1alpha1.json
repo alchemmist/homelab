@@ -1,0 +1,659 @@
+{
+  "$schema": "http://json-schema.org/draft-04/schema#",
+  "additionalProperties": false,
+  "properties": {
+    "apiVersion": {
+      "enum": [
+        "traefik.io/v1alpha1"
+      ],
+      "type": "string"
+    },
+    "kind": {
+      "enum": [
+        "IngressRoute"
+      ],
+      "type": "string"
+    },
+    "metadata": {
+      "allOf": [
+        {
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "annotations": {
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "creationTimestamp": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "deletionGracePeriodSeconds": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "deletionTimestamp": {
+              "format": "date-time",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "finalizers": {
+              "items": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "x-kubernetes-list-type": "set",
+              "x-kubernetes-patch-strategy": "merge"
+            },
+            "generateName": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "generation": {
+              "format": "int64",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "managedFields": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "apiVersion": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "fieldsType": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "fieldsV1": {
+                    "type": [
+                      "object",
+                      "null"
+                    ]
+                  },
+                  "manager": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "operation": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "subresource": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "time": {
+                    "format": "date-time",
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  }
+                },
+                "type": [
+                  "object",
+                  "null"
+                ]
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "x-kubernetes-list-type": "atomic"
+            },
+            "name": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "namespace": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "ownerReferences": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "apiVersion": {
+                    "type": "string"
+                  },
+                  "blockOwnerDeletion": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "controller": {
+                    "type": [
+                      "boolean",
+                      "null"
+                    ]
+                  },
+                  "kind": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "uid": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "apiVersion",
+                  "kind",
+                  "name",
+                  "uid"
+                ],
+                "type": [
+                  "object",
+                  "null"
+                ],
+                "x-kubernetes-map-type": "atomic"
+              },
+              "type": [
+                "array",
+                "null"
+              ],
+              "x-kubernetes-list-map-keys": [
+                "uid"
+              ],
+              "x-kubernetes-list-type": "map",
+              "x-kubernetes-patch-merge-key": "uid",
+              "x-kubernetes-patch-strategy": "merge"
+            },
+            "resourceVersion": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "selfLink": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "uid": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      ]
+    },
+    "spec": {
+      "additionalProperties": false,
+      "properties": {
+        "entryPoints": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "ingressClassName": {
+          "type": "string"
+        },
+        "parentRefs": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "namespace": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "routes": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "Rule"
+                ],
+                "type": "string"
+              },
+              "match": {
+                "type": "string"
+              },
+              "middlewares": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "observability": {
+                "additionalProperties": false,
+                "properties": {
+                  "accessLogs": {
+                    "type": "boolean"
+                  },
+                  "metrics": {
+                    "type": "boolean"
+                  },
+                  "traceVerbosity": {
+                    "default": "minimal",
+                    "enum": [
+                      "minimal",
+                      "detailed"
+                    ],
+                    "type": "string"
+                  },
+                  "tracing": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              },
+              "priority": {
+                "maximum": 9223372036854775000,
+                "type": "integer"
+              },
+              "services": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "healthCheck": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "followRedirects": {
+                          "type": "boolean"
+                        },
+                        "headers": {
+                          "additionalProperties": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        "hostname": {
+                          "type": "string"
+                        },
+                        "interval": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ],
+                          "type": [
+                            "integer",
+                            "string"
+                          ],
+                          "x-kubernetes-int-or-string": true
+                        },
+                        "method": {
+                          "type": "string"
+                        },
+                        "mode": {
+                          "type": "string"
+                        },
+                        "path": {
+                          "type": "string"
+                        },
+                        "port": {
+                          "type": "integer"
+                        },
+                        "scheme": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "integer"
+                        },
+                        "timeout": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ],
+                          "type": [
+                            "integer",
+                            "string"
+                          ],
+                          "x-kubernetes-int-or-string": true
+                        },
+                        "unhealthyInterval": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ],
+                          "type": [
+                            "integer",
+                            "string"
+                          ],
+                          "x-kubernetes-int-or-string": true
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "kind": {
+                      "enum": [
+                        "Service",
+                        "TraefikService"
+                      ],
+                      "type": "string"
+                    },
+                    "middlewares": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "namespace": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "namespace": {
+                      "type": "string"
+                    },
+                    "nativeLB": {
+                      "type": "boolean"
+                    },
+                    "nodePortLB": {
+                      "type": "boolean"
+                    },
+                    "passHostHeader": {
+                      "type": "boolean"
+                    },
+                    "passiveHealthCheck": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "failureWindow": {
+                          "anyOf": [
+                            {
+                              "type": "integer"
+                            },
+                            {
+                              "type": "string"
+                            }
+                          ],
+                          "type": [
+                            "integer",
+                            "string"
+                          ],
+                          "x-kubernetes-int-or-string": true
+                        },
+                        "maxFailedAttempts": {
+                          "type": "integer"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "port": {
+                      "anyOf": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "type": [
+                        "integer",
+                        "string"
+                      ],
+                      "x-kubernetes-int-or-string": true
+                    },
+                    "responseForwarding": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "flushInterval": {
+                          "type": "string"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "scheme": {
+                      "type": "string"
+                    },
+                    "serversTransport": {
+                      "type": "string"
+                    },
+                    "sticky": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "cookie": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "domain": {
+                              "type": "string"
+                            },
+                            "httpOnly": {
+                              "type": "boolean"
+                            },
+                            "maxAge": {
+                              "type": "integer"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "path": {
+                              "type": "string"
+                            },
+                            "sameSite": {
+                              "enum": [
+                                "none",
+                                "lax",
+                                "strict",
+                                "None",
+                                "Lax",
+                                "Strict"
+                              ],
+                              "type": "string"
+                            },
+                            "secure": {
+                              "type": "boolean"
+                            }
+                          },
+                          "type": "object"
+                        }
+                      },
+                      "type": "object"
+                    },
+                    "strategy": {
+                      "enum": [
+                        "wrr",
+                        "p2c",
+                        "hrw",
+                        "leasttime",
+                        "RoundRobin"
+                      ],
+                      "type": "string"
+                    },
+                    "weight": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              "syntax": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "match"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "tls": {
+          "additionalProperties": false,
+          "properties": {
+            "certResolver": {
+              "type": "string"
+            },
+            "domains": {
+              "items": {
+                "additionalProperties": false,
+                "properties": {
+                  "main": {
+                    "type": "string"
+                  },
+                  "sans": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "options": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "namespace": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            },
+            "secretName": {
+              "type": "string"
+            },
+            "store": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "namespace": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "routes"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "metadata",
+    "spec"
+  ],
+  "type": "object"
+}

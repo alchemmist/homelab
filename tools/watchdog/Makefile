@@ -14,5 +14,7 @@ install:
 gate:
 	CGO_ENABLED=0 go build -trimpath -o vpn-transit-gate gate/main.go
 	$(CC) -static -O2 -Wall -Wextra -Werror -o vpn-direct-gate direct-gate/main.c
+voter-gate:
+	$(CC) -static -O2 -Wall -Wextra -Werror -DVOTER_ADMISSION_BARRIER -o vpn-direct-voter-gate direct-gate/main.c
 check:
 	python3 -m unittest discover -s tests -p 'test_*.py'

@@ -17,6 +17,8 @@ spec:
   template:
     metadata: { labels: { app: monori-sync } }
     spec:
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       {{- if .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- range .Values.imagePullSecrets }}
@@ -61,6 +63,8 @@ spec:
   template:
     metadata: { labels: { app: monori-back } }
     spec:
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       {{- if .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- range .Values.imagePullSecrets }}
@@ -154,6 +158,8 @@ spec:
   template:
     metadata: { labels: { app: monori } }
     spec:
+      serviceAccountName: {{ .Release.Name | quote }}
+      automountServiceAccountToken: false
       {{- if .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- range .Values.imagePullSecrets }}

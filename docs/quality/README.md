@@ -10,6 +10,7 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | --- | --- | --- |
 | None | `graph` | Generated workflows and manifest match their sources; repository contracts, strict policy and selected Python checks pass. |
 | `graph` | `docs-language`, `yaml`, `javascript`, `shell`, `docker`, `secrets`, `python-scopes` | Documentation language, full-tree YAML lint, JavaScript syntax, shell scripts, container recipes, credential findings, and the declared Ruff scopes. |
+| `graph` | `production-witness-contracts` | Check external witness verdicts, site selection and renewal rules without contacting production. |
 | `graph` | `ingress-parity`, `observer-policy`, `tests-cluster` | Compare the three rendered entrance routes, verify observer access policy, and exercise the Kind cluster lifecycle. |
 | `python-scopes` | `scripts-q000`, `deploy-i001` | Quotes and docstrings (Q000, D300), then import order (I001) and unused imports (F401). |
 | `deploy-i001` and `scripts-q000` | `rustfs-return-types` | Public return types in the RustFS gateway, after the shared Python static gates. |
@@ -20,7 +21,38 @@ Our [graph declaration](../../qg.yaml) defines the blocking nodes. Read `needs` 
 | `ownership` and `javascript` | `dependencies` | Dependency audit, including the JavaScript lockfile smoke check. |
 | `ownership`, `docker`, `workflow`, `shell` | `tests-medium` | Integration tests after the contracts, images, delivery workflow and shell gates. |
 
-`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. A green PR graph does not certify a Kind run, a production rollout or checks that were skipped.
+`tests-fast`, `manifests` and the full `python` audit stay [outside this graph](../../ci/quality/local-checks.json). `make check` includes them. The cluster node exercises disposable Kind, not a production rollout.
+
+### Parallel route and evidence lanes
+
+`graph` is the only root. After it passes, `route-format` and `dns-baseline`
+start independently alongside the existing first-wave checks. The following edges are fail-fast prerequisites, not artifact transfers.
+The new jobs promote selected formerly local fast-suite fixtures; they never
+probe production. Existing required nodes retain their trusted contracts.
+
+```mermaid
+flowchart LR
+  graph --> format[route-format]
+  graph --> dns[dns-baseline]
+  format --> content[route-content]
+  format --> services[route-services]
+  content --> assembly[route-assembly]
+  services --> assembly
+  graph --> parity[ingress-parity] --> assembly
+  graph --> witness[production-witness-contracts] --> health[route-health]
+  dns --> health
+  assembly --> survivor[survivor-evidence]
+  health --> survivor --> freeze[reconciliation-evidence] --> decision[canary-decision]
+```
+
+Content and service owners render independently. Only their assembled bundle
+needs both groups and the reviewed ingress mapping. Endpoint health decisions
+use a separate DNS/probe lane: answering an endpoint is not proof of entrance
+survival. Before accepting reconciliation evidence, check that the synthetic
+survivor verdict rejects incomplete or ambiguous observations. Neither this
+lane nor the original integration suite waits for unrelated scanners to finish.
+The terminal canary tests require a rehearsal-only verdict even when all synthetic
+evidence passes; they do not authorize deployment.
 
 ## From declaration to PR result
 
@@ -56,3 +88,26 @@ Historical one-shot capture and rehearsal recipes are available at Git
 revision `2c6749e90` under `.github/workflows/`; the standalone worker and
 PostgreSQL rehearsals are not ingress regression gates. Reusable payload
 and diagnostic code remains in `ci/quality` and `ci/rehearsal`.
+
+### Migration of the five production witnesses
+
+The provider limitation is tracked in [quality-graph#124](https://github.com/alchemmist/quality-graph/issues/124), downstream [#865](https://github.com/alchemmist/homelab/issues/865).
+Do not treat `production-witness-contracts` as a live receipt. It exercises
+verdicts with test data. Current live entry points keep their read-only token,
+Ubuntu hosted isolation, bounded diagnostics, per-job timeouts and concurrent
+survivor jobs. None needs Kubernetes access. The runner commands are now
+independent of how a trusted execution is triggered:
+
+| Live target | Command or stages | Receipt |
+| --- | --- | --- |
+| Advertised routes | `production_witness` observer, tls, resolver-tls; `ci/witness/routes.sh`; dns | Both TLS gates, 105 HTTPS, before/after and independent authoritative DNS. Failure of an earlier stage does not skip independent diagnostics. |
+| Client isolation | `production_witness survivor` with `SURVIVOR` from the site matrix | Three separate disposable machines, 35 names each; never change server routes. |
+| Issued leaves | `production_witness issued` with site and exact public digest inventory | Expected leaf **and** expected native route per host. |
+| Renewal | `production_witness renewal` with explicit `REQUIRE_CHANGE` | Trusted same leaf on all sites, changed since baseline when required; scheduled run is strict. |
+| Canonical browser | `production_witness browser` | Trusted OIDC redirects and anonymous REST denial, not an authenticated user session. |
+
+When a supporting release exists, pin compiler and runtime together, declare
+operational jobs in the root graph, generate the projection, verify an actual
+post-reconciliation revision and scheduled receipt, and only then retire the
+five trigger adapters and their inventory exceptions. Do not overload the
+release flow, weaken the renewal gate or label a push as a deployment receipt.

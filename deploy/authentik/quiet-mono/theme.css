@@ -22,10 +22,21 @@
 :host(ak-flow-executor) .pf-c-login__footer{display:none!important}
 :host(ak-flow-card) .pf-c-login__main-header{padding:0!important;margin:0 0 25px!important}
 :host(ak-flow-card) .pf-c-login__main-body{padding:0!important;margin:0!important}
-:host(ak-flow-card) h1{font:700 31px/1.12 QuietSerif,Georgia,serif!important;letter-spacing:-.5px!important;color:#15223c!important;margin:0!important;text-align:left!important;max-height:none!important;-webkit-line-clamp:unset!important;overflow:visible!important}
+/* Only the TOTP enrollment card needs a smaller title on the narrow pane. */
+:host(ak-stage-authenticator-totp) ak-flow-card{--qm-flow-heading-size:24px}
+/* Compact copy actions wrap as a group without shrinking their labels. */
+:host(ak-stage-authenticator-totp) .qr-buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:6px}
+:host(ak-stage-authenticator-totp) .qr-buttons > button.pf-m-secondary{display:flex;align-items:center;justify-content:center;box-sizing:border-box;flex:0 1 auto;min-width:0;max-width:100%;min-height:28px;gap:5px;padding:3px 7px;white-space:normal;overflow-wrap:anywhere;text-align:center;font:400 12px/1.4 QuietMono,monospace;color:#465365;background:transparent}
+:host(ak-stage-authenticator-totp) .qr-buttons .pf-c-button__progress{display:inline-flex;position:static;transform:none;align-items:center;flex:none;margin:0}
+@media(hover:hover) and (pointer:fine){:host(ak-stage-authenticator-totp) .qr-buttons > button.pf-m-secondary:hover{background:rgba(21,34,60,.045)}}
+/* Visually omit the verbose QR instructions while keeping them available to screen readers. */
+:host(ak-stage-authenticator-totp) .pf-c-form__group:has(> .qr-container) + p{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+:host(ak-flow-card) h1{font:700 var(--qm-flow-heading-size,31px)/1.12 QuietSerif,Georgia,serif!important;letter-spacing:-.5px!important;color:#15223c!important;margin:0!important;text-align:left!important;max-height:none!important;-webkit-line-clamp:unset!important;overflow:visible!important}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)){color:#15223c;font-family:QuietMono,'Courier New',monospace;--pf-global--FontSize--md:13px;--pf-c-form-control--Height:43px;--pf-c-form-control--BorderColor:#b9c0c7;--pf-c-form-control--focus--BorderBottomColor:#b9c0c7;--pf-c-form-control--focus--BorderBottomWidth:1px;--pf-c-form-control--BackgroundColor:rgba(255,255,255,.43)}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) .pf-c-form{gap:20px!important}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) .pf-c-form__label{padding:0 0 8px!important;font:400 12px/1.4 QuietMono,monospace!important;color:#15223c}
+/* The signup card stays light even when the native prompt uses dark-theme label colors. */
+:host(ak-stage-prompt) .pf-c-form__label-text{color:#15223c!important}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) .pf-c-form__label-required{display:none}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) input.pf-c-form-control{height:43px!important;min-width:0;width:100%;padding:10px 12px!important;font:400 13px/1.5 QuietMono,monospace!important;color:#15223c!important;background:rgba(255,255,255,.43)!important;border:1px solid #b9c0c7!important;border-radius:0!important;box-shadow:none!important;outline:none!important;transition:none!important}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) input.pf-c-form-control:is(:hover,:focus,:focus-visible){border-color:#b9c0c7!important;box-shadow:none!important;outline:none!important}
@@ -34,9 +45,15 @@
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) input.pf-c-form-control[aria-invalid='true']{border-color:#9d3838!important}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) input::placeholder{color:#657181!important;font-style:normal!important;opacity:1}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) .pf-c-form__group.pf-m-action{margin-top:5px!important}
+/* Draw the perimeter once on the control, not on a native skin or PF overlay. */
+:host(:is([part='challenge'],ak-stage-authenticator-validate-code,ak-stage-authenticator-totp)) .pf-c-button:is(.pf-m-primary,.pf-m-secondary),
+.pf-c-page__drawer .pf-c-login .pf-c-button:is(.pf-m-primary,.pf-m-secondary){-webkit-appearance:none;appearance:none;border:1px solid currentColor!important;border-image:none!important;border-radius:0!important;box-shadow:none!important;background-clip:padding-box}
+:host(:is([part='challenge'],ak-stage-authenticator-validate-code,ak-stage-authenticator-totp)) .pf-c-button.pf-m-secondary::after,
+.pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-secondary::after{border:0!important;box-shadow:none!important}
+:host(:is([part='challenge'],ak-stage-authenticator-validate-code,ak-stage-authenticator-totp)) .pf-c-button:is(.pf-m-primary,.pf-m-secondary):focus-visible{outline:2px solid currentColor!important;outline-offset:2px!important}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) :is(button,a.pf-c-button).pf-m-primary{display:flex!important;align-items:center;justify-content:space-between;box-sizing:border-box;text-decoration:none!important;width:100%;min-height:43px;padding:10px 15px!important;border:1px solid #15223c!important;border-radius:0!important;background:transparent!important;color:#15223c!important;box-shadow:none!important;font:400 13px/1.5 QuietMono,monospace!important;transition:background-color 160ms ease!important;cursor:pointer}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) :is(button,a.pf-c-button).pf-m-primary::before{display:none!important}
-:host(:is([part='challenge'],ak-stage-authenticator-validate-code)) :is(button,a.pf-c-button).pf-m-primary::after{content:'→';display:block;position:static!important;inset:auto!important;width:auto!important;height:auto!important;border:0!important;font:20px/1 QuietMono,monospace;transform:translateX(0);transition:transform 160ms ease}
+:host(:is([part='challenge'],ak-stage-authenticator-validate-code)) :is(button,a.pf-c-button).pf-m-primary::after{content:'→';display:block;position:static!important;inset:auto!important;width:auto!important;height:auto!important;border:0!important;box-shadow:none!important;border-radius:0!important;font:20px/1 QuietMono,monospace;transform:translateX(0);transition:transform 160ms ease}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) :is(button,a.pf-c-button).pf-m-primary:disabled{opacity:.5;cursor:wait}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) .pf-c-button.pf-m-control{background:transparent;color:#4d596b;border-radius:0;box-shadow:none}
 :host(:is([part='challenge'],ak-stage-authenticator-validate-code)) a,:host(:is([part='challenge'],ak-stage-authenticator-validate-code)) .pf-c-button.pf-m-link{font:12px/1.7 QuietMono,monospace;color:#465365}
@@ -154,7 +171,7 @@ body:has(.pf-c-page__drawer .pf-c-login)::before{content:'';position:fixed;inset
 .pf-c-page__drawer .pf-c-login a:not(.pf-m-primary){font:12px/1.7 QuietMono,monospace;color:#465365}
 .pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary{display:flex!important;align-items:center;justify-content:space-between;box-sizing:border-box;text-decoration:none!important;width:100%;min-height:43px;padding:10px 15px!important;border:1px solid #15223c!important;border-radius:0!important;background:transparent!important;color:#15223c!important;box-shadow:none!important;font:400 13px/1.5 QuietMono,monospace!important;transition:background-color 160ms ease;cursor:pointer}
 .pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary::before{display:none!important}
-.pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary::after{content:'→';display:block;position:static!important;inset:auto!important;width:auto!important;height:auto!important;border:0!important;font:20px/1 QuietMono,monospace;transform:translateX(0);transition:transform 160ms ease}
+.pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary::after{content:'→';display:block;position:static!important;inset:auto!important;width:auto!important;height:auto!important;border:0!important;box-shadow:none!important;border-radius:0!important;font:20px/1 QuietMono,monospace;transform:translateX(0);transition:transform 160ms ease}
 .pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary:focus-visible,:host(ak-stage-authenticator-validate-code) .pf-c-button:focus-visible{outline:1px solid #15223c!important;outline-offset:3px!important}
 .pf-c-page__drawer .pf-c-login__footer{display:none!important}
 @media(hover:hover) and (pointer:fine){.pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary:hover{background:rgba(21,34,60,.045)!important}.pf-c-page__drawer .pf-c-login .pf-c-button.pf-m-primary:hover::after{transform:translateX(3px)}}

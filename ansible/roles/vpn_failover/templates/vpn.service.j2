@@ -20,8 +20,14 @@ WorkingDirectory=/app
 Environment=XRAY_VMESS_AEAD_FORCED=false
 Environment=XUI_ENABLE_FAIL2BAN=false
 Environment=TZ={{ item.timezone }}
-ExecStartPre=/usr/bin/python3 /usr/local/sbin/homelab-vpn-failover guard
+ExecStartPre=/usr/bin/python3 /usr/local/sbin/homelab-vpn-failover writer_guard
+{% if vpn_failover_writer_interlock | default(false) %}
+BindReadOnlyPaths=/usr/local/libexec/vpn-writer-gate:/writer-gate
+BindReadOnlyPaths=/var/lib/homelab-vpn-owner/writer.lock:/run/vpn-owner/writer.lock
+ExecStart=/writer-gate native
+{% else %}
 ExecStart=/app/x-ui
+{% endif %}
 Restart=on-failure
 RestartSec=5s
 TimeoutStopSec=30s

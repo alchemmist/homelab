@@ -32,7 +32,7 @@ This is **not** live session migration. A client may need to reconnect. Neither 
 
 `socrat-0` uses a dedicated 3x-ui identity, `socrat-0-watchdog-trojan`, in group `Socrat`. The forced-command witness starts a private Xray client and requests HTTPS through the public Trojan/TLS/WebSocket tunnel. The deployment used a 90-day expiry and 1 GiB quota: check the expiry, traffic used and configured limit in the 3x-ui panel under the `Socrat` group on the `socrat-0-watchdog-trojan` client record. Renew the technical identity before exhaustion. Never substitute a human subscription. SSH authentication for invoking the witness is separate from its VPN credential and from the coordinator keys.
 
-A successful invocation is extra evidence. A missing probe executable or SSH transport exit 255 is recorded as unavailable, not interpreted as a failed VPN tunnel. A reachable witness reporting tunnel failure rejects acceptance. Other errors (including timeouts) are not blanket-ignored. Check SSH identity, certificate validity, client expiry/quota, public ingress and the HTTPS destination before blaming one node. The public test traverses both nodes and cannot by itself localize a fault.
+A successful authenticated invocation is required for coordinated return acceptance. A missing probe executable or SSH transport exit 255 is recorded as unavailable: it is neither a failed VPN tunnel nor permission to transfer ownership. A reachable witness reporting tunnel failure rejects acceptance. Other errors (including timeouts) are not blanket-ignored. Check SSH identity, certificate validity, client expiry/quota, public ingress and the HTTPS destination before blaming one node. The public test traverses both nodes and cannot by itself localize a fault.
 
 ## Read-only inspection
 
@@ -131,3 +131,52 @@ restores that original Xray permit. Neither helper establishes authenticated
 service; require independent external controls and reconciliation afterwards.
 Do not treat a timer as armed until verified by systemd on its own host. If
 using the explicit early rollback flag, it can only shorten the window.
+
+### Direct Moscow activation policy
+
+In steady-state direct mode the failure counter samples Moscow's own public
+TCP/443 TLS/WebSocket route, not CRI ownership, API health, HOME witness or
+ancillary TCP ports. After the failure window, require a fresh connection
+refusal on the public listener and a successful direct upstream control before
+requesting fenced activation. Timeout or ambiguous TLS/application failure is
+not permission to interrupt other protocols. A successful upgrade is transport
+evidence, not a subscriber tunnel receipt. Transition ownership checks and the
+independent authenticated return gate remain mandatory. NL separately requires
+both local workload listener and VPN handshake failures, absent self-repair and
+confirmation; unavailable HOME evidence does not increment its counter.
+Neither policy authorizes making the supervised k3s unit an etcd voter: first
+separate VPN port withdrawal from stopping the k3s server process.
+
+### NL writer interlock (uncommissioned; defaults off)
+
+`writerInterlock` (Helm) and `vpn_failover_writer_interlock` (host) are a
+paired maintenance migration, not independent rollout toggles. The old writer
+never acquired this lock: success of `flock` alone cannot authorize adoption.
+Do not enable on a live owner or replace `writer.lock` to resolve contention.
+
+Before either side is admitted, retain the existing full fence, arrange the
+maintenance window and rollback, inhibit automated starts on both sides, drain
+the old owner, verify service/cgroup termination and database inode idleness.
+Hold admission closed across staging both launch paths. Provision the reviewed
+static launcher and one stable root-owned regular file (0444, one link);
+record launcher SHA-256, filesystem device and inode independently for host
+validation. Neither the chart nor role creates the lock. Inspect rendered and
+installed commands, mount identities, and every automatic restart path before
+admitting exactly one owner. Validate the running x-ui holds both inodes,
+then require authenticated VPN acceptance. On ambiguity stay fenced; never
+roll one side back to direct exec while the other can still start. Existing
+whole-K3s fencing remains mandatory even with these options enabled.
+
+In the candidate Moscow timer, `failures` measures failed path samples;
+`direct_refusals` counts only consecutive ECONNREFUSED at the actual public
+TCP/443 connect stage. HTTP 403, TLS errors and timeouts cannot build fencing
+credit. The old counter is not adopted across upgrade. A failed exact ownership
+precheck records `withdrawal-deferred-owner-unverified` once per hold and leaves
+the worker, marker and permits unchanged. The hold is evidence, not a bypass.
+
+The optional `observe_direct_exit: true` observer, off by default, records a
+positive same-boot serving identity at most once per minute on healthy direct
+ticks. On an ownership hold `previous_owner_exit` distinguishes a confirmed
+terminal CRI record from missing/unverified evidence. This field is diagnostic
+only: a dead old container says nothing about a waiting or newly serving
+replacement. Observer failure cannot add credit to `direct_refusals`.

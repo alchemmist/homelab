@@ -125,6 +125,12 @@ nodes:
       - graph
     policy: *id001
     run: make public-https
+  production-witness-contracts:
+    title: External witness verdict contracts (offline)
+    profile: default
+    needs: [graph]
+    policy: *id001
+    run: make production-witness-contracts
   ingress-parity:
     title: Rendered public entrance parity
     profile: quality-helm
@@ -288,4 +294,58 @@ nodes:
       - shell
     results:
       native: reports/ansible.json
+  route-format:
+    needs: [graph]
+    title: Route bundle invariants
+    profile: default
+    policy: *id001
+    run: make route-format
+  dns-baseline:
+    needs: [graph]
+    title: DNS baseline provenance
+    profile: default
+    policy: *id001
+    run: make dns-baseline
+  route-content:
+    title: Content route owners
+    profile: quality-helm
+    needs: [route-format]
+    policy: *id001
+    run: make route-content
+  route-services:
+    title: Service route owners
+    profile: quality-helm
+    needs: [route-format]
+    policy: *id001
+    run: make route-services
+  route-assembly:
+    title: Native owner assembly
+    profile: quality-helm
+    needs: [route-content, route-services, ingress-parity]
+    policy: *id001
+    run: make route-assembly
+  route-health:
+    title: Endpoint health decisions
+    profile: default
+    needs: [dns-baseline, production-witness-contracts]
+    policy: *id001
+    run: make route-health
+  survivor-evidence:
+    title: Entrance survivor evidence
+    profile: default
+    needs: [route-assembly, route-health]
+    policy: *id001
+    run: make survivor-evidence
+  reconciliation-evidence:
+    title: Reconciliation evidence boundary
+    profile: default
+    needs: [survivor-evidence]
+    policy: *id001
+    run: make reconciliation-evidence
+  canary-decision:
+    title: Synthetic canary decision boundary
+    profile: default
+    needs: [reconciliation-evidence]
+    policy: *id001
+    run: make canary-decision
 ...

@@ -6,7 +6,7 @@
     ]
   },
   "defaultBranch": "main",
-  "graphDigest": "c30f867dbd36dfd5d6eb6c5d9dfbb53e0b26791acf78b4f47542a7a7cd790c8d",
+  "graphDigest": "f9e9e48c41a8d2920b80c937a7732ea1b7ed558de0eb536c1c41d26c7d55cd17",
   "graphVersion": 0,
   "labels": {
     "enabled": false
@@ -64,6 +64,33 @@
       },
       "timeoutMinutes": 10,
       "title": "Public HTTPS coverage"
+    },
+    {
+      "env": {},
+      "id": "production-witness-contracts",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make production-witness-contracts"
+      },
+      "timeoutMinutes": 5,
+      "title": "External witness verdict contracts (offline)"
     },
     {
       "env": {},
@@ -602,6 +629,253 @@
       },
       "timeoutMinutes": 5,
       "title": "Playbook safety"
+    },
+    {
+      "env": {},
+      "id": "route-format",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-format"
+      },
+      "timeoutMinutes": 5,
+      "title": "Route bundle invariants"
+    },
+    {
+      "env": {},
+      "id": "dns-baseline",
+      "needs": [
+        "graph"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make dns-baseline"
+      },
+      "timeoutMinutes": 5,
+      "title": "DNS baseline provenance"
+    },
+    {
+      "env": {},
+      "id": "route-content",
+      "needs": [
+        "route-format"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-content"
+      },
+      "timeoutMinutes": 10,
+      "title": "Content route owners"
+    },
+    {
+      "env": {},
+      "id": "route-services",
+      "needs": [
+        "route-format"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-services"
+      },
+      "timeoutMinutes": 10,
+      "title": "Service route owners"
+    },
+    {
+      "env": {},
+      "id": "route-assembly",
+      "needs": [
+        "route-content",
+        "route-services",
+        "ingress-parity"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "quality-helm",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-assembly"
+      },
+      "timeoutMinutes": 10,
+      "title": "Native owner assembly"
+    },
+    {
+      "env": {},
+      "id": "route-health",
+      "needs": [
+        "dns-baseline",
+        "production-witness-contracts"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make route-health"
+      },
+      "timeoutMinutes": 5,
+      "title": "Endpoint health decisions"
+    },
+    {
+      "env": {},
+      "id": "survivor-evidence",
+      "needs": [
+        "route-assembly",
+        "route-health"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make survivor-evidence"
+      },
+      "timeoutMinutes": 5,
+      "title": "Entrance survivor evidence"
+    },
+    {
+      "env": {},
+      "id": "reconciliation-evidence",
+      "needs": [
+        "survivor-evidence"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make reconciliation-evidence"
+      },
+      "timeoutMinutes": 5,
+      "title": "Reconciliation evidence boundary"
+    },
+    {
+      "env": {},
+      "id": "canary-decision",
+      "needs": [
+        "reconciliation-evidence"
+      ],
+      "policy": {
+        "approvals": {
+          "files": false,
+          "findings": false,
+          "node": false
+        },
+        "blocking": true,
+        "blockingSeverities": [
+          "error"
+        ]
+      },
+      "profile": "default",
+      "result": {
+        "adapter": "exit-code"
+      },
+      "step": {
+        "run": "make canary-decision"
+      },
+      "timeoutMinutes": 5,
+      "title": "Synthetic canary decision boundary"
     }
   ],
   "profiles": {

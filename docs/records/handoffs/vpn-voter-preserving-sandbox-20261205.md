@@ -1,0 +1,522 @@
+# Isolated voter-preserving socket withdrawal, 2026-12-05
+
+Disposable Lima, K3s v1.36.5+k3s1 with `--cluster-init`, one Ready embedded
+etcd voter. No production cluster credentials or subscriber material used.
+A host-network BusyBox workload bound a synthetic loopback TCP port only
+after its read-only hostPath admission permit existed. Removed permit, stopped
+exact CRI sandbox, verified socket release, started native HTTP owner under
+systemd and fetched its unique response. Stopped native, verified release,
+restored admission, observed a different Ready CRI sandbox and a listener.
+All 16 sequential API ConfigMap writes succeeded; final value read back as 16.
+K3s MainPID unchanged; node Ready. Stopped transient server and lab VM.
+
+This proves the basic handoff primitive with a live kubelet and embedded etcd,
+not the production controller or VPN protocols. Do not promote socrat-4 on this
+result. Production acceptance still requires boot-persistent fail-closed grants,
+all workload restart paths, exact TCP/UDP ownership, external authentication,
+crash recovery at every transition, and on NL exclusive database writer fencing.
+The current NL fence stops K3s and traverses Kubernetes processes; it is not
+voter-preserving. Do not simply skip its fence() or retarget Moscow's agent
+start/stop to k3s.service. Verify offsite quorum and API access separately.
+
+Follow-up NL writer rehearsal: `tools/rehearsals/nl-voter-writer.sh` ran against
+fresh single-voter K3s with a Recreate Deployment, read-only host permit and a
+synthetic SQLite writer. First revoked the permit and replaced the active pod;
+then replaced its held successor again while the native writer was inserting.
+The replacement ran but did not open the fixture database; only native rows
+advanced. A Kubernetes API write succeeded, remained readable after readmission,
+and the server PID was unchanged. After native stop and readmission only cluster
+rows advanced. This proves admission on normal replacement, not crash fencing of
+an unacknowledged old writer, real 3x-ui identity, or a production failover.
+
+Old-writer follow-up: staged the candidate server controller in the disposable
+VM. Revoked admission while leaving the old SQLite writer running. The host
+inode check vetoed native startup evidence despite revocation. After acknowledged
+pod deletion the same check passed, and the replacement/return exercise passed.
+The candidate systemd primary pre-start runs both the original Kubernetes fence
+and the new database check; it does not depend on container name, PID namespace
+or in-container filename. A missing database or unreadable process table blocks
+admission. This check is an additional veto, **not** a lifetime interlock: a
+process can close/reopen a database, and a snapshot does not fence future opens.
+Do not remove the service fence based on this evidence.
+
+Lifetime writer interlock candidate: `tools/watchdog/writer-gate/main.go`
+opens one preprovisioned root-owned inode read-only (no creation or truncation),
+requires exclusive nonblocking flock, then execs only the designated entrypoint.
+Isolated arm64 containerd trial (`tools/rehearsals/nl-writer-image-lock.sh`):
+used the primary chart's pinned multiarch image, an empty fixture directory,
+no host network, no production data. Both the shell entrypoint path and native
+`/app/x-ui` entrypoint produced a real x-ui process holding **both** the SQLite
+inode and lock inode. In both directions a separate contender exited at lock
+acquisition. On termination of the owner task and children the lock released.
+Also cross-built linux/amd64; did not run that variant. No production chart or
+service references the candidate. Keep the existing permit, process fence and
+socket/witness checks. Rollout requires pinning one stable, never replaced lock
+inode into both roots, verifying all start/restart paths, draining legacy
+ungated processes, and checking lock retention on upgrades and reloads. A busy
+lock is not authority to terminate a process or replace the lock file.
+
+On an isolated **x86_64** Debian QEMU guest with checksum-verified K3s
+v1.36.5+k3s1 and embedded etcd, exercised the pinned image and amd64 gate in
+a Recreate Deployment and a real isolated systemd RootDirectory service.
+Both mounted the same lock inode read-only and the same synthetic DB writable.
+The Deployment survived rollout restart. A competing native start was denied;
+after pod withdrawal the native writer held both inodes. Recreating the pod
+while native owned the lock failed at the gate. After native stop Kubernetes
+reacquired ownership. API write/read succeeded across native ownership, K3s
+PID unchanged, /readyz OK. Deleted the disposable VM. This tests the two launch
+paths, not the live controller, a new image version, VPN availability or HA.
+
+Legacy conversion negative control (`tools/rehearsals/nl-legacy-writer.sh`):
+started the pinned 3x-ui entrypoint without the gate in an isolated Linux VM.
+While the real x-ui held the synthetic DB, the proposed file lock was freely
+acquirable. The candidate database inode check correctly vetoed admission.
+After explicit old-task/children removal (no restarter in this fixture) the
+DB check passed. The gated native process then opened that same DB and excluded
+a competing flock; the single embedded voter accepted a write with unchanged
+server PID. After owner exit the DB and lock were free. This does not model an
+asynchronous legacy kubelet/systemd restart and is not live migration authority.
+
+Read-only production baseline (Dec 5): six Ready nodes; APIs advertised at
+10.250.0.1, 10.250.0.3, 10.250.0.41 and 192.168.0.23, none on either VPS.
+K3s snapshot inventory reports ready local snapshots at 09:00 UTC on nodes
+0/1/2; no restore performed. Both VPS route to each other's mesh address via
+wg-socrat, which is not an isolated HOME-loss test. NL CLI remains release
+48b0fb288, Moscow 16d400b23. Do not equate Git defaults with live releases.
+
+Additional Moscow blocker: in direct mode admission to withdrawal uses the
+full `direct_sockets.py public claim-id` check. A missing public TCP/443 socket
+can itself make the required full claim unprovable. An inconclusive claim must
+not be interpreted as permission to stop the sandbox. A future workload-only
+handoff needs separately rehearsed evidence for an already-gone owner, with
+replacement admission fenced and all potential competing sockets accounted for;
+never relax the full positive claim used for acceptance.
+
+Moscow replacement-admission race: built the opt-in `voter-gate` C target and
+ran `tools/rehearsals/moscow-admission-race.py` under isolated Linux mount and
+network namespaces. The launcher had seen the permit but was demonstrably
+blocked on the admission file (`/proc/locks`). Revocation before unlock made
+it exit before its first bind. All nine bind probes succeeded. Re-admission
+then delivered all nine FDs to an unprivileged fixture; the admission barrier
+released on exec while the public TCP socket remained owned. **Free barrier is
+not evidence of a free port.** This is a node-local startup barrier, not a
+second return coordinator. The existing worker binary is not rebuilt or changed
+by this opt-in build. No production service uses this protocol. A live-voter
+controller must verify every eligible launcher uses the pinned barrier inode,
+account separately for already-running processes/CRI, portmap release, exact
+socket ownership, interrupted transactions and the external authenticated path.
+
+Native socket and tunnel phase: staged `runtime/voter_admission.py` into the
+Moscow namespace rehearsal. Its exclusive host barrier fails immediately on
+contention or unexpected inode/type/permissions; it never creates or replaces
+the file. With direct admission revoked and the queued launcher denied, ran
+Xray 26.10.21 extracted from the pinned 3x-ui fixture image. Verified the same
+PID owned all five public TCP and three UDP sockets. A fresh synthetic Trojan
+CONNECT over TLS with verified localhost SAN and fixture CA fetched a random
+origin response; a second fresh credential was rejected. Closed native, then
+readmitted the direct gate and verified nine inherited sockets. A real K3s
+embedded voter outside the network namespace kept its PID and accepted a
+ConfigMap update after the exercise. The origin was bound to a namespace-only
+public address, not loopback (Xray correctly rejected a loopback destination).
+No route from the fixture to the Internet, production subscriber or private
+production key was used. This is native-path evidence in a lab; direct used a
+socket-activation fixture, not production Traefik. No WG/AWG payload, real
+coordinator return or continuous-session claim follows from the port census.
+
+Real direct executable and UDP witnesses: extended the namespace run to exec
+Traefik from the pinned `direct_sockets.py` image, not the FD fixture. A
+separate client network namespace established new WireGuard and AmneziaWG
+peers and carried an ICMP response through public UDP 32085/32086 in each of
+three phases: direct, native, direct. Checked handshake timestamps, synthetic
+in-memory keys, a separate internal backend port per protocol. AWG userspace
+binary cross-built from the documented pinned 08fe3d33 commit after `go mod
+verify`. Before the single direct acceptance probe, used a separate UDP nonce
+route as a positive control for dynamic provider readiness. The first attempted
+fixture used FD readiness alone and missed the data plane. Native additionally
+passed strict TLS/Trojan and wrong-credential controls. Used the real coordinator
+`serve` implementation on local pipes: LOCKED under native ownership, COMMIT
+and RELEASED only after direct tunnel success. Same K3s PID and successful API
+update/read after the exercise. Not a real SSH coordinator session, CRI-driven
+withdrawal, unattended watchdog tick, or continuity proof. Production unchanged.
+
+CRI + SSH follow-up: in a disposable single-voter K3s VM rendered the real
+Moscow direct Deployment, adapting nodeSelector and route ConfigMap only for
+the fixture and using the cached pinned image. Its gate bound the eight public
+sockets plus loopback. Used both portmap tables and `direct_sockets.py public
+claim-id`, including exact image/process/socket ownership before stopping just
+the verified CRI sandbox. The worker remained running. A separate systemd Xray
+served a fresh challenge/response over a forwarded TCP path and the API accepted
+a ConfigMap write under native ownership. Used the watchdog SSH transport with
+strict pinned host key, ephemeral restricted key, no forwarding, loopback-only
+sshd and forced coordinator command. Voter readmission stopped only native,
+verified release, admitted a different sandbox, repeated wire/ownership checks,
+and required COMMIT/RELEASED. The K3s MainPID did not change. This candidate
+method is not yet a production tick policy. WG/AWG were verified in the prior
+namespace fixture, not in this CRI/SSH test.
+
+Two informative refusals: an executable coordinator script on noexec /run gave
+no LOCKED acknowledgement and left native serving (corrected the fixture to
+invoke the script via the interpreter, not by changing mount permissions).
+During disposable teardown/recreation, rollout Ready coexisted briefly with two
+Ready CRI sandboxes. Exact claim verification refused to select either. Never
+use Deployment Ready alone as confirmed socket or sandbox ownership. Unknown
+post-stop states revoke the grant and retain the transaction for inspection.
+
+Timer trigger negative controls: ran the candidate relay tick via a real systemd
+timer in an isolated Linux network namespace. The actual strict TLS probe saw
+403s at the public address, a single refusal, another 403, then sustained
+refusals while the direct upstream TLS/WebSocket control returned 101. Confirmed
+no activation credit for the 403 series, reset after the isolated refusal,
+explicit single deferral on four refusals without an exact owner, and clearing
+on recovery. No fallback marker or owner transfer. This tests the real timer's
+non-destructive decisions, not unattended activation after an owner disappears.
+
+Previous-owner exit evidence (candidate `observe_direct_exit`, default off):
+ran the real timer against the pinned direct Deployment on an isolated K3s
+voter, with a TLS/WS upstream fixture in another netns. While healthy, recorded
+same-boot sandbox ID, pod UID, container ID, process PID/start ticks only after
+full socket ownership verification. Revoked the fixture admission permit and
+stopped only that container (not the sandbox or K3s). Four TCP refusals and a
+healthy upstream produced a durable hold; CRI terminal status matched the image,
+container, pod, sandbox and start/finish times; no previous PID/cgroup survived.
+The real crictl renders UTC RFC3339Nano timestamps; the parser preserves ns order.
+An unchanged node could still accept a ConfigMap write. Kubelet had already
+started a **different container in the same sandbox**, waiting on the same host
+gate without a permit. After explicit lab readmission, full socket verification
+passed with unchanged sandbox ID and a new container ID. A changed sandbox is
+therefore sufficient in the prior cold test but is not necessary evidence of a
+container replacement. Do not waive identity checks or authorize native start
+from exit evidence alone. Missing/garbage-collected CRI records remain unknown.
+
+Same-sandbox coordinated readmission: ran `moscow-cri-coordinated.py
+--same-sandbox` on the isolated embedded voter. After the previously observed
+Traefik container exited, required the exact replacement in the same pod and
+sandbox to be running the pinned launcher behind the closed, mounted host gate.
+The verifier requires its calling transaction to hold the exact inode's
+exclusive flock (not a pending request, shared lock or another owner's lock).
+Verified CRI exit and waiting identity before stopping native, and again before
+issuing the grant. After exec, full socket verification and an independent path
+sample must identify the same container ID, process start time, PID, pod UID,
+sandbox and boot, not merely a matching sandbox name. Same-sandbox mode is
+explicit and not enabled by the production timer. Native Xray carried a fresh
+HMAC path probe, the API accepted a write under native ownership, K3s retained
+its PID, and the fixture SSH coordinator acknowledged release only after the
+readmitted path passed. Fault tests deny ambiguous old exit, changed waiter,
+PID replacement before and container replacement after the wire check.
+
+Automatic timer cycle (lab only): `runtime/voter_cycle.py` is not dispatched by
+any production timer. Its disposable systemd adapter used a real K3s Deployment,
+barrier, loopback-only forced-command SSH coordinator, pinned Traefik and native
+Xray. The injector added a 24-second replacement startup delay and stopped only
+the positively observed serving container. From that point the injector only
+observed state and performed an API write. No manual permit removal, failback
+command, boot ticket or rewritten timer deadline. Four refusals, upstream TLS/WS
+101 and the exact terminal CRI receipt preceded barrier-protected withdrawal.
+The independently verified waiting process, release, same-boot marker generation,
+native socket PID and HMAC traffic check gated native acceptance. After the lab
+12-second cooldown the timer returned via the SSH coordinator; exact same-sandbox
+successor carried traffic. On the final run native acceptance was observed at
++52.1s, direct at +68.2s from fault injection; not downtime measurements. K3s
+PID unchanged, API write readable, durable claim and marker clear. Runtime
+default cooldown is 1800 seconds, not 12. This combined test did not simulate a
+real HOME outage or use production accounts. A production entrypoint must pin
+unit/gate provenance, prevent all competing start paths and qualify crash/reboot
+handling before enabling this policy. Ambiguous intermediate states are held,
+not replayed. Precommit witness unavailability is an acknowledged abort only
+if native identity, marker, permits and SSH session still agree.
+
+Native start condition and real VM boot: the candidate
+`runtime/voter_native_start.py` checks the same-boot transaction generation,
+`voter-starting-native` state, closed permits and the transaction PID's exclusive
+flock on the commissioned barrier inode. In the isolated Lima VM a persistent,
+enabled systemd oneshot with that ExecCondition touched a witness file while the
+synthetic starter actually held the lock. Removed that file and SIGKILLed the
+starter, preserving its state and marker. Same-boot systemctl start skipped the
+witness with condition exit 1. Stopped the fixture K3s service and powered the
+VM off/on: boot ID changed, boot activation skipped the witness (exit 1). After
+starting the same K3s datastore, CRI showed a running replacement whose process
+executable matched the mounted waiting gate inode. No public socket or private
+49544 was observed in three samples; API accepted a new ConfigMap. This tests
+systemd admission with a sentinel, not a production Xray restart or automatic
+service restoration after an ambiguous handoff. The guard is not installed on
+either VPS. Earlier timer timing observations predate this guard.
+
+**Commissioning blocker: systemd start condition is only a point-in-time check.**
+With the candidate ExecCondition on the real pinned Xray fixture unit, a normal
+timer round trip accepted native at +28.8s and direct at +45.2s (API write,
+unchanged voter PID, same sandbox with a new container, coordinator released).
+In a separate crash run, a disposable ExecStartPre signalled `prestart` and
+waited for `continue` in `/run/relay-timer-test`, strictly after ExecCondition.
+`moscow-voter-timer-fault.py --interrupt-after-condition` killed the exact
+transaction process and verified its exit before releasing that prestart hook.
+Systemd then launched real Xray and its PID bound public TCP/443, although the
+transaction no longer held the barrier. State remained `voter-starting-native`,
+no direct permit, no automatic acceptance, voter API write and PID preserved.
+This is not evidence of duplicate owners, nor does the earlier reboot test
+exclude this in-flight job. Do not commission the unit. Require an exclusion
+mechanism retained by the actual owner across exec and bind, with reciprocal
+admission and a return path that cannot deadlock on native's lifetime lock;
+rechecking once in another short-lived prestart hook is insufficient.
+
+Opt-in lifetime-owner candidate: the barrier-aware direct launcher can now
+inherit an exclusive `serving.lock` outside its socket activation FD range;
+`voter_native_exec.py` takes the same lock nonblocking, rechecks transaction
+admission and execs only fixed Xray/user.json. The transaction barrier remains
+separate (return can acquire it before stopping native). Initial Type=simple
+run exposed early systemctl success: the starter dropped authorization before
+native exec. Candidate now waits under the barrier for native owner proof. The
+isolated voter verified Xray PID, full public sockets and kernel lifetime flock;
+API write succeeded. An idle connection blocked the fixture's single-threaded
+HMAC responder; return correctly aborted and kept native until the corrected
+concurrent responder was running. Subsequent coordinated direct return receipt
+and cleared claim observed. Not an uninterrupted unattended full-window pass.
+Repeating the exact post-condition SIGKILL with `--interrupt-lifetime` now
+vetoed exec, left all sockets released and the direct grant closed; voter PID
+unchanged and API write succeeded. Separate explicitly readmitted lab direct
+process had full socket proof and held the exact lifetime flock after exec;
+competing nonblocking acquisition failed. Production gate builds, services,
+settings and host permits unchanged. Deployment needs two-sided inode and image
+commissioning, proof on both steady owners and at return, durable admission
+and restart exclusion across all paths. A kill after final native admission may
+leave an unaccepted but exclusively locked owner: do not infer acceptance or
+reopen direct admission from transaction death.
+
+Complete lifetime-lock run without operator assistance after fault injection:
+when either lifetime inode pin is configured, `locked-live-receipt` requires the
+exact serving PID's exclusive kernel flock on the commissioned host inode and
+its identical mount in the container, before and after the full socket proof.
+This covers sampling and both exact-process checks around return authentication.
+The disposable embedded voter timer accepted native at +28.9s and direct at
++45.1s (12-second lab cooldown); native API write read back, K3s PID unchanged,
+new container/same sandbox, no remaining claim or fallback marker. No manual
+witness restart, state edit, grant change or coordinator intervention during the
+cycle. Read-only negative control after return: altered only the verifier's
+in-memory inode pin; same serving PID failed verification, then passed with the
+original pin. Not a WAN, external WG/AWG, production upgrade or HA quorum test.
+
+UDP-gated automatic timer cycle: `moscow-voter-udp-stage.sh` adds a backend
+namespace and isolated fresh client namespaces to the lifetime-owner voter lab.
+Initial direct, native acceptance, native precommit and final direct admission
+all passed fresh kernel WireGuard and user-space AmneziaWG handshakes and ping
+through UDP 32085/32086. The last three phases were required by the timer's
+wire callback alongside its TCP HMAC, with ordered `fixture-tunnels-verified`
+receipts (`voter-checking-native`, `native`, `voter-direct-admitting`). No
+operator restarts or permit edits after stopping the observed container.
+Native accepted +29.2s, direct +45.9s including 12s lab cooldown; native API
+write survived, same voter PID and new direct container/same sandbox, no claim
+or marker. Host UDP ingress exception restricted to synthetic veth client,
+removed at cleanup. No WAN outage, subscriber keys or session migration test.
+
+NL legacy writer with actual restarters (`nl-legacy-restarters.sh`): isolated
+arm64 embedded K3s voter, real pinned 3x-ui Recreate Deployment, synthetic DB.
+Observed ungated x-ui holding DB while interlock was free. Masked fixture legacy
+systemd start, namespace-selected deny-all Pod CREATE admission (fixture only),
+confirmed server-side denial, drained the existing pod, then requested one
+replica of the unchanged legacy template. ReplicaSet FailedCreate contained the
+exact freeze denial; no pod, no observed writer, inode idle verifier passed.
+Staged gated template at zero replicas. Native gated x-ui held DB and lifetime
+lock; API accepted a ConfigMap. After explicit fixture admission withdrawal,
+real kubelet launched gated primary but it refused the occupied lock. Stopped
+native; gated x-ui with DB and lock appeared in kubepods; API readback and voter
+PID unchanged. VM stopped and fixture removed. This covers migration with a
+real reconciling ReplicaSet and systemd start attempt, not Argo reverting the
+new template, unmanaged writers, reboot during commissioning or a live NL
+upgrade. The temporary namespace-wide fence and its removal are not a production
+recipe. Production still requires lasting rejection of stale ungated variants.
+
+NL stale-template replay: extended `nl-legacy-restarters.sh` with an independent
+namespace-selected validating policy kept active through handback. First test
+stopped before withdrawing the freeze because the API reported only the freeze's
+denial, not the second policy's verdict. Added a disposable control namespace
+matched by the same second binding but not by the freeze: required its named
+denial before moving on. After removing the freeze, reverted the real fixture
+Deployment to its previously working ungated command and requested one replica.
+The resulting ReplicaSet FailedCreate cited the lasting gated-primary policy;
+no Pod existed, and gated native retained the DB. Restored the gated Deployment
+with policy still in force: Pod creation succeeded, writer contention refused
+startup, and after native stopped, kubepods held DB and lock. API readback and
+voter PID unchanged. Namespace, both policies and VM fixture cleaned. This
+replayed a stale Pod template, not an actual Argo sync or production chart;
+production namespace contains other workload shapes, so do not apply this
+fixture-wide allowlist there or treat it as a complete hostPath security policy.
+
+NL rendered-template policy rehearsal (`tools/rehearsals/nl-rendered-writer-policy.py`):
+rendered x-ui and node-exporter from their Argo source path, release, namespace
+and value files. Disposable server-side Pod CREATE dry-runs with the real
+node-exporter service account name present. Baselines admitted before policy;
+with candidate policy, current ungated primary and incorrect writer-lock hostPath
+denied by the named check. Opt-in gated render and the real node-exporter
+DaemonSet template with read-only root were admitted. Changing just that root
+mount to writable was denied. No workload scheduled, no live API used. This is
+a stale-manifest regression guard, not a host security boundary or approval to
+install cluster-wide: aliases, other access mechanisms, unrelated nodes, other
+apps, existing containers and real Argo reconciliation need separate scope and
+evidence. Policy lives only in rehearsal fixtures; default Helm render unchanged.
+
+Read-only production scope inventory for the candidate NL writer admission rule
+(`nl-writer-scope-audit.py`, explicit Socrat context): 377 Pods on six nodes
+(188/74/24/26/9/56 on 0..5), 147 Deployments, 6 DaemonSets, 8 StatefulSets,
+831 ReplicaSets including rollout history, 51 Jobs and 10 CronJobs; no RCs.
+Only ten records had a writable hostPath mount matching the proposed DB path
+scope: x-ui Deployment, its live Pod and eight retained ReplicaSets, all pinned
+to socrat-2. These are not ten active writers. Seven records had read-only
+matches and no writable match. No production changes or server-side admission
+test; list calls made separately, not an atomic cluster snapshot. This screens
+Pod templates and actual Pods, not host symlinks, bind aliases, CSI, static
+manifests not represented in the API, future manifests or other host actors.
+Do not enable enforcement while the current ungated primary may need to restart.
+
+NL production, metadata-only preflight (no sudo, no Pod exec): verified strict
+SSH over the inventory mesh route to socrat-2. At observation time the canonical
+`/srv/x-ui-lab/db` directory and DB/WAL/SHM were on device 2049, inodes
+128021/128177/128185/128186 respectively. The three files were 0600, single
+link. `/proc/locks` showed POSIX READ locks on DB and SHM attributed to x-ui
+PID 793121; its mountinfo reported `/srv/x-ui-lab/db` mounted at `/etc/x-ui`.
+This identifies a serving DB user, **not** absence of other writers, a backup,
+or continuous writer ownership. Permit directory inode 128293; neither the
+proposed `writer.lock` nor `/usr/local/libexec/vpn-writer-gate` existed. No
+inodes created or database contents read. Do not reuse these ephemeral IDs as
+commissioning pins; capture fresh evidence under the maintenance fence.
+
+Maintenance ordering (not an instruction to start production changes):
+
+1. Require an accepted cold workload outage window and approved, restore-tested
+   rollback of DB/keys/config. Identify exact active Pod and all native units,
+   kubelet/CRI sandboxes, controller revisions and independent reconciliation
+   sources. Keep quorum service out of every stop/restart operation.
+2. Stage verified gate binary and stable root-owned lifetime inode without
+   granting a second writer. Preserve exact prior settings. Before draining,
+   inhibit legacy native starts and reconcile loops; demonstrate actual named
+   denials for new ungated Pods. Pod admission alone does not stop kubelet
+   restarting a container in the existing sandbox. Confirm old serving owner
+   remains sole writer until the acknowledged drain. If pre-drain evidence or
+   backup is missing, do not drain or start native.
+3. Drain only the workload; require positive old process/sandbox withdrawal,
+   idle DB/WAL/SHM/journal inode audit and verified exclusion of future legacy
+   starts. Admit one gated writer, verify its exact DB + flock ownership,
+   listeners, authenticated VPN traffic and independent API write. Restore
+   reconciliation only against the reviewed gated revision with stale rollback
+   denied. Verify return under the same coordinator before removing any
+   maintenance-only inhibition; retain the permanent interlock and policy.
+4. On ambiguity after drain, keep permits closed to new owners; do not unlock
+   by age, overwrite DB or reactivate the old ReplicaSet. Reversion to an
+   ungated binary needs its own exclusive maintenance handoff: inhibit both
+   restarters, prove gated owner exit, prove DB idle and rollback compatibility,
+   then admit only the explicitly selected legacy owner. Do not disable the
+   writer check while a competing process could restart. If a verified owner
+   still serves, preserve it rather than bouncing K3s or guessing a rollback.
+
+NL rollback mechanics, synthetic data only (`nl-synthetic-writer-restore.sh`):
+booted the chart-pinned 3x-ui image in a private network namespace with a new
+empty DB directory; checked panel HTTP and actual x-ui executable. With source
+running in WAL mode, committed a fresh synthetic sentinel after checkpoint. A
+main-file-only copy lacked that sentinel. SQLite online backup retained it and
+passed integrity_check. Started the restored DB in a separate private network
+namespace on a different inode using the same pinned image, verified panel,
+sentinel and integrity, then independently wrote the restored DB. The source
+remained available and did not see the restored write. Embedded voter PID
+unchanged. No real database, subscriber material, private keys or certificates
+used. This demonstrates a WAL-safe DB procedure, not an accepted production
+recovery point, complete asset restore or authenticated VPN client recovery.
+
+NL workload-bearing restart (`nl-legacy-restarters.sh --restart-voter`): in the
+single embedded-voter VM, real kubelet/containerd and real chart-pinned x-ui,
+restarted only the synthetic K3s service with process kill mode while the native
+x-ui writer held DB and lifetime lock. Native PID/DB inode stayed unchanged,
+competing flock was denied, private panel HTTP answered the restart-loop
+samples. New K3s PID, old PID gone, same etcd member ID serving as leader,
+original ConfigMap UID and successful fresh API write. Explicitly recreated
+the blocked primary Pod after restart; required different Pod UID and fresh
+writer-lock refusal, then stopped native and verified gated Kubernetes handback.
+No production changes. This proves single-node writer exclusion, not replicated
+quorum or authenticated subscriber traffic; the panel is not a VPN probe. The
+separate 0/2/4 quorum and Moscow UDP receipts must not be presented as one run.
+
+Moscow workload-bearing restart (`moscow-voter-timer-fault.py --restart-voter`):
+real synthetic Xray serving under the lifetime interlock, gated chart Deployment,
+single embedded voter with kubelet/containerd and `KillMode=process`. After
+native acceptance, explicitly paused the disposable return timer and stopped
+only the lab K3s service. Before stop, with its old PID gone, and after restart
+with a different K3s PID, required identical native PID/executable, exclusive
+kernel flock, unchanged marker, absent direct grant, and all five public TCP /
+three UDP sockets owned by that Xray. Fresh kernel WireGuard and AmneziaWG
+peers completed handshake and ping in each of these three phases. API read
+back original ConfigMap UID and accepted a new write. Resumed return timer;
+coordinated return to a new direct container in the same sandbox passed with
+no claim or marker left. Native observed at +29.1s, final direct +46.6s from
+injection, not downtime. This was an intentionally managed K3s restart during
+native ownership, not a fully unattended fault run, existing-session continuity,
+three-site partition or power-cycle. No production service or client involved.
+
+Missing HOME coordinator (`--coordinator-loss`): rejected only the disposable
+loopback SSH coordinator connection before the direct-container fault. Direct
+still authenticated fresh WG/AWG peers. After the separately injected container
+stop, native acceptance +28.2s. Two different automatic return attempts recorded
+`witness-lock-not-granted`; after each, same native PID and marker, grant closed,
+no coordinator claim, fresh WG/AWG handshakes and ping succeeded. Removed only
+the fixture connection rejection. Timer completed authenticated same-sandbox
+return at +69.9s and released the SSH claim; K3s PID unchanged and earlier API
+write readable. No state edits, invented ticket or claim deletion. Not a whole
+HOME outage, an interrupted already-held claim, or continuity of old sessions.
+
+Already-held coordinator disconnect (`--interrupt-held-claim`): paused the lab
+adapter immediately after real same-sandbox waiting-process proof while the SSH
+session held LOCKED, killed that exact client, and verified terminal process
+state before resuming the controller. Candidate now rechecks session liveness
+after the potentially slow verifier before native shutdown, grant publication
+and final acceptance. The first boundary was exercised here: inspection hold,
+no native stop, unchanged PID/marker, no direct grant, no return acceptance.
+Fresh WG and AWG client handshakes and ping succeeded. The durable claim's
+inode and content were unchanged; a second strict SSH session got denial, not
+LOCKED. No claim cleared to permit another transfer. Fixture resources removed
+only at teardown after stopping the scheduler and owners. Process polling is
+not a distributed atomic commit; no assertion that later disconnects cannot
+interrupt service or that an ambiguous claim may be cleared automatically.
+
+Post-stop coordinator loss (`--interrupt-stopped-claim`): interrupted the same
+acknowledged SSH session only after native stopped, all sockets were released,
+and the waiting replacement was reverified, but before granting direct. This
+case really lost service: old native PID gone, public TCP/443 explicitly
+refused, neither permit present, no direct acceptance. State records
+`voter-return-needs-inspection`, `healthy=false`, and the interrupted phase
+`voter-stopping-native`; the next timer invocation did not replay the transfer.
+Exact claim persisted and a second session was refused. Same voting K3s PID,
+new API write succeeded. No automatic claim removal or native restart; fixture
+teardown is not recovery proof. This differs from a pre-stop disconnect where
+native is still serving, despite the identical need for transaction inspection.
+
+Operator-only post-stop reconciliation (`--reconcile-stopped-claim`), disposable
+single-participant installation. Initial fixture setup WG ping failed before
+fault injection; mounted route hash matched source on inspection and public UDP
+listeners existed. Cause not established; separate baseline with fresh peers
+passed. After the injected disconnect, reproduced the outage, denied second
+session and persistent exact claim. Stopped the timer, took the local transaction
+lock plus exclusive gate barrier and coordinator mutex. Verified old boot,
+generation, exact exited process and positively identified waiting replacement,
+closed grants and released sockets/CNI; archived only the observed orphan inode.
+A **new** strict SSH session acquired a distinct claim and repeated closed-state
+and exact replacement proof before granting. Verified the same replacement's
+live lock and sockets before and after fresh HMAC/WG/AWG proofs. Same-session
+COMMIT/RELEASED, archive unchanged, timer restored. No invented return ticket
+or age expiry. This fixture has no second installed controller; it cannot
+authorize a production orphan archive without independent checks on both VPSes.
+
+Two-client coordinator protocol (`dual-return-coordinator.py` in private Lima
+netns): actual backend `coordinated_return` and Moscow `_coordinated_return`
+connected to the same loopback sshd with distinct keys/forced commands. While
+Moscow held its live claim NL deferred before the handoff; reversed roles and
+verified Moscow likewise never entered handoff. Both clean, deliberately
+precommit aborts received RELEASED. For the backend, require explicit successful
+warm return or explicit fallback deferral rather than mapping any unrecognized
+result to ABORT. Injected an unknown result after LOCKED; both roles were then
+refused and exact NL claim persisted. These are protocol callbacks, not two
+concurrently running VPN stacks or a production orphan-recovery authorization.
+
+After restoring the combined Xray migration fixture to Git and applying the
+strict shell rules, ran `LAB_SHIFT_XRAY=1 embedded-vps-quorum.sh --shift-vote`
+again on the disposable VM. Four independent fresh WG/AWG probes passed:
+registered worker, worker stopped, promoted API/voter, and both HOME links
+isolated. The native Xray PID, exclusive lock inode and UDP owners were the
+same. Both surviving etcd endpoints committed proposals; the external API
+accepted the post-loss write. No production recovery credentials or maintenance
+window were used. This is not a live watchdog installation receipt.
