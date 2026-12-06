@@ -814,3 +814,20 @@ within the original limit. Concurrent node-wide backend DNS included both
 absolute and suffix forms; it covers other routes too and is not per-flow
 proof of which config every session used. Not uninterrupted VPN acceptance
 or an NL owner migration. No timeout or firewall changes.
+
+Post-change NL egress correlation: fixed 16 fresh pairs, inner witness TCP
+header metadata, keyed outer UDP fingerprints HOME/NL mesh and NL IP egress
+TCP headers restricted to the test HTTPS destination. WG 15/16, AWG 14/16.
+For the AWG post-handshake failure, curl reported zero completed timing fields
+on timeout, but packet observation in the specific fresh TUN showed SYN,
+SYN-ACK, ACK and payload in both directions. The single candidate NL HTTPS
+flow that opened in this interval sent 1575 and received 3717 TCP payload
+bytes (time correlation, not an end-to-end tuple guarantee). Six of eleven
+NL return UDP fingerprints from the correlated relay tuple appeared at HOME;
+four unmatched were 1336 bytes at +0.403/+0.777/+1.177/+1.978 s, one was
+148 bytes. Absence of a whole-datagram fingerprint is not proof of on-wire
+loss versus fragmentation/offload at a capture point. No HTTP acceptance.
+Separately round 9 WG/AWG had no fresh handshake or matching outbound HOME
+fingerprints at the NL mesh, a distinct pre-NL failure. Do not treat zero curl
+time_connect on error as a packet-level absence of TCP establishment, and do
+not tune MTU on this evidence. Production ownership unchanged.
