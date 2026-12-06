@@ -6,7 +6,7 @@ import subprocess
 import time
 
 from writer_argo import POLICY, REVISION, submit
-from writer_first_grant import accept, grant, native_fenced, waiter
+from writer_first_grant import TunnelRejected, accept, grant, native_fenced, waiter
 from writer_prestart import require_denial
 
 
@@ -162,7 +162,15 @@ def first_cycle(
         time.sleep(0.15)
     else:
         raise RuntimeError("Granted Pod not Ready inside decision budget")
-    accept(session, meta["name"], pinned, lock_pin, decision_deadline=decision)
+    try:
+        accept(session, meta["name"], pinned, lock_pin, decision_deadline=decision)
+    except TunnelRejected:
+        from writer_postgrant import recover
+
+        log("wire-not-accepted")
+        return recover(
+            session, k, meta["name"], pinned, lock_pin, permit_pin, log, start + 55
+        )
     held()
     log("workload-accepted")
     return {"mode": "kubernetes", "warm_return": True}

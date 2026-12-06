@@ -114,6 +114,10 @@ def grant(session, old, expected_waiter, lock_pin, permit_pin, *, decision_deadl
     readmit(session, permit_pin, evidence)
 
 
+class TunnelRejected(RuntimeError):
+    """The independent client did not accept the wire; not itself a withdrawal grant."""
+
+
 def accept(session, name, expected_waiter, lock_pin, *, decision_deadline):
     """Verify the granted Pod in place; no retries, second grant, or implicit COMMIT."""
     from writer_cluster import identity
@@ -131,14 +135,19 @@ def accept(session, name, expected_waiter, lock_pin, *, decision_deadline):
     timeout = min(15, decision_deadline - time.monotonic())
     if timeout <= 0:
         raise RuntimeError("No fresh witness margin")
-    subprocess.run(
-        ["/usr/local/sbin/homelab-vpn-fresh-tunnels"],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        timeout=timeout,
-        check=True,
-    )
+    try:
+        subprocess.run(
+            ["/usr/local/sbin/homelab-vpn-fresh-tunnels"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=timeout,
+            check=True,
+        )
+    except subprocess.CalledProcessError as err:
+        if err.returncode != 1:
+            raise
+        raise TunnelRejected("Independent probe withheld acceptance") from err
     if (
         owned() != before
         or time.monotonic() >= decision_deadline
