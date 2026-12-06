@@ -44,18 +44,28 @@ class ReferenceContractTests(unittest.TestCase):
         m = self.model()
         body = m.payload("analysis", self.data(()), REPORT_SCHEMA)
         assert (
-            body["response_format"]["json_schema"]["schema"]["properties"]["facts"]["maxItems"] == 0
+            body["response_format"]["json_schema"]["schema"]["properties"]["facts"][
+                "maxItems"
+            ]
+            == 0
         )
         result = f.report()
         result["facts"] = []
-        m.http.request.return_value = {"choices": [{"message": {"content": json.dumps(result)}}]}
-        assert m.call("analysis", self.data(()), REPORT_SCHEMA, time.monotonic() + 20) == result
+        m.http.request.return_value = {
+            "choices": [{"message": {"content": json.dumps(result)}}]
+        }
+        assert (
+            m.call("analysis", self.data(()), REPORT_SCHEMA, time.monotonic() + 20)
+            == result
+        )
 
     def test_invalid_reference_fails_after_one_repair_and_logs_counts_not_content(self):
         m = self.model()
         result = f.report()
         result["facts"] = ["PRIVATE-FACT-TEXT [E002] and [E999]"]
-        m.http.request.return_value = {"choices": [{"message": {"content": json.dumps(result)}}]}
+        m.http.request.return_value = {
+            "choices": [{"message": {"content": json.dumps(result)}}]
+        }
         with self.assertLogs("integrations", level="WARNING") as logs:
             with pytest.raises(Failure) as caught:
                 m.call("analysis", self.data(), REPORT_SCHEMA, time.monotonic() + 20)
@@ -69,9 +79,30 @@ class ReferenceContractTests(unittest.TestCase):
     def test_unsupported_artifact_identity_fails_before_any_paid_call(self):
         m = self.model()
         with pytest.raises(Failure, match="LLM_INVALID_EVIDENCE_CONTEXT"):
-            m.call("analysis", self.data(("E001|.*",)), REPORT_SCHEMA, time.monotonic() + 20)
+            m.call(
+                "analysis",
+                self.data(("E001|.*",)),
+                REPORT_SCHEMA,
+                time.monotonic() + 20,
+            )
         m.http.request.assert_not_called()
         m.store.reserve_llm.assert_not_called()
+
+    def test_impact_requires_a_known_artifact(self):
+        evidence = {
+            "bundle": {"model_context": self.data()["evidence"]["artifact_context"]}
+        }
+        for impact, supported in (
+            ("Publication delayed.", False),
+            ("Publication delayed [E999].", False),
+            ("Oldest pending job exceeded the threshold [E007].", True),
+        ):
+            model = self.model()
+            model.call = Mock(return_value={**f.report(), "impact": impact})
+            report = model.analyze(f.event(), {"candidates": []}, evidence)
+            assert report["impact"] == (
+                impact if supported else "Service impact not established."
+            )
 
     def test_analysis_instructions_use_real_ids_not_a_fictional_example(self):
         m = self.model()
@@ -82,7 +113,9 @@ class ReferenceContractTests(unittest.TestCase):
             return f.report()
 
         m.call = call
-        evidence = {"bundle": {"model_context": self.data()["evidence"]["artifact_context"]}}
+        evidence = {
+            "bundle": {"model_context": self.data()["evidence"]["artifact_context"]}
+        }
         m.analyze(f.event(), {"candidates": []}, evidence)
         assert "E002" in captured["task"]
         assert "E007" in captured["task"]
