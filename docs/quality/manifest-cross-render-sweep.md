@@ -406,8 +406,9 @@ token endpoint hands out a signed Bearer token for **any** requested scope, incl
 repository that does not exist (`homelab/nope-does-not-exist` yields a 754-byte token),
 and that token is refused with `401 unauthorized to access repository ... action: pull`
 unless the project is actually readable. So neither "Harbor answers 401, everything is
-blocked" nor "Harbor is anonymous" is correct: **`homelab` is pull-readable, `n8n`,
-`schoolbot` and `tavrik` are not**, which matches
+blocked" nor "Harbor is anonymous" is correct: **`homelab` is pull-readable; the
+`n8n`, `schoolbot`, `spi-triage` and `tavrik` projects are not** (each returns
+`unauthorized to access repository ... action: pull`), which matches
 `docs/platform/harbor/harbor.md` ("Both `homelab` and the default `library` project are
 private", verified `anonymous /v2/ 401` plus a pull by a Pod using the pull robot). My
 earlier note in this file said the opposite; this section is the corrected version. It
