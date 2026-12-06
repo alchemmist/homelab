@@ -144,7 +144,15 @@ def main():
             status = pod[0]["status"].get("containerStatuses", [{}])[0]
             cid = status.get("containerID", "").removeprefix("containerd://")
             if cid and status.get("ready") and "running" in status.get("state", {}):
-                info = json.loads(read("k3s", "crictl", "inspect", cid))
+                info = json.loads(
+                    read(
+                        "k3s",
+                        "crictl",
+                        "--config=/var/tmp/real-writer.snNve0nj/k3s/agent/etc/crictl.yaml",
+                        "inspect",
+                        cid,
+                    )
+                )
                 pid = int(info["info"]["pid"])
                 assert (
                     info["status"]["labels"]["io.kubernetes.pod.uid"]
@@ -170,7 +178,15 @@ def main():
                 owner(pid)
                 panel(pid)
                 owner(pid)
-                current = json.loads(read("k3s", "crictl", "inspect", cid))
+                current = json.loads(
+                    read(
+                        "k3s",
+                        "crictl",
+                        "--config=/var/tmp/real-writer.snNve0nj/k3s/agent/etc/crictl.yaml",
+                        "inspect",
+                        cid,
+                    )
+                )
                 assert (
                     current["status"]["state"] == "CONTAINER_RUNNING"
                     and int(current["info"]["pid"]) == pid

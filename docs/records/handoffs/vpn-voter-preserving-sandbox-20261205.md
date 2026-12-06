@@ -560,3 +560,14 @@ outage timing or production admission follows. Inspect held fixture claims;
 never dispatch a fresh transfer to recover this state. Candidate needs a bounded,
 read-only wait for the same container's real exec/DB ownership transition and
 post-traffic verification. Do not equate Pod Ready with writer acceptance.
+
+Fresh independent Lima guest (separate Lima home and machine ID, fresh K3s
+state, synthetic DB, public images only): the workload-only NL tick reached
+LOCKED, stopped the native writer once and confirmed a new Pod writer, DB
+inode, lifetime lock and panel in **11.59 seconds** from the stop request.
+The voter PID was unchanged and the SSH client received RELEASED. The first
+preflight on this clean guest correctly vetoed native activation: the fixture
+uses a non-default K3s data directory and crictl could not select its config.
+Pinning the fixture's generated CRI config fixed that dependency. Original
+ambiguous guest claims remained untouched. Panel acceptance is not client
+VPN traffic or a 60-second WAN outage guarantee.

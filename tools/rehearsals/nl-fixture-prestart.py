@@ -28,7 +28,14 @@ k = [
 
 def sample():
     return json.loads(read(*k, "get", "--raw", "/api/v1/pods")), json.loads(
-        read("k3s", "crictl", "ps", "-o", "json")
+        read(
+            "k3s",
+            "crictl",
+            "--config=/var/tmp/real-writer.snNve0nj/k3s/agent/etc/crictl.yaml",
+            "ps",
+            "-o",
+            "json",
+        )
     )
 
 
