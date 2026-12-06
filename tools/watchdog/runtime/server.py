@@ -721,6 +721,12 @@ class Watchdog:
                 result = self.warm_return(lock)
                 completed = result.get("mode") == "kubernetes"
                 if self.config.get("persistent_witness"):
+                    if not (
+                        (completed and result.get("warm_return") is True)
+                        or (result.get("mode") == "fallback" and result.get("return_deferred") is True)
+                    ):
+                        msg = "Unknown backend return outcome; retaining coordinator claim"
+                        raise RuntimeError(msg)
                     stdin.write(b"COMMIT\n" if completed else b"ABORT\n")
                     stdin.flush()
                     if lock.wait(timeout=4) != 0 or stdout.read(9) != b"RELEASED\n":

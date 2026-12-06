@@ -500,3 +500,14 @@ live lock and sockets before and after fresh HMAC/WG/AWG proofs. Same-session
 COMMIT/RELEASED, archive unchanged, timer restored. No invented return ticket
 or age expiry. This fixture has no second installed controller; it cannot
 authorize a production orphan archive without independent checks on both VPSes.
+
+Two-client coordinator protocol (`dual-return-coordinator.py` in private Lima
+netns): actual backend `coordinated_return` and Moscow `_coordinated_return`
+connected to the same loopback sshd with distinct keys/forced commands. While
+Moscow held its live claim NL deferred before the handoff; reversed roles and
+verified Moscow likewise never entered handoff. Both clean, deliberately
+precommit aborts received RELEASED. For the backend, require explicit successful
+warm return or explicit fallback deferral rather than mapping any unrecognized
+result to ABORT. Injected an unknown result after LOCKED; both roles were then
+refused and exact NL claim persisted. These are protocol callbacks, not two
+concurrently running VPN stacks or a production orphan-recovery authorization.
