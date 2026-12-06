@@ -153,3 +153,27 @@ def test_verifier_requires_transaction_parent_to_hold_exact_barrier(spec, expect
     assert (
         m["parent_owns_barrier"](["4: " + spec], 87, os.makedev(8, 4), 1234) is expected
     )
+
+
+@pytest.mark.parametrize("lost", [1, 2])
+def test_live_receipt_rejects_lost_lock_on_either_side_of_socket_proof(
+    monkeypatch, lost
+):
+    g = m["live_receipt"].__globals__
+    seen = []
+    proc = Path("/proc/42")
+    policy = {"owner_device": 1, "owner_inode": 22}
+    monkeypatch.setitem(g, "lookup", lambda: ("sandbox", "pod", "container"))
+    monkeypatch.setitem(g, "identity", lambda _: ("container", proc, "32"))
+    monkeypatch.setitem(g, "inspect", lambda *_: seen.append("sockets"))
+
+    def lock(actual, commissioned):
+        assert actual == proc and commissioned == policy
+        seen.append("lock")
+        if seen.count("lock") == lost:
+            raise ValueError("owner lost")
+
+    monkeypatch.setitem(g, "require_serving_lock", lock)
+    with pytest.raises(ValueError, match="owner lost"):
+        m["live_receipt"](policy)
+    assert seen == (["lock"] if lost == 1 else ["lock", "sockets", "lock"])

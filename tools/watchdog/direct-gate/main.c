@@ -62,6 +62,21 @@ static void enter_admission_barrier(void) {
     fail("admission revoked before bind");
 }
 #endif
+#ifdef VOTER_LIFETIME_OWNER
+#ifndef VOTER_ADMISSION_BARRIER
+#error "a lifetime owner also requires a commissioned admission barrier"
+#endif
+static void take_owner(void) {
+  int fd = open(OWNER "serving.lock", O_RDONLY | O_NONBLOCK | O_NOFOLLOW);
+  struct stat st;
+  if (fd < 0 || fstat(fd, &st) || st.st_mode != (S_IFREG | 0444) ||
+      st.st_uid != 0 || st.st_nlink != 1 || flock(fd, LOCK_EX | LOCK_NB))
+    fail("exclusive lifetime owner");
+  // Outside the inherited socket range. Deliberately survive exec.
+  if (fcntl(fd, F_DUPFD, 64) < 0) fail("inherit lifetime owner");
+  close(fd);
+}
+#endif
 int main(int argc, char **argv) {
   int fds[COUNT];
   char names[192] = {0}, pid[32], count[16], flags[COUNT][120];
@@ -93,6 +108,9 @@ int main(int argc, char **argv) {
     usleep(100000);
 #ifdef VOTER_ADMISSION_BARRIER
   enter_admission_barrier();
+#ifdef VOTER_LIFETIME_OWNER
+  take_owner();
+#endif
 #endif
   for (int i = 0; i < COUNT; i++) {
     const struct endpoint *e = &endpoints[i];

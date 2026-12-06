@@ -328,6 +328,13 @@ class Controller:
 
     def _live_direct_identity(self) -> dict:
         verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
+        policy = self.config.get("direct_voter_gate", {})
+        if "owner_inode" in policy or "owner_device" in policy:
+            p = subprocess.run([sys.executable, "-I", str(verifier), "public", "locked-live-receipt"],
+                               input=json.dumps(policy), text=True, capture_output=True, timeout=35, check=False)
+            if p.returncode:
+                raise RuntimeError("Live direct owner and lifetime interlock not verified")
+            return json.loads(p.stdout)
         return json.loads(run([sys.executable, "-I", str(verifier), "public", "live-receipt"], timeout=35).stdout)
 
     def _sample_serving_identity(self) -> None:
@@ -850,6 +857,8 @@ class Controller:
                 fenced()
                 self.cni_gate("released")
                 waiting = self._held_replacement(old) if same_sandbox else None
+                # CRI/waiter verification can outlive the SSH session.
+                locked()
                 self.save(mode="voter-stopping-native", healthy=False)
                 run(["systemctl", "stop", NATIVE])
                 if active(NATIVE):
@@ -858,6 +867,7 @@ class Controller:
                 locked()
                 if same_sandbox and self._held_replacement(old) != waiting:
                     raise RuntimeError("Replacement changed before readmission")
+                locked()
                 self.save(mode="voter-direct-admitting")
                 atomic(self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()})
             deadline = time.monotonic() + 90
@@ -880,13 +890,15 @@ class Controller:
                 raise RuntimeError("Direct owner changed during acceptance")
             if same_sandbox and self._live_direct_identity() != waiting:
                 raise RuntimeError("Verified container changed during acceptance")
+            locked()
             self.save(mode="voter-direct-committing")
             self.marker.unlink()
             self.save(mode="kubernetes", failures=0, healthy=True)
             self.receipt("voter-direct-return-accepted", sandbox=sandbox, replacement=waiting)
         except Exception:
             self.revoke_direct()
-            self.save(mode="voter-return-needs-inspection", healthy=False)
+            self.save(mode="voter-return-needs-inspection", healthy=False,
+                      interrupted_phase=self.state.get("mode"))
             raise
 
     def _cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:

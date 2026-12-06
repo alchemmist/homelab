@@ -214,3 +214,258 @@ physical VPS links, access paths or VPN ownership. Initial strict member-add
 refusal on the newly started fixture was not overridden: an endpoint-health
 point sample is not sustained peer health. Do not retry membership mutations
 until lucky or disable etcd strict reconfiguration checks.
+
+### Live external API and peer-route preflight (read-only)
+
+Do **not** use the NL TCP listener as an external Kubernetes API today. From
+an administrative client `10.250.0.2:6443` presented a cluster-CA-valid TLS
+certificate for the address, but the explicit authenticated `/readyz` request
+returned `ServiceUnavailable: apiserver disabled`. The regular Socrat endpoint
+returned `ok`. On Moscow no TCP 6443 listener was observed. The live Kubernetes
+Service EndpointSlice advertised `10.250.0.1`, `.3`, `.41` and `192.168.0.23`,
+not NL or Moscow. A load balancer pointing only to those HOME endpoints would
+not repair HOME loss. Require local API service backed by surviving quorum and
+verified through an independently reachable client route before publishing a
+new endpoint. Do not copy admin credentials onto either VPS to perform this test.
+
+Node roles reported 0/1/2 etcd, 0/1/5 control plane; all six Ready. Short
+bidirectional VPS probes selected `wg-socrat` with the expected source: NL→Moscow
+5/5, average 49.6 ms; Moscow→NL 5/5, average 50.2 ms. No peer-key or credential
+material collected. These probes are not WAN stability, HA or physical routing
+proof during HOME isolation. Point-in-time available memory was about 489 MiB
+on NL and 2.58 GiB on Moscow, filesystem available about 7.8/48 GiB. Free disk
+space is not WAL fsync evidence. Do not infer sufficient capacity to add an API
+server to NL solely from its existing listening port or from etcd membership.
+
+### Embedded target-shape rehearsal (not a deployed-state receipt)
+
+`tools/rehearsals/embedded-vps-quorum.sh` formed a fresh three-member **embedded**
+K3s datastore in isolated VM namespaces: 0 bootstrapped; 2 joined etcd-only;
+4 joined with API. K3s performed joining/promotion; checked member counts and
+non-learner state after each join. A separate client namespace verified the
+API on 4 using the synthetic cluster CA/client cert and created a ConfigMap.
+Disconnected the simulated HOME bridge port in both directions, confirmed HOME
+unreachable from the client, read the original object, created/read a new one
+through 4, and committed etcd health proposals locally on 2 and 4. Both K3s
+processes remained alive and a synthetic kernel WG peer on 4 answered tunnel
+pings before and after the partition. No production config, keys or workload
+used. VM cleanup removed namespace links and synthetic datastore/credentials.
+
+This used agentless servers and a separate WG dataplane; it is not proof of
+subscriber traffic through Moscow→NL, kubelet re-registration, physical WAN
+quorum, production snapshot recovery or a live `0/1/2` migration. It qualifies
+the target shape, not conversion of existing workload-bearing nodes. In
+particular, registered agents must not depend solely on HOME for rediscovery
+and a new API on 4 needs an independently reachable, authenticated address.
+
+Agent reconnect extension: a fourth namespace ran a real K3s agent, kubelet
+and embedded containerd with its own data, retained node password and **explicit
+VPS registration URL**. Registered Ready before the partition. With the HOME
+link down, stopped its entire transient service cgroup and confirmed previous
+PID gone. After surviving API readiness, sampled the Lease, restarted the
+agent and required a different PID, same Kubernetes Node UID, changed renewal
+time, Ready status and an established connection from agent namespace to the
+VPS address on 6443. Post-loss API write/read, both etcd proposals and separate
+WG tunnel pings passed. This is not a claim that agents configured solely for
+HOME will rediscover this URL, or that kubelet preserved running sessions.
+
+Fixture qualification exposed distinct startup boundaries: promoted membership
+can precede local etcd-client readiness, network namespaces need cgroup2 and
+systemd visibility for a real kubelet, and immediate API reads at partition
+can time out. Wait for readiness before a bounded assertion; do not treat a
+failed sample as evidence to restart a voting server. The final run used
+three consecutive successful local proposals on each newly joined member.
+
+### Registration address inventory (deployed evidence, read-only)
+
+Queried all six K3s Node registration annotations via the Socrat API. The
+endpoint projection (`tools/rehearsals/k3s-registration-inventory.py`) never
+prints raw args/environment. Independently checked active service names over
+strict SSH: servers on 0/1/2/5, agents on 3/4. The running process argv did not
+supply an explicit server; local config and process environment were not
+readable without privilege. The annotation is last registered configuration,
+not proof of the next boot config or the upstream serving a particular request.
+
+| Node | Reported registration endpoint | Target implication |
+| --- | --- | --- |
+| 0 | 10.250.0.3:6443 (HOME 1) | Existing initialized voter; do not casually rewrite bootstrap. |
+| 1 | 10.250.0.1:6443 (HOME 0) | Retained HOME server; removing its vote is a separate operation. |
+| 2 | 10.250.0.1:6443 | Preserve voter and VPN writer. Qualify restart with existing datastore and HOME absent. |
+| 3 | 10.250.0.1:6443 | Worker; needs a surviving URL if expected to reconnect without HOME API. |
+| 4 | 10.250.0.1:6443 | Worker to be joined/promoted while current quorum exists. Do not configure its initial join against itself. |
+| 5 | 10.250.0.1:6443 | Non-voting API server; its configured registration path is also HOME. |
+
+None reports an off-site registration endpoint. Endpoint discovery and existing
+connections may differ from cold bootstrap. Do not switch any registration URL
+until the outside API actually passes strict TLS, authenticated read/write and
+independent routing checks. The external-agent test does not establish how an
+already initialized embedded voter or an API server restarts while its original
+join URL is down. Test that case with preserved node identities in isolation
+before deciding whether any server registration config must change.
+
+### Initialized server restart during the partition: not qualified
+
+The optional `embedded-vps-quorum.sh --restart-voters` is a fault experiment,
+not a passing acceptance test. In the 0/2/4 embedded fixture, after proved
+external API writes with HOME isolated, stopped only the etcd-only K3s process
+on 2. With one available vote a health proposal failed as expected, while the
+independent kernel WG ping still worked. Restarted 2 with the same data dir,
+name, IP, local token file and original HOME registration URL. The external API
+on 4 **did not return Ready within the test window**. A diagnostic repeat
+reported bootstrap and connection/timeout messages but no specific failed CA
+fetch. In the control run, reconnecting HOME's bridge port alone **also did not
+restore API 4 readiness in the observation window**. Consequently neither the
+registration URL nor HOME reachability is established as the sole cause; full
+membership recovery and an independent restart of 4 were not verified. Do not
+reset etcd, alter quorum rules or change production join URLs on this evidence.
+The earlier successful continuously running voter / separately restarted agent
+tests stand and do not imply server-restart recovery. Next discriminate component
+failures via per-member status/leader/term/applied index, process liveness,
+actual link reachability and local API readiness on 0 and 4 during recovery.
+
+### Supervised server restart control
+
+Instrumented the unsupervised negative case. While 2 could ping 4, local etcd
+status was unavailable on both. Both 0 and 4 server processes were **gone**,
+with `leaderelection lost` in their logs. Reconnecting HOME restored all six
+pairwise ICMP paths but did not resurrect either process. This explains why a
+network-only control could not restore API availability; it does not identify
+a registration URL failure. No leader or applied index can be inferred when a
+status endpoint does not respond.
+
+`--supervised-restart` runs servers as separate disposable systemd services
+with Restart=always. With HOME still isolated, restarted initialized members
+2 then 4, separately; required failed health proposal while only one vote was
+available, successful proposals on **both** external endpoints after each
+restart, all original member IDs/names/peer URLs, original ConfigMap UID and
+data, and a new confirmed write/read via API 4 after **each** restart. No member
+added, removed or reset; original join URL remained HOME. Backend DB inode
+changed on startup; file inode continuity is not etcd member identity.
+This is recovery after a temporary quorum outage, not uninterrupted writes or
+a host reboot. Supervision is a fixture condition; its exact production units,
+rate limits and interactions with the workload watchdog still need qualification.
+
+### Production systemd envelope vs. VPN start fences (read-only audit)
+
+Effective NL `k3s.service` and Moscow `k3s-agent.service` both reported
+`Restart=always`, `RestartSec=5s`, start limit 5 per 10s, `KillMode=process`,
+unlimited start timeout, 90s stop timeout and `WatchdogUSec=0`. Both running
+and enabled; restart counters 1/0 at observation (not incident attribution).
+VPN watchdog timers enabled/waiting, most recent oneshots successful/inactive;
+installed watchdog targets still NL `48b0fb288`, Moscow `16d400b23`. The K3s
+systemd watchdog timeout is distinct from the separate VPN timer.
+
+The NL unit still uses OR-ed `ConditionPathExists` checks: no fallback `active`
+marker **or** `warming` present. It also Wants/After `wireguard-tcp-transport`.
+Moscow's current **worker** still has `ExecCondition=... relay agent-allowed`.
+`Restart=always` is not a workaround for an intentional stop or denied start;
+`KillMode=process` does not prove socket, CRI or DB-writer withdrawal. Never
+copy those worker-level fences to a new voter or remove them early just to
+permit a restart. Commission both workload-exclusive paths and boot behavior
+before disentangling the node service. No live timer tick or unit restart.
+
+Reran the supervised embedded restart experiment using these observed restart,
+rate limit, kill mode and timeout properties on the fixture server units. With
+HOME isolated, restarting 2 then 4 still recovered quorum and authenticated API
+writes after each, with unchanged logical membership. Separate synthetic agent
+reconnected and WG pings passed. This does **not** simulate the production VPN
+drop-ins, their state directories, the transport unit, or container descendants
+on a workload-bearing voter. A passing fixture is not authorization to change
+the installed fences or membership.
+
+### Isolated embedded snapshot recovery control
+
+`embedded-vps-quorum.sh --restore-snapshot` used K3s's own compressed snapshot
+from fixture 4 **after** a successful external API write with HOME disconnected.
+Restored to a fresh data directory in a network namespace with only loopback
+and a dummy interface, not attached to the original bridge. K3s v1.36.5+k3s1
+initially refused a fresh restore with the separate `--token-file` alone;
+installed the original synthetic server token 0600 at the restore data dir's
+`server/token` before cluster-reset/restore. No token supplied on argv or
+printed. The reset process exited, then normal startup produced one healthy
+voter. The original fixture CA/client accepted the recovered API. Pre-snapshot
+ConfigMap kept UID and data, a later source-only object was absent, and a new
+restore-only write/read succeeded without appearing on the source. Original
+source still reported three members. This is a **synthetic restore procedure
+receipt**, not an accepted production snapshot, recovery of PV contents or
+a rollback of live etcd membership. Never point this reset at a live datastore.
+
+### Production snapshot inventory and passive WAL sample
+
+Read `EtcdSnapshotFile` metadata only: 24 Ready local-file records (0: 13,
+1: 6, 2: 5). Latest per node 2026-12-05 21:00:03/02/01 UTC, respectively
+83,726,063 / 83,652,559 / 83,774,389 bytes. No snapshot opened or copied and
+no server token read; these records do not certify a restorable pair or an
+off-host backup. The Thanos query via API Service proxy returned 502; this
+is not an etcd verdict. Instead sampled each voter's loopback etcd metrics
+in parallel over strict SSH, read-only and unprivileged.
+
+| Current voter | Seconds | WAL fsync observations | p95 upper | p99 upper | Max upper |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0 | 60.4 | 758 | 16 ms | 64 ms | 64 ms |
+| 1 | 60.1 | 753 | 4 ms | 4 ms | 8 ms |
+| 2 | 60.2 | 744 | 8 ms | 16 ms | 32 ms |
+
+`tools/rehearsals/etcd-wal-window.py` uses cumulative histogram *differences*,
+not lifetime percentiles; figures are bucket ceilings, not exact latencies.
+Process birth times unchanged, leader present at both ends and zero recorded
+leader changes on all three. No induced writes. One minute cannot qualify WAN
+quorum or future load; no WAL evidence for 4 because it is not a voter. Do
+not add a voter to measure it or export live credentials to a lab VM.
+
+### Embedded membership transition from an existing three-voter set
+
+`embedded-vps-quorum.sh --shift-vote` (fresh disposable Linux namespaces only):
+first established 0/1/2, recorded their exact member IDs and peer URLs, wrote
+a canary and saved a compressed pre-change K3s snapshot. Joined 4 using K3s;
+verified the original three IDs still present and exactly one new non-learner
+at 4. After a post-promotion write, required five consecutive all-four health
+windows and a local applied index on 4 at least the sampled commit watermark.
+Removed only the ID resolved for 1, once, while all four were live. All three
+survivors agreed on the remaining original 0/2 IDs and promoted 4. No automatic
+retry or rollback of a membership mutation. With HOME subsequently isolated,
+external API on 4 served the original canary UID and accepted a new write;
+agent reconnected (new process, same Node UID, fresh Lease) and separate WG
+ping passed. The source and destination here were synthetic voters. Member 1
+was etcd-only and retired in the fixture, not converted back to an API server;
+4 did not start as a workload-bearing worker. This is not qualification of
+those two in-place role changes or permission to operate on live member IDs.
+
+Retained HOME API extension to `--shift-vote`: 1 started as a voting API,
+accepted an authenticated canary before 4 joined, and continued until committed
+removal of its exact vote. Only after survivor membership and health agreed,
+stopped the old process and archived its etcd directory without deleting it.
+Restarted the same synthetic server data path, name and address with etcd
+disabled. API 1 returned the original canary UID and accepted a write visible
+through 4; no local TCP 2380 listener, and 0 still reported exactly 0/2/4.
+Then isolated **both** HOME interfaces (0 and 1); a restarted agent reconnected
+to 4, accepted API writes and two surviving etcd proposals plus separate WG
+ping passed. The role restart interrupts API 1 itself, not a seamless endpoint
+handoff. Servers in this test are agentless: workload-bearing node identity,
+existing containers/storage on 1, and worker-to-voting-server conversion on 4
+remain separate qualifications. Do not copy fixture commands onto production.
+
+In-place worker role extension to `--shift-vote`: registered 4 as an actual
+Ready K3s agent before its server datastore existed. Quiesced that process,
+started K3s server with agent enabled on the same address, node name, data
+directory and private node-password directory. Required changed process PID,
+unchanged Node UID/password, Ready status, etcd role label, caught-up voting
+member and authenticated API 4 write before relinquishing vote 1. Independent
+kernel WG tunnel pings passed before, between and after the role services.
+After 1 returned as an API without a vote, isolated both HOME links: the same
+Node UID renewed its kubelet Lease, API 4 read pre-migration state and accepted
+a write, 2/4 committed health proposals, WG ping passed. A first run stopped
+on a fixture loop-variable collision checking the wrong namespace; fixed the
+helper scope and reran from fresh state. No production data. This fixture uses
+a private netns kernel VPN owner; it does not qualify preserving existing
+production sandboxes, a Traefik/Xray cold transfer during conversion, public
+WAN paths or application data. The separate-agent reconnect remains covered
+by the target-shape mode, not by this combined migration run.
+
+Native UDP owner extension: in the `LAB_SHIFT_XRAY=1` shift rehearsal, a
+chart-image Xray process in namespace 4 owned UDP 32085/32086 under an exclusive
+lifetime flock. Fresh synthetic WG/AWG peers reached the backends in namespace
+2 before conversion, with the old worker process stopped, after API/voter
+promotion and after isolating both HOME interfaces. The Xray PID, executable,
+lock and socket owners were checked. This does not certify existing sessions,
+production credentials, WAN routing or the production watchdog installation.
