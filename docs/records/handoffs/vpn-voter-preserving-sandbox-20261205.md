@@ -511,3 +511,12 @@ warm return or explicit fallback deferral rather than mapping any unrecognized
 result to ABORT. Injected an unknown result after LOCKED; both roles were then
 refused and exact NL claim persisted. These are protocol callbacks, not two
 concurrently running VPN stacks or a production orphan-recovery authorization.
+
+After restoring the combined Xray migration fixture to Git and applying the
+strict shell rules, ran `LAB_SHIFT_XRAY=1 embedded-vps-quorum.sh --shift-vote`
+again on the disposable VM. Four independent fresh WG/AWG probes passed:
+registered worker, worker stopped, promoted API/voter, and both HOME links
+isolated. The native Xray PID, exclusive lock inode and UDP owners were the
+same. Both surviving etcd endpoints committed proposals; the external API
+accepted the post-loss write. No production recovery credentials or maintenance
+window were used. This is not a live watchdog installation receipt.
