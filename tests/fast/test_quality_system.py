@@ -1,4 +1,11 @@
-"""Offline adversarial contracts for repository CI; no production commands."""
+"""Offline adversarial contracts for repository CI; no production commands.
+
+FROZEN_FILE_COUNT is pinned at zero: the 17 pinned compatibility inputs are
+minus the locally patched Homelab-owned modules (telegram_delivery,
+telegram_links, core, durable_wait, service, s3_evidence, dispatcher,
+integrations, telemetry, local_token_counter, card_correlation, grafana_links,
+storage_runtime, github_broker, queue_admin, evidence_bundle, provenance).
+"""
 
 import hashlib
 import importlib.util
@@ -32,11 +39,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DISTINCT_ID_COUNT = 2
 CHART_TARGET_MINIMUM = 58
-# 17 pinned compatibility inputs minus the locally patched Homelab-owned
-# modules (telegram_delivery, telegram_links, core, durable_wait, service,
-# s3_evidence, dispatcher, integrations, telemetry, local_token_counter,
-# card_correlation, grafana_links, storage_runtime, github_broker,
-# queue_admin, evidence_bundle, provenance).
 FROZEN_FILE_COUNT = 0
 EXPECTED_LANGUAGE_FINDINGS = 5
 
@@ -455,6 +457,12 @@ def test_image_digest_must_be_real_sha256_shape(image: str) -> None:
 def test_dependency_audit_uses_installed_environment_and_deduplicates(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Deduplicate audit findings against the installed environment.
+
+    This original unit exercises the installed environment; separate
+    regressions require complete service-lock coverage and reject unsupported
+    ecosystems.
+    """
     from types import SimpleNamespace
 
     from ci.quality import check_dependencies as lint
@@ -467,8 +475,6 @@ def test_dependency_audit_uses_installed_environment_and_deduplicates(
         return SimpleNamespace(returncode=1, stdout=json.dumps({"dependencies": [item, item]}))
 
     monkeypatch.setattr(lint, "command", run)
-    # This original unit exercises the installed environment; separate regressions
-    # require complete service-lock coverage and reject unsupported ecosystems.
 
     findings, _ = lint.check_dependencies(["uv.lock"])
     assert len(findings) == 1
@@ -568,7 +574,10 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         with patch.object(module, "run", return_value=1) as run:
             assert module.main() == 1
         run.assert_called_once_with(codes, roots.split())
-    assert recipe("tests-medium") == "uv run --locked python -m ci.quality.tests medium --isolate-network"
+    assert (
+        recipe("tests-medium")
+        == "uv run --locked python -m ci.quality.tests medium --isolate-network"
+    )
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
     assert set(local) == {"python", "tests-fast", "manifests"}
@@ -730,14 +739,16 @@ def test_relay_lan_target_drift_fails(tmp_path: Path) -> None:
 
 
 def test_duplicate_issuer_alias_fails(tmp_path: Path) -> None:
-    """A second issuer alias inside a registered consumer is still a scope failure."""
+    """A second issuer alias inside a registered consumer is still a scope failure.
+
+    The live registry closed its consumer list when both Rancher aliases were
+    retired, so a synthetic registration keeps duplicate-alias detection covered
+    without reopening the real exception list.
+    """
     import yaml
 
     infra = _load_checker("check_infrastructure_contracts.py")
     _copy_rels(tmp_path, _infra_files())
-    # The live registry closed its consumer list when both Rancher aliases were
-    # retired, so a synthetic registration keeps duplicate-alias detection
-    # covered without reopening the real exception list.
     contract_path = tmp_path / "deploy/contracts/infrastructure.json"
     contract = json.loads(contract_path.read_text())
     route = contract["issuerTransport"]
@@ -957,14 +968,17 @@ def test_mypy_syntax_error_does_not_hide_another_file(
 
 
 def test_generated_publisher_findings_are_not_waived(tmp_path: Path) -> None:
-    """Auditor findings on the generated publisher stay visible and untrusted."""
+    """Auditor findings on the generated publisher stay visible and untrusted.
+
+    The unsafe surface is reintroduced in a fixture, not as a requirement on
+    the real publisher.
+    """
     from ci.quality.common import command, use_project_tools
 
     use_project_tools()
     policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())["generatedWorkflows"]
     assert policy["trusted"] is False
     assert policy["waiver"] is False
-    # Reintroduce the unsafe surface in a fixture, not as a requirement on the real publisher.
     fixture = tmp_path / ".github/workflows/publisher.yml"
     fixture.parent.mkdir(parents=True)
     fixture.write_text("""name: Fixture
