@@ -1,0 +1,102 @@
+---
+name: Publish homelab SPI image
+on:
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency:
+  group: spi-release
+  cancel-in-progress: false
+jobs:
+  test-and-build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with: {persist-credentials: false}
+      - name: Build native test image
+        run: docker build --platform linux/amd64 --target test -t spi:test services/spi
+      - name: Run offline service contracts
+        run: >-
+          docker run --rm --network none --read-only --cpus 1
+          --memory 384m --memory-swap 384m --pids-limit 256
+          --tmpfs /tmp:rw,nosuid,nodev,size=64m
+          -v "$PWD/.github/workflows/spi-release.yml:/workspace/spi-release.yml:ro"
+          -e SPI_REQUIRE_NATIVE_TESTS=true spi:test
+      - name: Test PostgreSQL queue concurrency on disposable runner
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres createuser "$(id -un)"
+          sudo -u postgres createdb -O "$(id -un)" spi_queue_test
+          docker run --rm --network none -e PGUSER="$(id -un)" \
+            -v /var/run/postgresql:/var/run/postgresql -e SPI_TEST_PG_SOCKET=/var/run/postgresql \
+            spi:test python tests/postgres/queue_read_concurrency.py
+  publish:
+    needs: test-and-build
+    if: github.ref == 'refs/heads/main' && vars.SPI_RELEASE_ENABLED == 'true'
+    environment: spi-triage-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Select a TLS-verified Harbor entrance for this ephemeral runner
+        id: entrance
+        shell: bash
+        run: |
+          set -euo pipefail
+          host=harbor.socrat.alchemmist.xyz
+          for ip in $(getent ahostsv4 "$host" | awk '$2=="STREAM" && !seen[$1]++ {print $1}'); do
+            headers=$(mktemp)
+            status=$(curl -sS --max-time 8 --resolve "$host:443:$ip" -D "$headers" -o /dev/null -w '%{http_code}' "https://$host/v2/") || continue
+            if [[ "$status" == 401 ]] && grep -iq '^www-authenticate: Bearer ' "$headers"; then
+              echo "$ip $host" | sudo tee -a /etc/hosts >/dev/null
+              echo "ip=$ip" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo 'No TLS-verified Harbor registry entrance returned the native challenge.' >&2
+          exit 1
+      - name: Verify scoped Harbor robot and prepare credentials
+        env:
+          HARBOR_USERNAME: ${{ secrets.HARBOR_USERNAME }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: python3 services/spi/scripts/harbor_ci_auth.py --repository homelab/spi-triage
+      - name: Configure isolated Docker Buildx
+        id: builder
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        with:
+          # Per-builder TLS interoperability, not a host/daemon/DNS change.
+          # Retain TLS1.3, certificate verification and native robot token auth.
+          driver-opts: |
+            env.GODEBUG=tlsmlkem=0
+
+      - name: Route the isolated publisher through the same verified entrance
+        env:
+          BUILDER: ${{ steps.builder.outputs.name }}
+          HARBOR_IP: ${{ steps.entrance.outputs.ip }}
+        run: |
+          printf '%s harbor.socrat.alchemmist.xyz\n' "$HARBOR_IP" | docker exec -i "buildx_buildkit_${BUILDER}0" sh -c 'cat >> /etc/hosts'
+      - name: Build and push full-service image
+        id: image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8
+        with:
+          context: services/spi
+          target: release
+          platforms: linux/amd64
+          push: true
+          tags: harbor.socrat.alchemmist.xyz/homelab/spi-triage:${{ github.sha }}
+      - name: Record immutable digest for reviewed GitOps promotion
+        env:
+          DIGEST: ${{ steps.image.outputs.digest }}
+        run: echo "SPI $GITHUB_SHA published at $DIGEST" >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove ephemeral registry credentials
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import os,pathlib
+          directory=pathlib.Path(os.environ.get('DOCKER_CONFIG','/nonexistent'))
+          if directory.name.startswith('harbor-ci-auth-') and directory.parent==pathlib.Path(os.environ['RUNNER_TEMP']):
+              (directory/'config.json').unlink(missing_ok=True)
+          PY
