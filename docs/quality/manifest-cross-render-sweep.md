@@ -617,6 +617,22 @@ failures are a baseline this branch is measured against and not charged with. Th
 break was a gate that blocked this PR regardless of authorship, so it had to be
 repaired even though it was inherited.
 
+### The single `readiness-port` finding is blocked by a test, not by effort
+
+`make manifests` carries exactly one `kube-linter-readiness-port` finding, on
+`traefik-moscow/moscow-direct-owner`: "container \"direct\" does not expose port 443
+for the TCPSocket". The one-line fix is prohibited by `tests/test_moscow_direct_pair.py`,
+which asserts `"ports" not in c` for `parked`, `mesh` and `public` (line 103) and
+`"ports" not in container` for the pair-check pod (line 19). Proven both ways: adding
+`ports: [{containerPort: 443}]` drops the finding to 0 and fails that test in the same
+run. The container is `hostNetwork` and binds explicit host addresses via
+`--entrypoints.*` arguments, so a `containerPort` would describe a port the pod does
+not own. `docs/network/vpn-egress/watchdog.md:26` already treats this probe as knowingly
+weak ("a pod can look ready because a host-network probe sees the native listener:
+readiness alone is not acceptance"), with `moscow-direct-socket-check` and
+`moscow-direct-pair-check` as the real acceptance path. Accepted as-is;
+see [traefik-moscow-readiness-port.md](traefik-moscow-readiness-port.md).
+
 ## Gate state
 
 `make manifests` at `11974025c` with the defaults-target namespace change:
