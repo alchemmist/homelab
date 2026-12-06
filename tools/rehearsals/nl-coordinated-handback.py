@@ -1,5 +1,6 @@
 """Synthetic writer handback only: real SSH protocol, no production VPN credentials."""
 
+import hashlib
 import json
 import os
 import runpy
@@ -9,6 +10,22 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+
+def bind_candidate(expected_uid, previous, identity):
+    """Once a running CRI candidate is observed, only its exec is admissible."""
+    uid, cid, pid, start = identity
+    if (
+        uid != expected_uid
+        or len(cid) != 64
+        or any(c not in "0123456789abcdef" for c in cid)
+        or pid <= 1
+        or not start.isdecimal()
+        or int(start) <= 0
+        or previous not in (None, identity)
+    ):
+        raise RuntimeError("Unexpected or replaced handback candidate")
+    return identity
 
 
 def main():
@@ -55,9 +72,14 @@ def main():
     st = db.stat()
     lk = lock.stat()
 
+    with (db.parent.parent / "root/app/x-ui").open("rb") as binary:
+        executable = hashlib.file_digest(binary, "sha256").digest()
+
     def owner(pid):
         proc = Path("/proc", str(pid))
         assert (proc / "comm").read_text().strip() == "x-ui"
+        with (proc / "exe").open("rb") as binary:
+            assert hashlib.file_digest(binary, "sha256").digest() == executable
         assert any(os.path.samestat(f.stat(), st) for f in (proc / "fd").iterdir())
         assert any(
             len(t) == 8
@@ -97,18 +119,28 @@ def main():
                 "systemctl", "show", "nl-commission-native", "-p", "MainPID", "--value"
             )
         )
+        waiting = json.loads(read(*k, "get", "pod", "-l", "app=primary", "-o", "json"))[
+            "items"
+        ]
+        assert len(waiting) == 1 and not waiting[0]["metadata"].get("deletionTimestamp")
+        expected_uid = waiting[0]["metadata"]["uid"]
         owner(native)
         panel(native)
         held()
         start = time.monotonic()
         cmd("systemctl", "stop", "nl-commission-native")
         assert not Path("/proc", str(native)).exists()
+        candidate = None
         while time.monotonic() - start < 55:
             held()
             pod = json.loads(read(*k, "get", "pod", "-l", "app=primary", "-o", "json"))[
                 "items"
             ]
-            assert len(pod) == 1
+            assert (
+                len(pod) == 1
+                and pod[0]["metadata"]["uid"] == expected_uid
+                and not pod[0]["metadata"].get("deletionTimestamp")
+            )
             status = pod[0]["status"].get("containerStatuses", [{}])[0]
             cid = status.get("containerID", "").removeprefix("containerd://")
             if cid and status.get("ready") and "running" in status.get("state", {}):
@@ -122,6 +154,19 @@ def main():
                     # Stale API running projection; only observe, never repeat stop.
                     time.sleep(0.25)
                     continue
+                proc = Path("/proc", str(pid))
+                identity = (
+                    pod[0]["metadata"]["uid"],
+                    cid,
+                    pid,
+                    (proc / "stat").read_text().rsplit(")", 1)[1].split()[19],
+                )
+                candidate = bind_candidate(expected_uid, candidate, identity)
+                if (proc / "comm").read_text().strip() != "x-ui" or not any(
+                    os.path.samestat(f.stat(), st) for f in (proc / "fd").iterdir()
+                ):
+                    time.sleep(0.25)
+                    continue
                 owner(pid)
                 panel(pid)
                 owner(pid)
@@ -130,6 +175,9 @@ def main():
                     current["status"]["state"] == "CONTAINER_RUNNING"
                     and int(current["info"]["pid"]) == pid
                 )
+                assert (proc / "stat").read_text().rsplit(")", 1)[1].split()[
+                    19
+                ] == identity[3]
                 held()
                 assert (
                     read(
@@ -146,6 +194,8 @@ def main():
                     f"Native stop request to confirmed new Pod writer and panel: {time.monotonic() - start:.2f}s",
                     flush=True,
                 )
+                held()
+                assert time.monotonic() - start < 55
                 return {"mode": "kubernetes", "warm_return": True}
             time.sleep(0.25)
         raise RuntimeError("handback evidence timed out; do not clear claim")
