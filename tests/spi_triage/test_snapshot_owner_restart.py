@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Snapshot refresh stays in one v1 execution; only local mock fixtures."""
 
 import tempfile

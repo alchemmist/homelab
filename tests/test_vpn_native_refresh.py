@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Source contracts for staged native VPN image refresh and isolated promotion."""
 
 from pathlib import Path

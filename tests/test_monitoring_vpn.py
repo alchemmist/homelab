@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Tests for the VPN-accessible monitoring setup."""
 
 from __future__ import annotations

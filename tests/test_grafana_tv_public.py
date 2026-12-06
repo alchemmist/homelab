@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """TV-only presentation: do not trust raw overlapping gridPos or enable org anonymous."""
 
 import json

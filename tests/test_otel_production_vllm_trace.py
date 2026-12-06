@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Production trace checks for the OpenTelemetry vLLM setup."""
 
 import copy

@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Tests for SPI triage card correlation logic."""
 
 import json

@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Catalog-size regressions: mock HTTP/model, no production inference."""
 
 import copy

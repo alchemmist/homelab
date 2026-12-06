@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Exercise the production hash helper without n8n, SQLite or live credentials."""
 
 import hashlib

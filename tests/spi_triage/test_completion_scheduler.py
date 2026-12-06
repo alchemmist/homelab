@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Synthetic clocks/transports only; no live queue or inference."""
 
 import tempfile

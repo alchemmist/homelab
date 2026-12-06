@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline contracts for the NetBird Authentik provider. No live IdP writes."""
 
 import hashlib

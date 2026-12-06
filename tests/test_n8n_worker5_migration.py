@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Secret-free rendering/storage/backup contracts for worker5 migration."""
 
 import io

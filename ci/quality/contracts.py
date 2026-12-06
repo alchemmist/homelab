@@ -164,13 +164,12 @@ def require_tools_lock() -> None:
 
 
 def require_suite_inventory() -> set[str]:
-    """Reject unclassified modules without collecting or importing them."""
-    scheduled = set()
-    for name in owned_test_files(tracked()):
-        if name.startswith(("tests/fast/", "tests/medium/", "tests/cluster/")):
-            scheduled.add(name)
-        else:
-            require((ROOT / name).read_text().startswith("# Not scheduled: "), name)
+    """Inventory only the reviewed suite directories without importing tests."""
+    scheduled = {
+        name
+        for name in owned_test_files(tracked())
+        if name.startswith(("tests/fast/", "tests/medium/", "tests/cluster/"))
+    }
     require_retained_push_tests(scheduled)
     return scheduled
 

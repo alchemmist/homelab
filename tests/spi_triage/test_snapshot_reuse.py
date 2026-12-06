@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Snapshot churn tests use no provider, GitHub, storage or queue network writes."""
 
 import copy

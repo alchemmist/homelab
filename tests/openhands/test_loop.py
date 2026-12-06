@@ -1,4 +1,3 @@
-# Not scheduled: Owner source synchronized from main; imports an operational provisioning/validation entrypoint. Not imported or run in this source-only mission. Pending bounded offline interface/isolation review; not passed or runtime acceptance.
 """Tests for OpenHands demo loop invariants: pinning, policy, and scheduling."""
 
 import importlib.util

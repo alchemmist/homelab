@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Tests for the wireguard_tcp_transport role files."""
 
 import importlib.util

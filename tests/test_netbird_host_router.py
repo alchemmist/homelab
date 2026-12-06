@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Plans for NetBird on the existing socrat-0 and socrat-2 hosts."""
 
 import importlib.util

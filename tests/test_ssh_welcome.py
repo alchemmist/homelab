@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """SSH welcome rendering keeps node roles, links, and terminal-safe text."""
 
 import importlib.util

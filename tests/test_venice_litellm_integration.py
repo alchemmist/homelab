@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Static gates for the secret-backed browser model; no cluster/network calls."""
 
 import pathlib

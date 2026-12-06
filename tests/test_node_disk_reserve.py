@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Check node disk-reserve refusal and pause behavior with local fixtures."""
 
 import importlib.util

@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
 import ast
 import re
+import tokenize
 from pathlib import Path
 
 from ci.quality.common import ROOT, command, finding
@@ -196,6 +197,34 @@ def format_findings(files: list[str]) -> list[Finding]:
     return result
 
 
+def comment_findings(files: list[str]) -> list[Finding]:
+    """Reject Python comment tokens without matching strings or interpreter directives."""
+    result = []
+    for name in files:
+        with (ROOT / name).open("rb") as source:
+            try:
+                for token in tokenize.tokenize(source.readline):
+                    if token.type != tokenize.COMMENT:
+                        continue
+                    row, col = token.start
+                    if row == 1 and col == 0 and token.string.startswith("#!"):
+                        continue
+                    if row <= 2 and re.match(r"^\s*#.*?coding[:=][ \t]*[-\w.]+", token.line):
+                        continue
+                    result.append(
+                        finding(
+                            "python-comment",
+                            name,
+                            row,
+                            "Use a docstring or Markdown.",
+                            token.string,
+                        )
+                    )
+            except (tokenize.TokenError, SyntaxError):
+                continue
+    return result
+
+
 def check_python(names: list[str]) -> tuple[list[Finding], int]:
     """Run the python linter and return findings and target count."""
     files = [p for p in names if p.endswith(".py")]
@@ -228,6 +257,7 @@ def check_python(names: list[str]) -> tuple[list[Finding], int]:
         )
         for item in data
     ]
+    result.extend(comment_findings(files))
     result.extend(format_findings(files))
     result.extend(mypy_findings(files))
     result.extend(workflow_script_findings(names, "python"))

@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline compiler tests, NOT live routing/failure/revocation acceptance."""
 
 import base64

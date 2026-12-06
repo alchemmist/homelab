@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Offline primitive coverage only: no claim of end-to-end workflow integration."""
 
 import tempfile

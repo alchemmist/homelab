@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Integrated worker/Store protocol tests, fake clock + fake model only."""
 
 import json

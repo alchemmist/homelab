@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Check the private Syncthing monitor migration against a temporary database."""
 
 import importlib.util

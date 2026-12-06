@@ -1,4 +1,3 @@
-# Not scheduled: Nested suite omitted by the previous root-only inventory; dependency and execution safety review required before scheduling.
 """Busy LLM is durable pending work, not an exhausted job or repeated publication."""
 
 import json

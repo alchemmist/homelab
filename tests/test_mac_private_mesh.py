@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Mac SSH must use narrow mesh routes, without SSH bastions or source masking."""
 
 import shlex

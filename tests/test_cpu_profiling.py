@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """CPU profiles are a separate private stack, not renamed tracing spans."""
 
 import json

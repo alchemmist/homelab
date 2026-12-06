@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Offline contracts for VPN subscription identity and configuration snapshots."""
 
 import base64

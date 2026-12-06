@@ -10,7 +10,6 @@ There is no registration step. The Make targets retain the CI environment and JU
 | `cluster/` | `make tests-cluster` | Integration with a disposable Kubernetes cluster |
 
 Do not collect the entire `tests/` tree: some legacy modules outside these directories
-have not been reviewed for dependencies or side effects. Their first line records the
-reason they are not scheduled. Review and move one into a suite before enabling it.
+have not been reviewed for dependencies or side effects. Review and move one into a suite before enabling it.
 Fixtures and helper modules need not move with their consumers. Live production probes
 are not a test tier.

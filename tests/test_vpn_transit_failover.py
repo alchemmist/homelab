@@ -1,4 +1,3 @@
-# Not scheduled: Not yet scheduled: requires individual dependency/side-effect/platform review; not certified by this CI expansion.
 """Check VPN transit failover decisions, image bytes, and source contracts."""
 
 import hashlib
