@@ -1,4 +1,9 @@
-"""Durable SPI jobs and deliberately small, English-only publication contracts."""
+"""Durable SPI jobs and deliberately small, English-only publication contracts.
+
+Only explicitly classified safe-to-repeat failures (``LLM_TRANSIENT``) escape
+the terminal failure budget; GitHub publication ambiguity must never acquire
+that classification.
+"""
 
 from __future__ import annotations
 
@@ -81,8 +86,6 @@ class Failure(Exception):
         super().__init__(code)
 
 
-# Only explicitly classified safe-to-repeat failures escape the terminal budget.
-# GitHub publication ambiguity must NEVER acquire this classification.
 LLM_TRANSIENT = {
     "LLM_" + code
     for code in (
@@ -161,7 +164,11 @@ def timestamp(text: object) -> str:
 
 
 def normalize(payload: object) -> dict[str, object]:
-    """Validate and canonicalize one webhook payload into a job event."""
+    """Validate and canonicalize one webhook payload into a job event.
+
+    Episode identity is computed before redaction but contains no reversible
+    payload.
+    """
     if not isinstance(payload, dict) or not isinstance(payload.get("alert"), dict):
         msg = "INVALID_ALERT"
         raise Failure(msg)
@@ -215,7 +222,6 @@ def normalize(payload: object) -> dict[str, object]:
         msg = "INVALID_ALERT"
         raise Failure(msg)
     result: dict[str, object] = cleaned
-    # Episode identity is computed before redaction, but contains no reversible payload.
     result["episode"] = episode
     result["event_key"] = digest([episode, raw["status"]])
     return result
@@ -296,6 +302,11 @@ def _validate_array(value: object, schema: dict[str, object]) -> None:
 
 
 def _validate_string(value: object, schema: dict[str, object]) -> None:
+    """Validate one schema string, failing closed on non-English scripts.
+
+    A non-English script fails closed as ``NON_ENGLISH_MODEL_OUTPUT`` rather
+    than publishing untranslated prose.
+    """
     limit = min(MAX_SCHEMA_STRING, schema.get("maxLength", MAX_SCHEMA_STRING))
     if not isinstance(value, str) or not value.strip() or len(value) > cast("int", limit):
         msg = "INVALID_MODEL_SCHEMA"
@@ -304,7 +315,6 @@ def _validate_string(value: object, schema: dict[str, object]) -> None:
     if isinstance(pattern, str) and re.fullmatch(pattern, value) is None:
         msg = "INVALID_MODEL_SCHEMA"
         raise Failure(msg)
-    # Fail closed on non-English scripts rather than publishing untranslated prose.
     if any(ord(c) > ASCII_MAX_CODEPOINT and c.isalpha() for c in value):
         msg = "NON_ENGLISH_MODEL_OUTPUT"
         raise Failure(msg)
@@ -355,7 +365,11 @@ def _lines(value: object) -> list[str]:
 
 
 def render(report: dict[str, object], event: dict[str, object]) -> tuple[str, str]:
-    """Render the validated report into the reviewed issue title and body."""
+    """Render the validated report into the reviewed issue title and body.
+
+    Redaction changing the model output is a contract failure
+    (``UNSAFE_MODEL_OUTPUT``), never a silent publication.
+    """
     validate(report, REPORT_SCHEMA)
     title = _str(report["title"]).strip()
     if not title.startswith("[SPI] "):
@@ -402,19 +416,15 @@ def render(report: dict[str, object], event: dict[str, object]) -> tuple[str, st
         "<!-- socrat-spi:" + _str(event["event_key"]) + " -->",
     ]
     body = "\n".join(lines)
-    # Redaction changing model output is a contract failure, not silent publication.
     if clean(title) != title or clean(body) != body:
         msg = "UNSAFE_MODEL_OUTPUT"
         raise Failure(msg)
     return title, body
 
 
-# Context/work bounds and minute throughput are deliberately independent.
 LLM_REQUEST_TOKEN_LIMIT = 30000
-LLM_MINUTE_TOKEN_LIMIT = 30000  # Legacy default; opt-in 60000 at reviewed cutover.
+LLM_MINUTE_TOKEN_LIMIT = 30000
 
-# Post-validators run per reviewed field with fixed SQL text; save() routes
-# each reviewed field through its exact statement.
 FIELD_UPDATES = {
     "state": "UPDATE jobs SET state=? WHERE id=?",
     "issue": "UPDATE jobs SET issue=? WHERE id=?",
@@ -424,7 +434,13 @@ FIELD_UPDATES = {
 
 
 class Store:
-    """SQLite-backed durable job ledger with one worker slot per store file."""
+    """SQLite-backed durable job ledger with one worker slot per store file.
+
+    The context/work bound (``LLM_REQUEST_TOKEN_LIMIT``) and the minute
+    throughput bound are deliberately independent; the legacy store default is
+    ``LLM_MINUTE_TOKEN_LIMIT`` (the constructor accepts the reviewed opt-in
+    60000 at the reviewed cutover).
+    """
 
     def __init__(self, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT) -> None:
         """Open (or create) the store file and mount the durable wait owners."""
@@ -516,9 +532,12 @@ class Store:
             c.close()
 
     def match_checkpoint(self, key: str) -> dict[str, object] | None:
-        """Return the persistent match progress for one job, if recorded."""
-        # Separate namespace survives old workers replacing the jobs.result JSON.
-        # Older binaries neither read nor reinterpret this table.
+        """Return the persistent match progress for one job, if recorded.
+
+        The match_review_v3 namespace is separate so it survives old workers
+        replacing the jobs.result JSON, and older binaries neither read nor
+        reinterpret this table.
+        """
         with self.db() as c:
             row = c.execute(
                 "SELECT progress FROM match_review_v3 WHERE job_id=?", (key,)
@@ -612,7 +631,11 @@ class Store:
     def reserve_llm(
         self, tokens: int, timeout: float = 600, now: float | None = None
     ) -> int | None:
-        """Admit one bounded token reservation on the shared PVC ledger."""
+        """Admit one bounded token reservation on the shared PVC ledger.
+
+        A deferred admission reports the earliest ledger change as its retry
+        hint, so retrying re-evaluates every constraint.
+        """
         if type(tokens) is not int or not 0 < tokens <= LLM_REQUEST_TOKEN_LIMIT:
             msg = "LLM_REQUEST_TOO_LARGE"
             raise Failure(msg)
@@ -628,7 +651,6 @@ class Store:
                 or len(rows) >= MAX_RESERVATIONS
                 or sum(r["tokens"] for r in rows) + tokens > self.minute_token_limit
             ):
-                # Earliest ledger change; retrying re-evaluates every constraint.
                 msg = "LLM_ADMISSION_DEFERRED"
                 raise Failure(
                     msg,
@@ -641,10 +663,13 @@ class Store:
             return reservation
 
     def finish_llm(self, reservation: int, actual: object = None, now: float | None = None) -> None:
-        """Settle one reservation; never refund an estimate."""
+        """Settle one reservation; never refund an estimate.
+
+        Actual token use only ever grows the reservation because proxy
+        reservation semantics may differ from what was measured.
+        """
         now = time.time() if now is None else now
         with self.db() as c:
-            # Never refund an estimate: proxy reservation semantics may differ.
             if type(actual) is int and actual >= 0:
                 c.execute(
                     "UPDATE llm_admission SET tokens=max(tokens,?) WHERE id=?",
@@ -656,9 +681,11 @@ class Store:
             )
 
     def _reconcile_owners(self, c: sqlite3.Connection, now: float) -> None:
-        """Revoke every expired owner in one reviewed transaction."""
-        # No ambiguous paid call is replayed after ownership expires. Waiting
-        # owners have no in-flight side effects and may release retained progress.
+        """Revoke every expired owner in one reviewed transaction.
+
+        No ambiguous paid call is replayed after ownership expires; waiting
+        owners have no in-flight side effects and may release retained progress.
+        """
         rows = c.execute(
             "SELECT * FROM workflow_wait_owner WHERE phase IN ('ready','waiting','running') AND "
             "expires<=?",
@@ -689,9 +716,12 @@ class Store:
             )
 
     def recover_on_start(self) -> int:
-        """Reset orphaned processing jobs for the sole replacement worker."""
-        # Called only by the sole Recreate worker, never by ordinary connections.
-        # The previous process cannot still publish once its replacement starts.
+        """Reset orphaned processing jobs for the sole replacement worker.
+
+        Called only by the sole Recreate worker, never by ordinary
+        connections, and only because the previous process cannot still
+        publish once its replacement starts.
+        """
         now = time.time()
         with self.db() as c:
             return c.execute(
@@ -749,8 +779,13 @@ class Store:
     def _owned_priority_until(
         self, c: sqlite3.Connection, stage: int, now: float, exclude: str | None = None
     ) -> float:
-        """Return the earliest bounded local owner claiming completion priority."""
-        # Only current, bounded local owners can reserve completion priority.
+        """Return the earliest bounded local owner claiming completion priority.
+
+        Only current, bounded local owners can reserve completion priority.
+        Pre-upgrade cohorts drain fairly: equal-stage owners retain their
+        original deadline order, and a younger callback never steals the slot
+        immediately before an older owner's normal admission wake.
+        """
         rows = c.execute(
             """SELECT o.*,j.stage AS durable_stage,j.state AS job_state,
             j.error AS job_error,j.updated AS job_updated FROM workflow_wait_owner o
@@ -775,9 +810,6 @@ class Store:
                 or owner["durable_stage"] != index
             ):
                 continue
-            # Drain pre-upgrade cohorts fairly: equal-stage owners retain their
-            # original deadline order. Do not let a younger callback steal the
-            # slot immediately before an older owner's normal admission wake.
             older = (
                 index == stage
                 and current is not None
@@ -809,13 +841,15 @@ class Store:
         bridge ledger expiry to its jittered due time (at most 664s from failure).
         Unknown provider backoffs never reserve capacity. Expired ledger rows
         are deliberately readable here, but cannot extend the bounded hold.
+
+        The worker and the model have one execution slot: waiting releases the
+        HTTP lock and the job lease, not that logical slot. Starting additional
+        six-hour owners here would turn durable wait into a starvation queue,
+        so intake stays queued until the current owner finishes or is safely
+        reconciled, and this same transaction gates the v1 claim, the legacy
+        claim and the dispatcher wakes.
         """
         self._reconcile_owners(c, now)
-        # The worker/model have one execution slot. Waiting releases the HTTP
-        # lock and job lease, NOT that logical slot. Starting additional six-hour
-        # owners here turns durable Wait into a starvation queue. Keep intake
-        # queued until the current owner finishes or is safely reconciled. The
-        # same transaction gates v1 claim, legacy claim and dispatcher wakes.
         active = c.execute(
             "SELECT min(min(expires,deadline)) FROM workflow_wait_owner WHERE phase IN "
             "('ready','waiting','running')"
@@ -922,7 +956,13 @@ class Store:
         on_save: Callable[[sqlite3.Connection], None] | None = None,
         **fields: object,
     ) -> None:
-        """Commit one stage checkpoint plus reviewed job fields."""
+        """Commit one stage checkpoint plus reviewed job fields.
+
+        Each reviewed field carries its own fixed SQL text: the whitelist in
+        FIELD_UPDATES routes every reviewed field through its exact statement,
+        and the retained snapshot copy is never overwritten with an old
+        worker's marker-less reset, which would fail closed later.
+        """
         allowed = {"state", "issue", "intent", "error"}
         if not set(fields) <= allowed:
             msg = "Invalid job fields"
@@ -939,13 +979,9 @@ class Store:
                 "UPDATE jobs SET stage=?,result=?,updated=?,lease=? WHERE id=?",
                 [stage, json.dumps(result), now, lease, key],
             )
-            # Each reviewed field carries its own fixed SQL text; the set above
-            # is the reviewed whitelist routing into FIELD_UPDATES.
             for name, value in fields.items():
                 c.execute(FIELD_UPDATES[name], [value, key])
             if c.execute("SELECT 1 FROM snapshot_budget WHERE job_id=?", (key,)).fetchone():
-                # Never overwrite the independent retained copy with an old
-                # worker's marker-less reset. Such a reset fails closed later.
                 budget = c.execute(
                     "SELECT replacements,retained FROM snapshot_budget WHERE job_id=?",
                     (key,),
@@ -968,13 +1004,15 @@ class Store:
         rate_metadata: dict[str, object] | None = None,
         on_fail: Callable[[sqlite3.Connection], None] | None = None,
     ) -> None:
-        """Record one classified failure with its reviewed backoff policy."""
+        """Record one classified failure with its reviewed backoff policy.
+
+        Total claims remain diagnostic only: busy LLM deferrals must not
+        spend the independent recovery allowance of later stages/publication.
+        """
         job = self.get(key)
         now = time.time()
         with self.db() as c:
             self._guard_owner(c, key)
-            # Total claims remain diagnostic. Busy LLM deferrals must not spend
-            # the independent recovery allowance of later stages/publication.
             if rate_metadata or code in MODEL_RETRY:
                 row = c.execute(
                     "SELECT metadata FROM llm_rate_metadata WHERE job_id=?", (key,)
@@ -1057,7 +1095,10 @@ class Store:
         return report
 
     def reserve_dispatch(self, now: float | None = None) -> tuple[str | None, float | None]:
-        """Reserve one wake durably; return (reservation id, next deadline)."""
+        """Reserve one wake durably; return (reservation id, next deadline).
+
+        Both successful and ambiguous responses await callback acknowledgement.
+        """
         now = time.time() if now is None else now
         with self.db() as c:
             self._reconcile_owners(c, now)
@@ -1080,7 +1121,6 @@ class Store:
 
             token = uuid.uuid4().hex
             attempts = (r["attempts"] if r else 0) + 1
-            # Both successful and ambiguous responses await callback acknowledgement.
             deadline = now + min(300, 30 * 2 ** min(attempts - 1, 4))
             c.execute(
                 "INSERT OR REPLACE INTO dispatch VALUES(1,?,?,?)",
