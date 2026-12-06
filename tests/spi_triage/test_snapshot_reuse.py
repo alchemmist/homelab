@@ -1,4 +1,13 @@
-"""Snapshot churn tests use no provider, GitHub, storage or queue network writes."""
+"""Snapshot churn tests use no provider, GitHub, storage or queue network writes.
+
+The canonical issue fixture holds 61 issues and the matcher covers them in six
+partition batches; one closed nominee removes exactly one reviewed issue. The
+loop-shaped pinned expectations cover the deferral injected on the eighth
+selection call, the restart re-selection batches and the probe counts. The
+claim-annotated mutation-by-job matrix in the partition survival test has the
+first job mutate a comment, the second insert an issue, the third delete one
+and the fourth only reorder the catalog.
+"""
 
 import copy
 import hashlib
@@ -17,24 +26,17 @@ from telegram_links import Links
 
 GOOD = {"issue_number": 0, "reason": "Different problem", "confidence": "low"}
 
-# The canonical issue fixture holds 61 issues and the matcher covers them in
-# six partition batches; one closed nominee removes exactly one reviewed issue.
 ISSUE_COUNT = 61
 MATCH_PARTITION_CALLS = 6
 REVIEWED_AFTER_CLOSURE = ISSUE_COUNT - 1
 RETAINED_REVIEWS_AFTER_MUTATION = MATCH_PARTITION_CALLS - 1
 
-# Loop-shaped pinned expectations: the deferral injected on the eighth
-# selection call, the restart re-selection batches and the probe counts.
 DEFER_ON_CALL = 8
 RESTART_SELECTION_CALLS = 4
 OPEN_SIGNATURE_PASSES = 2
 SAFE_DEFERRAL_ATTEMPTS = 20
 PREPARED_JOB_COUNT = 4
 
-# The claim-annotated mutation-by-job matrix in the partition survival test:
-# the first job mutates a comment, the second inserts an issue, the third
-# deletes one and the fourth only reorders the catalog.
 UPDATE_JOB = 0
 INSERT_JOB = 1
 DELETE_JOB = 2
@@ -87,9 +89,7 @@ class PreparedModel(Protocol):
     call: Mock
     payload: PayloadFn
 
-    def match(
-        self, event: object, issues: object, *args: object, **kwargs: object
-    ) -> MatchResult:
+    def match(self, event: object, issues: object, *args: object, **kwargs: object) -> MatchResult:
         """Run the matcher; return its result payload."""
         ...
 
@@ -174,7 +174,10 @@ class ReviewReuseTests(unittest.TestCase):
             assert proof["snapshot"] == original
 
     def test_owner_model_prompt_and_content_proofs_fail_closed(self) -> None:
-        """Verify owner, prompt and content proofs fail closed."""
+        """Verify owner, prompt and content proofs fail closed.
+
+        An unknown model fails accounting and never trusts the old proof.
+        """
         issues = self.issues()
         m, proof = self.prepare(issues)
         m.call.reset_mock()
@@ -191,7 +194,7 @@ class ReviewReuseTests(unittest.TestCase):
         m.call.reset_mock()
         with pytest.raises(Failure, match="LLM_ACCOUNTING_CONTRACT_MISMATCH"):
             m.match(f.event(), issues, proof)
-        m.call.assert_not_called()  # Unknown model fails accounting, never trusts the old proof.
+        m.call.assert_not_called()
         m.payload = base_payload
         for mutation in ("overlap", "content", "decision", "snapshot"):
             bad = copy.deepcopy(proof)
@@ -224,7 +227,11 @@ class ReviewReuseTests(unittest.TestCase):
         assert m.call.call_count == MATCH_PARTITION_CALLS
 
     def test_closed_nominee_is_removed_and_semantic_final_recomputed(self) -> None:
-        """Verify closed nominees are removed and semantics recomputed."""
+        """Verify closed nominees are removed and semantics recomputed.
+
+        The call count grows past one because the invalidated batch is
+        re-reviewed plus the semantic nominee reduction.
+        """
         issues = self.issues()
         m = cast("PreparedModel", Model(Mock(), "fake"))
         saved: list[ProofProgress] = []
@@ -244,9 +251,7 @@ class ReviewReuseTests(unittest.TestCase):
         result = m.match(f.event(), current, saved[-1])
         assert 1 not in [x["number"] for x in result["candidates"]]
         assert len(result["reviewed_numbers"]) == REVIEWED_AFTER_CLOSURE
-        assert (
-            m.call.call_count > 1
-        )  # invalidated batch plus semantic nominee reduction
+        assert m.call.call_count > 1
 
     def test_selection_proof_survives_repeated_restart_deferral(self) -> None:
         """Verify selection proofs survive repeated restart deferrals."""
@@ -269,9 +274,7 @@ class ReviewReuseTests(unittest.TestCase):
 
         m.call = Mock(side_effect=choose)
         with pytest.raises(Failure):
-            m.match(
-                f.event(), issues, on_progress=lambda p: saved.append(copy.deepcopy(p))
-            )
+            m.match(f.event(), issues, on_progress=lambda p: saved.append(copy.deepcopy(p)))
         first = saved[-1]["selection"]
         assert len(cast("list[object]", first["comparisons"])) == 1
         proof = copy.deepcopy(saved[-1])
@@ -294,18 +297,19 @@ class ReviewReuseTests(unittest.TestCase):
         comments_probe = Mock()
         cast("Mock", g).issues = issues_probe
         cast("Mock", g).comments = comments_probe
-        assert g.open_signature() == digest(
-            [(x["number"], x["updated_at"]) for x in self.issues()]
-        )
+        assert g.open_signature() == digest([(x["number"], x["updated_at"]) for x in self.issues()])
         assert issues_probe.call_count == OPEN_SIGNATURE_PASSES
         comments_probe.assert_not_called()
 
 
 class EarlyFenceTests(unittest.TestCase):
-    """Tests for the early publication fence."""
+    """Tests for the early publication fence.
 
-    # Declared at class level so the rebind below (self.store = Store(self.store.path))
-    # stays an attribute assignment rather than a method-local definition.
+    The store, engine, github, model and evidence attributes are declared at
+    class level so the rebind below (``self.store = Store(self.store.path)``)
+    stays an attribute assignment rather than a method-local definition.
+    """
+
     store: Store
     engine: Engine
     github: Mock
@@ -351,12 +355,13 @@ class EarlyFenceTests(unittest.TestCase):
             self.store.claim()
         self.model.analyze.assert_not_called()
         with self.store.db() as c:
-            assert (
-                c.execute("select count(*) from job_failure_budget").fetchone()[0] == 0
-            )
+            assert c.execute("select count(*) from job_failure_budget").fetchone()[0] == 0
 
     def test_rollback_result_reset_retains_separate_checkpoint(self) -> None:
-        """Verify rollback resets results but retains checkpoints."""
+        """Verify rollback resets results but retains checkpoints.
+
+        The old reset is emulated without executing or deploying an old worker.
+        """
         model = Model(Mock(), "fake")
         stub = Mock(return_value=GOOD)
         cast("Mock", model).call = stub
@@ -369,7 +374,6 @@ class EarlyFenceTests(unittest.TestCase):
         assert checkpoint is not None
         proof = copy.deepcopy(checkpoint)
         assert len(cast("list[ReviewItem]", proof["reviews"])) == MATCH_PARTITION_CALLS
-        # Emulate the old reset without executing or deploying an old worker.
         self.store.save(key, 0, {"publication_backend": "s3"}, state="processing")
         self.store = Store(self.store.path)
         self.engine.store = self.store
@@ -382,14 +386,10 @@ class EarlyFenceTests(unittest.TestCase):
         """Verify unsafe intent is never cleared or made patient."""
         key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.store.claim()
-        self.store.save(
-            key, 3, {"publication_backend": "legacy"}, intent='{"number":7}'
-        )
+        self.store.save(key, 3, {"publication_backend": "legacy"}, intent='{"number":7}')
         job = self.store.get(key)
         with pytest.raises(Failure) as e:
-            self.engine.invalidate_snapshot(
-                key, cast("dict[str, object]", job["result"]), job
-            )
+            self.engine.invalidate_snapshot(key, cast("dict[str, object]", job["result"]), job)
         assert e.value.code == "WRITE_NEEDS_REVIEW"
         after = self.store.get(key)
         assert after["intent"] == job["intent"]
@@ -400,15 +400,18 @@ class EarlyFenceTests(unittest.TestCase):
 
 
 class ChurnPublicationTests(unittest.TestCase):
-    """Tests for publication under catalog churn."""
+    """Tests for publication under catalog churn.
 
-    # See EarlyFenceTests: the annotation keeps self.store a class-level attribute.
+    As in EarlyFenceTests, the annotation keeps ``self.store`` a class-level
+    attribute, and ``stored`` records the immutable bundle writes performed by
+    the churn harness uploads.
+    """
+
     store: Store
     engine: Engine
     github: Mock
     model: Mock
     evidence: Mock
-    # Immutable bundle writes recorded by the churn harness uploads.
     stored: dict[str, bytes]
 
     setUp = f.EngineTests.setUp
@@ -437,9 +440,7 @@ class ChurnPublicationTests(unittest.TestCase):
         cast("Mock", model).call = Mock(
             side_effect=lambda _task, data, *_args: dict(
                 GOOD,
-                issue_number=1
-                if any(x["number"] == 1 for x in data["open_issues"])
-                else 0,
+                issue_number=1 if any(x["number"] == 1 for x in data["open_issues"]) else 0,
             )
         )
         cast("Mock", model).analyze = Mock(side_effect=lambda *_args: f.report(1))
@@ -487,10 +488,11 @@ class ChurnPublicationTests(unittest.TestCase):
         )
         return ChurnHarness(issues, original, github, model, links, engine)
 
-    def _enqueue_prepared_jobs(
-        self, harness: ChurnHarness
-    ) -> list[tuple[str, dict[str, object]]]:
-        """Prepare four jobs, none holding a live lease after setup."""
+    def _enqueue_prepared_jobs(self, harness: ChurnHarness) -> list[tuple[str, dict[str, object]]]:
+        """Prepare four jobs, none holding a live lease after setup.
+
+        Prepared jobs must not hold a live exclusive lease during setup.
+        """
         jobs: list[tuple[str, dict[str, object]]] = []
         for index in range(PREPARED_JOB_COUNT):
             event = f.event(start=f"2026-11-03T13:00:0{index}Z")
@@ -500,10 +502,7 @@ class ChurnPublicationTests(unittest.TestCase):
             harness.engine.run("collect", key)
             harness.engine.run("analyze", key)
             row = self.store.get(key)
-            # Prepared jobs must not hold a live exclusive lease during setup.
-            self.store.save(
-                key, 3, cast("dict[str, object]", row["result"]), state="retry"
-            )
+            self.store.save(key, 3, cast("dict[str, object]", row["result"]), state="retry")
             with self.store.db() as c:
                 c.execute("update jobs set available=999999,lease=0 where id=?", (key,))
             episode = cast("str", event["episode"])
@@ -528,7 +527,11 @@ class ChurnPublicationTests(unittest.TestCase):
         now: list[int],
         jobs: list[tuple[str, dict[str, object]]],
     ) -> list[str]:
-        """Publish each prepared job after its own bot publication went stale."""
+        """Publish each prepared job after its own bot publication went stale.
+
+        The first prepared job writes; each following prepared report is then
+        stale.
+        """
         publications: list[str] = []
 
         def post(method: str, path: str, body: dict[str, str]) -> dict[str, object]:
@@ -536,16 +539,13 @@ class ChurnPublicationTests(unittest.TestCase):
             assert path == "/issues/1/comments"
             assert "fake " not in body["body"]
             n = 800 + len(publications)
-            url = "https://github.com/alchemmist/homelab/issues/1#issuecomment-" + str(
-                n
-            )
+            url = "https://github.com/alchemmist/homelab/issues/1#issuecomment-" + str(n)
             publications.append(url)
             harness.issues[0]["updated_at"] = str(n)
             harness.issues[0]["recent_comments"].append("own bot publication " + str(n))
             return {"id": n, "html_url": url}
 
         harness.github.request.side_effect = post
-        # First prepared job writes; each following prepared report is now stale.
         for index, (key, event) in enumerate(jobs):
             episode = cast("str", event["episode"])
             with self.store.db() as c:
@@ -583,10 +583,7 @@ class ChurnPublicationTests(unittest.TestCase):
                 )
             )
             harness.links.once()
-            assert (
-                cast("dict[str, object]", harness.links.snapshot(episode))["state"]
-                == "applied"
-            )
+            assert cast("dict[str, object]", harness.links.snapshot(episode))["state"] == "applied"
             harness.links.request.assert_called_once()
             for object_key, raw in storage_objects(self._churn_bundle(key)):
                 assert self.stored[object_key] == raw
