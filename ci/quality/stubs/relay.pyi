@@ -3,9 +3,16 @@
 # runtime directory into sys.path at runtime); this stub carries the
 # reviewed signatures for static analysis only.
 
+import subprocess
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from pathlib import Path
 
 class PrecommitWitnessUnavailableError(RuntimeError): ...
+
+def run(
+    args: list[str], timeout: int = 25, *, check: bool = True
+) -> subprocess.CompletedProcess[str]: ...
 
 AGENT: str
 NATIVE: str
@@ -35,11 +42,28 @@ class Controller:
     def save(
         self,
         *,
-        mode: str,
+        mode: str = "",
         failures: int = 0,
         healthy: bool = True,
         direct_refusals: int = 0,
         boot_id: str = "",
         **extra: object,
+    ) -> None: ...
+    def _sandbox_owner(self) -> str: ...
+    def _live_direct_identity(self) -> dict[str, object]: ...
+    def _held_replacement(self, old: str) -> dict[str, object]: ...
+    def _release_direct_workload(self, sid: str) -> None: ...
+    def revoke_direct(self) -> None: ...
+    def _readmit_direct_workload(
+        self,
+        old: str,
+        locked: Callable[[], None],
+        barrier: Callable[[], AbstractContextManager[None]],
+        authenticate: Callable[[], None],
+        *,
+        same_sandbox: bool = False,
+    ) -> None: ...
+    def _coordinated_return(
+        self, handoff: Callable[[subprocess.Popen[bytes]], None]
     ) -> None: ...
 def atomic(path: Path, payload: object) -> None: ...
