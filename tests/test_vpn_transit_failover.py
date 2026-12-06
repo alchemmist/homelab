@@ -119,9 +119,7 @@ CtlFixture = tuple[ModuleType, TransitController]
 class ColdReturnLock:
     """Polling lock that can drop the claimed sandbox id mid-hand-off."""
 
-    def __init__(
-        self, m: ModuleType, units: dict[str, bool | str], fault: str
-    ) -> None:
+    def __init__(self, m: ModuleType, units: dict[str, bool | str], fault: str) -> None:
         """Capture the module, unit states and injected fault kind."""
         self.m = m
         self.units = units
@@ -1193,69 +1191,82 @@ def test_withdrawal_loses_verified_claim_before_agent_stop(
     assert not c.agent_allowed()
 
 
+class WorkerStopRig:
+    """Replay rig for the direct worker stop ordering around release."""
+
+    def __init__(self, ctl: CtlFixture, tmp_path: Path, fault: str) -> None:
+        """Capture the controller fixture plus the fault under rehearsal."""
+        self.m, self.c = ctl
+        self.tmp_path = tmp_path
+        self.fault = fault
+        self.sid = "a" * 64
+        self.events: list[str] = []
+
+    def wire(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        m, c = self.m, self.c
+        monkeypatch.setattr(m, "boot_id", lambda: "fixture")
+        monkeypatch.setattr(m.Controller, "permit", property(lambda _p: self.tmp_path / "cluster"))
+        c.config.update(
+            cluster_public_owner="traefik-direct",
+            verify_cni_release=True,
+            persistent_witness=True,
+            warm_return_enabled=True,
+        )
+        c.save(mode="kubernetes")
+        c.direct_permit.touch()
+        monkeypatch.setattr(c, "prerequisites", lambda: None)
+        monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
+        monkeypatch.setattr(c, "healthy", lambda: True)
+        monkeypatch.setattr(c, "receipt", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(m, "active", self.active)
+        monkeypatch.setattr(c, "_sandbox_owner", self.claim)
+        monkeypatch.setattr(c, "released", self.released)
+        monkeypatch.setattr(m, "run", self.command)
+
+    def activate(self) -> None:
+        self.c.activate("fixture")
+
+    def active(self, unit: str) -> bool:
+        if unit == self.m.AGENT:
+            return "stop" not in self.events or self.fault == "worker-active"
+        return "start" in self.events
+
+    def claim(self) -> object:
+        assert self.active(self.m.AGENT)
+        self.events.append("claim")
+        return self.sid
+
+    def released(self) -> None:
+        phase = "post-release" if "stop" in self.events else "pre-release"
+        self.events.append(phase)
+        if phase == self.fault:
+            failure = "busy port"
+            raise RuntimeError(failure)
+
+    def command(self, cmd: Sequence[str], **_kwargs: object) -> object:
+        assert self.c.marker.exists()
+        assert not self.c.direct_permit.exists()
+        if cmd[-2:] == ["stopp", self.sid]:
+            self.events.append("withdraw")
+        elif cmd == ["systemctl", "stop", self.m.AGENT]:
+            self.events.append("stop")
+        elif cmd == ["systemctl", "start", self.m.NATIVE]:
+            self.events.append("start")
+        else:
+            assert cmd == [COLD_WITNESS_COMMAND]
+            self.events.append("probe")
+        return None
+
+
 @pytest.mark.parametrize("fault", ["none", "pre-release", "post-release", "worker-active"])
 def test_direct_release_before_and_after_worker_stop(
     ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
-    m, c = ctl
-    monkeypatch.setattr(m, "boot_id", lambda: "fixture")
-    sid = "a" * 64
-    monkeypatch.setattr(m.Controller, "permit", property(lambda _p: tmp_path / "cluster"))
-    c.config.update(
-        cluster_public_owner="traefik-direct",
-        verify_cni_release=True,
-        persistent_witness=True,
-        warm_return_enabled=True,
-    )
-    c.save(mode="kubernetes")
-    c.direct_permit.touch()
-    monkeypatch.setattr(c, "prerequisites", lambda: None)
-    monkeypatch.setattr(c, "cni_gate", lambda _: None)
-    monkeypatch.setattr(c, "healthy", lambda: True)
-    monkeypatch.setattr(c, "receipt", lambda *_args, **_kwargs: None)
-    events = []
-
-    def active(unit: str) -> bool:
-        if unit == m.AGENT:
-            return "stop" not in events or fault == "worker-active"
-        return "start" in events
-
-    monkeypatch.setattr(m, "active", active)
-
-    def claim() -> object:
-        assert active(m.AGENT)
-        events.append("claim")
-        return sid
-
-    monkeypatch.setattr(c, "_sandbox_owner", claim)
-
-    def released() -> None:
-        phase = "post-release" if "stop" in events else "pre-release"
-        events.append(phase)
-        if phase == fault:
-            failure = "busy port"
-            raise RuntimeError(failure)
-
-    monkeypatch.setattr(c, "released", released)
-
-    def command(cmd: Sequence[str], **_kwargs: object) -> object:
-        assert c.marker.exists()
-        assert not c.direct_permit.exists()
-        if cmd[-2:] == ["stopp", sid]:
-            events.append("withdraw")
-        elif cmd == ["systemctl", "stop", m.AGENT]:
-            events.append("stop")
-        elif cmd == ["systemctl", "start", m.NATIVE]:
-            events.append("start")
-        else:
-            assert cmd == [COLD_WITNESS_COMMAND]
-            events.append("probe")
-        return None
-
-    monkeypatch.setattr(m, "run", command)
+    rig = WorkerStopRig(ctl, tmp_path, fault)
+    rig.wire(monkeypatch)
     if fault == "none":
-        c.activate("fixture")
-        assert events == [
+        rig.activate()
+        assert rig.events == [
             "claim",
             "claim",
             "withdraw",
@@ -1265,12 +1276,12 @@ def test_direct_release_before_and_after_worker_stop(
             "start",
             "probe",
         ]
-        assert c.state["mode"] == "native"
+        assert rig.c.state["mode"] == "native"
     else:
         with pytest.raises(RuntimeError):
-            c.activate("fixture")
-        assert "start" not in events
-        assert c.state["mode"] == "hostport-withdrawal"
+            rig.activate()
+        assert "start" not in rig.events
+        assert rig.c.state["mode"] == "hostport-withdrawal"
 
 
 def test_cold_witness_denial_before_stop_returns_to_abort_protocol(
