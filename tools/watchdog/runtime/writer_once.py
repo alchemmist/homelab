@@ -55,8 +55,24 @@ def execute(watchdog):
     ):
         raise RuntimeError("Workload coordinator policy not selected")
     k = ["kubectl", "--kubeconfig=" + KUBECONFIG, "--request-timeout=4s"]
-    with (watchdog.state / "lock").open("rb") as mutex:
-        fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    mutex_path = watchdog.state / "lock"
+    fd = os.open(mutex_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as mutex:
+        try:
+            fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise RuntimeError(
+                "Another NL ownership transaction holds the node mutex"
+            ) from exc
+        info = os.fstat(fd)
+        if not (
+            stat.S_ISREG(info.st_mode)
+            and info.st_uid == 0
+            and info.st_nlink == 1
+            and not info.st_mode & 0o022
+            and os.path.samestat(info, mutex_path.lstat())
+        ):
+            raise RuntimeError("Unexpected NL node mutex identity")
         for path in [SOURCE, BASE]:
             st = path.lstat()
             if (
