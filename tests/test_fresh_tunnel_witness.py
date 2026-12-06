@@ -36,3 +36,29 @@ def test_fresh_payload(monkeypatch, tmp_path, bad):
     else:
         m.peer("awg")
     assert calls[-1][1:3] == ("netns", "del")
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "endpoint=127.0.0.1:32086",
+        "allowed_ip=0.0.0.0/0",
+        "public_key=" + "b" * 64,
+        "listen_port=443",
+    ],
+)
+def test_userspace_profile_refuses_extra_or_replaced_fields(monkeypatch, bad):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("fresh_tunnels")
+    cfg = (
+        "private_key="
+        + ("1" * 64)
+        + "\nh1=10101\npublic_key="
+        + ("2" * 64)
+        + "\nendpoint=91.189.82.238:32086\nallowed_ip=1.1.1.1/32"
+    )
+    assert m.validated_settings(cfg).startswith("set=1\n")
+    with pytest.raises(RuntimeError):
+        m.validated_settings(cfg + "\n" + bad)

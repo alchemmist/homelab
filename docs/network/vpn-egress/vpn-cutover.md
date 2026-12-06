@@ -256,3 +256,13 @@ The original HOME SOA target failed on both transports through both tunnels;
 the same target also timed out when queried directly from NL. The ns3 result
 is a separate positive control, not a HOME success or a provider diagnosis.
 These are pre-handoff observations only, not post-cutover or revocation proof.
+
+On socrat-0 the pinned amd64 daemon above was staged in an unprivileged
+commissioning directory. A real TUN trial passed both directions with fresh
+AWG handshakes: two daemons, separate payload namespaces, loopback-only UDP
+transport, private mount of `/run`, no module or host route change. The HOME
+forced-command candidate now uses this userspace transport for AWG. Its fixed
+install path is `/usr/local/libexec/amneziawg-go-witness`; provision only the
+verified digest above. The dedicated `awg.uapi` profile uses UAPI fields (no
+`set=1` header), one fixed Moscow endpoint and `allowed_ip=1.1.1.1/32`.
+Do not use a subscriber profile. This trial was not a public path receipt.
