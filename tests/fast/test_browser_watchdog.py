@@ -6,13 +6,16 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import Protocol, cast
+from typing import Protocol, cast, override
 from unittest.mock import patch
 
 SPEC = importlib.util.spec_from_file_location(
     "browser_watchdog",
     Path(__file__).resolve().parents[2] / "charts/open-terminal/files/browser_watchdog.py",
 )
+if SPEC is None or SPEC.loader is None:
+    failure = "browser_watchdog module spec could not be loaded"
+    raise ImportError(failure)
 MODULE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = MODULE
 SPEC.loader.exec_module(MODULE)
@@ -25,7 +28,14 @@ class BrowserProcess(Protocol):
     args: tuple[str, ...]
 
 
-def process(pid=10, ppid=1, start=100, executable="chrome", args=None) -> BrowserProcess:
+def process(
+    pid: int = 10,
+    ppid: int = 1,
+    start: int = 100,
+    executable: str = "chrome",
+    args: "tuple[str, ...] | None" = None,
+) -> BrowserProcess:
+    """Build one watchdog process record with playwright-root defaults."""
     if args is None:
         args = (
             "chrome",
@@ -39,6 +49,7 @@ def process(pid=10, ppid=1, start=100, executable="chrome", args=None) -> Browse
 class BrowserWatchdogTests(unittest.TestCase):
     """Cover the browser watchdog's timing and guard behaviour."""
 
+    @override
     def setUp(self) -> None:
         """Create a watchdog with a short lifetime and a recorded signal log."""
         self.sent: list[tuple[tuple[int, int], signal.Signals]] = []
@@ -49,7 +60,7 @@ class BrowserWatchdogTests(unittest.TestCase):
             send=lambda identity, sig: self.sent.append((identity, sig)),
         )
 
-    def step(self, now, *items) -> None:
+    def step(self, now: float, *items: BrowserProcess) -> None:
         """Advance the watchdog with a process snapshot at time now."""
         self.guard.step({p.pid: p for p in items}, now)
 

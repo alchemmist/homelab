@@ -12,9 +12,11 @@ import os
 import re
 import sys
 import urllib.request
-from collections.abc import Sequence
 from pathlib import Path
-from typing import Mapping, TypeGuard, cast
+from typing import TYPE_CHECKING, TypeGuard, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
 
 import yaml
 
@@ -49,6 +51,20 @@ CONTROL_REVIEWS = {
 INTERNAL_REVIEWS = {"storage_locality_reviewed", "management_node_reviewed"}
 NS = "netbird-pilot"
 EDGE = "netbird-edge"
+# Reviewed bounds used by the compiler's validation rules.
+FQDN_MAX_LENGTH = 254
+STUN_NODE_PORT_MIN = 30000
+STUN_NODE_PORT_MAX = 32767
+OVERLAY_MIN_PREFIX = 16
+OVERLAY_MAX_PREFIX = 24
+ROUTER_METRIC_MAX = 9999
+RESOURCE_HOST_PREFIX = 32
+FORWARDER_HOST_PREFIX = 32
+MAX_TCP_PORT = 65535
+PORT_FORWARD_SOURCES_MAX = 8
+SECRET_BYTE_LENGTH = 32
+DISTINCT_SECRET_COUNT = 3
+IPV4 = 4
 # v0.82.0 combined handler: native gRPC is HTTP/2; clients also use exact WebSocket paths.
 GRPC_PREFIXES = ("/management.ManagementService/", "/signalexchange.SignalExchange/")
 # Setup/public invite acceptance/local authentication stay blocked at the edge.
@@ -79,7 +95,7 @@ def hostname(value: object) -> bool:
     """Return whether value is an approved public FQDN candidate."""
     return (
         text(value)
-        and len(value) < 254
+        and len(value) < FQDN_MAX_LENGTH
         and "." in value
         and all(re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", x) for x in value.split("."))
         and not value.endswith((".example", ".invalid"))
@@ -131,14 +147,15 @@ def validate(c: object) -> Document:
     for key in ["management_node", "tls_secret_name", "storage_class", "ingress_class"]:
         require(identifier(doc[key]), key + ": reviewed Kubernetes identifier required")
     require(
-        type(doc["stun_node_port"]) is int and 30000 <= doc["stun_node_port"] <= 32767,
+        type(doc["stun_node_port"]) is int
+        and STUN_NODE_PORT_MIN <= doc["stun_node_port"] <= STUN_NODE_PORT_MAX,
         "stun_node_port: reviewed free UDP NodePort required",
     )
     # validate() bounds this to IPv4 before use; ip_network() itself returns
     # either family, so the IPv4 narrowing is recorded for the type checker.
     overlay = ipaddress.ip_network(cast("str", doc["overlay_cidr"]), strict=True)
     require(
-        overlay.version == 4 and 16 <= overlay.prefixlen <= 24,
+        overlay.version == IPV4 and OVERLAY_MIN_PREFIX <= overlay.prefixlen <= OVERLAY_MAX_PREFIX,
         "overlay_cidr: dedicated IPv4 /16 through /24 required",
     )
     # `require()` is opaque to mypy, so the guard above cannot narrow the union that
@@ -207,7 +224,7 @@ def validate(c: object) -> Document:
             )
         require(text(p["failure_domain"]), "routing peer failure_domain required")
         require(
-            type(p["metric"]) is int and 1 <= p["metric"] <= 9999,
+            type(p["metric"]) is int and 1 <= p["metric"] <= ROUTER_METRIC_MAX,
             "router metric invalid",
         )
     declared_resources = doc["resources"]
@@ -229,10 +246,12 @@ def validate(c: object) -> Document:
         require(identifier(r["name"]), "resource name invalid")
         ip = ipaddress.ip_network(cast("str", r["address"]), strict=True)
         require(
-            ip.version == 4
-            and ip.prefixlen == 32
+            ip.version == IPV4
+            and ip.prefixlen == RESOURCE_HOST_PREFIX
             and any(
-                ip.subnet_of(cast("ipaddress.IPv4Network", ipaddress.ip_network(x)))
+                cast("ipaddress.IPv4Network", ip).subnet_of(
+                    cast("ipaddress.IPv4Network", ipaddress.ip_network(x))
+                )
                 for x in ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]
             )
             and not ip.overlaps(overlay),
@@ -246,7 +265,7 @@ def validate(c: object) -> Document:
         require(
             isinstance(r["ports"], list)
             and r["ports"]
-            and all(type(p) is int and 1 <= p <= 65535 for p in r["ports"])
+            and all(type(p) is int and 1 <= p <= MAX_TCP_PORT for p in r["ports"])
             and len(set(r["ports"])) == len(r["ports"]),
             "explicit unique TCP ports required",
         )
@@ -306,9 +325,7 @@ def witness_ready(path: Path) -> None:
     )
 
 
-def server_config(
-    c: Document, secrets: dict[str, str], auth_mode: str = "bootstrap"
-) -> Document:
+def server_config(c: Document, secrets: dict[str, str], auth_mode: str = "bootstrap") -> Document:
     """Build the runtime config for the v0.82.0 combined server.
 
     Simplified YAML only exposes `server`. Management.DisableDefaultPolicy is not
@@ -390,14 +407,14 @@ def account_settings(c: Document) -> Document:
 def port_forward_sources(cidrs: Sequence[str] | None) -> list[str]:
     """Node and CNI-bridge addresses that may open a port-forward. Not pod or Service CIDRs."""
     require(
-        isinstance(cidrs, list) and 1 <= len(cidrs) <= 8,
+        isinstance(cidrs, list) and 1 <= len(cidrs) <= PORT_FORWARD_SOURCES_MAX,
         "port-forward sources required",
     )
     cleaned: list[str] = []
     for cidr in cast("Sequence[str]", cidrs):
         network = ipaddress.ip_network(cidr, strict=True)
         require(
-            network.version == 4 and network.prefixlen == 32,
+            network.version == IPV4 and network.prefixlen == FORWARDER_HOST_PREFIX,
             "port-forward source must be an IPv4 /32",
         )
         require(
@@ -409,9 +426,7 @@ def port_forward_sources(cidrs: Sequence[str] | None) -> list[str]:
     return cleaned
 
 
-def ingress_allowed(
-    policy: Document, source: str, port: int, protocol: str = "TCP"
-) -> bool:
+def ingress_allowed(policy: Document, source: str, port: int, protocol: str = "TCP") -> bool:
     """Return whether one ingress rule matches the source."""
     source_ip = ipaddress.ip_address(source)
     spec_section = cast("Document", policy["spec"])
@@ -419,8 +434,7 @@ def ingress_allowed(
     for rule in ingress_rules:
         ports = cast("list[Document] | None", rule.get("ports"))
         if ports and not any(
-            item.get("port") == port and item.get("protocol", "TCP") == protocol
-            for item in ports
+            item.get("port") == port and item.get("protocol", "TCP") == protocol for item in ports
         ):
             continue
         peers = rule.get("from")
@@ -642,7 +656,7 @@ def manifests(
     return result
 
 
-def forwarder_files(c: Document) -> dict[str, str]:
+def forwarder_files(_c: Document) -> dict[str, str]:
     """In-namespace proxy. ipAllowList uses the socket address, not X-Forwarded-For."""
     server = "server." + NS + ".svc.cluster.local:80"
     dashboard = "dashboard." + NS + ".svc.cluster.local:80"
@@ -944,7 +958,8 @@ def validate_control_plane(c: Document) -> Document:
     for key in ["management_node", "tls_secret_name", "storage_class", "ingress_class"]:
         require(identifier(c[key]), key + ": reviewed Kubernetes identifier required")
     require(
-        type(c["stun_node_port"]) is int and 30000 <= c["stun_node_port"] <= 32767,
+        type(c["stun_node_port"]) is int
+        and STUN_NODE_PORT_MIN <= c["stun_node_port"] <= STUN_NODE_PORT_MAX,
         "stun_node_port: reviewed free UDP NodePort required",
     )
     reviews_value = c.get("review")
@@ -992,9 +1007,7 @@ def router_compose(c: Document, peer: Document) -> Document:
     }
 
 
-def access_requests(
-    c: Document, bindings: Document, snapshot: Document
-) -> list[Document]:
+def access_requests(c: Document, bindings: Document, snapshot: Document) -> list[Document]:
     """Compile only against reviewed IDs from an EMPTY, dedicated pilot account/network."""
     require(
         set(snapshot) == {"policies", "routes", "groups", "peers", "networks"},
@@ -1052,15 +1065,14 @@ def access_requests(
         )
         and type(pilot.get("routing_peers_count")) is int
         and pilot["routing_peers_count"] == 0,
-        "complete current API response for an empty pilot Network required; no replay/partial deployment",
+        "complete current API response for an empty pilot Network required; "
+        "no replay/partial deployment",
     )
     for key, names in [
         ("source_groups", groups),
         ("resource_groups", [r["name"] for r in resource_items]),
     ]:
-        bound_groups = (
-            bound_sources if key == "source_groups" else bound_resources
-        )
+        bound_groups = bound_sources if key == "source_groups" else bound_resources
         snapshot_groups = cast("list[Document]", snapshot["groups"])
         for name in cast("list[str]", names):
             found = [g for g in snapshot_groups if g["id"] == bound_groups[name]]
@@ -1084,7 +1096,8 @@ def access_requests(
                         type(found[0].get(k)) is list and found[0][k] == []
                         for k in ["peers", "resources"]
                     ),
-                    "destination groups must be complete, API-issued empty dedicated resource groups",
+                    "destination groups must be complete, "
+                    "API-issued empty dedicated resource groups",
                 )
     snapshot_peers = cast("list[Document]", snapshot["peers"])
     for peer in peer_items:
@@ -1094,20 +1107,19 @@ def access_requests(
             "routing peer ID/name mismatch",
         )
     network = "/api/networks/" + cast("str", bindings["network_id"])
-    requests: list[Document] = []
-    for p in peer_items:
-        requests.append(
-            {
-                "method": "POST",
-                "path": network + "/routers",
-                "body": {
-                    "peer": bound_peers[cast("str", p["name"])],
-                    "metric": p["metric"],
-                    "masquerade": True,
-                    "enabled": True,
-                },
-            }
-        )
+    requests: list[Document] = [
+        {
+            "method": "POST",
+            "path": network + "/routers",
+            "body": {
+                "peer": bound_peers[cast("str", p["name"])],
+                "metric": p["metric"],
+                "masquerade": True,
+                "enabled": True,
+            },
+        }
+        for p in peer_items
+    ]
     for r in resource_items:
         group = bound_resources[cast("str", r["name"])]
         requests.append(
@@ -1136,13 +1148,8 @@ def access_requests(
                             "action": "accept",
                             "bidirectional": False,
                             "protocol": "tcp",
-                            "ports": [
-                                str(p)
-                                for p in cast("list[object]", r["ports"])
-                            ],
-                            "sources": [
-                                bound_sources[cast("str", r["source_group"])]
-                            ],
+                            "ports": [str(p) for p in cast("list[object]", r["ports"])],
+                            "sources": [bound_sources[cast("str", r["source_group"])]],
                             "destinations": [group],
                         }
                     ],
@@ -1152,7 +1159,7 @@ def access_requests(
     return requests
 
 
-def dump(path: Path, value: object, yaml_format: bool = False, private: bool = False) -> None:
+def dump(path: Path, value: object, *, yaml_format: bool = False, private: bool = False) -> None:
     """Write one value as YAML or JSON, refusing to overwrite existing files."""
     # No overwrites or symlink following; runtime output must be on a protected local tmpfs.
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
@@ -1165,9 +1172,7 @@ def dump(path: Path, value: object, yaml_format: bool = False, private: bool = F
         )
 
 
-def render_control_plane(
-    c: Document, out: Path, port_forward_cidrs: Sequence[str]
-) -> None:
+def render_control_plane(c: Document, out: Path, port_forward_cidrs: Sequence[str]) -> None:
     """Write the internal-only manifests. Does not write Services, Ingress, or routers."""
     validate_internal(c)
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
@@ -1180,7 +1185,8 @@ def render(c: Document, out: Path) -> None:
     # Host-router generation is a separate artifact. router_compose stays the old interface.
     require(
         not any(existing_node_host(p["host"]) for p in cast("list[Document]", c["routing_peers"])),
-        "existing-node router artifacts are generated separately; this compiler does not write them",
+        "existing-node router artifacts are generated separately; "
+        "this compiler does not write them",
     )
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     with (out / "management.yaml").open("w") as f:
@@ -1230,7 +1236,10 @@ def verify_images() -> None:
             url,
             headers={
                 "Authorization": "Bearer " + token,
-                "Accept": "application/vnd.oci.image.index.v1+json, application/vnd.docker.distribution.manifest.list.v2+json",
+                "Accept": (
+                    "application/vnd.oci.image.index.v1+json, "
+                    "application/vnd.docker.distribution.manifest.list.v2+json"
+                ),
             },
         )
         with urllib.request.urlopen(req, timeout=25) as r:
@@ -1313,7 +1322,7 @@ def main() -> None:
             for key in ["NB_RELAY_SECRET", "NB_COOKIE_KEY", "NB_STORE_KEY"]
         }
         require(
-            all(text(v) and len(v) >= 32 for v in secrets.values()),
+            all(text(v) and len(v) >= SECRET_BYTE_LENGTH for v in secrets.values()),
             "runtime secrets missing or too short",
         )
         for key in ["NB_COOKIE_KEY", "NB_STORE_KEY"]:
@@ -1321,8 +1330,14 @@ def main() -> None:
                 decoded = base64.b64decode(secrets[key], validate=True)
             except ValueError:
                 decoded = b""
-            require(len(decoded) == 32, key + ": base64-encoded 32 random bytes required")
-        require(len(set(secrets.values())) == 3, "runtime secrets must be distinct")
+            require(
+                len(decoded) == SECRET_BYTE_LENGTH,
+                key + ": base64-encoded 32 random bytes required",
+            )
+        require(
+            len(set(secrets.values())) == DISTINCT_SECRET_COUNT,
+            "runtime secrets must be distinct",
+        )
         dump(
             a.out,
             server_config(c, secrets, a.auth_mode),

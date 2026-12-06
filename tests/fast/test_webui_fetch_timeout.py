@@ -5,6 +5,7 @@ import importlib.util
 import json
 import pathlib
 import unittest
+from types import ModuleType
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -13,7 +14,10 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "fetch_guard", ROOT / "charts/open-webui/files/tool_guard.py"
 )
-GUARD = importlib.util.module_from_spec(SPEC)
+if SPEC is None or SPEC.loader is None:
+    failure = "fetch guard module missing for test"
+    raise SystemExit(failure)
+GUARD: ModuleType = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GUARD)
 
 
@@ -41,7 +45,12 @@ class FetchTimeoutTests(unittest.IsolatedAsyncioTestCase):
             assert "error" in await GUARD.bounded_fetch({"url": "https://example.com"})
 
     async def test_upstream_refusal_does_not_start_fetch(self) -> None:
-        async def original(_form_data, _metadata, _event_caller, _call) -> object:
+        async def original(
+            _form_data: object,
+            _metadata: object,
+            _event_caller: object,
+            _call: object,
+        ) -> object:
             return {"error": "Tool call was not approved"}
 
         execute = GUARD.guarded_execute(original)
@@ -65,8 +74,8 @@ class FetchTimeoutTests(unittest.IsolatedAsyncioTestCase):
         processes: list[asyncio.subprocess.Process] = []
         started = asyncio.Event()
 
-        async def spawn(*args, **kwargs) -> object:
-            process = await original(*args, **kwargs)
+        async def spawn(program: str, *argv: str, stdin: int, stdout: int, stderr: int) -> object:
+            process = await original(program, *argv, stdin=stdin, stdout=stdout, stderr=stderr)
             processes.append(process)
             started.set()
             return process
@@ -96,10 +105,21 @@ class FetchTimeoutTests(unittest.IsolatedAsyncioTestCase):
         await self.check_termination(cancel=True)
 
     async def test_only_builtin_fetch_is_intercepted(self) -> None:
-        async def original(_form_data, metadata, _event_caller, call) -> object:
-            tool = metadata["tools"]["fetch_url"]
-            result = await tool["callable"](**json.loads(call["function"]["arguments"]))
-            return result
+        async def original(
+            _form_data: object,
+            metadata: dict[str, object],
+            _event_caller: object,
+            call: dict[str, object],
+        ) -> object:
+            tools = metadata["tools"]
+            assert isinstance(tools, dict)
+            entry = tools["fetch_url"]
+            assert isinstance(entry, dict)
+            invoke = entry["callable"]
+            assert callable(invoke)
+            handled = call["function"]
+            assert isinstance(handled, dict)
+            return await invoke(**json.loads(str(handled["arguments"])))
 
         execute = GUARD.guarded_execute(original)
         call = {
@@ -109,17 +129,19 @@ class FetchTimeoutTests(unittest.IsolatedAsyncioTestCase):
             }
         }
         upstream = AsyncMock(return_value="upstream")
-        tool = {"type": "builtin", "callable": upstream}
+        tool: dict[str, object] = {"type": "builtin", "callable": upstream}
         with patch.object(GUARD, "bounded_fetch", AsyncMock(return_value="page")) as fetch:
             assert await execute({}, {"tools": {"fetch_url": tool}}, None, call) == "page"
             assert tool["callable"] is upstream
             upstream.assert_not_awaited()
             fetch.assert_awaited_once()
-            for tool in [
+            for variant in [
                 {"type": "external", "callable": upstream},
                 {"type": "builtin", "direct": True, "callable": upstream},
             ]:
-                assert await execute({}, {"tools": {"fetch_url": tool}}, None, call) == "upstream"
+                assert (
+                    await execute({}, {"tools": {"fetch_url": variant}}, None, call) == "upstream"
+                )
             fetch.assert_awaited_once()
 
     async def test_invalid_arguments_use_upstream_validation(self) -> None:

@@ -7,39 +7,39 @@ from concurrent.futures import ThreadPoolExecutor
 
 import yaml
 
+from ci.quality.common import command
 from ci.quality.public_advertised_routes import check
 from ci.quality.public_dns_snapshot import questions
 from ci.quality.public_web_catalog import CATALOG
 
+DIG = [
+    "dig",
+    "@127.0.0.1",
+    "-p",
+    "15353",
+    "+tries=1",
+    "+time=8",
+    "+noall",
+    "+comments",
+    "+answer",
+]
 
-def answer(host, kind):
-    out = subprocess.check_output(
-        [
-            "dig",
-            "@127.0.0.1",
-            "-p",
-            "15353",
-            "+tries=1",
-            "+time=8",
-            "+noall",
-            "+comments",
-            "+answer",
-            host,
-            kind,
-        ],
-        text=True,
-        timeout=10,
-    )
+
+def answer(host: str, kind: str) -> list[str]:
+    """Return the recursive answer lines for one DNS question through the dispatcher."""
+    out = command([*DIG, host, kind], timeout=10).stdout
     if "status: NOERROR," not in out:
-        raise ValueError("unsuccessful recursive answer")
-    return [l.split()[-1] for l in out.splitlines() if l and not l.startswith(";")]
+        failure = "unsuccessful recursive answer"
+        raise ValueError(failure)
+    return [line.split()[-1] for line in out.splitlines() if line and not line.startswith(";")]
 
 
-def main():
+def main() -> int:
+    """Classify every advertised route after the runner-local isolation change."""
     catalog = yaml.safe_load(CATALOG.read_text())
     ip = catalog["replicas"][os.environ["SITE"]]["publicIP"]
 
-    def probe(host):
+    def probe(host: str) -> tuple[str, str]:
         try:
             addresses = answer(host, "A")
             v6 = answer(host, "AAAA")
@@ -47,7 +47,7 @@ def main():
                 return host, "unexpected-dns"
             verdict = check(host, addresses[0])
             return host, verdict if answer(host, "A") == addresses else "changed-dns"
-        except (ValueError, OSError, subprocess.SubprocessError):
+        except (ValueError, OSError, RuntimeError, subprocess.SubprocessError):
             return host, "resolution-failed"
 
     with ThreadPoolExecutor(4) as pool:

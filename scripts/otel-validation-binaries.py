@@ -10,6 +10,7 @@ import tempfile
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import IO, cast
 
 BINARIES = {
     "collector": "otelcol-contrib",
@@ -27,30 +28,40 @@ MAX_LAYER_BYTES = 512 * 1024**2
 MAX_BINARY_BYTES = 1024**3
 
 
-def token_for(repository):
+def token_for(repository: str) -> str:
+    """Fetch one scoped pull token from the public Docker Hub registry."""
     query = urllib.parse.urlencode(
         {"service": "registry.docker.io", "scope": "repository:" + repository + ":pull"}
     )
     with urllib.request.urlopen("https://auth.docker.io/token?" + query, timeout=30) as response:
-        return json.load(response)["token"]
+        payload = json.load(response)
+        return cast("str", payload["token"])
 
 
-def request(repository, reference, token, kind):
+def request(repository: str, reference: str, token: str, kind: str) -> urllib.request.Request:
+    """Build one authenticated registry request for a manifest or layer blob."""
     return urllib.request.Request(
         "https://registry-1.docker.io/v2/" + repository + "/" + kind + "/" + reference,
         headers={
             "Authorization": "Bearer " + token,
-            "Accept": "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
+            "Accept": (
+                "application/vnd.oci.image.manifest.v1+json, "
+                "application/vnd.docker.distribution.manifest.v2+json"
+            ),
         },
     )
 
 
-def download_layer(repository, layer, token, stream) -> None:
+def download_layer(
+    repository: str, layer: "dict[str, object]", token: str, stream: "IO[bytes]"
+) -> None:
     """Download one layer blob into stream, verifying its size and digest."""
+    layer_digest = cast("str", layer["digest"])
+    layer_size = cast("int", layer["size"])
     digest = hashlib.sha256()
     size = 0
     with urllib.request.urlopen(
-        request(repository, layer["digest"], token, "blobs"), timeout=120
+        request(repository, layer_digest, token, "blobs"), timeout=120
     ) as response:
         while data := response.read(4 * 1024**2):
             size += len(data)
@@ -59,21 +70,21 @@ def download_layer(repository, layer, token, stream) -> None:
                 raise ValueError(msg)
             digest.update(data)
             stream.write(data)
-    if size != layer["size"] or "sha256:" + digest.hexdigest() != layer["digest"]:
+    if size != layer_size or "sha256:" + digest.hexdigest() != layer_digest:
         msg = "Image layer checksum mismatch"
         raise ValueError(msg)
     stream.seek(0)
 
 
-def write_member(archive, member, target) -> None:
+def write_member(archive: tarfile.TarFile, member: tarfile.TarInfo, target: Path) -> None:
     """Copy one archive member to target with O_EXCL, after sanity checks."""
     if not member.isfile() or member.size > MAX_BINARY_BYTES:
         msg = "Unexpected image binary member"
         raise ValueError(msg)
     descriptor = os.open(target, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o700)
     with (
-        os.fdopen(descriptor, "wb") as destination,
-        archive.extractfile(member) as source,
+        cast("IO[bytes]", os.fdopen(descriptor, "wb")) as destination,
+        cast("IO[bytes]", archive.extractfile(member)) as source,
     ):
         shutil.copyfileobj(source, destination, 4 * 1024**2)
     if target.stat().st_size != member.size:
@@ -81,14 +92,16 @@ def write_member(archive, member, target) -> None:
         raise ValueError(msg)
 
 
-def extract(image, name, output):
-    repository = image["repository"].removeprefix("docker.io/")
+def extract(image: "dict[str, object]", name: str, output: Path) -> "dict[str, object]":
+    """Extract one validation binary from its pinned image, with pinned digests."""
+    repository = cast("str", image["repository"]).removeprefix("docker.io/")
+    linux_digest = cast("str", image["linuxAMD64Digest"])
     token = token_for(repository)
     with urllib.request.urlopen(
-        request(repository, image["linuxAMD64Digest"], token, "manifests"), timeout=30
+        request(repository, linux_digest, token, "manifests"), timeout=30
     ) as response:
         manifest_body = response.read()
-    if "sha256:" + hashlib.sha256(manifest_body).hexdigest() != image["linuxAMD64Digest"]:
+    if "sha256:" + hashlib.sha256(manifest_body).hexdigest() != linux_digest:
         msg = "Image manifest checksum mismatch"
         raise ValueError(msg)
     manifest = json.loads(manifest_body)
@@ -100,7 +113,7 @@ def extract(image, name, output):
         if layer["size"] > MAX_LAYER_BYTES:
             msg = "Image layer exceeds the inspection budget"
             raise ValueError(msg)
-        with tempfile.TemporaryFile(dir=output) as stream:
+        with cast("IO[bytes]", tempfile.TemporaryFile(dir=output)) as stream:
             download_layer(repository, layer, token, stream)
             with tarfile.open(fileobj=stream, mode="r:*") as archive:
                 for member in archive:
@@ -121,6 +134,7 @@ def extract(image, name, output):
 
 
 def main() -> None:
+    """Extract the pinned validation binaries named by the CI lock file."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--lock", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -128,11 +142,12 @@ def main() -> None:
     args = parser.parse_args()
     args.output.mkdir(mode=0o700, exist_ok=False)
     lock = json.loads(args.lock.read_text())
-    receipt = {"schemaVersion": 1, "architecture": "linux/amd64", "binaries": {}}
+    receipt: dict[str, object] = {"schemaVersion": 1, "architecture": "linux/amd64", "binaries": {}}
+    binaries = cast("dict[str, object]", receipt["binaries"])
     for name, image in lock["images"].items():
         if args.component and args.component != name:
             continue
-        receipt["binaries"][name] = extract(image, name, args.output)
+        binaries[name] = extract(image, name, args.output)
         print(name + ": extracted and verified", flush=True)
     with (args.output / "receipt.json").open("x") as stream:
         json.dump(receipt, stream, indent=2)

@@ -3,26 +3,31 @@
 import math
 import shutil
 import time
+from typing import TextIO, cast
 
 DURATION = 2.2
 FRAME_INTERVAL = 0.05
 
 
-def smooth(value):
+def smooth(value: float) -> float:
     """Execute the smooth operation."""
     value = min(1.0, max(0.0, value))
     return value * value * (3 - 2 * value)
 
 
-def portrait_frame(sample, colors, seconds):
+def portrait_frame(
+    sample: "dict[str, object]",
+    colors: "list[list[list[int]]]",
+    seconds: float,
+) -> "list[str]":
     """Execute the portrait_frame operation."""
-    height = sample["rows"]
-    width = sample["columns"]
+    height = cast("int", sample["rows"])
+    width = cast("int", sample["columns"])
     t = seconds * (5.2 / DURATION)
     settled = seconds >= DURATION
     travel = -0.35 + 1.85 * smooth((t - 0.5) / 4.4)
-    lines = []
-    for y, line in enumerate(sample["lines"]):
+    lines: list[str] = []
+    for y, line in enumerate(cast("list[str]", sample["lines"])):
         row = []
         for x, char in enumerate(line.ljust(width)):
             if char == " ":
@@ -61,16 +66,24 @@ def portrait_frame(sample, colors, seconds):
     return lines
 
 
-def play(initial, final, sample, colors, geometry, output):
+def play(
+    initial: str,
+    final: str,
+    sample: "dict[str, object]",
+    colors: "list[list[list[int]]]",
+    geometry: "object",
+    output: TextIO,
+) -> bool:
     """Execute the play operation."""
-    height = sample["rows"]
+    height = cast("int", sample["rows"])
     resized = False
 
-    def draw(seconds) -> None:
+    def draw(seconds: float) -> None:
         """Execute the draw operation."""
         output.write(f"\033[{height}A\r")
-        for line in portrait_frame(sample, colors, seconds):
-            output.write("\033[2C" + line + "\033[1B\r")
+        output.writelines(
+            "\033[2C" + line + "\033[1B\r" for line in portrait_frame(sample, colors, seconds)
+        )
         output.flush()
 
     try:

@@ -16,7 +16,9 @@ the operator equivalent for locked-down instances:
   userManagement.authenticationMethod='oidc'. The chart independently disables
   the native password login handler on both mains, including for the owner.
 
-Both n8n mains must reach the canonical Authentik discovery endpoint through ordinary DNS and verified TLS."""
+Both n8n mains must reach the canonical Authentik discovery endpoint through
+ordinary DNS and verified TLS.
+"""
 
 import argparse
 import base64
@@ -38,26 +40,29 @@ FEATURES_KEY = "features.oidc"
 METHOD_KEY = "userManagement.authenticationMethod"
 
 
-def kubectl(*args, check=True, input=None) -> str:
-    out = subprocess.run(["kubectl", *args], capture_output=True, input=input, check=False)
+def kubectl(*args: str, check: bool = True, input_text: bytes | None = None) -> str:
+    """Run one kubectl call and return its decoded stdout."""
+    out = subprocess.run(["kubectl", *args], capture_output=True, input=input_text, check=False)
     if check and out.returncode:
         raise SystemExit("kubectl failed: " + out.stderr.decode())
     return out.stdout.decode()
 
 
-def private(path) -> None:
+def private(path: Path) -> None:
+    """Reject journal files that are shared, linked or otherwise not private."""
     info = path.lstat()
     if path.is_symlink() or info.st_nlink != 1 or info.st_mode & 0o077:
         raise SystemExit("Refusing non-private file: " + str(path))
 
 
-def cipher_encrypt(plain, key) -> str:
+def cipher_encrypt(plain: str, key: str) -> str:
     """Replicate n8n packages/core Cipher (CryptoJS-compatible)."""
     salt = os.urandom(8)
     password = key.encode("latin-1") + salt
-    hash1 = hashlib.md5(password).digest()
-    hash2 = hashlib.md5(hash1 + password).digest()
-    iv = hashlib.md5(hash2 + password).digest()
+    # CryptoJS-compatible derivation; the digest is interoperability, not security.
+    hash1 = hashlib.md5(password, usedforsecurity=False).digest()
+    hash2 = hashlib.md5(hash1 + password, usedforsecurity=False).digest()
+    iv = hashlib.md5(hash2 + password, usedforsecurity=False).digest()
     enc_key = hash1 + hash2
     padder = PKCS7(128).padder()
     data = padder.update(plain.encode()) + padder.finalize()
@@ -67,9 +72,11 @@ def cipher_encrypt(plain, key) -> str:
 
 
 def rows_sql() -> tuple[str, str]:
+    """Return the current feature/method rows plus the psql query used."""
     select = (
         'SELECT key, value, "loadOnStartup" FROM settings '
-        f"WHERE key IN ('{FEATURES_KEY}', '{METHOD_KEY}') ORDER BY key;"
+        "WHERE key IN ('features.oidc', 'userManagement.authenticationMethod') "
+        "ORDER BY key;"
     )
     out = kubectl(
         "exec",
@@ -90,6 +97,7 @@ def rows_sql() -> tuple[str, str]:
 
 
 def main() -> None:
+    """Activate the DB-backed OIDC rows in one verified psql transaction."""
     p = argparse.ArgumentParser(description=__doc__)
     state = Path.home() / ".config/homelab/n8n-oidc/activate"
     p.add_argument("--state-dir", type=Path, default=state)
@@ -181,7 +189,7 @@ def main() -> None:
         PG_DB,
         "-At",
         "-c",
-        "SELECT value FROM settings WHERE key='" + METHOD_KEY + "';",
+        "SELECT value FROM settings WHERE key='userManagement.authenticationMethod';",
     ).strip()
     ok = FEATURES_KEY in after and method == "oidc"
     print(json.dumps({"applied": bool(ok), "snapshot": str(snap)}))

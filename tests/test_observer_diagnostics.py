@@ -10,7 +10,11 @@ import types
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
+
+if TYPE_CHECKING:
+    from email.message import Message
 
 import pytest
 
@@ -18,6 +22,8 @@ ROOT = Path(__file__).parents[1]
 spec = importlib.util.spec_from_file_location(
     "runner", ROOT / "deploy/platform/rancher/public-entry/files/observer_runner.py"
 )
+assert spec is not None
+assert spec.loader is not None
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
@@ -44,7 +50,7 @@ def test_http_status_never_leaks_url_headers_body() -> None:
         "https://SECRET/",
         403,
         "SECRET",
-        {"Authorization": "SECRET"},
+        cast("Message[str, str]", {"Authorization": "SECRET"}),
         io.BytesIO(b"SECRET"),
     )
     assert m.classify(error) == {"kind": "http_status", "http_status": 403}
@@ -59,9 +65,11 @@ def test_patch_failure_is_uncertain_and_not_repeated() -> None:
         data=b"SECRET",
         headers={"Authorization": "SECRET"},
     )
-    with pytest.raises(m.DiagnosticFailure) as caught:
-        with m.ObservedHTTP(inner).open(req, timeout=5):
-            pass
+    with (
+        pytest.raises(m.DiagnosticError) as caught,
+        m.ObservedHTTP(inner).open(req, timeout=5),
+    ):
+        pass
     assert inner.open.call_count == 1
     assert caught.value.event["mutation_may_have_applied"] is True
     assert caught.value.event["stage"] == "native_cache_patch"
@@ -74,15 +82,18 @@ def test_body_read_failure_and_context_survives_safe_controller_wrap() -> None:
     inner = Mock()
     inner.open.return_value = response
     req = urllib.request.Request("https://auth/api/v3/core/groups/?sensitive=SECRET")
-    try:
+
+    def safe_wrap() -> None:
         try:
             with m.ObservedHTTP(inner).open(req) as result:
                 result.read()
-        except m.DiagnosticFailure:
+        except m.DiagnosticError:
             msg = "SECRET"
             raise RuntimeError(msg) from None
-    except RuntimeError as error:
-        event = m.failure_event(error)
+
+    with pytest.raises(RuntimeError) as caught:
+        safe_wrap()
+    event = m.failure_event(caught.value)
     assert event["stage"] == "idp_groups"
     assert event["phase"] == "response_read"
     assert event["kind"] == "timeout"
@@ -96,8 +107,12 @@ def test_runner_preserves_one_execution_and_restores_opener() -> None:
         opener=original, reconcile_rancher=Mock(side_effect=RuntimeError("SECRET"))
     )
     output = io.StringIO()
-    with contextlib.redirect_stdout(output):
-        assert m.run(ctrl) == 1
+    with (
+        contextlib.redirect_stdout(output),
+        pytest.raises(SystemExit) as caught,
+    ):
+        m.run(ctrl)
+    assert caught.value.code == 1
     ctrl.reconcile_rancher.assert_called_once()
     assert ctrl.opener is original
     assert "SECRET" not in output.getvalue()

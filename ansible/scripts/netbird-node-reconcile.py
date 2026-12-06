@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Inventory-driven existing-cluster NetBird onboarding. Plan by default; workloads exclusively owned by Argo CD.
+"""Inventory-driven existing-cluster NetBird onboarding.
+
+Plan by default; apply only with an explicit reviewed decision. Workloads stay
+exclusively owned by Argo CD.
 
 Run on the trusted K3s controller. Never log API bodies, credentials or subprocess
 output. Persistent cluster/node/PVC/deployment/peer bindings prohibit replacement
@@ -21,6 +24,7 @@ from pathlib import Path
 from typing import NamedTuple, cast, override
 
 NS = "netbird-host-peers"
+ROUTER_METRIC = 80
 ADMIN = "netbird-internal-admins"
 DEST = "netbird-node-agents"
 NETWORK = "wireguard-internal"
@@ -153,7 +157,7 @@ def atomic(path: Path, value: object) -> None:
         json.dump(value, f)
         f.flush()
         os.fsync(f.fileno())
-    os.replace(tmp, path)
+    tmp.replace(path)
 
 
 def validate_config(c: Doc) -> Doc:
@@ -196,6 +200,7 @@ def validate_config(c: Doc) -> Doc:
 def manifests(
     host: str,
     image: str,
+    *,
     enrollment: bool = False,
     kernel_only: bool = False,
 ) -> Docs:
@@ -418,7 +423,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Runtime:
     """Runtime wrapper for reconciling NetBird node state."""
 
-    def __init__(self, folder: Path, config: Doc, apply: bool = False) -> None:
+    def __init__(self, folder: Path, config: Doc, *, apply: bool = False) -> None:
         """Initialize the reconciliation runtime."""
         self.folder = folder
         self.config: Doc = validate_config(config)
@@ -467,6 +472,7 @@ class Runtime:
         self,
         args: Sequence[str],
         obj: Doc | None = None,
+        *,
         optional: bool = False,
         stdin: bytes | None = None,
     ) -> bytes:
@@ -501,6 +507,7 @@ class Runtime:
             else (None if obj is None else json.dumps(obj).encode()),
             capture_output=True,
             timeout=180,
+            check=False,
         )
         require(
             p.returncode == 0,
@@ -508,7 +515,7 @@ class Runtime:
         )
         return p.stdout
 
-    def get(self, kind: str, name: str, ns: str = NS, optional: bool = False) -> Doc | None:
+    def get(self, kind: str, name: str, ns: str = NS, *, optional: bool = False) -> Doc | None:
         """Fetch one object if present, or None when missing."""
         out = self.kub(["-n", ns, "get", kind, name, "-o", "json"], optional=optional)
         return as_doc(json.loads(out)) if out.strip() else None
@@ -798,7 +805,7 @@ class Runtime:
             and as_list(routers[0]["peer_groups"]) == [text(self.group, "id")]
             and routers[0]["enabled"]
             and routers[0]["masquerade"]
-            and routers[0]["metric"] == 80,
+            and routers[0]["metric"] == ROUTER_METRIC,
             "native group-router drift",
         )
         cluster = member(as_doc(self.get("namespace", "kube-system", ns="default")), "metadata")[
@@ -938,7 +945,9 @@ class Runtime:
         if not entry:
             return
         node = inputs.node
-        assert node is not None
+        if node is None:
+            failure = "node record required"
+            raise RuntimeError(failure)
         metadata = member(node, "metadata")
         require(
             entry["phase"] == "ready",
@@ -965,7 +974,9 @@ class Runtime:
                 )
             return p, status
         node = inputs.node
-        assert node is not None
+        if node is None:
+            failure = "node record required"
+            raise RuntimeError(failure)
         return self.enroll_argocd_agent(host, node, d, pvc)
 
     def _require_lost_storage_absent(self, inputs: _PlanInputs) -> None:
@@ -1118,7 +1129,12 @@ class Runtime:
         """Assemble the reviewed network resource and its managed admin policy."""
         address = inputs.address
         policies = inputs.policies
-        assert address is not None and policies is not None
+        if address is None:
+            failure = "inventory address required for resources"
+            raise RuntimeError(failure)
+        if policies is None:
+            failure = "policy state required for resources"
+            raise RuntimeError(failure)
         resources_path, resource = self._reviewed_resource(inputs.host, address)
         matching = self._matching_policies(policies, resource)
         return _ResourceReview(resources_path=resources_path, resource=resource, matching=matching)
@@ -1184,7 +1200,9 @@ class Runtime:
             )
         if review.resource is None:
             address = inputs.address
-            assert address is not None, "inventory address required for resource"
+            if address is None:
+                failure = "inventory address required for resource"
+                raise RuntimeError(failure)
             created = self.write(
                 "POST",
                 review.resources_path,
@@ -1195,7 +1213,9 @@ class Runtime:
                     "enabled": True,
                 },
             )
-            assert created is not None
+            if created is None:
+                failure = "resource creation returned no record"
+                raise RuntimeError(failure)
             return review._replace(resource=created)
         return review
 
@@ -1203,14 +1223,18 @@ class Runtime:
         """Apply phase two: ensure the admin policy grant and persist final bindings."""
         matching = review.matching
         resource = review.resource
-        assert resource is not None, "reviewed resource missing at grant phase"
+        if resource is None:
+            failure = "reviewed resource missing at grant phase"
+            raise RuntimeError(failure)
         if not matching:
             created = self.write(
                 "POST",
                 "policies",
                 policy_body(self.admin["id"], resource["id"]),
             )
-            assert created is not None, "policy creation returned no record"
+            if created is None:
+                failure = "policy creation returned no record"
+                raise RuntimeError(failure)
             matching = [created]
         grants = node_map(self.state, "grants") if "grants" in self.state else {}
         self.state["grants"] = grants
@@ -1234,7 +1258,12 @@ class Runtime:
                 d is not None and pvc is not None,
                 "partial/missing identity storage: refuse replacement",
             )
-            assert d is not None and pvc is not None
+            if d is None:
+                failure = "deployment record required"
+                raise RuntimeError(failure)
+            if pvc is None:
+                failure = "pvc record required"
+                raise RuntimeError(failure)
             existing = self._existing_peer(inputs, d, pvc)
             if existing is None:
                 return {
@@ -1253,7 +1282,9 @@ class Runtime:
         binding = self._binding(inputs, d, pvc, p, status)
         self._require_bound_identity(inputs, binding, p)
         address = inputs.address
-        assert address is not None, "inventory address required for a ready node"
+        if address is None:
+            failure = "inventory address required for a ready node"
+            raise RuntimeError(failure)
         self._require_local_address(inputs.host, address)
         self._verify_mesh_ping(inputs.host, p)
         review = self._resource_review(inputs)
@@ -1287,7 +1318,7 @@ def main() -> None:
     with (folder / "lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         c = json.loads(args.config.read_text())
-        runtime = Runtime(folder, c, args.apply)
+        runtime = Runtime(folder, c, apply=args.apply)
         seed = json.loads(args.adopt_state.read_text()) if args.adopt_state else None
         require(args.node is not None, "explicit selected inventory node required")
         print(json.dumps(runtime.reconcile(args.node, seed)))

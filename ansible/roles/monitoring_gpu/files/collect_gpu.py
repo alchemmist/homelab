@@ -38,51 +38,52 @@ QUERY = (
 )
 
 
-def sample(name, labels, value):
-    """Execute the sample operation."""
+def sample(name: str, labels: dict[str, str], value: float) -> str:
+    """Render one Prometheus text exposition sample line."""
     suffix = (
-        "{" + ",".join(key + "=" + json.dumps(value) for key, value in labels.items()) + "}"
+        "{"
+        + ",".join(key + "=" + json.dumps(label_value) for key, label_value in labels.items())
+        + "}"
         if labels
         else ""
     )
     return name + suffix + " " + format(value, ".15g") + "\n"
 
 
-def _metric_lines(labels, row):
+def _metric_lines(labels: dict[str, str], row: list[str]) -> list[str]:
     """Convert one GPU query row into its numeric metric lines."""
-    metrics = []
-    for (_, metric, factor), raw in zip(FIELDS, row[3:], strict=False):
-        if metric == "performance_state" and raw.startswith("P"):
-            raw = raw[1:]
+    metrics: list[str] = []
+    for (_, metric, factor), cell in zip(FIELDS, row[3:], strict=False):
+        metric_cell = cell[1:] if metric == "performance_state" and cell.startswith("P") else cell
         try:
-            value = float(raw) * factor
+            value = float(metric_cell) * factor
         except ValueError:
             continue
         if math.isfinite(value):
             metrics.append(sample("socrat_gpu_" + metric, labels, value))
-    for reason, raw in zip(REASONS, row[3 + len(FIELDS) :], strict=False):
-        if raw in ("Active", "Not Active"):
+    for reason, active in zip(REASONS, row[3 + len(FIELDS) :], strict=False):
+        if active in ("Active", "Not Active"):
             metrics.append(
                 sample(
                     "socrat_gpu_throttle_active",
                     {**labels, "reason": reason},
-                    float(raw == "Active"),
+                    float(active == "Active"),
                 )
             )
     return metrics
 
 
-def parse_metrics(output):
-    """Execute the parse_metrics operation."""
-    metrics = []
+def parse_metrics(output: str) -> str:
+    """Parse one nvidia-smi CSV output into Prometheus text exposition."""
+    metrics: list[str] = []
     count = 0
-    for row in csv.reader(io.StringIO(output), skipinitialspace=True):
-        if not row:
+    for cells in csv.reader(io.StringIO(output), skipinitialspace=True):
+        if not cells:
             continue
-        if len(row) != len(QUERY):
+        if len(cells) != len(QUERY):
             msg = "Unexpected NVIDIA query column count"
             raise ValueError(msg)
-        row = [value.strip() for value in row]
+        row = [value.strip() for value in cells]
         if not row[0].startswith("GPU-"):
             msg = "Invalid NVIDIA GPU identity"
             raise ValueError(msg)
@@ -95,24 +96,24 @@ def parse_metrics(output):
     return "".join(metrics)
 
 
-def atomic_write(destination, content) -> None:
-    """Execute the atomic_write operation."""
-    destination = Path(destination)
+def atomic_write(destination: Path, content: str) -> None:
+    """Publish one file atomically through a sibling temporary file."""
     descriptor, temporary = tempfile.mkstemp(prefix=".nvidia-", dir=destination.parent)
+    temporary_path = Path(temporary)
     try:
         with os.fdopen(descriptor, "w") as stream:
             stream.write(content)
             stream.flush()
             os.fchmod(stream.fileno(), 0o644)
             os.fsync(stream.fileno())
-        os.replace(temporary, destination)
+        temporary_path.replace(destination)
     finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        if temporary_path.exists():
+            temporary_path.unlink()
 
 
-def collect(binary, destination):
-    """Execute the collect operation."""
+def collect(binary: str, destination: str) -> int:
+    """Collect one GPU metrics sample and publish the reviewed exposition."""
     success = 0
     metrics = ""
     try:
@@ -130,7 +131,7 @@ def collect(binary, destination):
         pass
     metrics += sample("socrat_gpu_collection_success", {}, success)
     metrics += sample("socrat_gpu_collection_timestamp_seconds", {}, time.time())
-    atomic_write(destination, metrics)
+    atomic_write(Path(destination), metrics)
     return success
 
 

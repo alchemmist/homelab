@@ -11,17 +11,24 @@ import http.cookiejar
 import json
 import secrets
 import struct
+import subprocess
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
+from typing import TYPE_CHECKING, cast, override
+
+if TYPE_CHECKING:
+    from email.message import Message
+
+HTTP_FORBIDDEN = 403
 
 root = Path.home() / ".cache/homelab-authentik"
 base = "https://auth.socrat.alchemmist.xyz"
 runtime = json.loads(
-    __import__("subprocess").check_output(
+    subprocess.check_output(
         [
             "ssh",
             "-o",
@@ -35,8 +42,8 @@ runtime = json.loads(
 )
 
 
-def admin(method, path, data=None):
-    """Perform the admin operation."""
+def admin(method: str, path: str, data: object = None) -> object:
+    """Perform one admin API operation and return its decoded reply."""
     req = urllib.request.Request(
         base + "/api/v3/" + path,
         method=method,
@@ -47,14 +54,25 @@ def admin(method, path, data=None):
         data=json.dumps(data).encode() if data is not None else None,
     )
     with urllib.request.urlopen(req, timeout=30) as r:
-        data = r.read()
-        return json.loads(data) if data else None
+        payload = r.read()
+        return json.loads(payload) if payload else None
+
+
+def _g(value: object) -> dict[str, object]:
+    """Narrow one decoded JSON document to a mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> list[object]:
+    """Narrow one decoded JSON document to a list."""
+    return cast("list[object]", value)
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     """Redirect handler that refuses to follow HTTP redirects."""
 
-    def redirect_request(self, *_args) -> None:
+    @override
+    def redirect_request(self, *_args: object) -> None:
         """Refuse redirects so credentials are never forwarded."""
         return
 
@@ -63,15 +81,15 @@ jar = http.cookiejar.CookieJar()
 opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), NoRedirect)
 
 
-def browser(url, data=None):
-    """Perform the HTTP request and return its response."""
+def browser(url: str, data: object = None) -> "tuple[int, Message[str, str], bytes]":
+    """Perform the HTTP request and return its status, headers and body."""
     headers = {"Content-Type": "application/json", "Referer": base + "/"}
     for c in jar:
         if "csrf" in c.name and c.domain in [
             "auth.socrat.alchemmist.xyz",
             ".socrat.alchemmist.xyz",
         ]:
-            headers["X-authentik-CSRF"] = c.value
+            headers["X-authentik-CSRF"] = cast("str", c.value)
     req = urllib.request.Request(
         url,
         headers=headers,
@@ -84,26 +102,29 @@ def browser(url, data=None):
         if e.code in [301, 302, 303, 307]:
             e.headers.replace_header("Location", urllib.parse.urljoin(url, e.headers["Location"]))
             return e.code, e.headers, b""
-        raise RuntimeError("Browser request failed with HTTP " + str(e.code)) from e
+        msg = "Browser request failed with HTTP " + str(e.code)
+        raise RuntimeError(msg) from e
 
 
 username = "identity-smoke-" + uuid.uuid4().hex[:10]
 password = secrets.token_urlsafe(32)
 group = next(
     g
-    for g in admin("GET", "core/groups/?name=homelab-observer")["results"]
-    if g["name"] == "homelab-observer"
+    for g in _l(_g(admin("GET", "core/groups/?name=homelab-observer"))["results"])
+    if _g(g)["name"] == "homelab-observer"
 )
-user = admin(
-    "POST",
-    "core/users/",
-    {
-        "username": username,
-        "name": "Temporary SSO acceptance probe",
-        "email": username + "@example.invalid",
-        "groups": [group["pk"]],
-        "is_active": True,
-    },
+user = _g(
+    admin(
+        "POST",
+        "core/users/",
+        {
+            "username": username,
+            "name": "Temporary SSO acceptance probe",
+            "email": username + "@example.invalid",
+            "groups": [_g(group)["pk"]],
+            "is_active": True,
+        },
+    )
 )
 try:
     admin(
@@ -140,6 +161,7 @@ try:
                 if kind == "redirect" or component == "xak-flow-redirect":
                     target = urllib.parse.urljoin(base, challenge.get("to", ""))
                     break
+                data: dict[str, object]
                 if component == "ak-stage-identification":
                     data = {"uid_field": username}
                 elif component == "ak-stage-password":
@@ -169,7 +191,8 @@ try:
                 elif component == "ak-stage-consent":
                     data = {"consent": True, "token": challenge.get("token")}
                 else:
-                    raise RuntimeError("Unhandled browser challenge: " + str(component))
+                    msg = "Unhandled browser challenge: " + str(component)
+                    raise RuntimeError(msg)
                 status, headers, body = browser(executor, data)
                 challenge = (
                     {"type": "redirect", "to": headers["Location"]}
@@ -184,7 +207,7 @@ try:
             if status in [301, 302, 303, 307]:
                 target = headers["Location"]
             elif "wiki.socrat.alchemmist.xyz" in urllib.parse.urljoin(base, target):
-                _, _, body = browser("https://wiki.socrat.alchemmist.xyz/api/auth/me")
+                body = browser("https://wiki.socrat.alchemmist.xyz/api/auth/me")[2]
                 profile = json.loads(body)
                 if profile.get("user", {}).get("username") != username:
                     msg = "Unexpected Wiki identity"
@@ -206,11 +229,12 @@ try:
                     msg = "Reader could write"
                     raise RuntimeError(msg)
                 except urllib.error.HTTPError as error:
-                    if error.code != 403:
+                    if error.code != HTTP_FORBIDDEN:
                         msg = "Unexpected write rejection status"
                         raise RuntimeError(msg) from error
                 print(
-                    "Wiki password + TOTP + consent + OIDC/PKCE passed; observer is reader; writes denied 403"
+                    "Wiki password + TOTP + consent + OIDC/PKCE passed; "
+                    "observer is reader; writes denied 403"
                 )
                 break
             else:
@@ -222,16 +246,17 @@ try:
 finally:
     admin("DELETE", "core/users/" + str(user["pk"]) + "/")
     print("Temporary Authentik acceptance identity removed")
-    import subprocess
-
     cleanup = """import json,sqlite3,sys
 c=sqlite3.connect('/data/accounts.sqlite3');c.execute('PRAGMA foreign_keys=ON')
 row=c.execute('SELECT id FROM users WHERE username=?',(target,)).fetchone()
 if row:
  user_id=row[0]
- assert target.startswith('identity-smoke-') and user_id not in ['ea7db81cbccae261e353dccf7f8d0dba','95244cc04462f8495845eadb65656f53']
+ assert target.startswith('identity-smoke-')
+ assert user_id not in ['ea7db81cbccae261e353dccf7f8d0dba','95244cc04462f8495845eadb65656f53']
  with c:
-  for table,column in [('sessions','user_id'),('api_tokens','user_id'),('user_preferences','user_id'),('oidc_accounts','user_id')]:c.execute('DELETE FROM '+table+' WHERE '+column+'=?',(user_id,))
+  for table,column in [('sessions','user_id'),('api_tokens','user_id'),
+   ('user_preferences','user_id'),('oidc_accounts','user_id')]:
+   c.execute('DELETE FROM '+table+' WHERE '+column+'=?',(user_id,))
   c.execute('DELETE FROM users WHERE id=?',(user_id,))
 print('Temporary Wiki acceptance profile removed')
 """
@@ -243,7 +268,8 @@ print('Temporary Wiki acceptance profile removed')
             "-o",
             "HostKeyAlias=[socrat.alchemmist.xyz]:2222",
             "socrat-0",
-            "env K3S_CONFIG_FILE=/dev/null kubectl -n wiki exec -i deployment/wiki-runtime-wiki -- python -",
+            "env K3S_CONFIG_FILE=/dev/null kubectl -n wiki exec -i "
+            "deployment/wiki-runtime-wiki -- python -",
         ],
         input=("target=" + repr(username) + "\n" + cleanup).encode(),
         check=True,

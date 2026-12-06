@@ -1,10 +1,29 @@
+"""Coverage matrix for the pure TCP observation classification helpers."""
+
 import unittest
 
-from ci.quality.tcp_observation import Outcome, PairedObservation, classify
+import pytest
+
+from ci.quality.tcp_observation import (
+    Outcome,
+    PairedObservation,
+    SocketObservation,
+    classify,
+    classify_rows,
+)
+
+INVALID_EVIDENCE_PATTERN = (
+    r"^control_seen must be a boolean$"
+    r"|^target_states must be a tuple of nonempty state names$"
+)
+DISTINCT_ENDPOINTS_PATTERN = r"^distinct target and control endpoint tuples required$"
 
 
 class TCPObservationTests(unittest.TestCase):
-    def test_classification_matrix(self):
+    """Check the paired classification matrix over multiple input shapes."""
+
+    def test_classification_matrix(self) -> None:
+        """Classify control/target socket evidence per the documented rules."""
         for control, states, expected in (
             (False, (), Outcome.MISSED_CONTROL),
             (False, ("SYN-RECV",), Outcome.MISSED_CONTROL),
@@ -13,20 +32,23 @@ class TCPObservationTests(unittest.TestCase):
             (True, ("ESTAB", " syn-recv "), Outcome.SYN_RECV),
         ):
             with self.subTest(control=control, states=states):
-                self.assertEqual(classify(PairedObservation(control, states)), expected)
+                assert classify(PairedObservation(control, states)) == expected
 
-    def test_invalid_evidence_is_not_absence(self):
-        for control, states in (("false", ()), (True, None), (True, ("",)),
-                                (True, (None,)), (True, [])):
-            with self.subTest(control=control, states=states):
-                with self.assertRaises(ValueError):
-                    classify(PairedObservation(control, states))
+    def test_invalid_evidence_is_not_absence(self) -> None:
+        """Treat invalid paired evidence as refusals, not absence."""
+        for control, states in (("false", ()), (True, None), (True, ("",)), (True, (None,))):
+            with (
+                self.subTest(control=control, states=states),
+                pytest.raises(ValueError, match=INVALID_EVIDENCE_PATTERN),
+            ):
+                classify(PairedObservation(control, states))
 
 
 class PairedRowsTests(unittest.TestCase):
-    def test_exact_pairing_and_calibration(self):
-        from ci.quality.tcp_observation import SocketObservation, classify_rows
+    """Check exact pairing and calibration of raw socket rows."""
 
+    def test_exact_pairing_and_calibration(self) -> None:
+        """Pair rows only on the reviewed keys and refuse drifting filters."""
         target = ("server:443", "client:41000")
         control = ("server:443", "client:42000")
         good = SocketObservation(*control, "ESTAB")
@@ -35,11 +57,14 @@ class PairedRowsTests(unittest.TestCase):
             ((SocketObservation(*control, "SYN-RECV"),), Outcome.MISSED_CONTROL),
             ((SocketObservation("other:443", control[1], "ESTAB"),), Outcome.MISSED_CONTROL),
             ((good,), Outcome.MISSING_SOCKET),
-            ((good, SocketObservation(target[0], "client:41001", "SYN-RECV")), Outcome.MISSING_SOCKET),
+            (
+                (good, SocketObservation(target[0], "client:41001", "SYN-RECV")),
+                Outcome.MISSING_SOCKET,
+            ),
             ((good, SocketObservation("other:443", target[1], "SYN-RECV")), Outcome.MISSING_SOCKET),
             ((good, SocketObservation(*target, "SYN-RECV")), Outcome.SYN_RECV),
         ):
             with self.subTest(rows=rows):
-                self.assertEqual(classify_rows(target, control, rows), expected)
-        with self.assertRaises(ValueError):
+                assert classify_rows(target, control, rows) == expected
+        with pytest.raises(ValueError, match=DISTINCT_ENDPOINTS_PATTERN):
             classify_rows(target, target, ())

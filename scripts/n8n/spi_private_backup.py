@@ -7,13 +7,14 @@ is possible for uninterruptible kernel I/O. Never invoke in HTTP worker threads.
 
 import argparse
 import os
+import pathlib
 import signal
 import sqlite3
 import sys
 import tempfile
 import time
 from collections.abc import Callable
-from typing import NamedTuple
+from typing import NamedTuple, cast
 
 
 class _BackupContext(NamedTuple):
@@ -45,10 +46,10 @@ def _open_connections(
 
 def _emit_backup(path: str, max_bytes: int, check: Callable[[], None]) -> None:
     """Stream the verified private backup to stdout in bounded deadline chunks."""
-    if os.path.getsize(path) > max_bytes:
+    if pathlib.Path(path).stat().st_size > max_bytes:
         msg = "backup size exceeded"
         raise RuntimeError(msg)
-    with open(path, "rb") as f:
+    with pathlib.Path(path).open("rb") as f:
         while True:
             check()
             chunk = f.read(64 * 1024)
@@ -66,12 +67,12 @@ def _close_resources(context: _BackupContext) -> list[BaseException]:
         try:
             if conn is not None:
                 conn.close()
-        except BaseException as exc:
+        except (sqlite3.Error, OSError) as exc:
             errors.append(exc)
     if context.fd is not None:
         try:
             os.close(context.fd)
-        except BaseException as exc:
+        except OSError as exc:
             errors.append(exc)
     return errors
 
@@ -83,15 +84,15 @@ def _unlink_output(path: str | None) -> list[BaseException]:
         return errors
     for suffix in ("", "-wal", "-shm", "-journal"):
         try:
-            os.unlink(path + suffix)
+            pathlib.Path(path + suffix).unlink()
         except FileNotFoundError:
             pass
-        except BaseException as exc:
+        except OSError as exc:
             errors.append(exc)
     return errors
 
 
-def _restore_alarm(mask: set[signal.Signals], context: _BackupContext) -> None:
+def _restore_alarm(mask: set[int | signal.Signals], context: _BackupContext) -> None:
     """Drain the one-shot alarm, then restore the prior handler and timer."""
     if signal.SIGALRM in signal.sigpending():
         signal.sigwait({signal.SIGALRM})
@@ -106,11 +107,11 @@ def _restore_alarm(mask: set[signal.Signals], context: _BackupContext) -> None:
 
 
 def _progress_guard(
-    check: Callable[[], None], page_size: object, max_bytes: object
+    check: Callable[[], None], page_size: int, max_bytes: int
 ) -> Callable[[int, int, int], None]:
     """Return the deadline- and size-enforcing progress callback."""
 
-    def progress(status, remaining, total) -> None:
+    def progress(_status: int, _remaining: int, total: int) -> None:
         check()
         if total * page_size > max_bytes:
             msg = "backup size exceeded"
@@ -119,7 +120,7 @@ def _progress_guard(
     return progress
 
 
-def _alarm_expired(*args: object) -> None:
+def _alarm_expired(*_args: object) -> None:
     """Fire the one-shot SIGALRM as a hard deadline."""
     signal.setitimer(signal.ITIMER_REAL, 0)
     msg = "backup deadline exceeded"
@@ -136,7 +137,12 @@ def _deadline_check(start: float, deadline_seconds: float) -> Callable[[], None]
     return check
 
 
-def backup(source, directory, max_bytes=512 * 1024 * 1024, deadline_seconds=60) -> None:
+def backup(
+    source: str,
+    directory: str,
+    max_bytes: int = 512 * 1024 * 1024,
+    deadline_seconds: float = 60,
+) -> None:
     """Stream a consistent SQLite backup to stdout within size and time bounds."""
     if os.environ.get("SPI_POSTGRES_URL"):
         msg = "SQLite is not the active SPI database"
@@ -145,7 +151,7 @@ def backup(source, directory, max_bytes=512 * 1024 * 1024, deadline_seconds=60) 
         msg = "invalid bounds"
         raise ValueError(msg)
     start = time.monotonic()
-    old_handler = signal.getsignal(signal.SIGALRM)
+    old_handler = cast("signal.Handlers", signal.getsignal(signal.SIGALRM))
     old_timer = signal.getitimer(signal.ITIMER_REAL)
     path = None
     fd = None
@@ -165,7 +171,8 @@ def backup(source, directory, max_bytes=512 * 1024 * 1024, deadline_seconds=60) 
         os.close(fd)
         fd = None
         src, dst = _open_connections(source, path, deadline_seconds)
-        page_size = src.execute("PRAGMA page_size").fetchone()[0]
+        page_row = src.execute("PRAGMA page_size").fetchone()
+        page_size = int(page_row[0])
         src.backup(
             dst,
             pages=128,
@@ -214,7 +221,7 @@ def main() -> None:
     a = p.parse_args()
     try:
         backup(a.source, a.private_pvc_directory, deadline_seconds=a.deadline_seconds)
-    except Exception:
+    except (ValueError, RuntimeError, TimeoutError, OSError, sqlite3.Error):
         # Do not expose SQLite messages, paths, source data or credentials.
         print("BACKUP_FAILED: output invalid; delete private host file", file=sys.stderr)
         # Avoid interpreter shutdown re-flushing a broken/blocked stdout pipe.

@@ -2,12 +2,17 @@
 
 import ast
 import http.client
+import http.server
 import importlib.util
 import subprocess
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import Mock, patch
+from typing import TYPE_CHECKING, cast, override
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
+
+if TYPE_CHECKING:
+    from unittest.mock import _patch_pass_arg
 
 import yaml
 
@@ -25,16 +30,35 @@ UNAVAILABLE_STATUS = 503
 spec = importlib.util.spec_from_file_location(
     "queue_web", ROOT / "charts/spi-triage/ui/queue_web.py"
 )
+assert spec is not None
+assert spec.loader is not None
 web = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(web)
 RealConnection = http.client.HTTPConnection
+
+
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one rendered document value to its mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _mappings(value: object) -> "list[dict[str, object]]":
+    """Narrow one rendered document value to its list of mappings."""
+    return cast("list[dict[str, object]]", value)
+
+
 RealAuthorization = web.Handler.authorization
 
 
 class QueueWebTests(unittest.TestCase):
     """Exercise the SPI queue web handler against rendered assets."""
 
+    auth_patch: "_patch_pass_arg[MagicMock | AsyncMock]"
+    server: http.server.ThreadingHTTPServer
+    thread: threading.Thread
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         cls.auth_patch = patch.object(web.Handler, "authorization", return_value=200)
         cls.auth_patch.start()
@@ -43,13 +67,20 @@ class QueueWebTests(unittest.TestCase):
         cls.thread.start()
 
     @classmethod
+    @override
     def tearDownClass(cls) -> None:
         cls.server.shutdown()
         cls.server.server_close()
         cls.thread.join(2)
         cls.auth_patch.stop()
 
-    def request(self, method="GET", path="/queue/", body=None, extra=None):
+    def request(
+        self,
+        method: str = "GET",
+        path: str = "/queue/",
+        body: "str | bytes | None" = None,
+        extra: "dict[str, str] | None" = None,
+    ) -> "tuple[int, dict[str, str], bytes]":
         headers = {
             "Host": "rustfs.socrat.alchemmist.xyz",
             "X-authentik-groups": "homelab-owner",
@@ -58,7 +89,11 @@ class QueueWebTests(unittest.TestCase):
         c = RealConnection("127.0.0.1", self.server.server_port, timeout=3)
         c.request(method, path, body=body, headers=headers)
         r = c.getresponse()
-        result = (r.status, dict(r.headers), r.read())
+        result: tuple[int, dict[str, str], bytes] = (
+            r.status,
+            dict(cast("dict[str, str]", r.headers)),
+            r.read(),
+        )
         c.close()
         return result
 
@@ -192,16 +227,17 @@ class QueueHelmTests(unittest.TestCase):
         )
         docs = list(yaml.safe_load_all(raw))
 
-        def get(kind, name):
-            return next(
+        def get(kind: str, name: str) -> dict[str, object]:
+            found = next(
                 d for d in docs if d and d["kind"] == kind and d["metadata"]["name"] == name
             )
+            return cast("dict[str, object]", found)
 
         ingress = get("Ingress", "spi-queue-ui")
-        assert ingress["spec"]["rules"][0]["host"] == "rustfs.socrat.alchemmist.xyz"
-        assert (
-            "traefik.ingress.kubernetes.io/router.middlewares"
-            not in ingress["metadata"]["annotations"]
+        first_rule = _g(_mappings(_g(ingress["spec"])["rules"])[0])
+        assert first_rule["host"] == "rustfs.socrat.alchemmist.xyz"
+        assert "traefik.ingress.kubernetes.io/router.middlewares" not in _g(
+            _g(ingress["metadata"])["annotations"]
         )
         # Cookie is verified directly at the same fixed TLS endpoint as Reader.
         tree = ast.parse((ROOT / "charts/spi-triage/ui/queue_web.py").read_text())
@@ -210,33 +246,37 @@ class QueueHelmTests(unittest.TestCase):
             for node in ast.walk(tree)
             if isinstance(node, ast.Constant) and isinstance(node.value, str)
         }
-        pod = get("Deployment", "spi-queue-ui")["spec"]["template"]["spec"]
+        deployment = get("Deployment", "spi-queue-ui")
+        pod = _g(_g(_g(deployment["spec"])["template"])["spec"])
         assert not pod["automountServiceAccountToken"]
         assert pod["nodeSelector"] == {"kubernetes.io/hostname": "socrat-3"}
-        container = pod["containers"][0]
-        assert "@sha256:4cd6a12" in container["image"]
+        container = _mappings(pod["containers"])[0]
+        assert "@sha256:4cd6a12" in cast("str", container["image"])
         assert "env" not in container
-        assert pod["volumes"][1]["secret"]["secretName"] == "spi-queue-control"
-        assert container["volumeMounts"][1]["mountPath"] == "/queue-control"
-        net = get("NetworkPolicy", "spi-queue-ui")["spec"]
-        assert (
-            net["ingress"][0]["from"][0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"]
-            == "traefik"
-        )
+        trust_volume = _g(_mappings(pod["volumes"])[1])
+        assert _g(trust_volume["secret"])["secretName"] == "spi-queue-control"
+        control_mount = _g(_mappings(container["volumeMounts"])[1])
+        assert control_mount["mountPath"] == "/queue-control"
+        net = _g(get("NetworkPolicy", "spi-queue-ui")["spec"])
+        net_ingress = _g(_mappings(net["ingress"])[0])
+        net_source = _g(_mappings(_g(net_ingress["from"]))[0])
+        selector = _g(_g(net_source["podSelector"])["matchLabels"])
+        assert selector["app.kubernetes.io/name"] == "traefik"
+        egress = _mappings(net["egress"])
         assert any(
-            target.get("podSelector", {}).get("matchLabels") == {"app": "spi-triage"}
-            for rule in net["egress"]
-            for target in rule["to"]
+            _g(target.get("podSelector", {})).get("matchLabels") == {"app": "spi-triage"}
+            for rule in egress
+            for target in _mappings(rule["to"])
         )
         cidrs = {
-            target["ipBlock"]["cidr"]
-            for rule in net["egress"]
-            for target in rule["to"]
+            cast("str", _g(target["ipBlock"])["cidr"])
+            for rule in egress
+            for target in _mappings(rule["to"])
             if "ipBlock" in target
         }
         assert cidrs == {"109.173.40.247/32", "109.120.141.60/32"}
-        for rule in net["egress"]:
-            if any("ipBlock" in target for target in rule["to"]):
+        for rule in egress:
+            if any("ipBlock" in target for target in _mappings(rule["to"])):
                 assert rule["ports"] == [{"port": 443, "protocol": "TCP"}]
 
 

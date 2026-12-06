@@ -12,10 +12,13 @@ import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
 
-LOGIN_BLOCK = """if [[ -o interactive && -z "${SSH_CONNECTION:-}" && -z "${SSH_TTY:-}" && "${TTY:-}" == /dev/tty1 && -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
-    exec /usr/local/bin/start-socrat-hyprland
-fi
-"""
+LOGIN_BLOCK = (
+    'if [[ -o interactive && -z "${SSH_CONNECTION:-}" && -z "${SSH_TTY:-}" '
+    '&& "${TTY:-}" == /dev/tty1 && -z "${WAYLAND_DISPLAY:-}" '
+    '&& -z "${DISPLAY:-}" ]]; then\n'
+    "    exec /usr/local/bin/start-socrat-hyprland\n"
+    "fi\n"
+)
 STARTUP_BLOCK = re.compile(
     r"(?m)^if [^\n]+\n[ \t]+exec (?:/usr/local/bin/start-socrat-hyprland|"
     r"~/\.local/bin/wlinitrc|/home/[^/\n]+/\.local/bin/wlinitrc)\nfi[ \t]*\n?"
@@ -33,7 +36,7 @@ LEGACY_PATHS = {
 }
 
 
-def rewrite_login(text, selected):
+def rewrite_login(text: str, *, selected: bool) -> str:
     """Document the rewrite login operation."""
     matches = list(STARTUP_BLOCK.finditer(text))
     if len(matches) > 1:
@@ -111,12 +114,16 @@ def _planned_login_edits(home: Path, login_file: str) -> list[tuple[str, Path, s
         if not path.exists() and filename != login_file:
             continue
         old = path.read_text() if path.exists() else ""
-        new = rewrite_login(old, filename == login_file)
+        new = rewrite_login(old, selected=filename == login_file)
         if old != new:
             with tempfile.NamedTemporaryFile(mode="w", suffix=".zsh") as candidate:
                 candidate.write(new)
                 candidate.flush()
-                result = subprocess.run(["/usr/bin/zsh", "-n", candidate.name], capture_output=True)
+                result = subprocess.run(
+                    ["/usr/bin/zsh", "-n", candidate.name],
+                    capture_output=True,
+                    check=False,
+                )
                 if result.returncode:
                     raise ValueError("Invalid zsh syntax in " + filename)
             edits.append((filename, path, new))
@@ -137,7 +144,7 @@ def _planned_idle_edit(home: Path) -> list[tuple[str, Path, str]]:
     return []
 
 
-def _obsolete_files(home: Path, cleanup: object) -> list[tuple[Path, str]]:
+def _obsolete_files(home: Path, *, cleanup: bool) -> list[tuple[Path, str]]:
     """List legacy configuration paths that the cleanup flag would archive."""
     obsolete = [
         (home / name, label)
@@ -180,14 +187,22 @@ def _apply_changes(
     }
 
 
-def configure(home, username, login_file, cleanup, disable_shutdown, *, check=False):
+def configure(
+    home: Path,
+    username: str,
+    login_file: str,
+    *,
+    cleanup: bool = False,
+    disable_shutdown: bool = False,
+    check: bool = False,
+) -> dict[str, object]:
     """Plan and optionally apply reviewed desktop startup profile changes."""
     user = _validated_account(username, home, login_file)
     home = home.resolve()
     edits = _planned_login_edits(home, login_file)
     if disable_shutdown:
         edits.extend(_planned_idle_edit(home))
-    obsolete = _obsolete_files(home, cleanup)
+    obsolete = _obsolete_files(home, cleanup=cleanup)
     if not edits and not obsolete:
         return {"changed": False, "profiles": [], "archived": []}
     if check:
@@ -215,8 +230,8 @@ def main() -> None:
                 args.home,
                 args.user,
                 args.login_file,
-                args.remove_selector,
-                args.disable_idle_shutdown,
+                cleanup=args.remove_selector,
+                disable_shutdown=args.disable_idle_shutdown,
                 check=args.check,
             )
         )

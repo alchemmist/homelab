@@ -6,16 +6,34 @@ import os
 import sqlite3
 import unittest
 from pathlib import Path
-from typing import Never, TypedDict
+from typing import TYPE_CHECKING, ClassVar, Never, TypedDict, cast
 from unittest.mock import Mock, patch
 
 import pytest
 
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
+
 ROOT = Path(__file__).resolve().parents[2]
+TRUSTED_ROTATION_MINUTES = "1"
 SOURCE = ROOT / "deploy/platform/rancher/public-entry/files/observer_membership.py"
 spec = importlib.util.spec_from_file_location("observer_membership", SOURCE)
+assert spec is not None
+assert spec.loader is not None
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
+
+EXPECTED_SNAPSHOT_CALLS = 2
+
+
+def is_denied(*_args: object) -> bool:
+    """Admit nothing: the identity provider reports no reviewed membership."""
+    return False
+
+
+def is_admitted(*_args: object) -> bool:
+    """Admit every subject: the identity provider confirms the observer grant."""
+    return True
 
 
 class Attribute(TypedDict):
@@ -55,7 +73,7 @@ class MembershipTests(unittest.TestCase):
         """Replace only the observer group through compare-and-swap operations."""
         users, attrs, auth = fixture()
         before = copy.deepcopy(attrs)
-        operations = m.rancher_plan(users, attrs, auth, lambda *a: False)
+        operations = m.rancher_plan(users, attrs, auth, is_denied)
         assert attrs == before
         name, ops = operations[0]
         assert name == "u-fixture"
@@ -72,7 +90,7 @@ class MembershipTests(unittest.TestCase):
             users, attrs, auth = fixture(subject)
             allowed: list[str] = auth["allowedPrincipalIds"]
             allowed.append(m.PREFIX + subject)
-            assert m.rancher_plan(users, attrs, auth, lambda *a: False) == []
+            assert m.rancher_plan(users, attrs, auth, is_denied) == []
 
     def test_only_observer_group_changes_and_other_groups_survive(self) -> None:
         """Drop or add only the observer group and retain an unrelated group."""
@@ -81,10 +99,10 @@ class MembershipTests(unittest.TestCase):
             "metadata": {"name": "genericoidc_group://other-reviewed-group"}
         }
         attrs[0]["GroupPrincipals"]["genericoidc"]["Items"].append(other)
-        ops = m.rancher_plan(users, attrs, auth, lambda *a: False)[0][1]
+        ops = m.rancher_plan(users, attrs, auth, is_denied)[0][1]
         assert ops[-1]["value"] == [other]
         attrs[0]["GroupPrincipals"]["genericoidc"]["Items"] = [other]
-        ops = m.rancher_plan(users, attrs, auth, lambda *a: True)[0][1]
+        ops = m.rancher_plan(users, attrs, auth, is_admitted)[0][1]
         assert ops[-1]["value"][0] == other
         assert ops[-1]["value"][1]["metadata"]["name"] == m.PRINCIPAL
 
@@ -92,27 +110,37 @@ class MembershipTests(unittest.TestCase):
         """Remove the cached observer grant when Rancher admission is closed."""
         users, attrs, auth = fixture()
         auth["allowedPrincipalIds"].remove(m.PRINCIPAL)
-        assert m.rancher_plan(users, attrs, auth, lambda *a: True)[0][1][-1]["value"] == []
+        assert m.rancher_plan(users, attrs, auth, is_admitted)[0][1][-1]["value"] == []
 
     def test_no_native_user_provisioning_and_noop_when_converged(self) -> None:
         """Do not provision users and do nothing once the cache matches admission."""
         users, attrs, auth = fixture()
-        assert m.rancher_plan(users, attrs, auth, lambda *a: True) == []
-        assert m.rancher_plan([], attrs, auth, lambda *a: True) == []
+        assert m.rancher_plan(users, attrs, auth, is_admitted) == []
+        assert m.rancher_plan([], attrs, auth, is_admitted) == []
 
     def test_wrong_subject_duplicate_and_malformed_cache_stop(self) -> None:
         """Stop on a mismatched, duplicate, or malformed observer cache."""
-        for change in [
-            lambda a: a["ExtraByProvider"]["genericoidc"].update(principalid=["wrong"]),
-            lambda a: a["GroupPrincipals"]["genericoidc"]["Items"].append(
+
+        def wrong_subject(a: Attribute) -> None:
+            """Cache a mismatched observer principal."""
+            a["ExtraByProvider"]["genericoidc"].update(principalid=["wrong"])
+
+        def duplicate_item(a: Attribute) -> None:
+            """Duplicate the cached observer item."""
+            a["GroupPrincipals"]["genericoidc"]["Items"].append(
                 copy.deepcopy(a["GroupPrincipals"]["genericoidc"]["Items"][0])
-            ),
-            lambda a: a["GroupPrincipals"]["genericoidc"].update(Items="wrong"),
-        ]:
+            )
+
+        def malformed_items(a: Attribute) -> None:
+            """Replace the cached items with a malformed value."""
+            malformed = cast("dict[str, object]", a["GroupPrincipals"]["genericoidc"])
+            malformed.update(Items="wrong")
+
+        for change in [wrong_subject, duplicate_item, malformed_items]:
             users, attrs, auth = fixture()
             change(attrs[0])
             with pytest.raises(RuntimeError):
-                m.rancher_plan(users, attrs, auth, lambda *a: False)
+                m.rancher_plan(users, attrs, auth, is_denied)
 
     def test_unrelated_legacy_orphan_is_preserved_and_does_not_block_current_viewer(
         self,
@@ -129,7 +157,7 @@ class MembershipTests(unittest.TestCase):
             "GroupPrincipals": {},
         }
         before = copy.deepcopy(legacy_attr)
-        ops = m.rancher_plan([legacy_user, *users], [legacy_attr, *attrs], auth, lambda *a: False)
+        ops = m.rancher_plan([legacy_user, *users], [legacy_attr, *attrs], auth, is_denied)
         assert len(ops) == 1
         assert ops[0][0] == "u-fixture"
         assert legacy_attr == before
@@ -138,7 +166,7 @@ class MembershipTests(unittest.TestCase):
         """Propagate an identity failure before any cache mutation is planned."""
         users, attrs, auth = fixture()
 
-        def failed(*_args) -> Never:
+        def failed(*_args: str) -> Never:
             msg = "IdP unavailable"
             raise RuntimeError(msg)
 
@@ -169,19 +197,21 @@ class MembershipTests(unittest.TestCase):
             """Wiki store double with owner accounts and session lookups."""
 
             oidc_enabled = True
-            local_owners = {"owner"}
+            local_owners: ClassVar[set[str]] = {"owner"}
 
-            def connect(self):
-                return db
+            def connect(self) -> "AbstractContextManager[object]":
+                """Return the shared wiki database handle."""
+                return cast("AbstractContextManager[object]", db)
 
-            def session(self, token):
+            def session(self, subject: str) -> dict[str, object] | None:
+                """Map one session subject to its wiki role document."""
                 return {
                     "user": {
-                        "id": token,
+                        "id": subject,
                         "role": "admin"
-                        if token == "owner"
+                        if subject == "owner"
                         else "editor"
-                        if token == "editor"
+                        if subject == "editor"
                         else "reader",
                     }
                 }
@@ -228,7 +258,7 @@ class MembershipTests(unittest.TestCase):
         assert not reader.admitted("missing", {"homelab-observer"})
         reader.users["subject"]["is_active"] = False
         assert not reader.admitted("subject", {"homelab-observer"})
-        assert reader.rows.call_count == 2
+        assert reader.rows.call_count == EXPECTED_SNAPSHOT_CALLS
 
     def test_grafana_roles_are_explicit_without_unadmitted_viewer_fallback(
         self,
@@ -240,12 +270,12 @@ class MembershipTests(unittest.TestCase):
             "grafana"
         ]["env"]
         b = yaml.safe_load((ROOT / "charts/grafana/values.yaml").read_text())["grafana"]["env"]
-        for env in [a, b]:
-            assert env["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT"] == "true"
-            assert env["GF_AUTH_TOKEN_ROTATION_INTERVAL_MINUTES"] == "1"
-            assert "groups" in env["GF_AUTH_GENERIC_OAUTH_SCOPES"].split()
-            assert env["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"].endswith("|| ''")
-            assert "'homelab-observer'" in env["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
+        for setting in [a, b]:
+            assert setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT"] == "true"
+            assert setting["GF_AUTH_TOKEN_ROTATION_INTERVAL_MINUTES"] == TRUSTED_ROTATION_MINUTES
+            assert "groups" in setting["GF_AUTH_GENERIC_OAUTH_SCOPES"].split()
+            assert setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"].endswith("|| ''")
+            assert "'homelab-observer'" in setting["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
         assert (
             a["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]
             == b["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH"]

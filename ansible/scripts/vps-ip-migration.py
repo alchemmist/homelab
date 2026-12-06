@@ -253,6 +253,7 @@ def repository(
     root: Path,
     old: str,
     new: str,
+    *,
     apply: Apply = False,
     backup_root: str | Path | None = None,
 ) -> dict[str, object]:
@@ -617,7 +618,9 @@ def main() -> int:
             if args.root is None:
                 msg = "Repository root is required"
                 raise MigrationError(msg)
-            report = repository(args.root, args.old_ip, args.new_ip, args.apply, args.backup_root)
+            report = repository(
+                args.root, args.old_ip, args.new_ip, apply=args.apply, backup_root=args.backup_root
+            )
         else:
             report = host(
                 args.host,

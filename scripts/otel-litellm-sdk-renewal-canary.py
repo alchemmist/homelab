@@ -5,6 +5,13 @@ of SSLContext.load_cert_chain records only the public PEM hash; normal certifica
 loading/verification is never replaced. Model responses are synthetic mocks.
 """
 
+from typing import TYPE_CHECKING, cast, override
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
+
+    from opentelemetry.sdk.trace import TracerProvider
+
 import contextlib
 import hashlib
 import io
@@ -21,13 +28,16 @@ MARKERS = [
     "OTEL_CANARY_PRIVATE_RESPONSE_MUST_NOT_BE_CAPTURED",
     "otel-canary-not-a-real-credential",
 ]
+MIN_ENDED_SPANS = 4
 
 
-def certificate_hash():
+def certificate_hash() -> str:
+    """Return the current SHA-256 fingerprint of the mounted leaf certificate."""
     return hashlib.sha256(Path("/etc/otel-client/tls.crt").read_bytes()).hexdigest()
 
 
-def record(value) -> None:
+def record(value: "Mapping[str, object]") -> None:
+    """Persist one canary progress document to the progress sidecar file."""
     temporary = PROGRESS.with_suffix(".new")
     temporary.write_text(json.dumps(value))
     temporary.replace(PROGRESS)
@@ -39,25 +49,79 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
+def await_projected_leaf(*, previous: str) -> str:
+    """Wait until the projected mirror leaf replaces the previous hash."""
+    deadline = time.monotonic() + 300
+    while time.monotonic() < deadline:
+        observed_hash = certificate_hash()
+        if observed_hash != previous:
+            return observed_hash
+        time.sleep(2)
+    message = "Projected mirror leaf did not change before deadline"
+    raise ValueError(message)
+
+
+def make_audit(audit: "dict[str, object]") -> "type":
+    """Build the span processor recording doubled spans and marker leakage."""
+    from opentelemetry.sdk.trace import ReadableSpan, SpanProcessor
+
+    class PrivacyAudit(SpanProcessor):
+        @override
+        def on_start(self, span: object, parent_context: object = None) -> None:
+            """Nothing to record at span start."""
+
+        @override
+        def on_end(self, span: ReadableSpan) -> None:
+            """Count ended spans and flag leaked synthetic markers."""
+            ended: int = int(cast("int", audit["endedSpans"]))
+            audit["endedSpans"] = ended + 1
+            if any(marker in span.to_json() for marker in MARKERS):
+                audit["sensitiveSyntheticContentFoundAtSource"] = True
+
+        @override
+        def shutdown(self) -> None:
+            """Nothing to flush or close."""
+
+        @override
+        def force_flush(self, timeout_millis: int = 30000) -> bool:
+            """Nothing queued; the audit records eagerly."""
+            return True
+
+    return PrivacyAudit
+
+
 def run() -> None:
+    """Prove the same native SDK instance reloads a rotated client leaf."""
     logging.disable(logging.CRITICAL)
     require(
         os.environ.get("OTEL_EXPORTER_OTLP_HEADERS", "").lower() == "connection=close",
         "Fresh native HTTP client handshakes required for leaf reload proof",
     )
-    loaded = []
+    loaded: list[str] = []
     original_loader = ssl.SSLContext.load_cert_chain
 
-    def observe_loader(context, certfile, keyfile=None, password=None) -> None:
+    def observe_loader(
+        context: ssl.SSLContext,
+        certfile: "str | os.PathLike[str]",
+        keyfile: "str | bytes | os.PathLike[str] | None" = None,
+        password: "str | bytes | bytearray | Callable[[], str | bytes | bytearray] | None" = None,
+    ) -> object:
+        """Observe one native client leaf load, hashing the public PEM only."""
         public_hash = hashlib.sha256(Path(certfile).read_bytes()).hexdigest()
         result = original_loader(context, certfile, keyfile, password)
         loaded.append(public_hash)
         return result
 
-    def wrapped_loader(*args: object, **kwargs: object) -> None:
-        observe_loader(*args, **kwargs)
+    def wrapped_loader(
+        context: ssl.SSLContext,
+        certfile: "str | os.PathLike[str]",
+        keyfile: "str | bytes | os.PathLike[str] | None" = None,
+        password: "str | bytes | bytearray | Callable[[], str | bytes | bytearray] | None" = None,
+    ) -> None:
+        """Load the client leaf while the observation records the public hash."""
+        observe_loader(context, certfile, keyfile, password)
 
-    ssl.SSLContext.load_cert_chain = wrapped_loader
+    object.__setattr__(ssl.SSLContext, "load_cert_chain", wrapped_loader)
     with (
         contextlib.redirect_stdout(io.StringIO()),
         contextlib.redirect_stderr(io.StringIO()),
@@ -65,7 +129,6 @@ def run() -> None:
         import litellm
         from litellm.integrations.opentelemetry import OpenTelemetry
         from opentelemetry import trace
-        from opentelemetry.sdk.trace import SpanProcessor
         from opentelemetry.trace import Status, StatusCode
 
         litellm.turn_off_message_logging = True
@@ -75,32 +138,20 @@ def run() -> None:
             not handler.config.enable_metrics and not handler.config.enable_events,
             "SDK metrics/events must remain disabled",
         )
-        audit = {"endedSpans": 0, "sensitiveSyntheticContentFoundAtSource": False}
-
-        class PrivacyAudit(SpanProcessor):
-            def on_start(self, span, parent_context=None) -> None:
-                pass
-
-            def on_end(self, span) -> None:
-                audit["endedSpans"] += 1
-                if any(marker in span.to_json() for marker in MARKERS):
-                    audit["sensitiveSyntheticContentFoundAtSource"] = True
-
-            def shutdown(self) -> None:
-                pass
-
-            def force_flush(self, timeout_millis=30000) -> bool:
-                return True
-
-        provider = handler._tracer_provider
-        provider.add_span_processor(PrivacyAudit())
+        audit: dict[str, object] = {
+            "endedSpans": 0,
+            "sensitiveSyntheticContentFoundAtSource": False,
+        }
+        provider = cast("TracerProvider", vars(handler)["_tracer_provider"])
+        provider.add_span_processor(make_audit(audit)())
         litellm.callbacks = [handler]
         tracer = trace.get_tracer("homelab.synthetic.sdk-leaf-renewal")
         traces = []
 
         def completion() -> None:
             with tracer.start_as_current_span("homelab.synthetic.litellm-sdk-validation") as parent:
-                parent.set_attribute("homelab.synthetic", True)
+                is_synthetic = True
+                parent.set_attribute("homelab.synthetic", is_synthetic)
                 parent.set_status(Status(StatusCode.ERROR, "synthetic mandatory-sampling canary"))
                 entry = {
                     "traceId": format(parent.get_span_context().trace_id, "032x"),
@@ -130,25 +181,17 @@ def run() -> None:
                 "traces": traces,
             }
         )
-        deadline = time.monotonic() + 300
-        while time.monotonic() < deadline:
-            new = certificate_hash()
-            if new != old:
-                break
-            time.sleep(2)
-        else:
-            message = "Projected mirror leaf did not change before deadline"
-            raise ValueError(message)
+        new = await_projected_leaf(previous=old)
         # The provider/exporter/session was not recreated between batches.
         completion()
         require(
             new in loaded
-            and handler._tracer_provider is provider
+            and vars(handler)["_tracer_provider"] is provider
             and not audit["sensitiveSyntheticContentFoundAtSource"]
-            and audit["endedSpans"] >= 4,
+            and cast("int", audit["endedSpans"]) >= MIN_ENDED_SPANS,
             "Same-instance native SDK credential reload/source privacy failed",
         )
-    ssl.SSLContext.load_cert_chain = original_loader
+    object.__setattr__(ssl.SSLContext, "load_cert_chain", original_loader)
     result = {
         "success": True,
         "sameNativeSdkProviderAndExporterInstance": True,

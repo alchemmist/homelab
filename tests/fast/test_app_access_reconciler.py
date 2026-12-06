@@ -1,20 +1,41 @@
 """Pure app access reconciler checks; no credentials or live calls."""
 
 import copy
+import importlib.util
 import io
 import json
 import sys
 import tempfile
+import textwrap
 import unittest
+from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
+from types import CodeType, FunctionType, SimpleNamespace
 from typing import NotRequired, TypedDict, cast
 from unittest.mock import patch
 
+import pytest
+
 FILES = Path(__file__).resolve().parents[2] / "ansible/roles/authentik/files"
 sys.path.insert(0, str(FILES))
-import pytest
-import reconcile_app_access as access
+spec = importlib.util.spec_from_file_location(
+    "reconcile_app_access", FILES / "reconcile_app_access.py"
+)
+if spec is None or spec.loader is None:
+    failure = "reconcile app access helper missing or unloadable"
+    raise SystemExit(failure)
+access = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(access)
+
+
+def mapping_fn(expression: str, namespace: dict[str, object]) -> Callable[[], dict[str, object]]:
+    """Compile the rendered alias mapping like the Authentik python policy engine."""
+    code: CodeType = compile(
+        "def mapping():\n" + textwrap.indent(expression, "    "), "<mapping>", "exec"
+    )
+    namespace["__builtins__"] = {"set": set, "sorted": sorted}
+    body = code.co_consts[0]
+    return cast("Callable[[], dict[str, object]]", FunctionType(cast("CodeType", body), namespace))
 
 
 class CatalogApp(TypedDict):
@@ -34,7 +55,10 @@ def fixture() -> tuple[
         "pk": "profile",
         "name": "authentik default OAuth Mapping: OpenID 'profile'",
         "scope_name": "profile",
-        "expression": 'return {"groups": [group.name for group in request.user.groups.all()], "name": request.user.name}',
+        "expression": (
+            'return {"groups": [group.name for group in request.user.groups.all()], '
+            '"name": request.user.name}'
+        ),
     }
     state = {
         "core/groups/": [owner],
@@ -72,13 +96,16 @@ def fixture() -> tuple[
 class FakeAPI:
     """In-memory stand-in for the reconciler's HTTP API client."""
 
-    def __init__(self, state) -> None:
+    def __init__(self, state: dict[str, list[dict[str, object]]]) -> None:
+        """Seed the in-memory API state from the fixture's inventory shape."""
         self.state = copy.deepcopy(state)
         self.writes: list[tuple[str, str, object]] = []
 
-    def __call__(self, method, path, payload=None) -> dict[str, object]:
+    def __call__(
+        self, method: str, path: str, payload: dict[str, object] | None = None
+    ) -> dict[str, object]:
         """Dispatch a fake Authentik API request against the in-memory state."""
-        base = path.split("?")[0]
+        base = path.split("?", maxsplit=1)[0]
         if method == "GET":
             if base.startswith("providers/oauth2/") and base != "providers/oauth2/":
                 return copy.deepcopy(
@@ -90,24 +117,25 @@ class FakeAPI:
                 )
             rows = copy.deepcopy(self.state[base])
             if "?target=" in path:
-                target = path.split("?target=")[1].split("&")[0]
+                target = path.split("?target=")[1].split("&", maxsplit=1)[0]
                 rows = [r for r in rows if r["target"] == target]
             return {"results": rows, "pagination": {"next": None}}
         self.writes.append((method, path, payload))
+        body = cast("dict[str, object]", payload)
         if method == "POST":
-            made = dict(payload, pk="created-" + str(len(self.writes)))
+            made = {**body, "pk": "created-" + str(len(self.writes))}
             if base == "policies/bindings/":
                 made.update(user=None, policy=None, expires=None)
             self.state[base].append(made)
             return copy.deepcopy(made)
         pk = int(base.split("/")[2])
         item = next(p for p in self.state["providers/oauth2/"] if p["pk"] == pk)
-        item.update(payload)
+        item.update(body)
         for app in self.state["core/applications/"]:
             if app["provider"] == pk:
                 app["provider_obj"] = copy.deepcopy(item)
         # PATCH may return a reduced serializer; verify with a fresh detail GET.
-        return {"pk": pk, **copy.deepcopy(payload)}
+        return {"pk": pk, **copy.deepcopy(body)}
 
 
 class AppAccessTests(unittest.TestCase):
@@ -120,7 +148,7 @@ class AppAccessTests(unittest.TestCase):
             credential = root / "credentials.json"
             credential.write_text(json.dumps({"AUTHENTIK_BOOTSTRAP_TOKEN": "fake-test-only"}))
             credential.chmod(0o600)
-            fake = SimpleNamespace(open=lambda *a, **kw: io.BytesIO(b'{"pk": 3}'))
+            fake = SimpleNamespace(open=lambda *_a, **_kw: io.BytesIO(b'{"pk": 3}'))
             with patch.object(access.urllib.request, "build_opener", return_value=fake):
                 api = access.api_for(root)
             assert api("GET", "providers/oauth2/3/") == {"pk": 3}
@@ -133,7 +161,7 @@ class AppAccessTests(unittest.TestCase):
         """Default scope selection stays within standard mappings."""
         from app_iam import standard_scope_ids
 
-        scopes = [
+        scopes: list[dict[str, object]] = [
             {
                 "pk": name,
                 "scope_name": name,
@@ -228,21 +256,18 @@ class AppAccessTests(unittest.TestCase):
             {"app-example-user": ["legacy-example-user"]},
         )
         groups = [SimpleNamespace(name="app-example-user")]
-        namespace = {
+        namespace: dict[str, object] = {
             "request": SimpleNamespace(
                 user=SimpleNamespace(name="Person", ak_groups=SimpleNamespace(all=lambda: groups))
             )
         }
-        exec(
-            "def mapping():\n" + "\n".join("    " + line for line in expression.splitlines()),
-            namespace,
-        )
-        assert namespace["mapping"]()["groups"] == [
+        mapping = mapping_fn(expression, namespace)
+        assert mapping()["groups"] == [
             "app-example-user",
             "legacy-example-user",
         ]
         assert [g.name for g in groups] == ["app-example-user"]
-        assert "homelab-owner" not in namespace["mapping"]()["groups"]
+        assert "homelab-owner" not in cast("list[str]", mapping()["groups"])
         with pytest.raises(RuntimeError):
             access.group_expression({"app-example-user": ["homelab-owner"]})
 
@@ -250,7 +275,7 @@ class AppAccessTests(unittest.TestCase):
         """Applying a plan is idempotent and preserves owners and bindings."""
         state, catalog = fixture()
         api = FakeAPI(state)
-        receipts = {}
+        receipts: dict[str, object] = {}
         state = access.inventory(api)
         plan = access.build_plan(state, catalog)
         count = access.execute(
@@ -266,7 +291,7 @@ class AppAccessTests(unittest.TestCase):
         assert access.build_plan(access.inventory(api), catalog)["operations"] == []
         assert api.state["core/groups/"][0] == state["core/groups/"][0]
         assert api.state["policies/bindings/"][0] == state["policies/bindings/"][0]
-        assert receipts["verified.json"]["idempotent"]
+        assert cast("dict[str, object]", receipts["verified.json"])["idempotent"]
 
     def test_drift_stops_before_write(self) -> None:
         """Detected drift halts execution before any write is issued."""
@@ -275,7 +300,7 @@ class AppAccessTests(unittest.TestCase):
         plan = access.build_plan(state, catalog)
         api.state["core/applications/"][0]["policy_engine_mode"] = "all"
         with pytest.raises(RuntimeError):
-            access.execute(api, state, catalog, plan["sha256"], lambda *args: None)
+            access.execute(api, state, catalog, plan["sha256"], lambda *_args: None)
         assert api.writes == []
 
     def test_alias_scopes_attached_before_admission_and_idempotent(self) -> None:
@@ -294,7 +319,7 @@ class AppAccessTests(unittest.TestCase):
             "provider",
             "binding",
         ]
-        access.execute(api, state, catalog, plan["sha256"], lambda *args: None)
+        access.execute(api, state, catalog, plan["sha256"], lambda *_args: None)
         assert access.build_plan(access.inventory(api), catalog)["operations"] == []
 
 

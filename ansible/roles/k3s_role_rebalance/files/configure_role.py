@@ -10,9 +10,11 @@ from pathlib import Path
 
 import yaml
 
+CONFIG_MODE = 0o600
 
-def configure(args):
-    """Document the configure operation."""
+
+def configure(args: argparse.Namespace) -> "dict[str, object]":
+    """Reconcile one node's k3s config toward the desired role settings."""
     path = Path(args.config)
     if path.is_symlink():
         msg = "config must not be a symlink"
@@ -22,7 +24,7 @@ def configure(args):
     current = yaml.safe_load(original) or {}
     if not isinstance(current, dict):
         msg = "config must be a YAML mapping"
-        raise ValueError(msg)
+        raise TypeError(msg)
     desired = dict(current)
     for key in (
         "cluster-init",
@@ -53,16 +55,17 @@ def configure(args):
         msg = "tls-san must contain strings"
         raise ValueError(msg)
     desired["tls-san"] = list(dict.fromkeys([*sans, args.advertise_ip, "127.0.0.1"]))
-    changed = desired != current or not exists or stat.S_IMODE(path.stat().st_mode) != 0o600
-    result = {"changed": changed, "backup": None}
+    mode_changed = stat.S_IMODE(path.stat().st_mode) != CONFIG_MODE
+    changed = desired != current or not exists or mode_changed
+    result: dict[str, object] = {"changed": changed, "backup": None}
     if not changed or args.check:
         return result
     encoded = yaml.safe_dump(desired, sort_keys=False).encode()
-    result["backup"] = _write_desired(path, original, encoded, exists)
+    result["backup"] = _write_desired(path, original, encoded, exists=exists)
     return result
 
 
-def _write_desired(path, original, encoded, exists):
+def _write_desired(path: Path, original: bytes, encoded: bytes, *, exists: bool) -> "str | None":
     """Atomically install the new config; return the backup file name, if any."""
     backup = None
     if exists:
@@ -72,25 +75,26 @@ def _write_desired(path, original, encoded, exists):
             stream.flush()
             os.fsync(stream.fileno())
     fd, temporary = tempfile.mkstemp(prefix="." + path.name + ".", dir=path.parent)
+    temporary_path = Path(temporary)
     try:
         with os.fdopen(fd, "wb") as stream:
             stream.write(encoded)
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, path)
+        temporary_path.replace(path)
         directory_fd = os.open(path.parent, os.O_RDONLY)
         try:
             os.fsync(directory_fd)
         finally:
             os.close(directory_fd)
     finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        if temporary_path.exists():
+            temporary_path.unlink()
     return Path(backup).name if backup else None
 
 
 def main() -> int:
-    """Document the main operation."""
+    """Parse role arguments and apply one config reconciliation."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--config", required=True)
     parser.add_argument("--role", choices=("server", "control-plane"), required=True)
@@ -103,7 +107,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         result = configure(args)
-    except (OSError, ValueError, yaml.YAMLError) as error:
+    except (OSError, TypeError, ValueError, yaml.YAMLError) as error:
         print(json.dumps({"error": type(error).__name__}), file=sys.stderr)
         return 1
     print(json.dumps(result))

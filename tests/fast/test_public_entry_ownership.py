@@ -5,7 +5,7 @@ import hashlib
 import json
 import subprocess
 import unittest
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 from unittest.mock import patch
 
 import pytest
@@ -57,11 +57,7 @@ class _HandoffResource(TypedDict):
 
 def _blob_id(data: bytes) -> str:
     """Calculate the local historical blob identity; do not write or fetch Git objects."""
-    return (
-        subprocess.check_output(["git", "hash-object", "--stdin"], input=data)
-        .decode()
-        .strip()
-    )
+    return subprocess.check_output(["git", "hash-object", "--stdin"], input=data).decode().strip()
 
 
 def _project_field(
@@ -76,10 +72,29 @@ def _project_field(
             assert isinstance(document, dict)
             document = document[key]
     assert isinstance(document, dict)
-    assert document[path[-1]] == current, (
-        "Live status proxy boundary differs from its owner"
-    )
+    assert document[path[-1]] == current, "Live status proxy boundary differs from its owner"
     document[path[-1]] = original
+
+
+def _resource(document: object) -> "_HandoffResource":
+    """Return the assert-verified migration resource view of one rendered document."""
+    assert isinstance(document, dict)
+    resource: _HandoffResource = cast("_HandoffResource", document)
+    return resource
+
+
+def _mapping(value: object) -> "dict[str, object]":
+    """Return the assert-verified mapping view of a rendered document value."""
+    assert isinstance(value, dict)
+    mapping: dict[str, object] = value
+    return mapping
+
+
+def _sequence(value: object) -> "list[object]":
+    """Return the assert-verified list view of a rendered document value."""
+    assert isinstance(value, list)
+    sequence: list[object] = value
+    return sequence
 
 
 def _status_handoff(resource: _HandoffResource) -> _HandoffResource:
@@ -104,9 +119,7 @@ def _status_handoff(resource: _HandoffResource) -> _HandoffResource:
         ).read_bytes()
         assert _blob_id(original) == "40a9cac2fe30cf52ad89785f940c73cc49f5655c"
         if resource["kind"] == "ConfigMap":
-            _project_field(
-                result, ("data", "nginx.conf"), current.decode(), original.decode()
-            )
+            _project_field(result, ("data", "nginx.conf"), current.decode(), original.decode())
         else:
             _project_field(
                 result,
@@ -166,14 +179,16 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
             b"    absolute_redirect off;\n"
         )
         assert current.count(b"    listen 8080;\n" + insertion) == 1
-        retired = b'  server {\n    listen 8080 default_server;\n    default_type application/json;\n    return 410 \'{"error":"numbered public Syncthing GUI retired"}\';\n  }\n'
+        retired = (
+            b"  server {\n    listen 8080 default_server;\n"
+            b"    default_type application/json;\n"
+            b'    return 410 \'{"error":"numbered public Syncthing GUI retired"}\';\n  }\n'
+        )
         assert current.count(retired) == 1
         original = current.replace(insertion, b"").replace(retired, b"")
         result = copy.deepcopy(resource)
         if resource["kind"] == "ConfigMap":
-            _project_field(
-                result, ("data", "nginx.conf"), current.decode(), original.decode()
-            )
+            _project_field(result, ("data", "nginx.conf"), current.decode(), original.decode())
         else:
             _project_field(
                 result,
@@ -185,23 +200,21 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
     if name not in {"public-web-grafana-policy", "public-web-grafana-proxy"}:
         return resource
     base = "deploy/platform/grafana/public-entry/files/"
-    current = {
+    current_files = {
         key: (ROOT / base / key).read_bytes()
         for key in ("grafana-policy.conf", "traffic-light-inset.js")
     }
     # Materialize existing reviewed inputs, not a new current-state baseline.
     # CI must not depend on historical path availability in its checkout.
-    original = {
-        key: (
-            ROOT / "tests/fixtures/public-entry-handoff-inputs" / (key + ".txt")
-        ).read_bytes()
-        for key in current
+    original_files = {
+        key: (ROOT / "tests/fixtures/public-entry-handoff-inputs" / (key + ".txt")).read_bytes()
+        for key in current_files
     }
     pins = {
         "grafana-policy.conf": "843f21304c914bf70378b71e8c05172d83bd1f75",
         "traffic-light-inset.js": "27ec9fe426ee10f74d35bc7be55556a53e72e762",
     }
-    for key, data in original.items():
+    for key, data in original_files.items():
         assert _blob_id(data) == pins[key]
     result = copy.deepcopy(resource)
     if resource["kind"] == "ConfigMap":
@@ -210,20 +223,20 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
             "traffic-light-inset.js": "traffic-light-inset.js",
         }
         assert resource["data"] == {
-            key: current[source].decode().rstrip("\n") + "\n"
+            key: current_files[source].decode().rstrip("\n") + "\n"
             for key, source in native.items()
         }, "Live Grafana policy payload differs from owner inputs"
         result["data"] = {
-            key: original[source].decode().rstrip("\n") + "\n"
+            key: original_files[source].decode().rstrip("\n") + "\n"
             for key, source in native.items()
         }
     elif resource["kind"] == "Deployment":
         annotations = resource["spec"]["template"]["metadata"]["annotations"]
         assert annotations == {
-            "checksum/config": hashlib.sha256(b"".join(current.values())).hexdigest()
+            "checksum/config": hashlib.sha256(b"".join(current_files.values())).hexdigest()
         }, "Live Grafana checksum differs from owner inputs"
         result["spec"]["template"]["metadata"]["annotations"] = {
-            "checksum/config": hashlib.sha256(b"".join(original.values())).hexdigest()
+            "checksum/config": hashlib.sha256(b"".join(original_files.values())).hexdigest()
         }
     return result
 
@@ -235,12 +248,11 @@ class OwnershipTests(unittest.TestCase):
         self,
     ) -> None:
         """Every transferred payload is identical to reviewed pre migration render."""
-        fixture = json.loads(
-            (ROOT / "tests/fixtures/public-entry-handoff.json").read_text()
-        )
-        actual = {}
+        fixture = json.loads((ROOT / "tests/fixtures/public-entry-handoff.json").read_text())
+        actual: dict[str, dict[str, str]] = {}
         for owner in CHARTS:
-            for resource in render(owner):
+            for document in render(owner):
+                resource = _resource(document)
                 key = "/".join(
                     [
                         resource["kind"],
@@ -265,15 +277,14 @@ class OwnershipTests(unittest.TestCase):
         # Historical handoff includes two deliberately retired public Ingresses.
         for n in (0, 1):
             key = f"Ingress/syncthing/syncthing-{n}-browser"
-            assert key not in actual and fixture.pop(key)["owner"] == "syncthing"
+            assert key not in actual
+            assert fixture.pop(key)["owner"] == "syncthing"
         assert actual == fixture
 
     def test_platform_extensions_belong_to_the_existing_application(self) -> None:
         """Platform extensions belong to the existing application."""
         for owner, chart in CHARTS.items():
-            app = yaml.safe_load(
-                (ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text()
-            )
+            app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())
             assert app["spec"]["project"] == "default"
             sources = app["spec"].get("sources", [app["spec"].get("source", {})])
             assert len([s for s in sources if s.get("path") == chart]) == 1
@@ -296,11 +307,10 @@ class OwnershipTests(unittest.TestCase):
 @pytest.mark.parametrize("wave", ["-1", "1"])
 def test_rancher_projection_rejects_incorrect_wave(wave: str) -> None:
     """Earlier and later proxy scheduling must not be normalized away."""
-    deployment = next(d for d in render("rancher") if d["kind"] == "Deployment")
-    deployment["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"] = wave
-    with pytest.raises(
-        AssertionError, match="Rancher proxy must reconcile with its backend"
-    ):
+    deployment = _resource(next(d for d in render("rancher") if d["kind"] == "Deployment"))
+    annotations = _mapping(deployment["metadata"].get("annotations", {}))
+    annotations["argocd.argoproj.io/sync-wave"] = wave
+    with pytest.raises(AssertionError, match="Rancher proxy must reconcile with its backend"):
         migration_payload(deployment)
 
 
@@ -309,26 +319,28 @@ def test_live_grafana_input_projection_rejects_mutations(violation: str) -> None
     """A passing baseline is required; normalization must not hide other changes."""
     OwnershipTests().test_every_transferred_payload_is_identical_to_reviewed_pre_migration_render()
     resources = copy.deepcopy(render("grafana"))
-    config = next(d for d in resources if d["kind"] == "ConfigMap")
-    deployment = next(d for d in resources if d["kind"] == "Deployment")
+    config = _resource(next(d for d in resources if d["kind"] == "ConfigMap"))
+    deployment = _resource(next(d for d in resources if d["kind"] == "Deployment"))
+    pod = _mapping(_mapping(deployment["spec"])["template"])["spec"]
+    pod_spec = _mapping(pod)
     if violation == "payload":
-        config["data"]["nginx.conf"] += "synthetic drift"
+        data = _mapping(config["data"])
+        drifted = str(data["nginx.conf"]) + "synthetic drift"
+        data["nginx.conf"] = drifted
     elif violation == "checksum":
-        deployment["spec"]["template"]["metadata"]["annotations"]["checksum/config"] = (
-            "wrong"
-        )
+        metadata = _mapping(_mapping(_mapping(deployment["spec"])["template"])["metadata"])
+        _mapping(metadata["annotations"])["checksum/config"] = "wrong"
     elif violation == "token":
-        deployment["spec"]["template"]["spec"]["automountServiceAccountToken"] = True
+        pod_spec["automountServiceAccountToken"] = True
     else:
-        deployment["spec"]["template"]["spec"]["containers"][0]["image"] = (
-            "unverified:latest"
-        )
+        container = _mapping(_sequence(pod_spec["containers"])[0])
+        container["image"] = "unverified:latest"
     original_render = render
-    with patch(
-        "tests.fast.test_public_entry_ownership.render",
-        side_effect=lambda owner: (
-            resources if owner == "grafana" else original_render(owner)
+    with (
+        patch(
+            "tests.fast.test_public_entry_ownership.render",
+            side_effect=lambda owner: resources if owner == "grafana" else original_render(owner),
         ),
+        pytest.raises(AssertionError),
     ):
-        with pytest.raises(AssertionError):
-            OwnershipTests().test_every_transferred_payload_is_identical_to_reviewed_pre_migration_render()
+        OwnershipTests().test_every_transferred_payload_is_identical_to_reviewed_pre_migration_render()

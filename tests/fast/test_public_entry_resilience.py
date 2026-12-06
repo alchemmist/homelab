@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 import ssl
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import TypedDict
@@ -15,8 +16,11 @@ ROOT = Path(__file__).parents[2]
 
 
 def load(name: str, file: str) -> ModuleType:
+    """Load one entry script by name for direct offline assertions."""
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / file)
-    assert spec is not None
+    if spec is None or spec.loader is None:
+        failure = "entry script missing for test"
+        raise SystemExit(failure)
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
@@ -44,7 +48,8 @@ class _Batch(TypedDict):
     observations: list[_Observation]
 
 
-def batch(n, home=True, vps=True, now=None) -> _Batch:
+def batch(n: int, *, home: bool = True, vps: bool = True, now: int | None = None) -> _Batch:
+    """Build one full-coverage observation batch for the given round."""
     return {
         "round": n,
         "observations": [
@@ -99,7 +104,8 @@ def test_partition_never_silently_means_healthy_or_global_down() -> None:
         lambda b: b["observations"][0].update(checked_at=9999),
     ],
 )
-def test_missing_local_stale_future_hold(change) -> None:
+def test_missing_local_stale_future_hold(change: Callable[[_Batch], None]) -> None:
+    """Missing, local, stale or futureaged evidence holds for review."""
     b = batch(1)
     change(b)
     r = p.plan(p.initial(["home", "vps"]), b, REQUIRED, 30)
@@ -109,11 +115,14 @@ def test_missing_local_stale_future_hold(change) -> None:
 
 def test_both_down_never_publish_empty() -> None:
     s = p.initial(["home", "vps"])
+    publication = ""
     for n in [1, 2, 3]:
-        r = p.plan(s, batch(n, False, False), REQUIRED, n * 30)
+        r = p.plan(s, batch(n, home=False, vps=False), REQUIRED, n * 30)
         s = r["state"]
-    assert s["published"] == ["home", "vps"]
-    assert r["observations"]["publication"] == "would_be_empty"
+        assert s["published"] == ["home", "vps"]
+        if "publication" in r["observations"]:
+            publication = r["observations"]["publication"]
+    assert publication == "would_be_empty"
 
 
 def test_duplicate_idempotence_and_no_reused_sample_streak() -> None:
@@ -127,9 +136,9 @@ def test_duplicate_idempotence_and_no_reused_sample_streak() -> None:
     assert result["state"]["streaks"]["vps"]["down"] == 0
     changed = copy.deepcopy(b)
     changed["observations"][0]["backend_ok"] = False
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Same round changed payload$"):
         p.plan(s, changed, REQUIRED, 30)
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Out-of-order round$"):
         p.plan(s, batch(0), REQUIRED, 30)
 
 
@@ -143,11 +152,15 @@ def test_authorities_with_same_shared_evidence_cannot_disagree() -> None:
 
 
 def test_single_vantage_and_duplicate_row_rejected() -> None:
-    with pytest.raises(ValueError):
+    with pytest.raises(
+        ValueError,
+        match=r"^Two distinct configured vantage IDs required; "
+        r"independence must be attested separately$",
+    ):
         p.plan(p.initial(["home"]), batch(1), {"home": ["one"], "vps": ["one"]}, 30)
     b = batch(1)
     b["observations"].append(copy.deepcopy(b["observations"][0]))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=r"^Duplicate vantage for entry$"):
         p.plan(p.initial(["home"]), b, REQUIRED, 30)
 
 

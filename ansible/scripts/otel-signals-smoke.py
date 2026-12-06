@@ -15,10 +15,32 @@ from pathlib import Path
 from typing import IO
 
 SERVICE = "otel-isolated-signal-smoke"
-SECRET = "synthetic-sensitive-value"
+SENSITIVE_FIXTURE = "synthetic-sensitive-value"
+HTTP_OK = 200
+NORMAL_TRACE_MIN = 5
+NORMAL_TRACE_MAX = 45
 
 
-def request(context, port, path, document=None):
+def view(target: object) -> dict[str, object]:
+    """Narrow an untrusted JSON payload or refuse it as unusable."""
+    if not isinstance(target, dict):
+        unusable = "isolated backend returned a non-object JSON payload"
+        raise TypeError(unusable)
+    return target
+
+
+def entries(target: object) -> list[object]:
+    """Narrow an untrusted JSON array or refuse it as unusable."""
+    if not isinstance(target, list):
+        unusable = "isolated backend returned a non-array JSON payload"
+        raise TypeError(unusable)
+    return target
+
+
+def request(
+    context: ssl.SSLContext, port: int, path: str, document: object | None = None
+) -> dict[str, object]:
+    """POST or GET the isolated backend and return its JSON object reply."""
     data = json.dumps(document).encode() if document is not None else None
     req = urllib.request.Request(
         "https://127.0.0.1:" + str(port) + path,
@@ -27,16 +49,18 @@ def request(context, port, path, document=None):
     )
     with urllib.request.urlopen(req, context=context, timeout=10) as response:
         body = response.read()
-    return json.loads(body) if body else {}
+    return view(json.loads(body)) if body else {}
 
 
-def attribute(key, value):
+def attribute(key: str, value: str) -> dict[str, object]:
+    """Build one string OTLP attribute pair."""
     return {"key": key, "value": {"stringValue": value}}
 
 
-def trace_fixtures(now):
-    spans = []
-    groups = {}
+def trace_fixtures(now: int) -> tuple[dict[str, object], dict[str, set[str]]]:
+    """Build the synthetic span corpus and its expected identity groups."""
+    spans: list[object] = []
+    groups: dict[str, set[str]] = {}
     for category, count in [
         ("error", 8),
         ("http5xx", 8),
@@ -49,9 +73,9 @@ def trace_fixtures(now):
             identity = hashlib.sha256((category + "-" + str(index)).encode()).hexdigest()
             groups[category].add(identity[:32])
             attrs = [
-                attribute("authorization", SECRET),
-                attribute("gen_ai.input.messages", SECRET),
-                attribute("url.full", "https://fixture.invalid/path?token=" + SECRET),
+                attribute("authorization", SENSITIVE_FIXTURE),
+                attribute("gen_ai.input.messages", SENSITIVE_FIXTURE),
+                attribute("url.full", "https://fixture.invalid/path?token=" + SENSITIVE_FIXTURE),
             ]
             if category in {"http5xx", "legacy5xx"}:
                 key = "http.response.status_code" if category == "http5xx" else "http.status_code"
@@ -69,24 +93,24 @@ def trace_fixtures(now):
                     "attributes": attrs,
                     "status": {
                         "code": 2 if category == "error" else 1,
-                        "message": SECRET,
+                        "message": SENSITIVE_FIXTURE,
                     },
                     "events": [
                         {
                             "timeUnixNano": str(now),
                             "name": "synthetic-event",
-                            "attributes": [attribute("password", SECRET)],
+                            "attributes": [attribute("password", SENSITIVE_FIXTURE)],
                         }
                     ],
                 }
             )
-    body = {
+    body: dict[str, object] = {
         "resourceSpans": [
             {
                 "resource": {
                     "attributes": [
                         attribute("service.name", SERVICE),
-                        attribute("token", SECRET),
+                        attribute("token", SENSITIVE_FIXTURE),
                     ]
                 },
                 "scopeSpans": [{"scope": {"name": "homelab.synthetic.acceptance"}, "spans": spans}],
@@ -96,14 +120,15 @@ def trace_fixtures(now):
     return body, groups
 
 
-def logs_fixture(now):
+def logs_fixture(now: int) -> dict[str, object]:
+    """Build the synthetic log corpus with the historical boundary fixtures."""
     return {
         "resourceLogs": [
             {
                 "resource": {
                     "attributes": [
                         attribute("service.name", SERVICE),
-                        attribute("authorization", SECRET),
+                        attribute("authorization", SENSITIVE_FIXTURE),
                     ]
                 },
                 "scopeLogs": [
@@ -112,8 +137,10 @@ def logs_fixture(now):
                         "logRecords": [
                             {
                                 "timeUnixNano": str(now),
-                                "body": {"stringValue": "fresh-fixture password=" + SECRET},
-                                "attributes": [attribute("token", SECRET)],
+                                "body": {
+                                    "stringValue": "fresh-fixture password=" + SENSITIVE_FIXTURE
+                                },
+                                "attributes": [attribute("token", SENSITIVE_FIXTURE)],
                             },
                             {
                                 "timeUnixNano": "0",
@@ -146,7 +173,7 @@ def start_signal_components(
     args: argparse.Namespace,
     configs: dict[str, object],
     environment: dict[str, str],
-    logs: list[object],
+    logs: list[IO[str]],
     children: list[subprocess.Popen[bytes]],
 ) -> list[subprocess.Popen[bytes]]:
     """Start the four private smoke components; return Popen handles."""
@@ -190,7 +217,7 @@ def await_backend_readiness(
                     context=context,
                     timeout=3,
                 ) as response:
-                    require(response.status == 200, "Backend not ready")
+                    require(response.status == HTTP_OK, "Backend not ready")
         except (OSError, ValueError):
             if time.monotonic() >= deadline:
                 fail("Native signal backend readiness timed out")
@@ -219,33 +246,48 @@ def verify_client_certificate_enforced(unauthenticated: ssl.SSLContext) -> None:
         raise ValueError(msg)
 
 
-def run(args):
+def run(args: argparse.Namespace) -> dict[str, object]:
+    """Run the isolated smoke acceptance pass and return its result object."""
     require(
-        os.readlink("/proc/self/ns/net") != os.readlink("/proc/1/ns/net"),
+        Path("/proc/self/ns/net").readlink() != Path("/proc/1/ns/net").readlink(),
         "Signal smoke requires an isolated loopback-only network namespace",
     )
     args.workspace.mkdir(mode=0o700, exist_ok=False)
-    configs = {
+    configs: dict[str, object] = {
         name: json.loads((args.config / (name + ".json")).read_text())
         for name in ["cluster", "trace-gateway", "loki", "tempo"]
     }
-    cluster = configs["cluster"]
-    cluster["receivers"] = {
-        "otlp": {"protocols": {"http": cluster["receivers"]["otlp"]["protocols"]["http"]}}
+    cluster = view(configs["cluster"])
+    otlp = view(view(cluster["receivers"])["otlp"])
+    cluster["receivers"] = {"otlp": {"protocols": {"http": view(view(otlp["protocols"])["http"])}}}
+    service = view(cluster["service"])
+    service["pipelines"] = {k: v for k, v in view(service["pipelines"]).items() if k != "metrics"}
+    service["telemetry"] = {"metrics": {"level": "none"}}
+    cluster["extensions"] = {
+        k: v for k, v in view(cluster["extensions"]).items() if k != "health_check"
     }
-    cluster["service"]["pipelines"].pop("metrics")
-    cluster["service"]["telemetry"] = {"metrics": {"level": "none"}}
-    cluster["extensions"].pop("health_check")
-    cluster["service"]["extensions"] = ["file_storage"]
-    cluster["exporters"].pop("otlp_http/metrics")
-    cluster["receivers"]["otlp"]["protocols"]["http"]["endpoint"] = "127.0.0.1:4318"
-    gateway = configs["trace-gateway"]
-    gateway["receivers"]["otlp"]["protocols"]["grpc"]["endpoint"] = "127.0.0.1:14317"
-    gateway["service"]["telemetry"] = {"metrics": {"level": "none"}}
-    configs["tempo"]["distributor"]["receivers"]["otlp"]["protocols"]["grpc"]["endpoint"] = (
-        "127.0.0.1:24317"
-    )
-    configs["tempo"]["memberlist"]["advertise_addr"] = "127.0.0.1"
+    service["extensions"] = ["file_storage"]
+    cluster["exporters"] = {
+        k: v for k, v in view(cluster["exporters"]).items() if k != "otlp_http/metrics"
+    }
+    view(view(view(cluster["receivers"])["otlp"])["protocols"])["http"] = {
+        **view(view(view(view(cluster["receivers"])["otlp"])["protocols"])["http"]),
+        "endpoint": "127.0.0.1:4318",
+    }
+    gateway = view(configs["trace-gateway"])
+    gateway_receivers = view(view(gateway["receivers"])["otlp"])
+    view(gateway_receivers["protocols"])["grpc"] = {
+        **view(view(gateway_receivers["protocols"])["grpc"]),
+        "endpoint": "127.0.0.1:14317",
+    }
+    view(gateway["service"])["telemetry"] = {"metrics": {"level": "none"}}
+    tempo = view(configs["tempo"])
+    tempo_receivers = view(view(view(tempo["distributor"])["receivers"])["otlp"])
+    view(tempo_receivers["protocols"])["grpc"] = {
+        **view(view(tempo_receivers["protocols"])["grpc"]),
+        "endpoint": "127.0.0.1:24317",
+    }
+    view(tempo["memberlist"])["advertise_addr"] = "127.0.0.1"
     boundary = time.time_ns() - 1_000_000_000
     environment = {
         **os.environ,
@@ -257,7 +299,7 @@ def run(args):
         "OTEL_TRACE_GATEWAY_ENDPOINT": "127.0.0.1:14317",
         "OTEL_TEMPO_ENDPOINT": "127.0.0.1:24317",
     }
-    children = []
+    children: list[subprocess.Popen[bytes]] = []
     logs: list[IO[str]] = []
     context = ssl.create_default_context(cafile=str(args.tls / "ca.crt"))
     context.load_cert_chain(str(args.tls / "client.crt"), str(args.tls / "client.key"))
@@ -292,11 +334,15 @@ def run(args):
                 fail("Native signal component stopped during delivery")
             loki = request(context, 3100, "/loki/api/v1/query_range?" + selector)
             data = request(context, 3200, "/api/search?" + search)
-            ids = {trace["traceID"].lower().zfill(32) for trace in data.get("traces", [])}
+            ids = {
+                trace_id.lower().zfill(32)
+                for raw_trace in entries(data.get("traces", []))
+                if isinstance(trace_id := view(raw_trace)["traceID"], str)
+            }
             mandatory = set.union(
                 *(groups[key] for key in ["error", "http5xx", "legacy5xx", "slow"])
             )
-            if loki.get("data", {}).get("result") and mandatory <= ids:
+            if view(loki.get("data", {})).get("result") and mandatory <= ids:
                 break
             if time.monotonic() >= deadline:
                 fail("Native log delivery or mandatory tail sampling timed out")
@@ -305,7 +351,7 @@ def run(args):
         require(
             all(
                 [
-                    SECRET not in serialized,
+                    SENSITIVE_FIXTURE not in serialized,
                     "forbidden-history" not in serialized,
                     "forbidden-time-zero" not in serialized,
                     "fresh-fixture" in serialized,
@@ -315,13 +361,13 @@ def run(args):
         )
         normal = len(groups["normal"] & ids)
         require(
-            5 <= normal <= 45,
+            NORMAL_TRACE_MIN <= normal <= NORMAL_TRACE_MAX,
             "Normal trace sampling is outside the synthetic acceptance range",
         )
         for identity in sorted(mandatory):
             body = request(context, 3200, "/api/traces/" + identity)
             require(
-                SECRET not in json.dumps(body),
+                SENSITIVE_FIXTURE not in json.dumps(body),
                 "Trace attribute/event/resource privacy failed",
             )
         unauthenticated = ssl.create_default_context(cafile=str(args.tls / "ca.crt"))
@@ -363,6 +409,7 @@ def run(args):
 
 
 def main() -> None:
+    """Run the reviewed isolated smoke entrypoint and report the exit verdict."""
     parser = argparse.ArgumentParser()
     for name in ["binaries", "config", "tls", "workspace"]:
         parser.add_argument("--" + name, type=Path, required=True)
@@ -372,7 +419,7 @@ def main() -> None:
         print(json.dumps(run(args), indent=2))
     except (OSError, RuntimeError, subprocess.SubprocessError, ValueError):
         msg = "Isolated signal smoke failed; inspect private root-owned run logs"
-        raise SystemExit(msg)
+        raise SystemExit(msg) from None
 
 
 if __name__ == "__main__":

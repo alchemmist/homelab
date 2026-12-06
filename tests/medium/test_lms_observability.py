@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import subprocess
+import tempfile
 from pathlib import Path
 
 import yaml
@@ -10,7 +11,19 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def render(*args) -> list[dict[str, object]]:
+LMS_FSGROUP = 10001
+REFRESH_INTERVAL = 2
+LOGS_PANEL_ID = 4
+RECENT_PANEL_ID = 5
+WATERFALL_PANEL_ID = 3
+TABLE_PANEL_ID = 2
+FIRST_PANEL_ID = 3
+MIN_WATERFALL_HEIGHT = 20
+DERIVED_FIELDS = 2
+WATERFALL_WIDTH = 24
+
+
+def render(*args: str) -> "list[dict[str, object]]":
     docs: list[dict[str, object]] = list(
         yaml.safe_load_all(
             subprocess.check_output(
@@ -65,7 +78,7 @@ def test_live_values_enable_mtls_without_secret_contents() -> None:
     assert env["OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY"] == "/etc/otel-client/tls.key"
     volume = next(x for x in _documents(pod["volumes"]) if x["name"] == "otel-client")
     assert volume["secret"] == {"secretName": "otel-app-tls-lms", "defaultMode": 0o440}
-    assert _mapping(pod["securityContext"])["fsGroup"] == 10001
+    assert _mapping(pod["securityContext"])["fsGroup"] == LMS_FSGROUP
     mounts = _documents(_documents(pod["containers"])[0]["volumeMounts"])
     assert next(x for x in mounts if x["name"] == "otel-client")["readOnly"]
 
@@ -83,13 +96,13 @@ def test_dashboard_is_gitops_provisioned_and_uses_real_log_labels() -> None:
     assert any(p["type"] == "traces" for p in dashboard["panels"])
     variable = next(x for x in dashboard["templating"]["list"] if x["name"] == "trace_id")
     assert variable["type"] == "query"
-    assert variable["refresh"] == 2
+    assert variable["refresh"] == REFRESH_INTERVAL
     assert variable["query"]["label"] == "lms.trace_id"
     assert variable["current"] == {}
     assert variable["allowCustomValue"] is False
-    logs = next(p for p in dashboard["panels"] if p["id"] == 4)
+    logs = next(p for p in dashboard["panels"] if p["id"] == LOGS_PANEL_ID)
     assert '{k8s_namespace_name="lms"}' in logs["targets"][0]["expr"]
-    recent = next(p for p in dashboard["panels"] if p["id"] == 5)
+    recent = next(p for p in dashboard["panels"] if p["id"] == RECENT_PANEL_ID)
     assert "trace_id:regex" not in recent["targets"][0]["expr"]
 
 
@@ -122,9 +135,14 @@ def test_renewal_scope_is_only_lms_leaf_and_lms_deployment() -> None:
         },
     ]
     source = (ROOT / "scripts/otel-application-credentials.py").read_text()
-    spec = importlib.util.spec_from_loader("mirror", loader=None)
-    mod = importlib.util.module_from_spec(spec)
-    exec(compile(source, "mirror.py", "exec"), mod.__dict__)
+    with tempfile.TemporaryDirectory() as mirrored:
+        mirror_path = Path(mirrored) / "mirror.py"
+        mirror_path.write_text(source)
+        mirror_spec = importlib.util.spec_from_file_location("mirror", mirror_path)
+        assert mirror_spec is not None
+        assert mirror_spec.loader is not None
+        mod = importlib.util.module_from_spec(mirror_spec)
+        mirror_spec.loader.exec_module(mod)
     mod.validate_destination(
         {
             "application": "lms",
@@ -155,6 +173,8 @@ def test_correlations_preserve_credentials_and_survive_refresh() -> None:
     spec = importlib.util.spec_from_file_location(
         "correlations", ROOT / "scripts/lms-grafana-correlations.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     document = {
@@ -177,7 +197,7 @@ def test_correlations_preserve_credentials_and_survive_refresh() -> None:
     assert fields[0]["name"] == "Other"
     assert fields[-1]["url"] == "$${__value.raw}"
     mod.configure(document)
-    assert len(result["datasources"][0]["jsonData"]["derivedFields"]) == 2
+    assert len(result["datasources"][0]["jsonData"]["derivedFields"]) == DERIVED_FIELDS
     for script in [
         "ansible/scripts/otel-host-credentials.py",
         "scripts/otel-production-grafana.py",
@@ -204,32 +224,32 @@ def test_dashboard_pins_existing_datasources_without_redundant_selectors() -> No
 
 def test_selected_trace_logs_cover_tempo_retention_not_only_narrow_dashboard_range() -> None:
     dashboard = json.loads((ROOT / "charts/lms/files/lms-performance.json").read_text())
-    logs = next(panel for panel in dashboard["panels"] if panel["id"] == 4)
+    logs = next(panel for panel in dashboard["panels"] if panel["id"] == LOGS_PANEL_ID)
     assert logs["timeFrom"] == "7d"
     assert logs["targets"][0]["expr"] == '{k8s_namespace_name="lms"} |= "http trace_id=${trace_id}"'
-    recent = next(panel for panel in dashboard["panels"] if panel["id"] == 5)
+    recent = next(panel for panel in dashboard["panels"] if panel["id"] == RECENT_PANEL_ID)
     assert "timeFrom" not in recent
 
 
 def test_waterfall_is_the_primary_panel_before_trace_table() -> None:
     dashboard = json.loads((ROOT / "charts/lms/files/lms-performance.json").read_text())
-    waterfall = next(p for p in dashboard["panels"] if p["id"] == 3)
-    table = next(p for p in dashboard["panels"] if p["id"] == 2)
+    waterfall = next(p for p in dashboard["panels"] if p["id"] == WATERFALL_PANEL_ID)
+    table = next(p for p in dashboard["panels"] if p["id"] == TABLE_PANEL_ID)
     assert waterfall["gridPos"]["y"] < table["gridPos"]["y"]
-    assert waterfall["gridPos"]["h"] >= 20
-    assert waterfall["gridPos"]["w"] == 24
+    assert waterfall["gridPos"]["h"] >= MIN_WATERFALL_HEIGHT
+    assert waterfall["gridPos"]["w"] == WATERFALL_WIDTH
 
 
 def test_dashboard_starts_with_waterfall_without_instruction_text_panel() -> None:
     dashboard = json.loads((ROOT / "charts/lms/files/lms-performance.json").read_text())
     assert not any(panel["type"] == "text" or panel["id"] == 1 for panel in dashboard["panels"])
     first = min(dashboard["panels"], key=lambda panel: panel["gridPos"]["y"])
-    assert first["id"] == 3
+    assert first["id"] == FIRST_PANEL_ID
     assert first["gridPos"]["y"] == 0
 
 
 def test_hibernated_database_alerts_do_not_page_for_production_lms() -> None:
-    def rules(*override):
+    def rules(*override: str) -> "set[object]":
         docs = render("-f", str(ROOT / "deploy/lms/values.yaml"), *override)
         rule = next(
             d

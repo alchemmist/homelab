@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from typing import cast, override
 from unittest.mock import patch
 
 import pytest
@@ -18,14 +19,19 @@ SOURCE = (
     / "ansible/roles/desktop_session/files/configure_desktop_startup.py"
 )
 SPEC = importlib.util.spec_from_file_location("desktop_startup", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 ZSH = shutil.which("zsh")
 RUN = subprocess.run
-LEGACY = """if [ "$(tty)" = "/dev/tty1" -o "$(tty)" = "/dev/tty2" ] && [ -z "$(printenv HYPRLAND_INSTANCE_SIGNATURE)" ]; then
-    exec ~/.local/bin/wlinitrc
-fi
-"""
+LEGACY = (
+    'if [ "$(tty)" = "/dev/tty1" -o "$(tty)" = "/dev/tty2" ] '
+    '&& [ -z "$(printenv HYPRLAND_INSTANCE_SIGNATURE)" ]; then\n'
+    "    exec ~/.local/bin/wlinitrc\n"
+    "fi\n"
+)
+ZSHRC_MODE = 0o640
 
 
 class LoginRewriteTests(unittest.TestCase):
@@ -36,33 +42,42 @@ class LoginRewriteTests(unittest.TestCase):
         before = 'export PATH="$HOME/.elan/bin:$PATH"\n'
         after = 'alias ll="ls -l"\n'
         assert (
-            MODULE.rewrite_login(before + LEGACY + after, True)
+            MODULE.rewrite_login(before + LEGACY + after, selected=True)
             == before + MODULE.LOGIN_BLOCK + after
         )
 
     def test_existing_server_guard_is_normalized_and_idempotent(self) -> None:
         """Older guards normalize to the canonical block, idempotently."""
-        old = 'if [[ -o interactive && "$TTY" == /dev/tty1 ]]; then\n    exec /usr/local/bin/start-socrat-hyprland\nfi\n'
-        result = MODULE.rewrite_login(old, True)
+        old = (
+            'if [[ -o interactive && "$TTY" == /dev/tty1 ]]; then\n'
+            "    exec /usr/local/bin/start-socrat-hyprland\n"
+            "fi\n"
+        )
+        result = MODULE.rewrite_login(old, selected=True)
         assert result == MODULE.LOGIN_BLOCK
-        assert MODULE.rewrite_login(result, True) == result
+        assert MODULE.rewrite_login(result, selected=True) == result
 
     def test_nonselected_profile_loses_only_its_competing_startup(self) -> None:
         """Unselected profiles drop only their competing startup block."""
-        assert MODULE.rewrite_login("export EDITOR=vim\n" + LEGACY, False) == "export EDITOR=vim\n"
+        assert (
+            MODULE.rewrite_login("export EDITOR=vim\n" + LEGACY, selected=False)
+            == "export EDITOR=vim\n"
+        )
 
     def test_multiple_blocks_are_refused(self) -> None:
         """Ambiguity from multiple startup blocks is refused."""
         with pytest.raises(ValueError, match="Multiple"):
-            MODULE.rewrite_login(LEGACY + MODULE.LOGIN_BLOCK, True)
+            MODULE.rewrite_login(LEGACY + MODULE.LOGIN_BLOCK, selected=True)
 
     def test_unknown_startup_is_refused_in_every_profile(self) -> None:
         """Unknown startup commands are refused in every profile."""
         for selected in (False, True):
             for prefix in ("", LEGACY):
-                with self.subTest(selected=selected, prefix=bool(prefix)):
-                    with pytest.raises(ValueError):
-                        MODULE.rewrite_login(prefix + "exec start-hyprland\n", selected)
+                with (
+                    self.subTest(selected=selected, prefix=bool(prefix)),
+                    pytest.raises(ValueError, match="Unrecognized"),
+                ):
+                    MODULE.rewrite_login(prefix + "exec start-hyprland\n", selected=selected)
 
     @unittest.skipUnless(ZSH, "zsh is required")
     def test_guard_only_starts_on_interactive_local_tty1_without_existing_display(self) -> None:
@@ -91,10 +106,20 @@ class LoginRewriteTests(unittest.TestCase):
                 "\n".join(f"{key}={value!r}" for key, value in assignments.items()) + "\n" + block
             )
             with self.subTest(values=values):
-                result = RUN([ZSH, "-f", "-i", "-c", script], capture_output=True, text=True)
+                result = RUN(
+                    [cast("str", ZSH), "-f", "-i", "-c", script],
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
                 assert result.returncode == 0, result.stderr
                 assert ("STARTED" in result.stdout) == expected
-        result = RUN([ZSH, "-f", "-c", "TTY=/dev/tty1\n" + block], capture_output=True, text=True)
+        result = RUN(
+            [cast("str", ZSH), "-f", "-c", "TTY=/dev/tty1\n" + block],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         assert "STARTED" not in result.stdout
 
 
@@ -103,7 +128,19 @@ class IdleConfigurationTests(unittest.TestCase):
 
     def test_retains_lock_dim_and_general_handlers(self) -> None:
         """Removing idle shutdown keeps lock/dim handlers and general blocks."""
-        retained = "general {\n    before_sleep_cmd = loginctl lock-session\n}\nlistener {\n    timeout = 120\n    on-timeout = brightnessctl set 10%\n}\nlistener {\n    timeout = 180\n    on-timeout = loginctl lock-session\n}\n"
+        retained = (
+            "general {\n"
+            "    before_sleep_cmd = loginctl lock-session\n"
+            "}\n"
+            "listener {\n"
+            "    timeout = 120\n"
+            "    on-timeout = brightnessctl set 10%\n"
+            "}\n"
+            "listener {\n"
+            "    timeout = 180\n"
+            "    on-timeout = loginctl lock-session\n"
+            "}\n"
+        )
         for command in (
             "poweroff",
             "suspend",
@@ -125,6 +162,7 @@ class IdleConfigurationTests(unittest.TestCase):
 class ConfigureTests(unittest.TestCase):
     """Exercise the desktop configure script against temporary home dirs."""
 
+    @override
     def setUp(self) -> None:
         """Patch a fake home, user and zsh-runner into the configure module."""
         directory = tempfile.TemporaryDirectory()
@@ -144,15 +182,29 @@ class ConfigureTests(unittest.TestCase):
         runner = patch.object(
             MODULE.subprocess,
             "run",
-            side_effect=lambda args, **kwargs: RUN([ZSH, *args[1:]], **kwargs),
+            side_effect=lambda args, **kwargs: RUN([cast("str", ZSH), *args[1:]], **kwargs),
         )
         runner.start()
         self.addCleanup(runner.stop)
 
-    def configure(self, cleanup=False, disable_shutdown=False, check=False):
+    def configure(
+        self,
+        *,
+        cleanup: bool = False,
+        disable_shutdown: bool = False,
+        check: bool = False,
+    ) -> dict[str, object]:
         """Run configure against the fake home with the given flags."""
-        return MODULE.configure(
-            self.home, "testuser", ".zshrc", cleanup, disable_shutdown, check=check
+        return cast(
+            "dict[str, object]",
+            MODULE.configure(
+                self.home,
+                "testuser",
+                ".zshrc",
+                cleanup=cleanup,
+                disable_shutdown=disable_shutdown,
+                check=check,
+            ),
         )
 
     def test_preserves_symlink_target_mode_and_original_backup_then_is_idempotent(self) -> None:
@@ -165,8 +217,9 @@ class ConfigureTests(unittest.TestCase):
         profile.symlink_to(target)
         result = self.configure()
         assert profile.is_symlink()
-        assert stat.S_IMODE(target.stat().st_mode) == 416
-        assert (Path(result["backup"]) / ".zshrc").read_text() == "export EDITOR=vim\n" + LEGACY
+        assert stat.S_IMODE(target.stat().st_mode) == ZSHRC_MODE
+        backup = cast("str", result["backup"])
+        assert (Path(backup) / ".zshrc").read_text() == "export EDITOR=vim\n" + LEGACY
         assert MODULE.LOGIN_BLOCK in target.read_text()
         before = target.stat().st_mtime_ns
         assert not self.configure()["changed"]
@@ -187,9 +240,9 @@ class ConfigureTests(unittest.TestCase):
         swaync = self.home / ".config/swaync"
         swaync.mkdir()
         result = self.configure(cleanup=True)
-        assert set(result["archived"]) == {"wlinitrc", "sway"}
+        assert set(cast("list[str]", result["archived"])) == {"wlinitrc", "sway"}
         assert not launcher.is_symlink()
-        assert (Path(result["backup"]) / "wlinitrc").is_symlink()
+        assert (Path(cast("str", result["backup"])) / "wlinitrc").is_symlink()
         assert source.read_text() == "exec tdm.sh\n"
         assert swaync.exists()
         assert not self.configure(cleanup=True)["changed"]
@@ -208,8 +261,8 @@ class ConfigureTests(unittest.TestCase):
         before = profile.stat().st_mtime_ns
         result = self.configure(cleanup=True, disable_shutdown=True, check=True)
         assert result["changed"]
-        assert result["profiles"] == [".zshrc", "hypridle.conf"]
-        assert result["archived"] == ["wlinitrc"]
+        assert cast("list[str]", result["profiles"]) == [".zshrc", "hypridle.conf"]
+        assert cast("list[str]", result["archived"]) == ["wlinitrc"]
         assert profile.read_text() == LEGACY
         assert profile.stat().st_mtime_ns == before
         assert idle.read_text() == idle_text

@@ -6,6 +6,9 @@ import json
 import secrets
 import shlex
 import subprocess
+from typing import cast
+
+MIN_BOOTSTRAP_TOKEN_CHARS = 32
 
 
 class BootstrapError(Exception):
@@ -26,9 +29,13 @@ class Kubernetes:
             input=json.dumps(payload) if payload else None,
             capture_output=True,
             text=True,
+            check=False,
         )
         if result.returncode:
-            message = "kubectl failed; inspect resource permissions and availability without logging secret payloads"
+            message = (
+                "kubectl failed; inspect resource permissions and availability "
+                "without logging secret payloads"
+            )
             raise BootstrapError(message)
         return result.stdout
 
@@ -46,10 +53,12 @@ class Kubernetes:
 
 
 def encoded(value: str) -> str:
+    """Base64-encode one credential for Secret data fields."""
     return base64.b64encode(value.encode()).decode()
 
 
 def decoded(value: str) -> str:
+    """Decode one strict base64 Secret value or fail without leaking it."""
     try:
         return base64.b64decode(value, validate=True).decode()
     except (ValueError, UnicodeError, TypeError):
@@ -58,6 +67,7 @@ def decoded(value: str) -> str:
 
 
 def resource(kind: str, name: str, namespace: str, **fields: object) -> dict[str, object]:
+    """Build one namespaced Kubernetes manifest with extra fields."""
     return {
         "apiVersion": "v1",
         "kind": kind,
@@ -67,7 +77,9 @@ def resource(kind: str, name: str, namespace: str, **fields: object) -> dict[str
 
 
 def required_data(item: dict[str, object] | None, key: str) -> str:
-    value = (item or {}).get("data", {}).get(key)
+    """Read one required string field from a Secret's data mapping."""
+    data = (item or {}).get("data", {})
+    value = data.get(key) if isinstance(data, dict) else None
     if not isinstance(value, str) or not value:
         message = "Required credential/configuration field is missing"
         raise BootstrapError(message)
@@ -75,6 +87,7 @@ def required_data(item: dict[str, object] | None, key: str) -> str:
 
 
 def prerequisites(_kube: Kubernetes) -> list[dict[str, object]]:
+    """List the namespace manifest required before runtime Secrets exist."""
     return [{"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "wiki"}}]
 
 
@@ -112,7 +125,8 @@ def _check_pvc(existing_pvc: dict[str, object] | None) -> None:
 
 def _check_secrets(existing: list[dict[str, object] | None]) -> None:
     """Refuse to touch existing bootstrap/git Secrets whose payloads look damaged."""
-    if existing[1] and len(decoded(required_data(existing[1], "token"))) < 32:
+    token = decoded(required_data(existing[1], "token")) if existing[1] else ""
+    if existing[1] and len(token) < MIN_BOOTSTRAP_TOKEN_CHARS:
         message = "Existing bootstrap Secret token is unexpectedly short; not overwriting it"
         raise BootstrapError(message)
     if existing[2]:
@@ -146,7 +160,7 @@ def bootstrap(kube: Kubernetes, *, skip_legacy_git: bool = False) -> list[str]:
         ("secret", "wiki-runtime-bootstrap", "wiki"),
         ("secret", "wiki-runtime-git", "wiki"),
     ]
-    existing = [kube.get(*target) for target in targets]
+    existing: list[dict[str, object] | None] = [kube.get(*target) for target in targets]
     pvc = _data_pvc()
     _check_pvc(existing[0])
     _check_secrets(existing)
@@ -162,31 +176,38 @@ def bootstrap(kube: Kubernetes, *, skip_legacy_git: bool = False) -> list[str]:
         else None
     )
     git_secret = _git_secret(kube, existing[2], skip_legacy_git=skip_legacy_git)
-    results = []
+    results: list[str] = []
     for item in infrastructure:
-        metadata = item["metadata"]
-        namespace = metadata.get("namespace", "wiki")
-        old = kube.get(item["kind"].lower(), metadata["name"], namespace)
+        metadata = cast("dict[str, object]", item["metadata"])
+        kind = str(item["kind"]).lower()
+        namespace = str(metadata.get("namespace", "wiki"))
+        old = kube.get(kind, str(metadata["name"]), namespace)
         if not old:
             kube.create(item)
             results.append(
-                metadata.get("namespace", "cluster") + "/" + metadata["name"] + ": created"
+                str(metadata.get("namespace", "cluster"))
+                + "/"
+                + str(metadata["name"])
+                + ": created"
             )
-    for target, old, item in zip(
-        targets, existing, [pvc, bootstrap_secret, git_secret], strict=False
-    ):
-        if not old and item is not None:
-            kube.create(item)
+    staged: list[dict[str, object] | None] = [pvc, bootstrap_secret, git_secret]
+    for target, old, staged_manifest in zip(targets, existing, staged, strict=False):
+        if not old and staged_manifest is not None:
+            kube.create(staged_manifest)
         results.append(
             f"{target[2]}/{target[1]}: "
-            + ("preserved" if old else "created" if item is not None else "skipped")
+            + ("preserved" if old else "created" if staged_manifest is not None else "skipped")
         )
     return results
 
 
 def main() -> None:
+    """Create the wiki runtime prerequisites, reporting what was idempotently created."""
     parser = argparse.ArgumentParser(
-        description="Create isolated wiki runtime storage and Secret prerequisites without changing routes or deployments"
+        description=(
+            "Create isolated wiki runtime storage and Secret prerequisites "
+            "without changing routes or deployments"
+        )
     )
     parser.add_argument(
         "--kubectl",
@@ -195,17 +216,23 @@ def main() -> None:
     )
     parser.add_argument("--skip-legacy-git", action="store_true")
     args = parser.parse_args()
-    try:
-        command = shlex.split(args.kubectl)
-        if not command:
+
+    def require_command(argv: "list[str]") -> "list[str]":
+        """Fail with the reviewed error when the kubectl command is empty."""
+        if not argv:
             message = "kubectl command must not be empty"
             raise BootstrapError(message)
+        return argv
+
+    try:
+        command = require_command(shlex.split(args.kubectl))
         for line in bootstrap(Kubernetes(command), skip_legacy_git=args.skip_legacy_git):
             print(line)
     except (BootstrapError, OSError, json.JSONDecodeError):
         parser.exit(
             1,
-            "Wiki runtime bootstrap failed; no secret values were printed. Check required source resources and existing target configuration.\n",
+            "Wiki runtime bootstrap failed; no secret values were printed. "
+            "Check required source resources and existing target configuration.\n",
         )
 
 

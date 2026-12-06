@@ -11,11 +11,18 @@ import json
 import os
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "application_bootstrap", ROOT / "scripts/otel-production-bootstrap.py"
 )
+if SPEC is None or SPEC.loader is None:
+    reason = "Application bootstrap module could not be located for loading"
+    raise RuntimeError(reason)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 NS = "cattle-monitoring-system"
@@ -23,12 +30,13 @@ SA = "otel-application-credentials"
 APPS = ["harbor", "litellm", "vllm", "open-webui", "lms", "wishlist"]
 
 
-def resources():
+def resources() -> "list[dict[str, object]]":
+    """Describe the certificate leaves, service account and narrow reader role."""
     labels = {
         "app.kubernetes.io/part-of": "homelab-otel",
         "homelab-otel-role": "application-client",
     }
-    objects = []
+    objects: list[dict[str, object]] = []
     for app in APPS:
         name = "otel-app-tls-" + app
         objects.append(
@@ -64,14 +72,17 @@ def resources():
             "apiVersion": "rbac.authorization.k8s.io/v1",
             "kind": "Role",
             "metadata": {"name": SA, "namespace": NS, "labels": labels},
-            "rules": [
-                {
-                    "apiGroups": [""],
-                    "resources": ["secrets"],
-                    "resourceNames": ["otel-app-tls-" + app for app in APPS],
-                    "verbs": ["get"],
-                }
-            ],
+            "rules": cast(
+                "list[object]",
+                [
+                    {
+                        "apiGroups": [""],
+                        "resources": ["secrets"],
+                        "resourceNames": ["otel-app-tls-" + app for app in APPS],
+                        "verbs": ["get"],
+                    }
+                ],
+            ),
         }
     )
     objects.append(
@@ -79,18 +90,30 @@ def resources():
             "apiVersion": "rbac.authorization.k8s.io/v1",
             "kind": "RoleBinding",
             "metadata": {"name": SA, "namespace": NS, "labels": labels},
-            "roleRef": {
-                "apiGroup": "rbac.authorization.k8s.io",
-                "kind": "Role",
-                "name": SA,
-            },
-            "subjects": [{"kind": "ServiceAccount", "name": SA, "namespace": NS}],
+            "roleRef": cast(
+                "dict[str, object]",
+                {
+                    "apiGroup": "rbac.authorization.k8s.io",
+                    "kind": "Role",
+                    "name": SA,
+                },
+            ),
+            "subjects": cast(
+                "list[object]", [{"kind": "ServiceAccount", "name": SA, "namespace": NS}]
+            ),
         }
     )
     return objects
 
 
-def assess(resource, verb, name=None, group="", namespace=NS):
+def assess(
+    resource: str,
+    verb: str,
+    name: str | None = None,
+    group: str = "",
+    namespace: str = NS,
+) -> bool:
+    """Ask the API whether the dedicated reader may perform one exact action."""
     attributes = {
         "namespace": namespace,
         "verb": verb,
@@ -112,25 +135,43 @@ def assess(resource, verb, name=None, group="", namespace=NS):
             "resourceAttributes": attributes,
         },
     }
-    result = BOOTSTRAP.kube("create", "-f", "-", "-o", "json", document=document)["status"]
+    result = cast(
+        "Mapping[str, object]",
+        cast(
+            "Mapping[str, object]",
+            BOOTSTRAP.kube("create", "-f", "-", "-o", "json", document=document),
+        )["status"],
+    )
     if result.get("evaluationError"):
         msg = "RBAC evaluation failed; denial is not certified"
         raise ValueError(msg)
     return result.get("allowed") is True
 
 
-def run(output) -> None:
+def run(output: Path) -> None:
+    """Provision the application leaf certificates and verify the narrow role."""
     os.umask(0o077)
     if output.exists():
         msg = "Preserve existing application PKI observations"
         raise ValueError(msg)
     desired = resources()
-    existing = BOOTSTRAP.kube("-n", NS, "get", "certificates", "-o", "json")["items"]
-    specs = {item["metadata"]["name"]: item["spec"] for item in existing}
+    listed = BOOTSTRAP.kube("-n", NS, "get", "certificates", "-o", "json")
+    existing = cast("list[Mapping[str, object]]", listed["items"])
+    specs = {
+        cast("str", cast("Mapping[str, object]", item["metadata"])["name"]): cast(
+            "Mapping[str, object]", item["spec"]
+        )
+        for item in existing
+    }
     for item in desired:
-        if item["kind"] == "Certificate" and item["metadata"]["name"] in specs:
-            actual = specs[item["metadata"]["name"]]
-            if any(actual.get(key) != value for key, value in item["spec"].items()):
+        item_map = cast("Mapping[str, object]", item)
+        name = cast("str", cast("Mapping[str, object]", item_map["metadata"])["name"])
+        if item_map["kind"] == "Certificate" and name in specs:
+            actual = specs[name]
+            if any(
+                actual.get(key) != value
+                for key, value in cast("Mapping[str, object]", item_map["spec"]).items()
+            ):
                 msg = "Existing certificate identity differs; do not overwrite"
                 raise ValueError(msg)
     BOOTSTRAP.kube(
@@ -139,7 +180,7 @@ def run(output) -> None:
         "-",
         "-o",
         "json",
-        document={"apiVersion": "v1", "kind": "List", "items": desired},
+        document={"apiVersion": "v1", "kind": "List", "items": cast("list[object]", desired)},
     )
     # Existing bootstrap wrapper deliberately suppresses wait stdout, never logs keys.
     BOOTSTRAP.kube(
@@ -163,7 +204,7 @@ def run(output) -> None:
     if not all(read_allowed.values()) or any(forbidden.values()):
         msg = "Dedicated application reader is missing or overprivileged"
         raise ValueError(msg)
-    observed = BOOTSTRAP.kube(
+    checked = BOOTSTRAP.kube(
         "-n",
         NS,
         "get",
@@ -172,7 +213,8 @@ def run(output) -> None:
         "homelab-otel-role=application-client",
         "-o",
         "json",
-    )["items"]
+    )
+    observed = cast("list[Mapping[str, object]]", checked["items"])
     report = {
         "collectedAt": datetime.now(UTC).isoformat(),
         "applicationDeploymentsChanged": False,
@@ -182,7 +224,10 @@ def run(output) -> None:
         and all(
             any(
                 condition["type"] == "Ready" and condition["status"] == "True"
-                for condition in item.get("status", {}).get("conditions", [])
+                for condition in cast(
+                    "list[Mapping[str, object]]",
+                    cast("Mapping[str, object]", item.get("status", {})).get("conditions", []),
+                )
             )
             for item in observed
         ),
@@ -192,11 +237,13 @@ def run(output) -> None:
         "internalSdkCoverageComplete": False,
         "certificates": [
             {
-                "name": item["metadata"]["name"],
-                "notBefore": item.get("status", {}).get("notBefore"),
-                "notAfter": item.get("status", {}).get("notAfter"),
-                "renewalTime": item.get("status", {}).get("renewalTime"),
-                "revision": item.get("status", {}).get("revision"),
+                "name": cast("Mapping[str, object]", item["metadata"])["name"],
+                "notBefore": cast("Mapping[str, object]", item.get("status", {})).get("notBefore"),
+                "notAfter": cast("Mapping[str, object]", item.get("status", {})).get("notAfter"),
+                "renewalTime": cast("Mapping[str, object]", item.get("status", {})).get(
+                    "renewalTime"
+                ),
+                "revision": cast("Mapping[str, object]", item.get("status", {})).get("revision"),
             }
             for item in observed
         ],

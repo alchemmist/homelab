@@ -33,17 +33,25 @@ PRIVILEGED = {
     "crio",
 }
 KEY = re.compile(
-    r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|sk-ssh-ed25519@openssh.com|sk-ecdsa-sha2-nistp256@openssh.com) ([A-Za-z0-9+/]+={0,2})(?: [^\r\n]*)?$"
+    r"^(ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp256|sk-ssh-ed25519@openssh.com"
+    r"|sk-ecdsa-sha2-nistp256@openssh.com) ([A-Za-z0-9+/]+={0,2})(?: [^\r\n]*)?$"
 )
+MIN_FINGERPRINT_FIELDS = 2
+MAX_KEY_LENGTH = 16384
+CONTROL_CHAR_LIMIT = 32
+DELETE_ORDINAL = 127
+SSH_DIR_MODE = 0o700
+KEY_FILE_MODE = 0o600
+HOME_GROUP_WORLD_WRITE = 0o022
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
     """Execute the require operation."""
     if not ok:
         raise ValueError(message)
 
 
-def username(name) -> None:
+def username(name: str) -> None:
     """Execute the username operation."""
     require(
         bool(re.fullmatch(r"[a-z_][a-z0-9_-]{0,30}", name)) and name not in PROTECTED,
@@ -51,43 +59,46 @@ def username(name) -> None:
     )
 
 
-def fingerprint(line):
+def fingerprint(line: str) -> str:
     """Execute the fingerprint operation."""
     with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8") as f:
         f.write(line + "\n")
         f.flush()
         r = subprocess.run(
-            ["ssh-keygen", "-l", "-E", "sha256", "-f", f.name], capture_output=True, text=True
+            ["ssh-keygen", "-l", "-E", "sha256", "-f", f.name],
+            capture_output=True,
+            text=True,
+            check=False,
         )
     require(r.returncode == 0 and len(r.stdout.splitlines()) == 1, "Invalid OpenSSH public key")
     fields = r.stdout.split()
     require(
-        len(fields) >= 2 and fields[1].startswith("SHA256:"),
+        len(fields) >= MIN_FINGERPRINT_FIELDS and fields[1].startswith("SHA256:"),
         "Cannot validate public-key fingerprint",
     )
     return fields[1]
 
 
-def validate(name, text):
+def validate(name: str, text: str) -> "dict[str, str]":
     """Execute the validate operation."""
     username(name)
-    require(isinstance(text, str) and len(text) <= 16384, "Supply one OpenSSH public key")
+    require(len(text) <= MAX_KEY_LENGTH, "Supply one OpenSSH public key")
     # Strip a normal public-file line ending, not arbitrary embedded controls.
     text = text.rstrip("\r\n")
     require(
-        not any(ord(c) < 32 or ord(c) == 127 for c in text),
+        not any(ord(c) < CONTROL_CHAR_LIMIT or ord(c) == DELETE_ORDINAL for c in text),
         "Multiline/control characters are forbidden",
     )
     match = KEY.fullmatch(text)
-    require(
-        match is not None, "Supply a public key, not private material, options or a certificate"
-    )
+    if match is None:
+        msg = "Supply a public key, not private material, options or a certificate"
+        raise ValueError(msg)
     canonical = match.group(1) + " " + match.group(2)
     fp = fingerprint(canonical)
     return {"username": name, "public_key": canonical, "fingerprint": fp}
 
 
-def safe_paths(name, account):
+def safe_paths(name: str, account: "pwd.struct_passwd | None") -> Path:
     """Execute the safe_paths operation."""
     home = Path("/home") / name
     require(
@@ -118,19 +129,20 @@ def safe_paths(name, account):
     if account and home.exists():
         require(home.stat().st_uid == account.pw_uid, "Home belongs to another identity")
         require(
-            not stat.S_IMODE(home.stat().st_mode) & 0o022,
+            not stat.S_IMODE(home.stat().st_mode) & HOME_GROUP_WORLD_WRITE,
             "Group/world-writable home requires separate review",
         )
     return home
 
 
-def ssh_policy(name) -> None:
+def ssh_policy(name: str) -> None:
     """Execute the ssh_policy operation."""
     daemon = shutil.which("sshd") or "/usr/sbin/sshd"
     r = subprocess.run(
         [daemon, "-T", "-C", "user=" + name + ",host=socrat,addr=100.100.240.102"],
         capture_output=True,
         text=True,
+        check=False,
     )
     require(r.returncode == 0, "Cannot inspect effective sshd configuration")
     settings = dict(line.split(" ", 1) for line in r.stdout.splitlines() if " " in line)
@@ -155,8 +167,8 @@ def enforce_account_state(
     """Verify the post-apply invariants for a managed SSH account."""
     require(present and locked, "Requested key/password lock missing after apply")
     require(
-        stat.S_IMODE((home / ".ssh").stat().st_mode) == 0o700
-        and stat.S_IMODE(keys.stat().st_mode) == 0o600
+        stat.S_IMODE((home / ".ssh").stat().st_mode) == SSH_DIR_MODE
+        and stat.S_IMODE(keys.stat().st_mode) == KEY_FILE_MODE
         and (home / ".ssh").stat().st_uid == keys.stat().st_uid == account.pw_uid,
         "SSH file permissions/ownership incorrect after apply",
     )
@@ -171,7 +183,9 @@ def login_defs_uid_min() -> int:
     return uid_min
 
 
-def inspect(name, expected=None, enforce=False):
+def inspect(
+    name: str, expected: "str | None" = None, *, enforce: bool = False
+) -> "dict[str, object]":
     """Execute the inspect operation."""
     username(name)
     require(os.geteuid() == 0, "Account verification requires root")
@@ -179,6 +193,7 @@ def inspect(name, expected=None, enforce=False):
         not os.path.lexists(Path("/var/lib/homelab-authentik-ssh-bindings") / (name + ".json")),
         "Authentik-managed identity: use its reviewed lifecycle, not manual adoption",
     )
+    account: pwd.struct_passwd | None
     try:
         account = pwd.getpwnam(name)
     except KeyError:
@@ -211,6 +226,7 @@ def inspect(name, expected=None, enforce=False):
         capture_output=True,
         text=True,
         env={**os.environ, "LC_ALL": "C"},
+        check=False,
     )
     denied = "User " + name + " is not allowed to run sudo on "
     require(
@@ -222,6 +238,7 @@ def inspect(name, expected=None, enforce=False):
     read = subprocess.run(
         ["runuser", "-u", name, "--", "test", "-r", "/etc/rancher/k3s/k3s.yaml"],
         capture_output=True,
+        check=False,
     ).returncode
     require(
         read == 1, "Account can read administrative kubeconfig or its isolation cannot be verified"
@@ -229,9 +246,11 @@ def inspect(name, expected=None, enforce=False):
     keys = home / ".ssh/authorized_keys"
     fingerprints = []
     if keys.exists():
-        for line in keys.read_text().splitlines():
-            if line.strip() and not line.lstrip().startswith("#"):
-                fingerprints.append(fingerprint(line))
+        fingerprints = [
+            fingerprint(line)
+            for line in keys.read_text().splitlines()
+            if line.strip() and not line.lstrip().startswith("#")
+        ]
     present = expected in fingerprints if expected else False
     locked = False
     for line in Path("/etc/shadow").read_text().splitlines():
@@ -261,6 +280,7 @@ def main() -> None:
     p.add_argument("--fingerprint")
     p.add_argument("--enforce", action="store_true")
     a = p.parse_args()
+    result: dict[str, str] | dict[str, object]
     if a.mode == "as-user":
         username(a.username)
         require(
@@ -268,19 +288,17 @@ def main() -> None:
             "SSH file writes must run as the target non-root user; review become overrides",
         )
         result = {"username": a.username, "target_user_execution": True}
+    elif a.mode == "validate":
+        result = validate(a.username, sys.stdin.read())
     else:
-        result = (
-            validate(a.username, sys.stdin.read())
-            if a.mode == "validate"
-            else inspect(a.username, a.fingerprint, a.enforce)
-        )
+        result = inspect(a.username, expected=a.fingerprint, enforce=a.enforce)
     print(json.dumps(result))
 
 
 if __name__ == "__main__":
     try:
         main()
-    except Exception as e:
+    except (ValueError, OSError, KeyError) as e:
         print(
             json.dumps(
                 {

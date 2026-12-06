@@ -8,6 +8,8 @@ import socket
 import struct
 import subprocess
 import tarfile
+from collections.abc import Iterator, Sequence
+from operator import attrgetter
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple, Protocol, Self
@@ -16,6 +18,42 @@ import pytest
 import yaml
 
 from ci.quality.closed_root_backend import plain
+
+TIMEOUT_GRACE_SECONDS = 51
+CRI_TIMEOUT_SECONDS = 35
+TIMEOUT_STOP_SECONDS = 75
+RESTART_WITNESS_COUNT = 2
+COLD_WITNESS_COMMAND = "/usr/local/sbin/homelab-vpn-external-probe"
+PROBE_EVENT_SEQUENCE = [
+    "timeout",
+    "timeout",
+    "refused",
+    "timeout",
+    "refused",
+    "refused",
+    "refused",
+    "refused",
+    "ok",
+]
+REFUSAL_COUNT_SEQUENCE = (0, 0, 1, 0, 1, 2, 3)
+
+TIMEOUT_GRACE_SECONDS = 51
+CRI_TIMEOUT_SECONDS = 35
+TIMEOUT_STOP_SECONDS = 75
+RESTART_WITNESS_COUNT = 2
+COLD_WITNESS_COMMAND = "/usr/local/sbin/homelab-vpn-external-probe"
+PROBE_EVENT_SEQUENCE = [
+    "timeout",
+    "timeout",
+    "refused",
+    "timeout",
+    "refused",
+    "refused",
+    "refused",
+    "refused",
+    "ok",
+]
+REFUSAL_COUNT_SEQUENCE = (0, 0, 1, 0, 1, 2, 3)
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
@@ -31,9 +69,7 @@ WILDCARD_INTERFACE = socket.inet_ntoa(struct.pack("!L", socket.INADDR_ANY))
 
 def module(name: str) -> ModuleType:
     """Test behavior for module."""
-    s = importlib.util.spec_from_file_location(
-        name, ROOT / "ansible/scripts" / f"{name}.py"
-    )
+    s = importlib.util.spec_from_file_location(name, ROOT / "ansible/scripts" / f"{name}.py")
     if s is None or s.loader is None or not s.has_location:
         reason = "Cannot load script module"
         raise ValueError(reason)
@@ -50,6 +86,7 @@ class TransitController(Protocol):
     last_probe: dict[str, object]
     config: dict[str, object]
     permit: pathlib.Path
+    direct_permit: pathlib.Path
 
     def tick(self) -> None: ...
 
@@ -69,14 +106,135 @@ class TransitController(Protocol):
 
     def recovery_scope(self) -> dict[str, object]: ...
 
+    def released(self) -> None: ...
+
+    def hostport_status(self) -> dict[str, object]: ...
+
+    def hostport_owner(self) -> bool: ...
+
 
 CtlFixture = tuple[ModuleType, TransitController]
 
 
+class ColdReturnLock:
+    """Polling lock that can drop the claimed sandbox id mid-hand-off."""
+
+    def __init__(self, m: ModuleType, units: dict[str, bool | str], fault: str) -> None:
+        """Capture the module, unit states and injected fault kind."""
+        self.m = m
+        self.units = units
+        self.fault = fault
+
+    def poll(self) -> int | None:
+        if self.fault == "claim-lost" and self.units[self.m.AGENT]:
+            return 1
+        return None
+
+
+class ColdReturnRig:
+    """Replay rig wiring and verifying the coordinated cold-return sequence."""
+
+    def __init__(
+        self,
+        ctl: CtlFixture,
+        monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path,
+        fault: str,
+        owner: str,
+    ) -> None:
+        """Capture controller fixture and replay inputs for wiring."""
+        self.m, self.c = ctl
+        self.monkeypatch = monkeypatch
+        self.tmp_path = tmp_path
+        self.fault = fault
+        self.owner = owner
+        self.units: dict[str, bool | str] = {self.m.NATIVE: True, self.m.AGENT: False}
+        self.calls: list[object] = []
+        self.lock = ColdReturnLock(self.m, self.units, fault)
+
+    def wire(self) -> None:
+        m, c = self.m, self.c
+        c.config.update(
+            cluster_public_owner=self.owner,
+            verify_cni_release=True,
+            persistent_witness=True,
+            warm_return_enabled=True,
+        )
+        assert c.hostport_owner()
+        self.monkeypatch.setattr(m, "boot_id", lambda: "fixture-boot")
+        c.marker.touch()
+        c.save(mode="native")
+        self.monkeypatch.setattr(
+            m.Controller, "permit", property(lambda _p: self.tmp_path / "permit")
+        )
+        self.monkeypatch.setattr(m, "active", lambda unit: self.units[unit])
+        self.monkeypatch.setattr(m, "run", self.run)
+        self.monkeypatch.setattr(c, "healthy", lambda: True)
+        self.monkeypatch.setattr(c, "released", self.released)
+        self.monkeypatch.setattr(c, "cni_gate", self.cni_gate)
+        self.monkeypatch.setattr(c, "_claimed_probe", self.claimed_probe)
+        self.monkeypatch.setattr(c, "_sandbox_owner", self.sandbox_owner)
+
+    def handoff(self) -> None:
+        attrgetter("_cold_handoff")(self.c)(self.lock)
+
+    def run(self, cmd: Sequence[str], **_kwargs: object) -> None:
+        if cmd[0] == "systemctl":
+            if cmd[1] == "start":
+                assert not self.units[self.m.NATIVE]
+                assert self.c.agent_allowed()
+                assert "bind+cni" in self.calls
+            self.units[cmd[2]] = cmd[1] == "start"
+            self.calls.append(cmd[1])
+            return
+        assert cmd == [COLD_WITNESS_COMMAND]
+        self.calls.append("witness")
+        if self.fault == "external-reject" and self.units[self.m.AGENT]:
+            failure = "witness"
+            raise RuntimeError(failure)
+
+    def released(self) -> None:
+        assert not self.units[self.m.NATIVE]
+        assert not self.units[self.m.AGENT]
+        self.calls.append("bind+cni")
+        if self.fault == "unreleased":
+            failure = "DNAT still present"
+            raise RuntimeError(failure)
+
+    def cni_gate(self, mode: str) -> None:
+        self.calls.append(mode)
+        if self.fault == "before-stop":
+            failure = "stale DNAT"
+            raise RuntimeError(failure)
+
+    def claimed_probe(self) -> dict[str, object]:
+        self.calls.append("public-probe")
+        return {"verified_direct_owner": "a" * 64}
+
+    def sandbox_owner(self) -> str:
+        self.calls.append("claimed")
+        return "a" * 64
+
+    def verify_success(self) -> None:
+        c = self.c
+        assert c.state["mode"] == "kubernetes"
+        assert not c.marker.exists()
+
+    def verify_fault(self) -> None:
+        c = self.c
+        assert c.marker.exists()
+        assert not c.agent_allowed()
+        if self.fault == "before-stop":
+            assert self.units[self.m.NATIVE]
+        else:
+            assert c.state["mode"] == "cold-return-needs-inspection"
+            assert not self.units[self.m.NATIVE]
+        if self.fault == "unreleased":
+            assert not self.units[self.m.AGENT]
+
+
 @pytest.fixture
-def ctl(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[ModuleType, TransitController]:
+def ctl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, TransitController]:
     """Test behavior for ctl."""
     m = module("vpn-transit-failover")
     monkeypatch.setattr(m, "ROOT", tmp_path)
@@ -112,9 +270,7 @@ def test_no_api_only_failover_and_failure_threshold(
     assert c.state["grace_until"] == 0
 
 
-def test_prepared_and_native_are_sticky(
-    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_prepared_and_native_are_sticky(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test behavior for test_prepared_and_native_are_sticky."""
     m, c = ctl
     calls: list[object] = []
@@ -243,9 +399,7 @@ def test_tcp_time_wait_reuse_never_allows_a_live_owner_or_udp_reuse() -> None:
 
 def test_machine_https_exception_is_exact_not_a_human_acl_relaxation() -> None:
     """Keep the machine passthrough exact and the role default empty."""
-    host = yaml.safe_load(
-        (ROOT / "ansible/inventory/host_vars/socrat-2.yml").read_text()
-    )
+    host = yaml.safe_load((ROOT / "ansible/inventory/host_vars/socrat-2.yml").read_text())
     defaults = yaml.safe_load(
         (ROOT / "ansible/roles/wireguard_private_web/defaults/main.yml").read_text()
     )
@@ -278,9 +432,7 @@ def test_late_native_health_reconciles_without_replaying_lifecycle(
     assert len(list(m.ROOT.glob("*-native-reconciled.json"))) == 1
 
 
-@pytest.mark.parametrize(
-    ("native", "healthy"), [(False, True), (True, False), (False, False)]
-)
+@pytest.mark.parametrize(("native", "healthy"), [(False, True), (True, False), (False, False)])
 def test_unhealthy_native_transition_stays_fenced(
     ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, *, native: bool, healthy: bool
 ) -> None:
@@ -290,9 +442,7 @@ def test_unhealthy_native_transition_stays_fenced(
     c.save(mode="transition-to-native", failures=4)
     monkeypatch.setattr(m, "active", lambda unit: native if unit == m.NATIVE else False)
     monkeypatch.setattr(c, "healthy", lambda: healthy)
-    monkeypatch.setattr(
-        c, "prerequisites", lambda: pytest.fail("no transition acceptance")
-    )
+    monkeypatch.setattr(c, "prerequisites", lambda: pytest.fail("no transition acceptance"))
     c.tick()
     assert c.state["mode"] == "transition-to-native"
     assert not c.state["healthy"]
@@ -372,9 +522,7 @@ def test_unhealthy_primary_never_restarts_agent_or_releases_fence(
     c.save(mode="native-primary")
     monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE)
     monkeypatch.setattr(c, "healthy", lambda: False)
-    monkeypatch.setattr(
-        m, "run", lambda *_a, **_k: pytest.fail("must not change lifecycle")
-    )
+    monkeypatch.setattr(m, "run", lambda *_a, **_k: pytest.fail("must not change lifecycle"))
     c.tick()
     assert not c.state["healthy"]
     assert c.marker.exists()
@@ -478,9 +626,7 @@ def test_upstream_failure_never_fences_worker_or_releases_marker(
     monkeypatch.setattr(
         c,
         "activate",
-        lambda _why: pytest.fail(
-            "must not fence healthy local listeners for upstream failure"
-        ),
+        lambda _why: pytest.fail("must not fence healthy local listeners for upstream failure"),
     )
     for _ in range(12):
         c.tick()
@@ -628,9 +774,7 @@ def test_manual_return_cannot_bypass_busy_shared_lock(
     c.save(mode="native")
     monkeypatch.setattr(c, "prerequisites", lambda: None)
     monkeypatch.setattr(c, "warm_return", lambda: None)
-    monkeypatch.setattr(
-        m, "run", lambda *_a, **_k: pytest.fail("must not touch native relay")
-    )
+    monkeypatch.setattr(m, "run", lambda *_a, **_k: pytest.fail("must not touch native relay"))
     with pytest.raises(RuntimeError, match="deferred"):
         c.failback()
     assert c.marker.exists()
@@ -700,15 +844,20 @@ def test_witness_explicit_release(tmp_path: Path, verb: bytes) -> None:
     assert not (tmp_path / "transition.claim").exists()
 
 
-def test_cni_release_is_independent_of_bind_and_fails_closed(ctl, monkeypatch):
+def test_cni_release_is_independent_of_bind_and_fails_closed(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     called = []
     monkeypatch.setattr(m, "free_ports", lambda: called.append("bound"))
 
-    def uncertain(cmd, timeout):
-        assert cmd[-1] == "released" and cmd[-2].endswith("/portmap.py") and "-I" in cmd
+    def uncertain(cmd: Sequence[str], **_kwargs: object) -> None:
+        assert cmd[-1] == "released"
+        assert cmd[-2].endswith("/portmap.py")
+        assert "-I" in cmd
         called.append("inspect")
-        raise RuntimeError("unreleased CNI")
+        failure = "unreleased CNI"
+        raise RuntimeError(failure)
 
     monkeypatch.setattr(m, "run", uncertain)
     c.released()
@@ -722,12 +871,18 @@ def test_cni_release_is_independent_of_bind_and_fails_closed(ctl, monkeypatch):
         c.released()
 
 
-def test_hostport_status_requires_owner_before_and_after_public_probe(ctl, monkeypatch):
+def test_hostport_status_requires_owner_before_and_after_public_probe(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     called = []
     monkeypatch.setattr(m, "active", lambda name: name == m.AGENT)
-    monkeypatch.setattr(c, "cni_gate", lambda mode: called.append(mode))
-    monkeypatch.setattr(m, "probe", lambda config, host, detail: called.append(host))
+
+    def gate(mode: str) -> None:
+        called.append(mode)
+
+    monkeypatch.setattr(c, "cni_gate", gate)
+    monkeypatch.setattr(m, "probe", lambda *_args, **_kwargs: called.append(_kwargs.get("host")))
     with pytest.raises(RuntimeError, match="required"):
         c.hostport_status()
     c.config["verify_cni_release"] = True
@@ -743,66 +898,13 @@ def test_hostport_status_requires_owner_before_and_after_public_probe(ctl, monke
 )
 @pytest.mark.parametrize("owner", ["traefik-hostport", "traefik-direct"])
 def test_coordinated_cold_return_order_and_fail_closed(
-    ctl, monkeypatch, tmp_path, fault, owner
-):
-    m, c = ctl
-    c.config.update(
-        cluster_public_owner=owner,
-        verify_cni_release=True,
-        persistent_witness=True,
-        warm_return_enabled=True,
-    )
-    assert c.hostport_owner()
-    monkeypatch.setattr(m, "boot_id", lambda: "fixture-boot")
-    c.marker.touch()
-    c.save(mode="native")
-    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "permit"))
-    units = {m.NATIVE: True, m.AGENT: False}
-    calls = []
-
-    class Lock:
-        def poll(self):
-            return 1 if fault == "claim-lost" and units[m.AGENT] else None
-
-    def run(cmd, **kwargs):
-        if cmd[0] == "systemctl":
-            if cmd[1] == "start":
-                assert not units[m.NATIVE] and c.agent_allowed() and "bind+cni" in calls
-            units[cmd[2]] = cmd[1] == "start"
-            calls.append(cmd[1])
-            return
-        assert cmd == ["/usr/local/sbin/homelab-vpn-external-probe"]
-        calls.append("witness")
-        if fault == "external-reject" and units[m.AGENT]:
-            raise RuntimeError("witness")
-
-    def released():
-        assert not units[m.NATIVE] and not units[m.AGENT]
-        calls.append("bind+cni")
-        if fault == "unreleased":
-            raise RuntimeError("DNAT still present")
-
-    def gate(mode):
-        calls.append(mode)
-        if fault == "before-stop":
-            raise RuntimeError("stale DNAT")
-
-    monkeypatch.setattr(m, "active", lambda unit: units[unit])
-    monkeypatch.setattr(m, "run", run)
-    monkeypatch.setattr(c, "healthy", lambda: True)
-    monkeypatch.setattr(c, "released", released)
-    monkeypatch.setattr(c, "cni_gate", gate)
-    monkeypatch.setattr(
-        c,
-        "_claimed_probe",
-        lambda: calls.append("public-probe") or {"verified_direct_owner": "a" * 64},
-    )
-    monkeypatch.setattr(
-        c, "_sandbox_owner", lambda: calls.append("claimed") or "a" * 64
-    )
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str, owner: str
+) -> None:
+    rig = ColdReturnRig(ctl, monkeypatch, tmp_path, fault, owner)
+    rig.wire()
     if fault == "none":
-        c._cold_handoff(Lock())
-        assert calls == [
+        rig.handoff()
+        assert rig.calls == [
             "witness",
             "released",
             "stop",
@@ -812,23 +914,16 @@ def test_coordinated_cold_return_order_and_fail_closed(
             "witness",
             "claimed",
         ]
-        assert c.state["mode"] == "kubernetes" and not c.marker.exists()
+        rig.verify_success()
     else:
         with pytest.raises(RuntimeError):
-            c._cold_handoff(Lock())
-        assert c.marker.exists() and not c.agent_allowed()
+            rig.handoff()
+        rig.verify_fault()
         if fault == "before-stop":
-            assert units[m.NATIVE] and "stop" not in calls
-        else:
-            assert (
-                c.state["mode"] == "cold-return-needs-inspection"
-                and not units[m.NATIVE]
-            )
-        if fault == "unreleased":
-            assert not units[m.AGENT]
+            assert "stop" not in rig.calls
 
 
-def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl):
+def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl: CtlFixture) -> None:
     _, c = ctl
     c.config["cluster_public_owner"] = "traefik-hostport"
     with pytest.raises(RuntimeError, match="Invalid cluster owner"):
@@ -836,43 +931,40 @@ def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl):
     assert not c.marker.exists()
 
 
-@pytest.mark.parametrize(
-    "fault", ["none", "agent-active", "changed", "stale", "already-released"]
-)
-def test_withdraw_only_verified_hostport_sandbox(ctl, monkeypatch, fault):
+@pytest.mark.parametrize("fault", ["none", "agent-active", "changed", "stale", "already-released"])
+def test_withdraw_only_verified_hostport_sandbox(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
     m, c = ctl
     sid = "a" * 64
-    calls = []
-    monkeypatch.setattr(
-        m, "active", lambda unit: unit == m.AGENT and fault == "agent-active"
-    )
+    calls: list[object] = []
+    monkeypatch.setattr(m, "active", lambda unit: unit == m.AGENT and fault == "agent-active")
 
-    def gate(mode):
+    def gate(mode: str) -> None:
         calls.append(mode)
         if fault != "already-released":
-            raise RuntimeError("pending")
+            failure = "pending"
+            raise RuntimeError(failure)
 
-    def release():
+    def release() -> None:
         calls.append("bind+cni")
         if fault == "stale":
-            raise RuntimeError("pending")
+            failure = "pending"
+            raise RuntimeError(failure)
 
     monkeypatch.setattr(c, "cni_gate", gate)
     monkeypatch.setattr(c, "released", release)
-    monkeypatch.setattr(
-        c, "_sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid
-    )
-    monkeypatch.setattr(m, "run", lambda cmd, timeout: calls.append(tuple(cmd)))
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid)
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(tuple(cmd)))
+    withdraw_sandbox = attrgetter("_withdraw_sandbox")
     if fault in ("agent-active", "changed", "stale"):
         with pytest.raises(RuntimeError):
-            c._withdraw_sandbox(sid)
+            withdraw_sandbox(c)(sid)
     else:
-        c._withdraw_sandbox(sid)
+        withdraw_sandbox(c)(sid)
     stops = [v for v in calls if isinstance(v, tuple)]
     assert stops == (
-        [("k3s", "crictl", "--timeout=15s", "stopp", sid)]
-        if fault in ("none", "stale")
-        else []
+        [("k3s", "crictl", "--timeout=15s", "stopp", sid)] if fault in ("none", "stale") else []
     )
     if fault in ("none", "already-released", "stale"):
         assert calls[-1] == "bind+cni"
@@ -881,12 +973,14 @@ def test_withdraw_only_verified_hostport_sandbox(ctl, monkeypatch, fault):
 @pytest.mark.parametrize(
     "fault", ["none", "dnat", "replaced", "released", "bind-error", "still-busy"]
 )
-def test_direct_withdrawal_never_stops_a_different_owner(ctl, monkeypatch, fault):
+def test_direct_withdrawal_never_stops_a_different_owner(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
     import errno
 
     m, c = ctl
     sid = "1" * 64
-    calls = []
+    calls: list[object] = []
     c.config.update(
         cluster_public_owner="traefik-direct",
         verify_cni_release=True,
@@ -895,58 +989,72 @@ def test_direct_withdrawal_never_stops_a_different_owner(ctl, monkeypatch, fault
     )
     monkeypatch.setattr(m, "active", lambda _: False)
 
-    def cni(mode):
+    def cni(mode: str) -> None:
         assert mode == "released"
         calls.append("no-dnat")
         if fault == "dnat":
-            raise RuntimeError("ambiguous mapping")
+            failure = "ambiguous mapping"
+            raise RuntimeError(failure)
 
-    def bind():
+    def bind() -> None:
         if fault == "bind-error":
-            raise OSError(errno.EACCES, "denied")
+            errno_kind = errno.EACCES
+            raise OSError(errno_kind, "denied")
         if fault != "released":
-            raise OSError(errno.EADDRINUSE, "busy")
+            errno_kind = errno.EADDRINUSE
+            raise OSError(errno_kind, "busy")
 
-    def release():
+    def release() -> None:
         calls.append("verified-release")
         if fault == "still-busy":
-            raise RuntimeError("busy after withdrawal")
+            failure = "busy after withdrawal"
+            raise RuntimeError(failure)
 
     monkeypatch.setattr(c, "cni_gate", cni)
     monkeypatch.setattr(c, "released", release)
-    monkeypatch.setattr(c, "_direct_sandbox_absent", lambda sid: None)
+    monkeypatch.setattr(c, "_direct_sandbox_absent", lambda _sid: None)
     monkeypatch.setattr(m, "free_ports", bind)
-    monkeypatch.setattr(
-        c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid
-    )
-    monkeypatch.setattr(m, "run", lambda cmd, timeout: calls.append(cmd))
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid)
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(cmd))
+    withdraw_sandbox = attrgetter("_withdraw_sandbox")
     if fault in ("none", "released"):
-        c._withdraw_sandbox(sid)
+        withdraw_sandbox(c)(sid)
     else:
         with pytest.raises((RuntimeError, OSError)):
-            c._withdraw_sandbox(sid)
+            withdraw_sandbox(c)(sid)
     assert [v for v in calls if isinstance(v, list)] == (
         [["k3s", "crictl", "--timeout=15s", "stopp", sid]]
         if fault in ("none", "still-busy")
         else []
     )
-    assert ("verified-release" in calls) == (
-        fault in ("none", "released", "still-busy")
-    )
+    assert ("verified-release" in calls) == (fault in ("none", "released", "still-busy"))
 
 
-def test_direct_claim_change_across_wire_probe(ctl, monkeypatch):
+def test_direct_claim_change_across_wire_probe(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     c.config["cluster_public_owner"] = "traefik-direct"
     ids = iter(["a", "b"])
     monkeypatch.setattr(c, "_sandbox_owner", lambda: next(ids))
-    monkeypatch.setattr(m, "probe", lambda *args, **kw: None)
+    monkeypatch.setattr(m, "probe", lambda *_args, **_kw: None)
     with pytest.raises(RuntimeError, match="changed"):
-        c._claimed_probe()
+        attrgetter("_claimed_probe")(c)()
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_no_new_direct_sandbox_before_native(ctl, monkeypatch, changed):
+class DirectSandboxCase(NamedTuple):
+    """Whether the recorded sandbox identity changed before the native stop."""
+
+    changed: bool
+
+
+@pytest.mark.parametrize(
+    "case", [DirectSandboxCase(changed=False), DirectSandboxCase(changed=True)]
+)
+def test_no_new_direct_sandbox_before_native(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, case: DirectSandboxCase
+) -> None:
+    changed = case.changed
     import json
     import types
 
@@ -965,53 +1073,72 @@ def test_no_new_direct_sandbox_before_native(ctl, monkeypatch, changed):
     monkeypatch.setattr(
         m,
         "run",
-        lambda *args, **kw: types.SimpleNamespace(stdout=json.dumps({"items": rows})),
+        lambda *_args, **_kw: types.SimpleNamespace(stdout=json.dumps({"items": rows})),
     )
+    direct_sandbox_absent = attrgetter("_direct_sandbox_absent")
     if changed:
         with pytest.raises(RuntimeError, match="eligible"):
-            c._direct_sandbox_absent(old)
+            direct_sandbox_absent(c)(old)
     else:
-        c._direct_sandbox_absent(old)
+        direct_sandbox_absent(c)(old)
 
 
-def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(ctl, monkeypatch, tmp_path):
+def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """Use relay's persisted intermediate state, not a hand-built mode string."""
     m, c = ctl
     deadline = module("moscow-native-return-deadline")
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
     c.save(mode="kubernetes")
     c.direct_permit.touch()
     monkeypatch.setattr(c, "prerequisites", lambda: None)
     monkeypatch.setattr(c, "_sandbox_owner", lambda: "1" * 64)
-    monkeypatch.setattr(m, "active", lambda _: False)
-    monkeypatch.setattr(c, "cni_gate", lambda _: None)
+    monkeypatch.setattr(m, "active", lambda _unit: False)
+    monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
     monkeypatch.setattr(c, "released", lambda: None)
     calls = []
-    def run(cmd, **kwargs):
+
+    def run(cmd: Sequence[str], **_kwargs: object) -> None:
         if cmd[-2:] == ["stopp", "1" * 64]:
             assert not c.direct_permit.exists()
             return
         calls.append(cmd)
-        assert cmd == ["systemctl","stop",m.AGENT]
-        raise subprocess.TimeoutExpired(cmd, 75)
+        assert cmd == ["systemctl", "stop", m.AGENT]
+        raise subprocess.TimeoutExpired(cmd, TIMEOUT_STOP_SECONDS)
+
     monkeypatch.setattr(m, "run", run)
     with pytest.raises(subprocess.TimeoutExpired):
         c.activate("fixture lost worker stop confirmation")
     fresh = m.Controller()
     fresh.config.update(c.config)
-    assert fresh.state["mode"] == "hostport-withdrawal" and fresh.marker.is_file()
-    assert not fresh.direct_permit.exists() and not fresh.permit.exists()
+    assert fresh.state["mode"] == "hostport-withdrawal"
+    assert fresh.marker.is_file()
+    assert not fresh.direct_permit.exists()
+    assert not fresh.permit.exists()
     with pytest.raises(RuntimeError, match="ambiguous owner"):
-        deadline.execute(fresh, m, {"boot":"fixture","purpose":"return","due":50,"armed_ns":0}, 51)
-    assert calls == [["systemctl","stop",m.AGENT]]
-    assert fresh.marker.is_file() and not fresh.agent_allowed()
+        deadline.execute(
+            fresh,
+            m,
+            {"boot": "fixture", "purpose": "return", "due": 50, "armed_ns": 0},
+            TIMEOUT_GRACE_SECONDS,
+        )
+    assert calls == [["systemctl", "stop", m.AGENT]]
+    assert fresh.marker.is_file()
+    assert not fresh.agent_allowed()
 
 
 @pytest.mark.parametrize("cri_state", ["unreachable", "empty", "replacement"])
-def test_withdrawal_loses_verified_claim_before_agent_stop(ctl, tmp_path, monkeypatch, cri_state):
+def test_withdrawal_loses_verified_claim_before_agent_stop(
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cri_state: str
+) -> None:
     """An occupied public socket plus missing/changed sandbox is never stopp authority."""
     import errno
 
@@ -1019,81 +1146,147 @@ def test_withdrawal_loses_verified_claim_before_agent_stop(ctl, tmp_path, monkey
     original = "a" * 64
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
     c.save(mode="kubernetes")
     c.direct_permit.touch()
     agent = True
     monkeypatch.setattr(m, "active", lambda u: agent if u == m.AGENT else False)
     monkeypatch.setattr(c, "prerequisites", lambda: None)
-    monkeypatch.setattr(c, "cni_gate", lambda mode: None)
-    def occupied():
-        raise OSError(errno.EADDRINUSE, "still owned")
+    monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
+
+    def occupied() -> None:
+        errno_kind = errno.EADDRINUSE
+        raise OSError(errno_kind, "still owned")
+
     monkeypatch.setattr(m, "free_ports", occupied)
     actions = []
-    def command(argv, **kwargs):
+
+    def command(argv: Sequence[str], **_kwargs: object) -> object:
         nonlocal agent
-        if argv == ["systemctl","stop",m.AGENT]:
-            actions.append("stop worker"); agent = False
-            return
-        assert argv[-2:] == ["public","claim-id"]
+        if argv == ["systemctl", "stop", m.AGENT]:
+            actions.append("stop worker")
+            agent = False
+            return None
+        assert argv[-2:] == ["public", "claim-id"]
         first = not c.marker.exists()
         if not first and cri_state == "unreachable":
-            raise subprocess.TimeoutExpired(argv, 35)
-        sid = original if first else ("b"*64 if cri_state == "replacement" else "")
+            raise subprocess.TimeoutExpired(argv, CRI_TIMEOUT_SECONDS)
+        sid = original if first else ("b" * 64 if cri_state == "replacement" else "")
         return subprocess.CompletedProcess(argv, 0, stdout=sid)
+
     monkeypatch.setattr(m, "run", command)
     with pytest.raises((RuntimeError, subprocess.TimeoutExpired)):
         c.activate("fixture runtime loss")
-    assert not actions and agent and c.marker.exists()
+    assert not actions
+    assert agent
+    assert c.marker.exists()
     assert c.state["mode"] == "hostport-withdrawal"
-    assert not c.direct_permit.exists() and not c.permit.exists() and not c.agent_allowed()
+    assert not c.direct_permit.exists()
+    assert not c.permit.exists()
+    assert not c.agent_allowed()
+
+
+class WorkerStopRig:
+    """Replay rig for the direct worker stop ordering around release."""
+
+    def __init__(self, ctl: CtlFixture, tmp_path: Path, fault: str) -> None:
+        """Capture the controller fixture plus the fault under rehearsal."""
+        self.m, self.c = ctl
+        self.tmp_path = tmp_path
+        self.fault = fault
+        self.sid = "a" * 64
+        self.events: list[str] = []
+
+    def wire(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        m, c = self.m, self.c
+        monkeypatch.setattr(m, "boot_id", lambda: "fixture")
+        monkeypatch.setattr(m.Controller, "permit", property(lambda _p: self.tmp_path / "cluster"))
+        c.config.update(
+            cluster_public_owner="traefik-direct",
+            verify_cni_release=True,
+            persistent_witness=True,
+            warm_return_enabled=True,
+        )
+        c.save(mode="kubernetes")
+        c.direct_permit.touch()
+        monkeypatch.setattr(c, "prerequisites", lambda: None)
+        monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
+        monkeypatch.setattr(c, "healthy", lambda: True)
+        monkeypatch.setattr(c, "receipt", lambda *_args, **_kwargs: None)
+        monkeypatch.setattr(m, "active", self.active)
+        monkeypatch.setattr(c, "_sandbox_owner", self.claim)
+        monkeypatch.setattr(c, "released", self.released)
+        monkeypatch.setattr(m, "run", self.command)
+
+    def activate(self) -> None:
+        self.c.activate("fixture")
+
+    def active(self, unit: str) -> bool:
+        if unit == self.m.AGENT:
+            return "stop" not in self.events or self.fault == "worker-active"
+        return "start" in self.events
+
+    def claim(self) -> object:
+        assert self.active(self.m.AGENT)
+        self.events.append("claim")
+        return self.sid
+
+    def released(self) -> None:
+        phase = "post-release" if "stop" in self.events else "pre-release"
+        self.events.append(phase)
+        if phase == self.fault:
+            failure = "busy port"
+            raise RuntimeError(failure)
+
+    def command(self, cmd: Sequence[str], **_kwargs: object) -> object:
+        assert self.c.marker.exists()
+        assert not self.c.direct_permit.exists()
+        if cmd[-2:] == ["stopp", self.sid]:
+            self.events.append("withdraw")
+        elif cmd == ["systemctl", "stop", self.m.AGENT]:
+            self.events.append("stop")
+        elif cmd == ["systemctl", "start", self.m.NATIVE]:
+            self.events.append("start")
+        else:
+            assert cmd == [COLD_WITNESS_COMMAND]
+            self.events.append("probe")
+        return None
 
 
 @pytest.mark.parametrize("fault", ["none", "pre-release", "post-release", "worker-active"])
-def test_direct_release_before_and_after_worker_stop(ctl, tmp_path, monkeypatch, fault):
-    m, c = ctl
-    monkeypatch.setattr(m, "boot_id", lambda: "fixture")
-    sid = "a" * 64
-    monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
-    c.save(mode="kubernetes"); c.direct_permit.touch()
-    monkeypatch.setattr(c, "prerequisites", lambda: None)
-    monkeypatch.setattr(c, "cni_gate", lambda _: None)
-    monkeypatch.setattr(c, "healthy", lambda: True)
-    monkeypatch.setattr(c, "receipt", lambda *a, **kw: None)
-    events = []
-    def active(unit):
-        if unit == m.AGENT: return "stop" not in events or fault == "worker-active"
-        return "start" in events
-    monkeypatch.setattr(m, "active", active)
-    def claim():
-        assert active(m.AGENT)
-        events.append("claim"); return sid
-    monkeypatch.setattr(c, "_sandbox_owner", claim)
-    def released():
-        phase = "post-release" if "stop" in events else "pre-release"
-        events.append(phase)
-        if phase == fault: raise RuntimeError("busy port")
-    monkeypatch.setattr(c, "released", released)
-    def command(cmd, **kw):
-        assert c.marker.exists() and not c.direct_permit.exists()
-        if cmd[-2:] == ["stopp",sid]: events.append("withdraw")
-        elif cmd == ["systemctl","stop",m.AGENT]: events.append("stop")
-        elif cmd == ["systemctl","start",m.NATIVE]: events.append("start")
-        else: assert cmd == ["/usr/local/sbin/homelab-vpn-external-probe"]; events.append("probe")
-    monkeypatch.setattr(m,"run",command)
+def test_direct_release_before_and_after_worker_stop(
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    rig = WorkerStopRig(ctl, tmp_path, fault)
+    rig.wire(monkeypatch)
     if fault == "none":
-        c.activate("fixture")
-        assert events == ["claim","claim","withdraw","pre-release","stop","post-release","start","probe"]
-        assert c.state["mode"] == "native"
+        rig.activate()
+        assert rig.events == [
+            "claim",
+            "claim",
+            "withdraw",
+            "pre-release",
+            "stop",
+            "post-release",
+            "start",
+            "probe",
+        ]
+        assert rig.c.state["mode"] == "native"
     else:
-        with pytest.raises(RuntimeError): c.activate("fixture")
-        assert "start" not in events and c.state["mode"] == "hostport-withdrawal"
+        with pytest.raises(RuntimeError):
+            rig.activate()
+        assert "start" not in rig.events
+        assert rig.c.state["mode"] == "hostport-withdrawal"
 
 
-def test_cold_witness_denial_before_stop_returns_to_abort_protocol(ctl, monkeypatch, tmp_path):
+def test_cold_witness_denial_before_stop_returns_to_abort_protocol(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     m, c = ctl
     c.save(mode="native")
     c.marker.touch()
@@ -1102,37 +1295,64 @@ def test_cold_witness_denial_before_stop_returns_to_abort_protocol(ctl, monkeypa
     monkeypatch.setattr(c, "healthy", lambda: True)
     calls = []
 
-    def deny(cmd, **kwargs):
+    def deny(cmd: Sequence[str], **_kwargs: object) -> None:
         calls.append(cmd)
-        raise RuntimeError("witness denied")
+        failure = "witness denied"
+        raise RuntimeError(failure)
 
     monkeypatch.setattr(m, "run", deny)
     from unittest.mock import Mock
 
     lock = Mock()
     lock.poll.return_value = None
-    c._cold_handoff(lock)
-    assert calls == [["/usr/local/sbin/homelab-vpn-external-probe"]]
-    assert c.state["mode"] == "native" and c.marker.exists()
+    attrgetter("_cold_handoff")(c)(lock)
+    assert calls == [[COLD_WITNESS_COMMAND]]
+    assert c.state["mode"] == "native"
+    assert c.marker.exists()
     assert list(tmp_path.glob("*-return-deferred.json"))
 
 
-@pytest.mark.parametrize("outcome,upstream,expected", [
-    ("healthy", False, False), ("timeout", True, False),
-    ("refused", False, False), ("refused", True, True),
-])
-def test_direct_trigger_requires_public_path_evidence(ctl, monkeypatch, outcome, upstream, expected):
+class PublicEvidenceCase(NamedTuple):
+    """One classified outcome of the public-path evidence gate."""
+
+    outcome: str
+    upstream: bool
+    expected: bool
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        PublicEvidenceCase(outcome="healthy", upstream=False, expected=False),
+        PublicEvidenceCase(outcome="timeout", upstream=True, expected=False),
+        PublicEvidenceCase(outcome="refused", upstream=False, expected=False),
+        PublicEvidenceCase(outcome="refused", upstream=True, expected=True),
+    ],
+)
+def test_direct_trigger_requires_public_path_evidence(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, case: PublicEvidenceCase
+) -> None:
+    outcome = case.outcome
+    upstream = case.upstream
+    expected = case.expected
     import errno
 
     m, c = ctl
     c.config.update(cluster_public_owner="traefik-direct")
 
-    def check(_config, *, host, detail, **kwargs):
+    def check(
+        _config: object,
+        *,
+        host: object,
+        detail: dict[str, object],
+        **_kwargs: object,
+    ) -> bool:
         if host == "91.189.82.238":
-            assert kwargs == {"vpn_only": True}
+            assert _kwargs == {"vpn_only": True}
             if outcome == "healthy":
                 return True
-            detail.update(stage="tcp", errno=errno.ECONNREFUSED if outcome == "refused" else None)
+            errno_number = errno.ECONNREFUSED if outcome == "refused" else None
+            detail.update(stage="tcp", errno=errno_number)
             raise OSError
         assert host == "10.250.0.2"
         if not upstream:
@@ -1144,20 +1364,29 @@ def test_direct_trigger_requires_public_path_evidence(ctl, monkeypatch, outcome,
     assert c.recovery_scope()["recover_local"] is expected
 
 
-def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(ctl, monkeypatch):
+def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     c.config.update(cluster_public_owner="traefik-direct")
     c.save(mode="kubernetes", boot_id="local", failures=3)
     monkeypatch.setattr(m, "boot_id", lambda: "local")
     monkeypatch.setattr(c, "healthy", lambda: pytest.fail("composite ownership is not traffic"))
     monkeypatch.setattr(c, "activate", lambda *_: pytest.fail("must preserve owner"))
-    monkeypatch.setattr(m, "probe", lambda cfg, **kw: kw["host"] == "91.189.82.238" and kw["vpn_only"])
+    monkeypatch.setattr(
+        m,
+        "probe",
+        lambda _cfg, **kw: kw["host"] == "91.189.82.238" and kw["vpn_only"],
+    )
     for _ in range(5):
         c.tick()
-    assert c.state["failures"] == 0 and not c.marker.exists()
+    assert c.state["failures"] == 0
+    assert not c.marker.exists()
 
 
-def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(ctl, tmp_path, monkeypatch):
+def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     original = "a" * 64
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
@@ -1165,118 +1394,211 @@ def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(ctl, 
     c.save(mode="hostport-withdrawal")
     c.marker.touch()
     c.direct_permit.touch()
-    monkeypatch.setattr(c, "cni_gate", lambda mode: None)
+    monkeypatch.setattr(c, "cni_gate", lambda _mode: None)
     monkeypatch.setattr(c, "_sandbox_owner", lambda: original)
     monkeypatch.setattr(m, "active", lambda unit: unit != m.NATIVE)
     calls = []
-    monkeypatch.setattr(m, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(cmd))
     monkeypatch.setattr(c, "released", lambda: None)
-    c._release_direct_workload(original)
+    release_direct_workload = attrgetter("_release_direct_workload")
+    release_direct_workload(c)(original)
     assert calls == [["k3s", "crictl", "--timeout=15s", "stopp", original]]
     monkeypatch.setattr(c, "released", c.direct_permit.touch)
     with pytest.raises(RuntimeError, match="Admission reopened"):
-        c._release_direct_workload(original)
+        release_direct_workload(c)(original)
 
 
-@pytest.mark.parametrize("fault", ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"])
-def test_voter_return_never_controls_node_service(ctl, tmp_path, monkeypatch, fault):
+@pytest.mark.parametrize(
+    "fault",
+    ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"],
+)
+def test_voter_return_never_controls_node_service(
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
     import contextlib
 
     m, c = ctl
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
-    c.marker.touch(); c.save(mode="native")
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    c.marker.touch()
+    c.save(mode="native")
     old = "a" * 64
-    calls = []
+    calls: list[object] = []
     monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE and not calls)
-    monkeypatch.setattr(m, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(cmd))
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
     monkeypatch.setattr(c, "cni_gate", lambda _: None)
     monkeypatch.setattr(c, "released", lambda: None)
-    monkeypatch.setattr(c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b"*64)
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b" * 64)
 
-    def witness():
+    def witness() -> None:
         if (fault == "preflight" and not calls) or (fault == "post-wire" and calls):
-            raise RuntimeError("wire denied")
+            failure = "wire denied"
+            raise RuntimeError(failure)
 
-    def lock():
+    def lock() -> None:
         if fault == "after-stop" and calls:
-            raise RuntimeError("claim lost")
+            failure = "claim lost"
+            raise RuntimeError(failure)
 
     @contextlib.contextmanager
-    def barrier():
+    def barrier() -> Iterator[None]:
         yield
         if fault == "barrier-exit":
-            raise RuntimeError("inode changed")
+            failure = "inode changed"
+            raise RuntimeError(failure)
 
+    readmit_direct_workload = attrgetter("_readmit_direct_workload")
     if fault == "none":
-        c._readmit_direct_workload(old, lock, barrier, witness)
-        assert c.state["mode"] == "kubernetes" and not c.marker.exists()
+        readmit_direct_workload(c)(old, lock, barrier, witness)
+        assert c.state["mode"] == "kubernetes"
+        assert not c.marker.exists()
     else:
         with pytest.raises(RuntimeError):
-            c._readmit_direct_workload(old, lock, barrier, witness)
-        assert c.marker.exists() and not c.direct_permit.exists()
-        assert c.state["mode"] == ("native" if fault == "preflight" else "voter-return-needs-inspection")
+            readmit_direct_workload(c)(old, lock, barrier, witness)
+        assert c.marker.exists()
+        assert not c.direct_permit.exists()
+        assert c.state["mode"] == (
+            "native" if fault == "preflight" else "voter-return-needs-inspection"
+        )
     assert calls == ([] if fault == "preflight" else [["systemctl", "stop", m.NATIVE]])
 
 
-def test_direct_mixed_failures_cannot_accumulate_fencing_credit(ctl, monkeypatch):
+def test_direct_mixed_failures_cannot_accumulate_fencing_credit(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
+) -> None:
     import errno
 
     m, c = ctl
     c.config.update(cluster_public_owner="traefik-direct")
     c.save(mode="kubernetes", boot_id="local", failures=4)
     monkeypatch.setattr(m, "boot_id", lambda: "local")
-    events = iter(["timeout", "timeout", "refused", "timeout", "refused", "refused", "refused", "refused", "ok"])
-    def local():
-        event = next(events)
-        c.last_probe = dict(address="91.189.82.238", stage="tcp", port=443,
-                            errno=errno.ECONNREFUSED if event == "refused" else None)
-        return event == "ok"
-    monkeypatch.setattr(c, "public_vpn_responds", local)
+    events = iter(PROBE_EVENT_SEQUENCE)
     diagnoses = []
-    def diagnose():
+
+    def local() -> bool:
+        event = next(events)
+        errno_number = errno.ECONNREFUSED if event == "refused" else None
+        c.last_probe = {
+            "address": "91.189.82.238",
+            "stage": "tcp",
+            "port": 443,
+            "errno": errno_number,
+        }
+        return event == "ok"
+
+    monkeypatch.setattr(c, "public_vpn_responds", local)
+
+    def diagnose() -> dict[str, object]:
         diagnoses.append(True)
         return {"scope": "public-vpn-refused-upstream-healthy", "recover_local": True}
+
     monkeypatch.setattr(c, "recovery_scope", diagnose)
-    def ambiguous():
-        raise RuntimeError("no exact CRI owner")
+
+    def ambiguous() -> None:
+        failure = "no exact CRI owner"
+        raise RuntimeError(failure)
+
     monkeypatch.setattr(c, "_sandbox_owner", ambiguous)
     monkeypatch.setattr(c, "activate", lambda *_: pytest.fail("must preserve owner"))
-    for count in (0,0,1,0,1,2,3):
-        c.tick(); assert c.state["direct_refusals"] == count and not diagnoses
-    c.tick(); assert len(diagnoses)==1 and c.state["activation_hold"]=="withdrawal-deferred-owner-unverified"
-    assert c.state["mode"]=="kubernetes" and not c.marker.exists()
-    c.tick(); assert c.state["activation_hold"] is None and c.state["direct_refusals"]==0
+    for count in REFUSAL_COUNT_SEQUENCE:
+        c.tick()
+        assert c.state["direct_refusals"] == count
+        assert not diagnoses
+    c.tick()
+    assert len(diagnoses) == 1
+    assert c.state["activation_hold"] == "withdrawal-deferred-owner-unverified"
+    assert c.state["mode"] == "kubernetes"
+    assert not c.marker.exists()
+    c.tick()
+    assert not c.state["activation_hold"]
+    assert c.state["direct_refusals"] == 0
 
 
-@pytest.mark.parametrize("fault", ["missing-proof","replaced-at-grant","new-pid-before-wire","new-cid-after-wire","accepted"])
-def test_same_sandbox_requires_the_exact_gate_process_across_exec(ctl, monkeypatch, tmp_path, fault):
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing-proof",
+        "replaced-at-grant",
+        "new-pid-before-wire",
+        "new-cid-after-wire",
+        "accepted",
+    ],
+)
+def test_same_sandbox_requires_the_exact_gate_process_across_exec(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
+) -> None:
     import contextlib
-    m,c=ctl
-    old="a"*64
-    monkeypatch.setattr(m.Controller,"permit",property(lambda _:tmp_path/"cluster"))
-    c.config.update(cluster_public_owner="traefik-direct",verify_cni_release=True,persistent_witness=True,warm_return_enabled=True)
-    c.marker.touch();c.save(mode="native")
-    commands=[]; witnessed=[]
-    monkeypatch.setattr(m,"active",lambda unit:unit==m.NATIVE and not commands)
-    monkeypatch.setattr(m,"run",lambda cmd,**kw:commands.append(cmd));monkeypatch.setattr(m,"boot_id",lambda:"boot")
-    monkeypatch.setattr(c,"cni_gate",lambda _:None);monkeypatch.setattr(c,"released",lambda:None);monkeypatch.setattr(c,"_sandbox_owner",lambda:old)
-    genuine={"boot":"boot","cid":"b"*64,"sid":old,"uid":"pod","pid":9,"start":"22"}
-    def held(sid):
-        assert sid==old
-        if fault=="missing-proof":raise RuntimeError("old exit unverified")
-        return {**genuine,"start":"23"} if commands and fault=="replaced-at-grant" else genuine
-    def live():
-        if fault=="new-pid-before-wire":return {**genuine,"pid":10}
-        if fault=="new-cid-after-wire" and len(witnessed)==2:return {**genuine,"cid":"c"*64}
+
+    m, c = ctl
+    old = "a" * 64
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _p: tmp_path / "cluster"))
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    c.marker.touch()
+    c.save(mode="native")
+    commands: list[object] = []
+    witnessed: list[bool] = []
+    monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE and not commands)
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: commands.append(cmd))
+    monkeypatch.setattr(m, "boot_id", lambda: "boot")
+    monkeypatch.setattr(c, "cni_gate", lambda _: None)
+    monkeypatch.setattr(c, "released", lambda: None)
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: old)
+    genuine: dict[str, object] = {
+        "boot": "boot",
+        "cid": "b" * 64,
+        "sid": old,
+        "uid": "pod",
+        "pid": 9,
+        "start": "22",
+    }
+
+    def held(sid: str) -> dict[str, object]:
+        assert sid == old
+        if fault == "missing-proof":
+            failure = "old exit unverified"
+            raise RuntimeError(failure)
+        if commands and fault == "replaced-at-grant":
+            return {**genuine, "start": "23"}
         return genuine
-    monkeypatch.setattr(c,"_held_replacement",held);monkeypatch.setattr(c,"_live_direct_identity",live)
-    def apply():c._readmit_direct_workload(old,lambda:None,contextlib.nullcontext,lambda:witnessed.append(True),same_sandbox=True)
-    if fault=="accepted":
-        apply();assert c.state["mode"]=="kubernetes" and not c.marker.exists()
+
+    def live() -> dict[str, object]:
+        if fault == "new-pid-before-wire":
+            return {**genuine, "pid": 10}
+        if fault == "new-cid-after-wire" and len(witnessed) == RESTART_WITNESS_COUNT:
+            return {**genuine, "cid": "c" * 64}
+        return genuine
+
+    monkeypatch.setattr(c, "_held_replacement", held)
+    monkeypatch.setattr(c, "_live_direct_identity", live)
+    readmit_direct_workload = attrgetter("_readmit_direct_workload")
+
+    def apply() -> None:
+        readmit_direct_workload(c)(
+            old,
+            lambda: None,
+            contextlib.nullcontext,
+            lambda: witnessed.append(True),
+            same_sandbox=True,
+        )
+
+    if fault == "accepted":
+        apply()
+        assert c.state["mode"] == "kubernetes"
+        assert not c.marker.exists()
     else:
-        with pytest.raises(RuntimeError):apply()
-        assert c.marker.exists() and not c.direct_permit.exists()
-    assert commands==([] if fault=="missing-proof" else [["systemctl","stop",m.NATIVE]])
+        with pytest.raises(RuntimeError):
+            apply()
+        assert c.marker.exists()
+        assert not c.direct_permit.exists()
+    assert commands == ([] if fault == "missing-proof" else [["systemctl", "stop", m.NATIVE]])

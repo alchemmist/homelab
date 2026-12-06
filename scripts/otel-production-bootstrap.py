@@ -10,6 +10,12 @@ import os
 import shlex
 import subprocess
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+NAMESPACED_SUBCOMMAND_DEPTH = 3
 
 NS = "cattle-monitoring-system"
 LABELS = {"app.kubernetes.io/part-of": "homelab-otel"}
@@ -22,7 +28,8 @@ NODES = {
 }
 
 
-def kube(*args, document=None):
+def kube(*args: str, document: "Mapping[str, object] | None" = None) -> "dict[str, object] | None":
+    """Run one kubectl operation through the pinned SSH host wrapper."""
     result = subprocess.run(
         [
             "ssh",
@@ -39,6 +46,7 @@ def kube(*args, document=None):
         text=True,
         capture_output=True,
         timeout=90,
+        check=False,
     )
     if result.returncode:
         msg = "Kubernetes bootstrap operation failed; sensitive response omitted"
@@ -46,14 +54,26 @@ def kube(*args, document=None):
     # kubectl wait/delete emit human-readable output, not resource JSON.
     # Their exit status is checked above; never mistake a successful deletion
     # for a parser failure or retry it solely because its text was not JSON.
-    command = args[2] if len(args) >= 3 and args[0] in {"-n", "--namespace"} else args[0]
+    command = (
+        args[2]
+        if len(args) >= NAMESPACED_SUBCOMMAND_DEPTH and args[0] in {"-n", "--namespace"}
+        else args[0]
+    )
     if command in {"wait", "delete"}:
         return None
-    return json.loads(result.stdout) if result.stdout.strip() else None
+    return cast(
+        "dict[str, object] | None", json.loads(result.stdout) if result.stdout.strip() else None
+    )
 
 
-def resource(kind, name, spec=None, api="cert-manager.io/v1"):
-    obj = {
+def resource(
+    kind: str,
+    name: str,
+    spec: "Mapping[str, object] | None" = None,
+    api: str = "cert-manager.io/v1",
+) -> "dict[str, object]":
+    """Describe one namespaced resource carrying the homelab OTEL labels."""
+    obj: dict[str, object] = {
         "apiVersion": api,
         "kind": kind,
         "metadata": {"name": name, "namespace": NS, "labels": LABELS},
@@ -63,7 +83,10 @@ def resource(kind, name, spec=None, api="cert-manager.io/v1"):
     return obj
 
 
-def resources(contract, api_server, pod):
+def resources(
+    contract: "Mapping[str, object]", api_server: str, _pod: object
+) -> "list[dict[str, object]]":
+    """Describe the stock cert-manager PKI and the narrowly scoped readers."""
     out = [
         resource("Issuer", "otel-bootstrap-selfsigned", {"selfSigned": {}}),
         resource(
@@ -81,12 +104,12 @@ def resources(contract, api_server, pod):
         ),
         resource("Issuer", "otel-ca", {"ca": {"secretName": "otel-root-ca"}}),
     ]
-    names = [(node, [ip], []) for node, ip in NODES.items()]
+    names: list[tuple[str, list[str], list[str]]] = [(node, [ip], []) for node, ip in NODES.items()]
     names.append(
         ("cluster", [api_server, "127.0.0.1"], ["kube-prometheus-stack-prometheus." + NS + ".svc"])
     )
     for name, ips, dns in names:
-        spec = {
+        spec: dict[str, object] = {
             "secretName": "otel-tls-" + name,
             "commonName": "otel-" + name,
             "duration": "2160h",
@@ -142,9 +165,10 @@ def resources(contract, api_server, pod):
                 "subjects": [{"kind": "ServiceAccount", "name": name, "namespace": NS}],
             }
         )
-    for namespace in sorted({ref["namespace"] for ref in contract["requiredSecretKeys"]}):
+    required_keys = cast("list[Mapping[str, str]]", contract["requiredSecretKeys"])
+    for namespace in sorted({ref["namespace"] for ref in required_keys}):
         name = "otel-source-secret-reader"
-        obj = {
+        obj: dict[str, object] = {
             "apiVersion": "rbac.authorization.k8s.io/v1",
             "kind": "Role",
             "metadata": {"name": name, "namespace": namespace, "labels": LABELS},
@@ -153,11 +177,7 @@ def resources(contract, api_server, pod):
                     "apiGroups": [""],
                     "resources": ["secrets"],
                     "resourceNames": sorted(
-                        {
-                            ref["secret"]
-                            for ref in contract["requiredSecretKeys"]
-                            if ref["namespace"] == namespace
-                        }
+                        {ref["secret"] for ref in required_keys if ref["namespace"] == namespace}
                     ),
                     "verbs": ["get"],
                 }
@@ -178,25 +198,31 @@ def resources(contract, api_server, pod):
     return out
 
 
-def run(bundle, output) -> None:
+def run(bundle: Path, output: Path) -> None:
+    """Provision the native OTEL bootstrap artifacts under one protected output."""
     os.umask(0o077)
     output.mkdir(mode=0o700, exist_ok=True)
     if (output / "bootstrap.json").exists():
         msg = "Completed bootstrap exists; inspect before reissuing credentials"
         raise ValueError(msg)
-    contract = json.loads((bundle / "contract.json").read_text())
+    contract = cast("dict[str, object]", json.loads((bundle / "contract.json").read_text()))
     service = kube("-n", NS, "get", "service", "kube-prometheus-stack-prometheus", "-o", "json")
+    if service is None:
+        message = "Prometheus service query returned no JSON document"
+        raise ValueError(message)
     pod = kube(
         "-n", NS, "get", "pod", "prometheus-kube-prometheus-stack-prometheus-0", "-o", "json"
     )
-    objects = resources(contract, service["spec"]["clusterIP"], pod)
+    objects = resources(
+        contract, cast("str", cast("Mapping[str, object]", service["spec"])["clusterIP"]), pod
+    )
     kube(
         "apply",
         "-f",
         "-",
         "-o",
         "json",
-        document={"apiVersion": "v1", "kind": "List", "items": objects},
+        document={"apiVersion": "v1", "kind": "List", "items": cast("list[object]", objects)},
     )
     kube(
         "-n",
@@ -210,24 +236,38 @@ def run(bundle, output) -> None:
         "-o",
         "json",
     )
-    refs = []
-    mirrored = {}
-    for index, reference in enumerate(contract["requiredSecretKeys"]):
-        value = kube(
-            "-n", reference["namespace"], "get", "secret", reference["secret"], "-o", "json"
-        )["data"][reference["key"]]
+    refs: list[dict[str, str]] = []
+    mirrored: dict[str, object] = {}
+    for index, reference in enumerate(
+        cast("list[Mapping[str, str]]", contract["requiredSecretKeys"])
+    ):
+        secret = cast(
+            "dict[str, object]",
+            kube("-n", reference["namespace"], "get", "secret", reference["secret"], "-o", "json"),
+        )
+        value = cast("Mapping[str, object]", secret["data"])[reference["key"]]
         key = "source-" + str(index)
         mirrored[key] = value
         refs.append({**reference, "targetKey": key})
     mirror = resource("Secret", "otel-source-auth", api="v1")
     mirror.update(type="Opaque", data=mirrored)
     kube("apply", "-f", "-", "-o", "json", document=mirror)
-    ca = kube("-n", NS, "get", "configmap", "kube-root-ca.crt", "-o", "json")["data"]["ca.crt"]
+    ca = cast(
+        "str",
+        cast(
+            "Mapping[str, object]",
+            cast(
+                "dict[str, object]",
+                kube("-n", NS, "get", "configmap", "kube-root-ca.crt", "-o", "json"),
+            )["data"],
+        )["ca.crt"],
+    )
     for node in NODES:
         directory = output / node
         directory.mkdir(mode=0o700)
-        token = kube(
-            "-n", NS, "create", "token", "otel-host-" + node, "--duration=24h", "-o", "json"
+        token = cast(
+            "dict[str, object]",
+            kube("-n", NS, "create", "token", "otel-host-" + node, "--duration=24h", "-o", "json"),
         )
         # kubectl -o json returns a TokenRequest with the expiration; only private files retain it.
         (directory / "token.json").write_text(json.dumps(token["status"]))
@@ -240,7 +280,7 @@ def run(bundle, output) -> None:
                     "serviceAccount": "otel-host-" + node,
                     "apiServer": "https://10.250.0.1:6443",
                     "secret": "otel-tls-" + node,
-                    "sourceReferences": refs if node == "socrat-0" else [],
+                    "sourceReferences": cast("list[object]", refs) if node == "socrat-0" else [],
                 }
             )
         )
@@ -252,7 +292,7 @@ def run(bundle, output) -> None:
                 "productionScrapeOwnershipChanged": False,
                 "privateCAKeyDistributedToAgents": False,
                 "hostCount": len(NODES),
-                "prometheusServiceIP": service["spec"]["clusterIP"],
+                "prometheusServiceIP": cast("Mapping[str, object]", service["spec"])["clusterIP"],
             },
             indent=2,
         )

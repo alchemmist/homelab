@@ -1,7 +1,8 @@
 """Explicit owner-admin API migration. Never run as part of normal reconciliation.
 
-The legacy credential key remains an alias for existing consumers, not a bootstrap token.
-apply/check never delete humans; retire-akadmin is a separate explicit guarded action. Never prints credentials.
+The legacy credential key remains an alias for existing consumers, not a bootstrap
+token. apply/check never delete humans; retire-akadmin is a separate explicit
+guarded action. Never prints credentials.
 """
 
 import argparse
@@ -21,6 +22,12 @@ NAME = "homelab-identity-automation"
 GROUP = "homelab-identity-automation-admin"
 OWNER_UUID = "9e33877a-3eaa-4541-98eb-8cdc10088ef6"
 BASE = "https://auth.socrat.alchemmist.xyz/api/v3/"
+# Statements required inside the reviewed conditional migration recipe.
+REVIEWED_RECIPE_STATEMENTS = 3
+# Upper bound of the bootstrap source before structural matching is attempted.
+MAX_BOOTSTRAP_BYTES = 1_048_576
+# Reviewed primary key of the authentik default admin identity.
+DEFAULT_ADMIN_PK = 4
 
 
 def _expression_matches(node: ast.AST, expected: str) -> bool:
@@ -39,7 +46,7 @@ def _matches_migration_recipe(
         return False
     # Require the actual source statements, not matching text in a comment,
     # string or unreachable nested function. Additional statements need review.
-    if conditional.orelse or len(conditional.body) != 3:
+    if conditional.orelse or len(conditional.body) != REVIEWED_RECIPE_STATEMENTS:
         return False
     load, guard, removal = conditional.body
     expected_load = ast.parse("automation = json.loads(automation_path.read_text())").body[0]
@@ -66,6 +73,18 @@ def _matches_migration_recipe(
     return ast.dump(removal) == ast.dump(expected_removal)
 
 
+def _manifest_binds_runtime_values(manifest: ast.AST) -> bool:
+    """Check that the bootstrap manifest consumes the runtime secret values."""
+    if not isinstance(manifest, ast.Dict):
+        return False
+    return any(
+        isinstance(key, ast.Constant)
+        and key.value == "stringData"
+        and _expression_matches(value, "runtime_values")
+        for key, value in zip(manifest.keys, manifest.values, strict=False)
+    )
+
+
 def bootstrap_is_migration_aware(source: str) -> bool:
     """Check the reviewed credential-removal recipe without executing bootstrap.
 
@@ -73,7 +92,7 @@ def bootstrap_is_migration_aware(source: str) -> bool:
     check and removal loop must precede the manifest that uses runtime_values.
     This is a bounded source prerequisite, not proof of live identity state.
     """
-    if len(source) > 1_048_576:
+    if len(source) > MAX_BOOTSTRAP_BYTES:
         return False
     try:
         tree = ast.parse(source)
@@ -87,22 +106,18 @@ def bootstrap_is_migration_aware(source: str) -> bool:
         and len(node.targets) == 1
         and isinstance(node.targets[0], ast.Name)
     }
-    if not {"runtime_values", "automation_path", "manifest"} <= assignments.keys():
-        return False
-    runtime_index, runtime = assignments["runtime_values"]
-    journal_index, journal = assignments["automation_path"]
-    manifest_index, manifest = assignments["manifest"]
-    if not _expression_matches(runtime, "dict(values)") or not _expression_matches(
-        journal, 'root / "automation-api.json"'
+    if (
+        not {"runtime_values", "automation_path", "manifest"} <= assignments.keys()
+        or not _expression_matches(assignments["runtime_values"][1], "dict(values)")
+        or not _expression_matches(
+            assignments["automation_path"][1], 'root / "automation-api.json"'
+        )
+        or not _manifest_binds_runtime_values(assignments["manifest"][1])
     ):
         return False
-    if not isinstance(manifest, ast.Dict) or not any(
-        isinstance(key, ast.Constant)
-        and key.value == "stringData"
-        and _expression_matches(value, "runtime_values")
-        for key, value in zip(manifest.keys, manifest.values, strict=False)
-    ):
-        return False
+    runtime_index = assignments["runtime_values"][0]
+    journal_index = assignments["automation_path"][0]
+    manifest_index = assignments["manifest"][0]
     for index, conditional in enumerate(tree.body):
         if not isinstance(conditional, ast.If) or not _expression_matches(
             conditional.test, "automation_path.exists()"
@@ -124,7 +139,7 @@ def save(path: Path, data: object) -> None:
             json.dump(data, f)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, path)
+        tmp.replace(path)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -347,8 +362,8 @@ def _ensure_token(old: str, user: dict[str, object], journal: dict[str, object])
         )
 
 
-def migrate(root, action) -> None:
-    """Migrate."""
+def migrate(root: Path, action: str) -> None:
+    """Migrate the explicit owner-admin machine API access for one deployment root."""
     if root.stat().st_mode & 0o077:
         msg = "Deployment directory is not private"
         raise RuntimeError(msg)
@@ -381,7 +396,8 @@ def migrate(root, action) -> None:
     journal["status"] = "active"
     save(path, journal)
     print(
-        "PASS: dedicated machine API access activated; old akadmin/token retained for guarded rollback"
+        "PASS: dedicated machine API access activated;"
+        " old akadmin/token retained for guarded rollback"
     )
 
 
@@ -434,7 +450,7 @@ def _require_no_bootstrap_credentials() -> None:
 
 def _require_reviewed_default_admin(target: dict[str, object]) -> None:
     """Only ever delete the exact reviewed default-admin identity."""
-    if target["uuid"] != "fc86d87d-3a72-4cfb-8ba1-aa6bf6b017e7" or target["pk"] != 4:
+    if target["uuid"] != "fc86d87d-3a72-4cfb-8ba1-aa6bf6b017e7" or target["pk"] != DEFAULT_ADMIN_PK:
         msg = "Refusing deletion of an unreviewed identity"
         raise RuntimeError(msg)
 
@@ -453,8 +469,8 @@ def _require_clean_default_tokens(token: str, target: dict[str, object]) -> None
         raise RuntimeError(msg)
 
 
-def retire_default_admin(root) -> None:
-    """Only after an independent node-admin recovery drill and encrypted backup."""
+def retire_default_admin(root: Path) -> None:
+    """Retire akadmin only after an independent recovery drill and backup."""
     migrate(root, "check")
     path = root / "automation-api.json"
 
@@ -499,7 +515,8 @@ def retire_default_admin(root) -> None:
     journal["akadmin_retired_at"] = datetime.now(UTC).isoformat()
     save(path, journal)
     print(
-        "PASS: exact reviewed akadmin and its bootstrap token retired; machine access and personal owner verified"
+        "PASS: exact reviewed akadmin and its bootstrap token retired;"
+        " machine access and personal owner verified"
     )
 
 
@@ -514,13 +531,13 @@ if __name__ == "__main__":
     try:
         # Serialize migration and retries; consumers only read atomically replaced files.
         with (a.root / "automation-migration.lock").open("a") as lock:
-            os.chmod(lock.name, 0o600)
+            Path(lock.name).chmod(0o600)
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if a.action == "retire-akadmin":
                 retire_default_admin(a.root)
             else:
                 migrate(a.root, a.action)
-    except Exception as e:
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as e:
         print(
             "Migration stopped safely ("
             + type(e).__name__

@@ -2,12 +2,25 @@
 
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 LABEL = "homelab.alchemmist.xyz/public-web"
+OIDC_NAME = "openhands-oidc"
+OIDC_PORT = 4180
+
+
+def _child(holder: dict[str, object], key: str) -> dict[str, object]:
+    """Return one nested mapping from a rendered helm document."""
+    return cast("dict[str, object]", holder[key])
+
+
+def _kids(holder: dict[str, object], key: str) -> list[dict[str, object]]:
+    """Return one nested list of mappings from a rendered helm document."""
+    return cast("list[dict[str, object]]", holder[key])
 
 
 @pytest.mark.parametrize(
@@ -20,88 +33,109 @@ LABEL = "homelab.alchemmist.xyz/public-web"
 def test_owner_opt_in_changes_only_one_ingress_label(
     app: str, field: str, replacement: str
 ) -> None:
-    def render(*options, release=True):
+    def render(*options: str, release: bool = True) -> list[dict[str, object]]:
         args = ["helm", "template", app, str(ROOT / "charts" / app), "-n", app]
         if release:
             args += ["-f", str(ROOT / "deploy" / app / "values.yaml")]
-        return list(yaml.safe_load_all(subprocess.check_output([*args, *options], text=True)))
+        return cast(
+            "list[dict[str, object]]",
+            list(yaml.safe_load_all(subprocess.check_output(args + list(options), text=True))),
+        )
 
-    def ingress(docs):
+    def ingress(docs: list[dict[str, object]]) -> dict[str, object]:
         (row,) = [r for r in docs if r and r["kind"] == "Ingress"]
         return row
 
     active = render()
     owner = ingress(active)
-    (host,) = [r["host"] for r in owner["spec"]["rules"]]
-    catalog = yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())["hosts"][app]
+    spec = _child(owner, "spec")
+    (host,) = [str(r["host"]) for r in _kids(spec, "rules")]
+    catalog = cast(
+        "dict[str, dict[str, object]]",
+        yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())["hosts"],
+    )[app]
     release_values = yaml.safe_load((ROOT / "deploy" / app / "values.yaml").read_text())
     assert release_values["publicWebHost"] == host
-    assert catalog[host].get("route", "web") == "web"
-    assert owner["spec"]["tls"][0]["hosts"] == [host]
+    assert cast("dict[str, object]", catalog[host]).get("route", "web") == "web"
+    assert cast("list[str]", _kids(spec, "tls")[0]["hosts"]) == [host]
     expected = render("--set-string", "publicWebHost=")
-    labels = ingress(expected)["metadata"].setdefault("labels", {})
+    labels = cast(
+        "dict[str, object]",
+        _child(ingress(expected), "metadata").setdefault("labels", {}),
+    )
     assert LABEL not in labels
     labels[LABEL] = "true"
     assert active == expected
     replaced = render("--set-string", f"{field}={replacement}")
-    changed = ingress(replaced)["spec"]
-    assert [r["host"] for r in changed["rules"]] == [replacement]
-    assert changed["tls"][0]["hosts"] == [replacement]
+    changed = _child(ingress(replaced), "spec")
+    assert [r["host"] for r in _kids(changed, "rules")] == [replacement]
+    assert cast("list[str]", _kids(changed, "tls")[0]["hosts"]) == [replacement]
     for docs in [replaced, render(release=False)]:
-        assert LABEL not in ingress(docs)["metadata"].get("labels", {})
+        assert LABEL not in cast(
+            "dict[str, object]", _child(ingress(docs), "metadata").get("labels", {})
+        )
 
 
 def test_openhands_selects_the_oidc_proxy_not_the_native_ingress() -> None:
-    app = yaml.safe_load((ROOT / "deploy/argocd/apps/openhands.yaml").read_text())["spec"]
-    src = app["source"]
-    chart = ROOT / src["path"]
-    helm = src["helm"]
+    """Check the protected OIDC frontdoor stays the only reachable ingress."""
+    app_doc = cast(
+        "dict[str, object]",
+        yaml.safe_load((ROOT / "deploy/argocd/apps/openhands.yaml").read_text()),
+    )
+    spec = _child(app_doc, "spec")
+    src = _child(spec, "source")
+    chart = ROOT / cast("str", src["path"])
+    helm = _child(src, "helm")
     args = [
         "helm",
         "template",
-        helm["releaseName"],
+        cast("str", helm["releaseName"]),
         str(chart),
         "-n",
-        app["destination"]["namespace"],
+        cast("str", _child(spec, "destination")["namespace"]),
     ]
-    for file in helm["valueFiles"]:
+    for file in cast("list[str]", helm["valueFiles"]):
         args.extend(["-f", str(chart / file)])
 
-    def run(*opts):
+    def run(*opts: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(args + list(opts), capture_output=True, text=True, check=False)
 
-    def render(*opts):
+    def rejects(options: list[str], marker: str) -> None:
+        result = run(*options)
+        assert bool(result.returncode)
+        assert marker in result.stderr
+
+    def render(*opts: str) -> list[dict[str, object]]:
         result = run(*opts)
         assert result.returncode == 0
         return [r for r in yaml.safe_load_all(result.stdout) if r]
 
-    def owner(docs):
+    def owner(docs: list[dict[str, object]]) -> dict[str, object]:
         (ing,) = [r for r in docs if r["kind"] == "Ingress"]
         return ing
 
     selected = render()
     ing = owner(selected)
-    assert (
-        ing["metadata"]["namespace"] == "identity" and ing["metadata"]["name"] == "openhands-oidc"
-    )
-    host = "openhands.socrat.alchemmist.xyz"
-    (rule,) = ing["spec"]["rules"]
-    (route,) = rule["http"]["paths"]
-    assert rule["host"] == host and route == {
+    metadata = _child(ing, "metadata")
+    assert metadata["namespace"] == "identity"
+    assert metadata["name"] == OIDC_NAME
+    (rule,) = _kids(_child(ing, "spec"), "rules")
+    (route,) = _kids(_child(rule, "http"), "paths")
+    assert rule["host"] == "openhands.socrat.alchemmist.xyz"
+    assert route == {
         "path": "/",
         "pathType": "Prefix",
-        "backend": {"service": {"name": "openhands-oidc", "port": {"number": 4180}}},
+        "backend": {"service": {"name": OIDC_NAME, "port": {"number": OIDC_PORT}}},
     }
-    assert ing["metadata"].pop("labels") == {LABEL: "true"}
-    ann = ing["metadata"]["annotations"]
+    assert metadata.pop("labels") == {LABEL: "true"}
+    ann = _child(metadata, "annotations")
     assert all(
         ann["traefik.ingress.kubernetes.io/router.observability." + field] == "false"
         for field in ("accesslogs", "tracing")
     )
     for pin in ["", "other.invalid"]:
         assert render("--set-string", "oidc.publicWebHost=" + pin) == selected
-    invalid = run("--set", "ingress.enabled=true")
-    assert invalid.returncode and "native unprotected ingress" in invalid.stderr
+    rejects(["--set", "ingress.enabled=true"], "native unprotected ingress")
 
     peer_opts = ("--set", "oidc.allowPublicEntryPeer=true")
     assert render("--set", "oidc.allowPublicEntryPeer=false") == render()
@@ -110,28 +144,34 @@ def test_openhands_selects_the_oidc_proxy_not_the_native_ingress() -> None:
         d
         for d in permitted
         if d["kind"] == "NetworkPolicy"
-        and d["metadata"].get("namespace") == "identity"
-        and d["metadata"]["name"] == "openhands-oidc-public-entry"
+        and _child(d, "metadata").get("namespace") == "identity"
+        and _child(d, "metadata")["name"] == "openhands-oidc-public-entry"
     ]
-    assert policy["spec"]["podSelector"] == {"matchLabels": {"app": "openhands-oidc"}}
-    (incoming,) = policy["spec"]["ingress"]
-    assert incoming["ports"] == [{"port": 4180, "protocol": "TCP"}]
-    assert policy["spec"]["policyTypes"] == ["Ingress"]
-    (peer,) = incoming["from"]
+    assert _child(policy, "spec")["podSelector"] == {"matchLabels": {"app": OIDC_NAME}}
+    (incoming,) = _kids(_child(policy, "spec"), "ingress")
+    assert incoming["ports"] == [{"port": OIDC_PORT, "protocol": "TCP"}]
+    assert _child(policy, "spec")["policyTypes"] == ["Ingress"]
+    (peer,) = _kids(incoming, "from")
     assert peer == {
         "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "public-entry"}},
         "podSelector": {"matchLabels": {"homelab.alchemmist.xyz/public-entry-controller": "true"}},
     }
-    policy["spec"]["ingress"] = []
+    _child(policy, "spec")["ingress"] = []
     assert permitted == render()
     # With prune disabled, even turning off OIDC must overwrite the previous grant.
-    refused = run(*peer_opts, "--set", "oidc.enabled=false")
-    assert refused.returncode and "requires the protected OIDC frontdoor" in refused.stderr
+    rejects(
+        [*list(peer_opts), "--set", "oidc.enabled=false"],
+        "requires the protected OIDC frontdoor",
+    )
     disabled = render(*peer_opts, "--set", "oidc.enabled=false", "--set-json", "config.extraEnv=[]")
     assert policy in disabled
     assert not any(d["kind"] == "Ingress" for d in disabled)
     for value in ("true", "false"):
-        bad = run("--set-string", "oidc.allowPublicEntryPeer=" + value)
-        assert bad.returncode and "must be boolean" in bad.stderr
-    wrong = run(*peer_opts, "--set-string", "oidc.publicWebHost=other.invalid")
-    assert wrong.returncode and "requires the selected OIDC hostname" in wrong.stderr
+        rejects(
+            ["--set-string", "oidc.allowPublicEntryPeer=" + value],
+            "must be boolean",
+        )
+    rejects(
+        [*list(peer_opts), "--set-string", "oidc.publicWebHost=other.invalid"],
+        "requires the selected OIDC hostname",
+    )

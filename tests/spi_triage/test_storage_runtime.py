@@ -6,12 +6,14 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import cast
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "charts/spi-triage/files"))
 import pytest
 import service
 import storage_runtime as runtime
+from s3_evidence import S3Evidence
 
 
 class Runtime(unittest.TestCase):
@@ -30,12 +32,9 @@ class Runtime(unittest.TestCase):
             link.symlink_to(target)
             real_open = os.open
 
-            def opened(path, flags, *args) -> int:
-                return real_open(
-                    link if str(path) == "/s3-writer/credentials.json" else path,
-                    flags,
-                    *args,
-                )
+            def opened(path: object, flags: int, *args: int) -> int:
+                candidate = link if str(path) == "/s3-writer/credentials.json" else path
+                return real_open(cast("str", candidate), flags, *args)
 
             for backend in ("legacy", "s3"):
                 with (
@@ -47,14 +46,14 @@ class Runtime(unittest.TestCase):
                         },
                         clear=True,
                     ),
-                    patch.object(runtime.os, "open", side_effect=opened),
+                    patch.object(os, "open", side_effect=opened),
                 ):
                     target.touch()
                     target.chmod(0o600)
                     target.write_text(json.dumps({"access": "writer", "secret": "private"}))
                     target.chmod(0o440)
                     client, flag = runtime.load_storage()
-                    assert isinstance(client, runtime.S3Evidence)
+                    assert isinstance(client, S3Evidence)
                     assert flag == backend
                     for content, mode in [
                         ("{}", 0o600),
@@ -65,13 +64,15 @@ class Runtime(unittest.TestCase):
                         target.chmod(0o600)
                         target.write_text(content)
                         target.chmod(mode)
-                        with pytest.raises(RuntimeError, match="^S3_WRITER_CONFIGURATION_INVALID$"):
+                        with pytest.raises(
+                            RuntimeError, match=r"^S3_WRITER_CONFIGURATION_INVALID$"
+                        ):
                             runtime.load_storage()
 
     def test_serve_wires_engine_before_dispatch(self) -> None:
         """Verify serve wires the engine before dispatching."""
 
-        class Stop(Exception):
+        class StopError(Exception):
             pass
 
         storage = object()
@@ -85,7 +86,7 @@ class Runtime(unittest.TestCase):
             patch.object(service, "Delivery"),
             patch.object(service, "log_event"),
             patch.object(service, "Engine") as engine,
-            patch.object(service, "Dispatcher", side_effect=Stop),
+            patch.object(service, "Dispatcher", side_effect=StopError),
             patch.dict(
                 os.environ,
                 {
@@ -96,7 +97,7 @@ class Runtime(unittest.TestCase):
                 },
             ),
         ):
-            with pytest.raises(Stop):
+            with pytest.raises(StopError):
                 service.serve()
             assert engine.call_args.kwargs["storage"] is storage
             assert engine.call_args.kwargs["storage_backend"] == "legacy"

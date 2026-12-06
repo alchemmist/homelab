@@ -11,6 +11,7 @@ import ipaddress
 import json
 import re
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -21,15 +22,19 @@ IFACE = "nb-host"
 SOURCES = ("netbird-pilot-grafana", "netbird-pilot-ssh-socrat-2")
 DESTINATIONS = ("netbird-machine-grafana", "netbird-machine-ssh-socrat-2")
 GRAFANA = "grafana.socrat.alchemmist.xyz"
+IPV4 = 4
+SOURCE_GROUP_COUNT = 2
+POLICY_GROUP_COUNT = 2
+DEDICATED_GROUP_ID_COUNT = 4
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
     """Fail with the given message unless the constraint holds."""
     if not ok:
         raise ValueError(message)
 
 
-def image(name) -> str:
+def image(name: str) -> str:
     """Return the digest-pinned image reference from the images lock."""
     lock: dict[str, str] = json.loads((ROOT / "deploy/netbird/images.lock.json").read_text())[
         "images"
@@ -44,11 +49,16 @@ def image(name) -> str:
     return lock["repository"] + ":" + lock["tag"] + "@" + lock["digest"]
 
 
-def preflight(policies, groups, peers, mem_available_kib) -> list[str]:
+def preflight(
+    policies: "list[object]",
+    groups: "list[dict[str, object]]",
+    peers: "list[object]",
+    mem_available_kib: int,
+) -> "list[str]":
     """Validate live reads; never synthesise JWT-issued groups using the API."""
     require(policies == [], "policies must be empty before first machine enrollment")
     require(peers == [], "expected no preexisting peers; inspect before any replay")
-    result = []
+    result: list[str] = []
     for name in SOURCES:
         matches = [g for g in groups if g["name"] == name]
         require(
@@ -59,8 +69,8 @@ def preflight(policies, groups, peers, mem_available_kib) -> list[str]:
             not matches[0].get("peers") and not matches[0].get("resources"),
             "source group has unexpected members",
         )
-        result.append(matches[0]["id"])
-    require(len(set(result)) == 2, "source groups collide")
+        result.append(cast("str", matches[0]["id"]))
+    require(len(set(result)) == SOURCE_GROUP_COUNT, "source groups collide")
     # Conservative full budget, even though Grafana on the VPS is optional.
     require(
         mem_available_kib >= (256 + 96 + 32 + 32 + 1) * 1024,
@@ -69,7 +79,7 @@ def preflight(policies, groups, peers, mem_available_kib) -> list[str]:
     return result
 
 
-def setup_key_body(host) -> dict[str, object]:
+def setup_key_body(host: str) -> "dict[str, object]":
     """Build the constrained one-off setup-key request body for an approved host."""
     require(host in HOSTS, "unapproved host")
     return {
@@ -83,11 +93,11 @@ def setup_key_body(host) -> dict[str, object]:
     }
 
 
-def policies(source_ids, destination_ids) -> list[dict[str, object]]:
+def policies(source_ids: "list[str]", destination_ids: "list[str]") -> "list[dict[str, object]]":
     """Build the reviewed two-ways group policies over four dedicated IDs."""
     require(
-        len(source_ids) == len(destination_ids) == 2
-        and len(set(source_ids + destination_ids)) == 4
+        len(source_ids) == len(destination_ids) == POLICY_GROUP_COUNT
+        and len(set(source_ids + destination_ids)) == DEDICATED_GROUP_ID_COUNT
         and all(source_ids + destination_ids),
         "four dedicated group IDs required",
     )
@@ -119,7 +129,7 @@ def policies(source_ids, destination_ids) -> list[dict[str, object]]:
     ]
 
 
-def peer(host, *, admin_mesh=False) -> list[dict[str, object]]:
+def peer(host: str, *, admin_mesh: bool = False) -> "list[dict[str, object]]":
     """Render peer manifests for the host, restricted to the reviewed laptop set."""
     reviewed = ("socrat-0", "socrat-1", "socrat-2", "socrat-3") if admin_mesh else HOSTS
     require(host in reviewed, "unapproved host")
@@ -222,17 +232,17 @@ def peer(host, *, admin_mesh=False) -> list[dict[str, object]]:
     ]
 
 
-def overlay_ip(value) -> str:
+def overlay_ip(value: object) -> str:
     """Require a CGNAT-range IPv4 address and return its normalized text form."""
-    ip = ipaddress.ip_address(value)
+    ip = ipaddress.ip_address(str(value))
     require(
-        ip.version == 4 and ip in ipaddress.ip_network("100.64.0.0/10"),
+        ip.version == IPV4 and ip in ipaddress.ip_network("100.64.0.0/10"),
         "actual CGNAT peer IPv4 required",
     )
     return str(ip)
 
 
-def frontend_config(address) -> dict[str, str]:
+def frontend_config(address: object) -> "dict[str, str]":
     """Render the static frontend configuration pointing at the given overlay IP."""
     address = overlay_ip(address)
     return {
@@ -284,7 +294,7 @@ def frontend_config(address) -> dict[str, str]:
     }
 
 
-def frontend(host, address) -> list[dict[str, object]]:
+def frontend(host: str, address: object) -> "list[dict[str, object]]":
     """Render the frontend deployment and service manifests for one host."""
     require(host in HOSTS, "unapproved host")
     name = "grafana-" + host

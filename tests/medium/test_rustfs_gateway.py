@@ -7,10 +7,9 @@ import importlib.util
 import io
 import threading
 import unittest
-import urllib.request
 from email.message import Message
 from pathlib import Path
-from typing import ClassVar, Protocol, Self
+from typing import ClassVar, Protocol
 
 import pytest
 
@@ -78,7 +77,7 @@ class Tests(unittest.TestCase):
             "http://rustfs:9000/spi-evidence/a",
             "AKID",
             "secret",
-            datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
+            now=datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
         )
         assert headers["x-amz-date"] == "20260102T030405Z"
         assert headers["x-amz-content-sha256"] == hashlib.sha256(b"").hexdigest()
@@ -90,7 +89,7 @@ class Tests(unittest.TestCase):
                 "http://rustfs:9000/spi-evidence/b",
                 "AKID",
                 "secret",
-                datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
+                now=datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
             )["Authorization"]
         )
         for url in [
@@ -285,23 +284,20 @@ class Integrity(unittest.TestCase):
             def __init__(self) -> None:
                 self.headers = {"X-authentik-groups": "homelab-owner|other"}
 
-            def __enter__(self) -> Self:
-                return self
+        class Connection:
+            sent: ClassVar[dict[str, str] | None] = None
 
-            def __exit__(self, *args: object) -> None:
-                pass
+            def close(self) -> None:
+                """No-op close while the auth call is mocked out."""
 
-        class HTTP:
-            request: urllib.request.Request
+            def request(self, *_args: object, headers: dict[str, str] | None = None) -> None:
+                assert headers is not None
+                type(self).sent = headers
 
-            def open(self, req: object, timeout: object) -> "Response":
-                assert isinstance(req, urllib.request.Request)
-                assert isinstance(timeout, int)
-                self.request = req
+            def getresponse(self) -> Response:
                 return response
 
         response = Response()
-        http = HTTP()
         with patch.dict(
             os.environ,
             {
@@ -311,11 +307,14 @@ class Integrity(unittest.TestCase):
             },
         ):
             reader = g.Reader()
-            reader.http = http
-        assert reader.authorized("session=valid")
-        assert http.request.get_header("X-original-url") == g.ORIGIN + "/spi/v1/"
-        response.headers = {"X-authentik-groups": "homelab-observer"}
-        assert not reader.authorized("session=valid")
+        with patch.object(g, "HTTPSConnection", lambda *_args, **_kwargs: Connection()):
+            assert reader.authorized("session=valid")
+            assert Connection.sent is not None
+            assert Connection.sent["X-Original-URL"] == g.ORIGIN + "/spi/v1/"
+            assert Connection.sent["Cookie"] == "session=valid"
+            response = Response()
+            response.headers = {"X-authentik-groups": "homelab-observer"}
+            assert not reader.authorized("session=valid")
         assert not reader.authorized("")
         assert not reader.authorized("a\r\nX-authentik-groups: homelab-owner")
 
@@ -362,7 +361,7 @@ class Integrity(unittest.TestCase):
             "http://rustfs:9000/spi-evidence/é a",
             "AKID",
             "secret",
-            datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
+            now=datetime.datetime(2026, 1, 2, 3, 4, 5, tzinfo=datetime.UTC),
         )
         assert actual["Authorization"].endswith("Signature=" + expected)
 

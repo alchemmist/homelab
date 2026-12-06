@@ -2,12 +2,15 @@
 
 import base64
 import json
+import re
+import socket
+import ssl
 import sys
 from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
 import pytest
 from cryptography import x509
@@ -263,14 +266,14 @@ def test_single_name_owner_matches_only_its_pinned_issuance(owner: str, host: st
     assert anchor.sha256 == i.fingerprint
     assert anchor.source == (owner, pin)
     other = _issue("wiki")
-    with pytest.raises(NoEvidenceError, match="^invalid-request-owner$"):
+    with pytest.raises(NoEvidenceError, match=re.escape("invalid-request-owner")):
         audit.issuance_anchor(owner, i.catalog, [i.cert], [other.request], i.now)
     # Keep owner metadata intact; the coherent foreign CSR/leaf pair must
     # reach the SAN comparison rather than failing on ownership or key pairing.
     wrong_san = deepcopy(i.request)
     wrong_san["spec"]["request"] = other.request["spec"]["request"]
     wrong_san["status"]["certificate"] = other.request["status"]["certificate"]
-    with pytest.raises(NoEvidenceError, match="^issued-san-mismatch$"):
+    with pytest.raises(NoEvidenceError, match=re.escape("issued-san-mismatch")):
         audit.issuance_anchor(owner, i.catalog, [i.cert], [wrong_san], i.now)
 
 
@@ -453,7 +456,7 @@ def test_private_issuer_must_be_pinned_independently_of_objects(issued: Issue) -
                 issued.now,
             )
     del issued.request["status"]["certificate"]
-    with pytest.raises(NoEvidenceError, match=r"^incomplete-public-material$") as exc:
+    with pytest.raises(NoEvidenceError, match=re.escape("incomplete-public-material")) as exc:
         validated_anchor(correct, [issued.cert], [issued.request], issued.now)
     assert exc.value.__context__ is None
 
@@ -500,59 +503,66 @@ def test_request_condition_must_observe_current_generation(
     issued: Issue, condition_type: str
 ) -> None:
     """A matching generated leaf cannot rescue stale request conditions."""
-    metadata = dict(issued.request["metadata"], generation=2)
-    request = dict(issued.request, metadata=metadata)
+    request = deepcopy(issued.request)
+    cast("dict[str, object]", request["metadata"])["generation"] = 2
     for condition in request["status"]["conditions"]:
         if condition["type"] == condition_type:
             condition["observedGeneration"] = 1
-    with pytest.raises(NoEvidenceError, match="^request-not-current$"):
-        audit.issuance_anchor(
-            "wiki", issued.catalog, [issued.cert], [request], issued.now
-        )
+    with pytest.raises(NoEvidenceError, match=re.escape("request-not-current")):
+        audit.issuance_anchor("wiki", issued.catalog, [issued.cert], [request], issued.now)
     for condition in request["status"]["conditions"]:
         if condition["type"] == condition_type:
             condition["observedGeneration"] = 2
     assert (
-        audit.issuance_anchor(
-            "wiki", issued.catalog, [issued.cert], [request], issued.now
-        ).sha256
+        audit.issuance_anchor("wiki", issued.catalog, [issued.cert], [request], issued.now).sha256
         == issued.fingerprint
     )
 
 
-def test_catalog_wire_failure_is_not_hidden_by_other_addresses(monkeypatch, capsys):
-    import json
-
+def test_catalog_wire_failure_is_not_hidden_by_other_addresses(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A single untrusted catalog wire answer must fail the fleet audit."""
     from ci.quality import public_tls_wire as fleet
 
-    def sample(host, ip):
+    def sample(host: str, ip: str) -> str:
+        """Return the pinned per-address answer for the fleet probe."""
         if host == "monori.alchemmist.xyz" and ip == "109.120.141.60":
             return "untrusted"
         return "a" * 64
 
     monkeypatch.setattr(fleet, "wire", sample)
     assert fleet.main() == 1
-    report = json.loads(capsys.readouterr().out)
+    report = cast("dict[str, object]", json.loads(capsys.readouterr().out))
     assert report["trusted"] is False
-    assert report["leafByHost"]["monori.alchemmist.xyz"] == {
+    assert cast("dict[str, object]", report["leafByHost"])["monori.alchemmist.xyz"] == {
         "home": "a" * 64,
         "nl": "untrusted",
         "moscow": "a" * 64,
     }
 
 
-def test_system_lookup_uses_reported_order_without_fallback_or_unknown_dials(monkeypatch):
+def test_system_lookup_uses_reported_order_without_fallback_or_unknown_dials(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Dial only the first reported address; never fall back to later answers."""
     from ci.quality import public_system_tls as system
 
     addresses = ["192.0.2.2", "192.0.2.1"]
     peers = {"192.0.2.1": "home", "192.0.2.2": "nl"}
-    calls = []
-    monkeypatch.setattr(
-        system.socket,
-        "getaddrinfo",
-        lambda *a, **kw: [(0, 0, 0, "", (ip, 443)) for ip in addresses],
-    )
-    monkeypatch.setattr(system, "wire", lambda h, ip: calls.append((h, ip)) or "not-connected")
+    calls: list[tuple[str, str]] = []
+
+    def getaddrinfo(*_args: object, **_kwargs: object) -> list[object]:
+        """Report the fixture addresses in their pinned order."""
+        return [(0, 0, 0, "", (ip, 443)) for ip in addresses]
+
+    def wire(host: str, ip: str) -> str:
+        """Record the dialed pair and stay unconnected."""
+        calls.append((host, ip))
+        return "not-connected"
+
+    monkeypatch.setattr(socket, "getaddrinfo", getaddrinfo)
+    monkeypatch.setattr(system, "wire", wire)
     assert system.first_choice("fixture.invalid", peers) == {
         "orderedSites": ["nl", "home"],
         "result": "not-connected",
@@ -563,7 +573,10 @@ def test_system_lookup_uses_reported_order_without_fallback_or_unknown_dials(mon
 
 
 @pytest.mark.parametrize("connected", [False, True])
-def test_catalog_timeout_identifies_transport_phase(monkeypatch, connected):
+def test_catalog_timeout_identifies_transport_phase(
+    monkeypatch: pytest.MonkeyPatch, *, connected: bool
+) -> None:
+    """Separate TCP dial timeouts from TLS handshake timeouts in the fleet audit."""
     from unittest.mock import MagicMock
 
     from ci.quality import public_tls_wire as fleet
@@ -571,8 +584,8 @@ def test_catalog_timeout_identifies_transport_phase(monkeypatch, connected):
     dial = MagicMock(side_effect=None if connected else TimeoutError())
     context = MagicMock()
     context.wrap_socket.side_effect = TimeoutError()
-    monkeypatch.setattr(fleet.socket, "create_connection", dial)
-    monkeypatch.setattr(fleet.ssl, "create_default_context", lambda: context)
+    monkeypatch.setattr(socket, "create_connection", dial)
+    monkeypatch.setattr(ssl, "create_default_context", lambda: context)
     assert fleet.wire("example.test", "192.0.2.1") == (
         "tls-timeout" if connected else "tcp-timeout"
     )

@@ -11,14 +11,19 @@ import secrets
 import socket
 import ssl
 import time
+from email.message import Message
 from urllib.parse import urlencode, urljoin, urlsplit
 
 HOST = "harbor.socrat.alchemmist.xyz"
 REPO = "homelab/transfer-diagnostics"
 PREFIX = f"/v2/{REPO}/blobs/uploads/"
+HTTP_OK = 200
+HTTP_ACCEPTED = 202
+HTTP_NO_CONTENT = 204
+METADATA_LIMIT_BYTES = 65_536
 
 
-def upload_path(location):
+def upload_path(location: str | None) -> str:
     """Reject off-origin upload locations before sending any upload credentials."""
     u = urlsplit(urljoin(f"https://{HOST}{PREFIX}", location or ""))
     if (u.scheme, u.netloc) != ("https", HOST) or not u.path.startswith(PREFIX):
@@ -38,7 +43,9 @@ def main() -> None:
     args = p.parse_args()
     ctx = ssl.create_default_context()
 
-    def request(method, path, auth, body=None):
+    def request(
+        method: str, path: str, auth: str, body: bytes = b""
+    ) -> tuple[int, Message, bytes, float]:
         conn = http.client.HTTPSConnection(HOST, context=ctx, timeout=100)
         with socket.create_connection((str(args.address), 443), timeout=100) as raw:
             conn.sock = ctx.wrap_socket(raw, server_hostname=HOST)
@@ -51,8 +58,8 @@ def main() -> None:
                     {"Authorization": auth, "Content-Type": "application/octet-stream"},
                 )
                 r = conn.getresponse()
-                data = r.read(65537)
-                if len(data) > 65536:
+                data = r.read(METADATA_LIMIT_BYTES + 1)
+                if len(data) > METADATA_LIMIT_BYTES:
                     msg = "Response exceeded metadata limit"
                     raise ValueError(msg)
                 return r.status, r.headers, data, time.monotonic() - start
@@ -64,19 +71,19 @@ def main() -> None:
     ).decode()
     q = urlencode({"service": "harbor-registry", "scope": f"repository:{REPO}:pull,push"})
     status, _, payload, _ = request("GET", "/service/token?" + q, "Basic " + basic)
-    if status != 200:
+    if status != HTTP_OK:
         msg = f"Token request: HTTP {status}"
         raise SystemExit(msg)
     auth = "Bearer " + json.loads(payload)["token"]
     layer = secrets.token_bytes(1024 * 1024)
     status, headers, _, _ = request("POST", PREFIX, auth, b"")
-    if status != 202:
+    if status != HTTP_ACCEPTED:
         msg = f"Upload initialization: HTTP {status}; no retry"
         raise SystemExit(msg)
     path = upload_path(headers.get("Location"))
     try:
         status, headers, _, elapsed = request("PATCH", path, auth, layer)
-        if status != 202:
+        if status != HTTP_ACCEPTED:
             msg = f"Upload PATCH: HTTP {status}; no retry"
             raise SystemExit(msg)
         next_path = upload_path(headers.get("Location"))
@@ -99,7 +106,7 @@ def main() -> None:
         )
     finally:
         status, _, _, _ = request("DELETE", path, auth)
-        if status != 204:
+        if status != HTTP_NO_CONTENT:
             msg = f"Upload cancellation: HTTP {status}; reconcile before rerunning"
             raise SystemExit(msg)
 

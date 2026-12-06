@@ -51,7 +51,7 @@ def test_coordinated_voter_deferral_keeps_ambiguity_fenced(
             c.marker.write_text("{}")
         if fault == "after-mutation":
             raise RuntimeError("postcommit failure")
-        raise v.r.PrecommitWitnessUnavailable("fixture")
+        raise v.r.PrecommitWitnessUnavailableError("fixture")
 
     c._readmit_direct_workload.side_effect = readmit
     ids = iter(("42", "43" if fault == "owner-changed" else "42"))

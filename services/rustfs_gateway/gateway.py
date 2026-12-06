@@ -25,10 +25,32 @@ from typing import IO, Never, cast, override
 HOST = "rustfs.socrat.alchemmist.xyz"
 ORIGIN = "https://" + HOST
 LEGACY_HOST = "spi-evidence.socrat.alchemmist.xyz"
+AUTH_PATH = "/outpost.goauthentik.io/auth/nginx"
+S3_HOST = "rustfs.rustfs.svc.cluster.local"
+S3_PORT = 9000
+S3_ENDPOINT = "http://" + S3_HOST + ":" + str(S3_PORT)
 KEY = re.compile(
     r"/spi/v1/[0-9a-f]{64}/[0-9a-f]{64}/(?:manifest\.json|E[0-9]{3}-[A-Za-z0-9._-]{1,100})\Z"
 )
 MAX_BYTES = 2 * 1024 * 1024
+MAX_COOKIE_LENGTH = 8192
+MAX_ARTIFACT_ROWS = 1000
+OK_STATUS = 200
+NO_CONTENT_STATUS = 204
+FOUND_REDIRECT_STATUS = 302
+PERMANENT_REDIRECT_STATUS = 308
+UNAUTHORIZED_STATUS = 401
+FORBIDDEN_STATUS = 403
+NOT_FOUND_STATUS = 404
+METHOD_NOT_ALLOWED_STATUS = 405
+MISDIRECTED_STATUS = 421
+UNSATISFIABLE_RANGE_STATUS = 416
+PARTIAL_CONTENT_STATUS = 206
+BAD_REQUEST_STATUS = 400
+BAD_GATEWAY_STATUS = 502
+SERVICE_UNAVAILABLE_STATUS = 503
+ADMITTED_AUTH_STATUSES = (OK_STATUS, NO_CONTENT_STATUS)
+ELIGIBLE_GROUPS = frozenset({"homelab-owner", "homelab-platform-operator"})
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -58,12 +80,22 @@ UPSTREAM_SECONDS = 10
 MAX_CONNECTIONS = 8
 
 
+def _kill_deadline(sock: socket.socket | None) -> Never:
+    """Close a socket that missed the upstream deadline and fail the call."""
+    if sock is not None:
+        expire(sock)
+    msg = "upstream deadline"
+    raise TimeoutError(msg)
+
+
 def expire(sock: socket.socket) -> None:
+    """Close one socket without surfacing peer resets."""
     with contextlib.suppress(OSError):
         sock.shutdown(socket.SHUT_RDWR)
 
 
 def watchdog(sock: socket.socket, seconds: float) -> threading.Timer:
+    """Arm a timer that expires the socket after the given seconds."""
     timer = threading.Timer(seconds, expire, (sock,))
     timer.daemon = True
     timer.start()
@@ -118,10 +150,7 @@ class DeadlineConnection:
             sock = self.sock
             connected_socket.append(sock)
             if self.deadline_expired or time.monotonic() - start >= UPSTREAM_SECONDS:
-                if sock is not None:
-                    expire(sock)
-                msg = "upstream deadline"
-                raise TimeoutError(msg)
+                _kill_deadline(sock)
         except BaseException:
             self.close()
             raise
@@ -139,10 +168,11 @@ class DeadlineConnection:
             )
             response.deadline_timer = self.deadline_timer
             self.response_owns_deadline = True
-            return response
         except BaseException:
             self.deadline_timer.cancel()
             raise
+        else:
+            return response
         finally:
             self.transferring_response = False
 
@@ -186,6 +216,7 @@ class HTTPSHandler(urllib.request.HTTPSHandler):
 
 
 def opener() -> urllib.request.OpenerDirector:
+    """Build the proxy-refusing opener used by tests and the deadline harness."""
     # Environment proxy settings must not redirect private S3/auth traffic.
     return urllib.request.build_opener(
         urllib.request.ProxyHandler({}), NoRedirect(), HTTPHandler(), HTTPSHandler()
@@ -193,6 +224,7 @@ def opener() -> urllib.request.OpenerDirector:
 
 
 def valid_key(path: str) -> str:
+    """Accept only the reviewed immutable evidence key form."""
     if not KEY.fullmatch(path) or ".." in path:
         msg = "invalid key"
         raise ValueError(msg)
@@ -205,18 +237,16 @@ def sign(
     access: str,
     secret: str,
     now: datetime.datetime | None = None,
-    region: str = "us-east-1",
-    payload: bytes = b"",
 ) -> dict[str, str]:
-    """AWS SigV4, unsigned query unsupported; canonical URI encoded exactly once."""
+    """AWS SigV4 GET signature; canonical URI encoded exactly once."""
     u = urllib.parse.urlsplit(url)
     if u.query or u.fragment or u.username or u.password:
         msg = "invalid upstream"
         raise ValueError(msg)
-    now = now or datetime.datetime.now(datetime.UTC)
-    stamp = now.strftime("%Y%m%dT%H%M%SZ")
+    moment = now or datetime.datetime.now(datetime.UTC)
+    stamp = moment.strftime("%Y%m%dT%H%M%SZ")
     day = stamp[:8]
-    digest = hashlib.sha256(payload).hexdigest()
+    digest = hashlib.sha256(b"").hexdigest()
     headers = {"host": u.netloc, "x-amz-content-sha256": digest, "x-amz-date": stamp}
     names = ";".join(sorted(headers))
     canonical = "\n".join(
@@ -229,6 +259,7 @@ def sign(
             digest,
         ]
     )
+    region = "us-east-1"
     scope = day + "/" + region + "/s3/aws4_request"
     message = (
         "AWS4-HMAC-SHA256\n"
@@ -256,7 +287,11 @@ def sign(
 
 
 def bounded(response: http.client.HTTPResponse) -> bytes:
-    if response.status != 200 or response.headers.get("Content-Encoding", "identity") != "identity":
+    """Read one bounded uncompressed response body."""
+    if (
+        response.status != OK_STATUS
+        or response.headers.get("Content-Encoding", "identity") != "identity"
+    ):
         msg = "invalid response"
         raise ValueError(msg)
     length = response.headers.get("Content-Length", "")
@@ -274,14 +309,13 @@ class Reader:
     """Artifact reader backed by the gateway opener."""
 
     def __init__(self) -> None:
-        """Bind the fixed auth, S3 and HTTP clients the reader depends on."""
-        self.http = opener()
+        """Bind the fixed auth and S3 endpoints the reader depends on."""
         self.auth = os.environ["AUTH_URL"]
-        if self.auth != ORIGIN + "/outpost.goauthentik.io/auth/nginx":
+        if self.auth != ORIGIN + AUTH_PATH:
             msg = "fixed auth origin required"
             raise ValueError(msg)
-        self.s3 = os.environ.get("S3_ENDPOINT", "http://rustfs.rustfs.svc.cluster.local:9000")
-        if self.s3 != "http://rustfs.rustfs.svc.cluster.local:9000":
+        self.s3 = os.environ.get("S3_ENDPOINT", S3_ENDPOINT)
+        if self.s3 != S3_ENDPOINT:
             msg = "fixed S3 service required"
             raise ValueError(msg)
         self.access = os.environ["S3_ACCESS_KEY"]
@@ -289,41 +323,49 @@ class Reader:
 
     def authorized(self, cookie: str | None) -> bool:
         """Check the session cookie against the authorization endpoint."""
-        return self.authorization(cookie) == 200
+        return self.authorization(cookie) == OK_STATUS
 
     def authorization(self, cookie: str | None) -> int:
         """Validate the cookie with the auth proxy and return its status code."""
-        if not cookie or len(cookie) > 8192 or "\r" in cookie or "\n" in cookie:
-            return 401
-        request = urllib.request.Request(
-            self.auth,
-            headers={
-                "Cookie": cookie,
-                "X-Original-URL": ORIGIN + "/spi/v1/",
-                "X-Forwarded-Proto": "https",
-                "X-Forwarded-Host": HOST,
-                "X-Forwarded-Method": "GET",
-            },
-        )
+        if not cookie or len(cookie) > MAX_COOKIE_LENGTH or "\r" in cookie or "\n" in cookie:
+            return UNAUTHORIZED_STATUS
         try:
-            with self.http.open(request, timeout=5) as response:
+            connection = HTTPSConnection(HOST, timeout=5)
+            try:
+                connection.request(
+                    "GET",
+                    AUTH_PATH,
+                    headers={
+                        "Cookie": cookie,
+                        "X-Original-URL": ORIGIN + "/spi/v1/",
+                        "X-Forwarded-Proto": "https",
+                        "X-Forwarded-Host": HOST,
+                        "X-Forwarded-Method": "GET",
+                    },
+                )
+                response = connection.getresponse()
                 groups = set(response.headers.get("X-authentik-groups", "").split("|"))
-                if response.status not in (200, 204):
-                    return 503
-                return 200 if groups & {"homelab-owner", "homelab-platform-operator"} else 403
-        except (OSError, ValueError, urllib.error.URLError) as error:
-            if isinstance(error, urllib.error.HTTPError):
-                code = error.code
-                error.close()
-                return code if code in (401, 403) else 503
-            return 503
+                if response.status not in ADMITTED_AUTH_STATUSES:
+                    if response.status in (UNAUTHORIZED_STATUS, FORBIDDEN_STATUS):
+                        return response.status
+                    return SERVICE_UNAVAILABLE_STATUS
+                return OK_STATUS if groups & ELIGIBLE_GROUPS else FORBIDDEN_STATUS
+            finally:
+                connection.close()
+        except (OSError, ValueError, http.client.HTTPException):
+            return SERVICE_UNAVAILABLE_STATUS
 
     def object(self, key: str) -> bytes:
         """Fetch one signed object body from the evidence bucket."""
         url = self.s3 + "/spi-evidence/" + key
-        request = urllib.request.Request(url, headers=sign("GET", url, self.access, self.secret))
-        with self.http.open(request, timeout=10) as response:
-            return bounded(response)
+        connection = HTTPConnection(S3_HOST, S3_PORT, timeout=10)
+        try:
+            connection.request(
+                "GET", "/spi-evidence/" + key, headers=sign("GET", url, self.access, self.secret)
+            )
+            return bounded(connection.getresponse())
+        finally:
+            connection.close()
 
     def read(self, key: str) -> bytes:
         """Validate the key and return the object body and its manifest."""
@@ -345,7 +387,7 @@ class Reader:
         if filename == "manifest.json":
             return manifest
         rows = document.get("artifacts")
-        if not isinstance(rows, list) or len(rows) > 1000:
+        if not isinstance(rows, list) or len(rows) > MAX_ARTIFACT_ROWS:
             msg = "invalid manifest"
             raise ValueError(msg)
         matches = [
@@ -399,12 +441,14 @@ PREVIEW_TYPES = {
 
 
 def presentation(filename: str | None) -> tuple[str, bool]:
+    """Pick the preview MIME type for a reviewed artifact extension."""
     suffix = (filename or "").rsplit(".", 1)[-1].lower()
     mime = PREVIEW_TYPES.get(suffix)
     return (mime, True) if mime else ("application/octet-stream", False)
 
 
 def byte_range(value: str, size: int) -> tuple[int, int]:
+    """Parse one byte-range header against the artifact size."""
     match = re.fullmatch(r"bytes=([0-9]{0,20})-([0-9]{0,20})", value)
     if not match or not size or not any(match.groups()):
         msg = "invalid range"
@@ -464,110 +508,142 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """Dispatch POST through the common answer path."""
         self.answer()
 
-    do_PUT = do_POST
-    do_DELETE = do_POST
-    do_OPTIONS = do_POST
-    do_PATCH = do_POST
+    def do_PUT(self) -> None:
+        """Dispatch PUT through the common answer path."""
+        self.do_POST()
 
-    def answer(self) -> None:
-        """Route and answer one request while enforcing strict redirect rules."""
-        self.close_connection = True
-        self.header_timer.cancel()
+    def do_DELETE(self) -> None:
+        """Dispatch DELETE through the common answer path."""
+        self.do_POST()
+
+    def do_OPTIONS(self) -> None:
+        """Dispatch OPTIONS through the common answer path."""
+        self.do_POST()
+
+    def do_PATCH(self) -> None:
+        """Dispatch PATCH through the common answer path."""
+        self.do_POST()
+
+    def raw_target(self) -> str:
+        """Return the exact unnormalized request target."""
+        target = self.raw_requestline.split()[1].decode("ascii")
+        if target != self.path:
+            msg = "normalized target denied"
+            raise ValueError(msg)
+        return target
+
+    def legacy_redirect(self) -> None:
+        """Answer the fixed legacy authority with an exact permanent redirect."""
+        if self.command not in ("GET", "HEAD"):
+            self.respond(METHOD_NOT_ALLOWED_STATUS)
+            return
         # Only a fixed legacy authority may redirect, with an exact validated raw
         # immutable key. Never reflect queries, forwarded headers, or caller hosts.
-        hosts = self.headers.get_all("Host", [])
-        if hosts == [LEGACY_HOST]:
-            if self.command not in ("GET", "HEAD"):
-                self.respond(405)
-                return
-            try:
-                target = self.raw_requestline.split()[1].decode("ascii")
-                if target != self.path:
-                    msg = "normalized target denied"
-                    raise ValueError(msg)
-                valid_key(target)
-            except (ValueError, IndexError):
-                self.respond(404)
-                return
-            self.respond(308, location=ORIGIN + target)
+        try:
+            target = self.raw_target()
+            valid_key(target)
+        except (ValueError, IndexError):
+            self.respond(NOT_FOUND_STATUS)
             return
-        if hosts != [HOST]:
-            self.respond(421)
-            return
-        # Authentication precedes canonical validation/error responses; never trust X-auth headers.
+        self.respond(PERMANENT_REDIRECT_STATUS, location=ORIGIN + target)
+
+    def authenticate(self) -> bool:
+        """Authenticate via the reader, answering unauthorized callers here."""
         cookies = self.headers.get_all("Cookie", [])
-        auth_status = 401
+        auth_status = UNAUTHORIZED_STATUS
         if len(cookies) == 1:
             reader = cast("Server", self.server).reader
             auth_status = reader.authorization(cookies[0])
-        if auth_status != 200:
-            if auth_status != 401:
-                self.respond(auth_status)
-                return
-            # Browser clicks must enter SSO and return to the exact file, not
-            # stop at an empty401. Never derive the origin from caller headers
-            # or inspect object existence before authentication.
-            location = None
-            if self.command == "GET" and "text/html" in self.headers.get("Accept", "").lower():
-                try:
-                    target = self.raw_requestline.split()[1].decode("ascii")
-                    if target != self.path:
-                        msg = "normalized target denied"
-                        raise ValueError(msg)
-                    valid_key(target)
-                    location = (
-                        ORIGIN
-                        + "/outpost.goauthentik.io/start?"
-                        + urllib.parse.urlencode({"rd": ORIGIN + target})
-                    )
-                except (ValueError, IndexError):
-                    pass
-            self.respond(302 if location else 401, location=location)
+        if auth_status == OK_STATUS:
+            return True
+        self.offer_sso(auth_status)
+        return False
+
+    def offer_sso(self, auth_status: int) -> None:
+        """Answer unauthorized callers, sending browsers through SSO."""
+        if auth_status != UNAUTHORIZED_STATUS:
+            self.respond(auth_status)
             return
-        if self.command not in ("GET", "HEAD"):
-            self.respond(405)
-            return
+        # Browser clicks must enter SSO and return to the exact file, not
+        # stop at an empty401. Never derive the origin from caller headers
+        # or inspect object existence before authentication.
+        location = None
+        if self.command == "GET" and "text/html" in self.headers.get("Accept", "").lower():
+            try:
+                target = self.raw_target()
+                valid_key(target)
+                location = (
+                    ORIGIN
+                    + "/outpost.goauthentik.io/start?"
+                    + urllib.parse.urlencode({"rd": ORIGIN + target})
+                )
+            except (ValueError, IndexError):
+                pass
+        self.respond(FOUND_REDIRECT_STATUS if location else UNAUTHORIZED_STATUS, location=location)
+
+    def serve_artifact(self) -> None:
+        """Serve the requested artifact or the reader landing page."""
         try:
-            raw_target = self.raw_requestline.split()[1].decode("ascii")
-            if raw_target != self.path:
-                msg = "normalized target denied"
-                raise ValueError(msg)
-            if raw_target == "/":
+            target = self.raw_target()
+            if target == "/":
                 self.respond(
-                    200,
-                    b"Socrat evidence reader. Open an artifact link from an incident issue.\n",
+                    OK_STATUS,
+                    body=b"Socrat evidence reader. Open an artifact link from an incident issue.\n",
                 )
                 return
-            key = valid_key(raw_target)
+            key = valid_key(target)
         except (ValueError, IndexError):
-            self.respond(404)
+            self.respond(NOT_FOUND_STATUS)
             return
         try:
             body = cast("Server", self.server).reader.read(key)
-        except (OSError, ValueError, urllib.error.URLError) as error:
+        except (OSError, ValueError, urllib.error.URLError, http.client.HTTPException) as error:
             if isinstance(error, urllib.error.HTTPError):
                 error.close()
-            self.respond(502)
+            self.respond(BAD_GATEWAY_STATUS)
             return
         filename = key.rsplit("/", 1)[1]
         ranges = self.headers.get_all("Range", []) if self.command == "GET" else []
-        if ranges:
-            try:
-                if len(ranges) != 1:
-                    msg = "multiple ranges"
-                    raise ValueError(msg)
-                start, end = byte_range(ranges[0], len(body))
-            except ValueError:
-                self.respond(416, full_length=len(body))
-                return
-            self.respond(
-                206,
-                body[start : end + 1],
-                filename,
-                content_range=f"bytes {start}-{end}/{len(body)}",
-            )
+        self.serve_body(body, filename, ranges)
+
+    def serve_body(self, body: bytes, filename: str, ranges: "list[str]") -> None:
+        """Answer with the full artifact or exactly one requested range."""
+        if not ranges:
+            self.respond(OK_STATUS, body=body, filename=filename)
             return
-        self.respond(200, body, filename)
+        if len(ranges) != 1:
+            self.respond(UNSATISFIABLE_RANGE_STATUS, content_range=f"bytes */{len(body)}")
+            return
+        try:
+            start, end = byte_range(ranges[0], len(body))
+        except ValueError:
+            self.respond(UNSATISFIABLE_RANGE_STATUS, content_range=f"bytes */{len(body)}")
+            return
+        self.respond(
+            PARTIAL_CONTENT_STATUS,
+            body=body[start : end + 1],
+            filename=filename,
+            content_range=f"bytes {start}-{end}/{len(body)}",
+        )
+
+    def answer(self) -> None:
+        """Route one request through the reviewed policy steps."""
+        self.close_connection = True
+        self.header_timer.cancel()
+        hosts = self.headers.get_all("Host", [])
+        if hosts == [LEGACY_HOST]:
+            self.legacy_redirect()
+            return
+        if hosts != [HOST]:
+            self.respond(MISDIRECTED_STATUS)
+            return
+        # Authentication precedes canonical validation/error responses; never trust X-auth headers.
+        if not self.authenticate():
+            return
+        if self.command not in ("GET", "HEAD"):
+            self.respond(METHOD_NOT_ALLOWED_STATUS)
+            return
+        self.serve_artifact()
 
     @override
     def send_error(
@@ -577,15 +653,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         # distinguish paths to unauthenticated callers.
         """Answer every parser error with an opaque 400."""
         self.close_connection = True
-        self.respond(400)
+        self.respond(BAD_REQUEST_STATUS)
 
     def respond(
         self,
         status: int,
+        *,
         body: bytes = b"",
         filename: str | None = None,
         content_range: str | None = None,
-        full_length: int | None = None,
         location: str | None = None,
     ) -> None:
         """Write the response with fixed security headers and body framing."""
@@ -610,9 +686,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(body)))
         if location:
             self.send_header("Location", location)
-        if status == 405:
+        if status == METHOD_NOT_ALLOWED_STATUS:
             self.send_header("Allow", "GET, HEAD")
-        if status == 401:
+        if status == UNAUTHORIZED_STATUS:
             self.send_header(
                 "Link",
                 "<"
@@ -629,8 +705,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             )
         if content_range:
             self.send_header("Content-Range", content_range)
-        if full_length is not None:
-            self.send_header("Content-Range", "bytes */" + str(full_length))
         self.end_headers()
         if self.command != "HEAD":
             self.wfile.write(body)
@@ -687,7 +761,9 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 
 if __name__ == "__main__":
-    # Admission is bounded; excess connections are closed without spawning workers.
-    server = Server(("0.0.0.0", 8080), Handler)
+    # Admission is bounded; excess connections are closed without spawning
+    # workers. The empty address binds every interface on purpose: the
+    # chart's Service reaches the pod through the container network.
+    server = Server(("", 8080), Handler)
     server.reader = Reader()
     server.serve_forever()

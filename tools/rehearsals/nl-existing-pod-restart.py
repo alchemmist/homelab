@@ -1,6 +1,7 @@
 """Prove why Pod CREATE admission alone cannot fence a previously admitted writer."""
 
 import json
+import runpy
 import subprocess
 import time
 from pathlib import Path
@@ -73,6 +74,7 @@ if __name__ == "__main__":
     )
     call("create", "ns", NS)
     policy_created = False
+    call("-n", NS, "wait", "--for=create", "serviceaccount/default", "--timeout=30s")
     try:
         call("create", "-f", "-", body=json.dumps(manifest))
         before = ready()
@@ -133,25 +135,60 @@ if __name__ == "__main__":
         )
         # Retire the Pod itself; container exit alone was explicitly insufficient.
         call("-n", NS, "delete", "pod", "legacy", "--wait=true")
-        remaining = json.loads(
-            subprocess.check_output(
-                [*REMOTE, "k3s", "crictl", "ps", "-o", "json"], text=True
+        verify = runpy.run_path(
+            str(POLICY.parents[3] / "tools/watchdog/runtime/writer_retirement.py")
+        )["verify_window"]
+
+        def sample():
+            return json.loads(call("get", "--raw", "/api/v1/pods")), json.loads(
+                subprocess.check_output(
+                    [*REMOTE, "k3s", "crictl", "ps", "-o", "json"],
+                    text=True,
+                    timeout=12,
+                )
             )
-        )["containers"]
-        assert not any(
-            c.get("labels", {}).get("io.kubernetes.pod.uid") == uid for c in remaining
-        )
-        checked = subprocess.run(
-            [*K, "create", "--dry-run=server", "-f", "-"],
-            input=json.dumps(manifest),
-            text=True,
-            capture_output=True,
-            timeout=12,
-        )
-        assert (
-            checked.returncode
-            and "nl-writer-mount-requires-reviewed-gate" in checked.stderr
-        )
+
+        def denied():
+            result = subprocess.run(
+                [*K, "create", "--dry-run=server", "-f", "-"],
+                input=json.dumps(manifest),
+                text=True,
+                capture_output=True,
+                timeout=12,
+            )
+            if (
+                not result.returncode
+                or "nl-writer-mount-requires-reviewed-gate" not in result.stderr
+            ):
+                raise RuntimeError("Stale Pod denial not confirmed")
+
+        def check_idle():
+            subprocess.run(
+                [
+                    *REMOTE,
+                    "python3",
+                    "-I",
+                    "-c",
+                    "import runpy;runpy.run_path('/run/writer-controller.py')['Watchdog']({'databases':['/srv/x-ui-lab/db/restart-proof/x-ui.db']}).verify_database_idle()",
+                ],
+                check=True,
+                timeout=12,
+            )
+
+        lock = "/var/tmp/real-writer.snNve0nj/lock"
+
+        def lock_identity():
+            return subprocess.check_output(
+                [*REMOTE, "stat", "-c", "%d:%i:%F:%u:%a:%h", lock], text=True
+            ).strip()
+
+        pinned = lock_identity()
+
+        def check_lock():
+            if lock_identity() != pinned:
+                raise RuntimeError("Writer interlock changed")
+
+        verify(uid, sample, denied, check_idle, check_lock)
         print(
             "Pod deletion acknowledged; no running CRI container for retired UID; stale recreation still denied."
         )

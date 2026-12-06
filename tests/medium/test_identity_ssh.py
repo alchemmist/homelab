@@ -26,8 +26,15 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "identity_ssh_plan", ROOT / "scripts/identity-ssh-plan.py"
 )
+assert spec is not None
+assert spec.loader is not None
 ssh = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(ssh)
+EXPECTED_TIM_KEYS = 2
+EXPECTED_TIM_FINGERPRINTS = 2
+EXPECTED_KEY_FIELDS = 2
+EXPORT_MODE_MASK = 0o777
+EXPORT_FILE_MODE = 0o600
 UUID = "11111111-2222-4333-8444-555555555555"
 OTHER = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"
 SSH_PATH = shutil.which("sshd")
@@ -150,7 +157,7 @@ def plan(
     """Build the export payload for the given policy and identity."""
     return cast(
         "tuple[Payload, list[dict[str, object]]]",
-        ssh.build_plan(ssh.bindings_map(ledger()), p or policy(), lambda ident: u or user()),
+        ssh.build_plan(ssh.bindings_map(ledger()), p or policy(), lambda _ident: u or user()),
     )
 
 
@@ -248,7 +255,7 @@ class BindingTests(unittest.TestCase):
         """Skip the IdP for disabled and removed hosts."""
         p = policy("disabled", hosts=["socrat-1"], revoked=["socrat-2"])
 
-        def unavailable(_ident) -> None:
+        def unavailable(_ident: str) -> None:
             """Refuse any IdP lookup for the revocation path."""
             refusal = "Must not call IdP for revocation"
             raise AssertionError(refusal)
@@ -322,9 +329,9 @@ class HistoryTests(unittest.TestCase):
             with (
                 patch.object(ssh, "ROOT", root),
                 patch.object(ssh, "BINDINGS", binding_path),
+                pytest.raises(ssh.Refused, match="Shallow"),
             ):
-                with pytest.raises(ssh.Refused, match="Shallow"):
-                    ssh.binding_history()
+                ssh.binding_history()
 
 
 class KeyTests(unittest.TestCase):
@@ -333,9 +340,9 @@ class KeyTests(unittest.TestCase):
     def test_real_openssh_parser_strips_comments_and_handles_two_tim_keys(self) -> None:
         """Parse the committed public keys with the real OpenSSH tooling."""
         keys, fingerprints = ssh.public_keys(TIM["authorized_keys"])
-        assert len(keys) == 2
-        assert len(set(fingerprints)) == 2
-        assert all(len(k.split()) == 2 for k in keys)
+        assert len(keys) == EXPECTED_TIM_KEYS
+        assert len(set(fingerprints)) == EXPECTED_TIM_FINGERPRINTS
+        assert all(len(k.split()) == EXPECTED_KEY_FIELDS for k in keys)
         assert ssh.public_keys([KEY + " ; $(touch /tmp/should-not-execute)"])[0] == [
             KEY.rsplit(" ", 1)[0]
         ]
@@ -371,11 +378,16 @@ class ApiTests(unittest.TestCase):
     def api(self, doc: dict[str, object] | None = None) -> ApiLike:
         """Build the real client with a scripted opener response."""
         api = ssh.Authentik("https://auth.example.invalid", "fake-test-token")
-        api.opener.open = lambda req, timeout: io.BytesIO(
-            json.dumps(
-                doc if doc is not None else {"pagination": {"next": None}, "results": [user()]}
-            ).encode()
-        )
+
+        def scripted(req: urllib.request.Request, timeout: int) -> io.BytesIO:
+            del req, timeout
+            return io.BytesIO(
+                json.dumps(
+                    doc if doc is not None else {"pagination": {"next": None}, "results": [user()]}
+                ).encode()
+            )
+
+        api.opener.open = scripted
         return cast("ApiLike", api)
 
     def test_fixed_get_uuid_tls_and_no_redirects(self) -> None:
@@ -404,8 +416,9 @@ class ApiTests(unittest.TestCase):
         handler = next(
             h for h in api.opener.handlers if isinstance(h, ssh.urllib.request.HTTPSHandler)
         )
-        assert handler._context.verify_mode == ssl.CERT_REQUIRED
-        assert handler._context.check_hostname
+        context = cast("ssl.SSLContext", vars(handler)["_context"])
+        assert context.verify_mode == ssl.CERT_REQUIRED
+        assert context.check_hostname
 
     def test_http_credentials_bad_tokens_and_incomplete_uuid_lookups_refused(
         self,
@@ -458,7 +471,7 @@ class ExportTests(unittest.TestCase):
                 ssh.export(path, payload, None)
             assert not path.exists()
             ssh.export(path, payload, ssh.digest(payload))
-            assert path.stat().st_mode & 511 == 384
+            assert path.stat().st_mode & EXPORT_MODE_MASK == EXPORT_FILE_MODE
             data = json.loads(path.read_text())
             assert data["homelab_authentik_ssh_payload"] == payload
             assert "fake-test-token" not in path.read_text()
@@ -477,9 +490,11 @@ class ExportTests(unittest.TestCase):
         self,
     ) -> None:
         """Export nothing for the empty default plan."""
-        with patch.object(ssh, "Authentik", side_effect=AssertionError("No API for empty policy")):
-            with contextlib.redirect_stdout(io.StringIO()) as out:
-                assert ssh.main([]) == 0
+        with (
+            patch.object(ssh, "Authentik", side_effect=AssertionError("No API for empty policy")),
+            contextlib.redirect_stdout(io.StringIO()) as out,
+        ):
+            assert ssh.main([]) == 0
         assert json.loads(out.getvalue())["assignments"] == []
         with (
             contextlib.redirect_stderr(io.StringIO()),
@@ -518,6 +533,8 @@ class HostBindingTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "host_binding", ROOT / "ansible/files/verify_authentik_ssh_binding.py"
         )
+        assert spec is not None
+        assert spec.loader is not None
         cls.host = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(cls.host)
 
@@ -529,11 +546,13 @@ class HostBindingTests(unittest.TestCase):
                 result = self.host.verify("guest", UUID, directory)
                 assert not result["accountExists"]
                 assert not directory.exists()
-            with patch.object(self.host.pwd, "getpwnam", return_value=object()):
-                with pytest.raises(ValueError, match="Existing unbound"):
-                    self.host.verify("guest", UUID, directory)
+            with (
+                patch.object(self.host.pwd, "getpwnam", return_value=object()),
+                pytest.raises(ValueError, match="Existing unbound"),
+            ):
+                self.host.verify("guest", UUID, directory)
             for name in ["root", "alchemmist", "ghactions", "guest;id", "../guest"]:
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match="Restricted username"):
                     self.host.verify(name, UUID, directory)
 
     def test_root_marker_is_immutable_private_and_not_symlink(self) -> None:
@@ -568,11 +587,11 @@ class HostBindingTests(unittest.TestCase):
                 with pytest.raises(ValueError, match="mismatch"):
                     self.host.verify("guest", OTHER, directory)
                 marker.chmod(0o644)
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match="Enrollment marker"):
                     self.host.verify("guest", UUID, directory)
                 marker.unlink()
                 marker.symlink_to(directory / "absent")
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match="Enrollment marker"):
                     self.host.verify("guest", UUID, directory)
 
     def test_marked_nonstandard_home_rejected_before_key_writes(self) -> None:
@@ -654,7 +673,7 @@ class HostBindingTests(unittest.TestCase):
                         "run",
                         return_value=response({**settings, field: value}),
                     ),
-                    pytest.raises(ValueError),
+                    pytest.raises(ValueError, match="Unsupported effective SSH key"),
                 ):
                     self.real_location("guest", config)
             included = Path(d) / "extra.conf"
@@ -710,7 +729,10 @@ class HostBindingTests(unittest.TestCase):
                 str(directory / "plain.conf") + " # comment",
             ]:
                 config.write_text(prefix + "Include " + argument + "\n")
-                with self.subTest(argument=argument), pytest.raises(ValueError):
+                with (
+                    self.subTest(argument=argument),
+                    pytest.raises(ValueError, match="Unsupported SSH Include"),
+                ):
                     self.host.reject_contextual_config(config)
             plain = directory / "plain.conf"
             plain.write_text("# supported full-line comment\nPasswordAuthentication no\n")
@@ -749,7 +771,7 @@ class HostBindingTests(unittest.TestCase):
                 keyfile.write_text("")
                 assert self.host.verify_keys("guest", UUID, "disabled", [])["keyCount"] == 0
                 keyfile.write_text('command="id" ' + KEY + "\n")
-                with pytest.raises(ValueError):
+                with pytest.raises(ValueError, match="Unsupported effective key"):
                     self.host.verify_keys("guest", UUID, "present", expected)
 
     def test_apply_lock_is_exclusive_and_spans_preflight_to_exact_verification(
@@ -778,8 +800,9 @@ class HostBindingTests(unittest.TestCase):
         # writer must fail, not skip acquisition and proceed with another UUID.
         with tempfile.TemporaryDirectory() as d:
             lock = Path(d) / "apply.lock"
-            first = subprocess.run(["mkdir", "-m", "0700", str(lock)], capture_output=True)
-            second = subprocess.run(["mkdir", "-m", "0700", str(lock)], capture_output=True)
+            mkdir_command = ["mkdir", "-m", "0700", str(lock)]
+            first = subprocess.run(mkdir_command, capture_output=True, check=False)
+            second = subprocess.run(mkdir_command, capture_output=True, check=False)
             assert first.returncode == 0
             assert second.returncode != 0
             subprocess.run(["rmdir", str(lock)], check=True)
@@ -844,6 +867,7 @@ class AnsibleIntentTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=60,
+                check=False,
                 env={
                     **os.environ,
                     "ANSIBLE_NOCOLOR": "1",
@@ -883,7 +907,9 @@ class AnsibleIntentTests(unittest.TestCase):
         assert result.returncode != 0, result.stdout
         payload, _ = plan(p=policy(hosts=["unknown-host"]))
         assert self.run_play(payload).returncode != 0
-        payload, _ = ssh.build_plan(ssh.bindings_map(ledger("tim")), policy(), lambda ident: user())
+        payload, _ = ssh.build_plan(
+            ssh.bindings_map(ledger("tim")), policy(), lambda _ident: user()
+        )
         assert self.run_play(payload, manual=True).returncode != 0
 
 

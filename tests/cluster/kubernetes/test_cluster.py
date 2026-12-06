@@ -4,12 +4,18 @@ import importlib.util
 import json
 import subprocess
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 from urllib.parse import urlparse
 from uuid import uuid4
 
 import pytest
 import yaml
+
+EXPECTED_AVAILABLE_REPLICAS = 2
+SCALED_AVAILABLE_REPLICAS = 3
 
 ROOT = Path(__file__).resolve().parents[3]
 NODE_IMAGE = (
@@ -18,8 +24,14 @@ NODE_IMAGE = (
 NGINX_DIGEST = "sha256:b3c656d55d7ad751196f21b7fd2e8d4da9cb430e32f646adcf92441b72f82b14"
 
 
-def run(argv, *, data=None, check=True, timeout=180):
-    """Run run."""
+def run(
+    argv: list[str],
+    *,
+    data: str | None = None,
+    check: bool = True,
+    timeout: int = 180,
+) -> subprocess.CompletedProcess[str]:
+    """Run one synthetic fixture command and return its captured result."""
     result = subprocess.run(
         argv, input=data, text=True, capture_output=True, check=False, timeout=timeout
     )
@@ -45,8 +57,8 @@ class Kube(Protocol):
 
 
 @pytest.fixture(scope="module")
-def cluster(tmp_path_factory: pytest.TempPathFactory):
-    """Run cluster."""
+def cluster(tmp_path_factory: pytest.TempPathFactory) -> "Iterator[tuple[str, Path, str, Kube]]":
+    """Create one disposable Kind cluster scoped to this module's session."""
     directory = tmp_path_factory.mktemp("kind-private")
     directory.chmod(0o700)
     config = directory / "kubeconfig"
@@ -72,21 +84,25 @@ def cluster(tmp_path_factory: pytest.TempPathFactory):
         )
         config.chmod(0o600)
 
-        def kube(*args, **kwargs) -> "subprocess.CompletedProcess[str]":
-            return cast(
-                "subprocess.CompletedProcess[str]",
-                run(
-                    [
-                        "kubectl",
-                        "--kubeconfig",
-                        str(config),
-                        "--context",
-                        context,
-                        "--request-timeout=30s",
-                        *args,
-                    ],
-                    **kwargs,
-                ),
+        def kube(
+            *args: str,
+            data: str | None = None,
+            check: bool = True,
+            timeout: int = 180,
+        ) -> "subprocess.CompletedProcess[str]":
+            return run(
+                [
+                    "kubectl",
+                    "--kubeconfig",
+                    str(config),
+                    "--context",
+                    context,
+                    "--request-timeout=30s",
+                    *args,
+                ],
+                data=data,
+                check=check,
+                timeout=timeout,
             )
 
         view = json.loads(kube("config", "view", "-o", "json").stdout)
@@ -108,7 +124,9 @@ def cluster(tmp_path_factory: pytest.TempPathFactory):
         )
 
 
-def test_release_reconciles_and_serves_http(cluster) -> None:
+def test_release_reconciles_and_serves_http(
+    cluster: "tuple[str, Path, str, Kube]",
+) -> None:
     """Run test release reconciles and serves http."""
     _, config, context, kube = cluster
     ns = "chart-contract"
@@ -141,16 +159,18 @@ def test_release_reconciles_and_serves_http(cluster) -> None:
     ]
     run(args, timeout=210)
     dep = json.loads(kube("-n", ns, "get", "deployment", "cats", "-o", "json").stdout)
-    assert dep["status"]["availableReplicas"] == 2
+    assert dep["status"]["availableReplicas"] == EXPECTED_AVAILABLE_REPLICAS
     assert dep["status"]["observedGeneration"] == dep["metadata"]["generation"]
     body = kube("get", "--raw", f"/api/v1/namespaces/{ns}/services/cats:80/proxy/").stdout
     assert "Welcome to nginx!" in body
     run([*args, "--set", "replicaCount=3"], timeout=210)
     dep = json.loads(kube("-n", ns, "get", "deployment", "cats", "-o", "json").stdout)
-    assert dep["status"]["availableReplicas"] == 3
+    assert dep["status"]["availableReplicas"] == SCALED_AVAILABLE_REPLICAS
 
 
-def test_apiserver_rejects_invalid_rendered_replica_count(cluster) -> None:
+def test_apiserver_rejects_invalid_rendered_replica_count(
+    cluster: "tuple[str, Path, str, Kube]",
+) -> None:
     """Run test apiserver rejects invalid rendered replica count."""
     *_, kube = cluster
     rendered = run(
@@ -170,12 +190,16 @@ def test_apiserver_rejects_invalid_rendered_replica_count(cluster) -> None:
     assert "Invalid" in result.stderr
 
 
-def test_application_reader_is_enforced_by_real_rbac(cluster) -> None:
+def test_application_reader_is_enforced_by_real_rbac(
+    cluster: "tuple[str, Path, str, Kube]",
+) -> None:
     """Run test application reader is enforced by real rbac."""
     *_, kube = cluster
     spec = importlib.util.spec_from_file_location(
         "fixture_pki", ROOT / "scripts/otel-application-pki.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     pki = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(pki)
     kube("create", "namespace", pki.NS)
@@ -209,7 +233,9 @@ def test_application_reader_is_enforced_by_real_rbac(cluster) -> None:
         assert result.returncode == (0 if allowed else 1)
 
 
-def test_local_pv_retains_identity_after_claim_deletion(cluster) -> None:
+def test_local_pv_retains_identity_after_claim_deletion(
+    cluster: "tuple[str, Path, str, Kube]",
+) -> None:
     """Run test local pv retains identity after claim deletion."""
     name, _, _, kube = cluster
     ns = "storage-contract"

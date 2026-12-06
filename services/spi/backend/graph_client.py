@@ -16,14 +16,24 @@ from s3_evidence import HTTPConnection
 _Wire = Callable[[dict[str, object], float], tuple[int, Mapping[str, str], bytes]]
 
 GATEWAY_HOST = "socrat-alert-graphs.cattle-monitoring-system.svc.cluster.local"
+TOKEN_MIN_CHARS = 16
+TOKEN_MAX_CHARS = 4096
+TOKEN_MIN_CODEPOINT = 33
+TOKEN_MAX_CODEPOINT = 126
+HTTP_OK = 200
+MAX_RENDER_SECONDS = 20
+MAX_ERROR_BODY_BYTES = 4096
 
 
 class GraphClient:
-    def __init__(self, token: str, *, transport: _Wire | None = None) -> None:
+    """Bounded forwarder of one render request to the internal gateway."""
+
+    def __init__(self, token: object, *, transport: _Wire | None = None) -> None:
+        """Store one printable bearer token plus the injectable wire transport."""
         if (
             not isinstance(token, str)
-            or not 16 <= len(token) <= 4096
-            or any(ord(c) < 33 or ord(c) > 126 for c in token)
+            or not TOKEN_MIN_CHARS <= len(token) <= TOKEN_MAX_CHARS
+            or any(ord(c) < TOKEN_MIN_CODEPOINT or ord(c) > TOKEN_MAX_CODEPOINT for c in token)
         ):
             msg = "GRAPH_CONFIGURATION_INVALID"
             raise ValueError(msg)
@@ -56,14 +66,33 @@ class GraphClient:
                 response.close()
             conn.close()
 
+    def _upstream_error_code(self, body: bytes) -> str:
+        """Decode one typed upstream error code from the bounded error body."""
+        code = "RENDER_FAILED"
+        if len(body) <= MAX_ERROR_BODY_BYTES:
+            try:
+                candidate = json.loads(body).get("code")
+            except (ValueError, AttributeError, TypeError):
+                candidate = None
+            if candidate in (
+                "BUSY",
+                "RENDER_TIMEOUT",
+                "MISSING_LABEL",
+                "PANEL_NOT_ALLOWED",
+                "INVALID_SPEC",
+            ):
+                code = cast("str", candidate)
+        return code
+
     def render(
-        self, request: dict[str, object], *, seconds: float = 20
+        self, request: dict[str, object], *, seconds: float = MAX_RENDER_SECONDS
     ) -> tuple[bytes, dict[str, object]]:
-        if type(seconds) not in (int, float) or not 0 < seconds <= 20:
-            raise GraphError()
+        """Render one graph request and return the verified PNG with its metadata."""
+        if type(seconds) not in (int, float) or not 0 < seconds <= MAX_RENDER_SECONDS:
+            raise GraphError
         declared = request.get("digest")
         if not isinstance(declared, str) or not re.fullmatch(r"[0-9a-f]{64}", declared):
-            raise GraphError()
+            raise GraphError
         render_path(request)
         started = time.monotonic()
         try:
@@ -77,22 +106,8 @@ class GraphClient:
         if time.monotonic() - started > seconds:
             msg = "RENDER_TIMEOUT"
             raise GraphError(msg)
-        if status != 200:
-            code = "RENDER_FAILED"
-            if len(body) <= 4096:
-                try:
-                    candidate = json.loads(body).get("code")
-                    if candidate in (
-                        "BUSY",
-                        "RENDER_TIMEOUT",
-                        "MISSING_LABEL",
-                        "PANEL_NOT_ALLOWED",
-                        "INVALID_SPEC",
-                    ):
-                        code = candidate
-                except (ValueError, AttributeError, TypeError):
-                    pass
-            raise GraphError(code)
+        if status != HTTP_OK:
+            raise GraphError(self._upstream_error_code(body))
         if headers.get("content-type", "").split(";")[0].strip().lower() != "image/png":
             msg = "RENDER_FAILED"
             raise GraphError(msg)
@@ -100,9 +115,7 @@ class GraphClient:
         checksum = headers.get("x-content-sha256", "")
         digest = headers.get("x-render-digest", "")
         if (
-            not isinstance(checksum, str)
-            or not re.fullmatch(r"[0-9a-f]{64}", checksum)
-            or not isinstance(digest, str)
+            not re.fullmatch(r"[0-9a-f]{64}", checksum)
             or not re.fullmatch(r"[0-9a-f]{64}", digest)
             or not hmac.compare_digest(checksum, cast("str", meta["sha256"]))
             or not hmac.compare_digest(digest, declared)

@@ -4,6 +4,7 @@ Input is a JSON object with rehearsal, git, adoption and actual_outage records.
 Each record requires status='pass' and a nonempty evidence reference. References
 are opaque labels, never opened. Synthetic success cannot establish live readiness.
 """
+
 import argparse
 import json
 from pathlib import Path
@@ -11,25 +12,31 @@ from pathlib import Path
 GATES = ("rehearsal", "git", "adoption", "actual_outage")
 
 
-def build_report(data):
+def build_report(data: object) -> "dict[str, object]":
     """Keep evidence classes independent and fail closed on incomplete input."""
     if not isinstance(data, dict) or data.get("synthetic") is not True:
-        raise ValueError("Only explicitly synthetic inputs are accepted")
-    gates = {}
+        message = "Only explicitly synthetic inputs are accepted"
+        raise ValueError(message)
+    gates: dict[str, str] = {}
     for name in GATES:
         record = data.get(name)
-        valid = (isinstance(record, dict)
-                 and record.get("status") == "pass"
-                 and isinstance(record.get("evidence"), str)
-                 and bool(record["evidence"].strip()))
+        valid = (
+            isinstance(record, dict)
+            and record.get("status") == "pass"
+            and isinstance(record.get("evidence"), str)
+            and bool(record["evidence"].strip())
+        )
         gates[name] = "pass" if valid else "blocked"
     return {
         "scope": "synthetic-offline-only",
         "decision": "rehearsal-only" if all(v == "pass" for v in gates.values()) else "no-go",
         "no_go_reasons": [
             "Synthetic evidence cannot establish live readiness or authorize rollout",
-            *[f"{name}: requires pass status and a nonempty evidence reference"
-              for name, status in gates.items() if status == "blocked"],
+            *[
+                name + ": requires pass status and a nonempty evidence reference"
+                for name, status in gates.items()
+                if status == "blocked"
+            ],
         ],
         "gates": gates,
         "publication_authorized": False,
@@ -37,7 +44,8 @@ def build_report(data):
     }
 
 
-def main():
+def main() -> int:
+    """Print one synthetic decision report and always exit fail-closed."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     args = parser.parse_args()

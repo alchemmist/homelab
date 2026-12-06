@@ -7,6 +7,7 @@ import subprocess
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -21,6 +22,34 @@ CLOSED_HEALTH_DEPLOYMENT_COUNT = 3
 Doc = dict[str, object]
 Docs = list[Doc]
 Mutation = Callable[[Doc], object]
+
+
+def _obj(holder: Doc, key: str) -> Doc:
+    return cast("Doc", holder[key])
+
+
+def _arr(holder: Doc, key: str) -> list[Doc]:
+    return cast("list[Doc]", holder[key])
+
+
+def _meta(doc: Doc) -> Doc:
+    return _obj(doc, "metadata")
+
+
+def _spec(doc: Doc) -> Doc:
+    return _obj(doc, "spec")
+
+
+def _template(doc: Doc) -> Doc:
+    return _obj(_spec(doc), "template")
+
+
+def _pod_spec(doc: Doc) -> Doc:
+    return _obj(_template(doc), "spec")
+
+
+def _container(doc: Doc) -> Doc:
+    return _arr(_pod_spec(doc), "containers")[0]
 
 
 def test_effective_health_fleet() -> None:
@@ -75,21 +104,21 @@ def test_effective_health_fleet() -> None:
         *deployments,
     ) = other_objects(subprocess.check_output(args))
     assert policy["kind"] == "NetworkPolicy"
-    assert policy["spec"]["ingress"] == []
-    peers = []
-    assert wiki_policy["spec"]["podSelector"] == policy["spec"]["podSelector"]
-    assert wiki_policy["spec"]["policyTypes"] == ["Egress"]
-    assert len(wiki_policy["spec"]["egress"]) == 1
+    assert _spec(policy)["ingress"] == []
+    peers: list[tuple[Doc, Doc, object]] = []
+    assert _spec(wiki_policy)["podSelector"] == _spec(policy)["podSelector"]
+    assert _spec(wiki_policy)["policyTypes"] == ["Egress"]
+    assert len(_arr(_spec(wiki_policy), "egress")) == 1
     for rule in [
-        *policy["spec"]["egress"][:-1],
-        *wiki_policy["spec"]["egress"],
-        policy["spec"]["egress"][-1],
+        *_arr(_spec(policy), "egress")[:-1],
+        *_arr(_spec(wiki_policy), "egress"),
+        _arr(_spec(policy), "egress")[-1],
     ]:
-        (peer,) = rule["to"]
+        (peer,) = _arr(rule, "to")
         peers.append(
             (
-                peer["namespaceSelector"]["matchLabels"],
-                peer["podSelector"]["matchLabels"],
+                _obj(_obj(peer, "namespaceSelector"), "matchLabels"),
+                _obj(_obj(peer, "podSelector"), "matchLabels"),
                 rule["ports"],
             )
         )
@@ -130,7 +159,7 @@ def test_effective_health_fleet() -> None:
         ),
     ]
     assert config["kind"] == "ConfigMap"
-    http = yaml.safe_load(config["data"]["dynamic.yaml"])["http"]
+    http = yaml.safe_load(cast("str", _obj(config, "data")["dynamic.yaml"]))["http"]
     assert http["routers"] == {
         **{
             a: {
@@ -209,20 +238,21 @@ def test_effective_health_fleet() -> None:
     )
     (ing,) = [d for d in owner if d and d["kind"] == "Ingress"]
     (svc,) = [d for d in owner if d and d["kind"] == "Service"]
-    assert ing["spec"]["ingressClassName"] == "traefik"
-    assert ing["metadata"]["labels"]["homelab.alchemmist.xyz/public-web"] == "true"
-    assert set(ing["metadata"]["annotations"]) == {"cert-manager.io/cluster-issuer"}
-    (www,) = [rule for rule in ing["spec"]["rules"] if rule["host"] == "www.alchemmist.xyz"]
-    assert www["http"]["paths"] == [
+    assert _spec(ing)["ingressClassName"] == "traefik"
+    assert _obj(_meta(ing), "labels")["homelab.alchemmist.xyz/public-web"] == "true"
+    assert set(_obj(_meta(ing), "annotations")) == {"cert-manager.io/cluster-issuer"}
+    rules = _arr(_spec(ing), "rules")
+    (www,) = [rule for rule in rules if rule["host"] == "www.alchemmist.xyz"]
+    assert _obj(www, "http")["paths"] == [
         {
             "path": "/",
             "pathType": "Prefix",
             "backend": {"service": {"name": "blog", "port": {"number": 80}}},
         }
     ]
-    assert svc["metadata"]["name"] == "blog"
-    assert svc["spec"]["selector"] == peers[1][1]
-    assert svc["spec"]["ports"] == [{"name": "http", "port": 80, "targetPort": 8080}]
+    assert _meta(svc)["name"] == "blog"
+    assert _obj(_spec(svc), "selector") == peers[1][1]
+    assert _spec(svc)["ports"] == [{"name": "http", "port": 80, "targetPort": 8080}]
     for overrides in (
         ("--set", "closedBlog=false"),
         ("--set-string", "closedBlog=true"),
@@ -246,11 +276,13 @@ def test_effective_health_fleet() -> None:
         assert still_monori == monori_policy
         assert still_wiki == wiki_policy
         assert unchanged == deployments
-        assert blocked_policy["spec"]["egress"] == [
-            policy["spec"]["egress"][0],
-            *policy["spec"]["egress"][2:],
+        assert _arr(_spec(blocked_policy), "egress") == [
+            _arr(_spec(policy), "egress")[0],
+            *_arr(_spec(policy), "egress")[2:],
         ]
-        restricted = yaml.safe_load(blocked_config["data"]["dynamic.yaml"])["http"]
+        restricted = yaml.safe_load(cast("str", _obj(blocked_config, "data")["dynamic.yaml"]))[
+            "http"
+        ]
         assert restricted == {
             "routers": {k: v for k, v in http["routers"].items() if k != "www-blog"},
             "services": {k: v for k, v in http["services"].items() if k != "www-blog"},
@@ -272,10 +304,10 @@ def test_effective_health_fleet() -> None:
     )
     assert (lm, wl) == (lms_policy, wishlist_policy)
     assert unchanged == deployments
-    assert policy_off["spec"]["egress"] == [
-        rule for i, rule in enumerate(policy["spec"]["egress"]) if i != WIKI_EGRESS_RULE_INDEX
+    assert _arr(_spec(policy_off), "egress") == [
+        rule for i, rule in enumerate(_arr(_spec(policy), "egress")) if i != WIKI_EGRESS_RULE_INDEX
     ]
-    after = yaml.safe_load(config_off["data"]["dynamic.yaml"])["http"]
+    after = yaml.safe_load(cast("str", _obj(config_off, "data")["dynamic.yaml"]))["http"]
     for section in ("routers", "services"):
         assert after[section] == {k: v for k, v in http[section].items() if k != "format-quorum"}
     policy_off, separate_wiki, _separate_monori, lm, wl, _st, config_off, *unchanged = (
@@ -284,12 +316,12 @@ def test_effective_health_fleet() -> None:
     assert (lm, wl) == (lms_policy, wishlist_policy)
     assert unchanged == deployments
     assert policy_off == policy
-    assert separate_wiki["spec"] == {**wiki_policy["spec"], "egress": []}
-    off = yaml.safe_load(config_off["data"]["dynamic.yaml"])["http"]
+    assert _spec(separate_wiki) == {**_spec(wiki_policy), "egress": []}
+    off = yaml.safe_load(cast("str", _obj(config_off, "data")["dynamic.yaml"]))["http"]
     for section in ("routers", "services"):
         assert off[section] == {k: v for k, v in http[section].items() if k != "wiki"}
-    assert monori_policy["spec"] == {
-        "podSelector": policy["spec"]["podSelector"],
+    assert _spec(monori_policy) == {
+        "podSelector": _spec(policy)["podSelector"],
         "policyTypes": ["Egress"],
         "egress": [
             {
@@ -312,11 +344,11 @@ def test_effective_health_fleet() -> None:
         subprocess.check_output([*args, "--set", "closedMonori=false"])
     )
     assert (pol, wp, ds) == (policy, wiki_policy, deployments)
-    assert mp["spec"] == {
-        **monori_policy["spec"],
+    assert _spec(mp) == {
+        **_spec(monori_policy),
         "egress": [],
     }
-    assert yaml.safe_load(cm["data"]["dynamic.yaml"])["http"] == {
+    assert yaml.safe_load(cast("str", _obj(cm, "data")["dynamic.yaml"]))["http"] == {
         section: {k: v for k, v in http[section].items() if k != "monori"}
         for section in ("routers", "services")
     }
@@ -324,8 +356,8 @@ def test_effective_health_fleet() -> None:
         ("lms", "closedLms", lms_policy),
         ("wishlist", "closedWishlist", wishlist_policy),
     ]:
-        assert grant["spec"] == {
-            "podSelector": policy["spec"]["podSelector"],
+        assert _spec(grant) == {
+            "podSelector": _spec(policy)["podSelector"],
             "policyTypes": ["Egress"],
             "egress": [
                 {
@@ -369,13 +401,13 @@ def test_effective_health_fleet() -> None:
             ],
             strict=True,
         ):
-            assert off == ({**on, "spec": {**on["spec"], "egress": []}} if on == grant else on)
-        assert yaml.safe_load(cm["data"]["dynamic.yaml"])["http"] == {
+            assert off == ({**on, "spec": {**_spec(on), "egress": []}} if on == grant else on)
+        assert yaml.safe_load(cast("str", _obj(cm, "data")["dynamic.yaml"]))["http"] == {
             section: {k: v for k, v in http[section].items() if k != a}
             for section in ("routers", "services")
         }
-    assert status_policy["spec"] == {
-        "podSelector": policy["spec"]["podSelector"],
+    assert _spec(status_policy) == {
+        "podSelector": _spec(policy)["podSelector"],
         "policyTypes": ["Egress"],
         "egress": [
             {
@@ -415,10 +447,10 @@ def test_effective_health_fleet() -> None:
             lms_policy,
             wishlist_policy,
         ]
-        assert sp["spec"] == (
-            status_policy["spec"] if status or redirect else {**status_policy["spec"], "egress": []}
+        assert _spec(sp) == (
+            _spec(status_policy) if status or redirect else {**_spec(status_policy), "egress": []}
         )
-        after = yaml.safe_load(cm["data"]["dynamic.yaml"])["http"]
+        after = yaml.safe_load(cast("str", _obj(cm, "data")["dynamic.yaml"]))["http"]
         remove = set()
         if not status:
             remove.add("status")
@@ -428,25 +460,26 @@ def test_effective_health_fleet() -> None:
         assert after["services"] == {
             k: v for k, v in http["services"].items() if k != "status-policy" or status or redirect
         }
-    placement = {}
+    placement: dict[object, object] = {}
     for deployment in deployments:
         assert deployment["kind"] == "Deployment"
-        template = deployment["spec"]["template"]
-        spec = template["spec"]
-        assert template["metadata"]["labels"]["app"] == "closed-health"
-        placement[template["metadata"]["labels"]["entrance"]] = spec["nodeSelector"][
+        template = _template(deployment)
+        spec = _pod_spec(deployment)
+        assert _obj(_meta(template), "labels")["app"] == "closed-health"
+        placement[_obj(_meta(template), "labels")["entrance"]] = _obj(spec, "nodeSelector")[
             "kubernetes.io/hostname"
         ]
         assert not spec.get("hostNetwork")
         assert not spec["automountServiceAccountToken"]
         assert spec["volumes"] == [{"name": "routes", "configMap": {"name": "closed-health"}}]
-        (container,) = spec["containers"]
+        (container,) = _arr(spec, "containers")
         assert not container.get("ports")
-        assert [a for a in container["args"] if a.startswith("--entrypoints")] == [
+        container_args = cast("list[str]", container["args"])
+        assert [a for a in container_args if a.startswith("--entrypoints")] == [
             "--entrypoints.closed.address=127.0.0.1:8181",
             "--entrypoints.pulse.address=127.0.0.1:8182",
         ]
-        assert [a for a in container["args"] if a.startswith("--providers")] == [
+        assert [a for a in container_args if a.startswith("--providers")] == [
             "--providers.file.directory=/route"
         ]
     assert placement == {k: v["node"] for k, v in catalog["replicas"].items()}
@@ -479,16 +512,19 @@ def test_format_quorum_withdraws_unreviewed_owner_changes() -> None:
     catalog = yaml.safe_load(CATALOG.read_text())
     assert eligible(rows, catalog)
     drift_checks: list[tuple[str, Mutation]] = [
-        ("Ingress", lambda i: i["metadata"]["labels"].clear()),
+        ("Ingress", lambda i: _obj(_meta(i), "labels").clear()),
         (
             "Ingress",
-            lambda i: i["metadata"]["annotations"].update(
+            lambda i: _obj(_meta(i), "annotations").update(
                 {"traefik.ingress.kubernetes.io/router.middlewares": "auth"}
             ),
         ),
-        ("Ingress", lambda i: i["spec"]["rules"][0]["http"]["paths"].clear()),
-        ("Service", lambda s: s["spec"].update({"type": "ExternalName"})),
-        ("Service", lambda s: s["spec"]["ports"][0].update({"targetPort": 80})),
+        (
+            "Ingress",
+            lambda i: _arr(_obj(_arr(_spec(i), "rules")[0], "http"), "paths").clear(),
+        ),
+        ("Service", lambda s: _spec(s).update({"type": "ExternalName"})),
+        ("Service", lambda s: _arr(_spec(s), "ports")[0].update({"targetPort": 80})),
     ]
     for kind, mutate in drift_checks:
         changed = deepcopy(rows)
@@ -507,22 +543,18 @@ def test_wiki_requires_public_runtime_and_unmodified_named_backend() -> None:
         (
             "Deployment",
             lambda r: next(
-                x
-                for x in r["spec"]["template"]["spec"]["containers"][0]["env"]
-                if x["name"] == "WIKI_PUBLIC"
+                x for x in _arr(_container(r), "env") if x["name"] == "WIKI_PUBLIC"
             ).update(value="false"),
         ),
         (
             "Deployment",
-            lambda r: r["spec"]["template"]["spec"]["containers"][0]["ports"][0].update(
-                containerPort=9999
-            ),
+            lambda r: _arr(_container(r), "ports")[0].update(containerPort=9999),
         ),
-        ("Service", lambda r: r["metadata"].update(namespace="private")),
-        ("Ingress", lambda r: r["metadata"]["labels"].clear()),
+        ("Service", lambda r: _meta(r).update(namespace="private")),
+        ("Ingress", lambda r: _obj(_meta(r), "labels").clear()),
         (
             "Ingress",
-            lambda r: r["metadata"]["annotations"].update(
+            lambda r: _obj(_meta(r), "annotations").update(
                 {"traefik.ingress.kubernetes.io/router.middlewares": "auth"}
             ),
         ),
@@ -559,32 +591,31 @@ def test_monori_front_only_no_shared_port_authorization() -> None:
         (
             "Deployment",
             "monori-back",
-            lambda d: d["spec"]["template"]["metadata"]["labels"].update(app="monori"),
+            lambda d: _obj(_meta(_template(d)), "labels").update(app="monori"),
         ),
         (
             "Service",
             "monori",
-            lambda d: d["spec"]["selector"].update(app="monori-back"),
+            lambda d: _obj(_spec(d), "selector").update(app="monori-back"),
         ),
         (
             "Ingress",
             "monori",
-            lambda d: d["spec"]["rules"][0]["http"]["paths"][0]["backend"]["service"].update(
-                name="monori-sync"
-            ),
+            lambda d: _obj(
+                _obj(_arr(_obj(_arr(_spec(d), "rules")[0], "http"), "paths")[0], "backend"),
+                "service",
+            ).update(name="monori-sync"),
         ),
         (
             "Deployment",
             "monori",
-            lambda d: d["spec"]["template"]["spec"]["containers"][0]["ports"][0].update(
-                containerPort=8010
-            ),
+            lambda d: _arr(_container(d), "ports")[0].update(containerPort=8010),
         ),
-        ("Ingress", "monori", lambda d: d["metadata"].pop("labels", None)),
+        ("Ingress", "monori", lambda d: _meta(d).pop("labels", None)),
     ]
     for kind, name, change in drift_checks:
         changed = deepcopy(rows)
-        change(next(d for d in changed if d["kind"] == kind and d["metadata"]["name"] == name))
+        change(next(d for d in changed if d["kind"] == kind and _meta(d)["name"] == name))
         assert not eligible(changed, catalog, owner="monori")
 
 
@@ -598,31 +629,32 @@ def test_lms_and_wishlist_reject_side_channels_and_unselected_routes() -> None:
         drift_checks: list[tuple[str, Mutation]] = [
             (
                 "Ingress",
-                lambda d: d["metadata"]["labels"].pop("homelab.alchemmist.xyz/public-web", None),
+                lambda d: _obj(_meta(d), "labels").pop("homelab.alchemmist.xyz/public-web", None),
             ),
             (
                 "Ingress",
-                lambda d: d["metadata"]["annotations"].update(
+                lambda d: _obj(_meta(d), "annotations").update(
                     {"traefik.ingress.kubernetes.io/router.middlewares": "oidc"}
                 ),
             ),
-            ("Service", lambda d: d["spec"]["ports"][0].update(targetPort="metrics")),
             (
                 "Service",
-                lambda d: d["spec"]["selector"].update(
+                lambda d: _arr(_spec(d), "ports")[0].update(targetPort="metrics"),
+            ),
+            (
+                "Service",
+                lambda d: _obj(_spec(d), "selector").update(
                     {"app.kubernetes.io/name": "wishlist-image-optimizer"}
                 ),
             ),
             (
                 "Deployment",
-                lambda d: d["spec"]["template"]["spec"]["containers"][0]["ports"][0].update(
-                    containerPort=8001
-                ),
+                lambda d: _arr(_container(d), "ports")[0].update(containerPort=8001),
             ),
         ]
         for kind, mutate in drift_checks:
             changed = deepcopy(rows)
-            mutate(next(d for d in changed if d["kind"] == kind and d["metadata"]["name"] == app))
+            mutate(next(d for d in changed if d["kind"] == kind and _meta(d)["name"] == app))
             assert not eligible(changed, catalog, owner=app)
 
 
@@ -652,7 +684,7 @@ def test_argo_uses_only_the_verified_https_upstream_or_withdraws_completely() ->
         }
 
     active = render("--set", "true")
-    policy = active["NetworkPolicy", "closed-health-argocd"]["spec"]
+    policy = _obj(active["NetworkPolicy", "closed-health-argocd"], "spec")
     assert policy["egress"] == [
         {
             "to": [
@@ -671,7 +703,9 @@ def test_argo_uses_only_the_verified_https_upstream_or_withdraws_completely() ->
     ]
     assert policy["policyTypes"] == ["Egress"]
     assert policy["podSelector"] == {"matchLabels": {"app": "closed-health"}}
-    content = yaml.safe_load(active["ConfigMap", "closed-health"]["data"].pop("argocd.yaml"))
+    content = yaml.safe_load(
+        cast("str", _obj(active["ConfigMap", "closed-health"], "data").pop("argocd.yaml"))
+    )
     assert content == {
         "http": {
             "routers": {
@@ -719,9 +753,8 @@ def test_img_only_reaches_the_reviewed_nginx_listener() -> None:
         ("ConfigMap", "img-proxy-service-vpn"),
     ]:
         rows = deepcopy(docs)
-        next(d for d in rows if (d["kind"], d["metadata"]["name"]) == (kind, name))["metadata"][
-            "labels"
-        ] = {"changed": "true"}
+        mutated = next(d for d in rows if (d["kind"], _meta(d)["name"]) == (kind, name))
+        _meta(mutated)["labels"] = {"changed": "true"}
         assert not admit(rows)
     assert not admit([*docs, deepcopy(docs[-1])])
     args = [
@@ -743,7 +776,7 @@ def test_img_only_reaches_the_reviewed_nginx_listener() -> None:
         }
 
     active = render("--set", "true")
-    pol = active["NetworkPolicy", "closed-health-img"]["spec"]
+    pol = _obj(active["NetworkPolicy", "closed-health-img"], "spec")
     assert pol["egress"] == [
         {
             "to": [
@@ -762,7 +795,9 @@ def test_img_only_reaches_the_reviewed_nginx_listener() -> None:
             "ports": [{"port": 8080, "protocol": "TCP"}],
         }
     ]
-    dynamic = yaml.safe_load(active["ConfigMap", "closed-health"]["data"].pop("img.yaml"))["http"]
+    dynamic = yaml.safe_load(
+        cast("str", _obj(active["ConfigMap", "closed-health"], "data").pop("img.yaml"))
+    )["http"]
     assert dynamic["routers"] == {
         "img": {
             "entryPoints": ["closed"],
@@ -812,14 +847,13 @@ def test_selected_app_only_reaches_its_reviewed_http_listener(
         else f"{app}.alchemmist.xyz"
     )
     rows = deepcopy(docs)
-    deployment = next(
-        d for d in rows if d["kind"] == "Deployment" and d["metadata"]["name"] == peer
-    )
-    next(
+    deployment = next(d for d in rows if d["kind"] == "Deployment" and _meta(d)["name"] == peer)
+    container = next(
         c
-        for c in deployment["spec"]["template"]["spec"]["containers"]
+        for c in _arr(_pod_spec(deployment), "containers")
         if c["name"] == ("bridge" if venice else app)
-    )["ports"][0]["containerPort"] = 3001
+    )
+    _arr(container, "ports")[0]["containerPort"] = 3001
     assert not admit(rows)
     assert not admit([*docs, deepcopy(docs[-1])])
     args = [
@@ -841,7 +875,7 @@ def test_selected_app_only_reaches_its_reviewed_http_listener(
         }
 
     active = render("--set", "true")
-    pol = active["NetworkPolicy", f"closed-health-{app}"]["spec"]
+    pol = _obj(active["NetworkPolicy", f"closed-health-{app}"], "spec")
     assert pol["egress"] == [
         {
             "to": [
@@ -857,9 +891,9 @@ def test_selected_app_only_reaches_its_reviewed_http_listener(
             "ports": [{"port": port, "protocol": "TCP"}],
         }
     ]
-    dynamic = yaml.safe_load(active["ConfigMap", "closed-health"]["data"].pop(f"{app}.yaml"))[
-        "http"
-    ]
+    dynamic = yaml.safe_load(
+        cast("str", _obj(active["ConfigMap", "closed-health"], "data").pop(f"{app}.yaml"))
+    )["http"]
     assert dynamic["routers"] == {
         app: {
             "entryPoints": ["closed"],
@@ -967,7 +1001,7 @@ def test_schoolbot_phases_report_only_fixed_target_timing(
     assert r.pop("outcome") == "healthy"
     assert lookups == ([query] if query else [])
     assert set(r) == {"tcp_ms", "headers_ms", "body_ms"} | ({"dns_ms"} if query else set())
-    assert all(v >= 0 for v in r.values())
+    assert all(cast("float", v) >= 0 for v in r.values())
     if query:
         monkeypatch.setattr(socket, "getaddrinfo", lambda *_args: [])
         assert probe.sample(mode, vip)["outcome"] == "unexpected-dns"
@@ -996,23 +1030,24 @@ def test_blog_render_drift_withholds_www(drift: str) -> None:
     ing = next(d for d in docs if d["kind"] == "Ingress")
     svc = next(d for d in docs if d["kind"] == "Service")
     dep = next(d for d in docs if d["kind"] == "Deployment")
-    containers = dep["spec"]["template"]["spec"]["containers"]
+    containers = _arr(_pod_spec(dep), "containers")
+    rules = _arr(_spec(ing), "rules")
     if drift == "narrow":
-        ing["spec"]["rules"][1]["http"]["paths"][0]["path"] = "/articles"
+        _arr(_obj(rules[1], "http"), "paths")[0]["path"] = "/articles"
     elif drift == "middleware":
-        ing["metadata"]["annotations"]["traefik.ingress.kubernetes.io/router.middlewares"] = (
+        _obj(_meta(ing), "annotations")["traefik.ingress.kubernetes.io/router.middlewares"] = (
             "blog-login"
         )
     elif drift == "alias":
-        ing["spec"]["rules"][0]["host"] = "other.alchemmist.xyz"
+        rules[0]["host"] = "other.alchemmist.xyz"
     elif drift == "no-opt-in":
-        ing["metadata"]["labels"].clear()
+        _obj(_meta(ing), "labels").clear()
     elif drift == "selector":
-        svc["spec"]["selector"].pop("app.kubernetes.io/instance")
+        _obj(_spec(svc), "selector").pop("app.kubernetes.io/instance")
     elif drift == "port":
-        containers[0]["ports"][0]["containerPort"] = 9000
+        _arr(containers[0], "ports")[0]["containerPort"] = 9000
     elif drift == "second-container":
-        containers.append({"name": "sidecar"})
+        containers.append(cast("Doc", {"name": "sidecar"}))
     else:
         docs.append(deepcopy(dep))
     assert not eligible(docs, catalog, owner="blog")
@@ -1045,9 +1080,7 @@ def test_tcp_resolver_changes_only_closed_pod_resolver_options() -> None:
     deploys = [d for d in candidate if d["kind"] == "Deployment"]
     assert len(deploys) == CLOSED_HEALTH_DEPLOYMENT_COUNT
     for deploy in deploys:
-        assert deploy["spec"]["template"]["spec"].pop("dnsConfig") == {
-            "options": [{"name": "use-vc"}]
-        }
+        assert _pod_spec(deploy).pop("dnsConfig") == {"options": [{"name": "use-vc"}]}
     assert candidate == default
     bad = subprocess.run(
         [*args, "--set-string", "useTcpResolver=true"],
@@ -1063,7 +1096,6 @@ def test_pr_agent_never_admits_the_redelivery_job_as_a_backend() -> None:
     docs = owner_render(owner="pr-agent")
     catalog = yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())
     job = next(d for d in docs if d["kind"] == "CronJob")
-    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})["labels"] = {
-        "app": "pr-agent"
-    }
+    template = _obj(_obj(_obj(_spec(job), "jobTemplate"), "spec"), "template")
+    cast("Doc", template.setdefault("metadata", {}))["labels"] = {"app": "pr-agent"}
     assert not eligible(docs, catalog, owner="pr-agent")

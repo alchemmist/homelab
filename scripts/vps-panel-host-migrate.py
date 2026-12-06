@@ -17,14 +17,22 @@ import time
 from collections.abc import Mapping
 from contextlib import closing
 from pathlib import Path
-from typing import cast
+from typing import Protocol, cast
 
 _spec = importlib.util.spec_from_file_location(
     "panel_native", Path(__file__).resolve().parents[1] / "ci/vpn/vpn-panel-session.py"
 )
+_LOAD_FAILURE = "panel native session helper is not loadable"
+if _spec is None or _spec.loader is None:
+    raise SystemExit(_LOAD_FAILURE)
 native = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(native)
 h = native.h
+HOST_PORTS_MAX = 65536
+MILLIS_THRESHOLD = 100000000000
+MILLIS_DIVISOR = 1000
+VERIFY_DRIFT_MAX_SECONDS = 600
+VERIFY_AHEAD_SECONDS = 10
 ARRAY_FIELDS = {
     "tags",
     "snis",
@@ -35,11 +43,43 @@ ARRAY_FIELDS = {
 }
 
 
-def configuration(database: str | Path):
-    with closing(sqlite3.connect(h.check_path(database).as_uri() + "?mode=ro", uri=True)) as source:
-        with closing(sqlite3.connect(":memory:")) as snapshot:
-            source.backup(snapshot)
-            return h.projection(snapshot)
+class PanelSession(Protocol):
+    """Runtime surface of the panel-native admin session used below."""
+
+    database: str
+    state: Path
+
+    def preview(self) -> object:
+        """Return the preview payload for the session."""
+
+    def open(self, digest: object) -> object:
+        """Open the session with an approved digest."""
+
+    def call(self, method: str, path: str, body: object = None) -> object:
+        """Call one native API method."""
+
+    def cleanup(self) -> object:
+        """Revoke the temporary worker session."""
+
+
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one decoded native mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one decoded native list."""
+    return cast("list[object]", value)
+
+
+def configuration(database: str | Path) -> "dict[str, object]":
+    """Read one read-only canonical projection of the panel database."""
+    with (
+        closing(sqlite3.connect(h.check_path(database).as_uri() + "?mode=ro", uri=True)) as source,
+        closing(sqlite3.connect(":memory:")) as snapshot,
+    ):
+        source.backup(snapshot)
+        return cast("dict[str, object]", h.projection(snapshot))
 
 
 def expected_configuration(
@@ -47,7 +87,8 @@ def expected_configuration(
     old: str,
     new: str,
     group_id: object = None,
-):
+) -> "dict[str, object]":
+    """Compute the configuration that a correct migration must produce."""
     expected: dict[str, object] = copy.deepcopy(dict(before))
     for row in cast("list[dict[str, object]]", expected["hosts"]):
         if row["address"] == old and (group_id is None or row["group_id"] == group_id):
@@ -55,7 +96,8 @@ def expected_configuration(
     return expected
 
 
-def canonical_projection(config: Mapping[str, object]):
+def canonical_projection(config: Mapping[str, object]) -> "dict[str, object]":
+    """Normalize array fields and sort every collection for stable comparison."""
     copied: dict[str, object] = copy.deepcopy(dict(config))
     for row in cast("list[dict[str, object]]", copied["hosts"]):
         if "sni_shared_random" in row:
@@ -67,9 +109,10 @@ def canonical_projection(config: Mapping[str, object]):
             row[key] = [] if value is None else value
         if not row.get("snis") and row.get("sni"):
             row["snis"] = [row["sni"]]
-    return {
+    sorted_rows = {
         key: sorted(cast("list[object]", rows), key=h.canonical) for key, rows in copied.items()
     }
+    return cast("dict[str, object]", sorted_rows)
 
 
 def verify_transition(
@@ -78,7 +121,8 @@ def verify_transition(
     old: str,
     new: str,
     group_id: object = None,
-):
+) -> bool:
+    """Verify that the observed transition matches only the approved change."""
     expected = expected_configuration(before, old, new, group_id)
     after_hosts = cast("list[dict[str, object]]", after["hosts"])
     before_hosts = cast("list[dict[str, object]]", before["hosts"])
@@ -91,14 +135,20 @@ def verify_transition(
             stamp = observed.get("updated_at")
             if not isinstance(stamp, (int, float)):
                 return False
-            seconds = stamp / (1000 if stamp > 100000000000 else 1)
-            if not time.time() - 600 <= seconds <= time.time() + 10:
+            divisor = MILLIS_DIVISOR if stamp > MILLIS_THRESHOLD else 1
+            seconds = stamp / divisor
+            if not (
+                time.time() - VERIFY_DRIFT_MAX_SECONDS
+                <= seconds
+                <= time.time() + VERIFY_AHEAD_SECONDS
+            ):
                 return False
             row["updated_at"] = stamp
     return canonical_projection(after) == canonical_projection(expected)
 
 
-def payload(group: Mapping[str, object], old: str, new: str):
+def payload(group: Mapping[str, object], old: str, new: str) -> "dict[str, object]":
+    """Build the approved hosts update DTO for one group."""
     result: dict[str, object] = copy.deepcopy(dict(group))
     if not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", cast("str", result.get("groupId", ""))):
         msg = "Invalid host group identity"
@@ -112,7 +162,7 @@ def payload(group: Mapping[str, object], old: str, new: str):
             hosts[index] = new
         elif cast("str", value).startswith(old + ":"):
             port = cast("str", value)[len(old) + 1 :]
-            if not port.isdigit() or not 0 < int(port) < 65536:
+            if not port.isdigit() or not 0 < int(port) < HOST_PORTS_MAX:
                 msg = "Unexpected host port"
                 raise ValueError(msg)
             hosts[index] = new + ":" + port
@@ -122,33 +172,34 @@ def payload(group: Mapping[str, object], old: str, new: str):
     return result
 
 
-def preview(state: str | Path, old: str, new: str):
+def preview(
+    state: str | Path, old: str, new: str
+) -> "tuple[PanelSession, dict[str, object], dict[str, object]]":
+    """Preview the migration plan without any write."""
     import ipaddress
 
     if old == new or not all(ipaddress.ip_address(v).is_global for v in (old, new)):
         msg = "Require distinct public literal addresses"
         raise ValueError(msg)
-    session = native.NativeSession(state, worker_scope="admin")
+    session = cast("PanelSession", native.NativeSession(state, worker_scope="admin"))
     before = configuration(session.database)
-    rows = [r for r in before["hosts"] if r["address"] == old]
+    rows = [r for r in cast("list[object]", before["hosts"]) if _g(r)["address"] == old]
     if not rows:
         msg = "No old-address rows; read acceptance instead of replaying"
         raise ValueError(msg)
-    return (
-        session,
-        before,
-        {
-            "session": session.preview(),
-            "old": old,
-            "new": new,
-            "configuration_sha256": h.digest(before),
-            "rows": len(rows),
-            "groups": len({r["group_id"] for r in rows}),
-        },
-    )
+    plan: dict[str, object] = {
+        "session": session.preview(),
+        "old": old,
+        "new": new,
+        "configuration_sha256": h.digest(before),
+        "rows": len(rows),
+        "groups": len({_g(r)["group_id"] for r in rows}),
+    }
+    return session, before, plan
 
 
-def apply(state: str | Path, old: str, new: str, approval: str | None):
+def apply(state: str | Path, old: str, new: str, approval: str | None) -> "dict[str, object]":
+    """Apply the approved migration and return the acceptance proof."""
     session, before, plan = preview(state, old, new)
     if approval != h.digest(plan):
         msg = "Fresh approved migration hash required"
@@ -158,13 +209,17 @@ def apply(state: str | Path, old: str, new: str, approval: str | None):
         if configuration(session.database) != before:
             msg = "Configuration drift after credential creation"
             raise ValueError(msg)
-        groups = session.call("GET", "/hosts/list")
-        targets = {r["group_id"] for r in before["hosts"] if r["address"] == old}
-        chosen = [g for g in groups if g["groupId"] in targets]
-        if len(chosen) != len(targets) or {g["groupId"] for g in chosen} != targets:
+        groups = _l(session.call("GET", "/hosts/list"))
+        targets = {
+            _g(r)["group_id"]
+            for r in cast("list[object]", before["hosts"])
+            if _g(r)["address"] == old
+        }
+        chosen = [g for g in groups if _g(g)["groupId"] in targets]
+        if len(chosen) != len(targets) or {_g(g)["groupId"] for g in chosen} != targets:
             msg = "Native group ownership mismatch"
             raise ValueError(msg)
-        candidates = [(g, payload(g, old, new)) for g in chosen]
+        candidates = [(_g(g), payload(_g(g), old, new)) for g in chosen]
         h.save(
             session.state / "host-migration-plan-private.json",
             {"plan": plan, "groups": chosen},
@@ -176,7 +231,7 @@ def apply(state: str | Path, old: str, new: str, approval: str | None):
             ):
                 msg = "Configuration drift before native host update"
                 raise ValueError(msg)
-            fresh = session.call("GET", "/hosts/get/" + group["groupId"])
+            fresh = session.call("GET", "/hosts/get/" + cast("str", group["groupId"]))
             if fresh != group:
                 msg = "Native host DTO drift before update"
                 raise ValueError(msg)
@@ -189,7 +244,7 @@ def apply(state: str | Path, old: str, new: str, approval: str | None):
                     "state": "attempting",
                 },
             )
-            session.call("POST", "/hosts/update/" + group["groupId"], candidate)
+            session.call("POST", "/hosts/update/" + cast("str", group["groupId"]), candidate)
             after = configuration(session.database)
             h.save(session.state / ("host-after-private-" + str(index) + ".json"), after)
             if not verify_transition(current, after, old, new, group["groupId"]):
@@ -207,8 +262,8 @@ def apply(state: str | Path, old: str, new: str, approval: str | None):
         proof = {
             "host_rows_updated": plan["rows"],
             "groups_updated": plan["groups"],
-            "identities_preserved": len(current["clients"]),
-            "bindings_preserved": len(current["client_inbounds"]),
+            "identities_preserved": len(_l(current["clients"])),
+            "bindings_preserved": len(_l(current["client_inbounds"])),
             "only_address_changed_semantically": True,
             "native_updated_at_and_null_false_normalization": True,
             "reload_performed": False,
@@ -232,7 +287,8 @@ if __name__ == "__main__":
         if a.apply:
             print(h.canonical(apply(a.state, a.old_ip, a.new_ip, a.approve_sha256)))
         else:
-            _, _, plan = preview(a.state, a.old_ip, a.new_ip)
+            preview_session, preview_before, plan = preview(a.state, a.old_ip, a.new_ip)
+            del preview_session, preview_before
             print(
                 h.canonical(
                     {
@@ -244,5 +300,8 @@ if __name__ == "__main__":
                 )
             )
     except (OSError, ValueError, RuntimeError, ImportError, sqlite3.Error):
-        msg = "Host migration stopped; inspect private receipts and readback, never replay writes blindly."
+        msg = (
+            "Host migration stopped; inspect private receipts and readback, "
+            "never replay writes blindly."
+        )
         raise SystemExit(msg) from None

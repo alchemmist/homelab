@@ -1,6 +1,7 @@
 """Private observed Authentik routes; deliberately not an Authwall migration."""
 
 import hashlib
+from typing import cast
 
 import yaml
 
@@ -18,17 +19,20 @@ PINS = {
 }
 
 
-def render() -> dict:
-    if yaml.safe_load(CATALOG.read_text())["hosts"]["identity"][HOST] != {
+def render() -> "dict[str, object]":
+    """Render the reviewed Authentik routing graph, not the observed Unrecoverable owner."""
+    identity = cast(
+        "dict[str, object]",
+        cast("dict[str, object]", yaml.safe_load(CATALOG.read_text())["hosts"])["identity"],
+    )
+    if identity[HOST] != {
         "dns": "managed",
         "tlsSourceName": "authentik-tls",
-    } or any(
-        hashlib.sha256((ROOT / p).read_bytes()).hexdigest() != v
-        for p, v in PINS.items()
-    ):
-        raise ValueError("unreviewed Authentik fixture owner")
-    routers = {}
-    services = {}
+    } or any(hashlib.sha256((ROOT / p).read_bytes()).hexdigest() != v for p, v in PINS.items()):
+        msg = "unreviewed Authentik fixture owner"
+        raise ValueError(msg)
+    routers: dict[str, object] = {}
+    services: dict[str, object] = {}
     for key, svc, m, path, priority in [
         ("root", "authentik-server", "PathPrefix", "/", None),
         ("theme", "socrat-authentik-theme", "PathPrefix", "/-/quiet-mono/v1/", 120),

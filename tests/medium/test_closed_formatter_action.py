@@ -108,17 +108,18 @@ def test_only_fixed_loopback_actions(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_public_formatter_requires_two_distinct_results_and_fixed_https_peer(
-    monkeypatch,
-):
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Require two distinct pinned results over https with a fixed peer."""
     from types import SimpleNamespace
 
     from ci.quality import fq_public_action as witness
 
     cases = iter(witness.CASES)
 
-    def run(args, *, input, **kwargs):
+    def run(args: "list[str]", *, stdin_bytes: bytes, **_kwargs: object) -> SimpleNamespace:
         code, expected = next(cases)
-        assert json.loads(input) == {
+        assert json.loads(stdin_bytes) == {
             "code": code + "\n",
             "formatter": "clang-format",
             "config": "BasedOnStyle: LLVM\n",
@@ -131,14 +132,23 @@ def test_public_formatter_requires_two_distinct_results_and_fixed_https_peer(
             stdout=json.dumps({"formatted": expected + "\n"}).encode() + b"\n200 application/json",
         )
 
-    monkeypatch.setattr(witness, "subprocess", SimpleNamespace(run=run))
+    monkeypatch.setattr(witness, "raw_command_input", run)
     assert witness.sample("192.0.2.1") == "matched"
 
 
-def test_public_response_failure_verdicts(monkeypatch):
+def test_public_response_failure_verdicts(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Map raw public responses to refusal verdicts without trusting payloads."""
     from types import SimpleNamespace
 
     from ci.quality import fq_public_action as witness
+
+    def stub(data: bytes) -> object:
+        """Bind one raw response outside the monkeypatch loop."""
+
+        def run(_args: "list[str]", **_kwargs: object) -> SimpleNamespace:
+            return SimpleNamespace(returncode=0, stdout=data)
+
+        return run
 
     for data, verdict in [
         (b"\xff\n200 application/json", "unexpected-response"),
@@ -150,9 +160,5 @@ def test_public_response_failure_verdicts(monkeypatch):
             "unexpected-result",
         ),
     ]:
-        monkeypatch.setattr(
-            witness,
-            "subprocess",
-            SimpleNamespace(run=lambda *_a, **_k: SimpleNamespace(returncode=0, stdout=data)),
-        )
+        monkeypatch.setattr(witness, "raw_command_input", stub(data))
         assert witness.sample("192.0.2.1") == verdict

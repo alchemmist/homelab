@@ -6,7 +6,6 @@ import http.client
 import importlib.util
 import json
 import shutil
-import subprocess
 import sys
 import threading
 import time
@@ -17,6 +16,20 @@ from typing import TYPE_CHECKING, override
 from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[1]
+REPO = ROOT.parent.parent
+
+
+def _load_module(name: str, path: Path) -> ModuleType:
+    """Load one audited module by file location for the offline contract tests."""
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+runner = _load_module("quality_common", REPO / "ci/quality/common.py")
 
 BAD_GATEWAY_STATUS = 502
 BAD_REQUEST_STATUS = 400
@@ -53,6 +66,7 @@ else:
 if TYPE_CHECKING:
     import socket
     from http.server import BaseHTTPRequestHandler
+    from types import ModuleType
     from unittest.mock import _patch
 
 
@@ -68,14 +82,11 @@ class CompletedRequestServer(BaseServer):
     ) -> None:
         """Arm the completion event the handler thread sets."""
         self.completed = threading.Event()
-        super().__init__(
-            server_address, RequestHandlerClass, bind_and_activate
-        )
+        super().__init__(server_address, RequestHandlerClass, bind_and_activate)
 
     @override
     def process_request_thread(
-        self, request: socket.socket | tuple[bytes, socket.socket],
-        client_address: tuple[str, int]
+        self, request: socket.socket | tuple[bytes, socket.socket], client_address: tuple[str, int]
     ) -> None:
         """Publish cleanup completion even when the handler thread raises."""
         try:
@@ -197,9 +208,7 @@ class QueueWebTests(unittest.TestCase):
         ):
             code, _, body = self.request("POST", "/api/list", "{}", headers)
         assert code == OK_STATUS
-        factory.assert_called_once_with(
-            "spi-triage.automation.svc.cluster.local", 8080, timeout=8
-        )
+        factory.assert_called_once_with("spi-triage.automation.svc.cluster.local", 8080, timeout=8)
         args, kwargs = connection.request.call_args
         assert args == ("POST", "/operator/queue/list")
         assert set(kwargs["headers"]) == {"Content-Type", "X-Queue-Token"}
@@ -248,8 +257,7 @@ class QueueWebTests(unittest.TestCase):
             patch.object(web.http.client, "HTTPConnection") as upstream,
         ):
             assert (
-                self.request("POST", "/api/cancel-batch", body, headers)[0]
-                == UNAUTHORIZED_STATUS
+                self.request("POST", "/api/cancel-batch", body, headers)[0] == UNAUTHORIZED_STATUS
             )
             upstream.assert_not_called()
         with patch.object(web.http.client, "HTTPConnection") as upstream:
@@ -385,11 +393,7 @@ const logout=source.slice(source.indexOf("$('logout').onclick"));
         )
         node = shutil.which("node")
         assert node is not None, "node is required for this offline logout-script test"
-        subprocess.run(
-            [node, "-e", program, str(ROOT / "frontend/app.js")],
-            check=True,
-            timeout=10,
-        )
+        runner.command([node, "-e", program, str(ROOT / "frontend/app.js")], timeout=10)
 
 
 if __name__ == "__main__":

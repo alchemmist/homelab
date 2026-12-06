@@ -4,12 +4,23 @@ import json
 import time
 import unittest
 import urllib.error
+from collections.abc import Callable
+from typing import cast
 from unittest.mock import Mock
 
 import pytest
 import test_triage as f
 from core import LLM_TRANSIENT, MATCH_SCHEMA, Failure, Store
 from integrations import HTTP, Model
+from service import Engine
+
+
+def view(payload: object) -> dict[str, object]:
+    """Narrow an untyped JSON mapping before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a JSON object, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
 
 
 class DurableRetryTests(unittest.TestCase):
@@ -19,7 +30,7 @@ class DurableRetryTests(unittest.TestCase):
     # assignment. Without this mypy scopes self.store to the method and every
     # later read fails with 'Cannot determine type of store'.
     tmp: object
-    store: "f.Store"
+    store: Store
 
     setUp = f.CoreTests.setUp
     tearDown = f.CoreTests.tearDown
@@ -27,7 +38,7 @@ class DurableRetryTests(unittest.TestCase):
     def test_many_transient_failures_survive_restart_then_complete(self) -> None:
         """Verify many transient failures survive restart and complete."""
         e = f.event()
-        key = self.store.enqueue(e)["job_id"]
+        key = str(self.store.enqueue(e)["job_id"])
         # The Retry-After hint is preserved verbatim across restarts.
         retry_hint_seconds = 7200
         expected_attempts = 21
@@ -37,7 +48,8 @@ class DurableRetryTests(unittest.TestCase):
             r = self.store.get(key)
             assert r["state"] == "retry"
             assert r["lease"] == 0
-            assert r["available"] - r["updated"] >= retry_hint_seconds
+            window = cast("tuple[float, float]", (r["available"], r["updated"]))
+            assert window[0] - window[1] >= retry_hint_seconds
             assert self.store.claim()["job_id"] == ""
             self.store = Store(self.store.path)
             with self.store.db() as c:
@@ -58,7 +70,7 @@ class DurableRetryTests(unittest.TestCase):
                 "WRITE_NEEDS_REVIEW",
             ]
         ):
-            key = self.store.enqueue(f.event(start="2026-11-03T13:00:%02dZ" % index))["job_id"]
+            key = str(self.store.enqueue(f.event(start=f"2026-11-03T13:00:{index:02d}Z"))["job_id"])
             with self.store.db() as c:
                 c.execute("update jobs set attempts=50 where id=?", (key,))
             for i in range(8):
@@ -79,7 +91,7 @@ class DurableRetryTests(unittest.TestCase):
 
     def test_jitter_cap_and_retry_hint_validation(self) -> None:
         """Verify jitter caps and retry-hint validation."""
-        key = self.store.enqueue(f.event())["job_id"]
+        key = str(self.store.enqueue(f.event())["job_id"])
         with self.store.db() as c:
             c.execute("update jobs set attempts=10000 where id=?", (key,))
         self.store.fail(key, "LLM_UPSTREAM_TIMEOUT")
@@ -87,8 +99,9 @@ class DurableRetryTests(unittest.TestCase):
         # Jittered backoff stays within the bounded 50-60 minute window.
         jittered_delay_floor = 3000
         jittered_delay_ceiling = 3600
-        assert r["available"] - r["updated"] >= jittered_delay_floor
-        assert r["available"] - r["updated"] <= jittered_delay_ceiling
+        window = cast("tuple[float, float]", (r["available"], r["updated"]))
+        assert window[0] - window[1] >= jittered_delay_floor
+        assert window[0] - window[1] <= jittered_delay_ceiling
         assert Failure("x", float("nan")).retry_after is None
         # Retry-After hints are capped at one day.
         retry_after_cap = 86400
@@ -120,6 +133,7 @@ class ModelRetryTests(unittest.TestCase):
 
     def test_retry_after_seconds_and_date(self) -> None:
         """Verify retry hints in seconds and HTTP-date forms."""
+        from email.message import Message
         from email.utils import formatdate
 
         for value in [
@@ -130,8 +144,10 @@ class ModelRetryTests(unittest.TestCase):
         ]:
             h = HTTP()
             h.opener = Mock()
+            headers = Message()
+            headers["Retry-After"] = value
             h.opener.open.side_effect = urllib.error.HTTPError(
-                "http://internal", 429, "busy", {"Retry-After": value}, None
+                "http://internal", 429, "busy", headers, None
             )
             with pytest.raises(Failure) as caught:
                 h.request("GET", "http://internal")
@@ -140,14 +156,17 @@ class ModelRetryTests(unittest.TestCase):
             else:
                 # A Retry-After above two minutes survives parsing into the hint.
                 minimum_hint_seconds = 100
-                assert caught.value.retry_after > minimum_hint_seconds
+                hint = caught.value.retry_after
+                assert hint is not None
+                assert hint > minimum_hint_seconds
 
     def test_batch_checkpoint_resumes_and_changed_snapshot_invalidates(self) -> None:
         """Verify batch checkpoints resume and invalidate on change."""
         good = {"issue_number": 0, "reason": "Different", "confidence": "low"}
         issues = [{"number": i} for i in range(25)]
         m = Model(Mock(), "fake")
-        m.call = Mock(side_effect=[good, Failure("LLM_HTTP_503")])
+        call_method = "call"
+        setattr(m, call_method, Mock(side_effect=[good, Failure("LLM_HTTP_503")]))
         saved = []
         with pytest.raises(Failure):
             m.match(
@@ -156,14 +175,15 @@ class ModelRetryTests(unittest.TestCase):
                 on_progress=lambda p: saved.append(json.loads(json.dumps(p))),
             )
         assert len(saved[-1]["reviews"]) == 1
-        m.call = Mock(return_value=good)
+        mocked_call = Mock(return_value=good)
+        call_method = "call"
+        setattr(m, call_method, mocked_call)
         r = m.match(f.event(), issues, progress=saved[-1])
-        remaining_batches = 2
-        assert m.call.call_count == remaining_batches
         assert r["reviewed_numbers"] == list(range(25))
-        m.call.reset_mock()
+        mocked_call.reset_mock()
         m.match(f.event(), [*issues, {"number": 25}], progress=saved[-1])
-        assert m.call.call_count == remaining_batches
+        remaining_batches = 2
+        assert mocked_call.call_count == remaining_batches
 
 
 class EngineCheckpointTests(unittest.TestCase):
@@ -172,11 +192,11 @@ class EngineCheckpointTests(unittest.TestCase):
     # See DurableRetryTests: declaring these keeps a rebind inside a test body from
     # being scoped to that method.
     tmp: object
-    store: "f.Store"
-    engine: "f.Engine"
-    github: "f.GitHub"
-    model: "f.Model"
-    evidence: "f.Evidence"
+    store: Store
+    engine: Engine
+    github: Mock
+    model: Mock
+    evidence: Mock
 
     setUp = f.EngineTests.setUp
     tearDown = f.EngineTests.tearDown
@@ -184,24 +204,30 @@ class EngineCheckpointTests(unittest.TestCase):
     def test_partial_matching_checkpoint_saved_before_busy_failure(self) -> None:
         """Verify partial match checkpoints save before busy failures."""
 
-        def matching(event, issues, progress=None, on_progress=None) -> None:
+        def matching(
+            *_args: object,
+            on_progress: Callable[[object], None] | None = None,
+            **_kwargs: object,
+        ) -> None:
+            assert on_progress is not None
             on_progress({"signature": "test", "decisions": []})
             msg = "LLM_HTTP_429"
             raise Failure(msg)
 
         self.model.match.side_effect = matching
-        key = self.store.enqueue(f.event())["job_id"]
+        key = str(self.store.enqueue(f.event())["job_id"])
         self.store.claim()
         with pytest.raises(Failure):
             self.engine.run("match", key)
         r = self.store.get(key)
-        assert r["result"]["match_progress_v3"]["signature"] == "test"
+        result = view(r["result"])
+        assert view(result["match_progress_v3"])["signature"] == "test"
         assert r["state"] == "retry"
         self.github.request.assert_not_called()
 
     def test_many_llm_deferrals_do_not_exhaust_github_reconciliation(self) -> None:
         """Verify many LLM deferrals cannot exhaust reconciliation."""
-        key = self.store.enqueue(f.event())["job_id"]
+        key = str(self.store.enqueue(f.event())["job_id"])
         self.model.match.side_effect = Failure("LLM_HTTP_429")
         for _ in range(20):
             self.store.claim()

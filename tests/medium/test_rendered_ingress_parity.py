@@ -10,7 +10,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/public-web/entrances.yaml"
 
 
-def frontend(name, key, router, entry):
+def frontend(name: str, key: str, router: str, entry: str) -> str:
+    """Render one frontend chart and return the SNI router rule it produces."""
     app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
     source = app["source"]
     helm = source["helm"]
@@ -41,14 +42,17 @@ def frontend(name, key, router, entry):
         if doc and key in doc.get("data", {})
     ]
     route = tcp["routers"][router]
-    assert entry in route["entryPoints"] and route["tls"] == {"passthrough": True}
+    assert entry in route["entryPoints"]
+    assert route["tls"] == {"passthrough": True}
     assert tcp["services"][route["service"]]["loadBalancer"]["servers"] == [
         {"address": "local-entrance.public-entry-private.svc.cluster.local.:443"}
     ]
-    return route["rule"]
+    rule: str = route["rule"]
+    return rule
 
 
-def check(site, rule, names):
+def check(site: str, rule: str, names: "set[str]") -> None:
+    """Assert one router rule matches exactly the managed host names."""
     expected = {f"HostSNI(`{name}`)" for name in names}
     actual = set(rule.split(" || "))
     assert actual == expected, (
@@ -56,7 +60,8 @@ def check(site, rule, names):
     )
 
 
-def test_rendered_entrance_parity():
+def test_rendered_entrance_parity() -> None:
+    """All managed web entrances must serve the same host set across frontends."""
     catalog = yaml.safe_load(CATALOG.read_text())
     names = {
         name
@@ -67,11 +72,10 @@ def test_rendered_entrance_parity():
     assert names, "Public entrance catalog has no managed web hosts"
 
     home = next(
-        yaml.safe_load_all(
-            (CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text()
-        )
+        yaml.safe_load_all((CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text())
     )["spec"]
-    assert home["tls"] == {"passthrough": True} and home["entryPoints"] == ["sharedweb"]
+    assert home["tls"] == {"passthrough": True}
+    assert home["entryPoints"] == ["sharedweb"]
     assert home["routes"][0]["services"] == [
         {"name": "local-entrance", "port": 443, "nativeLB": True}
     ]

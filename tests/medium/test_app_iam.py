@@ -1,7 +1,8 @@
-"""Проверки IAM: допуск в приложение не равен его внутренним полномочиям."""
+"""Application IAM checks: admission never equals internal permissions."""
 
 import contextlib
 import copy
+import importlib.util
 import io
 import json
 import runpy
@@ -10,41 +11,92 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import TypedDict, cast
+from types import ModuleType
+from typing import Protocol, TypedDict, cast, override
 from unittest.mock import patch
 from urllib.request import Request
+
+import pytest
+
+from tests.medium import test_identity as identity
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = ROOT / "ansible/roles/authentik/files"
 sys.path.insert(0, str(FILES))
-import app_iam
-import lifecycle
-import pytest
 
-from tests.medium import test_identity as identity
+
+def _load_module(name: str) -> ModuleType:
+    """Load one Authentik files-tree module by path for runtime use."""
+    module_spec = importlib.util.spec_from_file_location(name, FILES / (name + ".py"))
+    assert module_spec is not None
+    assert module_spec.loader is not None
+    module = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(module)
+    return module
+
+
+class LifecyclePlan(TypedDict):
+    """Result of lifecycle.build_plan as exercised by these tests."""
+
+    operations: list[dict[str, object]]
+    sha256: str
+
+
+class AppIamModule(Protocol):
+    """Reviewed surface of app_iam.py used by these tests."""
+
+    LEGACY_GROUPS: list[str]
+
+    def app_groups(self, services: object) -> list[str]: ...
+
+    def admission_groups(self, slug: str, service: object) -> list[str]: ...
+
+    def rows(self, api: object, path: str) -> list[object]: ...
+
+    def validate_bindings(self, bindings: object, allowed: object) -> None: ...
+
+
+class LifecycleModule(Protocol):
+    """Reviewed surface of lifecycle.py used by these tests."""
+
+    def build_plan(
+        self, api: object, services: object, manifest: object, reviewed: object
+    ) -> object: ...
+
+    def apply_plan(self, api: object, plan: LifecyclePlan, approval: str) -> None: ...
+
+
+app_iam = cast("AppIamModule", _load_module("app_iam"))
+lifecycle = cast("LifecycleModule", _load_module("lifecycle"))
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one decoded JSON value to its list."""
+    return cast("list[object]", value)
 
 
 class LifecycleAPI:
     """Minimal fake lifecycle API that records every write it receives."""
 
-    def __init__(self, fake) -> None:
+    def __init__(self, fake: "identity.FakeAuthentik") -> None:
+        """Bind one fake Authentik to record every lifecycle write."""
         self.fake = fake
         self.writes: list[tuple[str, str, object]] = []
 
-    def __call__(self, method, path, data=None) -> object:
+    def __call__(self, method: str, path: str, data: "dict[str, object] | None" = None) -> object:
         """Serve a fake lifecycle API request through the fake Authentik."""
         if method != "GET":
             self.writes.append((method, path, data))
-        if path.endswith(("/add_user/", "/remove_user/")):
+        if path.endswith(("/add_user/", "/remove_user/")) and data is not None:
             group_pk = path.split("/")[2]
             user = next(u for u in self.fake.data["core/users/"] if u["pk"] == data["pk"])
             group = next(g for g in self.fake.data["core/groups/"] if g["pk"] == group_pk)
             if path.endswith("/add_user/"):
-                user["groups"].append(group_pk)
-                group["users"].append(user["pk"])
+                _l(user["groups"]).append(group_pk)
+                _l(group["users"]).append(user["pk"])
             else:
-                user["groups"].remove(group_pk)
-                group["users"].remove(user["pk"])
+                _l(user["groups"]).remove(group_pk)
+                _l(group["users"]).remove(user["pk"])
             return None
         req = Request(
             "https://example.invalid/api/v3/" + path,
@@ -55,16 +107,10 @@ class LifecycleAPI:
             return json.load(response)
 
 
-class LifecyclePlan(TypedDict):
-    """Result of lifecycle.build_plan as exercised by these tests."""
-
-    operations: list[dict[str, object]]
-    sha256: str
-
-
 class AppIAMTests(unittest.TestCase):
     """Cover the application IAM provisioning lifecycle end to end."""
 
+    @override
     def setUp(self) -> None:
         """Spin up a configured fake Authentik with the reviewed identity map."""
         self.temp = tempfile.TemporaryDirectory()
@@ -111,14 +157,14 @@ class AppIAMTests(unittest.TestCase):
         assert self.plan()["operations"] == []
         assert self.api.writes == []
         for group in self.fake.data["core/groups/"]:
-            if group["name"].startswith("app-"):
+            if cast("str", group["name"]).startswith("app-"):
                 assert not group["is_superuser"]
                 assert group["users"] == []
 
     def test_scoped_grant_remove_and_disabled_are_idempotent(self) -> None:
         """Grants, removals and disabling all converge idempotently."""
         tim = next(u for u in self.fake.data["core/users/"] if u["username"] == "antropophag")
-        before = list(tim["groups"])
+        before = list(_l(tim["groups"]))
         self.manifest["users"]["antropophag"]["appGroups"] = [
             "app-grafana-viewer",
             "app-wiki-reader",
@@ -216,15 +262,16 @@ class AppIAMTests(unittest.TestCase):
         """Incomplete group schemas are refused before any assignment."""
         group = next(g for g in self.fake.data["core/groups/"] if g["name"] == "app-grafana-viewer")
         self.manifest["users"]["antropophag"]["appGroups"] = ["app-grafana-viewer"]
+        checked_options: list[object] = ["missing", None, {}, "", 0]
         for field in ["parents", "roles", "is_superuser"]:
-            for value in ["missing", None, {}, "", 0]:
+            for checked_value in checked_options:
                 old = copy.deepcopy(group)
-                if value == "missing":
+                if checked_value == "missing":
                     group.pop(field)
                 else:
-                    group[field] = value
+                    group[field] = checked_value
                 with (
-                    self.subTest(field=field, value=value),
+                    self.subTest(field=field, value=checked_value),
                     pytest.raises(RuntimeError, match="non-superuser"),
                 ):
                     self.plan()
@@ -235,12 +282,13 @@ class AppIAMTests(unittest.TestCase):
     def test_binding_drift_is_not_silently_reset(self) -> None:
         """Policy binding drift aborts instead of being silently reset."""
         binding = self.fake.data["policies/bindings/"][0]
-        for change in [
+        changes: list[dict[str, object]] = [
             {"enabled": False},
             {"negate": True},
             {"group": "unknown-group"},
             {"user": 6},
-        ]:
+        ]
+        for change in changes:
             old = copy.deepcopy(binding)
             binding.update(change)
             with pytest.raises(RuntimeError, match="binding drift"):
@@ -285,7 +333,7 @@ class AppIAMTests(unittest.TestCase):
         """Pagination follows cursors; duplicate bindings raise drift errors."""
         calls = []
 
-        def api(_method, path) -> dict[str, object]:
+        def api(_method: str, path: str) -> dict[str, object]:
             calls.append(path)
             page = len(calls)
             return {"results": [page], "pagination": {"next": page == 1}}
@@ -297,11 +345,11 @@ class AppIAMTests(unittest.TestCase):
 
     def test_wiki_integration_keeps_exact_links_and_overrides(self) -> None:
         """Wiki integration emits exact reviewed links and refuses mismatches."""
-        writes = []
+        writes: list[dict[str, object]] = []
 
-        def run(args, **kwargs) -> subprocess.CompletedProcess[str]:
+        def run(args: "list[str]", **kwargs: object) -> subprocess.CompletedProcess[str]:
             if "apply" in args:
-                writes.append(json.loads(kwargs["input"]))
+                writes.append(json.loads(cast("str", kwargs["input"])))
             return subprocess.CompletedProcess(args, 0, "", "")
 
         with (
@@ -315,7 +363,7 @@ class AppIAMTests(unittest.TestCase):
                 run_name="__main__",
             )
         assert len(writes) == 1
-        data = writes[0]["stringData"]
+        data = cast("dict[str, str]", writes[0]["stringData"])
         assert json.loads(data["WIKI_OIDC_LINKS"]) == {
             a["idpUserUuid"]: a["wikiUserId"] for a in self.reviewed.values()
         }
@@ -362,7 +410,7 @@ class AppIAMTests(unittest.TestCase):
                 provider["authorization_flow"] == "default-provider-authorization-explicit-consent"
             )
             assert provider["authentication_flow"] == "default-authentication-flow"
-            assert provider["sub_mode"] == self.services[provider["name"][8:]].get(
+            assert provider["sub_mode"] == self.services[cast("str", provider["name"])[8:]].get(
                 "subMode", "hashed_user_id"
             )
         scope = next(

@@ -8,7 +8,6 @@ failover. Native mode is sticky until explicit failback.
 
 import argparse
 import base64
-from collections.abc import Callable
 import contextlib
 import errno
 import fcntl
@@ -24,7 +23,9 @@ import ssl
 import subprocess
 import sys
 import time
-from typing import TypedDict
+from collections.abc import Callable
+from contextlib import AbstractContextManager
+from typing import TypedDict, cast
 
 ROOT = pathlib.Path("/var/lib/homelab-vpn-transit/relay-failover")
 CONFIG = pathlib.Path("/etc/homelab-vpn-transit/failover.json")
@@ -43,7 +44,7 @@ def persistent_number(value: object) -> float:
     return float(value) if isinstance(value, (int, float)) else 0.0
 
 
-class PrecommitWitnessUnavailable(RuntimeError):
+class PrecommitWitnessUnavailableError(RuntimeError):
     """Independent authentication failed before native withdrawal began."""
 
 
@@ -174,14 +175,15 @@ def probe(
     host: str = "127.0.0.1",
     source: tuple[str, int] | None = None,
     detail: dict[str, object] | None = None,
-    *, vpn_only: bool = False,
+    *,
+    vpn_only: bool = False,
 ) -> bool:
     """Probe the reviewed TLS/WebSocket data path and record stage detail."""
     # Same strict TLS/WS identity and ACLs on the local and direct upstream path.
     d = detail if detail is not None else {}
     d.update(at=time.time(), stage="connect", ok=False)
     try:
-        for port in (() if vpn_only else (32053, 32083, 32084)):
+        for port in () if vpn_only else (32053, 32083, 32084):
             d.update(stage="tcp", port=port)
             with socket.create_connection(
                 (host, port), timeout=2, source_address=source
@@ -238,7 +240,9 @@ class Controller:
 
     def __init__(self) -> None:
         """Load config and persisted state for the failover controller."""
-        self.config = json.loads(CONFIG.read_text())
+        self.config: dict[str, object] = cast(
+            "dict[str, object]", json.loads(CONFIG.read_text())
+        )
         self.marker = ROOT / "fallback.active"
         self.state: dict[str, object] = (
             json.loads((ROOT / "state.json").read_text())
@@ -257,6 +261,7 @@ class Controller:
         atomic(ROOT / (str(time.time_ns()) + "-" + action + ".json"), v)
 
     def hostport_owner(self) -> bool:
+        """Report whether the configured owner runs the coordinated CNI gates."""
         owner = self.config.get("cluster_public_owner", "legacy-relay")
         if owner == "legacy-relay":
             return False
@@ -264,17 +269,20 @@ class Controller:
             self.config.get(k) is True
             for k in ("verify_cni_release", "persistent_witness", "warm_return_enabled")
         ):
-            raise RuntimeError("Invalid cluster owner or missing coordinated CNI gates")
+            failure = "Invalid cluster owner or missing coordinated CNI gates"
+            raise RuntimeError(failure)
         return True
 
     def direct_owner(self) -> bool:
+        """Report whether the direct voter owns the public cluster entry."""
         return self.config.get("cluster_public_owner") == "traefik-direct"
 
     def cni_gate(self, mode: str) -> None:
         """Never infer CNI release from an empty socket table or a successful bind."""
         enabled = self.config.get("verify_cni_release", False)
         if type(enabled) is not bool or mode not in {"released", "claimed"}:
-            raise RuntimeError("Invalid CNI verification policy")
+            failure = "Invalid CNI verification policy"
+            raise RuntimeError(failure)
         if enabled:
             verifier = pathlib.Path(__file__).resolve().with_name("portmap.py")
             run([sys.executable, "-I", str(verifier), mode], timeout=35)
@@ -299,9 +307,11 @@ class Controller:
     def hostport_status(self) -> dict[str, object]:
         """Independent read-only handoff gate, never inferred from legacy loopback health."""
         if self.config.get("verify_cni_release") is not True:
-            raise RuntimeError("Portmap verifier is required")
+            failure = "Portmap verifier is required"
+            raise RuntimeError(failure)
         if self.marker.exists() or active(NATIVE) or not active(AGENT):
-            raise RuntimeError("Expected the running cluster without native ownership")
+            failure = "Expected the running cluster without native ownership"
+            raise RuntimeError(failure)
         return self._claimed_probe()
 
     def _claimed_probe(self) -> dict[str, object]:
@@ -312,7 +322,8 @@ class Controller:
         probe(self.config, host="91.189.82.238", detail=detail)
         if sid is not None:
             if self._sandbox_owner() != sid:
-                raise RuntimeError("Direct socket owner changed during probe")
+                failure = "Direct socket owner changed during probe"
+                raise RuntimeError(failure)
             return {"verified_direct_owner": sid, "public_vpn_probe": detail}
         self.cni_gate("claimed")
         return {"verified_cluster_hostports": True, "public_vpn_probe": detail}
@@ -326,22 +337,40 @@ class Controller:
         except (OSError, RuntimeError):
             return False
 
-    def _live_direct_identity(self) -> dict:
+    def _live_direct_identity(self) -> dict[str, object]:
         verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
-        policy = self.config.get("direct_voter_gate", {})
+        policy = cast("dict[str, object]", self.config.get("direct_voter_gate", {}))
         if "owner_inode" in policy or "owner_device" in policy:
-            p = subprocess.run([sys.executable, "-I", str(verifier), "public", "locked-live-receipt"],
-                               input=json.dumps(policy), text=True, capture_output=True, timeout=35, check=False)
+            p = subprocess.run(
+                [sys.executable, "-I", str(verifier), "public", "locked-live-receipt"],
+                input=json.dumps(policy),
+                text=True,
+                capture_output=True,
+                timeout=35,
+                check=False,
+            )
             if p.returncode:
-                raise RuntimeError("Live direct owner and lifetime interlock not verified")
-            return json.loads(p.stdout)
-        return json.loads(run([sys.executable, "-I", str(verifier), "public", "live-receipt"], timeout=35).stdout)
+                failure = "Live direct owner and lifetime interlock not verified"
+                raise RuntimeError(failure)
+            return cast("dict[str, object]", json.loads(p.stdout))
+        return cast(
+            "dict[str, object]",
+            json.loads(
+                run(
+                    [sys.executable, "-I", str(verifier), "public", "live-receipt"],
+                    timeout=35,
+                ).stdout
+            ),
+        )
 
     def _sample_serving_identity(self) -> None:
-        """Optional read-only retirement evidence; never part of traffic health."""
+        """Sample optional read-only retirement evidence, never traffic health."""
         now = time.monotonic()
-        if (self.state.get("identity_sample_boot") == boot_id()
-                and now < persistent_number(self.state.get("identity_sample_after"))):
+        if self.state.get(
+            "identity_sample_boot"
+        ) == boot_id() and now < persistent_number(
+            self.state.get("identity_sample_after")
+        ):
             return
         self.save(identity_sample_boot=boot_id(), identity_sample_after=now + 60)
         try:
@@ -357,8 +386,14 @@ class Controller:
             return "no-same-boot-receipt"
         verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
         try:
-            result = subprocess.run([sys.executable, "-I", str(verifier), "public", "exit-receipt"],
-                                    input=json.dumps(record), text=True, capture_output=True, timeout=35, check=False)
+            result = subprocess.run(
+                [sys.executable, "-I", str(verifier), "public", "exit-receipt"],
+                input=json.dumps(record),
+                text=True,
+                capture_output=True,
+                timeout=35,
+                check=False,
+            )
         except (OSError, subprocess.TimeoutExpired):
             return "unverified"
         return "confirmed-exited" if result.returncode == 0 else "unverified"
@@ -371,7 +406,10 @@ class Controller:
             # Recheck the public listener, not loopback, after the failure window.
             if self.public_vpn_responds():
                 return {"recover_local": False, "scope": "public-vpn-recovered"}
-            if self.last_probe.get("errno") != errno.ECONNREFUSED or self.last_probe.get("stage") != "tcp":
+            if (
+                self.last_probe.get("errno") != errno.ECONNREFUSED
+                or self.last_probe.get("stage") != "tcp"
+            ):
                 return {"recover_local": False, "scope": "public-vpn-inconclusive"}
         detail: dict[str, object] = {}
         try:
@@ -424,7 +462,8 @@ class Controller:
         args = [sys.executable, "-I", str(verifier), "claim-id"]
         if self.direct_owner():
             if not self.hostport_owner():
-                raise RuntimeError("Incomplete direct-owner policy")
+                failure = "Incomplete direct-owner policy"
+                raise RuntimeError(failure)
             self.cni_gate("released")
             args = [
                 sys.executable,
@@ -435,7 +474,8 @@ class Controller:
             ]
         sid = run(args, timeout=35).stdout.strip()
         if not re.fullmatch("[0-9a-f]{64}", sid):
-            raise RuntimeError("Invalid CNI sandbox identity")
+            failure = "Invalid CNI sandbox identity"
+            raise RuntimeError(failure)
         return sid
 
     def _direct_sandbox_absent(self, original: str) -> None:
@@ -454,13 +494,16 @@ class Controller:
             )
             for r in rows
         ):
-            raise RuntimeError("Direct sandbox remains eligible to bind")
+            failure = "Direct sandbox remains eligible to bind"
+            raise RuntimeError(failure)
 
     @property
     def direct_permit(self) -> pathlib.Path:
+        """Return the direct permit path beside the shared permit file."""
         return self.permit.with_name("direct")
 
     def revoke_direct(self) -> None:
+        """Revoke the direct permit and fsync its containing directory."""
         self.direct_permit.unlink(missing_ok=True)
         fd = os.open(self.direct_permit.parent, os.O_DIRECTORY)
         try:
@@ -472,7 +515,8 @@ class Controller:
         # Never stop any workload by name, free occupied ports by killing PIDs, or
         # infer success when CRI is unavailable but the NAT rules are still present.
         if active(AGENT) or active(NATIVE):
-            raise RuntimeError("Expected both schedulers fenced during CNI release")
+            failure = "Expected both schedulers fenced during CNI release"
+            raise RuntimeError(failure)
         if self.direct_owner():
             self.cni_gate("released")
             try:
@@ -481,7 +525,8 @@ class Controller:
                 if err.errno != errno.EADDRINUSE:
                     raise
                 if self._sandbox_owner() != original:
-                    raise RuntimeError("Direct owner changed while fencing") from None
+                    failure = "Direct owner changed while fencing"
+                    raise RuntimeError(failure) from None
                 run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
             self._direct_sandbox_absent(original)
             self.released()
@@ -490,24 +535,32 @@ class Controller:
             self.cni_gate("released")
         except RuntimeError:
             if self._sandbox_owner() != original:
-                raise RuntimeError("CNI owner changed while fencing") from None
+                failure = "CNI owner changed while fencing"
+                raise RuntimeError(failure) from None
             run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
         self.released()
 
     def _release_direct_workload(self, sid: str) -> None:
         """Withdraw only the verified workload; never stop or start a node service."""
-        if not (self.direct_owner() and self.state.get("mode") == "hostport-withdrawal"
-                and self.marker.is_file() and not self.marker.is_symlink()
-                and not os.path.lexists(self.permit)):
-            raise RuntimeError("Expected durable withdrawal fence")
+        if not (
+            self.direct_owner()
+            and self.state.get("mode") == "hostport-withdrawal"
+            and self.marker.is_file()
+            and not self.marker.is_symlink()
+            and not os.path.lexists(self.permit)
+        ):
+            failure = "Expected durable withdrawal fence"
+            raise RuntimeError(failure)
         self.revoke_direct()
         self.cni_gate("released")
         if active(NATIVE) or self._sandbox_owner() != sid:
-            raise RuntimeError("Direct owner changed before withdrawal")
+            failure = "Direct owner changed before withdrawal"
+            raise RuntimeError(failure)
         run(["k3s", "crictl", "--timeout=15s", "stopp", sid], timeout=20)
         self.released()
         if os.path.lexists(self.direct_permit) or os.path.lexists(self.permit):
-            raise RuntimeError("Admission reopened during workload withdrawal")
+            failure = "Admission reopened during workload withdrawal"
+            raise RuntimeError(failure)
 
     def _activate_from_hostport(self, reason: str) -> None:
         if (
@@ -515,9 +568,8 @@ class Controller:
             or self.marker.exists()
             or active(NATIVE)
         ):
-            raise RuntimeError(
-                "HostPort fallback requires an unambiguous Kubernetes owner"
-            )
+            failure = "HostPort fallback requires an unambiguous Kubernetes owner"
+            raise RuntimeError(failure)
         self.prerequisites()
         # A partial claim, vanished CRI or unrelated owner blocks disruptive recovery.
         sid = self._sandbox_owner()
@@ -533,9 +585,14 @@ class Controller:
             self._release_direct_workload(sid)
         run(["systemctl", "stop", AGENT], timeout=75)
         if self.direct_owner():
-            if (active(AGENT) or active(NATIVE) or os.path.lexists(self.direct_permit)
-                    or os.path.lexists(self.permit)):
-                raise RuntimeError("Direct withdrawal fence lost")
+            if (
+                active(AGENT)
+                or active(NATIVE)
+                or os.path.lexists(self.direct_permit)
+                or os.path.lexists(self.permit)
+            ):
+                failure = "Direct withdrawal fence lost"
+                raise RuntimeError(failure)
             self.released()  # no CRI dependency after stop
         else:
             self._withdraw_sandbox(sid)
@@ -544,7 +601,8 @@ class Controller:
             # Persist only after the verified withdrawal, worker stop and native start.
             self.save(mode="direct-native-verifying", native_boot=boot_id())
         if not active(NATIVE) or not self.healthy():
-            raise RuntimeError("Native relay did not pass its local path check")
+            failure = "Native relay did not pass its local path check"
+            raise RuntimeError(failure)
         run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
         self.save(mode="native", failures=0, healthy=True)
         self.receipt(
@@ -761,7 +819,9 @@ class Controller:
         """Coordinate the witnessed return to the kubernetes data path."""
         self._coordinated_return(self._handoff)
 
-    def _coordinated_return(self, handoff: Callable[[subprocess.Popen[bytes]], None]) -> None:
+    def _coordinated_return(
+        self, handoff: Callable[[subprocess.Popen[bytes]], None]
+    ) -> None:
         """Use the one durable socrat-1 claim; EOF never authorizes release."""
         with subprocess.Popen(
             [
@@ -807,7 +867,8 @@ class Controller:
                 mode_value = self.state["mode"]
                 if self.config.get("persistent_witness"):
                     if mode_value not in ("kubernetes", "native"):
-                        raise RuntimeError("Unknown outcome; retaining coordinator claim")
+                        failure = "Unknown outcome; retaining coordinator claim"
+                        raise RuntimeError(failure)
                     stdin.write(
                         b"COMMIT\n" if mode_value == "kubernetes" else b"ABORT\n"
                     )
@@ -819,38 +880,68 @@ class Controller:
                 stdin.close()
                 lock.terminate()
 
-    def _held_replacement(self, old: str) -> dict:
+    def _held_replacement(self, old: str) -> dict[str, object]:
         previous = self.state.get("serving_identity")
-        if not isinstance(previous, dict) or previous.get("boot") != boot_id() or previous.get("sid") != old:
-            raise RuntimeError("No matching same-boot serving receipt")
+        if (
+            not isinstance(previous, dict)
+            or previous.get("boot") != boot_id()
+            or previous.get("sid") != old
+        ):
+            failure = "No matching same-boot serving receipt"
+            raise RuntimeError(failure)
         verifier = pathlib.Path(__file__).resolve().with_name("direct_sockets.py")
         payload = {"previous": previous, "policy": self.config["direct_voter_gate"]}
-        p = subprocess.run([sys.executable,"-I",str(verifier),"public","waiting-receipt"],
-                           input=json.dumps(payload),text=True,capture_output=True,timeout=35,check=False)
+        p = subprocess.run(
+            [sys.executable, "-I", str(verifier), "public", "waiting-receipt"],
+            input=json.dumps(payload),
+            text=True,
+            capture_output=True,
+            timeout=35,
+            check=False,
+        )
         if p.returncode:
-            raise RuntimeError("Old exit and gated replacement not verified")
-        return json.loads(p.stdout)
+            failure = "Old exit and gated replacement not verified"
+            raise RuntimeError(failure)
+        return cast("dict[str, object]", json.loads(p.stdout))
 
-    def _readmit_direct_workload(self, old: str, locked: Callable[[], None],
-                                 barrier, authenticate: Callable[[], None], *, same_sandbox: bool = False) -> None:
+    def _readmit_direct_workload(
+        self,
+        old: str,
+        locked: Callable[[], None],
+        barrier: Callable[[], AbstractContextManager[None]],
+        authenticate: Callable[[], None],
+        *,
+        same_sandbox: bool = False,
+    ) -> None:
         """Live-node candidate; caller owns local transaction and remote claim.
 
         Not dispatched by tick. Caller must have commissioned every restart path
         and verified the fenced native owner. Never start, stop or restart K3s.
         """
         locked()
-        if not (self.direct_owner() and self.hostport_owner() and self.state.get("mode") == "native"
-                and self.marker.is_file() and not self.marker.is_symlink() and active(NATIVE)
-                and re.fullmatch(r"[0-9a-f]{64}", old)):
-            raise RuntimeError("Unverified native-to-direct precondition")
+        if not (
+            self.direct_owner()
+            and self.hostport_owner()
+            and self.state.get("mode") == "native"
+            and self.marker.is_file()
+            and not self.marker.is_symlink()
+            and active(NATIVE)
+            and re.fullmatch(r"[0-9a-f]{64}", old)
+        ):
+            failure = "Unverified native-to-direct precondition"
+            raise RuntimeError(failure)
+
         def fenced() -> None:
             if os.path.lexists(self.direct_permit) or os.path.lexists(self.permit):
-                raise RuntimeError("Cluster admission already open")
+                failure = "Cluster admission already open"
+                raise RuntimeError(failure)
+
         fenced()
         try:
             authenticate()
         except (RuntimeError, OSError, subprocess.SubprocessError) as err:
-            raise PrecommitWitnessUnavailable("Native precommit witness unavailable") from err
+            failure = "Native precommit witness unavailable"
+            raise PrecommitWitnessUnavailableError(failure) from err
         try:
             with barrier():
                 locked()
@@ -862,15 +953,20 @@ class Controller:
                 self.save(mode="voter-stopping-native", healthy=False)
                 run(["systemctl", "stop", NATIVE])
                 if active(NATIVE):
-                    raise RuntimeError("Native owner still active")
+                    failure = "Native owner still active"
+                    raise RuntimeError(failure)
                 self.released()
                 locked()
                 if same_sandbox and self._held_replacement(old) != waiting:
-                    raise RuntimeError("Replacement changed before readmission")
+                    failure = "Replacement changed before readmission"
+                    raise RuntimeError(failure)
                 locked()
                 self.save(mode="voter-direct-admitting")
-                atomic(self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()})
+                atomic(
+                    self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()}
+                )
             deadline = time.monotonic() + 90
+            sandbox = ""
             while True:
                 locked()
                 try:
@@ -880,33 +976,45 @@ class Controller:
                     if time.monotonic() >= deadline:
                         raise
                     time.sleep(0.3)
-            if same_sandbox and (sandbox != old or self._live_direct_identity() != waiting):
-                raise RuntimeError("Admitted process is not the verified waiting container")
+            if same_sandbox and (
+                sandbox != old or self._live_direct_identity() != waiting
+            ):
+                failure = "Admitted process is not the verified waiting container"
+                raise RuntimeError(failure)
             if (not same_sandbox and sandbox == old) or active(NATIVE):
-                raise RuntimeError("Expected an exclusive replacement sandbox")
+                failure = "Expected an exclusive replacement sandbox"
+                raise RuntimeError(failure)
             authenticate()
             locked()
             if self._sandbox_owner() != sandbox or active(NATIVE):
-                raise RuntimeError("Direct owner changed during acceptance")
+                failure = "Direct owner changed during acceptance"
+                raise RuntimeError(failure)
             if same_sandbox and self._live_direct_identity() != waiting:
-                raise RuntimeError("Verified container changed during acceptance")
+                failure = "Verified container changed during acceptance"
+                raise RuntimeError(failure)
             locked()
             self.save(mode="voter-direct-committing")
             self.marker.unlink()
             self.save(mode="kubernetes", failures=0, healthy=True)
-            self.receipt("voter-direct-return-accepted", sandbox=sandbox, replacement=waiting)
+            self.receipt(
+                "voter-direct-return-accepted", sandbox=sandbox, replacement=waiting
+            )
         except Exception:
             self.revoke_direct()
-            self.save(mode="voter-return-needs-inspection", healthy=False,
-                      interrupted_phase=self.state.get("mode"))
+            self.save(
+                mode="voter-return-needs-inspection",
+                healthy=False,
+                interrupted_phase=self.state.get("mode"),
+            )
             raise
 
     def _cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:
-        """Called exclusively under the acknowledged durable coordinator claim."""
+        """Run exclusively under the acknowledged durable coordinator claim."""
 
         def locked() -> None:
             if lock.poll() is not None:
-                raise RuntimeError("Lost coordinator during cold return")
+                failure = "Lost coordinator during cold return"
+                raise RuntimeError(failure)
 
         def authenticated() -> None:
             run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
@@ -920,9 +1028,11 @@ class Controller:
             or self.permit.exists()
             or (self.direct_owner() and os.path.lexists(self.direct_permit))
         ):
-            raise RuntimeError("Expected fenced native owner")
+            failure = "Expected fenced native owner"
+            raise RuntimeError(failure)
         if not self.healthy():
-            raise RuntimeError("Native control failed before cold return")
+            failure = "Native control failed before cold return"
+            raise RuntimeError(failure)
         try:
             authenticated()
         except (RuntimeError, subprocess.TimeoutExpired):
@@ -937,7 +1047,8 @@ class Controller:
         try:
             run(["systemctl", "stop", NATIVE])
             if active(NATIVE):
-                raise RuntimeError("Native listener still active")
+                failure = "Native listener still active"
+                raise RuntimeError(failure)
             self.released()
             locked()
             if self.direct_owner():
@@ -946,13 +1057,16 @@ class Controller:
                 )
             self.save(mode="cold-agent-boot", cold_boot=boot_id())
             if not self.agent_allowed():
-                raise RuntimeError("Agent boot gate refused cold return")
+                failure = "Agent boot gate refused cold return"
+                raise RuntimeError(failure)
             run(["systemctl", "start", AGENT], timeout=90)
             deadline = time.monotonic() + 90
+            claim: dict[str, object] = {}
             while True:
                 locked()
                 if active(NATIVE) or not active(AGENT):
-                    raise RuntimeError("Unexpected service ownership")
+                    failure = "Unexpected service ownership"
+                    raise RuntimeError(failure)
                 try:
                     claim = self._claimed_probe()
                     break
@@ -964,7 +1078,8 @@ class Controller:
             locked()
             if self.direct_owner():
                 if self._sandbox_owner() != claim["verified_direct_owner"]:
-                    raise RuntimeError("Direct owner changed during external check")
+                    failure = "Direct owner changed during external check"
+                    raise RuntimeError(failure)
             else:
                 self.cni_gate("claimed")
             self.save(mode="cold-committing", cold_boot=boot_id())
@@ -1078,37 +1193,66 @@ class Controller:
 
     def _verify_late_direct_native(self) -> None:
         """Never promote an interrupted withdrawal or infer ownership from a bind."""
+
         def owner() -> str:
             self.prerequisites()
-            if not (self.direct_owner() and self.hostport_owner()
-                    and self.state.get("native_boot") == boot_id()
-                    and self.marker.is_file() and not self.marker.is_symlink()
-                    and not active(AGENT) and active(NATIVE)
-                    and not os.path.lexists(self.direct_permit)
-                    and not os.path.lexists(self.permit)):
-                raise RuntimeError("Late native fence not verified")
+            if not (
+                self.direct_owner()
+                and self.hostport_owner()
+                and self.state.get("native_boot") == boot_id()
+                and self.marker.is_file()
+                and not self.marker.is_symlink()
+                and not active(AGENT)
+                and active(NATIVE)
+                and not os.path.lexists(self.direct_permit)
+                and not os.path.lexists(self.permit)
+            ):
+                failure = "Late native fence not verified"
+                raise RuntimeError(failure)
             self.cni_gate("released")
-            pid = run(["systemctl", "show", NATIVE, "--value", "-p", "MainPID"]).stdout.strip()
-            if not pid.isdigit() or int(pid) <= 1 or pathlib.Path("/proc", pid, "exe").resolve() != pathlib.Path("/usr/local/libexec/xray-transit"):
-                raise RuntimeError("Native executable mismatch")
+            pid = run(
+                ["systemctl", "show", NATIVE, "--value", "-p", "MainPID"]
+            ).stdout.strip()
+            if (
+                not pid.isdigit()
+                or int(pid) <= 1
+                or pathlib.Path("/proc", pid, "exe").resolve()
+                != pathlib.Path("/usr/local/libexec/xray-transit")
+            ):
+                failure = "Native executable mismatch"
+                raise RuntimeError(failure)
             for proto, ports in (("t", TCP), ("u", UDP)):
                 for port in ports:
-                    rows = run(["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]).stdout.splitlines()
+                    rows = run(
+                        ["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]
+                    ).stdout.splitlines()
                     if len(rows) != 1 or re.findall(r"pid=(\d+)", rows[0]) != [pid]:
-                        raise RuntimeError("Native socket owner mismatch")
+                        failure = "Native socket owner mismatch"
+                        raise RuntimeError(failure)
             if not self.healthy():
-                raise RuntimeError("Native data path not verified")
+                failure = "Native data path not verified"
+                raise RuntimeError(failure)
             return pid
 
         pid = owner()
         run(["/usr/local/sbin/homelab-vpn-external-probe"], timeout=10)
         if pid != owner():
-            raise RuntimeError("Native owner changed during witness")
+            failure = "Native owner changed during witness"
+            raise RuntimeError(failure)
         self.save(mode="native", failures=0, healthy=True)
         self.receipt("direct-native-late-verified")
 
+    def _voter_tick(self) -> None:
+        """No legacy fallback if a voter timer lacks its commissioned adapter."""
+        raise RuntimeError("Workload-only relay timer has no commissioned adapter")
+
     def tick(self) -> None:
         """Run one supervision cycle of probe, decide and act."""
+        if "timer_policy" in self.config:
+            if self.config["timer_policy"] != "workload-only-v1":
+                raise RuntimeError("Unrecognized relay timer policy")
+            self._voter_tick()
+            return
         if self.config.get("warm_return_enabled") and self.state["mode"] in (
             "warming",
             "committing",
@@ -1160,7 +1304,11 @@ class Controller:
         boot = boot_id()
         if self.state.get("boot_id") != boot:
             self.save(
-                boot_id=boot, grace_until=time.time() + 120, healthy=False, failures=0, direct_refusals=0
+                boot_id=boot,
+                grace_until=time.time() + 120,
+                healthy=False,
+                failures=0,
+                direct_refusals=0,
             )
         ok = self.public_vpn_responds() if self.direct_owner() else self.healthy()
         if not ok and time.time() < persistent_number(self.state.get("grace_until", 0)):
@@ -1176,11 +1324,17 @@ class Controller:
         if self.direct_owner():
             detail = getattr(self, "last_probe", {})
             refused = (
-                not ok and detail.get("address") == "91.189.82.238"
-                and detail.get("stage") == "tcp" and detail.get("port") == 443
+                not ok
+                and detail.get("address") == "91.189.82.238"
+                and detail.get("stage") == "tcp"
+                and detail.get("port") == 443
                 and detail.get("errno") == errno.ECONNREFUSED
             )
-            eligible = (1 + int(persistent_number(self.state.get("direct_refusals", 0)))) if refused else 0
+            eligible = (
+                (1 + int(persistent_number(self.state.get("direct_refusals", 0))))
+                if refused
+                else 0
+            )
             evidence["direct_refusals"] = min(eligible, FAILURE_THRESHOLD)
         self.save(
             healthy=ok,
@@ -1192,7 +1346,9 @@ class Controller:
             if self.direct_owner() and self.config.get("observe_direct_exit") is True:
                 self._sample_serving_identity()
             if self.state.get("failure_scope") or self.state.get("activation_hold"):
-                self.save(failure_scope=None, activation_hold=None, previous_owner_exit=None)
+                self.save(
+                    failure_scope=None, activation_hold=None, previous_owner_exit=None
+                )
         elif eligible >= FAILURE_THRESHOLD:
             diagnosis = self.recovery_scope()
             if self.state.get("failure_scope") != diagnosis["scope"]:
@@ -1202,8 +1358,13 @@ class Controller:
                     local_probe=getattr(self, "last_probe", {}),
                 )
             self.save(failure_scope=diagnosis["scope"], failure_diagnosis=diagnosis)
-            if self.direct_owner() and diagnosis["scope"] in ("public-vpn-recovered", "public-vpn-inconclusive"):
-                self.save(direct_refusals=0, last_probe=self.last_probe, activation_hold=None)
+            if self.direct_owner() and diagnosis["scope"] in (
+                "public-vpn-recovered",
+                "public-vpn-inconclusive",
+            ):
+                self.save(
+                    direct_refusals=0, last_probe=self.last_probe, activation_hold=None
+                )
             if diagnosis["recover_local"]:
                 if self.direct_owner():
                     # No valid claim is a deferral, not authority to stop a worker.
@@ -1212,13 +1373,30 @@ class Controller:
                         self._sandbox_owner()
                     except (OSError, RuntimeError, subprocess.TimeoutExpired) as err:
                         reason = "withdrawal-deferred-owner-unverified"
-                        evidence = self._previous_owner_exit() if self.config.get("observe_direct_exit") is True else "not-sampled"
-                        if self.state.get("activation_hold") != reason or self.state.get("previous_owner_exit") != evidence:
-                            self.receipt(reason, error=type(err).__name__, local_probe=self.last_probe, previous_owner_exit=evidence)
-                        self.save(activation_hold=reason, previous_owner_exit=evidence)
+                        exit_sample = (
+                            self._previous_owner_exit()
+                            if self.config.get("observe_direct_exit") is True
+                            else "not-sampled"
+                        )
+                        if (
+                            self.state.get("activation_hold") != reason
+                            or self.state.get("previous_owner_exit") != exit_sample
+                        ):
+                            self.receipt(
+                                reason,
+                                error=type(err).__name__,
+                                local_probe=self.last_probe,
+                                previous_owner_exit=exit_sample,
+                            )
+                        self.save(
+                            activation_hold=reason, previous_owner_exit=exit_sample
+                        )
                         return
                 if preserve_worker:
-                    self.save(activation_hold="existing-owner-preserved", previous_owner_exit=None)
+                    self.save(
+                        activation_hold="existing-owner-preserved",
+                        previous_owner_exit=None,
+                    )
                     return
                 self.activate("four data-path failures; " + diagnosis["scope"])
 

@@ -13,6 +13,7 @@ import json
 import os
 import time
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -20,11 +21,19 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "otel_bootstrap", ROOT / "scripts/otel-production-bootstrap.py"
 )
+if SPEC is None or SPEC.loader is None:
+    failure = "managed otel bootstrap helper unavailable"
+    raise SystemExit(failure)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 
+HTTP_OK = 200
+MIN_ENDED_SPANS = 2
+BACKEND_TRACE_COUNT = 2
 
-def sdk_environment():
+
+def sdk_environment() -> dict[str, str]:
+    """Return the reviewed native OpenTelemetry SDK deployment environment."""
     return {
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
         "OTEL_EXPORTER_OTLP_ENDPOINT": "https://10.250.0.3:44318",
@@ -43,10 +52,11 @@ def sdk_environment():
     }
 
 
-def configuration(original):
+def configuration(original: dict[str, object]) -> dict[str, object]:
+    """Preserve the authenticated Prometheus callback and enable the OTEL callback."""
     result = copy.deepcopy(original)
-    settings = result.setdefault("litellm_settings", {})
-    callbacks = settings.get("callbacks", [])
+    settings = cast("dict[str, object]", result.setdefault("litellm_settings", {}))
+    callbacks = settings.get("callbacks")
     if not isinstance(callbacks, list) or "prometheus" not in callbacks:
         message = "Existing authenticated Prometheus callback must be preserved"
         raise ValueError(message)
@@ -62,7 +72,8 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def run(output, apply) -> None:
+def run(output: Path, *, apply: bool) -> None:
+    """Render the SDK rollout and gate any apply behind the canary and renewal proofs."""
     os.umask(0o077)
     parent = Path.home() / "Library/Application Support/homelab/otel-controller"
     require(
@@ -86,8 +97,8 @@ def run(output, apply) -> None:
         all(
             [
                 proxy["source"]["success"],
-                proxy["source"]["httpStatus"] == 200,
-                proxy["source"]["sourcePrivacyAudit"]["endedSpans"] >= 2,
+                proxy["source"]["httpStatus"] == HTTP_OK,
+                proxy["source"]["sourcePrivacyAudit"]["endedSpans"] >= MIN_ENDED_SPANS,
                 not proxy["source"]["sourcePrivacyAudit"]["sensitiveSyntheticContentFoundAtSource"],
                 proxy["backend"]["success"],
             ]
@@ -108,7 +119,7 @@ def run(output, apply) -> None:
                     renewal["source"]["connectionCloseEnabled"],
                     renewal["source"]["oldAndNewLeafLoadedByNativeTlsStack"],
                     renewal["rotation"]["clientKeypairRotationVerified"],
-                    len(renewal["backend"]) == 2,
+                    len(renewal["backend"]) == BACKEND_TRACE_COUNT,
                     all(proof["success"] for proof in renewal["backend"]),
                 ]
             ),
@@ -304,4 +315,4 @@ if __name__ == "__main__":
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    run(args.output, args.apply)
+    run(args.output, apply=args.apply)
