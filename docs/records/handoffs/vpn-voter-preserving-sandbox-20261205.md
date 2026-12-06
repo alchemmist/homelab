@@ -803,3 +803,14 @@ alternating pairs with distinct UDP clients: both 12/12. Search form issued
 form issued only 2 exact questions, 7–20 ms. No delay injection; no failed
 session in this fixture. This validates removing suffix expansion, not a cure
 for every production failure. No live ConfigMap or owner mutation.
+
+Production Moscow `d6c59d81e`: live render diff exactly two backend strings,
+WG 32085 and AWG 32086 only. Argo Synced/Healthy; exact projected file hash
+observed under the serving PID 1527863; unchanged direct-owner Pod UID and
+zero restarts. Fixed post-change window, 16 pairs: WG 16/16 and AWG 15/16
+verified fresh handshake and complete NL-egress HTTPS 200. One AWG failure
+(round 12) had fresh handshake but no completed TCP connection or HTTP bytes
+within the original limit. Concurrent node-wide backend DNS included both
+absolute and suffix forms; it covers other routes too and is not per-flow
+proof of which config every session used. Not uninterrupted VPN acceptance
+or an NL owner migration. No timeout or firewall changes.
