@@ -49,11 +49,15 @@ pre-merge snapshot. (One note for anyone tracing history: the harness commit
 give 762, so that figure was correct *at that commit*. The single finding that
 disappears between it and the merged 761 was diffed rule-by-rule and is exactly
 `kube-linter-job-ttl-seconds-after-finished` going 4 -> 3: the `cert-manager-startupapicheck`
-Job loses its finding because the merge resolution `fcb5d25c7` took main's
-`deploy/platform/cert-manager/values.yaml`, which sets that Job's
-`ttlSecondsAfterFinished`. So 762 is a legitimate pre-resolution figure and 761 is the
-correct merged baseline; the 1-finding gap is a real fix landing via the merge, not a
-measurement disagreement.)
+Job loses its finding. The fix is `419b8651b` ("bound the startupapicheck Job
+lifetime"), which adds `ttlSecondsAfterFinished: 3600` to
+`deploy/platform/cert-manager/values.yaml` and whose own message reports the same
+762 -> 761 move. The merge resolution `fcb5d25c7` is *not* the cause - it only took
+main's richer comment on that already-present key, with no functional change. (An
+earlier draft of this note credited `fcb5d25c7` with setting the TTL; `git show`
+presents the TTL line as unchanged context in that diff, so that attribution was
+wrong.) So 762 is a legitimate pre-fix figure and 761 is the merged baseline; the
+1-finding gap is `419b8651b` landing on the branch, not a measurement disagreement.)
 
 ## Two counting traps that caused those disagreements
 
