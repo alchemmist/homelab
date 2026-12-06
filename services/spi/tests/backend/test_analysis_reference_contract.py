@@ -108,6 +108,8 @@ class ReferenceContractTests(unittest.TestCase):
             "bundle": {"model_context": self.data()["evidence"]["artifact_context"]}
         }
         for impact, supported in (
+            ("", False),
+            ("Service impact not established.", True),
             ("Publication delayed.", False),
             ("Publication delayed [E999].", False),
             ("Oldest pending job exceeded the threshold [E007].", True),
