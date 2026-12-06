@@ -1394,40 +1394,55 @@ def test_voter_return_never_controls_node_service(
 
     m, c = ctl
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
-    c.config.update(cluster_public_owner="traefik-direct", verify_cni_release=True,
-                    persistent_witness=True, warm_return_enabled=True)
-    c.marker.touch(); c.save(mode="native")
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    c.marker.touch()
+    c.save(mode="native")
     old = "a" * 64
-    calls = []
+    calls: list[object] = []
     monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE and not calls)
-    monkeypatch.setattr(m, "run", lambda cmd, **kw: calls.append(cmd))
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(cmd))
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
     monkeypatch.setattr(c, "cni_gate", lambda _: None)
     monkeypatch.setattr(c, "released", lambda: None)
-    monkeypatch.setattr(c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b"*64)
+    monkeypatch.setattr(
+        c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b" * 64
+    )
 
     def witness() -> None:
         if (fault == "preflight" and not calls) or (fault == "post-wire" and calls):
-            raise RuntimeError("wire denied")
+            failure = "wire denied"
+            raise RuntimeError(failure)
 
     def lock() -> None:
         if fault == "after-stop" and calls:
-            raise RuntimeError("claim lost")
+            failure = "claim lost"
+            raise RuntimeError(failure)
 
     @contextlib.contextmanager
-    def barrier() -> None:
+    def barrier() -> Iterator[None]:
         yield
         if fault == "barrier-exit":
-            raise RuntimeError("inode changed")
+            failure = "inode changed"
+            raise RuntimeError(failure)
 
+    readmit_direct_workload = attrgetter("_readmit_direct_workload")
     if fault == "none":
-        c._readmit_direct_workload(old, lock, barrier, witness)
-        assert c.state["mode"] == "kubernetes" and not c.marker.exists()
+        readmit_direct_workload(c)(old, lock, barrier, witness)
+        assert c.state["mode"] == "kubernetes"
+        assert not c.marker.exists()
     else:
         with pytest.raises(RuntimeError):
-            c._readmit_direct_workload(old, lock, barrier, witness)
-        assert c.marker.exists() and not c.direct_permit.exists()
-        assert c.state["mode"] == ("native" if fault == "preflight" else "voter-return-needs-inspection")
+            readmit_direct_workload(c)(old, lock, barrier, witness)
+        assert c.marker.exists()
+        assert not c.direct_permit.exists()
+        assert c.state["mode"] == (
+            "native" if fault == "preflight" else "voter-return-needs-inspection"
+        )
     assert calls == ([] if fault == "preflight" else [["systemctl", "stop", m.NATIVE]])
 
 
@@ -1441,27 +1456,46 @@ def test_direct_mixed_failures_cannot_accumulate_fencing_credit(
     c.config.update(cluster_public_owner="traefik-direct")
     c.save(mode="kubernetes", boot_id="local", failures=4)
     monkeypatch.setattr(m, "boot_id", lambda: "local")
-    events = iter(["timeout", "timeout", "refused", "timeout", "refused", "refused", "refused", "refused", "ok"])
-    def local() -> None:
-        event = next(events)
-        c.last_probe = dict(address="91.189.82.238", stage="tcp", port=443,
-                            errno=errno.ECONNREFUSED if event == "refused" else None)
-        return event == "ok"
-    monkeypatch.setattr(c, "public_vpn_responds", local)
+    events = iter(PROBE_EVENT_SEQUENCE)
     diagnoses = []
-    def diagnose() -> None:
+
+    def local() -> bool:
+        event = next(events)
+        errno_number = errno.ECONNREFUSED if event == "refused" else None
+        c.last_probe = {
+            "address": "91.189.82.238",
+            "stage": "tcp",
+            "port": 443,
+            "errno": errno_number,
+        }
+        return event == "ok"
+
+    monkeypatch.setattr(c, "public_vpn_responds", local)
+
+    def diagnose() -> dict[str, object]:
         diagnoses.append(True)
         return {"scope": "public-vpn-refused-upstream-healthy", "recover_local": True}
+
     monkeypatch.setattr(c, "recovery_scope", diagnose)
+
     def ambiguous() -> None:
-        raise RuntimeError("no exact CRI owner")
+        failure = "no exact CRI owner"
+        raise RuntimeError(failure)
+
     monkeypatch.setattr(c, "_sandbox_owner", ambiguous)
     monkeypatch.setattr(c, "activate", lambda *_: pytest.fail("must preserve owner"))
-    for count in (0,0,1,0,1,2,3):
-        c.tick(); assert c.state["direct_refusals"] == count and not diagnoses
-    c.tick(); assert len(diagnoses)==1 and c.state["activation_hold"]=="withdrawal-deferred-owner-unverified"
-    assert c.state["mode"]=="kubernetes" and not c.marker.exists()
-    c.tick(); assert c.state["activation_hold"] is None and c.state["direct_refusals"]==0
+    for count in REFUSAL_COUNT_SEQUENCE:
+        c.tick()
+        assert c.state["direct_refusals"] == count
+        assert not diagnoses
+    c.tick()
+    assert len(diagnoses) == 1
+    assert c.state["activation_hold"] == "withdrawal-deferred-owner-unverified"
+    assert c.state["mode"] == "kubernetes"
+    assert not c.marker.exists()
+    c.tick()
+    assert not c.state["activation_hold"]
+    assert c.state["direct_refusals"] == 0
 
 
 @pytest.mark.parametrize("fault", ["missing-proof","replaced-at-grant","new-pid-before-wire","new-cid-after-wire","accepted"])
