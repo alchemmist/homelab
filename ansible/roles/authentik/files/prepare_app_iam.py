@@ -2,6 +2,33 @@
 """Bounded empty-group IAM preparation. Default plan/check use GET only.
 
 Not a foundation reconciler, lifecycle controller, or native integration rollout.
+
+The private type aliases describe one reviewed JSON shape per role in this
+file, all narrowed field by field by the guards as they are read:
+
+* ``Record`` is one row as it arrives from the API or a private JSON file,
+  before any key has been proven present, unique and of the right type; one
+  shape covers every reviewed endpoint because Authentik answers each
+  inventory endpoint with a JSON object and only reviewed fields are read.
+* ``Identity`` is an identity value Authentik uses as a dictionary key: pk is
+  an int, every other key (name, username, uuid, slug) is a string.
+* ``Rows`` is a list of records before unique() has proven each key present,
+  unique and correctly typed.
+* ``Name`` covers group and role names as they appear in the catalog, the
+  reviewed inventory and the plan, and every unique() index built on name,
+  username or slug, since unique() proves those columns are strings (only
+  "pk" is an int).
+* ``Plan`` is the plan under review: what will be created plus the hashes
+  proving which inventory it was derived from.
+* ``Evidence`` is a staged recovery-evidence document, validated below.
+* ``Service`` is a catalog service record from deploy/authentik/services.json,
+  ``Reviewed`` a reviewed owner/Tim identity record, and ``Snapshot`` maps
+  each reviewed collection path to its rows.
+* ``Api`` is the bound client api_for() returns, whose payload-optional shape
+  (a plain GET must stay typeable) is documented on the Protocol itself.
+
+The top-level failure boundary converts every preparation failure, including
+malformed or untrusted API or input values, into one sanitized fixed message.
 """
 
 from __future__ import annotations
@@ -33,17 +60,12 @@ ALLOWLIST = {
     "wiki": ("reader", "editor"),
     "lms": ("student",),
 }
-# Every create the tool may issue in one run: the marked groups plus a small,
-# reviewed number of bindings. Anything larger is a plan bug, not a workload.
 MAX_OPERATIONS = 9
-# Authentik caps a list page at 100 rows; the sweep bounds how many pages we accept.
 PAGE_SIZE = 100
 PINNED = {
     "alchemmist": "9e33877a-3eaa-4541-98eb-8cdc10088ef6",
     "antropophag": "6015c85b-82e9-49ce-a4e3-0270c676e26d",
 }
-# Detailed OAuth/proxy and MFA serializers supplement polymorphic inventories.
-# No device secrets, recovery codes, tokens, sessions or native service APIs read.
 COLLECTIONS = (
     "core/groups/",
     "core/users/",
@@ -62,37 +84,21 @@ COLLECTIONS = (
 )
 
 
-# Authentik answers every inventory endpoint with a JSON object; the tool only
-# ever reads a reviewed subset of the fields, so one shape describes all of them.
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-    # One record as it arrives from the API or a private JSON file, before any key
-    # has been proven present, unique and of the right type. One shape covers every
-    # reviewed endpoint: the guards below narrow field by field as they read it.
     Record = dict[str, object]
-    # Identity values Authentik uses as dictionary keys: pk is an int, every other
-    # key (name, username, uuid, slug) is a string.
     Identity = str | int
-    # Rows before unique() has proven their key present, unique and correctly typed.
     Rows = list[Record]
-    # Group and role names as they appear in the catalog, reviewed inventory and
-    # plan. Also the key type of every unique() index built on name, username or
-    # slug, since unique() proves those columns are strings (only "pk" is an int).
     Name = str
-    # The plan under review: what will be created, and the hashes proving which
-    # inventory it was derived from.
     Plan = dict[str, object]
-    # A staged recovery-evidence document, validated field by field below.
     Evidence = dict[str, object]
 
-    # The bound API client returned by api_for(): one boundary-checked request per
-    # call. The payload is optional, so this is a Protocol rather than a fixed-arity
-    # Callable[]: a plain GET is legal and must stay typeable.
     class Api(Protocol):
         """The HTTPS client bound to one authentik deployment's credentials.
 
-        Spelled as a Protocol rather than ``Callable[...]`` because the payload is
+        Returned by api_for() for one boundary-checked request per call. Spelled
+        as a Protocol rather than ``Callable[...]`` because the payload is
         optional: a payload-free GET must stay typeable, and the strict config
         rejects the ``...`` that a defaulted ``Callable`` would need.
         """
@@ -103,11 +109,8 @@ if TYPE_CHECKING:
         @overload
         def __call__(self, method: str, endpoint: str, payload: Record) -> Record: ...
 
-    # The catalog service records read from deploy/authentik/services.json.
     Service = dict[str, object]
-    # The reviewed owner/Tim identity records the plan is checked against.
     Reviewed = dict[str, object]
-    # Every reviewed collection, keyed by its API path.
     Snapshot = dict[str, Rows]
 
 
@@ -165,12 +168,23 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def api_for(root: Path) -> Api:
-    """Return a boundary-checked API client for the private credentials under ``root``."""
+    """Return a boundary-checked API client for the private credentials under ``root``.
+
+    Requests are limited to COLLECTIONS, the reviewed inventory endpoints (the
+    detailed OAuth/proxy and MFA serializers complement the polymorphic ones); no
+    device secrets, recovery codes, tokens, sessions or native service APIs are
+    read. The retired AUTHENTIK_BOOTSTRAP_TOKEN spelling stays compatible, and
+    conflicting token aliases fail. Every network failure is converted into one
+    sanitized fixed RuntimeError without response bodies, URLs, credentials or
+    server errors (HTTPError responses are closed without reading/logging so an
+    unclosed ResourceWarning cannot echo an untrusted server reason phrase during
+    garbage collection), and HTTP redirects are refused; the HTTPS context is the
+    default verified one.
+    """
     private(root, directory=True)
     path = root / "credentials.json"
     private(path)
     credentials = json.loads(path.read_text())
-    # Retired bootstrap spelling remains compatible; conflicting aliases fail.
     tokens = [
         credentials[k]
         for k in ("AUTHENTIK_API_TOKEN", "AUTHENTIK_BOOTSTRAP_TOKEN")
@@ -181,7 +195,7 @@ def api_for(root: Path) -> Api:
         "Private API token unavailable or ambiguous",
     )
     token = tokens[0]
-    opener = urllib.request.build_opener(NoRedirect())  # default verified HTTPS context
+    opener = urllib.request.build_opener(NoRedirect())
 
     def api(method: str, endpoint: str, payload: Record | None = None) -> Record:
         require(
@@ -204,13 +218,10 @@ def api_for(root: Path) -> Api:
                 document: dict[str, object] = json.loads(response.read())
                 return document
         except urllib.error.HTTPError as error:
-            # Close without reading/logging: unclosed HTTPError ResourceWarnings can
-            # echo an untrusted server reason phrase during garbage collection.
             error.close()
             message = "API request failed; outcome may be uncertain"
             raise RuntimeError(message) from None
         except (urllib.error.URLError, OSError, ValueError):
-            # Never include response bodies, URLs, credentials or server errors.
             message = "API request failed; outcome may be uncertain"
             raise RuntimeError(message) from None
 
@@ -218,7 +229,12 @@ def api_for(root: Path) -> Api:
 
 
 def rows(api: Api, path: str) -> Rows:
-    """Return every row of one paginated collection, refusing a truncated sweep."""
+    """Return every row of one paginated collection, refusing a truncated sweep.
+
+    Authentik caps a list page at PAGE_SIZE rows, so the sweep bounds how many
+    pages it accepts and each page's ``results``/``pagination`` shape is proven
+    before use: the cursor, when present, is an int pointing to 0 or the next page.
+    """
     result: Rows = []
     for page in range(1, 1001):
         query: dict[str, str | int] = {"page_size": PAGE_SIZE, "page": page}
@@ -233,7 +249,6 @@ def rows(api: Api, path: str) -> Rows:
             and "next" in cast("dict[str, object]", pagination),
             "Incomplete paginated inventory",
         )
-        # require() above proved both, and proved the cursor is an int when present.
         result.extend(cast("Rows", results))
         nxt = cast("dict[str, object]", pagination)["next"]
         require(
@@ -261,7 +276,6 @@ def unique(items: Rows, key: str) -> dict[Identity, Record]:
             and item[key] not in result,
             "Missing/ambiguous inventory identity",
         )
-        # require() above proved this key exists, is a usable identity and is new.
         result[cast("Identity", item[key])] = item
     return result
 
@@ -311,13 +325,16 @@ def group_payload(name: Name) -> Record:
 
 
 def evidence_input(path: Path | None) -> Evidence | None:
-    """Load optional private recovery evidence and verify it names this tool revision."""
+    """Load optional private recovery evidence and verify it names this tool revision.
+
+    The document is a reviewed fixed schema: the require() below is what makes
+    the field reads in this function total, so they read through casts to that
+    schema.
+    """
     if path is None:
         return None
     private(path)
     evidence: dict[str, object] = json.loads(path.read_text())
-    # The document is a reviewed fixed schema: this require() is what makes the
-    # field reads below total, so they read through casts to that schema.
     required = {
         "version",
         "reviewed_commit",
@@ -374,7 +391,15 @@ def build_plan(
     stage: str = "groups-only",
     evidence: Evidence | None = None,
 ) -> tuple[Plan, Snapshot]:
-    """Return the staged create plan and the read-only inventory used to derive it."""
+    """Return the staged create plan and the read-only inventory used to derive it.
+
+    The unique() indexes on name/username/slug are cast to ``Name`` keys because
+    unique() proved those columns are strings. Future PK pairs are never
+    invented: the groups+empty-bindings stage is planned only after the
+    groups-only stage's GET verification. When the stage includes bindings, the
+    bound is MAX_OPERATIONS: the marked groups plus a small reviewed number of
+    bindings; anything larger is a plan bug, not a workload.
+    """
     require(stage in ("groups-only", "groups+empty-bindings"), "Unknown stage")
     actual = {
         slug: set(cast("Iterable[str]", s.get("appRoles", [])))
@@ -396,7 +421,6 @@ def build_plan(
     providers = unique(state["providers/all/"], "pk")
     names: set[Name] = {f"app-{slug}-{role}" for slug, roles in ALLOWLIST.items() for role in roles}
     require(
-        # groups is indexed by "name", which unique() proved is always a str.
         not any(
             name.startswith("app-") and name not in names
             for name in cast("Iterable[str]", groups.keys())
@@ -420,7 +444,6 @@ def build_plan(
         "Tim privilege drift",
     )
     missing = names - groups.keys()
-    # Never invent future PK pairs. Stage B is planned only AFTER Stage A GET verification.
     require(
         stage == "groups-only" or not missing,
         "Run groups-only first; binding pairs require existing group PKs",
@@ -438,7 +461,6 @@ def build_plan(
             and app.get("provider") in providers,
             "Application/provider missing or not ANY",
         )
-        # The require() above proved app exists; restate it for the reads below.
         application = cast("Record", app)
         legacy: object = services[slug].get("groups")
         require(
@@ -510,7 +532,10 @@ def build_plan(
 
 @contextmanager
 def locked(root: Path) -> Iterator[None]:
-    """Hold the exclusive preparation lock without unlinking its inode."""
+    """Hold the exclusive preparation lock without unlinking its inode.
+
+    The lock inode is never unlinked because another invocation may hold it.
+    """
     private(root, directory=True)
     fd = os.open(root / ".app-iam-prepare.lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:
@@ -522,7 +547,7 @@ def locked(root: Path) -> Iterator[None]:
             raise RuntimeError(message) from None
         yield
     finally:
-        os.close(fd)  # never unlink a lock inode another invocation may hold
+        os.close(fd)
 
 
 def sync_directory(path: Path) -> None:
@@ -563,7 +588,12 @@ def apply_plan(
     evidence: Evidence | None,
     approval: str | None,
 ) -> int:
-    """Caller holds exclusive local lock. No resume, rollback or automatic adoption."""
+    """Caller holds exclusive local lock. No resume, rollback or automatic adoption.
+
+    A second complete fresh snapshot is taken immediately before the first
+    write, and each operation is journaled and fsynced as durable intent
+    before its POST is sent.
+    """
     require(evidence is not None, "Apply requires reviewed backup/recovery evidence")
     plan, state = build_plan(api, services, reviewed, stage, evidence)
     require(
@@ -590,13 +620,12 @@ def apply_plan(
     record = {"sha256": plan["sha256"], "status": "in-progress"}
     atomic_json(run / "run.json", record)
     try:
-        # Second complete fresh snapshot immediately before first write.
         require(hashes(snapshot(api)) == hashes(state), "Baseline drift before apply")
         operations = cast("list[Record]", plan["operations"])
         for index, operation in enumerate(operations, 1):
             entry: dict[str, object] = {"operation": operation, "status": "pending"}
             path = run / f"{index:02d}.json"
-            atomic_json(path, entry)  # durable intent BEFORE sending POST
+            atomic_json(path, entry)
             created = api(
                 cast("str", operation["method"]),
                 cast("str", operation["path"]),
@@ -649,7 +678,11 @@ def apply_plan(
 
 
 def main() -> int:
-    """Plan, check, or apply the requested preparation stage under the local lock."""
+    """Plan, check, or apply the requested preparation stage under the local lock.
+
+    The printed plan carries only the request allowlist and hashes, never an
+    API response.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("action", choices=("plan", "check", "apply"), default="plan", nargs="?")
@@ -679,7 +712,6 @@ def main() -> int:
             print(f"PASS: {count} verified create requests; no assignments or native rollout")
             return 0
         plan, _ = build_plan(api, services, reviewed, args.stage, evidence)
-        # Only the request allowlist and hashes, never an API response.
         print(json.dumps(plan, indent=2))
         return int(args.action == "check" and bool(plan["operations"]))
 
@@ -688,7 +720,6 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (RuntimeError, OSError, KeyError, ValueError, TypeError, AttributeError):
-        # Sanitized fixed text also covers malformed/untrusted API/input values.
         message = (
             "Preparation stopped: private input/API/schema/drift/approval or journal "
             "failure; inspect locally, never replay configure.py"
