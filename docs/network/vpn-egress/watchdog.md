@@ -209,3 +209,13 @@ the same read-only directory. This second permit applies only to x-ui. Do not
 create it as an installation side effect or infer a grant from its absence.
 It is an admission signal, not the lifetime flock or coordinator. Existing
 ungated Pods ignore it and must be positively retired before native starts.
+
+First migration: a closed permit (`writer-cluster.held`, NL `2049:140386`)
+was created exclusively by `ansible/scripts/nl-prepare-held-writer-permit.py`.
+No open `writer-cluster` grant exists. The legacy Pod still owns the live DB;
+the legacy and staged executable SHA-256 matched. The held file is not proof
+of old-owner exit. Do not remove/recreate it or use the ordinary native-to-Pod
+return as the initial grant. A Git change enabling the interlock on the existing
+Recreate Deployment alone would take down the old Pod before the gated Pod
+can pass readiness. Stage an exact retirement and bounded recovery executor
+before changing that Deployment. Never withdraw the shared Traefik signal.
