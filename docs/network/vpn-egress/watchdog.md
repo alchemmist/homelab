@@ -269,3 +269,14 @@ test instead failed at 226/NAMESPACE before executing the launcher. Replaced
 that directive with ConditionPathExists; a missing socket now skips the unit
 (ConditionResult=no, inactive, MainPID=0). The mandatory socket bind and the
 launcher's lock/peer protocol still apply; existence is not an exec grant.
+
+Commissioning on NL: the legacy unit is a real fragment in `/etc/systemd/system`,
+not a vendor unit that can simply be overlaid with `systemctl mask`. Under the
+watchdog mutex with its timer paused, exchanged the checksum- and inode-pinned
+inactive legacy fragment with a `/dev/null` symlink via `RENAME_EXCHANGE`,
+fsynced the directory, and verified masked LoadState and UnitFileState. Restored
+the exact inode and gated ExecStart, confirmed both native units inactive, same
+Pod and K3s PID, then resumed the timer. The hold was not left in place. A
+broad job-list precheck stopped before any exchange; inspection of the specific
+watchdog, writer, caddy and timer Job properties preceded the actual operation.
+No workload withdrawal or permit publication occurred.
