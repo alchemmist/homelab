@@ -88,7 +88,7 @@ def main() -> None:
         message = "disposable guest root required"
         raise RuntimeError(message)
     os.umask(0o077)
-    watchdog = runpy.run_path("/run/writer-controller.py")["Watchdog"]
+    watchdog_class = runpy.run_path("/run/writer-controller.py")["Watchdog"]
     config = Path("/etc/homelab-vpn-failover/transition.ssh")
     config.parent.mkdir(exist_ok=True)
     k = [
@@ -298,7 +298,7 @@ def main() -> None:
                 break
             time.sleep(0.05)
 
-        class FixtureTimer(watchdog):
+        class FixtureTimer(watchdog_class):
             def _voter_tick(self):
                 return self.coordinated_return(workload_transfer=handback)
 
