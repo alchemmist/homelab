@@ -180,3 +180,14 @@ ticks. On an ownership hold `previous_owner_exit` distinguishes a confirmed
 terminal CRI record from missing/unverified evidence. This field is diagnostic
 only: a dead old container says nothing about a waiting or newly serving
 replacement. Observer failure cannot add credit to `direct_refusals`.
+
+NL partial commissioning: the inactive primary has the drop-in recorded in
+`ansible/files/nl-writer-commissioning/20-writer-interlock.conf`. It adds the
+verified DB-idle prestart without clearing the original full-fence prestart,
+and executes the lifetime gate with the commissioned read-only bind paths.
+Its prestart references a root-owned pinned release: do not clean this release
+or enable the role's final interlock independently. The watchdog timer was
+paused around the unit installation only and resumed after verifying the same
+Pod process and K3s PID. This does not admit native with K3s running. Do not
+start this unit to test the installation. Do not roll out the Pod command
+until stale replacement denial, local withdrawal and rollback are ready.
