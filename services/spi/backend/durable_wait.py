@@ -148,7 +148,11 @@ class WaitOwners:
     def defer(
         self, owner: dict[str, object], code: object, retry_after: float, now: float
     ) -> dict[str, object]:
-        """Admit one bounded LLM deferral on a live owner, or keep the old wait."""
+        """Admit one bounded LLM deferral on a live owner, or keep the old wait.
+
+        An owner already in the waiting phase keeps its wait as-is: a lost HTTP
+        response cannot extend the wait.
+        """
         self._time(now)
         if code != "LLM_ADMISSION_DEFERRED":
             msg = "UNSAFE_WAIT_ERROR"
@@ -164,7 +168,7 @@ class WaitOwners:
             row = self._checked(c, owner, now)
             if row["phase"] == "waiting":
                 waiting: dict[str, object] = dict(row)
-                return waiting  # Lost HTTP response cannot extend the wait.
+                return waiting
             due = now + max(MIN_DURABLE_WAIT_SECONDS, retry_after + 2)
             if due + WAIT_GRACE_SECONDS >= row["deadline"]:
                 msg = "WAIT_DEADLINE_EXCEEDED"
