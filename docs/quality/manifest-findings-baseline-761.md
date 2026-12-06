@@ -113,6 +113,60 @@ the `vpn-transit` 8443 discussion to `traefik-edge` and never checked the templa
 The ports match. Kept here because the mistake is exactly the failure mode this
 baseline exists to prevent.
 
+## `env-value-from` and `read-secret-from-env-var` are the top two, and they are not the same check
+
+These two rules contribute 104 + 125 = **229 of the 761** findings (30%), so they
+dominate the report. Earlier notes lumped them together as "env/secret false
+positives". They are different checks, they measure different things, and both are
+structurally un-fixable in this harness — which is worth stating exactly, because
+"false positive" undersells it.
+
+**`env-value-from` is a dangling-reference check, not a secret check.** Verified with
+a two-container fixture in one render: a `configMapKeyRef` pointing at a ConfigMap
+that *is* in the same render produced **no** finding; the same ref pointing at a
+ConfigMap that is *absent* produced
+`"referring to an unknown config map"`.
+`ci/quality/charts.py:render()` runs `helm template` on **one chart at a time**, so
+the Secrets and ConfigMaps these workloads consume — all created outside the chart
+(SOPS, external-secrets, or a sibling release) — are never in the render scope.
+Every `secretKeyRef`/`configMapKeyRef` is therefore "unknown" by construction. The
+104 findings collapse to 40 workload-containers (histogram 1×19 up to 9 for grafana)
+precisely because it fires per unresolved reference.
+
+**`read-secret-from-env-var` is the real design signal.** It fires on
+`environment variable "X" in container "c" uses SecretKeyRef` — it is telling you the
+app takes a secret through `env`, not a mounted file. The remediation ("rewrite
+application code to read secrets from mounted secret files") is upstream's, not
+ours: litellm, authentik and pr-agent read `OPENAI__KEY`, `GITHUB__PRIVATE_KEY` etc.
+from the environment because that is the contract those images ship. It is 125
+findings over 46 workload-containers (up to 17 for litellm).
+
+The structural facts, counted:
+
+- **40** workload-containers trip **both** rules (they use `secretKeyRef`, so the
+  ref is dangling *and* it is a secret-in-env).
+- **0** containers trip `env-value-from` **without** `read-secret-from-env-var` —
+  every one of the 40 `env-value-from` containers also uses `SecretKeyRef`, proving
+  each dangling ref is a secret/config that lives outside the chart, none is a
+  genuine typo'd in-chart reference.
+- **6** containers trip only `read-secret-from-env-var` (46 total − 40 shared) — a
+  secret `env` whose ref *does* resolve in-render (so not dangling), the pure
+  "should be a mounted file" subset.
+
+Why 5 new plain env vars in pr-agent (`88329abf7`→`c5ac9f451`, five
+`PR_REVIEWER__*="true"/"false"` literals) moved the total **0→0**: neither rule reads
+`value:` strings. `env-value-from` only inspects `valueFrom` refs and
+`read-secret-from-env-var` only `SecretKeyRef`; a bare literal is invisible to both.
+That is the mechanism, not a coincidence.
+
+**Consequence for the owner decision.** 229 findings cannot be driven to zero without
+either (a) teaching the harness to render cross-release secret/config dependencies it
+deliberately excludes, or (b) rewriting upstream application contracts. Neither is a
+chart edit. The `env-value-from` half (104) is arguably a harness-scope artifact and a
+legitimate candidate for a scope annotation; the `read-secret-from-env-var` half (125)
+is a genuine, accepted application design choice. They should not be dispositioned as
+one bucket.
+
 ## `unset-cpu/memory-requirements` is a real single authority, verified
 
 The claim in
