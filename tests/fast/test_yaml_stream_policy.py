@@ -28,3 +28,20 @@ def test_new_document_after_explicit_end_requires_separator(
     findings, targets = check_yaml([str(path)])
     assert targets == 1
     assert [finding["ruleId"] for finding in findings] == ["yaml-syntax"]
+
+
+def test_trailing_comments_are_not_scalar_content(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reject trailing comments but not hash characters in scalar values."""
+    path = tmp_path / "sample.yaml"
+    path.write_text(
+        '# heading\nvalue: plain#text  # trailing\nquoted: "# value"\nbody: |-  # trailing\n  # literal data\n'
+    )
+    monkeypatch.setattr("ci.quality.common.ROOT", tmp_path)
+    findings, _ = check_yaml([str(path)])
+    assert [
+        item["location"]["startLine"]
+        for item in findings
+        if item["ruleId"] == "yaml-inline-comment"
+    ] == [2, 4]

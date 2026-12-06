@@ -5,6 +5,9 @@ from __future__ import annotations
 from importlib import import_module
 from typing import TYPE_CHECKING, Protocol, cast
 
+from yaml.tokens import ScalarToken
+from yamllint import parser
+
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
@@ -16,8 +19,7 @@ from ci.quality.runner import run
 
 
 def yaml_targets(names: list[str]) -> list[str]:
-    # Helm and Ansible templates are Go/Jinja text, not YAML documents.
-    """Execute yaml_targets."""
+    """Select YAML documents, excluding unrendered templates."""
     return [
         p
         for p in names
@@ -51,22 +53,41 @@ class _YamlLintConfigModule(Protocol):
     YamlLintConfig: _YamlLintConfigFactory
 
 
+def inline_comment_lines(source: str) -> Iterator[int]:
+    """Find trailing comments, including comments on block scalar headers."""
+    for item in parser.token_or_comment_generator(source):
+        if isinstance(item, parser.Comment):
+            if item.is_inline():
+                yield item.line_no
+        elif isinstance(item.curr, ScalarToken) and item.curr.style in ("|", ">"):
+            start = item.curr.start_mark.index
+            end = source.find("\n", start, item.curr.end_mark.index)
+            if "#" in source[start : item.curr.end_mark.index if end < 0 else end]:
+                yield item.line_no
+
+
 def check_yaml(names: list[str]) -> tuple[list[Finding], int]:
     """Run the yaml linter and return findings and target count."""
     linter = cast("_YamllintLinterModule", import_module("yamllint.linter"))
     config_module = cast("_YamlLintConfigModule", import_module("yamllint.config"))
     config = config_module.YamlLintConfig(file=str(ROOT / "ci/quality/yamllint.yaml"))
     files = yaml_targets(names)
-    result = [
-        finding(
-            "yaml-" + (item.rule or "syntax"),
-            path,
-            item.line,
-            "YAML " + (item.rule or "syntax") + ": " + item.desc,
+    result = []
+    for path in files:
+        source = (ROOT / path).read_text()
+        result.extend(
+            finding(
+                "yaml-" + (item.rule or "syntax"),
+                path,
+                item.line,
+                "YAML " + (item.rule or "syntax") + ": " + item.desc,
+            )
+            for item in linter.run(source, config, filepath=path)
         )
-        for path in files
-        for item in linter.run((ROOT / path).read_text(), config, filepath=path)
-    ]
+        result.extend(
+            finding("yaml-inline-comment", path, line, "Remove the trailing YAML comment.")
+            for line in inline_comment_lines(source)
+        )
     return result, len(files)
 
 
