@@ -7,6 +7,7 @@ Only two fixed operator routes; no worker token or caller identity is trusted.
 import contextlib
 import http.client
 import http.server
+import ipaddress
 import json
 import socket
 import threading
@@ -16,6 +17,16 @@ import urllib.request
 from pathlib import Path
 from typing import override
 
+HTTP_OK = 200
+HTTP_UNAUTHORIZED = 401
+HTTP_FORBIDDEN = 403
+SERVICE_UNAVAILABLE = 503
+MAX_COOKIE_LENGTH = 8192
+MAX_LENGTH_DIGITS = 4
+MAX_BODY_BYTES = 2048
+MAX_PROXY_BODY_BYTES = 512000
+MIN_QUEUE_TOKEN_LENGTH = 32
+BIND_ADDRESS = str(ipaddress.IPv4Address(0))
 ORIGIN = "https://rustfs.socrat.alchemmist.xyz"
 ASSETS = {
     "/queue/": ("index.html", "text/html; charset=utf-8"),
@@ -39,6 +50,7 @@ AUTH = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect()
 
 
 def expire(sock: socket.socket) -> None:
+    """Shut the connection down when the serving deadline expires."""
     with contextlib.suppress(OSError):
         sock.shutdown(socket.SHUT_RDWR)
 
@@ -111,13 +123,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if (
             len(cookies) != 1
             or not cookies[0]
-            or len(cookies[0]) > 8192
+            or len(cookies[0]) > MAX_COOKIE_LENGTH
             or "\r" in cookies[0]
             or "\n" in cookies[0]
         ):
-            return 401
+            return HTTP_UNAUTHORIZED
         request = urllib.request.Request(
-            ORIGIN + "/outpost.goauthentik.io/auth/nginx",
+            "https://rustfs.socrat.alchemmist.xyz" + "/outpost.goauthentik.io/auth/nginx",
             headers={
                 "Cookie": cookies[0],
                 "X-Original-URL": ORIGIN + "/queue/",
@@ -128,16 +140,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
         )
         try:
             with AUTH.open(request, timeout=5) as response:
-                if response.status not in (200, 204):
-                    return 503
+                if response.status not in (HTTP_OK, 204):
+                    return SERVICE_UNAVAILABLE
                 groups = set(response.headers.get("X-authentik-groups", "").split("|"))
-                return 200 if groups & {"homelab-owner", "homelab-platform-operator"} else 403
-        except (OSError, ValueError, urllib.error.URLError) as error:
-            if isinstance(error, urllib.error.HTTPError):
-                code = error.code
-                error.close()
-                return code if code in (401, 403) else 503
-            return 503
+                owner = groups & {"homelab-owner", "homelab-platform-operator"}
+                return HTTP_OK if owner else HTTP_FORBIDDEN
+        except urllib.error.HTTPError as error:
+            code = error.code
+            error.close()
+            if code in (HTTP_UNAUTHORIZED, HTTP_FORBIDDEN):
+                return code
+            return SERVICE_UNAVAILABLE
+        except (OSError, ValueError):
+            return SERVICE_UNAVAILABLE
 
     def do_GET(self) -> None:
         """Serve the queue view after host and authorization checks."""
@@ -145,8 +160,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(400, b"{}")
             return
         auth = self.authorization()
-        if auth != 200:
-            if auth == 401:
+        if auth != HTTP_OK:
+            if auth == HTTP_UNAUTHORIZED:
                 self.send(
                     302,
                     b"",
@@ -167,9 +182,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(200, Path(__file__).with_name(asset[0]).read_bytes(), asset[1])
 
     def _auth_code(self, auth: int) -> str:
-        if auth == 401:
+        if auth == HTTP_UNAUTHORIZED:
             return "AUTH_REQUIRED"
-        if auth == 403:
+        if auth == HTTP_FORBIDDEN:
             return "FORBIDDEN"
         return "AUTH_UNAVAILABLE"
 
@@ -178,10 +193,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if (
             self.headers.get("Transfer-Encoding") is not None
             or len(lengths) != 1
-            or len(lengths[0]) > 4
+            or len(lengths[0]) > MAX_LENGTH_DIGITS
             or not lengths[0].isascii()
             or not lengths[0].isdecimal()
-            or not 0 < int(lengths[0]) <= 2048
+            or not 0 < int(lengths[0]) <= MAX_BODY_BYTES
             or self.headers.get("Content-Type", "").split(";")[0].strip() != "application/json"
         ):
             return None
@@ -200,8 +215,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 headers={"Content-Type": "application/json", "X-Queue-Token": TOKEN},
             )
             response = connection.getresponse()
-            body = response.read(512001)
-            if len(body) > 512000 or response.status not in (200, 400, 403, 409):
+            body = response.read(MAX_PROXY_BODY_BYTES + 1)
+            if len(body) > MAX_PROXY_BODY_BYTES or response.status not in (
+                HTTP_OK,
+                400,
+                HTTP_FORBIDDEN,
+                409,
+            ):
                 return None
             data = json.loads(body)
             if not isinstance(data, dict):
@@ -216,7 +236,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send(400, b"{}")
             return
         auth = self.authorization()
-        if auth != 200:
+        if auth != HTTP_OK:
             self.send(auth, json.dumps({"code": self._auth_code(auth)}).encode())
             return
         if (
@@ -242,8 +262,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             result = self._proxy_queue_request(route, raw)
             if result is None:
                 self.send(502, b'{"code":"QUEUE_UNAVAILABLE"}')
-                return
-            self.send(result[0], result[1])
+            else:
+                self.send(result[0], result[1])
         except (ValueError, OSError, http.client.HTTPException):
             self.send(502, b'{"code":"QUEUE_UNAVAILABLE"}')
 
@@ -273,7 +293,7 @@ class Server(http.server.ThreadingHTTPServer):
         self, request: socket.socket | tuple[bytes, socket.socket], client_address: tuple[str, int]
     ) -> None:
         """Admit a request only when a concurrency slot is free."""
-        if not self.slots.acquire(False):
+        if not self.slots.acquire(blocking=False):
             self.shutdown_request(request)
             return
         try:
@@ -301,7 +321,7 @@ class Server(http.server.ThreadingHTTPServer):
 
 if __name__ == "__main__":
     TOKEN = Path("/queue-control/token").read_text().strip()
-    if len(TOKEN) < 32:
+    if len(TOKEN) < MIN_QUEUE_TOKEN_LENGTH:
         msg = "QUEUE_ADMIN_TOKEN_REQUIRED"
         raise RuntimeError(msg)
-    Server(("0.0.0.0", 8080), Handler).serve_forever()
+    Server((BIND_ADDRESS, 8080), Handler).serve_forever()

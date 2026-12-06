@@ -1,0 +1,3 @@
+from pathlib import Path
+
+def configure_monori(root: Path, api: object) -> str: ...

@@ -1,0 +1,3 @@
+"""Typed surface of the steward QA video encoder module."""
+
+def encode(frames: object, binary: str = "/encoder/ffmpeg") -> bytes: ...

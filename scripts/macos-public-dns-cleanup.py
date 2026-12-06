@@ -9,6 +9,7 @@ import os
 import plistlib
 import shutil
 import subprocess
+from collections.abc import Sequence
 from pathlib import Path
 from typing import TypedDict
 
@@ -25,7 +26,13 @@ class FileRecord(TypedDict):
 
 LABEL = "xyz.alchemmist.wiki-resolver"
 STATE = Path("/var/db/homelab-public-dns-cleanup")
-PRIVATE = "nameserver 10.250.0.2\nnameserver 10.250.0.3\nnameserver 10.250.0.1\ntimeout {timeout}\noptions attempts:1\n"
+PRIVATE = (
+    "nameserver 10.250.0.2\n"
+    "nameserver 10.250.0.3\n"
+    "nameserver 10.250.0.1\n"
+    "timeout {timeout}\n"
+    "options attempts:1\n"
+)
 PUBLIC = "nameserver 1.1.1.1\nnameserver 9.9.9.9\ntimeout 2\noptions attempts:2\n"
 DOMAINS = [
     "socrat.alchemmist.xyz",
@@ -46,16 +53,21 @@ SCRIPT = Path("/usr/local/libexec/socrat-wiki-resolver")
 MARKER = Path("/var/db/socrat-wiki-resolver-owned")
 
 
-def need(ok, message) -> None:
+def need(ok: object, message: str) -> None:
+    """Enforce a reviewed precondition, failing with the given message."""
     if not ok:
         raise RuntimeError(message)
 
 
-def run(argv, **kwargs) -> subprocess.CompletedProcess[bytes]:
-    return subprocess.run(argv, capture_output=True, check=False, **kwargs)
+def run(
+    argv: Sequence[str | bytes], *, stdin: bytes | None = None
+) -> subprocess.CompletedProcess[bytes]:
+    """Run one reviewed tool capturing output; never raise on exit codes."""
+    return subprocess.run(argv, capture_output=True, check=False, input=stdin)
 
 
 def loaded() -> bool:
+    """Report whether the owned restorer launch daemon is currently loaded."""
     r = run(["/bin/launchctl", "print", "system/" + LABEL])
     need(
         r.returncode == 0 or b"Could not find service" in r.stderr,
@@ -64,8 +76,9 @@ def loaded() -> bool:
     return r.returncode == 0
 
 
-def baseline(expected_pid) -> dict[str, object]:
-    r = run(["/usr/sbin/scutil"], input=b"show State:/Network/Global/DNS\nquit\n")
+def baseline(expected_pid: int) -> dict[str, object]:
+    """Record the global DNS digest and Tunnelblick process identities."""
+    r = run(["/usr/sbin/scutil"], stdin=b"show State:/Network/Global/DNS\nquit\n")
     need(r.returncode == 0, "Cannot read global DNS baseline")
     p = run(["/bin/ps", "-axo", "pid=,comm="])
     need(p.returncode == 0, "Cannot inspect VPN process identity")
@@ -84,7 +97,8 @@ def baseline(expected_pid) -> dict[str, object]:
     }
 
 
-def fingerprint(path) -> FileRecord:
+def fingerprint(path: Path) -> FileRecord:
+    """Fingerprint one owned file and refuse any unsafe type or permission."""
     need(path.is_file() and not path.is_symlink(), "Unsafe owned-file type")
     s = path.stat()
     need(s.st_uid == 0 and not s.st_mode & 0o022, "Unsafe owned-file permissions")
@@ -98,7 +112,8 @@ def fingerprint(path) -> FileRecord:
 
 
 def files() -> list[FileRecord]:
-    selected = []
+    """Inventory exactly the previously owned resolver/restorer artifacts."""
+    selected: list[FileRecord] = []
     directory = Path("/etc/resolver")
     need(not directory.is_symlink(), "Unsafe resolver directory")
     for name in DOMAINS:
@@ -130,9 +145,8 @@ def files() -> list[FileRecord]:
             )
         elif name == "n8n.socrat.alchemmist.xyz":
             need(
-                text
-                == "# Public n8n HTTPS must not depend on private VPN DNS. Authentik remains required.\n"
-                + PUBLIC,
+                text == "# Public n8n HTTPS must not depend on private VPN DNS."
+                " Authentik remains required.\n" + PUBLIC,
                 "Foreign n8n resolver",
             )
         else:
@@ -168,6 +182,7 @@ def files() -> list[FileRecord]:
 
 
 def main() -> None:
+    """Plan or apply the retirement of exactly the owned per-domain resolvers."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--expected-tunnelblick-pid", type=int, required=True)
     p.add_argument("--apply", action="store_true")

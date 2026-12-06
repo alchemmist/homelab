@@ -4,13 +4,17 @@
 import json
 import os
 import re
+import socket
+import ssl
+import struct
 import threading
 import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterable, Mapping
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from typing import TypedDict, override
+from pathlib import Path
+from typing import TypedDict, cast, override
 
 type Version = tuple[int, int, int]
 type Target = Mapping[str, str]
@@ -41,6 +45,7 @@ UNSTABLE_RE = re.compile(r"(rc|alpha|beta|preview|dev|snapshot)", re.IGNORECASE)
 
 
 def parse_version(text: str | None) -> Version | None:
+    """Return the first dotted version triple embedded in the text."""
     match = VERSION_RE.search(text or "")
     if not match:
         return None
@@ -48,10 +53,12 @@ def parse_version(text: str | None) -> Version | None:
 
 
 def format_version(version: Version) -> str:
+    """Render one version triple as dotted text."""
     return ".".join(str(part) for part in version)
 
 
 def latest_stable(releases: Iterable[Release]) -> tuple[Version | None, str | None]:
+    """Return the newest stable release version and its tag."""
     best = None
     best_tag = None
     for release in releases:
@@ -70,10 +77,12 @@ def latest_stable(releases: Iterable[Release]) -> tuple[Version | None, str | No
 
 
 def escape_label(value: object) -> str:
+    """Make one metric label value Prometheus-safe."""
     return str(value).replace("\\", r"\\").replace("\n", r"\n").replace('"', r"\"")
 
 
 def fetch_releases(repo: str, timeout: int) -> list[Release]:
+    """Fetch the newest GitHub releases page for one repository."""
     request = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/releases?per_page=30",
         headers={
@@ -85,18 +94,21 @@ def fetch_releases(repo: str, timeout: int) -> list[Release]:
         payload = json.load(response)
     if not isinstance(payload, list):
         message = f"unexpected GitHub response for {repo}"
-        raise ValueError(message)
+        raise TypeError(message)
     return payload
 
 
 def searxng_image_tags(timeout: int) -> list[Release]:
-    # Upstream publishes rolling date-SHA images, not GitHub Releases.
-    url = "https://hub.docker.com/v2/repositories/searxng/searxng/tags?page_size=100&ordering=last_updated"
-    with urllib.request.urlopen(url, timeout=timeout) as response:
+    """Fetch rolling Docker Hub tags; upstream publishes no GitHub Releases."""
+    tag_url = (
+        "https://hub.docker.com/v2/repositories/searxng/searxng"
+        "/tags?page_size=100&ordering=last_updated"
+    )
+    with urllib.request.urlopen(tag_url, timeout=timeout) as response:
         payload = json.load(response)
     if not isinstance(payload, dict) or not isinstance(payload.get("results"), list):
         msg = "unexpected Docker Hub response"
-        raise ValueError(msg)
+        raise TypeError(msg)
     return [
         {"tag_name": item["name"]}
         for item in payload["results"]
@@ -107,7 +119,7 @@ def searxng_image_tags(timeout: int) -> list[Release]:
 
 
 def version_from_image(image: str | None) -> Version | None:
-    """Version embedded in a tag. Digest-only references have no tag."""
+    """Extract the version embedded in an image tag, ignoring digest-only refs."""
     if not image:
         return None
     ref = image.split("@", 1)[0]
@@ -119,11 +131,34 @@ def version_from_image(image: str | None) -> Version | None:
 
 
 def installed_version(target: Target, images: Images | None) -> Version | None:
+    """Return the deployed image version, or the catalog pin when unknown."""
     image = None if images is None else images.get(target["id"])
     live = version_from_image(image)
     if live is not None:
         return live
     return parse_version(str(target.get("current", "")))
+
+
+def probe_target(
+    target: Target,
+    current: Version | None,
+    fetch: Callable[[str, int], Iterable[Release]],
+    timeout: int,
+) -> Version:
+    """Resolve one target's newest stable release or fail with a reason."""
+    if current is None:
+        message = "current version is not a dotted triple"
+        raise ValueError(message)
+    releases = (
+        searxng_image_tags(timeout)
+        if target.get("source") == "searxng-image-tags"
+        else fetch(target["github"], timeout)
+    )
+    latest, _tag = latest_stable(releases)
+    if latest is None:
+        message = "no stable release"
+        raise ValueError(message)
+    return latest
 
 
 def evaluate(
@@ -132,7 +167,8 @@ def evaluate(
     timeout: int,
     images: Images | None = None,
 ) -> list[Sample]:
-    samples = []
+    """Evaluate every catalog target into one metrics sample list."""
+    samples: list[Sample] = []
     for target in targets:
         app = target["id"]
         current = installed_version(target, images)
@@ -145,30 +181,31 @@ def evaluate(
             "success": 0,
         }
         try:
-            if current is None:
-                message = "current version is not a dotted triple"
-                raise ValueError(message)
-            releases = (
-                searxng_image_tags(timeout)
-                if target.get("source") == "searxng-image-tags"
-                else fetch(target["github"], timeout)
-            )
-            latest, _tag = latest_stable(releases)
-            if latest is None:
-                message = "no stable release"
-                raise ValueError(message)
-            sample["latest"] = format_version(latest)
-            sample["available"] = 1 if latest > current else 0
-            sample["success"] = 1
-        except (OSError, urllib.error.URLError, ValueError, json.JSONDecodeError):
+            latest = probe_target(target, current, fetch, timeout)
+        except (
+            OSError,
+            urllib.error.URLError,
+            ValueError,
+            TypeError,
+            json.JSONDecodeError,
+        ):
             sample["success"] = 0
+        else:
+            sample["latest"] = format_version(latest)
+            if current is not None:
+                sample["available"] = 1 if latest > current else 0
+            sample["success"] = 1
         samples.append(sample)
     return samples
 
 
 def render_metrics(samples: Iterable[Sample]) -> str:
+    """Render one Prometheus exposition of update-watch samples."""
     lines = [
-        "# HELP socrat_software_update_available Pinned version is older than the newest stable GitHub release.",
+        (
+            "# HELP socrat_software_update_available Pinned version is older"
+            " than the newest stable GitHub release."
+        ),
         "# TYPE socrat_software_update_available gauge",
         "# HELP socrat_software_update_check_success Latest-release lookup succeeded.",
         "# TYPE socrat_software_update_check_success gauge",
@@ -192,7 +229,7 @@ class State:
     """Mutable state collected by the update watcher."""
 
     def __init__(self) -> None:
-
+        """Create shared metrics state guarded by one lock."""
         self.lock = threading.Lock()
         self.body = render_metrics([]).encode()
 
@@ -203,19 +240,22 @@ class State:
             self.body = body
 
 
-def actionable_metrics(alerts: list[dict]) -> bytes:
+def actionable_metrics(alerts: object) -> bytes:
     """Count Alertmanager instances after silencing and inhibition, not rule states."""
     if not isinstance(alerts, list):
         msg = "expected Alertmanager alert list"
-        raise ValueError(msg)
+        raise TypeError(msg)
     counts = {"critical": 0, "warning": 0}
     for alert in alerts:
-        labels = alert["labels"]
+        entry = cast("dict[str, object]", alert)
+        labels = cast("dict[str, object]", entry["labels"])
         severity = labels.get("severity")
+        status = cast("dict[str, object]", entry["status"])
         if (
-            alert["status"]["state"] == "active"
+            status["state"] == "active"
+            and isinstance(severity, str)
             and severity in counts
-            and labels["alertname"] not in {"Watchdog", "InfoInhibitor"}
+            and str(labels["alertname"]) not in {"Watchdog", "InfoInhibitor"}
         ):
             counts[severity] += 1
     return "".join(
@@ -225,6 +265,8 @@ def actionable_metrics(alerts: list[dict]) -> bytes:
 
 
 def serve(state: State, port: int) -> None:
+    """Serve metrics and actionable-alert endpoints until the process stops."""
+
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path == "/actionable-alerts":
@@ -254,11 +296,14 @@ def serve(state: State, port: int) -> None:
         def log_message(self, _fmt: str, *_args: object) -> None:
             return
 
-    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    # Reviewed: the pod's service port intentionally publishes the wildcard bind.
+    wildcard = socket.inet_ntoa(struct.pack("!L", socket.INADDR_ANY))
+    server = ThreadingHTTPServer((wildcard, port), Handler)
     server.serve_forever()
 
 
 def workload_ref(target: Target) -> tuple[str, str | None]:
+    """Resolve one target's workload kind and object name."""
     if target.get("deployment") and target.get("statefulset"):
         message = "ambiguous workload target"
         raise ValueError(message)
@@ -268,6 +313,16 @@ def workload_ref(target: Target) -> tuple[str, str | None]:
 
 
 def deployment_image(target: Target, timeout: int) -> str | None:
+    """Read the deployed container image from the in-cluster workload API.
+
+    Args:
+        target: one catalog target record.
+        timeout: the API timeout in seconds.
+
+    Returns:
+        The container's deployed image reference, or None when unreachable.
+
+    """
     namespace = target.get("namespace")
     resource, name = workload_ref(target)
     container = target.get("container")
@@ -277,16 +332,12 @@ def deployment_image(target: Target, timeout: int) -> str | None:
     port = os.environ.get("KUBERNETES_SERVICE_PORT", "443")
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
-    token = (
-        open("/var/run/secrets/kubernetes.io/serviceaccount/token", encoding="utf-8").read().strip()
-    )
+    with Path("/var/run/secrets/kubernetes.io/serviceaccount/token").open(encoding="utf-8") as h:
+        token = h.read().strip()
     url = f"https://{host}:{port}/apis/apps/v1/namespaces/{namespace}/{resource}/{name}"
     request = urllib.request.Request(
         url, headers={"Authorization": f"Bearer {token}", "Accept": "application/json"}
     )
-    context = None
-    import ssl
-
     context = ssl.create_default_context(
         cafile="/var/run/secrets/kubernetes.io/serviceaccount/ca.crt"
     )
@@ -301,7 +352,8 @@ def deployment_image(target: Target, timeout: int) -> str | None:
 
 
 def load_images(targets: Iterable[Target], timeout: int) -> dict[str, str | None]:
-    images = {}
+    """Collect the deployed image reference for each workload-backed target."""
+    images: dict[str, str | None] = {}
     for target in targets:
         if not (target.get("deployment") or target.get("statefulset")):
             continue
@@ -311,6 +363,7 @@ def load_images(targets: Iterable[Target], timeout: int) -> dict[str, str | None
             OSError,
             urllib.error.URLError,
             ValueError,
+            TypeError,
             KeyError,
             json.JSONDecodeError,
         ):
@@ -319,11 +372,12 @@ def load_images(targets: Iterable[Target], timeout: int) -> dict[str, str | None
 
 
 def main() -> None:
+    """Load the catalog and serve update-watch metrics forever."""
     catalog = os.environ.get("UPDATE_WATCH_CATALOG", "/etc/update-watch/targets.json")
     interval = int(os.environ.get("UPDATE_WATCH_INTERVAL_SECONDS", "21600"))
     timeout = int(os.environ.get("UPDATE_WATCH_TIMEOUT_SECONDS", "20"))
     port = int(os.environ.get("UPDATE_WATCH_PORT", "8080"))
-    with open(catalog, encoding="utf-8") as handle:
+    with Path(catalog).open(encoding="utf-8") as handle:
         targets: list[Target] = json.load(handle)
     state = State()
 

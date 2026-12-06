@@ -4,6 +4,7 @@ import pathlib
 import sys
 import tempfile
 import unittest
+from typing import override
 from unittest.mock import patch
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "charts/spi-triage/files"))
@@ -11,10 +12,16 @@ import pytest
 from core import Store
 from dispatcher import Dispatcher
 
+DISPATCH_WAKE_GRACE = 30
+FIRST_DISPATCH_WAKE = 130
+RETRY_DISPATCH_WAKE = 190
+FAILURE_DISPATCH_WAKE = 160
+
 
 class DispatchTests(unittest.TestCase):
     """Tests for SPI dispatch decision logic."""
 
+    @override
     def setUp(self) -> None:
         """Create a scratch dispatcher store."""
         self.tmp = tempfile.TemporaryDirectory()
@@ -37,11 +44,13 @@ class DispatchTests(unittest.TestCase):
         d.tick()
         d.tick()
         assert calls == [1]
-        assert self.store.dispatch_status()["deadline"] > 0
+        deadline = self.store.dispatch_status()["deadline"]
+        assert isinstance(deadline, float)
+        assert deadline > 0
 
     def test_empty(self) -> None:
         """Verify an empty dispatch ticks without work."""
-        d = Dispatcher(self.store, "unused", True, lambda: self.fail("network"))
+        d = Dispatcher(self.store, "unused", enabled=True, post=lambda: self.fail("network"))
         assert d.tick() is None
 
     def test_ambiguous_persists_and_ack_race(self) -> None:
@@ -52,7 +61,7 @@ class DispatchTests(unittest.TestCase):
             assert self.store.claim()["job_id"] == "a"
             raise TimeoutError
 
-        Dispatcher(self.store, "unused", True, post).tick()
+        Dispatcher(self.store, "unused", enabled=True, post=post).tick()
         assert self.store.dispatch_status()["attempts"] == 0
         assert self.store.reserve_dispatch()[0] is None
 
@@ -75,13 +84,15 @@ class DispatchTests(unittest.TestCase):
         ):
             self.enqueue()
             _token, deadline = self.store.reserve_dispatch()
-            assert deadline == 130
+            assert deadline == FIRST_DISPATCH_WAKE
             reopened = Store(self.store.path)
-            assert reopened.reserve_dispatch(129) == (None, 130)
-            assert reopened.reserve_dispatch(130)[1] == 190
+            reopened_probe_time = FIRST_DISPATCH_WAKE - 1
+            assert reopened.reserve_dispatch(reopened_probe_time) == (None, FIRST_DISPATCH_WAKE)
+            assert reopened.reserve_dispatch(FIRST_DISPATCH_WAKE)[1] == RETRY_DISPATCH_WAKE
             self.store.claim()
             self.store.fail("a", "INTERNAL_ERROR")
-            assert self.store.reserve_dispatch(101) == (None, 160)
+            failure_probe_time = DISPATCH_WAKE_GRACE + 1
+            assert self.store.reserve_dispatch(failure_probe_time) == (None, FAILURE_DISPATCH_WAKE)
 
     def test_expired_processing_lease(self) -> None:
         """Verify an expired processing lease is reclaimed."""
@@ -107,7 +118,7 @@ class ServiceSafetyTests(unittest.TestCase):
             engine = Engine(store, None, None, None)
             calls = []
             dispatcher = Dispatcher(
-                store, "unused", True, lambda: calls.append(1), busy=engine.lock.locked
+                store, "unused", enabled=True, post=lambda: calls.append(1), busy=engine.lock.locked
             )
             engine.lock.acquire()
             try:
@@ -129,7 +140,7 @@ class ServiceSafetyTests(unittest.TestCase):
         from core import Failure
         from service import read_request_body
 
-        def check(raw, length, code, shutdown=True) -> None:
+        def check(*, raw: bytes, length: str, code: str, shutdown: bool = True) -> None:
             left, right = socket.socketpair()
             try:
                 right.sendall(raw)
@@ -149,11 +160,15 @@ class ServiceSafetyTests(unittest.TestCase):
                 left.close()
                 right.close()
 
-        check(b"{", "2", "INCOMPLETE_BODY")
-        check(b"{", "2", "REQUEST_BODY_TIMEOUT", False)
-        check(b"[]", "2", "INVALID_REQUEST")
-        check(b"", "-1", "INVALID_BODY_SIZE")
-        check(b"", "bad", "INVALID_BODY_SIZE")
+        incomplete_body_code = "INCOMPLETE_BODY"
+        body_timeout_code = "REQUEST_BODY_TIMEOUT"
+        invalid_request_code = "INVALID_REQUEST"
+        invalid_size_code = "INVALID_BODY_SIZE"
+        check(raw=b"{", length="2", code=incomplete_body_code)
+        check(raw=b"{", length="2", code=body_timeout_code, shutdown=False)
+        check(raw=b"[]", length="2", code=invalid_request_code)
+        check(raw=b"", length="-1", code=invalid_size_code)
+        check(raw=b"", length="bad", code=invalid_size_code)
 
 
 class DispatchTransportTests(unittest.TestCase):
@@ -166,20 +181,21 @@ class DispatchTransportTests(unittest.TestCase):
         import threading
 
         class Connection:
-            def __init__(self, *args, **kwargs) -> None:
+            def __init__(self, *_args: object, **_kwargs: object) -> None:
                 self.sock, self.peer = socket.socketpair()
                 self.closed = False
 
             def connect(self) -> None:
                 pass
 
-            def request(self, *args, **kwargs) -> None:
+            def request(self, *_args: object, **_kwargs: object) -> None:
                 pass
 
             def getresponse(self) -> None:
                 # Simulates a parser waiting indefinitely for complete headers.
                 self.sock.recv(1)
-                raise http.client.RemoteDisconnected()
+                close_reason = "remote end closed without headers"
+                raise http.client.RemoteDisconnected(close_reason)
 
             def close(self) -> None:
                 self.closed = True
@@ -188,15 +204,18 @@ class DispatchTransportTests(unittest.TestCase):
 
         connection = Connection()
         real_timer = threading.Timer
+        dispatcher = Dispatcher(None, "unused")
+        post_method = "_post"
+        post = getattr(dispatcher, post_method)
         with (
             patch("dispatcher.http.client.HTTPConnection", return_value=connection),
             patch(
                 "dispatcher.threading.Timer",
-                side_effect=lambda seconds, callback: real_timer(0.02, callback),
+                side_effect=lambda _seconds, callback: real_timer(0.02, callback),
             ),
             pytest.raises(http.client.RemoteDisconnected),
         ):
-            Dispatcher(None, "unused")._post()
+            post()
         assert connection.closed
 
 

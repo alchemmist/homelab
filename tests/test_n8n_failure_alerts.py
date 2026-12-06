@@ -1,16 +1,35 @@
 """Tests for the n8n failure alert sync script."""
 
 import copy
+import importlib.util
 import json
 import subprocess
 import sys
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+import pytest
+
+if TYPE_CHECKING:
+    from typing import Protocol
+
+    class N8nApi(Protocol):
+        """Callable shape of the n8n API double used by bind."""
+
+        def __call__(self, method: str, path: str, body: object = None) -> dict[str, object]: ...
+
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/n8n"))
-import pytest
-import sync_failure_alerts as sync
+spec = importlib.util.spec_from_file_location(
+    "sync_failure_alerts", ROOT / "scripts/n8n/sync_failure_alerts.py"
+)
+if spec is None or spec.loader is None:
+    failure = "sync failure alerts helper missing or unloadable"
+    raise SystemExit(failure)
+sync = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(sync)
 
 TEMPLATE = json.loads((ROOT / "docs/n8n/workflow-failure-alerts.json").read_text())
 
@@ -31,10 +50,16 @@ def _text(value: object) -> str:
 class FailureAlertsTests(unittest.TestCase):
     """Run the n8n failure alert node against fake notifications."""
 
-    def notification(self, payload, handler="4321") -> dict[str, object]:
+    def notification(self, payload: dict[str, object], handler: str = "4321") -> dict[str, object]:
         """Run the alert template's JS code against a payload via node:vm."""
         code = TEMPLATE["nodes"][1]["parameters"]["jsCode"]
-        js = 'const vm=require("node:vm");const x=JSON.parse(process.argv[1]);const fn=vm.runInNewContext("(function(){"+x.code+"})",{items:[{json:x.payload}],$execution:{id:x.handler}});console.log(JSON.stringify(fn()));'
+        js = (
+            'const vm=require("node:vm");'
+            "const x=JSON.parse(process.argv[1]);"
+            'const fn=vm.runInNewContext("(function(){"+x.code+"})",'
+            "{items:[{json:x.payload}],$execution:{id:x.handler}});"
+            "console.log(JSON.stringify(fn()));"
+        )
         result: dict[str, object] = json.loads(
             subprocess.check_output(
                 [
@@ -72,7 +97,7 @@ class FailureAlertsTests(unittest.TestCase):
             _mapping(result["alert"])["fingerprint"]
             == _mapping(self.notification(p, "9999")["alert"])["fingerprint"]
         )
-        p["execution"]["id"] = "124"
+        cast("dict[str, object]", p["execution"])["id"] = "124"
         assert (
             _mapping(result["alert"])["fingerprint"]
             != _mapping(self.notification(p)["alert"])["fingerprint"]
@@ -105,7 +130,7 @@ class FailureAlertsTests(unittest.TestCase):
         assert "onError" not in last
         assert last["parameters"]["url"] == "https://bot.socrat.alchemmist.xyz/api/v1/messages"
 
-    def wf(self, active=True) -> dict[str, object]:
+    def wf(self, *, active: bool = True) -> dict[str, object]:
         """Build an example workflow document in the requested active state."""
         return {
             "id": "abc",
@@ -135,27 +160,36 @@ class FailureAlertsTests(unittest.TestCase):
         with pytest.raises(RuntimeError):
             sync.guard(w, "handler")
 
+    def _recording_api(
+        self,
+        original: dict[str, object],
+        current: dict[str, object],
+        calls: "list[tuple[str, str, dict[str, object] | None]]",
+    ) -> "N8nApi":
+        """Return one n8n API double that records calls and applies mutations."""
+
+        def api(method: str, path: str, body: object = None) -> dict[str, object]:
+            calls.append((method, path, _mapping(body) if method == "PUT" else None))
+            if method == "PUT":
+                draft = _mapping(body)
+                assert draft["nodes"] == original["nodes"]
+                assert draft["connections"] == original["connections"]
+                current["settings"] = draft["settings"]
+                current["versionId"] = "v2"
+            if method == "POST":
+                assert path.endswith("/activate")
+                current["activeVersionId"] = "v2"
+            return copy.deepcopy(current)
+
+        return api
+
     def test_only_settings_change_and_active_state_preserved(self) -> None:
         """Only settings change; active state drives activation alone."""
         for active in (True, False):
-            original = self.wf(active)
+            original = self.wf(active=active)
             current = copy.deepcopy(original)
-            calls = []
-
-            def api(
-                method, path, body=None, original=original, current=current, calls=calls
-            ) -> dict[str, object]:
-                calls.append((method, path, body))
-                if method == "PUT":
-                    assert body["nodes"] == original["nodes"]
-                    assert body["connections"] == original["connections"]
-                    current["settings"] = body["settings"]
-                    current["versionId"] = "v2"
-                if method == "POST":
-                    assert path.endswith("/activate")
-                    current["activeVersionId"] = "v2"
-                return copy.deepcopy(current)
-
+            calls: list[tuple[str, str, dict[str, object] | None]] = []
+            api = self._recording_api(original, current, calls)
             result = sync.bind(api, original, "handler")
             assert result["active"] == active
             assert result["settings"] == {
@@ -169,9 +203,9 @@ class FailureAlertsTests(unittest.TestCase):
         """A bound workflow is idempotent until drift appears."""
         w = self.wf()
         _mapping(w["settings"])["errorWorkflow"] = "handler"
-        calls = []
+        calls: list[tuple[object, ...]] = []
 
-        def api(*args) -> dict[str, object]:
+        def api(*args: object) -> dict[str, object]:
             calls.append(args)
             return copy.deepcopy(w)
 

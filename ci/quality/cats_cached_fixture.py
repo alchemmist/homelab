@@ -2,39 +2,46 @@
 
 import argparse
 import re
-import subprocess
+from typing import Never
 
 import yaml
 
+from ci.quality.common import command
 from ci.quality.public_web import CATALOG
 
-PIN = "harbor.socrat.alchemmist.xyz/homelab/cats@sha256:af42b0edabcbbfa0541b6ee427ec8ba649ea7aa72429f7245f95c8dbfdb61a18"
+PIN = (
+    "harbor.socrat.alchemmist.xyz/homelab/cats@sha256:"
+    "af42b0edabcbbfa0541b6ee427ec8ba649ea7aa72429f7245f95c8dbfdb61a18"
+)
 NODES = ("socrat-0", "socrat-1", "socrat-3", "socrat-5")
 
 
-def fixture(namespace):
+def _unreviewed() -> Never:
+    """Reject anything that left the reviewed runtime shape."""
+    msg = "unreviewed Cats runtime"
+    raise ValueError(msg)
+
+
+def fixture(namespace: str) -> "list[dict[str, object]]":
+    """Render pinned pull-only cache pods in a disposable namespace."""
     if not re.fullmatch(r"cats-cache-proof-[0-9]{10}", namespace):
-        raise ValueError("disposable namespace required")
+        msg = "disposable namespace required"
+        raise ValueError(msg)
     root = CATALOG.parents[2]
     chart = root / "charts/cats"
-    docs = [
-        x
-        for x in yaml.safe_load_all(
-            subprocess.check_output(
-                [
-                    "helm",
-                    "template",
-                    "cats",
-                    str(chart),
-                    "-n",
-                    namespace,
-                    "-f",
-                    str(root / "deploy/cats/values.yaml"),
-                ]
-            )
-        )
-        if x
-    ]
+    rendered = command(
+        [
+            "helm",
+            "template",
+            "cats",
+            str(chart),
+            "-n",
+            namespace,
+            "-f",
+            str(root / "deploy/cats/values.yaml"),
+        ]
+    ).stdout
+    docs = [x for x in yaml.safe_load_all(rendered) if x]
     try:
         (sa,) = [x for x in docs if x["kind"] == "ServiceAccount"]
         (dep,) = [x for x in docs if x["kind"] == "Deployment"]
@@ -60,9 +67,10 @@ def fixture(namespace):
             != {"name", "image", "imagePullPolicy", "ports", "resources"}
             or container["imagePullPolicy"] != "IfNotPresent"
         ):
-            raise ValueError("unreviewed Cats runtime")
+            _unreviewed()
     except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise ValueError("unreviewed Cats runtime") from exc
+        reason = "unreviewed Cats runtime"
+        raise ValueError(reason) from exc
     policy = {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
@@ -93,7 +101,8 @@ def fixture(namespace):
     return [policy, sa, *pods]
 
 
-def main():
+def main() -> None:
+    """Emit the cache-fixture manifests for one disposable namespace."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("namespace")
     ns = parser.parse_args().namespace

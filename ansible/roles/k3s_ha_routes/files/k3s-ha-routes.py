@@ -10,19 +10,22 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
+
+HOST_ROUTE_PREFIXLEN = 32
 
 
-def run(*args):
+def run(*args: str) -> str:
     """Document the run operation."""
     return subprocess.check_output(args, text=True).strip()
 
 
-def merge(values, additions):
+def merge(values: "list[str]", additions: "list[str]") -> "list[str]":
     """Document the merge operation."""
     return list(dict.fromkeys(values + additions))
 
 
-def update_config(original, routes):
+def update_config(original: str, routes: "dict[str, list[str]]") -> str:
     """Document the update config operation."""
     blocks = re.split(r"(?=^\s*\[Peer\]\s*$)", original, flags=re.MULTILINE)
     found = set()
@@ -49,28 +52,29 @@ def update_config(original, routes):
     return "".join(blocks)
 
 
-def _parsed_routes(payload):
+def _parsed_routes(payload: str) -> "dict[str, list[str]]":
     """Parse the requested JSON payload into host-route groups per public key."""
-    routes = {}
-    for item in json.loads(payload):
-        network = ipaddress.IPv4Network(item["network"], strict=True)
-        if network.prefixlen != 32:
+    routes: dict[str, list[str]] = {}
+    items = cast("list[dict[str, object]]", json.loads(payload))
+    for item in items:
+        network = ipaddress.IPv4Network(str(item["network"]), strict=True)
+        if network.prefixlen != HOST_ROUTE_PREFIXLEN:
             msg = "Only host routes are supported"
             raise ValueError(msg)
-        routes.setdefault(item["public_key"], []).append(str(network))
+        routes.setdefault(str(item["public_key"]), []).append(str(network))
     return routes
 
 
-def _live_allowed_ips(interface):
+def _live_allowed_ips(interface: str) -> "dict[str, list[str]]":
     """Read the live allowed-ips table for the WireGuard interface."""
-    live = {}
+    live: dict[str, list[str]] = {}
     for line in run("wg", "show", interface, "allowed-ips").splitlines():
         key, values = line.split("\t", 1)
         live[key] = [] if values == "(none)" else values.replace(",", " ").split()
     return live
 
 
-def _require_live_state(routes, live) -> None:
+def _require_live_state(routes: "dict[str, list[str]]", live: "dict[str, list[str]]") -> None:
     """Reject missing peers or routes that already belong to another peer."""
     if not set(routes).issubset(live):
         msg = "Requested peer absent from live interface"
@@ -86,25 +90,31 @@ def _require_live_state(routes, live) -> None:
             raise ValueError(msg)
 
 
-def _write_config(config, updated) -> None:
+def _write_config(config: Path, updated: str) -> None:
     """Atomically replace the WireGuard config after backing up the original."""
-    backup = str(config) + ".before-k3s-ha-" + str(time.time_ns())
+    backup = Path(str(config) + ".before-k3s-ha-" + str(time.time_ns()))
     shutil.copy2(config, backup)
-    os.chmod(backup, 0o600)
-    descriptor, temporary = tempfile.mkstemp(dir=config.parent, prefix=".k3s-ha-")
+    backup.chmod(0o600)
+    descriptor, temporary_name = tempfile.mkstemp(dir=config.parent, prefix=".k3s-ha-")
+    temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "w") as stream:
             stream.write(updated)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(temporary, 0o600)
-        os.replace(temporary, config)
+        temporary.chmod(0o600)
+        temporary.replace(config)
     finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+        if temporary.exists():
+            temporary.unlink()
 
 
-def _apply_routes(interface, source, routes, live):
+def _apply_routes(
+    interface: str,
+    source: str,
+    routes: "dict[str, list[str]]",
+    live: "dict[str, list[str]]",
+) -> bool:
     """Apply allowed-ips merges and host routes; return whether anything changed."""
     changed = False
     for key, networks in routes.items():
@@ -113,7 +123,10 @@ def _apply_routes(interface, source, routes, live):
             run("wg", "set", interface, "peer", key, "allowed-ips", ",".join(allowed))
             changed = True
         for network in networks:
-            current = json.loads(run("ip", "-json", "route", "show", "exact", network))
+            current = cast(
+                "list[dict[str, object]]",
+                json.loads(run("ip", "-json", "route", "show", "exact", network)),
+            )
             if not any(
                 route.get("dev") == interface and route.get("prefsrc") == source
                 for route in current

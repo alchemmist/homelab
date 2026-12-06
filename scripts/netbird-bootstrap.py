@@ -12,32 +12,49 @@ import sys
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
+EMAIL_MIN_CHARS = 3
+EMAIL_MAX_CHARS = 254
+PASSWORD_MIN_CHARS = 8
+NAME_MAX_CHARS = 128
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
     """Fail with the given message unless the constraint holds."""
     if not ok:
         raise ValueError(message)
 
 
-def setup_body(email, password, name) -> dict[str, str]:
+def setup_body(email: object, password: object, name: object) -> "dict[str, str]":
     """Validate and assemble the SetupRequest body without any PAT creation fields."""
     require(
-        isinstance(email, str) and 3 <= len(email) <= 254 and email.count("@") == 1,
+        isinstance(email, str)
+        and EMAIL_MIN_CHARS <= len(email) <= EMAIL_MAX_CHARS
+        and email.count("@") == 1,
         "email invalid",
     )
-    require(isinstance(password, str) and len(password) >= 8, "password too short")
-    require(isinstance(name, str) and name.strip() and len(name) <= 128, "name required")
+    require(isinstance(password, str) and len(password) >= PASSWORD_MIN_CHARS, "password too short")
+    require(
+        isinstance(name, str) and bool(name.strip()) and len(name) <= NAME_MAX_CHARS,
+        "name required",
+    )
+    email_text = cast("str", email)
+    password_text = cast("str", password)
+    name_text = cast("str", name)
     # SetupRequest required fields only. create_pat is omitted, so no setup PAT is requested.
-    return {"email": email, "password": password, "name": name.strip()}
+    return {"email": email_text, "password": password_text, "name": name_text.strip()}
 
 
-def assert_loopback(origin) -> None:
+def assert_loopback(origin: object) -> None:
     """Require a plain http loopback origin with no credentials or API path."""
     require(isinstance(origin, str) and "://" in origin, "origin required")
-    scheme, rest = origin.split("://", 1)
+    origin_text = cast("str", origin)
+    scheme, rest = origin_text.split("://", 1)
     require(scheme == "http", "bootstrap requires a local http port-forward")
     require("@" not in rest, "credentials in the URL are forbidden")
     hostport = rest.split("/", 1)[0]
@@ -48,30 +65,35 @@ def assert_loopback(origin) -> None:
     elif ":" in hostport:
         host = hostport.rsplit(":", 1)[0]
     require(host in {"127.0.0.1", "localhost", "::1"}, "bootstrap target must be loopback")
-    require(
-        rest.endswith(hostport) or rest.endswith(hostport + "/"),
-        "do not pass an API path",
-    )
-    lowered = origin.lower()
+    require(rest.endswith((hostport, hostport + "/")), "do not pass an API path")
+
+    lowered = origin_text.lower()
     require(
         "netbird." not in lowered and "alchemmist" not in lowered,
         "public FQDN is not a bootstrap target",
     )
 
 
-def redact(payload) -> dict[str, object]:
+def redact(payload: object) -> "dict[str, object]":
     """Keep only non-secret fields from the setup response, flagging any issued PAT."""
     require(
         isinstance(payload, dict) and "user_id" in payload and "email" in payload,
         "unexpected setup response",
     )
-    redacted = {"user_id": payload["user_id"], "email": payload["email"]}
-    if payload.get("personal_access_token"):
+    payload_map = cast("dict[str, object]", payload)
+    redacted = {"user_id": payload_map["user_id"], "email": payload_map["email"]}
+    if payload_map.get("personal_access_token"):
         redacted["personal_access_token_redacted"] = True
     return redacted
 
 
-def claim(origin, email, password, name, opener) -> dict[str, object]:
+def claim(
+    origin: str,
+    email: object,
+    password: object,
+    name: object,
+    opener: "Callable[[str, object], object]",
+) -> "dict[str, object]":
     """Run the loopback-only setup claim and return the redacted response."""
     assert_loopback(origin)
     base = origin.rstrip("/")
@@ -98,7 +120,7 @@ def env_credentials() -> tuple[str, str, str]:
     )
 
 
-def urllib_opener(url, body) -> object:
+def urllib_opener(url: str, body: object) -> object:
     """Perform the HTTP GET or POST against the local endpoint and decode JSON."""
     data = None if body is None else json.dumps(body).encode()
     method = "GET" if body is None else "POST"

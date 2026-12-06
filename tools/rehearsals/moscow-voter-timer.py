@@ -40,6 +40,11 @@ def tick():
     from voter_admission import exclusive
 
     class Cycle(r.Controller):
+        def _voter_tick(self):
+            from voter_cycle import advance
+
+            advance(self, self.barrier, self.wire, self.native_pid, cooldown=12)
+
         def barrier(self):
             policy = self.config["direct_voter_gate"]
             return exclusive(
@@ -106,10 +111,9 @@ def tick():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
-        from voter_cycle import advance
-
         c = Cycle()
-        advance(c, c.barrier, c.wire, c.native_pid, cooldown=12)
+        c.config["timer_policy"] = "workload-only-v1"
+        c.tick()
 
 
 if __name__ == "__main__":

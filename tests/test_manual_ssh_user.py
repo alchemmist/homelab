@@ -1,19 +1,28 @@
 """Tests for the ssh_user role manual check helper."""
 
 import importlib.util
+import re
 import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar, override
 from unittest.mock import patch
 
 import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+KEY_REJECTION_PATTERN = (
+    re.escape("private material, options or a certificate")
+    + "|"
+    + re.escape("Multiline/control characters are forbidden")
+)
 spec = importlib.util.spec_from_file_location(
     "manual_ssh_check", ROOT / "ansible/roles/ssh_user/files/check.py"
 )
+assert spec is not None
+assert spec.loader is not None
 check = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(check)
 
@@ -21,7 +30,12 @@ spec.loader.exec_module(check)
 class ManualSSHTests(unittest.TestCase):
     """Check the manual SSH user provisioning policy end to end."""
 
+    temp: ClassVar[tempfile.TemporaryDirectory[str]]
+    key: ClassVar[Path]
+    public: ClassVar[str]
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         """Generate a throwaway SSH keypair for the tests."""
         cls.temp = tempfile.TemporaryDirectory(prefix="manual-ssh-test-")
@@ -33,6 +47,7 @@ class ManualSSHTests(unittest.TestCase):
         cls.public = cls.key.with_suffix(".pub").read_text()
 
     @classmethod
+    @override
     def tearDownClass(cls) -> None:
         """Discard the throwaway key directory."""
         cls.temp.cleanup()
@@ -54,12 +69,12 @@ class ManualSSHTests(unittest.TestCase):
             self.public.rstrip() + "\tcomment",
             self.public.replace("ssh-ed25519", "ssh-ed25519-cert-v01@openssh.com"),
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=KEY_REJECTION_PATTERN):
                 check.validate("guest", bad)
 
     def test_invalid_base64_ssh_wire_data_is_rejected_by_actual_parser(self) -> None:
         """Malformed wire data is rejected by the actual parser."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Invalid OpenSSH public key"):
             check.validate("guest", "ssh-ed25519 AAAA")
 
     def test_protected_and_injectable_names_are_rejected_before_parsing_key(
@@ -79,7 +94,13 @@ class ManualSSHTests(unittest.TestCase):
                 "UPPER",
                 "x" * 32,
             ]:
-                with self.subTest(name=name), pytest.raises(ValueError):
+                with (
+                    self.subTest(name=name),
+                    pytest.raises(
+                        ValueError,
+                        match="Invalid or protected Linux username",
+                    ),
+                ):
                     check.validate(name, self.public)
             parser.assert_not_called()
 
@@ -129,7 +150,13 @@ class ManualSSHTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "inventory.yml"
             path.write_text(
-                "all:\n  children:\n    Socrat:\n      hosts:\n        fixture:\n          ansible_connection: local\n          ansible_become: false\n"
+                "all:\n"
+                "  children:\n"
+                "    Socrat:\n"
+                "      hosts:\n"
+                "        fixture:\n"
+                "          ansible_connection: local\n"
+                "          ansible_become: false\n"
             )
             p = subprocess.run(
                 [
@@ -143,6 +170,7 @@ class ManualSSHTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=30,
+                check=False,
             )
             assert p.returncode != 0
             assert "Supply ssh_username and ssh_public_key_file" in p.stdout

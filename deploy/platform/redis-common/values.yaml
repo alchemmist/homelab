@@ -1,6 +1,6 @@
 ---
 fullnameOverride: redis-common
-replicas: 3  # Three Sentinel voters on three nodes; also provides a second async copy.
+replicas: 3
 hardAntiAffinity: true
 podDisruptionBudget: {minAvailable: 2}
 image:
@@ -52,7 +52,7 @@ haproxy:
     # Both TLS proxies normally use ~84Mi; the previous 96Mi cap caused OOM kills.
     requests: {cpu: 25m, memory: 96Mi}
     limits: {memory: 192Mi}
-  networkPolicy: {enabled: true}  # No application ingress until consumer cutover.
+  networkPolicy: {enabled: true}
   # Chart switch mounts the public CA. Our custom frontend passes TLS through.
   tls: {enabled: true, secretName: redis-common-public-ca, certMountPath: /trust, keyName: ca.crt}
   customConfig: |

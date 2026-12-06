@@ -10,8 +10,20 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from typing import cast
 
 from PIL import Image, ImageDraw, ImageFont
+
+
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one decoded API mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one decoded API list."""
+    return cast("list[object]", value)
+
 
 BASE_URL = os.environ.get("LLM_BASE_URL", "http://127.0.0.1:8000/v1").rstrip("/")
 API_KEY = os.environ.get("LLM_API_KEY", "")
@@ -42,13 +54,13 @@ CODE_WORDS = (
 )
 
 
-def make_code():
-    """Perform the make code operation."""
+def make_code() -> str:
+    """Pick one synthetic code word for the model to read back."""
     return secrets.choice(CODE_WORDS)
 
 
-def make_image(code, large=False):
-    """Perform the make image operation."""
+def make_image(code: str, *, large: bool = False) -> "dict[str, object]":
+    """Render one code word into a PNG data-URL content part."""
     if large:
         image = Image.frombytes("RGB", (1280, 1024), os.urandom(1280 * 1024 * 3))
     else:
@@ -73,8 +85,15 @@ def make_image(code, large=False):
     }
 
 
-def complete(name, messages, expected, minimum_request_bytes=0):
-    """Perform the complete operation."""
+def complete(
+    name: str,
+    messages: "list[object]",
+    expected: "list[str]",
+    *,
+    minimum_request_bytes: int = 0,
+) -> "dict[str, object]":
+    """Send one chat completion and verify the returned codes match."""
+    _minimum = minimum_request_bytes
     started = time.monotonic()
     payload = {
         "model": MODEL,
@@ -84,7 +103,7 @@ def complete(name, messages, expected, minimum_request_bytes=0):
         "chat_template_kwargs": {"enable_thinking": False},
     }
     encoded_payload = json.dumps(payload).encode()
-    if len(encoded_payload) <= minimum_request_bytes:
+    if len(encoded_payload) <= _minimum:
         msg = (
             f"{name}: request must exceed {minimum_request_bytes} bytes, got {len(encoded_payload)}"
         )
@@ -95,17 +114,18 @@ def complete(name, messages, expected, minimum_request_bytes=0):
         f"{BASE_URL}/chat/completions", data=encoded_payload, headers=headers
     )
     with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-        result = json.load(response)
-    choice = result["choices"][0]
-    content = choice["message"].get("content") or ""
+        result = cast("dict[str, object]", json.load(response))
+    choice = cast("dict[str, object]", _l(result["choices"])[0])
+    content = cast("str", _g(choice["message"]).get("content") or "")
     normalized = "".join(content.upper().split())
     if choice.get("finish_reason") == "length" or not all(code in normalized for code in expected):
         msg = f"{name}: expected synthetic codes {expected}, received {content[:160]!r}"
         raise ValueError(msg)
-    usage = result.get("usage") or {}
+    usage = _g(result.get("usage") or {})
     print(
         f"PASS {name}: {time.monotonic() - started:.2f}s; "
-        f"tokens in={usage.get('prompt_tokens', '?')} out={usage.get('completion_tokens', '?')}",
+        f"tokens in={usage.get('prompt_tokens', '?')}"
+        f" out={usage.get('completion_tokens', '?')}",
         flush=True,
     )
     return {"role": "assistant", "content": content}
@@ -123,10 +143,10 @@ def main() -> None:
     if not API_KEY:
         msg = "LLM_API_KEY must be set"
         raise ValueError(msg)
-    codes = [make_code() for _ in range(2)]
+    codes: list[str] = [make_code() for _ in range(2)]
     while codes[0] == codes[1]:
         codes[1] = make_code()
-    messages = [
+    messages: list[object] = [
         {
             "role": "user",
             "content": [
@@ -139,23 +159,24 @@ def main() -> None:
         }
     ]
     answer = complete("single image OCR", messages, codes[:1])
+    tool_turn: dict[str, object] = {
+        "role": "assistant",
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "call_synthetic_read_file",
+                "type": "function",
+                "function": {
+                    "name": "read_file",
+                    "arguments": '{"path":"/synthetic/second.png"}',
+                },
+            },
+        ],
+    }
     messages.extend(
         [
             answer,
-            {
-                "role": "assistant",
-                "content": None,
-                "tool_calls": [
-                    {
-                        "id": "call_synthetic_read_file",
-                        "type": "function",
-                        "function": {
-                            "name": "read_file",
-                            "arguments": '{"path":"/synthetic/second.png"}',
-                        },
-                    }
-                ],
-            },
+            tool_turn,
             {
                 "role": "tool",
                 "tool_call_id": "call_synthetic_read_file",
@@ -178,8 +199,8 @@ def main() -> None:
     )
     complete("two-image tool result continuation", messages, codes)
     if args.large:
-        large_messages = []
-        history_codes = []
+        large_messages: list[object] = []
+        history_codes: list[str] = []
         while len(history_codes) < HISTORY_IMAGE_COUNT:
             code = make_code()
             if code not in history_codes:

@@ -15,11 +15,26 @@ import subprocess
 import time
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    class Kube(Protocol):
+        """Callable shape of the pinned kubectl wrapper used by this exercise."""
+
+        def __call__(self, *args: object, **kwargs: object) -> "dict[str, object]":
+            """Run one kubectl invocation and return its JSON document."""
+            ...
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "rotation_bootstrap", ROOT / "scripts/otel-production-bootstrap.py"
 )
+if SPEC is None or SPEC.loader is None:
+    reason = "Rotation bootstrap module could not be located for loading"
+    raise RuntimeError(reason)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 NS = "cattle-monitoring-system"
@@ -32,33 +47,39 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def leaf_name(application):
+def leaf_name(application: str) -> str:
+    """Return the dedicated client-leaf Secret name for one allowed application."""
     if application not in APPLICATIONS:
         message = "Only explicitly allowed application client leaves may be renewed"
         raise ValueError(message)
     return "otel-app-tls-" + application
 
 
-def renewal_conditions(certificate, application="litellm"):
+def renewal_conditions(
+    certificate: "Mapping[str, object]", application: str = "litellm"
+) -> "list[dict[str, object]]":
+    """Build the replacement Issuing conditions for one manual cmctl-style renew."""
+    metadata = cast("Mapping[str, object]", certificate["metadata"])
     if (
-        certificate["metadata"]["name"] != leaf_name(application)
-        or certificate["metadata"]["namespace"] != NS
+        cast("str", metadata["name"]) != leaf_name(application)
+        or cast("str", metadata["namespace"]) != NS
     ):
         message = "Only the selected dedicated application client leaf is in this exercise"
         raise ValueError(message)
-    conditions = certificate.get("status", {}).get("conditions", [])
+    status = cast("Mapping[str, object]", certificate.get("status", {}))
+    conditions = cast("list[Mapping[str, object]]", status.get("conditions", []))
     if not any(c["type"] == "Ready" and c["status"] == "True" for c in conditions):
         message = "Certificate is not ready before exercise"
         raise ValueError(message)
     if any(c["type"] == "Issuing" and c["status"] == "True" for c in conditions):
         message = "Existing issuance must complete; never overlap requests"
         raise ValueError(message)
-    result = [c for c in conditions if c["type"] != "Issuing"]
+    result = [dict(c) for c in conditions if c["type"] != "Issuing"]
     result.append(
         {
             "type": "Issuing",
             "status": "True",
-            "observedGeneration": certificate["metadata"]["generation"],
+            "observedGeneration": metadata["generation"],
             "lastTransitionTime": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
             "reason": "ManuallyTriggered",
             "message": "Certificate re-issuance manually triggered",
@@ -67,7 +88,10 @@ def renewal_conditions(certificate, application="litellm"):
     return result
 
 
-def public_certificate_identity(kube, namespace, application="litellm"):
+def public_certificate_identity(
+    kube: "Kube", namespace: str, application: str = "litellm"
+) -> "dict[str, str]":
+    """Return the public leaf certificate and key hashes, never private material."""
     # kubectl emits only the public certificate field, never tls.key or the Secret.
     template = '{{printf "{\\"certificatePemBase64\\":%q}" (index .data "tls.crt")}}'
     selected = kube(
@@ -79,7 +103,7 @@ def public_certificate_identity(kube, namespace, application="litellm"):
         "-o",
         "go-template=" + template,
     )
-    data = base64.b64decode(selected["certificatePemBase64"], validate=True)
+    data = base64.b64decode(cast("str", selected["certificatePemBase64"]), validate=True)
     if b"-----BEGIN CERTIFICATE-----" not in data or b"PRIVATE KEY" in data:
         message = "Expected only public certificate PEM"
         raise ValueError(message)
@@ -99,11 +123,13 @@ def public_certificate_identity(kube, namespace, application="litellm"):
     }
 
 
-def public_certificate_hash(kube, namespace, application="litellm"):
+def public_certificate_hash(kube: "Kube", namespace: str, application: str = "litellm") -> str:
+    """Return the current public leaf certificate hash for the application."""
     return public_certificate_identity(kube, namespace, application)["certificateSHA256"]
 
 
-def run(output, application="litellm") -> None:
+def run(output: Path, application: str = "litellm") -> None:
+    """Renew one dedicated application leaf and prove the named mirror."""
     leaf_name(application)
     os.umask(0o077)
     controller = Path.home() / "Library/Application Support/homelab/otel-controller"
@@ -112,11 +138,12 @@ def run(output, application="litellm") -> None:
         "Use protected durable controller evidence",
     )
     output.mkdir(mode=0o700)
-    kube = BOOTSTRAP.kube
+    kube = cast("Kube", BOOTSTRAP.kube)
     before = kube("-n", NS, "get", "certificate", leaf_name(application), "-o", "json")
     conditions = renewal_conditions(before, application)
     identity_before = public_certificate_identity(kube, NS, application)
     source_before = identity_before["certificateSHA256"]
+    before_status = cast("Mapping[str, object]", before["status"])
     target_before = public_certificate_hash(kube, "llm", application)
     require(source_before == target_before, "Existing client-leaf mirror has not converged")
     (output / "certificate-before.json").write_text(json.dumps(before, indent=2) + "\n")
@@ -124,7 +151,7 @@ def run(output, application="litellm") -> None:
         "success": False,
         "application": application,
         "phase": "trigger-native-renewal",
-        "originalRevision": before["status"]["revision"],
+        "originalRevision": before_status["revision"],
         "originalCertificateSHA256": source_before,
         "originalPublicKeySHA256": identity_before["publicKeySHA256"],
         "secretsDeleted": False,
@@ -152,7 +179,7 @@ def run(output, application="litellm") -> None:
                 {
                     "op": "test",
                     "path": "/metadata/resourceVersion",
-                    "value": before["metadata"]["resourceVersion"],
+                    "value": cast("Mapping[str, object]", before["metadata"])["resourceVersion"],
                 },
                 {"op": "replace", "path": "/status/conditions", "value": conditions},
             ]
@@ -163,22 +190,20 @@ def run(output, application="litellm") -> None:
     progress["phase"] = "await-new-native-revision"
     record()
     deadline = time.monotonic() + 180
+    after: dict[str, object] | None = None
     while time.monotonic() < deadline:
-        after = kube("-n", NS, "get", "certificate", leaf_name(application), "-o", "json")
-        status = after.get("status", {})
+        observed = kube("-n", NS, "get", "certificate", leaf_name(application), "-o", "json")
+        status = cast("Mapping[str, object]", observed.get("status", {}))
+        entries = cast("list[Mapping[str, object]]", status.get("conditions", []))
         if (
-            status.get("revision", 0) > before["status"]["revision"]
-            and any(
-                c["type"] == "Ready" and c["status"] == "True" for c in status.get("conditions", [])
-            )
-            and not any(
-                c["type"] == "Issuing" and c["status"] == "True"
-                for c in status.get("conditions", [])
-            )
+            cast("int", status.get("revision", 0)) > cast("int", before_status["revision"])
+            and any(c["type"] == "Ready" and c["status"] == "True" for c in entries)
+            and not any(c["type"] == "Issuing" and c["status"] == "True" for c in entries)
         ):
+            after = observed
             break
         time.sleep(2)
-    else:
+    if after is None:
         message = "Native renewal deadline exceeded; preserve progress"
         raise ValueError(message)
     require(after["spec"] == before["spec"], "Certificate spec changed during exercise")
@@ -195,7 +220,7 @@ def run(output, application="litellm") -> None:
     )
     progress.update(
         phase="await-named-mirror-job",
-        renewedRevision=after["status"]["revision"],
+        renewedRevision=cast("Mapping[str, object]", after["status"])["revision"],
         renewedCertificateSHA256=source_after,
     )
     record()
@@ -215,20 +240,21 @@ def run(output, application="litellm") -> None:
     deadline = time.monotonic() + 240
     while time.monotonic() < deadline:
         job = kube("-n", NS, "get", "job", job_name, "-o", "json")
-        if job.get("status", {}).get("failed"):
-            (output / "failed-job-status.json").write_text(json.dumps(job["status"]))
+        job_status = cast("Mapping[str, object]", job.get("status", {}))
+        if job_status.get("failed"):
+            (output / "failed-job-status.json").write_text(json.dumps(job_status))
             message = "Bounded mirror job failed; do not retry silently"
             raise ValueError(message)
-        if job.get("status", {}).get("succeeded"):
+        if job_status.get("succeeded"):
             break
         time.sleep(2)
     else:
         message = "Mirror deadline exceeded; preserve native issuance"
         raise ValueError(message)
-    log = kube("-n", NS, "logs", "job/" + job_name)
+    log = cast("Mapping[str, object]", kube("-n", NS, "logs", "job/" + job_name))
     (output / "mirror-result.json").write_text(json.dumps(log, indent=2) + "\n")
     if (
-        application not in log["nativeClientMtlsVerified"]
+        application not in cast("list[str]", log.get("nativeClientMtlsVerified", []))
         or public_certificate_hash(kube, "llm", application) != source_after
     ):
         message = "New client mTLS or mirror equality was not proven"

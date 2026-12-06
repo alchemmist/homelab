@@ -590,7 +590,7 @@ change.
 ### Addendum: a pre-existing CI break blocks the PR anyway
 
 Rebased onto `2af601aa0`, the counts above become **35 failed, 4043 passed** once
-main's `tests/test_voter_cycle.py` lands. The rebase also exposed a different kind
+main's `tests/fast/test_voter_cycle.py` lands. The rebase also exposed a different kind
 of pre-existing problem: Quality Graph failed Q000 with 46 errors in
 `tests/test_vpn_transit_failover.py`.
 
@@ -621,7 +621,7 @@ repaired even though it was inherited.
 
 `make manifests` carries exactly one `kube-linter-readiness-port` finding, on
 `traefik-moscow/moscow-direct-owner`: "container \"direct\" does not expose port 443
-for the TCPSocket". The one-line fix is prohibited by `tests/test_moscow_direct_pair.py`,
+for the TCPSocket". The one-line fix is prohibited by `tests/fast/test_moscow_direct_pair.py`,
 which asserts `"ports" not in c` for `parked`, `mesh` and `public` (line 103) and
 `"ports" not in container` for the pair-check pod (line 19). Proven both ways: adding
 `ports: [{containerPort: 443}]` drops the finding to 0 and fails that test in the same

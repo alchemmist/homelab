@@ -14,38 +14,115 @@ import json
 import os
 import urllib.parse
 from pathlib import Path
+from typing import NotRequired, Protocol, TypedDict, cast
 
 SPEC = importlib.util.spec_from_file_location(
     "observer_bootstrap", Path(__file__).with_name("observer-access-bootstrap.py")
 )
+if SPEC is None or SPEC.loader is None:
+    failure = "observer bootstrap missing or unloadable"
+    raise SystemExit(failure)
 bootstrap = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(bootstrap)
 require = bootstrap.planner.require
 CHAT = "homelab-chat-user"
 
 
-def snapshot(client, policy):
+class _LegacySubject(TypedDict):
+    """One reviewed legacy chat subject identity."""
+
+    username: str
+    uuid: str
+
+
+class MigrationPolicy(TypedDict):
+    """Reviewed preservation scope of the one-time split."""
+
+    legacyChatPreservation: "list[_LegacySubject]"
+
+
+class _User(TypedDict):
+    """One preserved native chat user."""
+
+    pk: object
+    uuid: str
+    username: str
+    groups: "list[object]"
+
+
+class _App(TypedDict):
+    """The reviewed native chat application record."""
+
+    pk: object
+    slug: str
+    provider: "object"
+    policy_engine_mode: str
+
+
+class _Binding(TypedDict):
+    """One native admission binding."""
+
+    pk: object
+    target: object
+    enabled: NotRequired[object]
+    negate: NotRequired[object]
+    policy: NotRequired[object]
+    user: NotRequired[object]
+    group: NotRequired[object]
+    failure_result: NotRequired[object]
+
+
+class MigrationState(TypedDict):
+    """Snapshot of subjects, groups, the app and its admission bindings."""
+
+    users: "list[_User]"
+    groups: "list[dict[str, object]]"
+    app: _App
+    bindings: "list[_Binding]"
+
+
+class Client(Protocol):
+    """Authentik API surface used by the migration."""
+
+    def rows(self, path: str) -> "list[dict[str, object]]":
+        """Fetch object rows from the reviewed API path."""
+
+    def call(
+        self, app: str, method: str, path: str, body: "object | None" = None
+    ) -> "dict[str, object]":
+        """Invoke one reviewed API call and return its object."""
+
+
+def _preservation_policy(state: "MigrationState") -> "MigrationPolicy":
+    """Re-derive the preservation scope from one migration state's users."""
+    legacy = [{"username": u["username"], "uuid": u["uuid"]} for u in state["users"]]
+    return cast("MigrationPolicy", {"legacyChatPreservation": legacy})
+
+
+def snapshot(client: "Client", policy: "MigrationPolicy") -> "MigrationState":
     """Read the reviewed legacy subjects, IdP groups, and Open WebUI admission bindings."""
-    users = []
+    users: list[_User] = []
     for identity in policy["legacyChatPreservation"]:
         found = client.rows(
             "core/users/?" + urllib.parse.urlencode({"username": identity["username"]})
         )
         user = bootstrap.planner.exact(found, "username", identity["username"])
         require(user.get("uuid") == identity["uuid"], "Legacy chat subject mismatch")
-        users.append({k: user[k] for k in ["pk", "uuid", "username", "groups"]})
+        users.append(cast("_User", {k: user[k] for k in ["pk", "uuid", "username", "groups"]}))
     app = bootstrap.planner.exact(
         client.rows("core/applications/?superuser_full_list=true"), "slug", "open-webui"
     )
     return {
         "users": users,
         "groups": client.rows("core/groups/"),
-        "app": {k: app[k] for k in ["pk", "slug", "provider", "policy_engine_mode"]},
-        "bindings": client.rows("policies/bindings/?target=" + str(app["pk"])),
+        "app": cast("_App", {k: app[k] for k in ["pk", "slug", "provider", "policy_engine_mode"]}),
+        "bindings": cast(
+            "list[_Binding]", client.rows("policies/bindings/?target=" + str(app["pk"]))
+        ),
     }
 
 
-def build(state, policy):
+def build(state: "MigrationState", policy: "MigrationPolicy") -> "list[dict[str, object]]":
     """Plan legacy chat preservation before removing the observer admission binding."""
     require(
         policy["legacyChatPreservation"]
@@ -84,19 +161,19 @@ def build(state, policy):
             and group.get("parents") == [],
             "Chat group carries inherited/IdP administration privileges",
         )
-    operations = []
+    operations: list[dict[str, object]] = []
     if not group:
         operations.append({"action": "create-chat-group"})
-    for user in state["users"]:
-        if not group or group["pk"] not in user["groups"]:
-            operations.append(
-                {
-                    "action": "preserve-chat-user",
-                    "username": user["username"],
-                    "uuid": user["uuid"],
-                    "pk": user["pk"],
-                }
-            )
+    operations.extend(
+        {
+            "action": "preserve-chat-user",
+            "username": user["username"],
+            "uuid": user["uuid"],
+            "pk": user["pk"],
+        }
+        for user in state["users"]
+        if not group or group["pk"] not in user["groups"]
+    )
     bindings = state["bindings"]
     require(
         all(
@@ -133,7 +210,7 @@ def build(state, policy):
     return operations
 
 
-def apply(client, operation, state) -> None:
+def apply(client: "Client", operation: "dict[str, object]", state: "MigrationState") -> None:
     """Apply one migration step, rechecking preservation before removing legacy admission."""
     action = operation["action"]
     if action == "create-chat-group":
@@ -188,7 +265,9 @@ def apply(client, operation, state) -> None:
             },
         )
     elif action == "remove-observer-chat-admission":
-        current = client.call("authentik", "GET", "policies/bindings/" + operation["binding"] + "/")
+        current = client.call(
+            "authentik", "GET", "policies/bindings/" + str(operation["binding"]) + "/"
+        )
         require(
             current["target"] == operation["app"]
             and current["group"] == operation["group"]
@@ -197,27 +276,14 @@ def apply(client, operation, state) -> None:
             "Binding changed; stop",
         )
         # Read back the preservation state BEFORE removing legacy admission.
-        ready = snapshot(
-            client,
-            {
-                "legacyChatPreservation": [
-                    {"username": u["username"], "uuid": u["uuid"]} for u in state["users"]
-                ]
-            },
-        )
-        pending = build(
-            ready,
-            {
-                "legacyChatPreservation": [
-                    {"username": u["username"], "uuid": u["uuid"]} for u in state["users"]
-                ]
-            },
-        )
+        policy = _preservation_policy(state)
+        ready = snapshot(client, policy)
+        pending = build(ready, policy)
         require(
             pending == [operation],
             "Legacy users not safely admitted or policy drifted before removal",
         )
-        client.call("authentik", "DELETE", "policies/bindings/" + operation["binding"] + "/")
+        client.call("authentik", "DELETE", "policies/bindings/" + str(operation["binding"]) + "/")
     else:
         msg = "Unreviewed migration operation"
         raise ValueError(msg)

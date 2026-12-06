@@ -8,7 +8,7 @@
     homelab_tv_select_hdmi: false
     homelab_tv_fully_package: de.ozerov.fully
     homelab_tv_fully_reapply: false
-    homelab_tv_fully_start_url: ""  # populated from the approved native public share below
+    homelab_tv_fully_start_url: ""
     homelab_tv_fully_settings:
       startURL: "{{ homelab_tv_fully_start_url }}"
       injectJsCode: ""

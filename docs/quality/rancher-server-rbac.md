@@ -224,7 +224,7 @@ These assertions must pass. If upstream ever changes them, this analysis is
 stale and must be redone rather than edited in place.
 
 ```console
-$ uv run python -m pytest -q tests/test_rancher_manifest_residuals.py
+$ uv run python -m pytest -q tests/fast/test_rancher_manifest_residuals.py
 $ uv run python -m ci.quality.charts 2>&1 | grep cluster-admin-role-binding
 deploy/argocd/apps/rancher.yaml:1: [cluster-admin-role-binding] target rancher-0
 ```

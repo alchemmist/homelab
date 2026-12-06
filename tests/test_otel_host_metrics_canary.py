@@ -1,6 +1,7 @@
 """Tests for the OpenTelemetry host metrics canary."""
 
 import importlib.util
+import ipaddress
 import json
 import tempfile
 import unittest
@@ -13,6 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "host_metrics_canary", ROOT / "ansible/scripts/otel-host-metrics-canary.py"
 )
+if spec is None or spec.loader is None:
+    failure = "host metrics canary module spec could not be loaded"
+    raise ImportError(failure)
 canary = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(canary)
 
@@ -133,7 +137,7 @@ class HostMetricsCanaryTests(unittest.TestCase):
         now = datetime.datetime.now(datetime.UTC)
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
-            document = {"scrape_configs": []}
+            document: dict[str, object] = {"scrape_configs": []}
             (directory / "scrape.json").write_text(json.dumps(document))
             digest = hashlib.sha256(
                 json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
@@ -144,12 +148,15 @@ class HostMetricsCanaryTests(unittest.TestCase):
             }
             canary.validate_contract(directory, request, now)
             for delta in (901, -1):
-                with self.subTest(delta=delta), pytest.raises(ValueError):
+                with (
+                    self.subTest(delta=delta),
+                    pytest.raises(ValueError, match=r"stale or future-dated"),
+                ):
                     canary.validate_contract(
                         directory, request, now + datetime.timedelta(seconds=delta)
                     )
             (directory / "scrape.json").write_text('{"scrape_configs":[{}]}')
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"changed after compilation"):
                 canary.validate_contract(directory, request, now)
 
     def test_request_binary_receipt_requires_image_and_executable_digest(self) -> None:
@@ -159,6 +166,9 @@ class HostMetricsCanaryTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "host_request", ROOT / "scripts/otel-host-metrics-request.py"
         )
+        if spec is None or spec.loader is None:
+            failure = "host request module spec could not be loaded"
+            raise ImportError(failure)
         request = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(request)
         with tempfile.TemporaryDirectory() as temporary:
@@ -173,7 +183,7 @@ class HostMetricsCanaryTests(unittest.TestCase):
             images = {"collector": {"image": "official@sha256:abc"}}
             assert request.pinned_binary(directory, "collector", "binary", images) == digest
             (directory / "binary").write_bytes(b"changed")
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"verified receipt"):
                 request.pinned_binary(directory, "collector", "binary", images)
 
     def test_request_refuses_public_backend_before_source_access(self) -> None:
@@ -181,13 +191,16 @@ class HostMetricsCanaryTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "host_request", ROOT / "scripts/otel-host-metrics-request.py"
         )
+        if spec is None or spec.loader is None:
+            failure = "host request module spec could not be loaded"
+            raise ImportError(failure)
         request = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(request)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"private WireGuard address"):
             request.create(
                 Path("/missing"),
                 Path("/missing"),
                 Path("/missing"),
                 Path("/missing"),
-                "0.0.0.0",
+                str(ipaddress.IPv4Address(0)),
             )

@@ -232,7 +232,7 @@ existing alert name, labels and graph routing. Other resource/availability alert
 are untouched. This intentionally trades earlier overload detection for less
 noise, not a claim that the host has no contention. Prior 24h CPU PSI max 81.9%,
 mean 24.2%; memory max 0.12%, I/O max 4.0%. No silences or host changes.
-Regression: `python3 tests/test_socrat4_contention.py` runs native promtool boundary,
+Regression: `python3 tests/medium/test_socrat4_contention.py` runs native promtool boundary,
 duration and other-node tests plus the existing node hardware suite.
 
 ### socrat-4 CPU steal exception — 2026-11-17
@@ -243,7 +243,7 @@ repeated firing/resolved notifications. Only this node now requires CPU steal
 All other nodes retain the original threshold/duration. This intentionally delays
 warning about hypervisor CPU contention; it does not fix the hypervisor or change
 host resources. Alert name, severity and graph routing remain unchanged; no
-silence or restart. Native regression: `python3 tests/test_socrat4_steal.py`.
+silence or restart. Native regression: `python3 tests/medium/test_socrat4_steal.py`.
 
 On socrat-5 the kubelet `/metrics` endpoint also exports the API and etcd request duration histograms. Keep only the duplicated `_count` series on `:6443` (kubelet exports 24 bucket boundaries versus 10 on the API target; preserve the full histogram buckets): the 150 etcd and 116 API counter label sets matched the kubelet copy, with matching 30-minute increases to within 0.04%. This filter does not change retention or the hourly archive.
 

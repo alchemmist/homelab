@@ -37,7 +37,7 @@ receive real secrets.
 | `ansible/playbooks/authentik-branding.yml` | Explicit prepare/apply/rollback, no IdP upgrade/restart |
 | `scripts/identity-branding-controls-check.py` | Read-only real native component CSS probe |
 | `scripts/identity-branding-smoke.py` | Real temporary observer MFA/OIDC roundtrip |
-| `tests/test_authentik_branding.py`, `test_authentik_flow_titles.py` | Offline regression/security contracts |
+| `tests/medium/test_authentik_branding.py`, `test_authentik_flow_titles.py` | Offline regression/security contracts |
 
 Do not edit the frozen reference to disguise production limitations. A new
 owner revision is produced separately with a description of the differences.

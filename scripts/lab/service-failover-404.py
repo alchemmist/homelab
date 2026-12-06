@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import json
 import os
 import secrets
@@ -14,6 +15,9 @@ from typing import TYPE_CHECKING, cast
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Sequence
 
+TCP_MIN_FIELDS = 4
+ETCD_PORT = 2379
+CONVERGE_BUDGET_SECONDS = 60
 VERSION = "rancher/k3s:v1.36.5-k3s1"
 WORKLOAD = "nginx:1.27-alpine"
 PREFIX = "lab404-" + secrets.token_hex(5)
@@ -22,7 +26,10 @@ created: list[str] = []
 
 
 def docker(*args: str, data: bytes | None = None, timeout: float = 30) -> bytes:
-    result = subprocess.run(["docker", *args], input=data, capture_output=True, timeout=timeout)
+    """Run one docker CLI command and return its captured stdout."""
+    result = subprocess.run(
+        ["docker", *args], input=data, capture_output=True, timeout=timeout, check=False
+    )
     if result.returncode:
         # Never include environment, server tokens, kubeconfig or raw journals.
         msg = f"docker {args[0]} failed ({result.returncode})"
@@ -31,14 +38,17 @@ def docker(*args: str, data: bytes | None = None, timeout: float = 30) -> bytes:
 
 
 def shell(node: str, *cmd: str, data: bytes | None = None, timeout: float = 15) -> bytes:
+    """Run one command inside the named lab node container."""
     return docker("exec", "-i", PREFIX + "-" + node, *cmd, data=data, timeout=timeout)
 
 
 def kube(node: str, *cmd: str, data: bytes | None = None) -> bytes:
+    """Run one kubectl command against the named lab node."""
     return shell(node, "k3s", "kubectl", "--request-timeout=4s", *cmd, data=data)
 
 
 def wait(check: Callable[[], bool], seconds: float) -> bool:
+    """Poll until the check returns true or the deadline expires."""
     end = time.monotonic() + seconds
     while time.monotonic() < end:
         try:
@@ -52,7 +62,13 @@ def wait(check: Callable[[], bool], seconds: float) -> bool:
     raise TimeoutError(msg)
 
 
+def ready(node: str) -> bool:
+    """Return whether the named lab node reports cluster readiness."""
+    return kube(node, "get", "--raw", "/readyz") == b"ok"
+
+
 def start(name: str, flags: Sequence[str]) -> None:
+    """Launch one k3s server node container into the lab network."""
     ident = PREFIX + "-" + name
     args = [
         "run",
@@ -86,10 +102,12 @@ def start(name: str, flags: Sequence[str]) -> None:
 
 
 def apply(obj: dict[str, object]) -> None:
+    """Apply one manifest object to the lab cluster."""
     kube("v0", "apply", "-f", "-", data=json.dumps(obj).encode())
 
 
 def body() -> str:
+    """Fetch the canary service response from the lab client pod."""
     return (
         kube(
             "v0",
@@ -108,6 +126,7 @@ def body() -> str:
 
 
 def targets() -> set[str]:
+    """Return the ready endpoint target names of the canary service."""
     data = json.loads(
         kube(
             "api",
@@ -128,6 +147,7 @@ def targets() -> set[str]:
 
 
 def choose_peer() -> str:
+    """Return the datastore peer the api node is actually connected to."""
     # Test the actually connected datastore member, not merely a configured one.
     peers = {
         docker(
@@ -142,10 +162,10 @@ def choose_peer() -> str:
     }
     for line in shell("api", "cat", "/proc/net/tcp", "/proc/net/tcp6").decode().splitlines():
         fields = line.split()
-        if len(fields) < 4 or fields[3] != "01":
+        if len(fields) < TCP_MIN_FIELDS or fields[3] != "01":
             continue
         addr, port = fields[2].split(":")
-        if int(port, 16) != 2379:
+        if int(port, 16) != ETCD_PORT:
             continue
         ip = socket.inet_ntoa(bytes.fromhex(addr[-8:])[::-1])
         if ip in peers:
@@ -155,6 +175,7 @@ def choose_peer() -> str:
 
 
 def trial(mode: str) -> None:
+    """Run one fault-mode trial and report convergence and watch latency."""
     kube(
         "v0",
         "patch",
@@ -255,9 +276,9 @@ def trial(mode: str) -> None:
                     )
                     return fresh and targets() == {"b"} and body() == "b" and event.done()
 
-                wait(converged, 60)
+                wait(converged, CONVERGE_BUDGET_SECONDS)
                 elapsed = time.monotonic() - starttime
-                if elapsed > 60 or uid() != original_uid:
+                if elapsed > CONVERGE_BUDGET_SECONDS or uid() != original_uid:
                     msg = "60s or client UID acceptance failed"
                     raise RuntimeError(msg)
                 counters = (
@@ -269,8 +290,10 @@ def trial(mode: str) -> None:
                 ):
                     msg = "fault rule did not observe traffic; inconclusive"
                     raise RuntimeError(msg)
+                watch_seconds = event.result() - starttime
                 print(
-                    f"{mode}: fresh API read, EndpointSlice and same-client B in {elapsed:.2f}s; watch in {event.result() - starttime:.2f}s",
+                    f"{mode}: fresh API read, EndpointSlice and same-client B "
+                    f"in {elapsed:.2f}s; watch in {watch_seconds:.2f}s",
                     flush=True,
                 )
             finally:
@@ -282,8 +305,12 @@ def trial(mode: str) -> None:
 
 
 def main() -> None:
+    """Launch the disposable lab and run both failover trials."""
     if sys.argv[1:] != ["--local-disposable"]:
-        msg = "Requires --local-disposable; launches privileged containers in a dedicated local Docker VM."
+        msg = (
+            "Requires --local-disposable; launches privileged containers "
+            "in a dedicated local Docker VM."
+        )
         raise SystemExit(msg)
     endpoint = (
         os.getenv("DOCKER_HOST")
@@ -302,7 +329,7 @@ def main() -> None:
     try:
         start("v0", ["--cluster-init"])
         print("initializing isolated v0", flush=True)
-        wait(lambda: kube("v0", "get", "--raw", "/readyz") == b"ok", 120)
+        wait(functools.partial(ready, "v0"), 120)
         for name in ("v1", "v2", "api"):
             start(
                 name,
@@ -312,7 +339,7 @@ def main() -> None:
                     *(["--disable-etcd"] if name == "api" else []),
                 ],
             )
-            wait(lambda: kube(name, "get", "--raw", "/readyz") == b"ok", 120)
+            wait(functools.partial(ready, name), 120)
         archive = docker("save", WORKLOAD, timeout=90)
         shell("api", "k3s", "ctr", "images", "import", "-", data=archive, timeout=120)
         for name in ("a", "b", "client"):
@@ -331,7 +358,10 @@ def main() -> None:
                                 "command": [
                                     "sh",
                                     "-c",
-                                    f'echo {name} >/usr/share/nginx/html/index.html; exec nginx -g "daemon off;"',
+                                    (
+                                        f"echo {name} >/usr/share/nginx/html/index.html; "
+                                        'exec nginx -g "daemon off;"'
+                                    ),
                                 ],
                             }
                         ],

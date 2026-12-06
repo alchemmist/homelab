@@ -3,6 +3,7 @@
 import json
 import sys
 from collections import defaultdict
+from collections.abc import Mapping
 from itertools import combinations
 from typing import TypedDict
 
@@ -112,7 +113,7 @@ def _emit_ambiguous(review: _Review) -> None:
             )
 
 
-def findings(catalog: dict[str, object], items: list[dict[str, object]]) -> list[str]:
+def findings(catalog: Mapping[str, object], items: list[dict[str, object]]) -> list[str]:
     """Require each ordinary path owner, reject implicit routes and ambiguous owners."""
     review: _Review = {
         "expected": {

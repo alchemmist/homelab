@@ -12,10 +12,14 @@ It writes a ready-to-print file the starship module just `cat`s.
 import os
 import subprocess
 import sys
+from collections.abc import Sequence
+from pathlib import Path
+
+REFRESH_ARGC = 5
 
 
-def gh(args, cwd=None):
-    """Execute the gh operation."""
+def gh(args: Sequence[str], cwd: str | None = None) -> str:
+    """Run one read-only gh query and return its stdout, or "" when it fails."""
     try:
         return subprocess.run(
             ["gh", *args],
@@ -23,33 +27,42 @@ def gh(args, cwd=None):
             capture_output=True,
             text=True,
             timeout=15,
+            check=True,
         ).stdout.strip()
-    except Exception:
+    except (OSError, subprocess.SubprocessError):
         return ""
 
 
-def write_atomic(path, content) -> None:
-    """Execute the write_atomic operation."""
-    tmp = f"{path}.tmp.{os.getpid()}"
-    with open(tmp, "w") as f:
-        f.write(content)
-    os.replace(tmp, path)
+def write_atomic(path: str, content: str) -> None:
+    """Write content to a temp sibling and rename it over the target."""
+    tmp = Path(f"{path}.tmp.{os.getpid()}")
+    with tmp.open("w") as handle:
+        handle.write(content)
+    tmp.replace(Path(path))
 
 
-def refresh(root, branch, base) -> None:
-    """Execute the refresh operation."""
-    os.makedirs(os.path.dirname(base), exist_ok=True)
+def refresh(root: str, branch: str, base: str) -> None:
+    """Refresh the cached PR suffix file for the checked-out branch."""
+    Path(base).parent.mkdir(parents=True, exist_ok=True)
     pr_out = ""
-    if root and gh(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"], cwd=root):
-        pr = gh(["pr", "view", branch or "", "--json", "number", "-q", ".number"], cwd=root)
-        if pr:
-            pr_out = f"(#{pr})"
+    if root:
+        repo = gh(
+            ["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"],
+            cwd=root,
+        )
+        if repo:
+            pr = gh(
+                ["pr", "view", branch or "", "--json", "number", "-q", ".number"],
+                cwd=root,
+            )
+            if pr:
+                pr_out = f"(#{pr})"
     write_atomic(base + ".pr", pr_out)
 
 
 def main() -> None:
-    """Execute the main operation."""
-    if len(sys.argv) >= 5 and sys.argv[1] == "refresh":
+    """Dispatch the detached refresh request from the zsh precmd hook."""
+    if len(sys.argv) >= REFRESH_ARGC and sys.argv[1] == "refresh":
         refresh(sys.argv[2], sys.argv[3], sys.argv[4])
 
 

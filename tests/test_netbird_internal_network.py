@@ -4,15 +4,21 @@ import importlib.util
 import types
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load(name, path) -> types.ModuleType:
+def load(name: str, path: str) -> types.ModuleType:
     """Load an offline netbird runtime module by repository path."""
     spec = importlib.util.spec_from_file_location(name, ROOT / path)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -32,13 +38,13 @@ class InternalNetworkTests(unittest.TestCase):
         actual = {a for _, addresses in net.NETWORKS.values() for a in addresses}
         assert actual == expected
         assert set(net.NETWORKS) == {"socrat-0"}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="native admin INPUT"):
             net.resource_body("socrat-0", "10.250.0.1/32")
         assert (
             net.resource_body("socrat-0", "10.250.0.1/32", local_input_authorized=True)["name"]
             == "wg-socrat-0"
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="/32 destinations allowed"):
             net.resource_body("socrat-2", "10.250.0.2/32")
         rule = net.gateway_input_policy("real-admin-jwt", "exact-gateway-api")["rules"][0]
         assert rule["sources"] == ["real-admin-jwt"]
@@ -46,7 +52,7 @@ class InternalNetworkTests(unittest.TestCase):
         assert not rule["bidirectional"]
         assert "destinationResource" not in rule
         for address in ["0.0.0.0/0", "10.250.0.0/24", "10.42.0.0/16", "192.168.0.0/24"]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="/32 destinations allowed"):
                 net.resource_body("socrat-0", address)
 
     def test_clients_do_not_import_routes_but_serve_explicit_networks(self) -> None:
@@ -78,7 +84,7 @@ class InternalNetworkTests(unittest.TestCase):
             [{"name": net.ADMIN_GROUP, "issued": "api", "id": "fake"}],
             [{"name": "netbird-pilot-login", "issued": "jwt", "id": "observer"}],
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="personally refreshed OIDC admin JWT"):
                 net.genuine_admin_group(groups)
         assert (
             net.genuine_admin_group([{"name": net.ADMIN_GROUP, "issued": "jwt", "id": "real"}])
@@ -107,21 +113,28 @@ class InternalNetworkTests(unittest.TestCase):
             "login_expired": False,
         }
 
-        def api(peers, policies=None):
-            return lambda endpoint: (
-                peers if endpoint == "peers" else (policies or []) if endpoint == "policies" else []
-            )
+        def api(
+            peers: "Sequence[object]", policies: "Sequence[object] | None" = None
+        ) -> "Callable[[str], list[object]]":
+            def route(endpoint: str) -> "list[object]":
+                if endpoint == "peers":
+                    return list(peers)
+                if endpoint == "policies":
+                    return list(policies) if policies is not None else []
+                return []
 
-        with pytest.raises(ValueError):
+            return route
+
+        with pytest.raises(ValueError, match="exact-owner approved personal device"):
             owner.network_snapshot(api([p]))
-        assert owner.network_snapshot(api([p]), True)[0]["id"] == "mac"
+        assert owner.network_snapshot(api([p]), allow_owner_device=True)[0]["id"] == "mac"
         for peers in [
             [p, p],
             [dict(p, user_id="someone-else")],
             [dict(p, approval_required=True)],
             [dict(p, login_expired=True)],
         ]:
-            with pytest.raises(ValueError):
-                owner.network_snapshot(api(peers), True)
-        with pytest.raises(ValueError):
-            owner.network_snapshot(api([p], ["unexpected-policy"]), True)
+            with pytest.raises(ValueError, match="exact-owner approved personal device"):
+                owner.network_snapshot(api(peers), allow_owner_device=True)
+        with pytest.raises(ValueError, match="unexpected network grants"):
+            owner.network_snapshot(api([p], ["unexpected-policy"]), allow_owner_device=True)

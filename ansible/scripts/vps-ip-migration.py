@@ -53,14 +53,14 @@ SOURCE_FILES = (
     "scripts/identity-nature-smoke.py",
     "scripts/identity-litellm-smoke.py",
     "scripts/identity-xui-gateway-smoke.py",
-    "tests/test_inventory.py",
+    "tests/medium/test_inventory.py",
     "tests/test_wireguard_admin_peers.py",
     "tests/test_wireguard_admin_client.py",
     "tests/test_monitoring_vpn.py",
     "tests/test_netbird_host_router.py",
     "tests/test_netbird_host_peer.py",
     "tests/test_otel_scrape_config.py",
-    "tests/test_public_dns_zone.py",
+    "tests/medium/test_public_dns_zone.py",
     "scripts/public-entry-health.py",
     "ci/vpn/vpn-home-probe.py",
     "ci/vpn/vpn-path-check.py",
@@ -70,7 +70,7 @@ SOURCE_FILES = (
     "charts/spi-triage/values-off-live.yaml",
     "charts/spi-triage/templates/validate.yaml",
     "tests/test_mac_private_mesh.py",
-    "tests/test_spi_queue_ui.py",
+    "tests/medium/test_spi_queue_ui.py",
 )
 COMMON_FILES = (
     "/usr/local/libexec/public_dns_zone.py",
@@ -253,6 +253,7 @@ def repository(
     root: Path,
     old: str,
     new: str,
+    *,
     apply: Apply = False,
     backup_root: str | Path | None = None,
 ) -> dict[str, object]:
@@ -617,7 +618,9 @@ def main() -> int:
             if args.root is None:
                 msg = "Repository root is required"
                 raise MigrationError(msg)
-            report = repository(args.root, args.old_ip, args.new_ip, args.apply, args.backup_root)
+            report = repository(
+                args.root, args.old_ip, args.new_ip, apply=args.apply, backup_root=args.backup_root
+            )
         else:
             report = host(
                 args.host,

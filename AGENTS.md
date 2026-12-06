@@ -8,8 +8,14 @@ check `docs/platform/operational-boundaries.md` and the relevant runbook.
 
 Use English for all project content you commit to this repository or publish on GitHub, regardless of the language of the original request.
 
-- **Git and tracked files:** Write commit subjects and bodies, branch and tag names, documentation, code comments, and all other project-authored text in English.
+- **Git and tracked files:** Write commit subjects and bodies, branch and tag names, documentation, and all other project-authored text in English.
 - **GitHub:** Write pull request and issue titles and descriptions, comments, reviews, review replies, discussions, status updates, labels, and release notes in English.
+
+## Source documentation
+
+Do not add comments to project-owned code. Use native docstrings for modules, classes,
+functions and methods; put operational rationale in Markdown. Preserve executable
+shebangs and required encoding declarations: these are interpreter directives.
 
 ## Pull requests
 

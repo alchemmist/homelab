@@ -4,18 +4,12 @@ This file is the enforcement contract for `ci/quality/strict-all`. It does not c
 
 See [active CI scope](README.md#active-ci-scope) for hosted versus local checks. Graph integrity runs the strict configuration and suppression guard before dependent jobs; a guard failure blocks the graph. The full Python adapter remains a local check.
 
-Monori (`/Users/antonmoss/code/monori`) is the reference for strict Python, read-only. It selects Ruff `ALL` with `strict` mypy. Its test ignores (`D*`, `S105`, `S106`, `S107`, `F401`, `PLR2004`) and its `D212` choice are not copied. Homelab's exceptions for test modules and assertions are described below.
+Monori (`/Users/antonmoss/code/monori`) is the reference for strict Python, read-only. It selects Ruff `ALL` with `strict` mypy. Its test ignores (`D*`, `S105`, `S106`, `S107`, `F401`, `PLR2004`) and its `D212` choice are not copied. Homelab keeps Ruff exceptions in its native configuration.
 
 ## Python
 
 - Ruff `0.15.12` selects `ALL`. The formatter check is mandatory.
-- `D203` is ignored because it cannot pass together with `D211`. PEP 257 keeps `D211`.
-- `D213` is ignored because it cannot pass together with `D212`. PEP 257 keeps `D212`.
-- `ISC001` is ignored because the formatter can introduce the concatenations it forbids.
-- `COM812` is ignored because the formatter owns trailing commas. The defect remains visible through `ruff format --check`.
-- `ISC002` stays enabled. Its formatter conflict requires `allow-multiline = false`, which is not set.
-- `tests/**/test_*.py` ignores only `D102` and `D103` for missing method/function docstrings. The behavior name serves as the test description. This covers both direct modules in `tests/` and nested suites in `blog_updates`, `kubernetes`, `n8n`, `openhands`, `spi_triage`, `swe_mini`, and `wiki_openapi`.
-- Ruff matches files, not function names: colocated test helpers share the module's exception. Separate helpers such as `tests/public_entry_contract.py` and the SSH integration driver keep both rules. There is no missing-module/class docstring or docstring-style exemption. The independent `**/tests/**` exception for pytest assertions (`S101`) is unchanged; it does not extend to experiments.
+- [ruff.toml](../../ci/quality/ruff.toml) is the sole list of global and per-file Ruff exceptions. Use individual rule codes rather than disabling whole families.
 - mypy `2.4.1` uses `strict` plus `warn_unreachable`, `explicit_package_bases`, `disallow_any_explicit`, `disallow_any_unimported`, `disallow_any_decorated`, `strict_equality_for_none`, and the extra error codes in `ci/quality/mypy.ini`.
 - The config file does not set `follow_imports`, `ignore_missing_imports`, or `disable_error_code`. The adapter passes every owned Python file and `--follow-imports=silent` so imported modules that are themselves in that set still report. Missing third-party stubs stay `import-untyped` findings. Stubs are not installed to hide them.
 - A syntax error is a source finding for that file. It is parsed first so mypy's fatal exit 2 cannot drop the rest of the owned set. If mypy still stops (`Duplicate module`, an internal traceback, or exit 2), the adapter retries by directory and then by file. A batch that exits 2 is never stored as a complete audit. `mypy coverage incomplete` is a tool failure, distinct from source findings. The owned-file count is claimed only after every file was examined.

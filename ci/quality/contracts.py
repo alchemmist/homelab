@@ -84,27 +84,27 @@ def owned_test_files(names: list[str]) -> set[str]:
 # This is coverage preservation, not acceptance of findings or unscheduled work.
 RETAINED_PUSH_TESTS = frozenset(
     {
-        "tests/test_alert_graph_panel_ids.py",
-        "tests/test_alert_graphs_chart.py",
-        "tests/test_argocd_refresh.py",
-        "tests/test_deployment_ownership.py",
-        "tests/test_gateway_readonly.py",
-        "tests/test_infrastructure_contracts.py",
-        "tests/test_n8n_failure_alert_policy.py",
-        "tests/test_operational_entrypoints.py",
-        "tests/test_otel_application_credentials.py",
-        "tests/test_otel_application_leaf_rotation.py",
-        "tests/test_otel_application_registry.py",
-        "tests/test_refactor_acceptance.py",
-        "tests/test_socrat5_app_placement.py",
-        "tests/test_source_pointers.py",
-        "tests/test_spi_execution_links.py",
-        "tests/test_target_placement_ownership.py",
-        "tests/test_vendor_contracts.py",
-        "tests/test_vm105_management.py",
-        "tests/test_vm105_renderer_lms_litellm.py",
-        "tests/test_wg_peer15_relay.py",
-        "tests/test_wishlist_observability.py",
+        "tests/fast/test_alert_graph_panel_ids.py",
+        "tests/medium/test_alert_graphs_chart.py",
+        "tests/medium/test_argocd_refresh.py",
+        "tests/fast/test_deployment_ownership.py",
+        "tests/fast/test_gateway_readonly.py",
+        "tests/fast/test_infrastructure_contracts.py",
+        "tests/fast/test_n8n_failure_alert_policy.py",
+        "tests/fast/test_operational_entrypoints.py",
+        "tests/fast/test_otel_application_credentials.py",
+        "tests/medium/test_otel_application_leaf_rotation.py",
+        "tests/fast/test_otel_application_registry.py",
+        "tests/fast/test_refactor_acceptance.py",
+        "tests/fast/test_socrat5_app_placement.py",
+        "tests/fast/test_source_pointers.py",
+        "tests/fast/test_spi_execution_links.py",
+        "tests/fast/test_target_placement_ownership.py",
+        "tests/fast/test_vendor_contracts.py",
+        "tests/medium/test_vm105_management.py",
+        "tests/medium/test_vm105_renderer_lms_litellm.py",
+        "tests/fast/test_wg_peer15_relay.py",
+        "tests/fast/test_wishlist_observability.py",
     }
 )
 
@@ -163,32 +163,19 @@ def require_tools_lock() -> None:
             )
 
 
-def require_suite_inventory() -> tuple[list[str], dict[str, list[str]]]:
-    """Require complete, non-overlapping test classification into suites."""
-    inventory = json.loads((ROOT / "ci/quality/test-suites.json").read_text())
-    scheduled = [p for paths in inventory["suites"].values() for p in paths]
-    require(len(scheduled) == len(set(scheduled)), "Test assigned to multiple suites")
-    require_retained_push_tests(set(scheduled))
-    deferred = set(inventory["notScheduled"])
-    require(not set(scheduled) & deferred, MSG_QUALITY_INTEGRITY)
-    require(
-        all(len(reason) >= MIN_REASON_LENGTH for reason in inventory["notScheduled"].values()),
-        MSG_QUALITY_INTEGRITY,
-    )
-    require(all(inventory["suites"].values()), "Empty test suite")
-    return scheduled, inventory
+def require_suite_inventory() -> set[str]:
+    """Inventory only the reviewed suite directories without importing tests."""
+    scheduled = {
+        name
+        for name in owned_test_files(tracked())
+        if name.startswith(("tests/fast/", "tests/medium/", "tests/cluster/"))
+    }
+    require_retained_push_tests(scheduled)
+    return scheduled
 
 
-def require_suite_wiring(scheduled: list[str], inventory: dict[str, list[str]]) -> None:
-    """Require every test module to be classified and its suite recipe intact."""
-    actual = owned_test_files(tracked())
-    deferred = set(inventory["notScheduled"])
-    unclassified = sorted(actual - set(scheduled) - deferred)
-    stale = sorted((set(scheduled) | deferred) - actual)
-    require(
-        actual == set(scheduled) | deferred,
-        f"New/stale test classification: unclassified={unclassified}, stale={stale}",
-    )
+def require_suite_wiring() -> None:
+    """Verify suite entrypoints and reports."""
     graph = yaml.safe_load((ROOT / "qg.yaml").read_text())
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
     require(not (local.keys() & graph["nodes"].keys()), "Check declared twice")
@@ -197,10 +184,10 @@ def require_suite_wiring(scheduled: list[str], inventory: dict[str, list[str]]) 
     for name, check in checks.items():
         require(check["run"] == f"make {name}", f"Check must use its local target: {name}")
         require(f"\n{name}:\n\t" in makefile, f"Missing explicit Make recipe: {name}")
-    for suite in inventory["suites"]:
+    for suite in ("fast", "medium", "cluster"):
         node = checks["tests-" + suite]
         isolation = "" if suite == "cluster" else " --isolate-network"
-        recipe = f"tests-{suite}:\n\tuv run python -m ci.quality.tests {suite}{isolation}\n"
+        recipe = f"tests-{suite}:\n\tuv run --locked python -m ci.quality.tests {suite}{isolation}\n"
         require(recipe in makefile, "Test suite execution contract drift")
         require(
             node["results"] == {"junit": f"reports/tests-{suite}.xml"}, "Test report contract drift"
@@ -266,8 +253,8 @@ def check() -> None:
     require_policy_files()
     schema_paths = require_schema_lock()
     require_tools_lock()
-    scheduled, inventory = require_suite_inventory()
-    require_suite_wiring(scheduled, inventory)
+    scheduled = require_suite_inventory()
+    require_suite_wiring()
     require_debt_baselines()
     require_secret_exceptions()
     require_architecture_gate()

@@ -2,6 +2,7 @@
 
 import tempfile
 import unittest
+from typing import override
 from unittest.mock import Mock, patch
 
 import pytest
@@ -13,6 +14,7 @@ from service import Engine
 class CompletionSchedulerTests(unittest.TestCase):
     """Tests for the completion scheduler."""
 
+    @override
     def setUp(self) -> None:
         """Build a fresh scheduler over a scratch store."""
         self.tmp = tempfile.TemporaryDirectory()
@@ -23,7 +25,14 @@ class CompletionSchedulerTests(unittest.TestCase):
         self.clock.start()
         self.addCleanup(self.clock.stop)
 
-    def add(self, key, stage=0, state="queued", available=None, error=None) -> None:
+    def add(
+        self,
+        key: str,
+        stage: int = 0,
+        state: str = "queued",
+        available: int | None = None,
+        error: str | None = None,
+    ) -> None:
         """Enqueue one event with the given scheduling state."""
         self.s.enqueue({"event_key": key, "episode": key})
         with self.s.db() as c:
@@ -44,7 +53,7 @@ class CompletionSchedulerTests(unittest.TestCase):
             with self.subTest(jitter=jitter):
                 self.set_competition(jitter)
 
-    def set_competition(self, jitter) -> None:
+    def set_competition(self, jitter: int) -> None:
         """Seed the competition outcome for the next scheduler run."""
         with self.s.db() as c:
             c.execute("DELETE FROM jobs")
@@ -53,14 +62,15 @@ class CompletionSchedulerTests(unittest.TestCase):
         self.now = 100
         self.add("older-match")
         e = f.event()
-        key = self.s.enqueue(e)["job_id"]
-        result = {
+        key = str(self.s.enqueue(e)["job_id"])
+        result: dict[str, object] = {
             "match": {"candidates": []},
             "evidence": {},
             "open_signature": digest([]),
         }
         self.s.save(key, 2, result, state="retry")
         reservation = self.s.reserve_llm(29929)
+        assert reservation is not None
         self.s.finish_llm(reservation)
         with patch("core._RETRY_JITTER.uniform", return_value=jitter):
             self.s.fail(key, "LLM_ADMISSION_DEFERRED", retry_after=61)
@@ -78,8 +88,9 @@ class CompletionSchedulerTests(unittest.TestCase):
         http.open_signature.return_value = digest([])
         model = Mock()
 
-        def analyze(*args) -> object:
+        def analyze(*_args: object) -> object:
             r = self.s.reserve_llm(28931)
+            assert r is not None
             self.s.finish_llm(r)
             return f.report()
 
@@ -117,6 +128,7 @@ class CompletionSchedulerTests(unittest.TestCase):
         self.add("match")
         self.add("analysis", 2, "retry", 164, "LLM_ADMISSION_DEFERRED")
         r = self.s.reserve_llm(30000)
+        assert r is not None
         self.s.finish_llm(r)
         self.add("write", 3)
         assert self.s.claim()["job_id"] == "write"

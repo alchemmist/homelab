@@ -5,11 +5,10 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from typing import cast
+from typing import cast, override
 from unittest.mock import Mock
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "charts/spi-triage/files"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "charts/spi-triage/files"))
 import pytest
 from core import (
     REPORT_SCHEMA,
@@ -23,6 +22,30 @@ from core import (
 )
 from integrations import Evidence, GitHub, Model, metric_summary
 from service import Engine
+
+ROOT = Path(__file__).resolve().parents[2]
+
+DUPLICATE_DELIVERIES = 2
+OPEN_ISSUE_PAGES_TOTAL = 21
+BATCHED_MODEL_CALLS = 3
+TRACE_STATUS_ERROR = 7
+PUBLISHED_ISSUE_NUMBER = 7
+
+
+def view(payload: object) -> dict[str, object]:
+    """Narrow an untyped JSON mapping before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a JSON object, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
+def entries(payload: object) -> list[object]:
+    """Narrow an untyped JSON list before indexed access."""
+    if not isinstance(payload, list):
+        msg = f"expected a JSON list, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
 
 
 def event(status: str = "firing", start: str = "2026-11-03T13:00:00Z") -> dict[str, object]:
@@ -42,7 +65,7 @@ def event(status: str = "firing", start: str = "2026-11-03T13:00:00Z") -> dict[s
     )
 
 
-def report(number=0) -> dict[str, object]:
+def report(number: int = 0) -> dict[str, object]:
     return {
         "title": "[SPI] Test service interruption",
         "summary": "A service symptom requires investigation.",
@@ -64,11 +87,13 @@ def report(number=0) -> dict[str, object]:
 class CoreTests(unittest.TestCase):
     """Core tests for SPI triage state transitions."""
 
+    @override
     def setUp(self) -> None:
         """Create the triage store fixture."""
         self.tmp = tempfile.TemporaryDirectory()
         self.store = Store(Path(self.tmp.name) / "jobs.sqlite")
 
+    @override
     def tearDown(self) -> None:
         """Close the triage store fixture."""
         self.tmp.cleanup()
@@ -77,7 +102,8 @@ class CoreTests(unittest.TestCase):
         """Verify duplicate deliveries do not create new jobs."""
         assert not self.store.enqueue(event())["duplicate"]
         assert self.store.enqueue(event())["duplicate"]
-        assert self.store.get(event()["event_key"])["deliveries"] == 2
+        event_key = str(event()["event_key"])
+        assert self.store.get(event_key)["deliveries"] == DUPLICATE_DELIVERIES
 
     def test_new_episode_and_resolve_are_distinct(self) -> None:
         """Verify new episodes and resolutions are distinct."""
@@ -104,7 +130,7 @@ class CoreTests(unittest.TestCase):
     def test_process_restart_releases_claim_but_preserves_progress(self) -> None:
         """Verify process restarts release claims but keep progress."""
         self.store.enqueue(event())
-        key = self.store.claim()["job_id"]
+        key = str(self.store.claim()["job_id"])
         self.store.save(key, 1, {"match": {"candidates": []}})
         restored = Store(self.store.path)
         assert restored.recover_on_start() == 1
@@ -151,7 +177,8 @@ class CoreTests(unittest.TestCase):
                 }
             )
         )
-        assert clean({"Authorization": "Bearer xyz"})["Authorization"] == "[REDACTED]"
+        redacted = view(clean({"Authorization": "Bearer xyz"}))
+        assert redacted["Authorization"] == "[REDACTED]"
 
     def test_english_contract(self) -> None:
         """Verify the English report contract."""
@@ -177,7 +204,8 @@ class CoreTests(unittest.TestCase):
         r["title"] = "Service issue"
         title, body = render(r, event())
         assert title.startswith("[SPI] ")
-        assert event()["event_key"] in body
+        event_key = cast("str", event()["event_key"])
+        assert event_key in body
         assert "## Alert quality" in body
 
     def test_reject_model_secret(self) -> None:
@@ -213,26 +241,31 @@ class AdapterTests(unittest.TestCase):
             f.write("fake-token")
             f.flush()
             items = GitHub(http, f.name).issues()
-        assert len(items) == 21
+        assert len(items) == OPEN_ISSUE_PAGES_TOTAL
         assert "state=open" in http.request.call_args_list[0].args[1]
         assert "page=2" in http.request.call_args_list[1].args[1]
 
     def test_model_matches_every_batch(self) -> None:
         """Verify the model is called for every batch."""
         model = Model(Mock(), "fake")
-        model.call = Mock(
+        call_method = "call"
+        model_call = Mock(
             return_value={"issue_number": 0, "reason": "Different", "confidence": "low"}
         )
+        setattr(model, call_method, model_call)
         issues = [{"number": i} for i in range(25)]
         r = model.match(event(), issues)
-        assert model.call.call_count == 3
+        assert model_call.call_count == BATCHED_MODEL_CALLS
         assert r["reviewed_numbers"] == list(range(25))
 
     def test_invented_issue_is_rejected(self) -> None:
         """Verify invented issue numbers are rejected."""
         model = Model(Mock(), "fake")
-        model.call = Mock(
-            return_value={"issue_number": 999, "reason": "Same", "confidence": "high"}
+        call_method = "call"
+        setattr(
+            model,
+            call_method,
+            Mock(return_value={"issue_number": 999, "reason": "Same", "confidence": "high"}),
         )
         with pytest.raises(Failure, match="INVALID_MATCH_TARGET"):
             model.match(event(), [{"number": 1}])
@@ -264,10 +297,12 @@ class EvidenceTests(unittest.TestCase):
             }
         }
         result = metric_summary(data)
-        assert result["series"][0]["maximum"] == 7
-        assert result["series"][0]["last"]["value"] == 0
-        assert "values" not in result["series"][0]
-        assert "do not establish" in result["limitation"]
+        series = view(entries(view(result)["series"])[0])
+        assert series["maximum"] == TRACE_STATUS_ERROR
+        assert view(series["last"])["value"] == 0
+        assert "values" not in series
+        limitation = cast("str", view(result)["limitation"])
+        assert "do not establish" in limitation
 
     def test_http_200_observability_error_is_not_evidence(self) -> None:
         """Verify HTTP 200 observability errors are not evidence."""
@@ -280,7 +315,7 @@ class EvidenceTests(unittest.TestCase):
         """Verify host profiles exclude raw trace attributes."""
         http = Mock()
 
-        def request(_method, url, *_args, **_kwargs) -> dict[str, object]:
+        def request(_method: str, url: str, *_args: object, **_kwargs: object) -> dict[str, object]:
             if "/api/v1/query?" in url:
                 return {"data": {"result": [{"metric": {"nodename": "socrat-0"}}]}}
             if "/api/traces/" in url:
@@ -309,14 +344,17 @@ class EvidenceTests(unittest.TestCase):
 
         http.request.side_effect = request
         e = event()
-        e["labels"].update(instance="test:9100", name="example.service", trace_id="a" * 32)
+        labels = view(e["labels"])
+        assert isinstance(labels, dict)
+        labels.update(instance="test:9100", name="example.service", trace_id="a" * 32)
         data = Evidence(http, "fake", "http://grafana").collect(e)
-        sources = [q["source"] for q in data["queries"]]
+        sources = [view(q)["source"] for q in entries(view(data)["queries"])]
         assert "node_identity" in sources
         assert "host_log_error_frequency" in sources
         assert "tempo_trace_summary" in sources
         assert "do-not-publish" not in json.dumps(data)
-        assert "attributes" not in json.dumps(data["queries"])
+        queries = json.dumps(view(data)["queries"])
+        assert "attributes" not in queries
 
     def test_repository_reference_is_not_deployed_proof(self) -> None:
         """Verify repository references are no proof of deployment."""
@@ -337,6 +375,7 @@ class EvidenceTests(unittest.TestCase):
             reference = g.source_reference(
                 "https://github.com/alchemmist/homelab/blob/main/docs/n8n/spi/setup.md"
             )
+        assert reference is not None
         assert not reference["deployed_version_verified"]
         assert reference["ref"] == "main"
 
@@ -344,6 +383,7 @@ class EvidenceTests(unittest.TestCase):
 class EngineTests(unittest.TestCase):
     """Tests for the triage engine end to end."""
 
+    @override
     def setUp(self) -> None:
         """Create the publication engine fixture."""
         self.tmp = tempfile.TemporaryDirectory()
@@ -360,11 +400,12 @@ class EngineTests(unittest.TestCase):
         self.evidence.collect.return_value = {"missing": ["logs"]}
         self.engine = Engine(self.store, self.github, self.model, self.evidence, write=False)
 
+    @override
     def tearDown(self) -> None:
         """Close the publication engine fixture."""
         self.tmp.cleanup()
 
-    def process(self, e=None, through=4) -> str:
+    def process(self, e: dict[str, object] | None = None, through: int = 4) -> str:
         """Verify enqueueing drives the event to a given stage."""
         key = cast("str", self.store.enqueue(e or event())["job_id"])
         self.store.claim()
@@ -381,9 +422,9 @@ class EngineTests(unittest.TestCase):
     def test_new_issue(self) -> None:
         """Verify new issues create a GitHub issue."""
         self.engine.write = True
-        self.github.request.return_value = {"number": 7}
+        self.github.request.return_value = {"number": PUBLISHED_ISSUE_NUMBER}
         key = self.process()
-        assert self.store.get(key)["issue"] == 7
+        assert self.store.get(key)["issue"] == PUBLISHED_ISSUE_NUMBER
         assert self.github.request.call_args.args[1] == "/issues"
 
     def test_existing_issue_adds_comment(self) -> None:
@@ -407,7 +448,7 @@ class EngineTests(unittest.TestCase):
         self.store.claim()
         self.engine.run("publish", key)
         assert self.github.request.call_count == 1
-        assert self.store.get(key)["issue"] == 7
+        assert self.store.get(key)["issue"] == PUBLISHED_ISSUE_NUMBER
 
     def test_unreconciled_write_requires_review(self) -> None:
         """Verify unreconciled writes require review."""

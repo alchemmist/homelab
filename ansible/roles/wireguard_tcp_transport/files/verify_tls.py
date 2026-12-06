@@ -5,14 +5,18 @@ import ssl
 import struct
 import sys
 
+REPLY_HEADER_BYTES = 4
 
-def connect(host, port, context, name):
+
+def connect(host: str, port: int, context: ssl.SSLContext, name: str) -> ssl.SSLSocket:
+    """Open one verified TLS connection to the transport endpoint."""
     return context.wrap_socket(
         socket.create_connection((host, port), timeout=5), server_hostname=name
     )
 
 
-def require_rejection(host, port, context, name) -> None:
+def require_rejection(host: str, port: int, context: ssl.SSLContext, name: str) -> None:
+    """Require that one untrusted TLS attempt is rejected by the endpoint."""
     try:
         with connect(host, port, context, name):
             message = "Untrusted TLS connection unexpectedly succeeded"
@@ -22,8 +26,9 @@ def require_rejection(host, port, context, name) -> None:
 
 
 def main() -> None:
-    host, port, certificate, username = sys.argv[1:]
-    port = int(port)
+    """Verify TLS trust and explicit auth rejection on the live endpoint."""
+    host, port_text, certificate, username = sys.argv[1:]
+    port = int(port_text)
     name = "wg-transport.socrat.internal"
     trusted = ssl.create_default_context(cafile=certificate)
     require_rejection(host, port, ssl.create_default_context(), name)
@@ -36,8 +41,8 @@ def main() -> None:
         with connect(host, port, trusted, name) as connection:
             connection.sendall(request)
             reply = b""
-            while len(reply) < 4:
-                chunk = connection.recv(4 - len(reply))
+            while len(reply) < REPLY_HEADER_BYTES:
+                chunk = connection.recv(REPLY_HEADER_BYTES - len(reply))
                 if not chunk:
                     break
                 reply += chunk

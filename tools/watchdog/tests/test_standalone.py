@@ -1,15 +1,18 @@
 """Exercise a detached installation without the repository or Ansible."""
 
-import os
 import shutil
 import subprocess
 import tempfile
 import unittest
+from os import environ
 from pathlib import Path
 
 
 class StandaloneTests(unittest.TestCase):
-    def test_detached_cli(self):
+    """Detached installation checks that must not depend on the repository."""
+
+    def test_detached_cli(self) -> None:
+        """The installed CLI must run its subcommand help without the repo."""
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
             src = base / "source"
@@ -26,12 +29,14 @@ class StandaloneTests(unittest.TestCase):
                 result = subprocess.run(
                     [cli, *args],
                     cwd=base,
-                    env={**os.environ, "PYTHONPATH": ""},
+                    env={**environ, "PYTHONPATH": ""},
                     capture_output=True,
+                    check=False,
                 )
                 assert result.returncode == 0, result.stderr
 
-    def test_generic_install_preserves_pinned_release(self):
+    def test_generic_install_preserves_pinned_release(self) -> None:
+        """A stale pinned release must survive a re-run install untouched."""
         with tempfile.TemporaryDirectory() as temp:
             prefix = Path(temp) / "usr/local"
             cli = prefix / "bin/homelab-watchdog"
@@ -42,7 +47,8 @@ class StandaloneTests(unittest.TestCase):
                 ["make", "install", "DESTDIR=" + temp],
                 cwd=Path(__file__).resolve().parents[1],
                 capture_output=True,
+                check=False,
             )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(os.readlink(cli), target)
-            self.assertFalse((prefix / "lib").exists())
+            assert result.returncode != 0, result.stderr
+            assert str(cli.readlink()) == target
+            assert not (prefix / "lib").exists()

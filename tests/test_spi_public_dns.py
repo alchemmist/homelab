@@ -1,8 +1,10 @@
 """Offline exact SPI-only DNS addition across all ingress health combinations."""
 
 import importlib.util
+import re
 import unittest
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -11,8 +13,11 @@ ROOT = Path(__file__).resolve().parents[1]
 PUBLIC_FILE_MODE = 0o755
 
 
-def load(path, name):
+def load(path: Path, name: str) -> ModuleType:
+    """Import one named module from a file path for isolated testing."""
     spec = importlib.util.spec_from_file_location(name, path)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -29,14 +34,14 @@ class SPIOnlyDNSTests(unittest.TestCase):
         guard.delta(old, new)
         for home, vps in ((True, True), (True, False), (False, True), (False, False)):
             with self.subTest(home=home, vps=vps):
-                before = old.render(123, home, vps).splitlines()
-                after = new.render(123, home, vps).splitlines()
+                before = old.render(serial=123, home_up=home, vps_up=vps).splitlines()
+                after = new.render(serial=123, home_up=home, vps_up=vps).splitlines()
                 assert [r for r in after if not r.startswith("spi.socrat IN A ")] == before
                 assert [r for r in after if r.startswith("spi.socrat IN A ")] == [
-                    "spi.socrat IN A " + a for a in old.healthy_addresses(home, vps)
+                    "spi.socrat IN A " + a for a in old.healthy_addresses(home_up=home, vps_up=vps)
                 ]
                 assert "*.socrat" not in "\n".join(after)
-        new.TTL += 1
+        vars(new)["TTL"] = int(new.TTL) + 1
         with pytest.raises(RuntimeError, match="Unrelated DNS record change"):
             guard.delta(old, new)
 
@@ -71,7 +76,10 @@ class DNSPreflightSafetyTests(unittest.TestCase):
                 path.write_text(content)
                 with (
                     self.subTest(content=content),
-                    pytest.raises(RuntimeError, match="^Invalid DNS renderer: proposed.py$"),
+                    pytest.raises(
+                        RuntimeError,
+                        match=re.escape("Invalid DNS renderer: proposed.py"),
+                    ),
                 ):
                     guard.load(path, "malformed")
 
@@ -84,7 +92,7 @@ class DNSPreflightSafetyTests(unittest.TestCase):
         previous_umask = guard.os.umask(0o077)
         self.addCleanup(guard.os.umask, previous_umask)
 
-        def fixture_permissions(ok, message) -> None:
+        def fixture_permissions(ok: object, message: str) -> None:
             # Fixture files are user-owned; retain every non-ownership safety check.
             if message not in ("Unsafe renderer", "Unsafe state directory"):
                 require(ok, message)
@@ -95,7 +103,7 @@ class DNSPreflightSafetyTests(unittest.TestCase):
             current.write_text("VALUE = 1\n")
             (base / "proposed.py").write_text("VALUE = 2\n")
 
-            def acquired(fd, operation) -> None:
+            def acquired(_fd: int, operation: object) -> None:
                 assert operation == guard.fcntl.LOCK_EX
                 # Simulate a prior writer leaving an uncertain marker before releasing its lock.
                 (base / "uncertain.json").write_text("{}")

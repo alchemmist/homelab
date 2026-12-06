@@ -19,11 +19,17 @@ SPEC = importlib.util.spec_from_file_location(
     "scrape_registry", ROOT / "scripts/otel-source-registry.py"
 )
 if SPEC is None or SPEC.loader is None:
-    raise RuntimeError("scrape registry module could not be loaded")
+    failure = "scrape registry module could not be loaded"
+    raise RuntimeError(failure)
 REGISTRY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(REGISTRY)
 NODES = ("socrat-0", "socrat-1", "socrat-2", "socrat-3")
 INLINE_CREDENTIALS = {"password", "credentials", "bearer_token", "client_secret"}
+AUTH_JOB_NAME_PARTS = 4
+PG_KEEP_REGEX = (
+    "cnpg_(collector_sync_replicas|pg_replication_streaming_replicas"
+    "|pg_stat_replication_replay_lag_seconds|pg_replication_slots_pg_wal_lsn_diff)"
+)
 ASSET_ROOTS = (
     "/etc/otel/source-auth/",
     "/var/run/secrets/kubernetes.io/serviceaccount/",
@@ -34,12 +40,14 @@ type _JSON = dict[str, object]
 
 
 def fingerprint(value: object) -> str:
+    """Return the stable canonical JSON digest of a value."""
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
 
 
 def assets(value: object) -> set[str]:
+    """Collect validated external file dependencies from a scrape config."""
     result: set[str] = set()
     if isinstance(value, dict):
         for key, item in value.items():
@@ -62,13 +70,14 @@ def assets(value: object) -> set[str]:
 
 
 def translate_authorization(job: _JSON, monitors: _JSON) -> tuple[_JSON, list[dict[str, object]]]:
+    """Swap inline authorization for the monitor's SecretKeySelector file."""
     translated = copy.deepcopy(job)
     references: list[dict[str, object]] = []
     authorization = cast("_JSON", translated.get("authorization", {}))
     if not authorization.get("credentials"):
         return translated, references
     parts = cast("str", job["job_name"]).split("/")
-    if len(parts) != 4 or not parts[-1].isdigit():
+    if len(parts) != AUTH_JOB_NAME_PARTS or not parts[-1].isdigit():
         msg = "Inline authorization has no attributable monitor endpoint"
         raise ValueError(msg)
     monitor = cast("_JSON | None", monitors.get("/".join(parts[:-1])))
@@ -90,7 +99,7 @@ def translate_authorization(job: _JSON, monitors: _JSON) -> tuple[_JSON, list[di
     )
     if not isinstance(source, dict):
         msg = "Inline authorization requires an explicit SecretKeySelector"
-        raise ValueError(msg)
+        raise TypeError(msg)
     namespace = cast("str", cast("_JSON", monitor["metadata"])["namespace"])
     name, key = source.get("name", ""), source.get("key", "")
     if (
@@ -110,7 +119,7 @@ def translate_authorization(job: _JSON, monitors: _JSON) -> tuple[_JSON, list[di
         msg = "Ambiguous authorization credential sources"
         raise ValueError(msg)
     authorization.pop("credentials")
-    authorization["credentials_file"] = "/etc/otel/source-auth/" + "/".join((namespace, name, key))
+    authorization["credentials_file"] = f"/etc/otel/source-auth/{namespace}/{name}/{key}"
     references.append(
         {
             "namespace": namespace,
@@ -123,6 +132,7 @@ def translate_authorization(job: _JSON, monitors: _JSON) -> tuple[_JSON, list[di
 
 
 def escape_literals(value: object) -> object:
+    """Double every literal dollar so confmap resolution preserves it."""
     if isinstance(value, dict):
         return {key: escape_literals(item) for key, item in value.items()}
     if isinstance(value, list):
@@ -157,14 +167,15 @@ def refresh_api_targets(scrape: _JSON) -> _JSON:
     return result
 
 
-def retire_switcher_probe(scrape):
+def retire_switcher_probe(scrape: _JSON) -> _JSON:
     """Drop only the frozen service probe for the decommissioned proxy."""
     result = copy.deepcopy(scrape)
     prefix = "serviceMonitor/cattle-monitoring-system/monitoring-service-probes/"
-    for job in list(result.get("scrape_configs", [])):
-        if job.get("job_name", "").startswith(prefix) and any(
+    configs = cast("list[_JSON]", result.get("scrape_configs", []))
+    for job in list(configs):
+        if cast("str", job.get("job_name", "")).startswith(prefix) and any(
             rule.get("target_label") == "service_id" and rule.get("replacement") == "model-switcher"
-            for rule in job.get("relabel_configs", [])
+            for rule in cast("list[_JSON]", job.get("relabel_configs", []))
         ):
             if job.get("params") != {
                 "module": ["http_2xx"],
@@ -172,7 +183,7 @@ def retire_switcher_probe(scrape):
             }:
                 msg = "Unreviewed model-switcher probe"
                 raise ValueError(msg)
-            result["scrape_configs"].remove(job)
+            configs.remove(job)
     return result
 
 
@@ -362,6 +373,7 @@ def add_service_path_scrape(scrape: _JSON) -> _JSON:
 
 
 def add_pg_platform_scrape(scrape: _JSON) -> _JSON:
+    """Add the owned postgres-platform target to the cluster bundle."""
     result = copy.deepcopy(scrape)
     job = {
         "job_name": "postgres-platform",
@@ -378,7 +390,7 @@ def add_pg_platform_scrape(scrape: _JSON) -> _JSON:
             {
                 "source_labels": ["__name__"],
                 "action": "keep",
-                "regex": "cnpg_(collector_sync_replicas|pg_replication_streaming_replicas|pg_stat_replication_replay_lag_seconds|pg_replication_slots_pg_wal_lsn_diff)",
+                "regex": PG_KEEP_REGEX,
             }
         ],
     }
@@ -508,6 +520,7 @@ def compile_config(
     targets: _JSON,
     monitors: _JSON | None = None,
 ) -> tuple[dict[str, _JSON], _JSON]:
+    """Split the effective live config into the cutover outputs and contract."""
     monitors = {} if monitors is None else monitors
     active = cast("list[_JSON]", targets["activeTargets"])
     require(
@@ -588,6 +601,7 @@ def compile_config(
 
 
 def validation_config(value: object) -> object:
+    """Rewrite file dependencies into inert validation fixture paths."""
     if isinstance(value, dict):
         result: dict[str, object] = {}
         for key, item in value.items():
@@ -611,6 +625,7 @@ def validation_config(value: object) -> object:
 
 
 def main() -> int | None:
+    """Fetch live scrape state and write the cutover bundle to disk."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--ssh-host", default="socrat-0")
     parser.add_argument("--output", type=Path, required=True)
@@ -661,7 +676,6 @@ def main() -> int | None:
                 indent=2,
             )
         )
-        return 0
     except yaml.YAMLError:
         print(
             "Effective configuration YAML could not be decoded; raw contents are not logged",
@@ -671,6 +685,8 @@ def main() -> int | None:
     except (OSError, ValueError, KeyError, RuntimeError) as error:
         print(str(error), file=sys.stderr)
         return 1
+    else:
+        return 0
 
 
 if __name__ == "__main__":

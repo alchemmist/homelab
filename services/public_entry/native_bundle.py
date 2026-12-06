@@ -6,6 +6,7 @@ import importlib
 import json
 import sys
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -25,7 +26,7 @@ from services.public_entry import (
     rustfs_private,
     socrat_home_fixture,
 )
-from services.public_entry.route_bundle import compose
+from services.public_entry.route_bundle import Sections, compose
 from services.public_entry.route_cli import ADAPTERS
 
 # Full deterministic Git/Helm render digests, including workloads, auth configuration,
@@ -134,13 +135,14 @@ TARGETS = {
 DRIFT = "unreviewed native HTTP owner"
 
 
-def manifests(owner: str) -> list[dict]:
+def manifests(owner: str) -> "list[dict[str, object]]":
     """Use only the exact independently specified Application inputs."""
     namespace = "openhands" if owner == "openhands" else TARGETS[owner][0]
     path = f"charts/{owner}"
-    app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())[
-        "spec"
-    ]
+    app = cast(
+        "dict[str, object]",
+        yaml.safe_load((ROOT / f"deploy/argocd/apps/{owner}.yaml").read_text())["spec"],
+    )
     files = (
         [f"../../deploy/{owner}/values.yaml"]
         if owner in {"cats", "schoolbot", "spi-triage", "openhands"}
@@ -159,18 +161,12 @@ def manifests(owner: str) -> list[dict]:
     release = owner
     valid_source = app.get("source") == expected and "sources" not in app
     if owner in MULTI:
-        namespace = (
-            "cattle-monitoring-system" if owner == "grafana" else "cattle-system"
-        )
+        namespace = "cattle-monitoring-system" if owner == "grafana" else "cattle-system"
         path = f"deploy/platform/{owner}/public-entry"
         release = f"{owner}-public-entry"
         files = ["alert-graphs.values.yaml"] if owner == "rancher" else []
-        sources = json.dumps(
-            app.get("sources"), sort_keys=True, separators=(",", ":")
-        ).encode()
-        valid_source = (
-            "source" not in app and hashlib.sha256(sources).hexdigest() == MULTI[owner]
-        )
+        sources = json.dumps(app.get("sources"), sort_keys=True, separators=(",", ":")).encode()
+        valid_source = "source" not in app and hashlib.sha256(sources).hexdigest() == MULTI[owner]
     if not valid_source or app.get("destination") != {
         "server": "https://kubernetes.default.svc",
         "namespace": namespace,
@@ -179,10 +175,12 @@ def manifests(owner: str) -> list[dict]:
     args = ["helm", "template", release, str(ROOT / path), "-n", namespace]
     for value in files:
         args.extend(["-f", str(ROOT / path / value)])
-    return list(yaml.safe_load_all(command(args).stdout))
+    return cast("list[dict[str, object]]", list(yaml.safe_load_all(command(args).stdout)))
 
 
-def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
+def fragment(
+    owner: str, docs: "list[dict[str, object]]", catalog: "dict[str, object]"
+) -> "dict[str, object]":
     """Emit fixed root routes only; the private WebUI cert and gateway are not inputs."""
     ns, port, hosts = TARGETS[owner]
     digest = hashlib.sha256(
@@ -190,16 +188,15 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
     ).hexdigest()
     if digest != PINS[owner]:
         raise ValueError(DRIFT)
-    routers = {}
-    services = {}
+    routers: dict[str, object] = {}
+    services: dict[str, object] = {}
     for host, pin in hosts.items():
         dns = "external" if owner == "schoolbot" else "managed"
-        if catalog["hosts"][ns].get(host) != {"dns": dns, "tlsSourceName": pin}:
+        site_hosts = cast("dict[str, object]", cast("dict[str, object]", catalog["hosts"])[ns])
+        if site_hosts.get(host) != {"dns": dns, "tlsSourceName": pin}:
             raise ValueError(DRIFT)
         rule = f"Host(`{host}`) && PathPrefix(`/`)"
-        service = {"openhands": "openhands-oidc", "spi-triage": "spi-queue-ui"}.get(
-            owner, owner
-        )
+        service = {"openhands": "openhands-oidc", "spi-triage": "spi-queue-ui"}.get(owner, owner)
         if owner in MULTI:
             service = f"public-web-{owner}-proxy"
         if owner == "syncthing":
@@ -220,16 +217,16 @@ def fragment(owner: str, docs: list[dict], catalog: dict) -> dict:
             "service": service,
         }
         if owner in {"openhands", "spi-triage"} or host == "sync.socrat.alchemmist.xyz":
-            routers[host.replace(".", "-")]["observability"] = {
+            cast("dict[str, object]", routers[host.replace(".", "-")])["observability"] = {
                 "accessLogs": False,
                 "tracing": False,
             }
     return {"http": {"routers": routers, "services": services}}
 
 
-def render() -> dict:
+def render() -> "dict[str, Sections]":
     """Build the complete supported set before writing anything."""
-    catalog = yaml.safe_load(CATALOG.read_text())
+    catalog = cast("dict[str, object]", yaml.safe_load(CATALOG.read_text()))
     pieces = [fragment(owner, manifests(owner), catalog) for owner in PINS]
     pieces.append(evidence_alias.render(catalog))
     for owner, adapter in ADAPTERS.items():
@@ -239,7 +236,10 @@ def render() -> dict:
         if owner == "blog":
             # The www adapter validates both exact source Ingress paths. Only this
             # combined private graph opts into apex; leave the standalone adapter narrow.
-            if catalog["hosts"]["blog"].get("alchemmist.xyz") != {
+            blog_hosts = cast(
+                "dict[str, object]", cast("dict[str, object]", catalog["hosts"])["blog"]
+            )
+            if blog_hosts.get("alchemmist.xyz") != {
                 "dns": "managed",
                 "tlsSourceName": "blog-tls",
             }:
@@ -254,7 +254,7 @@ def render() -> dict:
     return compose(pieces)
 
 
-def bot_routes() -> dict:
+def bot_routes() -> "dict[str, object]":
     """Rebind only the reviewed literal-prefix bot graph, never a catch-all root."""
     docs = bot_owner.render()
     digest = hashlib.sha256(
@@ -263,8 +263,9 @@ def bot_routes() -> dict:
     if digest != "b069ef3f1b88198eab95aa6bb27edbe6a9be5eb3f07e2f54a81ddd4f6c233086":
         raise ValueError(DRIFT)
     graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
-    for router in graph["http"]["routers"].values():
-        router.update(entryPoints=["websecure"], tls={})
+    http = cast("dict[str, object]", graph["http"])
+    for router in cast("dict[str, object]", http["routers"]).values():
+        cast("dict[str, object]", router).update(entryPoints=["websecure"], tls={})
     return graph
 
 
@@ -285,7 +286,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--fixture-observed-authentik", action="store_true")
     args = parser.parse_args(argv)
-    fragments = [render()]
+    fragments: list[object] = [render()]
     if args.fixture_observed_authentik:
         fragments.append(authentik_fixture.render())
     if args.netbird_prefix_mode == "literal":
@@ -302,9 +303,12 @@ def main(argv: list[str] | None = None) -> int:
         fragments.append(argocd_archive.render(args.argo_archive))
     if args.harbor_prefix_mode == "literal":
         fragments.append(harbor_fixture.render(source_strict=False))
-    graph = compose(fragments)
+    graph: object = compose(fragments)
     if args.fixture_local_rustfs:
-        graph = rustfs_private.extend(graph, yaml.safe_load(CATALOG.read_text()))
+        graph = rustfs_private.extend(
+            cast("dict[str, object]", graph),
+            cast("dict[str, object]", yaml.safe_load(CATALOG.read_text())),
+        )
     sys.stdout.write(yaml.safe_dump(graph))
     return 0
 

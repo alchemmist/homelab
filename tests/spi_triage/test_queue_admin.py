@@ -7,6 +7,7 @@ import time
 import unittest
 from email.message import Message
 from pathlib import Path
+from typing import cast, override
 
 import pytest
 import test_triage as f
@@ -14,22 +15,31 @@ from core import Failure, Store
 from queue_admin import QueueAdmin, authorized
 
 
+def view(payload: object) -> dict[str, object]:
+    """Narrow an untyped JSON mapping before indexed access."""
+    if not isinstance(payload, dict):
+        msg = f"expected a JSON object, got {type(payload).__name__}"
+        raise TypeError(msg)
+    return payload
+
+
 class QueueAdminTests(unittest.TestCase):
     """Tests for SPI queue administration."""
 
+    @override
     def setUp(self) -> None:
         """Create the queue fixture store and API."""
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.store = Store(Path(self.temp.name) / "queue.sqlite")
         self.api = QueueAdmin(self.store)
-        self.key = self.store.enqueue(f.event())["job_id"]
+        self.key = str(self.store.enqueue(f.event())["job_id"])
 
     def row(self) -> dict[str, object]:
         """Return the single queued row from the API list."""
         items = self.api.list({})["items"]
-        value: dict[str, object] = next(x for x in items if x["id"] == self.key)
-        return value
+        assert isinstance(items, list)
+        return cast("dict[str, object]", next(x for x in items if view(x)["id"] == self.key))
 
     def test_dedicated_auth_does_not_accept_worker_key_duplicates_or_non_ascii(
         self,
@@ -65,7 +75,8 @@ class QueueAdminTests(unittest.TestCase):
         ):
             assert field not in value
         token_limit_per_minute = 30000
-        assert self.api.list({})["limits"]["tokens_per_minute"] == token_limit_per_minute
+        limits = view(self.api.list({})["limits"])
+        assert limits["tokens_per_minute"] == token_limit_per_minute
 
     def test_cancel_preserves_row_checkpoint_budget_and_previous_error_audit(
         self,
@@ -158,7 +169,8 @@ class QueueAdminTests(unittest.TestCase):
         """Verify an audit failure rolls back the whole cancellation."""
         with self.store.db() as c:
             c.execute(
-                "CREATE TRIGGER block_operator_audit BEFORE INSERT ON queue_operator_actions BEGIN SELECT RAISE(ABORT,'blocked'); END"
+                "CREATE TRIGGER block_operator_audit BEFORE INSERT ON queue_operator_actions"
+                " BEGIN SELECT RAISE(ABORT,'blocked'); END"
             )
         item = self.row()
         with pytest.raises(sqlite3.IntegrityError, match=r"^blocked$"):
@@ -167,20 +179,22 @@ class QueueAdminTests(unittest.TestCase):
 
     def test_query_and_cancel_validation(self) -> None:
         """Verify query and cancel request validation."""
-        for bad in (
+        bad_queries: list[dict[str, object]] = [
             {"state": "all;DROP TABLE jobs"},
             {"limit": True},
             {"limit": 101},
             {"offset": -1},
-        ):
+        ]
+        for bad in bad_queries:
             with pytest.raises(Failure, match="INVALID_QUEUE_QUERY"):
                 self.api.list(bad)
-        for bad in (
+        bad_cancels: list[dict[str, object]] = [
             {},
             {"job_id": self.key, "expected_updated": float("nan")},
             {"job_id": self.key, "expected_updated": True},
             {"job_id": "../", "expected_updated": 1},
-        ):
+        ]
+        for bad in bad_cancels:
             with pytest.raises(Failure, match="INVALID_QUEUE_CANCEL"):
                 self.api.cancel(bad)
 

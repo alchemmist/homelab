@@ -3,27 +3,40 @@
 import argparse
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from ci.quality.entrance_renewal_wire import HISTORICAL_BASE
 from ci.quality.entrance_revision_inventory import wire_matches
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 from ci.quality.syncthing_browser_wire import HOST
 
 
-def additive(previous, issued, wire):
+def additive(
+    previous: "Mapping[str, Mapping[str, object]]",
+    issued: "Mapping[str, Mapping[str, object]]",
+    wire: object,
+) -> "Mapping[str, Mapping[str, object]]":
     """Never reset an existing leaf/revision or accept a projected but unserved certificate."""
     if HOST in previous or set(issued) != set(previous) | {HOST}:
-        raise ValueError("unexpected catalog delta")
+        delta = "unexpected catalog delta"
+        raise ValueError(delta)
     if any(issued[h] != value for h, value in previous.items()):
-        raise ValueError("existing issuance changed; review separately")
+        changed = "existing issuance changed; review separately"
+        raise ValueError(changed)
     row = issued[HOST]
     if (
         row["revision"] != 1
         or not row["uid"]
         or row["uid"] in {v["uid"] for v in previous.values()}
     ):
-        raise ValueError("expected a dedicated first issuance")
-    if not wire_matches(issued, wire):
-        raise ValueError("incomplete or different entrance leaves")
+        dedicated = "expected a dedicated first issuance"
+        raise ValueError(dedicated)
+    if not wire_matches({name: dict(row) for name, row in issued.items()}, wire):
+        different = "incomplete or different entrance leaves"
+        raise ValueError(different)
     return issued
 
 

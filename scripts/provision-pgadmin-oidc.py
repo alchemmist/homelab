@@ -15,16 +15,23 @@ import json
 import os
 import secrets
 import subprocess
+from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Protocol, cast
 
 ROOT = Path(__file__).resolve().parents[1]
+LOAD_ERROR = "IAM client module could not be loaded"
 spec = importlib.util.spec_from_file_location("iam", ROOT / "scripts/spi-queue-oidc.py")
+if spec is None or spec.loader is None:
+    raise RuntimeError(LOAD_ERROR)
 iam = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(iam)
 HOST = "pg.socrat.alchemmist.xyz"
 CLIENT = "socrat-pgadmin"
-APP = {
+COOKIE_SECRET_BYTES = 32
+BACKUP_MAX_AGE_SECONDS = 3600
+APP: "dict[str, object]" = {
     "name": "pgAdmin",
     "slug": "pgadmin",
     "group": "Socrat",
@@ -32,7 +39,7 @@ APP = {
     "policy_engine_mode": "any",
     "meta_description": "Owner-only PostgreSQL administration.",
 }
-PROVIDER = {
+PROVIDER: "dict[str, object]" = {
     "name": "homelab-pgadmin",
     "client_id": CLIENT,
     "client_type": "confidential",
@@ -46,17 +53,40 @@ PROVIDER = {
 }
 
 
-def check(ok, message) -> None:
+class IamClient(Protocol):
+    """The read/list/write surface of the shared iam API client."""
+
+    def rows(self, path: str) -> "list[dict[str, object]]":
+        """Collect all rows for an API path."""
+        ...
+
+    def call(self, method: str, path: str, value: object = None) -> object:
+        """Call the pinned native API once."""
+        ...
+
+
+def as_list(payload: object) -> list[str | object]:
+    """Narrow a JSON array before ordering or membership comparison."""
+    if not isinstance(payload, list):
+        reason = "Expected a JSON array in the reviewed provider payload"
+        raise TypeError(reason)
+    return payload
+
+
+def check(ok: object, message: str) -> None:
+    """Forward a checked precondition to the shared iam gate."""
     iam.require(message, ok=ok)
 
 
-def encode_cookie_secret(raw):
-    check(len(raw) == 32, "Cookie key must contain exactly32 bytes")
+def encode_cookie_secret(raw: bytes) -> str:
+    """Encode the OAuth2-proxy cookie key with Go RawURLEncoding."""
+    check(len(raw) == COOKIE_SECRET_BYTES, "Cookie key must contain exactly32 bytes")
     # oauth2-proxy SecretBytes uses Go RawURLEncoding, not standard base64.
     return base64.urlsafe_b64encode(raw).decode()
 
 
-def write_private(path, data) -> None:
+def write_private(path: Path, data: object) -> None:
+    """Create an exclusively owned private JSON file and flush it to disk."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         json.dump(data, f)
@@ -64,17 +94,28 @@ def write_private(path, data) -> None:
         os.fsync(f.fileno())
 
 
-def inspect(api):
-    owner = iam.one(api, "core/groups/", "name", "homelab-owner")
-    check(owner is not None, "Existing owner group missing")
-    flows = {
-        key: iam.one(api, "flows/instances/", "slug", value) for key, value in iam.FLOWS.items()
-    }
-    check(all(flows.values()), "Existing authentication/consent/invalidation flow missing")
-    signing = iam.one(
+def inspect(
+    api: IamClient,
+) -> tuple[
+    "dict[str, object]",
+    "dict[str, object]",
+    "dict[str, object] | None",
+    "dict[str, object] | None",
+]:
+    """Collect the owner group, provider settings and live identity state."""
+    owner_entry = iam.one(api, "core/groups/", "name", "homelab-owner")
+    check(owner_entry is not None, "Existing owner group missing")
+    owner = cast("dict[str, object]", owner_entry)
+    flows: dict[str, dict[str, object]] = {}
+    for key, value in iam.FLOWS.items():
+        entry = iam.one(api, "flows/instances/", "slug", value)
+        check(entry is not None, "Existing authentication/consent/invalidation flow missing")
+        flows[key] = cast("dict[str, object]", entry)
+    signing_entry = iam.one(
         api, "crypto/certificatekeypairs/", "name", "authentik Self-signed Certificate"
     )
-    check(signing is not None, "Existing signing key missing")
+    check(signing_entry is not None, "Existing signing key missing")
+    signing = cast("dict[str, object]", signing_entry)
     mappings = api.rows("propertymappings/provider/scope/")
     selected = []
     for scope in ["openid", "profile", "email", "offline_access"]:
@@ -94,7 +135,7 @@ def inspect(api):
         == 'return {"groups": [group.name for group in request.user.ak_groups.all()]}',
         "Groups mapping drift",
     )
-    settings = {
+    settings: dict[str, object] = {
         **PROVIDER,
         "signing_key": signing["pk"],
         "property_mappings": [*selected, groups[0]["pk"]],
@@ -107,28 +148,42 @@ def inspect(api):
     return owner, settings, provider, app
 
 
-def validate(api, owner, settings, provider, app, journal, extra_groups=()) -> None:
-    check(
-        provider and app and journal and journal.get("status") == "active",
-        "Partial identity or missing private journal; no adoption/reset",
-    )
+def validate(
+    api: IamClient,
+    owner: "dict[str, object]",
+    settings: "dict[str, object]",
+    provider: "dict[str, object] | None",
+    app: "dict[str, object] | None",
+    journal: "dict[str, object] | None",
+    extra_groups: Iterable[object] = (),
+) -> None:
+    """Compare the live identity against the reviewed plan or refuse."""
+    refusal = "Partial identity or missing private journal; no adoption/reset"
+    if provider is None or app is None or journal is None:
+        check(ok=False, message=refusal)
+        return
+    check(journal.get("status") == "active", refusal)
     for key, value in settings.items():
-        actual = provider.get(key)
+        actual: object = provider.get(key)
+        expected_value: object = value
         if key in ["property_mappings", "grant_types"]:
-            actual, value = sorted(actual or []), sorted(value)
-        if key == "redirect_uris":
-            actual, value = (
-                iam.canonical_redirects(actual),
-                iam.canonical_redirects(value),
-            )
-        check(actual == value, "OIDC provider drift: " + key)
+            actual = sorted(as_list(actual), key=str)
+            expected_value = sorted(as_list(value), key=str)
+        elif key == "redirect_uris":
+            actual = iam.canonical_redirects(as_list(actual))
+            expected_value = iam.canonical_redirects(as_list(value))
+        check(actual == expected_value, "OIDC provider drift: " + key)
     check(
         provider["pk"] == journal["provider_pk"] and str(app["pk"]) == str(journal["app_pk"]),
         "Identity ownership drift",
     )
+    drift = "Client-secret drift; no rotation"
+    provider_secret = provider.get("client_secret", "")
+    journal_secret = journal.get("client_secret", "")
+    check(isinstance(provider_secret, str) and isinstance(journal_secret, str), drift)
     check(
-        secrets.compare_digest(provider.get("client_secret", ""), journal["client_secret"]),
-        "Client-secret drift; no rotation",
+        secrets.compare_digest(cast("str", provider_secret), cast("str", journal_secret)),
+        drift,
     )
     check(
         app.get("provider") == provider["pk"] and all(app.get(k) == v for k, v in APP.items()),
@@ -151,9 +206,13 @@ def validate(api, owner, settings, provider, app, journal, extra_groups=()) -> N
         )
 
 
-def pgadmin_reader_binding(api, app):
+def pgadmin_reader_binding(api: IamClient, app: object) -> "dict[str, object]":
+    """Return the optional read-only admission binding for pgAdmin."""
+    if not isinstance(app, dict):
+        reason = "pgAdmin application identity required"
+        raise TypeError(reason)
     reader = iam.one(api, "core/groups/", "name", "pgadmin-reader")
-    if not reader:
+    if not isinstance(reader, dict):
         return {}
     check(
         reader["is_superuser"] is False
@@ -168,8 +227,12 @@ def pgadmin_reader_binding(api, app):
     )
 
 
-def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
-    slug = APP["slug"]
+def main(
+    namespace: str = "postgres",
+    extra_bindings: "Callable[[IamClient, object], dict[str, object]]" = lambda *_args: {},
+) -> None:
+    """Plan and apply the pgAdmin-only Authentik OIDC client registration."""
+    slug = str(APP["slug"])
     secret_name = slug + "-oidc"
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab" / slug
@@ -190,7 +253,7 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
     marker = a.state_dir / "uncertain.json"
     file = a.state_dir / "client.json"
     check(not marker.exists(), "Uncertain prior write; inspect manually, do not retry")
-    journal = None
+    journal: dict[str, object] | None = None
     if file.exists():
         iam.private(file)
         journal = json.loads(file.read_text())
@@ -229,7 +292,7 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
         backup = Path(receipt["encryptedBackup"])
         iam.private(backup)
         check(
-            0 <= age <= 3600
+            0 <= age <= BACKUP_MAX_AGE_SECONDS
             and hashlib.sha256(backup.read_bytes()).hexdigest() == receipt["sha256"],
             "Fresh valid encrypted backup required",
         )
@@ -237,21 +300,27 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
         journal = {
             "status": "pending",
             "client_secret": secrets.token_urlsafe(48),
-            "cookie_secret": encode_cookie_secret(secrets.token_bytes(32)),
+            "cookie_secret": encode_cookie_secret(secrets.token_bytes(COOKIE_SECRET_BYTES)),
         }
         write_private(file, journal)
         api = iam.API(a.credentials, write=True)
-        provider = api.call(
+        created_provider = api.call(
             "POST",
             "providers/oauth2/",
             {**settings, "client_secret": journal["client_secret"]},
         )
-        app = api.call("POST", "core/applications/", {**APP, "provider": provider["pk"]})
+        check(isinstance(created_provider, dict), "Provider creation response malformed")
+        provider_record = cast("dict[str, object]", created_provider)
+        created_app = api.call(
+            "POST", "core/applications/", {**APP, "provider": provider_record["pk"]}
+        )
+        check(isinstance(created_app, dict), "Application creation response malformed")
+        app_record = cast("dict[str, object]", created_app)
         api.call(
             "POST",
             "policies/bindings/",
             {
-                "target": app["pk"],
+                "target": app_record["pk"],
                 "group": owner["pk"],
                 "order": 0,
                 "enabled": True,
@@ -259,7 +328,7 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
                 "failure_result": False,
             },
         )
-        journal.update(status="active", provider_pk=provider["pk"], app_pk=app["pk"])
+        journal.update(status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"])
         # Private journal already exists with mode0600; do not follow symlinks.
         fd = os.open(file, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         with os.fdopen(fd, "w") as f:
@@ -270,7 +339,7 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
         validate(api, owner, settings, provider, app, journal)
         marker.unlink()
     # Credential delivery is operator-only; do not expose it to database clients.
-    old = subprocess.check_output(
+    output = subprocess.check_output(
         [
             "kubectl",
             "--context",
@@ -285,13 +354,21 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
             "json",
         ]
     )
-    if old.strip():
-        old = json.loads(old)
+    old = json.loads(output) if output.strip() else None
+    if old:
         check(
-            old["metadata"].get("labels", {}).get("homelab-app") == slug,
+            old.get("metadata", {}).get("labels", {}).get("homelab-app") == slug,
             "Unexpected existing Secret owner",
         )
-    payload = {
+    if not isinstance(journal, dict):
+        check(ok=False, message="Private client journal required before Secret delivery")
+        return
+    string_data: dict[str, str] = {
+        "client-id": CLIENT,
+        "client-secret": str(journal["client_secret"]),
+        "cookie-secret": str(journal["cookie_secret"]),
+    }
+    payload: dict[str, object] = {
         "apiVersion": "v1",
         "kind": "Secret",
         "metadata": {
@@ -300,18 +377,14 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
             "labels": {"homelab-app": slug},
         },
         "type": "Opaque",
-        "stringData": {
-            "client-id": CLIENT,
-            "client-secret": journal["client_secret"],
-            "cookie-secret": journal["cookie_secret"],
-        },
+        "stringData": string_data,
     }
     if old:
-        for name, value in payload["stringData"].items():
+        for name, value in string_data.items():
+            encoded = old.get("data", {}).get(name, "")
             check(
-                secrets.compare_digest(
-                    base64.b64decode(old.get("data", {}).get(name, "")), value.encode()
-                ),
+                isinstance(encoded, str)
+                and secrets.compare_digest(base64.b64decode(encoded), value.encode()),
                 "Runtime Secret drift; no silent rotation",
             )
     else:
@@ -321,7 +394,8 @@ def main(namespace="postgres", extra_bindings=lambda api, app: {}) -> None:
             stdout=subprocess.DEVNULL,
             check=True,
         )
-    print(slug + " OIDC ready: validated group admission; OIDC Secret delivered; values withheld")
+    ready = slug + " OIDC ready: validated group admission; OIDC Secret delivered; values withheld"
+    print(ready)
 
 
 if __name__ == "__main__":

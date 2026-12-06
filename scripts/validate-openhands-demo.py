@@ -10,26 +10,30 @@ import hashlib
 import json
 import secrets
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
-
-if TYPE_CHECKING:
-    from collections.abc import Collection
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
-IMAGE = "ghcr.io/openhands/agent-canvas:1.43.0@sha256:bcdbb3fb9610f14eda67f39fc609f162ad8c3c28697d6ff3f4adae55c15c3f1d"
+IMAGE = (
+    "ghcr.io/openhands/agent-canvas:1.43.0"
+    "@sha256:bcdbb3fb9610f14eda67f39fc609f162ad8c3c28697d6ff3f4adae55c15c3f1d"
+)
 
 
-def kubectl(*args, data=None) -> bytes:
+def kubectl(*args: str, data: bytes | None = None) -> bytes:
+    """Run one reviewed kubectl read and return its raw output."""
     return subprocess.check_output(["kubectl", *args], input=data)
 
 
-def selector_matches(selector, labels) -> bool:
-    if any(labels.get(k) != v for k, v in selector.get("matchLabels", {}).items()):
+def selector_matches(selector: Mapping[str, object], labels: Mapping[str, str]) -> bool:
+    """Report whether one pod selector rule set matches the given label mapping."""
+    match_labels = cast("Mapping[str, str]", selector.get("matchLabels", {}))
+    if any(labels.get(k) != v for k, v in match_labels.items()):
         return False
-    for rule in selector.get("matchExpressions", []):
-        key, op = rule["key"], rule["operator"]
-        values = rule.get("values", [])
+    for rule in cast("list[Mapping[str, object]]", selector.get("matchExpressions", [])):
+        key, op = cast("str", rule["key"]), cast("str", rule["operator"])
+        values = cast("list[str]", rule.get("values", []))
         if op == "In":
             matches = key in labels and labels[key] in values
         elif op == "NotIn":
@@ -47,16 +51,17 @@ def selector_matches(selector, labels) -> bool:
 
 
 def resources(
-    name, candidate, original
-) -> "tuple[dict[str, Collection[str]], dict[str, Collection[str]], dict[str, Collection[str]]]":
+    name: str, candidate: str, original: str
+) -> "tuple[dict[str, object], dict[str, object], dict[str, object]]":
+    """Build the uniquely named validation snapshot, isolation policy and job."""
     labels = {"app": name, "homelab-app": "openhands-demo-validation"}
-    cm = {
+    cm: dict[str, object] = {
         "apiVersion": "v1",
         "kind": "ConfigMap",
         "metadata": {"name": name, "namespace": "identity", "labels": labels},
         "data": {"intervals.py": candidate, "test_intervals.py": original},
     }
-    np = {
+    np: dict[str, object] = {
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
         "metadata": {"name": name, "namespace": "identity"},
@@ -67,7 +72,7 @@ def resources(
             "egress": [],
         },
     }
-    pod = {
+    pod: dict[str, object] = {
         "restartPolicy": "Never",
         "automountServiceAccountToken": False,
         "nodeSelector": {"kubernetes.io/hostname": "socrat-5"},
@@ -106,7 +111,7 @@ def resources(
             }
         ],
     }
-    job = {
+    job: dict[str, object] = {
         "apiVersion": "batch/v1",
         "kind": "Job",
         "metadata": {"name": name, "namespace": "identity", "labels": labels},
@@ -121,6 +126,7 @@ def resources(
 
 
 def main() -> None:
+    """Run one fresh network-denied independent validation of the demo snapshot."""
     base = "/home/openhands/workspace/the-loop-demo/"
     candidate = kubectl(
         "-n", "openhands", "exec", "openhands-0", "--", "cat", base + "intervals.py"
@@ -144,7 +150,10 @@ def main() -> None:
     cm, np, job = resources(name, candidate, original)
     # NetworkPolicies are additive: an overlapping allow policy defeats deny-all.
     policies = json.loads(kubectl("-n", "identity", "get", "networkpolicy", "-o", "json"))
-    labels = cast("dict[str, str]", job["spec"]["template"]["metadata"]["labels"])
+    job_spec = cast("dict[str, object]", job["spec"])
+    job_template = cast("dict[str, object]", job_spec["template"])
+    template_meta = cast("dict[str, object]", job_template["metadata"])
+    labels = cast("dict[str, str]", template_meta["labels"])
     if any(selector_matches(p["spec"]["podSelector"], labels) for p in policies["items"]):
         msg = "STOP: overlapping NetworkPolicy; isolation not established"
         raise SystemExit(msg)
@@ -164,6 +173,7 @@ def main() -> None:
                 "--timeout=65s",
             ],
             capture_output=True,
+            check=False,
         )
         logs = kubectl("-n", "identity", "logs", "job/" + name).decode()
         print(logs)

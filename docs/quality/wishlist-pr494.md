@@ -21,8 +21,8 @@ contracts and must not be removed or replaced to clear a static finding.
 | Non-isolated pod | Compose offline with the actual optimizer, PostgreSQL, S3/RustFS, DNS, telemetry collector and ingress owners. Decide the exact frontend/optimizer and app dependency peer set, including required egress. Then test every permitted flow and representative denied flows in a disposable environment. Do not add a default-deny policy with guessed peers. |
 | CPU/memory requests | Obtain measured startup/steady-state and image-optimization resource floors for the real app image and active workload. The optimizer already has its own memory and scratch limits; do not copy those values to the app or invent CPU/memory requests. |
 
-Scoped checks performed against the current source: `tests/test_wishlist_images.py`,
-`tests/test_wishlist_observability.py`, and `tests/test_wishlist_vm105.py` (10 passed),
+Scoped checks performed against the current source: `tests/fast/test_wishlist_images.py`,
+`tests/fast/test_wishlist_observability.py`, and `tests/medium/test_wishlist_vm105.py` (10 passed),
 and a local `helm template` render of the production Wishlist values. These verify
 the existing optimizer boundary, observability credential scope, and retained
 stateful handoff contracts; they do not establish the missing image/runtime

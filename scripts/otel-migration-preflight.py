@@ -17,6 +17,10 @@ type _JSON = dict[str, object]
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_POLICY = ROOT / "deploy/monitoring/otel-migration-policy.json"
+NATIVE_FRESH_TARGET_MIN = 78
+MAX_CLOCK_SKEW_SECONDS = 60
+MINIMUM_FREE_FRACTION = 0.2
+OBSERVATION_AGE_LIMIT_SECONDS = 900
 NODE_PROBE = """import json, os, socket, time
 from pathlib import Path
 filesystem = os.statvfs('/var/lib')
@@ -29,6 +33,7 @@ print(json.dumps({'hostname': socket.gethostname(), 'observedAt': time.time(),
 
 
 def remote(host: str, arguments: list[str]) -> _JSON:
+    """Run one read-only SSH probe on the host and parse its JSON output."""
     result = subprocess.run(
         [
             "ssh",
@@ -51,11 +56,17 @@ def remote(host: str, arguments: list[str]) -> _JSON:
 
 
 def kube(host: str, namespace: str, *arguments: str) -> _JSON:
+    """Run one read-only kubectl command in the namespace via the host."""
     return remote(host, ["kubectl", "-n", namespace, *arguments])
 
 
 def prometheus(host: str, namespace: str, endpoint: str) -> object:
-    path = f"/api/v1/namespaces/{namespace}/services/http:kube-prometheus-stack-prometheus:9090/proxy/api/v1/{endpoint}"
+    """Read one Prometheus API endpoint through the in-cluster proxy."""
+    path = (
+        f"/api/v1/namespaces/{namespace}"
+        "/services/http:kube-prometheus-stack-prometheus:9090"
+        f"/proxy/api/v1/{endpoint}"
+    )
     payload = kube(host, namespace, "get", "--raw", path)
     if payload.get("status") != "success":
         message = "Prometheus read-only API failed"
@@ -64,6 +75,7 @@ def prometheus(host: str, namespace: str, endpoint: str) -> object:
 
 
 def monitor_summary(document: _JSON) -> list[dict[str, object]]:
+    """Summarize inventory items with endpoint counts and authentication."""
     summaries: list[dict[str, object]] = []
     for item in cast("list[_JSON]", document.get("items", [])):
         spec = cast("_JSON", item.get("spec", {}))
@@ -95,6 +107,7 @@ def monitor_summary(document: _JSON) -> list[dict[str, object]]:
 
 
 def native_query(host: str, namespace: str, expression: str) -> _JSON:
+    """Run one promtool instant query inside the Prometheus pod."""
     return remote(
         host,
         [
@@ -117,6 +130,7 @@ def native_query(host: str, namespace: str, expression: str) -> _JSON:
 
 
 def collect(policy: _JSON, host: str) -> dict[str, object]:
+    """Collect the read-only migration inventory from the cluster."""
     namespace = cast("str", policy["namespace"])
     nodes: dict[str, _JSON] = {}
     for node in cast("list[str]", policy["nodes"]):
@@ -143,7 +157,7 @@ def collect(policy: _JSON, host: str) -> dict[str, object]:
             }
             for point in points
         ]
-        if len(targets) < 78:
+        if len(targets) < NATIVE_FRESH_TARGET_MIN:
             message = "Native production has fewer than the contracted 78 fresh source targets"
             raise RuntimeError(message)
     else:
@@ -209,6 +223,7 @@ def collect(policy: _JSON, host: str) -> dict[str, object]:
 
 
 def nonnegative(value: object) -> bool:
+    """Return whether a value is a valid finite non-negative number."""
     return (
         isinstance(value, (int, float))
         and not isinstance(value, bool)
@@ -251,7 +266,7 @@ def node_errors(
     if observed["hostname"] != node:
         errors.append(f"{node}: SSH alias resolved to a different hostname")
     age = now - cast("float", observed["observedAt"])
-    if age < -60 or age > cast("float", maximum_age):
+    if age < -MAX_CLOCK_SKEW_SECONDS or age > cast("float", maximum_age):
         errors.append(f"{node}: stale or future capacity observation")
     components = cast("dict[str, object]", reservation["components"])
     values = [
@@ -293,6 +308,7 @@ def node_errors(
 
 
 def evaluate(policy: _JSON, inventory: _JSON, now: float | None = None) -> dict[str, object]:
+    """Evaluate the inventory against the migration policy."""
     now_value = time.time() if now is None else now
     errors: list[str] = []
     capacity: dict[str, dict[str, object]] = {}
@@ -308,13 +324,13 @@ def evaluate(policy: _JSON, inventory: _JSON, now: float | None = None) -> dict[
     fraction = policy["minimumFreeFraction"]
     fraction_value = cast("float", fraction)
     require(
-        nonnegative(fraction) and fraction_value >= 0.2 and fraction_value < 1,
+        nonnegative(fraction) and fraction_value >= MINIMUM_FREE_FRACTION and fraction_value < 1,
         "Free-space fraction must be at least 0.2 and less than 1",
     )
     maximum_age = policy["maximumObservationAgeSeconds"]
     maximum_age_value = cast("float", maximum_age)
     require(
-        nonnegative(maximum_age) and 0 < maximum_age_value <= 900,
+        nonnegative(maximum_age) and 0 < maximum_age_value <= OBSERVATION_AGE_LIMIT_SECONDS,
         "Observation lifetime must be at most 900 seconds",
     )
     for node, reservation in cast("dict[str, _JSON]", policy["nodes"]).items():
@@ -330,15 +346,17 @@ def evaluate(policy: _JSON, inventory: _JSON, now: float | None = None) -> dict[
         errors.append("Existing scrape targets are not all healthy")
     if not inventory.get("prometheus"):
         errors.append("Prometheus was not inventoried")
-    for prerequisite in (
-        "diskProjectionVerified",
-        "backupVerified",
-        "historyRoundtripVerified",
-        "historySourceIntegrityVerified",
-        "sourceRegistryVerified",
-    ):
-        if policy.get(prerequisite) is not True:
-            errors.append(f"Unverified prerequisite: {prerequisite}")
+    errors.extend(
+        f"Unverified prerequisite: {prerequisite}"
+        for prerequisite in (
+            "diskProjectionVerified",
+            "backupVerified",
+            "historyRoundtripVerified",
+            "historySourceIntegrityVerified",
+            "sourceRegistryVerified",
+        )
+        if policy.get(prerequisite) is not True
+    )
     return {
         "schemaVersion": 1,
         "readyForCutover": not errors,
@@ -348,6 +366,7 @@ def evaluate(policy: _JSON, inventory: _JSON, now: float | None = None) -> dict[
 
 
 def save(path: Path, document: object) -> None:
+    """Write one JSON document to a fresh private file, failing if it exists."""
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w") as stream:
         json.dump(document, stream, indent=2, allow_nan=False)
@@ -355,6 +374,7 @@ def save(path: Path, document: object) -> None:
 
 
 def main() -> int | None:
+    """Collect or evaluate a migration inventory from CLI arguments."""
     parser = argparse.ArgumentParser()
     parser.add_argument("command", choices=["collect", "check"])
     parser.add_argument("--policy", type=Path, default=DEFAULT_POLICY)

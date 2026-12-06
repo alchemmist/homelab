@@ -36,11 +36,7 @@ def _collect(fragments: object) -> Sections:
         for kind, entries in http.items():
             for name, value in _mapping(entries).items():
                 spec = _mapping(value)
-                if (
-                    not re.fullmatch(r"[A-Za-z0-9_-]+", name)
-                    or not spec
-                    or name in sections[kind]
-                ):
+                if not re.fullmatch(r"[A-Za-z0-9_-]+", name) or not spec or name in sections[kind]:
                     raise ValueError(ERROR)
                 sections[kind][name] = deepcopy(spec)
     if not sections["routers"]:
@@ -81,18 +77,17 @@ def _children(service: Obj, sections: Sections) -> list[str]:
     if mode == "weighted" and not children:
         raise ValueError(ERROR)
     primary = [_resolve(spec.get("service"), services)] if mode == "mirroring" else []
-    return primary + [
-        _resolve(_mapping(child).get("name"), services) for child in children
-    ]
+    return primary + [_resolve(_mapping(child).get("name"), services) for child in children]
 
 
 def n8n_password_deny() -> Obj:
-    """The only internal provider reference admitted: no request reaches n8n."""
+    """Admit only this internal provider reference: no request reaches n8n."""
     return {
         "service": "noop@internal",
         "tls": {},
         "entryPoints": ["websecure"],
-        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) && PathRegexp(`(?i)^/rest/login/?$`)",
+        "rule": "Host(`n8n.socrat.alchemmist.xyz`) && Method(`POST`) "
+        "&& PathRegexp(`(?i)^/rest/login/?$`)",
         "priority": 300,
     }
 
@@ -108,9 +103,7 @@ def _routers(sections: Sections) -> None:
             raise ValueError(ERROR)
         if not points or not all(type(p) is str and p for p in points):
             raise ValueError(ERROR)
-        if ("tls" in router or "websecure" in points) and type(
-            router.get("tls")
-        ) is not dict:
+        if ("tls" in router or "websecure" in points) and type(router.get("tls")) is not dict:
             raise ValueError(ERROR)
 
 
