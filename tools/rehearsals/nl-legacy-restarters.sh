@@ -2,13 +2,14 @@
 # Disposable embedded voter. Synthetic DB, namespace-only admission, fixture units only.
 set -euo pipefail
 [[ $(hostname) == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
+[[ $# == 0 || ( $# == 1 && $1 == --restart-voter ) ]] || exit 2
 lab=/var/tmp/real-writer.snNve0nj
 export KUBECONFIG="${lab}/k"
 k(){ k3s kubectl --request-timeout=12s "$@"; }
 n(){ k -n nl-migration "$@"; }
 d=$(mktemp -d /var/tmp/nl-commission.XXXXXXXX); mkdir "${d}/db" "${d}/root"; install -m0444 /dev/null "${d}/lock"
 img=ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b
-systemd-run --collect --unit=migration-voter k3s server --cluster-init --data-dir "${lab}/k3s" --write-kubeconfig "${KUBECONFIG}" --disable traefik --disable servicelb --disable metrics-server --disable coredns --disable local-storage
+systemd-run --collect --unit=migration-voter -p KillMode=process -p Restart=always -p RestartSec=5 -p StartLimitIntervalSec=10 -p StartLimitBurst=5 k3s server --cluster-init --data-dir "${lab}/k3s" --write-kubeconfig "${KUBECONFIG}" --disable traefik --disable servicelb --disable metrics-server --disable coredns --disable local-storage
 for _ in {1..60};do k get --raw=/readyz 2>/dev/null && break;sleep 1;done
 pid=$(systemctl show migration-voter -p MainPID --value); [[ ${pid} -gt 1 ]]; k create ns nl-migration
 k3s ctr images mount --rw "${img}" "${d}/root" >/dev/null
@@ -145,6 +146,29 @@ n get events --field-selector reason=FailedCreate -o json | grep -q nl-migration
 n patch deploy primary --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/writer-gate","cluster"]}]'
 for _ in {1..60};do n logs deploy/primary 2>/dev/null|grep -q 'writer interlock not acquired' && break;sleep 1;done
 n logs deploy/primary|grep -q 'writer interlock not acquired';await_writer gated
+if [[ $# == 1 ]];then
+ # Exercise an actual kubelet/containerd-bearing voter, not an agentless server.
+ owner=$(writer);native=${owner%% *};[[ $(systemctl show nl-commission-native -p MainPID --value) == "$native" ]]
+ ctl=$(find /var/tmp/etcd-tools.* -name etcdctl -type f | head -1)
+ member(){ local tls="${lab}/k3s/server/tls/etcd";"$ctl" --endpoints=https://127.0.0.1:2379 --cacert="$tls/server-ca.crt" --cert="$tls/client.crt" --key="$tls/client.key" --command-timeout=5s endpoint status -w json|python3 -c 'import json,sys;s=json.load(sys.stdin)[0]["Status"];m=s["header"]["member_id"];assert s["leader"]==m;print(m)'; }
+ id=$(member);db=$(stat -c '%d:%i' "$d/db/x-ui.db");uid=$(n get cm migration-write -o jsonpath='{.metadata.uid}')
+ panel(){ nsenter -t "$native" -n -- curl -fsS --max-time 2 http://127.0.0.1:2053/ -o /dev/null; }
+ panel
+ systemctl restart --no-block migration-voter
+ # Sample actual service while K3s changes PID; not a claim about all sessions.
+ for _ in {1..100};do
+  panel;[[ $(writer) == "$owner" ]];if flock -n "$d/lock" true;then exit 1;fi
+  next=$(systemctl show migration-voter -p MainPID --value)
+  if [[ $next -gt 1 && $next != "$pid" ]] && k get --raw=/readyz >/dev/null 2>&1;then break;fi;sleep 0.25
+ done
+ [[ $next -gt 1 && $next != "$pid" && ! -e /proc/$pid && $(member) == "$id" && $(stat -c '%d:%i' "$d/db/x-ui.db") == "$db" ]]
+ pid=$next;[[ $(n get cm migration-write -o jsonpath='{.metadata.uid}') == "$uid" ]];n create cm restarted-writer-vote --from-literal=value=native-active
+ # Require a fresh post-restart pod attempt rather than reading historical logs.
+ oldpod=$(n get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}');[[ -n $oldpod ]];n delete pod -l app=primary --wait=true
+ for _ in {1..60};do if n logs deploy/primary 2>/dev/null |grep -q 'writer interlock not acquired';then break;fi;sleep 1;done
+ n logs deploy/primary|grep -q 'writer interlock not acquired';newpod=$(n get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}');[[ -n $newpod && $newpod != "$oldpod" && $(writer) == "$owner" ]];panel
+ echo 'Single embedded voter restarted: same member ID, native PID/DB/lock retained, panel answered, new Pod refused, API write accepted'
+fi
 systemctl stop nl-commission-native;n rollout status deploy/primary --timeout=120s;await_writer gated
 p=$(writer);grep -q kubepods "/proc/${p%% *}/cgroup";[[ $(systemctl show migration-voter -p MainPID --value) == "$pid" && $(n get cm migration-write -o jsonpath='{.data.value}') == native-active ]];k get --raw=/readyz
-k delete ns nl-migration nl-policy-control --wait=true;k delete validatingadmissionpolicybinding nl-migration-gated;k delete validatingadmissionpolicy nl-migration-gated;rm "${unit}";systemctl daemon-reload;k3s ctr images unmount "${d}/root" >/dev/null;systemctl stop migration-voter;rm -rf -- "${d}";echo ' legacy restarters denied, gated handback verified, voter unchanged'
+k delete ns nl-migration nl-policy-control --wait=true;k delete validatingadmissionpolicybinding nl-migration-gated;k delete validatingadmissionpolicy nl-migration-gated;rm "${unit}";systemctl daemon-reload;k3s ctr images unmount "${d}/root" >/dev/null;systemctl stop migration-voter;rm -rf -- "${d}";echo ' legacy restarters denied, gated handback verified'

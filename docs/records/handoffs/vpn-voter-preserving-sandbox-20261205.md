@@ -418,3 +418,16 @@ remained available and did not see the restored write. Embedded voter PID
 unchanged. No real database, subscriber material, private keys or certificates
 used. This demonstrates a WAL-safe DB procedure, not an accepted production
 recovery point, complete asset restore or authenticated VPN client recovery.
+
+NL workload-bearing restart (`nl-legacy-restarters.sh --restart-voter`): in the
+single embedded-voter VM, real kubelet/containerd and real chart-pinned x-ui,
+restarted only the synthetic K3s service with process kill mode while the native
+x-ui writer held DB and lifetime lock. Native PID/DB inode stayed unchanged,
+competing flock was denied, private panel HTTP answered the restart-loop
+samples. New K3s PID, old PID gone, same etcd member ID serving as leader,
+original ConfigMap UID and successful fresh API write. Explicitly recreated
+the blocked primary Pod after restart; required different Pod UID and fresh
+writer-lock refusal, then stopped native and verified gated Kubernetes handback.
+No production changes. This proves single-node writer exclusion, not replicated
+quorum or authenticated subscriber traffic; the panel is not a VPN probe. The
+separate 0/2/4 quorum and Moscow UDP receipts must not be presented as one run.
