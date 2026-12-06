@@ -8,8 +8,9 @@ import socket
 import struct
 import subprocess
 import tarfile
+from collections.abc import Iterator, Sequence
+from operator import attrgetter
 from pathlib import Path
-from collections.abc import Sequence
 from types import ModuleType
 from typing import NamedTuple, Protocol, Self
 
@@ -17,6 +18,24 @@ import pytest
 import yaml
 
 from ci.quality.closed_root_backend import plain
+
+TIMEOUT_GRACE_SECONDS = 51
+CRI_TIMEOUT_SECONDS = 35
+TIMEOUT_STOP_SECONDS = 75
+RESTART_WITNESS_COUNT = 2
+COLD_WITNESS_COMMAND = "/usr/local/sbin/homelab-vpn-external-probe"
+PROBE_EVENT_SEQUENCE = [
+    "timeout",
+    "timeout",
+    "refused",
+    "timeout",
+    "refused",
+    "refused",
+    "refused",
+    "refused",
+    "ok",
+]
+REFUSAL_COUNT_SEQUENCE = (0, 0, 1, 0, 1, 2, 3)
 
 TIMEOUT_GRACE_SECONDS = 51
 CRI_TIMEOUT_SECONDS = 35
@@ -986,7 +1005,9 @@ def test_direct_claim_change_across_wire_probe(
 
 
 @pytest.mark.parametrize("changed", [False, True])
-def test_no_new_direct_sandbox_before_native(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, changed: object) -> None:
+def test_no_new_direct_sandbox_before_native(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, changed: bool
+) -> None:
     import json
     import types
 
@@ -1055,7 +1076,9 @@ def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(
 
 
 @pytest.mark.parametrize("cri_state", ["unreachable", "empty", "replacement"])
-def test_withdrawal_loses_verified_claim_before_agent_stop(ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cri_state: object) -> None:
+def test_withdrawal_loses_verified_claim_before_agent_stop(
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cri_state: str
+) -> None:
     """An occupied public socket plus missing/changed sandbox is never stopp authority."""
     import errno
 
