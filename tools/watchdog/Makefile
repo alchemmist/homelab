@@ -9,7 +9,7 @@ install:
 	install -d "$(DESTDIR)$(LIBDIR)/runtime" "$(DESTDIR)$(PREFIX)/bin"
 	install -m755 watchdog "$(DESTDIR)$(LIBDIR)/watchdog"
 	install -m644 runtime/*.py "$(DESTDIR)$(LIBDIR)/runtime/"
-	install -m755 runtime/external-probe "$(DESTDIR)$(LIBDIR)/runtime/"
+	install -m755 runtime/external-probe runtime/fresh-tunnels "$(DESTDIR)$(LIBDIR)/runtime/"
 	ln -sfn ../lib/homelab-watchdog/watchdog "$(DESTDIR)$(PREFIX)/bin/homelab-watchdog"
 gate:
 	CGO_ENABLED=0 go build -trimpath -o vpn-transit-gate gate/main.go
