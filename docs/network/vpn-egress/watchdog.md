@@ -201,3 +201,11 @@ installed NL client verified both fresh HOME-to-Moscow tunnels with NL HTTPS
 egress on the unchanged Kubernetes owner. This is a prerequisite for native
 acceptance, not a handshake after ownership transfer. Do not copy the Moscow
 identity, allow root SSH, or infer ownership from this return code alone.
+
+NL writer-only withdrawals must not unlink the legacy `cluster` file: it also
+controls the public Traefik entry and the staged TLS reader's health check.
+The interlocked writer template additionally waits for `writer-cluster` in
+the same read-only directory. This second permit applies only to x-ui. Do not
+create it as an installation side effect or infer a grant from its absence.
+It is an admission signal, not the lifetime flock or coordinator. Existing
+ungated Pods ignore it and must be positively retired before native starts.
