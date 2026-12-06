@@ -73,6 +73,23 @@ def raw_command(
     )
 
 
+def raw_command_input(
+    argv: Sequence[str | os.PathLike[str]],
+    *,
+    stdin_bytes: bytes,
+    timeout: float | None = 120,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run one reviewed fixed-argv tool carrying byte stdin/stdout; exit codes pass through."""
+    return subprocess.run(
+        argv,
+        input=stdin_bytes,
+        capture_output=True,
+        cwd=ROOT,
+        timeout=timeout,
+        check=False,
+    )
+
+
 def command(
     argv: Sequence[str | os.PathLike[str]],
     *,
