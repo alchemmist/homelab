@@ -597,3 +597,15 @@ handback: parallel client pings (150 ms between samples, 1 s loss timeout),
 before COMMIT; stop request to acceptance 13.56 s, RELEASED acknowledged.
 This exercises a fixed synthetic proxy endpoint, not production 3x-ui WG/AWG
 inbounds, a public WAN client, the outbound transfer, or a rollback bound.
+
+Both-direction NL fixture run: seeded a new synthetic database with the two
+UDP forwards before the legacy Pod started. Required successful fresh WG/AWG
+on the Pod, then sampled both peer paths across Pod retirement and native
+admission. Largest inter-reply gaps 2.461/2.460 s; new peers passed 3.02 s
+after the withdrawal request. On native-to-Pod return the reply gaps were
+15.141/15.143 s; fresh acceptance and writer verification took 15.86 s and
+the coordinator acknowledged release. Voter PID unchanged. An earlier setup
+attempt stopped before withdrawal because the temporary AWG binary had been
+removed by guest reboot. These are isolated proxy fixture measurements, not
+production elapsed times, commissioning of production units or a guaranteed
+rollback budget.
