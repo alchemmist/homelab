@@ -17,6 +17,7 @@ The renderer validates XML before writing `docs/platform/socrat-topology.svg`. O
 
 | Panel | How to update it |
 | --- | --- |
+| Public web DNS | The top panel reads addresses from `deploy/public-web/entrances.yaml` and the managed-name count from `ansible/inventory/group_vars/public_zone_writers.yml`. The numbered cards show HTTPS selection order, not NS preference or live health. See [public DNS](../network/public-entry/public-dns.md). |
 | Home router | The WAN2 table reads `ansible/vars/router-static-mappings.yml`. Adjust row spacing or panel height if the rule count grows. |
 | Storage | The static PV list reads `PersistentVolume` documents in `deploy/storage/*socrat5.yaml`. Change the glob and grouping explicitly when adding another host. The class descriptions are curated from `deploy/storage/tiers/classes.yaml`. |
 | GitOps inventory | Add the Application in `deploy/argocd/apps/`. Namespace groups, counts, column packing and poster height are computed at render time. Destination namespace does not imply node placement. |
