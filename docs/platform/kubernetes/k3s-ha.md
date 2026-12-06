@@ -469,3 +469,16 @@ lifetime flock. Fresh synthetic WG/AWG peers reached the backends in namespace
 promotion and after isolating both HOME interfaces. The Xray PID, executable,
 lock and socket owners were checked. This does not certify existing sessions,
 production credentials, WAN routing or the production watchdog installation.
+
+### Production voter transfer, 2026-12-06
+
+Embedded etcd voters are now **0/2/4**, not 0/1/2. Moscow runs `k3s.service`
+(server with agent); its API binds to 10.250.0.40. Node 1 runs a nonvoting API
+with `disable-etcd: true`, retired DB retained as `server/db.retired-vote`.
+Before removal, 4 completed learner promotion and all four endpoints committed
+proposals. Removed only member 7a9ae48d307cebdd. All three final endpoints
+committed; API write on 4 read through 1. Pre-change snapshot on 0:
+`before-move-vote-1-to-4-socrat-0-1796583532.zip`. Do not reapply the legacy
+Moscow worker role or enable its agent-oriented transit watchdog timer: both
+remain disabled; workload-only automation is a separate cutover. No HOME
+partition was performed in this operation.
