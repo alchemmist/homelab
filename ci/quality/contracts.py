@@ -187,7 +187,7 @@ def require_suite_wiring() -> None:
     for suite in ("fast", "medium", "cluster"):
         node = checks["tests-" + suite]
         isolation = "" if suite == "cluster" else " --isolate-network"
-        recipe = f"tests-{suite}:\n\tuv run python -m ci.quality.tests {suite}{isolation}\n"
+        recipe = f"tests-{suite}:\n\tuv run --locked python -m ci.quality.tests {suite}{isolation}\n"
         require(recipe in makefile, "Test suite execution contract drift")
         require(
             node["results"] == {"junit": f"reports/tests-{suite}.xml"}, "Test report contract drift"
