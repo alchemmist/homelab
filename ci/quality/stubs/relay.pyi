@@ -5,6 +5,8 @@
 
 from pathlib import Path
 
+class PrecommitWitnessUnavailableError(RuntimeError): ...
+
 AGENT: str
 NATIVE: str
 ROOT: Path
