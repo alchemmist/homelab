@@ -11,18 +11,39 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from itertools import islice
 from typing import NotRequired, TypedDict, cast
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, SchemaError, ValidationError
 
 STATE_KEY = "homelab_terminal_validation_guard"
-STOP_MESSAGE = "Stopped repeated invalid terminal calls. Your conversation and files are preserved. Correct the tool arguments before continuing."
+STOP_MESSAGE = (
+    "Stopped repeated invalid terminal calls. "
+    "Your conversation and files are preserved. "
+    "Correct the tool arguments before continuing."
+)
 MAX_IDENTICAL_FAILURES = 3
+MAX_TRACKED_FAILURES = 128
 REPEAT_PERIODS = (1, 2, 3)
 REPEAT_CYCLES = 3
 REPEAT_HISTORY = 64
-REPEAT_WARN_MESSAGE = "This exact terminal call sequence was already executed {cycles} times in a row with identical arguments, so this call was not run again. Repeating it further will stop the response. Verify the current state with a different command, or summarize your findings and finish."
-REPEAT_STOP_MESSAGE = "Stopped repeated identical terminal calls. Your conversation and files are preserved. The identical call is repeated without progress; describe the current state and finish, or continue with a genuinely different action."
+REPEAT_WARN_MESSAGE = (
+    "This exact terminal call sequence was already executed {cycles} times in a row "
+    "with identical arguments, so this call was not run again. "
+    "Repeating it further will stop the response. "
+    "Verify the current state with a different command, or summarize your findings and finish."
+)
+REPEAT_STOP_MESSAGE = (
+    "Stopped repeated identical terminal calls. "
+    "Your conversation and files are preserved. "
+    "The identical call is repeated without progress; "
+    "describe the current state and finish, or continue with a genuinely different action."
+)
 NO_PROGRESS_HISTORY = 9
-NO_PROGRESS_STOP_MESSAGE = "Stopped a degenerate tool-call loop. The same tool calls failed to run in the same way three cycles in a row, and no tool executed. Your conversation and files are preserved. Check that the failing tool is enabled in this chat and matches the expected name and argument schema, then continue with a corrected or different call, or answer directly."
+NO_PROGRESS_STOP_MESSAGE = (
+    "Stopped a degenerate tool-call loop. "
+    "The same tool calls failed to run in the same way three cycles in a row, "
+    "and no tool executed. Your conversation and files are preserved. "
+    "Check that the failing tool is enabled in this chat and matches the expected name "
+    "and argument schema, then continue with a corrected or different call, or answer directly."
+)
 FETCH_TIMEOUT_SECONDS = 45
 FETCH_WORKER = """
 import asyncio
@@ -58,6 +79,7 @@ Executor = Callable[[object, Metadata, object, dict[str, object]], Awaitable[obj
 
 
 async def bounded_fetch(params: dict[str, str]) -> str | dict[str, str]:
+    """Fetch one URL through the sandboxed worker or return a guarded error."""
     try:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -75,19 +97,26 @@ async def bounded_fetch(params: dict[str, str]) -> str | dict[str, str]:
             FETCH_TIMEOUT_SECONDS,
         )
         if process.returncode:
-            return {"error": "fetch_url failed while loading the page. Try another source."}
+            problem = "fetch_url failed while loading the page. Try another source."
+            return {"error": problem}
         result = json.loads(stdout)
-        if not isinstance(result, str) or not result.strip():
-            return {
-                "error": "fetch_url could not load the page (network error, timeout, or empty response). Try another source."
-            }
-        return result
     except TimeoutError:
-        return {
-            "error": f"fetch_url exceeded its {FETCH_TIMEOUT_SECONDS}-second deadline. Try another source; do not repeatedly retry this URL."
-        }
+        problem = (
+            f"fetch_url exceeded its {FETCH_TIMEOUT_SECONDS}-second deadline. "
+            "Try another source; do not repeatedly retry this URL."
+        )
+        return {"error": problem}
     except (ValueError, OSError):
-        return {"error": "fetch_url worker returned an invalid response. Try another source."}
+        problem = "fetch_url worker returned an invalid response. Try another source."
+        return {"error": problem}
+    else:
+        if not isinstance(result, str) or not result.strip():
+            problem = (
+                "fetch_url could not load the page (network error, timeout, or empty response). "
+                "Try another source."
+            )
+            return {"error": problem}
+        return result
     finally:
         if process.returncode is None:
             with contextlib.suppress(ProcessLookupError):
@@ -96,9 +125,10 @@ async def bounded_fetch(params: dict[str, str]) -> str | dict[str, str]:
 
 
 def validation_problem(params: object, schema: Schema) -> str | None:
+    """Summarize the first schema violations, or None when the schema itself is unusable."""
     try:
         errors = list(islice(Draft202012Validator(schema).iter_errors(params), 4))
-    except Exception:
+    except (SchemaError, ValidationError, TypeError, ValueError):
         return None
     if not errors:
         return None
@@ -106,7 +136,9 @@ def validation_problem(params: object, schema: Schema) -> str | None:
     for error in errors[:4]:
         path = ".".join(str(part) for part in error.absolute_path) or "arguments"
         if error.validator == "required":
-            missing = [key for key in error.validator_value if key not in error.instance]
+            required_fields = cast("list[object]", error.validator_value)
+            instance = cast("dict[object, object]", error.instance)
+            missing = [str(key) for key in required_fields if key not in instance]
             detail = "missing required fields: " + ", ".join(missing)
         elif error.validator == "type":
             detail = "expected type " + str(error.validator_value)
@@ -119,6 +151,7 @@ def validation_problem(params: object, schema: Schema) -> str | None:
 def repeated_period(
     fingerprints: list[str], periods: Iterable[int] = REPEAT_PERIODS, cycles: int = REPEAT_CYCLES
 ) -> int | None:
+    """Return the period when the fingerprint history repeats a fixed cycle."""
     for period in periods:
         need = period * cycles
         if len(fingerprints) >= need and fingerprints[-need:] == fingerprints[-period:] * cycles:
@@ -127,10 +160,11 @@ def repeated_period(
 
 
 def record_failure(metadata: Metadata, name: str, arguments: str, problem: str) -> dict[str, str]:
+    """Record one invalid call and produce the guarded failure response."""
     state = guard_state(metadata)
     fingerprint = hashlib.sha256((name + "\n" + arguments).encode()).hexdigest()
     failures = state["failures"]
-    if len(failures) >= 128 and fingerprint not in failures:
+    if len(failures) >= MAX_TRACKED_FAILURES and fingerprint not in failures:
         failures.pop(next(iter(failures)))
     count = failures.get(fingerprint, 0) + 1
     failures[fingerprint] = count
@@ -141,14 +175,18 @@ def record_failure(metadata: Metadata, name: str, arguments: str, problem: str) 
     suffix = (
         STOP_MESSAGE
         if state["stopped"]
-        else "Correct the arguments using the tool schema before retrying. Do not inspect screenshots as evidence of an unapplied edit."
+        else (
+            "Correct the arguments using the tool schema before retrying. "
+            "Do not inspect screenshots as evidence of an unapplied edit."
+        )
     )
-    return {
-        "error": f"Tool validation failed; the operation was not executed. {problem}. Identical invalid call {count}/{MAX_IDENTICAL_FAILURES}. {suffix}"
-    }
+    detail = f"Tool validation failed; the operation was not executed. {problem}."
+    tally = f"Identical invalid call {count}/{MAX_IDENTICAL_FAILURES}."
+    return {"error": f"{detail} {tally} {suffix}"}
 
 
 def guard_state(metadata: Metadata) -> GuardState:
+    """Return the per-message guard state, resetting it for a new generation."""
     generation = metadata.get("message_id") or metadata.get("assistant_message_id")
     state = metadata.get(STATE_KEY)
     if not isinstance(state, dict) or state.get("generation") != generation:
@@ -166,10 +204,12 @@ def guard_state(metadata: Metadata) -> GuardState:
 
 
 def guard_stopped(metadata: Metadata) -> bool:
+    """Report whether the guard already stopped this message's terminal calls."""
     return guard_state(metadata)["stopped"]
 
 
 def guard_stop_message(metadata: Metadata) -> str:
+    """Return the review-facing stop message for the current guard state."""
     return guard_state(metadata).get("stop_message") or STOP_MESSAGE
 
 
@@ -224,6 +264,7 @@ def record_no_progress_round(metadata: Metadata, output: object) -> None:
 
 
 def backend_validation_problem(result: object) -> str | None:
+    """Detect the terminal backend's HTTP 422 argument rejection."""
     value = result
     if isinstance(value, tuple) and value:
         value = value[0]
@@ -232,7 +273,10 @@ def backend_validation_problem(result: object) -> str | None:
     error = value.get("error")
     if not isinstance(error, str) or not error.startswith("HTTP error 422:"):
         return None
-    return "terminal rejected the arguments with HTTP 422; recheck required fields and types in its schema"
+    return (
+        "terminal rejected the arguments with HTTP 422; "
+        "recheck required fields and types in its schema"
+    )
 
 
 def parse_terminal_arguments(
@@ -352,6 +396,8 @@ async def execute_guarded(
 
 
 def guarded_execute(function: Executor) -> Executor:
+    """Wrap one tool executor with the terminal/fetch guard rules."""
+
     @functools.wraps(function)
     async def wrapped(
         form_data: object, metadata: Metadata, event_caller: object, tool_call: dict[str, object]
