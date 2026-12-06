@@ -280,3 +280,14 @@ Pod and K3s PID, then resumed the timer. The hold was not left in place. A
 broad job-list precheck stopped before any exchange; inspection of the specific
 watchdog, writer, caddy and timer Job properties preceded the actual operation.
 No workload withdrawal or permit publication occurred.
+
+First migration fence applied: one selective Argo operation, at the pinned
+candidate revision, reconciled only the policy and binding. Held the NL node
+transaction mutex and received LOCKED from its configured SSH coordinator.
+After Argo Succeeded, server-side Pod creates denied the exact old chart
+(`nl-writer-mount-requires-reviewed-gate`) and accepted the exact gated chart.
+COMMIT/RELEASED concluded the policy operation only. Deployment generation 64
+and the serving Pod UID remained unchanged. While this fence is enforced a
+new Pod from the old ReplicaSet cannot be scheduled as a replacement. Do not
+leave this maintenance state unattended; cancel to the verified audit policy
+if the bounded rollout cannot proceed. No native handoff or voter change.
