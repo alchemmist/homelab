@@ -24,11 +24,14 @@ def view(payload: object) -> dict[str, object]:
 
 
 class DurableRetryTests(unittest.TestCase):
-    """Tests for durable LLM retry behavior."""
+    """Tests for durable LLM retry behavior.
 
-    # Declared here so that a rebind inside a test body stays an attribute
-    # assignment. Without this mypy scopes self.store to the method and every
-    # later read fails with 'Cannot determine type of store'.
+    The tmp and store attributes are declared here so that a rebind inside a
+    test body stays an attribute assignment. Without this, mypy scopes
+    self.store to the method and every later read fails with 'Cannot determine
+    type of store'.
+    """
+
     tmp: object
     store: Store
 
@@ -36,10 +39,12 @@ class DurableRetryTests(unittest.TestCase):
     tearDown = f.CoreTests.tearDown
 
     def test_many_transient_failures_survive_restart_then_complete(self) -> None:
-        """Verify many transient failures survive restart and complete."""
+        """Verify many transient failures survive restart and complete.
+
+        The Retry-After hint is preserved verbatim across restarts.
+        """
         e = f.event()
         key = str(self.store.enqueue(e)["job_id"])
-        # The Retry-After hint is preserved verbatim across restarts.
         retry_hint_seconds = 7200
         expected_attempts = 21
         for _ in range(20):
@@ -60,7 +65,10 @@ class DurableRetryTests(unittest.TestCase):
         assert self.store.get(key)["attempts"] == expected_attempts
 
     def test_permanent_and_ambiguous_errors_still_stop(self) -> None:
-        """Verify permanent and ambiguous errors still stop retrying."""
+        """Verify permanent and ambiguous errors still stop retrying.
+
+        Attempt indices are zero-based: the 8th attempt is the last.
+        """
         for index, code in enumerate(
             [
                 "HTTP_429",
@@ -75,7 +83,6 @@ class DurableRetryTests(unittest.TestCase):
                 c.execute("update jobs set attempts=50 where id=?", (key,))
             for i in range(8):
                 self.store.fail(key, code)
-                # Attempt indices are zero-based: the 8th attempt is the last.
                 last_attempt = 7
                 expected = "dead" if code == "WRITE_NEEDS_REVIEW" or i == last_attempt else "retry"
                 assert self.store.get(key)["state"] == expected
@@ -90,20 +97,22 @@ class DurableRetryTests(unittest.TestCase):
                 )
 
     def test_jitter_cap_and_retry_hint_validation(self) -> None:
-        """Verify jitter caps and retry-hint validation."""
+        """Verify jitter caps and retry-hint validation.
+
+        The jittered backoff stays within the bounded 50-60 minute window and
+        Retry-After hints are capped at one day.
+        """
         key = str(self.store.enqueue(f.event())["job_id"])
         with self.store.db() as c:
             c.execute("update jobs set attempts=10000 where id=?", (key,))
         self.store.fail(key, "LLM_UPSTREAM_TIMEOUT")
         r = self.store.get(key)
-        # Jittered backoff stays within the bounded 50-60 minute window.
         jittered_delay_floor = 3000
         jittered_delay_ceiling = 3600
         window = cast("tuple[float, float]", (r["available"], r["updated"]))
         assert window[0] - window[1] >= jittered_delay_floor
         assert window[0] - window[1] <= jittered_delay_ceiling
         assert Failure("x", float("nan")).retry_after is None
-        # Retry-After hints are capped at one day.
         retry_after_cap = 86400
         assert Failure("x", 999999).retry_after == retry_after_cap
 
@@ -112,7 +121,11 @@ class ModelRetryTests(unittest.TestCase):
     """Tests for model retry classification hints."""
 
     def test_transport_classification_and_hint_preserved(self) -> None:
-        """Verify transport classification preserves retry hints."""
+        """Verify transport classification preserves retry hints.
+
+        The classification is a durable queue retry, so the transport is
+        attempted exactly once with no busy loop.
+        """
         for code in [
             "HTTP_429",
             "HTTP_503",
@@ -129,10 +142,13 @@ class ModelRetryTests(unittest.TestCase):
                 )
             assert caught.value.code in LLM_TRANSIENT
             assert caught.value.retry_after == hint_seconds
-            assert http.request.call_count == 1  # durable queue retry, no busy loop
+            assert http.request.call_count == 1
 
     def test_retry_after_seconds_and_date(self) -> None:
-        """Verify retry hints in seconds and HTTP-date forms."""
+        """Verify retry hints in seconds and HTTP-date forms.
+
+        A parsed Retry-After above two minutes survives into the hint.
+        """
         from email.message import Message
         from email.utils import formatdate
 
@@ -154,7 +170,6 @@ class ModelRetryTests(unittest.TestCase):
             if value in ["invalid", "NaN"]:
                 assert caught.value.retry_after is None
             else:
-                # A Retry-After above two minutes survives parsing into the hint.
                 minimum_hint_seconds = 100
                 hint = caught.value.retry_after
                 assert hint is not None
@@ -187,10 +202,13 @@ class ModelRetryTests(unittest.TestCase):
 
 
 class EngineCheckpointTests(unittest.TestCase):
-    """Tests for engine retry checkpoints."""
+    """Tests for engine retry checkpoints.
 
-    # See DurableRetryTests: declaring these keeps a rebind inside a test body from
-    # being scoped to that method.
+    The tmp, store, engine, github, model and evidence attributes are declared
+    for the same reason as in DurableRetryTests: a rebind inside a test body is
+    kept from being scoped to that method.
+    """
+
     tmp: object
     store: Store
     engine: Engine
