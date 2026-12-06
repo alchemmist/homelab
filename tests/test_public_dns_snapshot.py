@@ -1,10 +1,17 @@
 """Exact wire-view controls for the public authority observation (no DNS in CI)."""
 
 import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+from types import SimpleNamespace
+from typing import cast
 
 import pytest
 import yaml
 
+from ci.quality import common
 from ci.quality import public_dns_snapshot as snap
 from ci.quality.public_web import CATALOG
 
@@ -21,7 +28,9 @@ EMPTY = (
     .split(";; ANSWER SECTION:")[0]
     .replace(" IN A\n", " IN AAAA\n")
     .replace("AUTHORITY: 0", "AUTHORITY: 1")
-    + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. 12 60 30 604800 60\n"
+    + ";; AUTHORITY SECTION:\n"
+    "alchemmist.xyz. 60 IN SOA ns1.alchemmist.xyz. "
+    "hostmaster.alchemmist.xyz. 12 60 30 604800 60\n"
 )
 
 
@@ -128,31 +137,37 @@ def test_cli_only_accepts_full_self_ip_observation(
         EMPTY + "unreviewed. 60 IN NS ns1.alchemmist.xyz.",
     ],
 )
-def test_require_complete_negative_proof(bad):
+def test_require_complete_negative_proof(bad: str) -> None:
     with pytest.raises(ValueError, match="invalid NODATA authority proof"):
         snap.addresses(bad, HOST, "AAAA")
 
 
-def test_authority_section_is_requested_on_both_transports(monkeypatch):
-    from types import SimpleNamespace
+def test_authority_section_is_requested_on_both_transports(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[tuple[str, str]] = []
 
-    calls = []
-
-    def run(args, *, timeout):
-        assert "+authority" in args and "+noedns" in args and "+norecurse" in args
-        assert args[1] == "@192.0.2.1" and args[-2] == HOST + "."
+    def run(args: list[str], *, timeout: float) -> SimpleNamespace:
+        """Fake one dig invocation, recording transport and query kind."""
+        assert timeout > 0
+        assert "+authority" in args
+        assert "+noedns" in args
+        assert "+norecurse" in args
+        assert args[1] == "@192.0.2.1"
+        assert args[-2] == HOST + "."
         calls.append((args[2], args[-1]))
         return SimpleNamespace(stdout=EMPTY if args[-1] == "AAAA" else A)
 
-    monkeypatch.setattr(snap.common, "command", run)
+    monkeypatch.setattr(common, "command", run)
     site, rows = snap.observe("home", "192.0.2.1", [HOST])
-    assert site == "home" and rows == {
+    assert site == "home"
+    assert rows == {
         HOST + "/" + p: {"A": ["192.0.2.1"], "AAAA": []} for p in ("udp", "tcp")
     }
     assert calls == [(p, k) for p in ("+notcp", "+tcp") for k in ("A", "AAAA")]
 
 
-def test_mixed_case_soa_names():
+def test_mixed_case_soa_names() -> None:
     leading, soa = EMPTY.split(";; AUTHORITY SECTION:\n")
     assert (
         snap.addresses(leading + ";; AUTHORITY SECTION:\n" + soa.upper(), HOST, "AAAA")
@@ -160,22 +175,30 @@ def test_mixed_case_soa_names():
     )
 
 
-def test_soa_identity_matches_legacy_zone_renderer():
+def test_soa_identity_matches_legacy_zone_renderer() -> None:
     import runpy
     from pathlib import Path
 
-    render = runpy.run_path(
-        str(Path(__file__).resolve().parents[1] / "ansible/scripts/public_dns_zone.py")
-    )["render"]
+    render = cast(
+        "Callable[[int, bool, bool], str]",
+        runpy.run_path(
+            str(
+                Path(__file__).resolve().parents[1]
+                / "ansible/scripts/public_dns_zone.py"
+            )
+        )["render"],
+    )
 
-    zone = render(123, True, True)
+    home_up = True
+    vps_up = True
+    zone = render(123, home_up, vps_up)
     (soa,) = [
         line.split() for line in zone.splitlines() if line.startswith("@ IN SOA ")
     ]
     assert soa[3:5] == ["ns1.alchemmist.xyz.", "hostmaster.alchemmist.xyz."]
 
 
-def test_other_zone_question_cannot_use_our_soa():
+def test_other_zone_question_cannot_use_our_soa() -> None:
     with pytest.raises(ValueError, match="invalid NODATA authority proof"):
         snap.addresses(
             EMPTY.replace(";www.alchemmist.xyz.", ";notalchemmist.xyz."),
@@ -185,12 +208,12 @@ def test_other_zone_question_cannot_use_our_soa():
 
 
 @pytest.mark.parametrize("ttl", ["not-a-number", "2147483648"])
-def test_reject_invalid_soa_rr_ttl(ttl):
+def test_reject_invalid_soa_rr_ttl(ttl: str) -> None:
     with pytest.raises(ValueError, match="invalid NODATA authority proof"):
         snap.addresses(EMPTY.replace(" 60 IN SOA", " " + ttl + " IN SOA"), HOST, "AAAA")
 
 
-def test_unreviewed_dnssec_denial_is_not_silently_skipped():
+def test_unreviewed_dnssec_denial_is_not_silently_skipped() -> None:
     wire = (
         EMPTY.replace("AUTHORITY: 1", "AUTHORITY: 2")
         + "www.alchemmist.xyz. 60 IN NSEC x.alchemmist.xyz. A NSEC\n"
@@ -199,7 +222,7 @@ def test_unreviewed_dnssec_denial_is_not_silently_skipped():
         snap.addresses(wire, HOST, "AAAA")
 
 
-def test_positive_with_authority_has_a_distinct_reason():
+def test_positive_with_authority_has_a_distinct_reason() -> None:
     wire = (
         A.replace("AUTHORITY: 0", "AUTHORITY: 1")
         + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN NS ns1.alchemmist.xyz.\n"
@@ -210,19 +233,20 @@ def test_positive_with_authority_has_a_distinct_reason():
         snap.addresses(wire, HOST, "A")
 
 
-def test_unsupported_positive_authority_does_not_erase_neighbor_evidence(monkeypatch):
-    from types import SimpleNamespace
-
-    def run(args, **kwargs):
+def test_unsupported_positive_authority_does_not_erase_neighbor_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def run(args: list[str], **_kwargs: object) -> SimpleNamespace:
+        """Fake dig, answering the TCP A query with an authority-only reply."""
         wire = A if args[-1] == "A" else EMPTY
         if args[-1] == "A" and args[2] == "+tcp":
             wire = (
-                wire.replace("AUTHORITY: 0", "AUTHORITY: 1")
-                + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN NS ns1.alchemmist.xyz.\n"
+                wire.replace("AUTHORITY: 0", "AUTHORITY: 1") + ";; AUTHORITY SECTION:\n"
+                "alchemmist.xyz. 60 IN NS ns1.alchemmist.xyz.\n"
             )
         return SimpleNamespace(stdout=wire)
 
-    monkeypatch.setattr(snap.common, "command", run)
+    monkeypatch.setattr(common, "command", run)
     _, rows = snap.observe("home", "192.0.2.1", [HOST])
     assert rows == {
         HOST + "/udp": {"A": ["192.0.2.1"], "AAAA": []},
@@ -230,7 +254,7 @@ def test_unsupported_positive_authority_does_not_erase_neighbor_evidence(monkeyp
     }
 
 
-def test_soa_ttl_and_serial_have_distinct_inclusive_upper_bounds():
+def test_soa_ttl_and_serial_have_distinct_inclusive_upper_bounds() -> None:
     wire = EMPTY.replace(" 60 IN SOA", " 2147483647 IN SOA").replace(
         " 12 60 30", " 4294967295 60 30"
     )
@@ -238,9 +262,13 @@ def test_soa_ttl_and_serial_have_distinct_inclusive_upper_bounds():
 
 
 @pytest.mark.parametrize("mode", ["empty", "missing-row", "extra-row", "wrong-site"])
-def test_cli_rejects_incomplete_or_inconsistent_sample(monkeypatch, mode):
-    def observe(site, ip, names):
-        rows = {
+def test_cli_rejects_incomplete_or_inconsistent_sample(
+    monkeypatch: pytest.MonkeyPatch, mode: str
+) -> None:
+    def observe(
+        site: str, ip: str, names: list[str]
+    ) -> tuple[str, dict[str, dict[str, list[str] | None]]]:
+        rows: dict[str, dict[str, list[str] | None]] = {
             h + "/" + p: {"A": [ip], "AAAA": []} for h in names for p in ("udp", "tcp")
         }
         if site == "nl":
@@ -266,11 +294,16 @@ def test_cli_rejects_incomplete_or_inconsistent_sample(monkeypatch, mode):
         (OSError("fixture-private-detail"), "observer-error"),
     ],
 )
-def test_failed_observation_reports_category_only(monkeypatch, capsys, exc, reason):
-    def fail(*args, **kwargs):
+def test_failed_observation_reports_category_only(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    exc: Exception,
+    reason: str,
+) -> None:
+    def fail(*_args: object, **_kwargs: object) -> None:
         raise exc
 
-    monkeypatch.setattr(snap.common, "command", fail)
+    monkeypatch.setattr(common, "command", fail)
     _, rows = snap.observe("home", "192.0.2.1", [HOST])
     assert all(v == {"A": None, "AAAA": None} for v in rows.values())
     assert capsys.readouterr().err.splitlines() == [
