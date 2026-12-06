@@ -344,3 +344,31 @@ changed on startup; file inode continuity is not etcd member identity.
 This is recovery after a temporary quorum outage, not uninterrupted writes or
 a host reboot. Supervision is a fixture condition; its exact production units,
 rate limits and interactions with the workload watchdog still need qualification.
+
+### Production systemd envelope vs. VPN start fences (read-only audit)
+
+Effective NL `k3s.service` and Moscow `k3s-agent.service` both reported
+`Restart=always`, `RestartSec=5s`, start limit 5 per 10s, `KillMode=process`,
+unlimited start timeout, 90s stop timeout and `WatchdogUSec=0`. Both running
+and enabled; restart counters 1/0 at observation (not incident attribution).
+VPN watchdog timers enabled/waiting, most recent oneshots successful/inactive;
+installed watchdog targets still NL `48b0fb288`, Moscow `16d400b23`. The K3s
+systemd watchdog timeout is distinct from the separate VPN timer.
+
+The NL unit still uses OR-ed `ConditionPathExists` checks: no fallback `active`
+marker **or** `warming` present. It also Wants/After `wireguard-tcp-transport`.
+Moscow's current **worker** still has `ExecCondition=... relay agent-allowed`.
+`Restart=always` is not a workaround for an intentional stop or denied start;
+`KillMode=process` does not prove socket, CRI or DB-writer withdrawal. Never
+copy those worker-level fences to a new voter or remove them early just to
+permit a restart. Commission both workload-exclusive paths and boot behavior
+before disentangling the node service. No live timer tick or unit restart.
+
+Reran the supervised embedded restart experiment using these observed restart,
+rate limit, kill mode and timeout properties on the fixture server units. With
+HOME isolated, restarting 2 then 4 still recovered quorum and authenticated API
+writes after each, with unchanged logical membership. Separate synthetic agent
+reconnected and WG pings passed. This does **not** simulate the production VPN
+drop-ins, their state directories, the transport unit, or container descendants
+on a workload-bearing voter. A passing fixture is not authorization to change
+the installed fences or membership.

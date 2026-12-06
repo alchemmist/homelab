@@ -27,7 +27,7 @@ for p in /etc/rancher /var/lib/rancher;do mkdir -p "$p";mount -t tmpfs tmpfs "$p
 exec k3s server "$@"
 SHNS
 start(){ local i=$1;shift;mkdir -p "$d/$i";local cmd=(ip netns exec "qg-vps-$i" unshare -m bash "$d/ns-start" --disable-agent --node-name="fixture-$i" --node-ip="$(addr "$i")" --advertise-address="$(addr "$i")" --tls-san="$(addr "$i")" --data-dir="$d/$i" --write-kubeconfig="$d/k$i" "--disable=traefik,servicelb,metrics-server,coredns,local-storage" "$@")
- if $supervised;then systemd-run --collect --unit="${agent_unit}-s$i" -p Restart=always -p RestartSec=3 -p "StandardOutput=append:$d/log$i" -p "StandardError=append:$d/log$i" "${cmd[@]}";pid[$i]=$(systemctl show "${agent_unit}-s$i" -p MainPID --value);[[ ${pid[$i]} -gt 1 ]];else setsid "${cmd[@]}" >"$d/log$i" 2>&1 & pid[$i]=$!;fi; }
+ if $supervised;then systemd-run --collect --unit="${agent_unit}-s$i" -p Restart=always -p RestartSec=5 -p StartLimitIntervalSec=10 -p StartLimitBurst=5 -p KillMode=process -p TimeoutStartSec=infinity -p TimeoutStopSec=90 -p "StandardOutput=append:$d/log$i" -p "StandardError=append:$d/log$i" "${cmd[@]}";pid[$i]=$(systemctl show "${agent_unit}-s$i" -p MainPID --value);[[ ${pid[$i]} -gt 1 ]];else setsid "${cmd[@]}" >"$d/log$i" 2>&1 & pid[$i]=$!;fi; }
 k(){ local i=$1;shift;ns 9 k3s kubectl --server="https://$(addr "$i"):6443" --kubeconfig="$d/k0" --request-timeout=4s "$@"; }
 et(){ local i=$1;shift;local cert="$d/$i/server/tls/etcd";ns "$i" "$ctl" --endpoints=https://127.0.0.1:2379 --cacert="$cert/server-ca.crt" --cert="$cert/client.crt" --key="$cert/client.key" --command-timeout=4s "$@"; }
 ready(){ local i=$1; for _ in {1..70};do if [[ $(k "$i" get --raw=/readyz 2>/dev/null) == ok ]];then return;fi;sleep 1;done;echo "API $i not ready" >&2;return 1; }
