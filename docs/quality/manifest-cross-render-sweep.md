@@ -443,6 +443,18 @@ section above), whereas `docs/platform/harbor/harbor.md` requires first-party im
 carry `linux/amd64` and `linux/arm64` under one tag; a re-push is what brings that back in
 line. The decision still needs an owner.
 
+**Correction to the framing above, found while writing this up.** The live probe
+shows the running authwall answers on `/authwall` (a `302` the application itself
+emits, `Location: ...?next=/authwall/`, i.e. `PREFIX = "/authwall"`) while
+`/wallpapers` returns `404` from a **uvicorn** server - and the authwall container
+is stdlib `http.server`, banner `BaseHTTP/0.6`, so that 404 cannot be it. There is
+also **no** `deploy/argocd/apps/authwall.yaml`: the chart has no GitOps consumer.
+So this is not a one-line pin fix; `charts/authwall` is a drifted, non-deployed
+chart, and `deploy/public-web/file-runtime/README.md` already instructs not to
+migrate the path or its application. See
+[authwall-pin-and-route-drift.md](authwall-pin-and-route-drift.md) for the full
+evidence and why neither candidate pin is safe to choose from source alone.
+
 `nvcr.io` genuinely is blocked: `403 Forbidden` on the ping, so
 `nvidia/k8s-device-plugin:v0.20.2` still needs an API key. That one stays where
 it was.
