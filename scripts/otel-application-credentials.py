@@ -28,6 +28,8 @@ DESTINATIONS = {
     "n8n": "automation",
 }
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
+HTTP2_HEADER_LEN = 9
+HTTP2_SETTINGS_TYPE = 4
 
 
 def require(expected: object, message: str) -> None:
@@ -36,8 +38,9 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def validate_destination(entry):
-    app = entry["application"]
+def validate_destination(entry: dict[str, object]) -> None:
+    """Refuse any destination outside the registered dedicated application leaves."""
+    app = cast("str", entry["application"])
     if (
         app not in DESTINATIONS
         or entry["namespace"] != DESTINATIONS[app]
@@ -54,12 +57,14 @@ def validate_destination(entry):
         "wishlist": {"wishlist"},
         "n8n": {"n8n"},
     }
-    if not set(entry.get("reloadDeployments", [])) <= approved[app]:
+    reload_targets = cast("list[str]", entry.get("reloadDeployments", []))
+    if not set(reload_targets) <= approved[app]:
         msg = "Unexpected application reload target"
         raise ValueError(msg)
 
 
-def run():
+def run() -> None:
+    """Mirror every registered client leaf after native mTLS verification."""
     token_root = Path("/var/run/secrets/kubernetes.io/serviceaccount")
     token = (token_root / "token").read_text().strip()
     context = ssl.create_default_context(cafile=str(token_root / "ca.crt"))
@@ -76,7 +81,10 @@ def run():
         "Exactly the registered dedicated application client leaves required",
     )
 
-    def api(namespace, resource, name, patch=None) -> dict[str, object]:
+    def api(
+        namespace: str, resource: str, name: str, patch: dict[str, object] | None = None
+    ) -> dict[str, object]:
+        """Issue one signed ServiceAccount GET or merge PATCH against the API server."""
         path = "/api/v1/namespaces/" if resource == "secrets" else "/apis/apps/v1/namespaces/"
         path += (
             urllib.parse.quote(namespace, safe="")
@@ -120,22 +128,23 @@ def run():
             native.load_cert_chain(str(root / "tls.crt"), str(root / "tls.key"))
             native.set_alpn_protocols(["h2"])
             OBSERVED_PHASE["stage"] = "native-mtls-http2-handshake"
-            with socket.create_connection(("10.250.0.1", 44317), timeout=10) as connection:
-                with native.wrap_socket(connection, server_hostname="10.250.0.1") as secure:
-                    secure.sendall(
-                        b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
-                        + b"\x00\x00\x00\x04\x00\x00\x00\x00\x00"
-                    )
-                    header = b""
-                    while len(header) < 9:
-                        chunk = secure.recv(9 - len(header))
-                        if not chunk:
-                            msg = "Native authenticated HTTP2 handshake did not complete"
-                            raise ValueError(msg)
-                        header += chunk
-                    if header[3] != 4:
-                        msg = "Native authenticated HTTP2 SETTINGS were not received"
+            with (
+                socket.create_connection(("10.250.0.1", 44317), timeout=10) as connection,
+                native.wrap_socket(connection, server_hostname="10.250.0.1") as secure,
+            ):
+                secure.sendall(
+                    b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"
+                )
+                header = b""
+                while len(header) < HTTP2_HEADER_LEN:
+                    chunk = secure.recv(HTTP2_HEADER_LEN - len(header))
+                    if not chunk:
+                        msg = "Native authenticated HTTP2 handshake did not complete"
                         raise ValueError(msg)
+                    header += chunk
+                if header[3] != HTTP2_SETTINGS_TYPE:
+                    msg = "Native authenticated HTTP2 SETTINGS were not received"
+                    raise ValueError(msg)
         verified.append(app)
         certificate_hash = hashlib.sha256(base64.b64decode(data["tls.crt"])).hexdigest()
         OBSERVED_PHASE["stage"] = "mirror-named-client-leaf"
@@ -176,7 +185,9 @@ def run():
                             "template": {
                                 "metadata": {
                                     "annotations": {
-                                        "homelab.alchemmist.xyz/client-certificate-sha256": certificate_hash
+                                        "homelab.alchemmist.xyz/client-certificate-sha256": (
+                                            certificate_hash
+                                        )
                                     }
                                 }
                             }
