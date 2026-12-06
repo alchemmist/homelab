@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 IMAGE = "docker.io/rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf"
+NL_WRITER_IMAGE = "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"
 MESH = "10.250.0.40"
 PUBLIC = "91.189.82.238"
 
@@ -254,6 +255,15 @@ def cri_time_ns(value):
 
 def verify_exit(receipt):
     """Prove death of the specific formerly serving process, never of its replacements."""
+    _verify_container_exit(receipt, IMAGE, "direct", "traefik-moscow")
+
+
+def verify_nl_writer_exit(receipt):
+    """Necessary evidence only: neither replacement exclusion nor a native grant."""
+    _verify_container_exit(receipt, NL_WRITER_IMAGE, "primary", "x-ui")
+
+
+def _verify_container_exit(receipt, image, name, namespace):
     cid = receipt["cid"]
     if (
         receipt["boot"] != Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -279,10 +289,10 @@ def verify_exit(receipt):
         if (
             status["id"] != cid
             or status["state"] != "CONTAINER_EXITED"
-            or status["imageRef"] != IMAGE
-            or status["metadata"]["name"] != "direct"
+            or status["imageRef"] != image
+            or status["metadata"]["name"] != name
             or labels.get("io.kubernetes.pod.uid") != receipt["uid"]
-            or labels.get("io.kubernetes.pod.namespace") != "traefik-moscow"
+            or labels.get("io.kubernetes.pod.namespace") != namespace
             or not 0
             < cri_time_ns(status["startedAt"])
             <= cri_time_ns(status["finishedAt"])
@@ -350,8 +360,8 @@ def waiting_receipt(previous, policy):
             pid <= 1
             or status["id"] != cid
             or status["state"] != "CONTAINER_RUNNING"
-            or status["imageRef"] != IMAGE
-            or status["metadata"]["name"] != "direct"
+            or status["imageRef"] != image
+            or status["metadata"]["name"] != name
             or status["labels"].get("io.kubernetes.pod.namespace") != "traefik-moscow"
             or status["labels"].get("io.kubernetes.pod.uid") != uid
         ):

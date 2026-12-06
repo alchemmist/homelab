@@ -70,7 +70,10 @@ def test_public_controller_must_have_dropped_bootstrap_privileges(bad):
         "none",
     ],
 )
-def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path):
+@pytest.mark.parametrize("nl", [False, True])
+def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path, nl):
+    verify = m["verify_nl_writer_exit" if nl else "verify_exit"]
+    image = m["NL_WRITER_IMAGE" if nl else "IMAGE"]
     g = m["verify_exit"].__globals__
     boot = Path("/proc/sys/kernel/random/boot_id")
     receipt = {
@@ -110,13 +113,13 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path)
         return {
             "status": {
                 "id": receipt["cid"],
-                "imageRef": "other" if bad == "wrong-image" else m["IMAGE"],
+                "imageRef": "other" if bad == "wrong-image" else image,
                 "state": "CONTAINER_RUNNING"
                 if bad == "running"
                 else "CONTAINER_EXITED",
-                "metadata": {"name": "direct"},
+                "metadata": {"name": "primary" if nl else "direct"},
                 "labels": {
-                    "io.kubernetes.pod.namespace": "traefik-moscow",
+                    "io.kubernetes.pod.namespace": "x-ui" if nl else "traefik-moscow",
                     "io.kubernetes.pod.uid": "other"
                     if bad == "wrong-pod"
                     else "pod-id",
@@ -130,10 +133,10 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path)
 
     monkeypatch.setitem(g, "cri", cri)
     if bad == "none":
-        m["verify_exit"](receipt)
+        verify(receipt)
     else:
         with pytest.raises(ValueError):
-            m["verify_exit"](receipt)
+            verify(receipt)
 
 
 @pytest.mark.parametrize(
