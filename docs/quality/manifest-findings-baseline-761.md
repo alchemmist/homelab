@@ -39,6 +39,22 @@ Sum: 761. `no-anti-affinity` = 3 and `use-namespace` = 3 confirm the corrections
 [manifest-cross-render-sweep.md](manifest-cross-render-sweep.md); the "12 remaining"
 and "1 remaining" figures that circulated earlier were wrong.
 
+**Independently re-verified on the merged tip.** This table was first read from
+`2f8e95c15`; after #874 merged (tip `2d97bda54`) the gate was re-run against that
+tip and still reports `72 targets, 761 blocking findings`, `use-namespace` = 3, and
+every per-rule count above unchanged — so 761 is the post-merge baseline, not just a
+pre-merge snapshot. (One note for anyone tracing history: the harness commit
+`86698d951` — the `use-namespace` placeholder fix that brought `use-namespace` 18 -> 3
+— states "total 777 -> 762" in its message. Re-measuring `86698d951` in isolation does
+give 762, so that figure was correct *at that commit*. The single finding that
+disappears between it and the merged 761 was diffed rule-by-rule and is exactly
+`kube-linter-job-ttl-seconds-after-finished` going 4 -> 3: the `cert-manager-startupapicheck`
+Job loses its finding because the merge resolution `fcb5d25c7` took main's
+`deploy/platform/cert-manager/values.yaml`, which sets that Job's
+`ttlSecondsAfterFinished`. So 762 is a legitimate pre-resolution figure and 761 is the
+correct merged baseline; the 1-finding gap is a real fix landing via the merge, not a
+measurement disagreement.)
+
 ## Two counting traps that caused those disagreements
 
 **A rule's raw count is not the number of workloads.** The report has one entry per
