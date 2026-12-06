@@ -273,3 +273,12 @@ and reads a single systemd socket response. No shell, sudo grant, forwarding
 or change to sshd root-login policy. The socket limits concurrency to one;
 only the exact positive response counts. A successful SSH exit with empty
 output is not evidence. The socket alone does not provision panel peers.
+
+Dedicated WG and AWG client profiles from the two individual 3x-ui rows were
+sealed in the browser to the HOME import public key. HOME stores private
+witness profiles root-only with the target /32, fixed Moscow endpoint and no
+host routing change. WG returned a fresh handshake and payload on the current
+owner. AWG requires the exported header-protection, padding, timer and boolean
+parameters in addition to J/S/H/I fields. Even after the userspace device
+accepted its full profile, the payload check failed. The combined witness
+correctly withheld success; no withdrawal or ownership claim was attempted.

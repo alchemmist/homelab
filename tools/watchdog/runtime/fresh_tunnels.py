@@ -97,6 +97,16 @@ def validated_settings(text: str) -> str:
     expected = {"private_key", "public_key", "endpoint", "allowed_ip"}
     optional = {
         "preshared_key",
+        "header_protection_key",
+        "content_padding_addition",
+        "rekey_after_time",
+        "rekey_timeout",
+        "reject_after_time",
+        "keepalive_timeout",
+        "max_handshake_attempts",
+        "random_trailers",
+        "disable_cookies",
+        "persistent_keepalive_interval",
         "jc",
         "jmin",
         "jmax",
