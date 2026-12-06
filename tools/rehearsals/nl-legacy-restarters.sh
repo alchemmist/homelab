@@ -74,6 +74,8 @@ await_writer() {
   return 1
 }
 await_writer legacy
+old_uid=$("${n[@]}" get pod -l app=primary -o jsonpath='{.items[0].metadata.uid}')
+lock_pin=$(stat -c '%d:%i:%u:%a:%h' "${d}/lock")
 flock -n "${d}/lock" true
 # Actual systemd start must be impossible, not just disabled at boot.
 mv "${unit}" "${d}/old.service"
@@ -124,7 +126,7 @@ PY
 "${n[@]}" scale deploy/primary --replicas=0
 "${n[@]}" patch deploy primary --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/command","value":["/writer-gate","cluster"]}]'
 # Start real gated native while both legacy restarters remain denied.
-systemd-run --collect --unit=nl-commission-native -p "RootDirectory=${d}/root" -p PrivateNetwork=yes -p MountAPIVFS=yes -p WorkingDirectory=/app -p "BindPaths=${d}/db:/etc/x-ui" -p "BindReadOnlyPaths=${lab}/gate:/writer-gate ${d}/lock:/run/vpn-owner/writer.lock" /writer-gate native
+systemd-run --collect --unit=nl-commission-native -p RootDirectoryStartOnly=yes -p "ExecStartPre=+/usr/bin/python3 -I /run/nl-fixture-prestart.py ${d} ${old_uid} ${lock_pin} ${img}" -p "RootDirectory=${d}/root" -p PrivateNetwork=yes -p MountAPIVFS=yes -p WorkingDirectory=/app -p "BindPaths=${d}/db:/etc/x-ui" -p "BindReadOnlyPaths=${lab}/gate:/writer-gate ${d}/lock:/run/vpn-owner/writer.lock" /writer-gate native
 await_writer gated
 ! flock -n "${d}/lock" true || exit 1
 "${n[@]}" create cm migration-write --from-literal=value=native-active

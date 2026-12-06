@@ -535,3 +535,16 @@ start the pinned x-ui again with the same Pod UID and a new container ID. Only
 after retiring the Pod itself did the local running CRI inventory lose that UID
 while stale Pod creation remained denied. Neither observation grants a writer
 permit or proves native systemd admission; do not infer them from container exit.
+
+NL combined synthetic handoff: stage `runtime/{server.py,writer_retirement.py}`
+under `/run/{writer-controller.py,writer-retirement.py}` respectively and
+`tools/rehearsals/nl-fixture-prestart.py` under `/run` on the disposable VM.
+`nl-legacy-restarters.sh` now calls the retirement verifier in the real native
+unit pre-start, not just before requesting the unit. The private network's own
+loopback refused the API and vetoed native start. In the successful test, only
+the fixture's read-only API inventory and admission dry-run used the guest
+host network namespace; the x-ui process retained PrivateNetwork. With the
+legacy systemd unit masked and fixture Pod admission frozen, the native writer
+held the interlock, the gated Pod failed to take it, and stopping native let
+the new Pod open the synthetic database. The voter PID was unchanged. This
+fixture grant is not the production coordinator or a client-outage measurement.
