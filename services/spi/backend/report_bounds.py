@@ -1,4 +1,11 @@
-"""Generation-only bounds; historical REPORT_SCHEMA and stored evidence stay intact."""
+"""Generation-only bounds; historical REPORT_SCHEMA and stored evidence stay intact.
+
+``ASCII`` is the printable set excluding double quote and backslash, so no
+mandatory JSON escaping is needed. A compact ASCII report fits the original
+2500-token allowance even without BPE merges; JSON whitespace/Unicode escaping
+or an upstream ignoring the schema can still exhaust a completion, so partial
+JSON output is never salvaged.
+"""
 
 from __future__ import annotations
 
@@ -13,10 +20,6 @@ from core import REPORT_SCHEMA, Failure, validate
 if TYPE_CHECKING:
     from collections.abc import Collection
 
-# Printable ASCII excluding double quote/backslash: no mandatory JSON escaping.
-# A compact ASCII report fits the original2500-token allowance even without
-# BPE merges. JSON whitespace/Unicode escaping or an upstream ignoring the
-# schema can still exhaust a completion: never salvage partial JSON.
 ASCII = r"[\x20-\x21\x23-\x5b\x5d-\x7e]"
 TEXT_LIMITS = {
     "title": 96,
@@ -38,6 +41,17 @@ def guided_report_schema(
     ids: Collection[str] | None = None,
     issue_numbers: Collection[int] = (0,),
 ) -> dict[str, object]:
+    """Clone REPORT_SCHEMA with generation-only prose and array bounds.
+
+    Multiple bounded pattern fields hit a compiler assertion in xgrammar
+    0.2.7, so native maxLength bounds the prose and only facts carry a
+    citation regex. With a nonempty ``ids`` allowlist, xgrammar 0.2.7 ignores
+    maxLength when a pattern is present, so the actual length bound —
+    citation included — lives inside the regex itself; the id restriction is
+    applied again after decoding against the exact allowlist and never
+    replaces citation or safety validation. An empty allowlist disables
+    fact items entirely.
+    """
     result = copy.deepcopy(REPORT_SCHEMA)
     props = result["properties"]
     for key, limit in TEXT_LIMITS.items():
@@ -45,18 +59,12 @@ def guided_report_schema(
     for key, (count, length) in ARRAY_LIMITS.items():
         props[key].update(maxItems=count)
         props[key]["items"].update(minLength=1, maxLength=length)
-    # Multiple bounded pattern fields hit a compiler assertion in xgrammar
-    # 0.2.7. Use native maxLength for prose; only facts need a citation regex.
-    props["facts"]["items"]["pattern"] = "^" + ASCII + "{1,120}$"
+        props["facts"]["items"]["pattern"] = "^" + ASCII + "{1,120}$"
     props["issue_number"].update(maximum=2147483647, enum=sorted(set([0, *issue_numbers])))
     if ids is not None:
         if ids:
-            # IDs are checked against the exact allowlist again after decoding;
-            # this restriction does not replace citation or safety validation.
             import re
 
-            # xgrammar0.2.7 ignores maxLength when pattern is present.
-            # Put the actual length bound IN the regex, including citations.
             prefix = ARRAY_LIMITS["facts"][1] - max(len(x) + 2 for x in ids) - 1
             props["facts"]["items"]["pattern"] = (
                 "^"
@@ -78,16 +86,19 @@ def validate_generated_report(
     schema: dict[str, object],
     reference_ids: Collection[str] | None = None,
 ) -> list[Failure]:
-    """Reject field-cap fragments, never silently publish them as full findings."""
+    """Reject field-cap fragments, never silently publish them as full findings.
+
+    A complete sentence may precede one or more trailing [Exxx] citations;
+    only known artifact IDs — and only for validation purposes — are
+    interpreted, so the output is never rewritten, never gets appended
+    punctuation and is never salvaged or shortened.
+    """
     validate(value, schema)
     allowed = set(reference_ids) if reference_ids is not None else set()
     for key in (set(TEXT_LIMITS) - {"title"}) | set(ARRAY_LIMITS):
         texts = value[key] if isinstance(value[key], list) else [value[key]]
         for text in texts:
             prose = text.rstrip()
-            # A complete sentence can precede one or more trailing citations.
-            # Interpret only known artifact IDs and only for validation: never
-            # rewrite, append punctuation or salvage/shorten the output.
             trailing = re.search(r"(?:\s*\[E[0-9]{3}\])+$", prose)
             if trailing:
                 refs = set(re.findall(r"E[0-9]{3}", trailing.group()))
