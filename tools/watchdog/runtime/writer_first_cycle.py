@@ -10,6 +10,38 @@ from writer_first_grant import accept, grant, native_fenced, waiter
 from writer_prestart import require_denial
 
 
+def recover_before_grant(session, old, lock_pin, permit_pin, journal, deadline):
+    """Recover only before publication, never after an unknown grant or API write."""
+    import stat
+    from writer_permit import OWNER, HELD, require_closed
+    from writer_native_admission import start_retired
+    from writer_acceptance import confirm
+
+    phases = {p.name for p in journal.iterdir()}
+    if phases != {
+        "submitting-fence",
+        "submitting-replace",
+        "replace-submitted",
+        "recovering-before-grant",
+    }:
+        raise RuntimeError("Ambiguous first migration; do not start recovery")
+    native_fenced()
+    require_closed()
+    pin = (OWNER / HELD).lstat()
+    if not (
+        (pin.st_dev, pin.st_ino) == permit_pin
+        and pin.st_mode == stat.S_IFREG | 0o444
+        and pin.st_uid == 0
+        and pin.st_nlink == 1
+    ):
+        raise RuntimeError("Cannot prove continuously held writer permit")
+    if session.poll() is not None or time.monotonic() >= deadline:
+        raise RuntimeError("No recovery budget or coordinator")
+    owner = start_retired(session, old, lock_pin, deadline)
+    confirm(session, *lock_pin, expected=owner, deadline=deadline)
+    return {"mode": "native", "first_migration_recovered": True}
+
+
 def first_cycle(
     session, k, old, lock_pin, permit_pin, journal, check_source, check_recovery
 ):
@@ -88,6 +120,7 @@ def first_cycle(
     start = time.monotonic()
     decision = start + 30
     submit(k, "replace", session, replace_allowed)
+    log("replace-submitted")
     while time.monotonic() < decision:
         held()
         rows = get("-n", "x-ui", "get", "pods", "-l", "app.kubernetes.io/name=x-ui")[
@@ -107,7 +140,12 @@ def first_cycle(
             break
         time.sleep(0.15)
     else:
-        raise RuntimeError("No waiting Pod inside decision budget")
+        log("recovering-before-grant")
+        result = recover_before_grant(
+            session, old, lock_pin, permit_pin, journal, start + 55
+        )
+        log("native-recovery-accepted")
+        return result
     log("granting-once")
     grant(session, old, pinned, lock_pin, permit_pin, decision_deadline=decision)
     while time.monotonic() < decision:

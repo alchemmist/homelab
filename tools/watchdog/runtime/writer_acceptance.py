@@ -3,6 +3,7 @@
 import os
 import stat
 import subprocess
+import time
 from pathlib import Path
 
 from direct_sockets import parent_owns_barrier
@@ -52,18 +53,27 @@ def native_identity(device: int, inode: int) -> tuple:
     return pid, start, exe.st_dev, exe.st_ino, db.st_dev, db.st_ino, device, inode
 
 
-def confirm(lock, device: int, inode: int) -> None:
+def confirm(lock, device: int, inode: int, *, expected=None, deadline=None) -> None:
     """Do not release the claim on witness loss, ownership churn or coordinator loss."""
     if lock.poll() is not None:
         raise RuntimeError("Coordinator disconnected")
     before = native_identity(device, inode)
+    if expected is not None and before != expected:
+        raise RuntimeError("Not the granted native writer")
+    budget = 15 if deadline is None else min(15, deadline - time.monotonic())
+    if budget <= 0:
+        raise RuntimeError("No recovery witness budget")
     subprocess.run(
         ["/usr/local/sbin/homelab-vpn-fresh-tunnels"],
         check=True,
-        timeout=15,
+        timeout=budget,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    if native_identity(device, inode) != before or lock.poll() is not None:
+    if (
+        native_identity(device, inode) != before
+        or lock.poll() is not None
+        or (deadline is not None and time.monotonic() >= deadline)
+    ):
         raise RuntimeError("Native writer or coordinator changed during acceptance")

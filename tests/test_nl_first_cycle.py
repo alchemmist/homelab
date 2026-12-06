@@ -34,3 +34,25 @@ def test_first_cycle_never_replays(monkeypatch, tmp_path):
     with pytest.raises(FileExistsError):
         m.first_cycle(*args)
     submit.assert_called_once()
+
+
+def test_first_recovery_refuses_attempted_grant(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("writer_first_cycle")
+    native = Mock()
+    monkeypatch.setattr(
+        importlib.import_module("writer_native_admission"), "start_retired", native
+    )
+    for phase in (
+        "submitting-fence",
+        "submitting-replace",
+        "replace-submitted",
+        "granting-once",
+        "recovering-before-grant",
+    ):
+        (tmp_path / phase).touch()
+    with pytest.raises(RuntimeError, match="Ambiguous"):
+        m.recover_before_grant(Mock(), {}, (1, 2), (1, 3), tmp_path, 100)
+    native.assert_not_called()
