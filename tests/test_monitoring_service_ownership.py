@@ -24,9 +24,14 @@ COMPONENTS = (
     "node-exporter",
     "kube-state-metrics",
 )
-yaml.SafeLoader.add_constructor(
-    "tag:yaml.org,2002:value", lambda loader, node: loader.construct_scalar(node)
-)
+
+
+def _explicit_value(loader: yaml.loader.SafeLoader, node: yaml.ScalarNode) -> str:
+    """Construct one explicit YAML value as its scalar text."""
+    return loader.construct_scalar(node)
+
+
+yaml.SafeLoader.add_constructor("tag:yaml.org,2002:value", _explicit_value)
 OWNERS = {
     "grafana": ("charts/grafana", "kube-prometheus-stack"),
     "loki": ("charts/loki", "loki"),
@@ -39,7 +44,7 @@ OWNERS.update({name: ("charts/" + name, "kube-prometheus-stack") for name in COM
 
 
 @cache
-def render(path, release, *options: str) -> list[dict[str, object]]:
+def render(path: str, release: str, *options: str) -> list[dict[str, object]]:
     """Render a monitoring chart with helm and return its claimable documents."""
     text = subprocess.check_output(
         ["helm", "template", release, str(ROOT / path), "-n", NS, "--include-crds", *options],
@@ -81,23 +86,24 @@ def _text(value: object) -> str:
     return value
 
 
-def key(d) -> str:
+def key(d: dict[str, object]) -> str:
     """Return the ownership identity key of a rendered document."""
+    metadata = _mapping(d["metadata"])
     return "/".join(
         [
-            d["kind"],
-            "" if d["kind"] in CLUSTER else d["metadata"].get("namespace", NS),
-            d["metadata"]["name"],
+            _text(d["kind"]),
+            "" if d["kind"] in CLUSTER else _text(metadata.get("namespace", NS)),
+            _text(metadata["name"]),
         ]
     )
 
 
-def digest(d) -> str:
+def digest(d: dict[str, object]) -> str:
     """Return the stable sha256 digest of a rendered document."""
     return hashlib.sha256(json.dumps(d, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def normalized(source) -> dict[str, object]:
+def normalized(source: object) -> dict[str, object]:
     """Normalize a rendered document for owner comparison."""
     d: dict[str, object] = json.loads(json.dumps(source))
     name = _mapping(d["metadata"])["name"]
@@ -155,9 +161,11 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
     assert v["env"]["GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT"] == "true"
     assert v["env"]["GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP"] == "false"
     assert "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET" not in v["env"]
-    assert v["grafana.ini"]["auth.generic_oauth"]["client_secret"] == (
-        "$__file{/etc/grafana/secrets/authentik/client-secret}"
-    )
+    oauth_backends = _mapping(v["grafana.ini"])
+    auth_generic_oauth = _mapping(_mapping(oauth_backends)["auth.generic_oauth"])
+    expected_binding = "$__file{/etc/grafana/secrets/authentik/client-secret}"
+    binding = auth_generic_oauth["client_secret"]
+    assert binding == expected_binding
     mount = v["extraSecretMounts"][0]
     assert mount["secretName"] == "socrat-authentik-grafana"
     assert mount["mountPath"] == "/etc/grafana/secrets/authentik"
@@ -167,7 +175,10 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
     deployment = next(
         d
         for d in docs
-        if d["kind"] == "Deployment" and d["metadata"]["name"] == "kube-prometheus-stack-grafana"
+        if (
+            d["kind"] == "Deployment"
+            and _mapping(d["metadata"])["name"] == "kube-prometheus-stack-grafana"
+        )
     )
     spec = _mapping_path(deployment, "spec", "template", "spec")
     volumes = {item["name"]: item for item in _documents(spec["volumes"])}
@@ -178,11 +189,13 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
     grafana_config = next(
         d
         for d in docs
-        if d["kind"] == "ConfigMap" and d["metadata"]["name"] == "kube-prometheus-stack-grafana"
+        if (
+            d["kind"] == "ConfigMap"
+            and _mapping(d["metadata"])["name"] == "kube-prometheus-stack-grafana"
+        )
     )
-    assert (
-        "client_secret = $__file{/etc/grafana/secrets/authentik/client-secret}"
-        in _mapping(grafana_config["data"])["grafana.ini"]
+    assert "client_secret = $__file{/etc/grafana/secrets/authentik/client-secret}" in _text(
+        _mapping(grafana_config["data"])["grafana.ini"]
     )
     assert v["deploymentStrategy"]["type"] == "Recreate"
     assert v["nodeSelector"] == {"kubernetes.io/hostname": "socrat-5"}
