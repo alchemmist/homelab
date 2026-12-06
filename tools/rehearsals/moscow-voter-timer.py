@@ -77,6 +77,18 @@ def tick():
                 )
                 self.receipt("fixture-tunnels-verified", phase=self.state["mode"])
 
+        def _held_replacement(self, old):
+            record = super()._held_replacement(old)
+            if self.state["mode"] == "native" and (LAB / "interrupt-held").is_file():
+                # Exact pre-mutation boundary, after the real CRI checks.
+                (LAB / "held-ready").touch(exist_ok=False)
+                deadline = time.monotonic() + 15
+                while not (LAB / "held-release").exists():
+                    if time.monotonic() >= deadline:
+                        raise RuntimeError("fault harness deadline")
+                    time.sleep(0.05)
+            return record
+
         def native_pid(self):
             pid = r.run(
                 ["systemctl", "show", r.NATIVE, "--value", "-p", "MainPID"]

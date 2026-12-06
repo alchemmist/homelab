@@ -182,6 +182,82 @@ if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
 s = wait(lambda s: s.get("mode") == "native")
 tn = time.monotonic()
 run(*k, "create", "cm", "timer-native-write", "--from-literal=value=native-active")
+if sys.argv[1:] == ["--interrupt-held-claim"]:
+    lab = pathlib.Path("/run/relay-timer-test")
+    (lab / "interrupt-held").touch(exist_ok=False)
+    native = s["native_pid"]
+    c = r.Controller()
+    marker = c.marker.read_bytes()
+    claim = pathlib.Path("/var/lib/homelab-vpn-witness/transition.claim")
+    wait(lambda _: (lab / "held-ready").exists())
+    assert claim.read_bytes() == b"socrat-4\n"
+    st = claim.stat()
+    starter = int(
+        run("systemctl", "show", "exit-watch.service", "--value", "-p", "MainPID")
+    )
+    assert starter > 1
+    children = (
+        pathlib.Path(f"/proc/{starter}/task/{starter}/children").read_text().split()
+    )
+    [session] = [
+        int(p)
+        for p in children
+        if pathlib.Path(f"/proc/{p}/exe").samefile("/usr/bin/ssh")
+    ]
+    os.kill(session, 9)
+    wait(
+        lambda _: (
+            pathlib.Path(f"/proc/{session}/stat")
+            .read_text()
+            .split(") ")[1]
+            .startswith("Z ")
+        )
+    )
+    (lab / "held-release").touch()
+    wait(lambda state: state.get("mode") == "voter-return-needs-inspection")
+    # A new SSH session must not acquire or clear the orphaned hold.
+    refused = subprocess.run(
+        [
+            "ssh",
+            "-T",
+            "-F",
+            "/etc/homelab-vpn-transit/transition.ssh",
+            "-oBatchMode=yes",
+            "-oStrictHostKeyChecking=yes",
+            "vpn-transition",
+        ],
+        input=b"",
+        capture_output=True,
+        timeout=8,
+    )
+    assert (
+        refused.returncode == 1
+        and not refused.stdout
+        and os.path.samestat(st, claim.stat())
+        and claim.read_bytes() == b"socrat-4\n"
+    )
+    assert (
+        run("systemctl", "show", r.NATIVE, "--value", "-p", "MainPID") == native
+        and c.marker.read_bytes() == marker
+        and not os.path.lexists(c.direct_permit)
+    )
+    run(
+        "ip",
+        "netns",
+        "exec",
+        "voter-udp",
+        "python3",
+        "-I",
+        "/tmp/moscow-wireguard-peer.py",
+    )
+    assert not list(root.glob("*voter-direct-return-accepted.json"))
+    assert (
+        run("systemctl", "show", "relay-voter-lab", "--value", "-p", "MainPID") == pid
+    )
+    print(
+        "Lost acknowledged SSH claim after waiter proof: same native owner serving both tunnels; durable claim unchanged, second session denied, inspection required"
+    )
+    sys.exit(0)
 if coordinator_loss:
     native = s["native_pid"]
     c = r.Controller()

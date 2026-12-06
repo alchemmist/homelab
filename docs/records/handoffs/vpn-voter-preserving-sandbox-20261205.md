@@ -458,3 +458,17 @@ the fixture connection rejection. Timer completed authenticated same-sandbox
 return at +69.9s and released the SSH claim; K3s PID unchanged and earlier API
 write readable. No state edits, invented ticket or claim deletion. Not a whole
 HOME outage, an interrupted already-held claim, or continuity of old sessions.
+
+Already-held coordinator disconnect (`--interrupt-held-claim`): paused the lab
+adapter immediately after real same-sandbox waiting-process proof while the SSH
+session held LOCKED, killed that exact client, and verified terminal process
+state before resuming the controller. Candidate now rechecks session liveness
+after the potentially slow verifier before native shutdown, grant publication
+and final acceptance. The first boundary was exercised here: inspection hold,
+no native stop, unchanged PID/marker, no direct grant, no return acceptance.
+Fresh WG and AWG client handshakes and ping succeeded. The durable claim's
+inode and content were unchanged; a second strict SSH session got denial, not
+LOCKED. No claim cleared to permit another transfer. Fixture resources removed
+only at teardown after stopping the scheduler and owners. Process polling is
+not a distributed atomic commit; no assertion that later disconnects cannot
+interrupt service or that an ambiguous claim may be cleared automatically.

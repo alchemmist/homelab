@@ -857,6 +857,8 @@ class Controller:
                 fenced()
                 self.cni_gate("released")
                 waiting = self._held_replacement(old) if same_sandbox else None
+                # CRI/waiter verification can outlive the SSH session.
+                locked()
                 self.save(mode="voter-stopping-native", healthy=False)
                 run(["systemctl", "stop", NATIVE])
                 if active(NATIVE):
@@ -865,6 +867,7 @@ class Controller:
                 locked()
                 if same_sandbox and self._held_replacement(old) != waiting:
                     raise RuntimeError("Replacement changed before readmission")
+                locked()
                 self.save(mode="voter-direct-admitting")
                 atomic(self.direct_permit, {"owner": "traefik-direct", "boot": boot_id()})
             deadline = time.monotonic() + 90
@@ -887,6 +890,7 @@ class Controller:
                 raise RuntimeError("Direct owner changed during acceptance")
             if same_sandbox and self._live_direct_identity() != waiting:
                 raise RuntimeError("Verified container changed during acceptance")
+            locked()
             self.save(mode="voter-direct-committing")
             self.marker.unlink()
             self.save(mode="kubernetes", failures=0, healthy=True)
