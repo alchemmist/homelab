@@ -60,6 +60,8 @@
       "tests/test_moscow_direct_pair.py",
       "tests/test_moscow_direct_release.py",
       "tests/test_moscow_direct_sockets.py",
+      "tests/test_nl_handback_candidate.py",
+
       "tests/test_nl_writer_scope.py",
       "tests/test_voter_cycle.py",
       "tests/test_moscow_local_owner.py",
