@@ -128,3 +128,69 @@ def first_cycle(
     held()
     log("workload-accepted")
     return {"mode": "kubernetes", "warm_return": True}
+
+
+def commissioned_source(old):
+    """Revalidate the pinned pre-migration writer, not a rescheduled lookalike."""
+    from pathlib import Path
+    from writer_cluster import query
+    from writer_prestart import CRI, KUBECONFIG, IMAGE
+    from writer_acceptance import DB
+
+    if old["boot"] != Path("/proc/sys/kernel/random/boot_id").read_text().strip():
+        raise RuntimeError("Source boot changed")
+    rows = query(
+        "kubectl",
+        "--kubeconfig=" + KUBECONFIG,
+        "--request-timeout=4s",
+        "-n",
+        "x-ui",
+        "get",
+        "pods",
+        "-l",
+        "app.kubernetes.io/name=x-ui",
+        "-o",
+        "json",
+    )
+    [p] = rows["items"]
+    [c] = p["spec"]["containers"]
+    [s] = p["status"]["containerStatuses"]
+    meta = p["metadata"]
+    cid = old["cid"]
+    pid = old["pid"]
+    proc = Path("/proc", str(pid))
+    if not (
+        meta["uid"] == old["uid"]
+        and not meta.get("deletionTimestamp")
+        and p["spec"]["nodeName"] == "socrat-2"
+        and c["name"] == "primary"
+        and c["image"] == IMAGE
+        and c.get("command")
+        == [
+            "/bin/sh",
+            "-ec",
+            "until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec /app/DockerEntrypoint.sh",
+            "--",
+        ]
+        and s["ready"] is True
+        and s["containerID"] == "containerd://" + cid
+    ):
+        raise RuntimeError("Serving legacy Pod changed")
+    cri = query("crictl", "--config=" + CRI, "inspect", cid)
+    cs = cri["status"]
+    start = lambda: (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    db = DB.stat()
+    if not (
+        pid > 1
+        and start() == old["start"]
+        and cs["id"] == cid
+        and cs["state"] == "CONTAINER_RUNNING"
+        and int(cri["info"]["pid"]) == pid
+        and cs["labels"]["io.kubernetes.pod.uid"] == old["uid"]
+        and (proc / "comm").read_text().strip() == "x-ui"
+        and cid in (proc / "cgroup").read_text()
+        and os.path.samestat((proc / "root/etc/x-ui/x-ui.db").stat(), db)
+        and any(os.path.samestat(f.stat(), db) for f in (proc / "fd").iterdir())
+        and start() == old["start"]
+    ):
+        raise RuntimeError("Serving legacy process changed")
