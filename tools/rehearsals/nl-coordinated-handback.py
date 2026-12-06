@@ -105,6 +105,12 @@ def main():
             "/dev/null",
         )
 
+    def client_wire():
+        if os.environ.get("LAB_NL_WIRE") == "1":
+            cmd(
+                "ip", "netns", "exec", "voter-udp", "python3", "-I", "/run/wire-peer.py"
+            )
+
     def handback(session):
         def held():
             assert (
@@ -126,6 +132,8 @@ def main():
         expected_uid = waiting[0]["metadata"]["uid"]
         owner(native)
         panel(native)
+        client_wire()
+        owner(native)
         held()
         start = time.monotonic()
         cmd("systemctl", "stop", "nl-commission-native")
@@ -177,6 +185,7 @@ def main():
                     continue
                 owner(pid)
                 panel(pid)
+                client_wire()
                 owner(pid)
                 current = json.loads(
                     read(

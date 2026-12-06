@@ -571,3 +571,13 @@ uses a non-default K3s data directory and crictl could not select its config.
 Pinning the fixture's generated CRI config fixed that dependency. Original
 ambiguous guest claims remained untouched. Panel acceptance is not client
 VPN traffic or a 60-second WAN outage guarantee.
+
+NL fresh client extension (`LAB_NL_WIRE=1`, opt-in on a separate guest):
+added two synthetic 3x-ui UDP forwarding inbounds on 32085/32086 targeting
+WG/AWG backends in a separate namespace. Pre-withdrawal WireGuard ping failed;
+there was no request to stop the verified native owner, no WG/AWG acceptance
+and no client downtime measurement. Actual Xray bound both sockets, but its
+render contained `geoip:private -> blocked` and the fixture had chosen a
+benchmark-range backend address (198.18.30.2). Do not relax the real route
+policy. Qualify an isolated, explicitly locally routed destination before
+entering another transaction. Keep the ambiguous fixture claim (inode 1685).
