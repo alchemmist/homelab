@@ -553,7 +553,7 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
     for name, prerequisites in needs.items():
         assert graph[name]["needs"] == prerequisites
         assert graph[name]["policy"] == policy
-    assert "uv run python -m ci.quality.strict_guard" in recipe("graph")
+    assert "uv run --locked python -m ci.quality.strict_guard" in recipe("graph")
     assert recipe("python-scopes") == "uv run --locked python -m ci.quality.python_scopes"
     for target, roots, codes in (
         ("graph", "ci/quality/", "SIM300"),
@@ -563,12 +563,12 @@ def test_graph_is_cost_layered_and_titles_are_semantic() -> None:
         ("rustfs-return-types", "services/rustfs_gateway/", "ANN201"),
     ):
         name = "check_" + codes.lower().replace(",", "_")
-        assert f"uv run python -m ci.quality.{name}" in recipe(target)
+        assert f"uv run --locked python -m ci.quality.{name}" in recipe(target)
         module = importlib.import_module(f"ci.quality.{name}")
         with patch.object(module, "run", return_value=1) as run:
             assert module.main() == 1
         run.assert_called_once_with(codes, roots.split())
-    assert recipe("tests-medium") == "uv run python -m ci.quality.tests medium --isolate-network"
+    assert recipe("tests-medium") == "uv run --locked python -m ci.quality.tests medium --isolate-network"
     assert graph["ansible"]["policy"]["blocking"] is True
     local = json.loads((ROOT / "ci/quality/local-checks.json").read_text())
     assert set(local) == {"python", "tests-fast", "manifests"}
