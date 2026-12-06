@@ -64,3 +64,104 @@ def admit(listener, coordinator, old, lock_pin, executable, deadline):
         remaining()
         peer.sendall(b"EXEC\n")
         return pid, first
+
+
+def start_retired(coordinator, old, lock_pin, deadline):
+    """Start the commissioned native unit once, under the enclosing durable transaction."""
+    import os
+    import stat
+
+    from writer_acceptance import native_identity
+
+    executable = Path("/usr/local/libexec/vpn-writer-native-gate")
+    address = Path("/var/lib/homelab-vpn-owner/native-admission.sock")
+    unit = "homelab-vpn-primary.service"
+
+    def remaining():
+        left = deadline - time.monotonic()
+        if left <= 0 or coordinator.poll() is not None:
+            raise RuntimeError("No valid writer transaction")
+        return left
+
+    def commissioned():
+        remaining()
+        data = subprocess.check_output(
+            [
+                "systemctl",
+                "show",
+                unit,
+                "-p",
+                "ExecStart",
+                "-p",
+                "ActiveState",
+                "-p",
+                "Job",
+                "-p",
+                "Restart",
+                "-p",
+                "MainPID",
+                "-p",
+                "BindReadOnlyPaths",
+            ],
+            text=True,
+            timeout=min(3, remaining()),
+        )
+        fields = dict(line.split("=", 1) for line in data.splitlines())
+        cmd = fields["ExecStart"]
+        mounts = set(fields["BindReadOnlyPaths"].split())
+        if (
+            fields["ActiveState"] != "inactive"
+            or fields["MainPID"] != "0"
+            or fields["Job"]
+            or fields["Restart"] != "no"
+            or not cmd.startswith(
+                "{ path=/writer-native-gate ; argv[]=/writer-native-gate ;"
+            )
+            or cmd.count("path=") != 1
+            or not {
+                str(executable) + ":/writer-native-gate",
+                str(address) + ":/run/vpn-owner/native-admission.sock",
+                "/var/lib/homelab-vpn-owner/writer.lock:/run/vpn-owner/writer.lock",
+            }
+            <= mounts
+        ):
+            raise RuntimeError("Exec-time native admission not commissioned")
+
+    commissioned()
+    verify_nl_writer_exit(old)
+    verify(old["uid"], *lock_pin)
+    commissioned()
+    parent = address.parent.lstat()
+    if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
+        raise RuntimeError("Unsafe admission directory")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
+        listener.bind(str(address))
+        bound = address.lstat()
+        os.chmod(address, 0o600)
+        listener.listen(1)
+        try:
+            subprocess.run(
+                ["systemctl", "start", "--no-block", unit],
+                check=True,
+                timeout=min(3, remaining()),
+            )
+            pid, start = admit(
+                listener, coordinator, old, lock_pin, executable, deadline
+            )
+            while remaining() > 0:
+                proc = Path("/proc", str(pid))
+                if (proc / "stat").read_text().rsplit(")", 1)[1].split()[19] != start:
+                    raise RuntimeError("Granted process changed")
+                try:
+                    owner = native_identity(*lock_pin)
+                except (RuntimeError, FileNotFoundError):
+                    time.sleep(min(0.1, remaining()))
+                    continue
+                if owner[:2] != (pid, start):
+                    raise RuntimeError("Different native owner after grant")
+                remaining()
+                return owner
+        finally:
+            if not os.path.samestat(bound, address.lstat()):
+                raise RuntimeError("Admission socket identity changed")
+            address.unlink()
