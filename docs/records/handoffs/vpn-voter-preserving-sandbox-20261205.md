@@ -520,3 +520,10 @@ isolated. The native Xray PID, exclusive lock inode and UDP owners were the
 same. Both surviving etcd endpoints committed proposals; the external API
 accepted the post-loss write. No production recovery credentials or maintenance
 window were used. This is not a live watchdog installation receipt.
+
+In the embedded shift rehearsal, stage `tools/watchdog/runtime` as
+`/run/shift-xray/runtime` in the disposable guest when using `LAB_SHIFT_XRAY=1`.
+The first full native census raced Type=simple startup. Bound the initial wait
+for the last UDP listener, then require the exact eight-socket census and reject
+a wrong lifetime inode. Four censuses took 54–82 ms, each with a fresh WG/AWG
+exchange. This measures inspection of a stable Xray, not transfer downtime.
