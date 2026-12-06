@@ -115,6 +115,7 @@ class ReferenceContractTests(unittest.TestCase):
             ("Service impact not established.", True),
             ("Publication delayed.", False),
             ("Publication delayed [E999].", False),
+            ("Publication delayed [E007] [E999].", False),
             ("Oldest pending job exceeded the threshold [E007].", True),
         ):
             model = self.model()
