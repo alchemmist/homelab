@@ -69,6 +69,8 @@ class WatchdogConfig(TypedDict, total=False):
     native_unit_ports: dict[str, list[ListenPort]]
     preflight_files: list[str]
     timer_policy: str
+    writer_lock_device: int
+    writer_lock_inode: int
     writer_interlock: bool
     databases: list[str]
     tcp_endpoints: list[tuple[str, int]]
@@ -711,6 +713,8 @@ class Watchdog:
         """Use a distinct completion contract for Kubernetes-to-native transfer."""
         if not (callable(transfer) and self.config.get("timer_policy") == "workload-only-v1" and self.config.get("persistent_witness") is True):
             raise RuntimeError("Workload activation requires a durable coordinator")
+        if any(type(self.config.get(key)) is not int or int(self.config.get(key, 0)) <= 0 for key in ("writer_lock_device", "writer_lock_inode")) or not os.access("/usr/local/sbin/homelab-vpn-fresh-tunnels", os.X_OK):
+            raise RuntimeError("Native writer acceptance not commissioned")
         return self._coordinated_writer(transfer, activating=True)
 
     def _coordinated_writer(self, workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None, *, activating: bool) -> dict[str, object]:
@@ -748,6 +752,9 @@ class Watchdog:
                         completed = result == {"mode": "native", "writer_verified": True, "fresh_tunnels_verified": True} and all(result.get(field) is True for field in ("writer_verified", "fresh_tunnels_verified"))
                         if not completed:
                             raise RuntimeError("Unknown writer activation outcome; retaining coordinator claim")
+                        from writer_acceptance import confirm
+
+                        confirm(lock, self.config["writer_lock_device"], self.config["writer_lock_inode"])
                     elif not (
                         (completed and result.get("warm_return") is True)
                         or (result.get("mode") == "fallback" and result.get("return_deferred") is True)
