@@ -205,9 +205,14 @@ is hard-marked `acceptance: false`, and `ci/quality/common.py` refuses to let it
 success (`"Baseline regeneration is forbidden"`, `"No debt baseline or approval can hide
 it"`). Crucially `env-value-from` and `read-secret-from-env-var` are **not** in that
 historical set - the 229 sit in the live 761, and adding them to the debt file is exactly
-what the harness forbids. So the `env-value-from` half (104) is a harness-scope artifact
-with no annotation/waiver mechanism available, and the `read-secret-from-env-var` half
-(125) is a genuine, accepted application design choice with the same absence of a waiver.
+what the harness forbids. The one other non-blocking path in the harness cannot hold them
+either: `classify` in `ci/quality/common.py` returns `(findings, [])` for every check that
+is not `secrets`, and the manifests gate reports as `report("manifests", ...)`, so the
+exact-identity `secret-false-positives.json` allow-list is never consulted for kube-linter
+findings and its count is permanently `0 reviewed matches`. So the `env-value-from` half
+(104) is a harness-scope artifact with no annotation/waiver mechanism available, and the
+`read-secret-from-env-var` half (125) is a genuine, accepted application design choice with
+the same absence of a waiver.
 The only real exits are (a) and (b); they should not be dispositioned as one bucket, and
 neither can be resolved by suppressing the scanner.
 
