@@ -5,7 +5,6 @@ import socket
 import stat
 from pathlib import Path
 
-
 OWNER = Path("/var/lib/homelab-vpn-owner")
 
 
