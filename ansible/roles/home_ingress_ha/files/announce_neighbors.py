@@ -1,4 +1,10 @@
-"""Announce a virtual IP to neighbor hosts via ARP for ingress HA."""
+"""Announce a virtual IP to neighbor hosts via ARP for ingress HA.
+
+The announcement is a directed 42-byte Ethernet ARP request carrying
+IPv4 over Ethernet, built byte-for-byte by ``arp_request`` from the constants
+of this module (Ethernet protocol number, header field widths and the ARP
+header values for an IPv4 request).
+"""
 
 from __future__ import annotations
 
@@ -12,44 +18,35 @@ import subprocess
 from pathlib import Path
 from typing import Final, TypedDict, cast
 
-# Ethernet protocol number carrying ARP frames.
 ETH_P_ARP = 0x0806
-# Linux-only `socket.AF_PACKET`. The literal lets this file be type-checked on a
-# non-Linux control machine; the guard in `announce` reads the real attribute at
-# runtime through the socket module, so a host without packet sockets fails the
-# announcement closed instead of opening a raw socket under a guessed number.
 AF_PACKET: Final = 17
-# Seconds the `ip address` query and each socket send may take.
 INTERFACE_TIMEOUT = 2
 SOCKET_TIMEOUT = 1
-# Byte offsets and total length of the directed Ethernet ARP request this builds.
 MAC_LENGTH = 6
 ETHER_TYPE_OFFSET = 12
 ETHER_TYPE_LENGTH = 2
 ARP_HARDWARE_LENGTH = 6
 ARP_PROTOCOL_LENGTH = 4
 ARP_FRAME_LENGTH = 42
-# ARP header fields for a IPv4 over Ethernet request.
 ARP_HARDWARE_ETHERNET = 1
 ARP_PROTOCOL_IPV4 = 0x0800
 ARP_OP_REQUEST = 1
-# Interface names `ip link` accepts: 15 characters of letters, digits and _ . -
 INTERFACE_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,14}"
 MAC_PATTERN = r"(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}"
-# Broadcast IPv4 address, excluded from the accepted VIP and neighbor addresses.
 BOGUS_BROADCAST = "255.255.255.255"
-# Exactly the configuration fields the announcer accepts, and each neighbor's.
 CONFIG_FIELDS = frozenset({"interface", "address", "vip", "neighbors"})
 NEIGHBOR_FIELDS = frozenset({"address", "mac"})
-# Address families `ip -j address` reports for a Linux interface record.
 IPV4_FAMILY = "inet"
 
 
 class Neighbor(TypedDict):
-    """One validated neighbor to announce to."""
+    """One validated neighbor to announce to.
+
+    The ``mac`` text is kept exactly as configured: ``mac_bytes`` validates it,
+    and the configured spelling is what the announcement sends.
+    """
 
     address: str
-    # Link-layer text as configured; validated by `mac_bytes`, passed through as-is.
     mac: str
 
 
@@ -62,12 +59,15 @@ class Config(TypedDict):
     neighbors: list[Neighbor]
 
 
-# One `ip -j address show` record, whose shape is whatever that command emitted.
 InterfaceRecord = dict[str, object]
 
 
 def ipv4(value: object) -> str:
-    """Return the canonical dotted form of a unicast IPv4 address."""
+    """Return the canonical dotted form of a unicast IPv4 address.
+
+    Multicast, unspecified, loopback and the all-ones broadcast address are
+    rejected: none of them is an acceptable local, VIP or neighbor address.
+    """
     if not isinstance(value, str):
         msg = "Expected an IPv4 address string"
         raise TypeError(msg)
@@ -84,7 +84,11 @@ def ipv4(value: object) -> str:
 
 
 def mac_bytes(value: object) -> bytes:
-    """Return the six link-layer bytes of a nonzero unicast MAC address."""
+    """Return the six link-layer bytes of a nonzero unicast MAC address.
+
+    The text must match the colon-separated hexadecimal form ``MAC_PATTERN``;
+    group and zero addresses are rejected as unusable announcement targets.
+    """
     if not isinstance(value, str) or not re.fullmatch(MAC_PATTERN, value):
         msg = "Invalid MAC address"
         raise TypeError(msg)
@@ -96,7 +100,12 @@ def mac_bytes(value: object) -> bytes:
 
 
 def validate_config(config: object) -> Config:
-    """Return the announcer configuration, rejecting anything it would not use."""
+    """Return the announcer configuration, rejecting anything it would not use.
+
+    The configuration accepts exactly the configured field set and exactly the
+    neighbor field set, and interface names in the form `ip link` accepts: at
+    most 15 characters of letters, digits and underscore, dot or dash.
+    """
     if not isinstance(config, dict) or frozenset(config) != CONFIG_FIELDS:
         msg = "Invalid configuration fields"
         raise ValueError(msg)
@@ -134,7 +143,13 @@ def validate_config(config: object) -> Config:
 
 
 def read_interface(interface: str) -> InterfaceRecord:
-    """Document the read interface operation."""
+    """Read the one `ip -j address show` record for the configured interface.
+
+    The query runs under ``INTERFACE_TIMEOUT`` seconds. The record's shape is
+    whatever that command emitted, so ``frames_for_interface`` reads it through
+    defensive lookups; anything but exactly the configured interface is an
+    error.
+    """
     output = subprocess.run(
         ["ip", "-j", "address", "show", "dev", interface],
         check=True,
@@ -155,7 +170,15 @@ def arp_request(
     target_mac: str,
     target_address: str,
 ) -> bytes:
-    """Build the directed Ethernet ARP request announcing one local address."""
+    """Build the directed Ethernet ARP request announcing one local address.
+
+    The frame is exactly ``ARP_FRAME_LENGTH`` bytes: destination and sender MAC
+    (``MAC_LENGTH`` each), the Ethernet protocol number at
+    ``ETHER_TYPE_OFFSET`` spanning ``ETHER_TYPE_LENGTH`` bytes, then the ARP
+    header for IPv4 over Ethernet — hardware and protocol field lengths,
+    protocol IPv4 and a request operation — and the sender and target address
+    pairs.
+    """
     sender = mac_bytes(source_mac)
     target = mac_bytes(target_mac)
     return (
@@ -207,10 +230,18 @@ def frames_for_interface(config: object, state: object) -> list[bytes]:
 
 
 def announce(config: object) -> int:
-    """Send each justified ARP request once and report how many frames went out."""
+    """Send each justified ARP request once and report how many frames went out.
+
+    The packet socket family is the compiled constant ``AF_PACKET``: Linux-only
+    `socket.AF_PACKET`, spelled as a literal so this file can be type-checked on
+    a non-Linux control machine. Before opening the socket the constant is
+    compared against the running socket module and any mismatch fails the
+    announcement closed, so a host without packet sockets never opens a raw
+    socket under a guessed family number. Each frame send is bounded by
+    ``SOCKET_TIMEOUT`` seconds.
+    """
     checked = validate_config(config)
     frames = frames_for_interface(checked, read_interface(checked["interface"]))
-    # Fail closed unless the compiled constant matches the running socket module.
     if getattr(socket, "AF_PACKET", None) != AF_PACKET:
         msg = "Packet socket family does not match the running socket module"
         raise ValueError(msg)
