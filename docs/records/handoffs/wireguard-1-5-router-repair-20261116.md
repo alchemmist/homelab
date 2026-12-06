@@ -93,7 +93,7 @@ VM restore acceptance remains separate and outstanding.
   backs up private original config0700/0600, fsync+atomic writes, updates only
   the selected runtime peer and warms authenticated path. No full wg-quick
   restart or wholesale template application.
-* `tests/test_wg_peer15_relay.py`: endpoint preservation/idempotence/fail-closed
+* `tests/fast/test_wg_peer15_relay.py`: endpoint preservation/idempotence/fail-closed
   preimages and sandbox/fixed-destination checks.
 
 Activation order: deploy/check0 relay, install endpoint helper on5 as a

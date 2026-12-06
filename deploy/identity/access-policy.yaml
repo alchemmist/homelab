@@ -19,16 +19,16 @@ roles:
     description: Root on an owned machine is not authorization for other nodes or workloads.
 existingIdentities:
   owner:
-    authentikUuid: 9e33877a-3eaa-4541-98eb-8cdc10088ef6  # gitleaks:allow -- public reviewed
+    authentikUuid: 9e33877a-3eaa-4541-98eb-8cdc10088ef6
     # subject UUID, not a credential
     linux: alchemmist
     rancher: user-zc7lw
     migration: preserve-local-break-glass
   antropophag:
-    authentikUuid: 6015c85b-82e9-49ce-a4e3-0270c676e26d  # gitleaks:allow -- public reviewed
+    authentikUuid: 6015c85b-82e9-49ce-a4e3-0270c676e26d
     # subject UUID, not a credential
     linux: tim
-    rancher: u-22wv2  # disabled legacy row retained for grant-mirroring history
+    rancher: u-22wv2
     rancherOidc: u-authentik-tim-v2
     vpnDevices: [tim-phone]
     migration: preserve-existing-grants-pending-explicit-review

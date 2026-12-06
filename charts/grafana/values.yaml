@@ -204,7 +204,7 @@ grafana:
       secretName: socrat-authentik-grafana
       mountPath: /etc/grafana/secrets/authentik
       readOnly: true
-      defaultMode: 288  # 0440
+      defaultMode: 288
       items:
         - key: client-secret
           path: client-secret

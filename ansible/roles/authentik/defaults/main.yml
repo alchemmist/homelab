@@ -1,6 +1,5 @@
 ---
 authentik_directory: /home/alchemmist/.cache/homelab-authentik
 authentik_chart_version: 2026.8.6
-authentik_chart_sha256:  # gitleaks:allow -- public pinned Helm chart checksum, not a credential
-  c3073629a531470339a35a73950dee11f1dd23ab2f1c72e70af923b94d7b63dc  # gitleaks:allow
+authentik_chart_sha256: c3073629a531470339a35a73950dee11f1dd23ab2f1c72e70af923b94d7b63dc
 ...

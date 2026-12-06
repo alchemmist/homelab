@@ -23,7 +23,7 @@ Base `9cf5e13885b86375d0306933ed6e4cee018d96b6` was clean. Three reviewed ranges
 
 Recorded on the full-report commit `e6bcac5b95e80e632bf983e7ee50cfbe33d80f74`, then a secrets-only rescan after the reviewed-line restore:
 
-- `pytest tests/test_quality_system.py tests/test_ansible_quality_policy.py`: exit 0, 40 passed.
+- `pytest tests/fast/test_quality_system.py tests/medium/test_ansible_quality_policy.py`: exit 0, 40 passed.
 - `python scripts/quality/strict_guard.py`: configuration checks passed. Exit 1 is 11 inline suppressions, not a tool crash.
 - `ruff check --config ci/quality/ruff.toml scripts/quality/boundaries.py`: exit 1, `INP001` once.
 - `zizmor --offline --persona auditor .github/workflows`: exit 0, and the SARIF still has 3 findings. Exit 0 is not a clean audit.
@@ -71,10 +71,10 @@ These are blocking. They are not an allowlist. The new suppression test writes i
 - `scripts/quality/install_collections.py:53`
 - `scripts/quality/install_tools.py:29`
 - `scripts/quality/tests.py:72`
-- `tests/kubernetes/test_cluster.py:21`
-- `tests/test_ansible_quality_policy.py:38`
-- `tests/test_quality_system.py:165`
-- `tests/test_quality_system.py:171`
+- `tests/cluster/kubernetes/test_cluster.py:21`
+- `tests/medium/test_ansible_quality_policy.py:38`
+- `tests/fast/test_quality_system.py:165`
+- `tests/fast/test_quality_system.py:171`
 
 ## Blockers
 

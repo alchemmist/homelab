@@ -26,7 +26,7 @@ def valid(data: bytes, peer: tuple[str, int]) -> bool:
 def server(timeout: int = 40) -> dict[str, object]:
     """Echo one valid bounded HOME datagram, then stop listening."""
     # The pinned assert guards are the reviewed hard stops probed by
-    # tests/test_home_nl_udp_probe.py; keep the exact literals.
+    # tests/fast/test_home_nl_udp_probe.py; keep the exact literals.
     assert socket.gethostname() == "socrat-2"
     assert 1 <= timeout <= 45
     deadline = time.monotonic() + timeout

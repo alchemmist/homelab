@@ -23,7 +23,7 @@ non-deployed paths, and the arithmetic in this note uses 42.
 The `default-service-account` findings are closed: the release now renders a
 dedicated `monori` ServiceAccount with `automountServiceAccountToken: false`, and
 the `monori`, `monori-back` and `monori-sync` Pod specs name it and disable
-automount themselves (`tests/test_monori_service_account.py`). The per-workload
+automount themselves (`tests/fast/test_monori_service_account.py`). The per-workload
 counts above already exclude those three.
 
 Both splits are per finding, not per workload, so a workload may contribute more
@@ -150,7 +150,7 @@ None is safely fixed by guessing a template value.
   `automountServiceAccountToken: false`, and the three Deployments name it and set
   `automountServiceAccountToken: false` on the Pod, so no API token is projected at
   all and the render still creates no Role, RoleBinding, ClusterRole or
-  ClusterRoleBinding (`tests/test_monori_service_account.py` asserts the account,
+  ClusterRoleBinding (`tests/fast/test_monori_service_account.py` asserts the account,
   the absence of those kinds, and that the handoff gates, mounts and node placement
   are untouched). With automount disabled there is no credential these workloads
   could use for in-cluster API calls, so the former "confirm no in-cluster API

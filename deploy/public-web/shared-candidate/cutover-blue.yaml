@@ -64,7 +64,7 @@ spec:
       volumes:
         - name: graph
           projected:
-            defaultMode: 288  # 0440
+            defaultMode: 288
             sources:
               - configMap: {name: shared-entry-config-5gct2b9k56}
               - secret:

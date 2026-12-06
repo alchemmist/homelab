@@ -102,7 +102,7 @@ redis:
     tag: 8.2-alpine
   resources:
     limits:
-      memory: 512Mi  # Cache reached 255.6Mi and was OOM-killed with the old 256Mi cap.
+      memory: 512Mi
     requests:
       cpu: 50m
       memory: 128Mi

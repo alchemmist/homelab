@@ -12,7 +12,7 @@ Commands below are offline when supplied with already captured, sanitized inputs
 
 ```sh
 unset PYTHONPATH
-uv run --offline python -m pytest tests/test_public_canary_report.py
+uv run --offline python -m pytest tests/fast/test_public_canary_report.py
 uv run --offline python -m ci.quality.public_route_gate < ingress-snapshot.json
 uv run --offline python -m ci.quality.public_dns_single_name home SERIAL SHA256
 uv run --offline python -m ci.quality.public_dns_single_name nl SERIAL SHA256

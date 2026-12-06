@@ -695,7 +695,7 @@ core:
   # Using redis will bring up some delay for quota usage updation for display, so only
   # suggest switch provider to redis if you were ran into the db connections spike around
   # the scenario of high concurrent pushing to same project, no improvment for other scenes.
-  quotaUpdateProvider: db  # Or redis
+  quotaUpdateProvider: db
   # Secret is used when core server communicates with other components.
   # If a secret key is not specified, Helm will generate one. Alternatively set existingSecret to
   # use an existing secret
@@ -802,10 +802,10 @@ jobservice:
     # - database
     # - stdout
   # The jobLogger sweeper duration (ignored if `jobLogger` is `stdout`)
-  loggerSweeperDuration: 14  # days
+  loggerSweeperDuration: 14
   notification:
     webhook_job_max_retry: 3
-    webhook_job_http_client_timeout: 3  # in seconds
+    webhook_job_http_client_timeout: 3
   reaper:
     # the max time to wait for a task to finish, if unfinished after max_update_hours, the task will
     # be mark as error, but the task will continue to run, default value is 24

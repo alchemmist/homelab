@@ -38,7 +38,7 @@ None is safely fixable by guessing a template value.
   in-cluster API calls" — no longer gates this change: the release now renders its own
   `umami` ServiceAccount with `automountServiceAccountToken: false`, and the Pod names it
   and disables automount itself, so no API credential exists for the process to use even
-  if it tried. `tests/test_zero_rbac_workload_accounts.py` pins the account, the absence
+  if it tried. `tests/fast/test_zero_rbac_workload_accounts.py` pins the account, the absence
   of those RBAC kinds, and that `envFrom` on `umami-env`, the `pg-ca` mount, both
   `/api/heartbeat` probes and the node pin are untouched. This mirrors the `venice-api`,
   `private-gateway`, `cats` and `monori` fixes. A disposable boot-and-serve check remains

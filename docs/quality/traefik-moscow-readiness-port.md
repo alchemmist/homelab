@@ -37,7 +37,7 @@ So the finding is reproducible in every mode, at a different port each time.
 
 ## Why adding `ports:` is forbidden, not merely unnecessary
 
-`tests/test_moscow_direct_pair.py` asserts absence twice:
+`tests/fast/test_moscow_direct_pair.py` asserts absence twice:
 
 ```python
 assert "ports" not in container and container["securityContext"][
@@ -106,5 +106,5 @@ Reproduce (offline):
 
 ```sh
 python3 -m ci.quality.charts            # 1 readiness-port finding
-pytest tests/test_moscow_direct_pair.py # proves "ports" not in c is required
+pytest tests/fast/test_moscow_direct_pair.py # proves "ports" not in c is required
 ```
