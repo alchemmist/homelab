@@ -72,26 +72,9 @@ class StorageConflict(StoragePermanent):
 class StorageTransient(Exception):
     """Retryable storage failure carrying an optional retry-after hint."""
 
-    def __init__(self, retry_after: object = None, *, reason: str = "UNSPECIFIED") -> None:
-        """Report the transient failure with a closed-set diagnostic reason."""
+    def __init__(self, retry_after: object = None) -> None:
+        """Report the transient failure and its optional retry-after hint."""
         self.retry_after = retry_after
-        self.reason = (
-            reason
-            if reason
-            in {
-                "UNSPECIFIED",
-                "DNS_RESOLUTION",
-                "TIMEOUT",
-                "HTTP_TRANSPORT",
-                "OPERATION_DEADLINE",
-                "HTTP_408",
-                "HTTP_429",
-                "HTTP_5XX",
-                "INCOMPLETE_READ",
-                "READBACK_NOT_READY",
-            }
-            else "UNSPECIFIED"
-        )
         super().__init__("S3_TRANSIENT")
 
 
