@@ -7,7 +7,7 @@ import time
 from pathlib import Path
 
 from writer_acceptance import confirm, native_identity
-from writer_cluster import query
+from writer_cluster import identity, query
 from writer_first_grant import accept, native_fenced, waiter
 from writer_once import LOCK_PIN, PERMIT_PIN
 from writer_permit import OWNER, readmit, require_closed
@@ -15,6 +15,21 @@ from writer_prestart import KUBECONFIG, require_denial, verify
 from writer_timer import receipt, sync
 
 UNIT = "homelab-vpn-workload-primary.service"
+
+
+def writer_visible(name, pinned):
+    """A Ready projection may precede exec/flock/open; observe only the granted process."""
+    uid, _, pid, start = pinned
+    proc = Path("/proc", str(pid))
+    if (proc / "stat").read_text().rsplit(")", 1)[1].split()[19] != start:
+        raise RuntimeError("Granted process changed before return acceptance")
+    try:
+        current = identity(name, uid, LOCK_PIN)
+    except (RuntimeError, FileNotFoundError):
+        return False
+    if current[:4] != pinned:
+        raise RuntimeError("Different writer after return grant")
+    return True
 
 
 def resume(watchdog, journal, boot):
@@ -145,7 +160,7 @@ def resume(watchdog, journal, boot):
                 or c["containerID"] != "containerd://" + pinned[1]
             ):
                 raise RuntimeError("Granted waiter changed")
-            if c["ready"] is True:
+            if c["ready"] is True and writer_visible(name, pinned):
                 break
             time.sleep(0.15)
         accept(session, name, pinned, LOCK_PIN, decision_deadline=deadline)

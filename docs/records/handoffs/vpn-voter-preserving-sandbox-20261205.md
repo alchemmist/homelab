@@ -691,3 +691,17 @@ release or failback occurred. The local coordinator claim and locked journal
 were left intact. The PATH dependency is removed for direct CLI uses; the
 production node does have kubectl, so this is not evidence of a production
 failure. Neither transaction supplies an accepted round-trip time.
+
+Fresh independent joint timer guest at 0007622d2: real Pod-local listener loss,
+real DB/lifetime lock, bounded client observations, fixture-specific adapters
+and local coordinator protocol. Activation accepted at +7.662 s from fixture
+withdrawal; WG/AWG bounding inter-reply gaps 7.072/7.072 s. An observer-file
+cross-device rename failed *between* transactions after acknowledged native
+release. The independent return used that exact acknowledged journal, without
+repeating activation or modifying the claim. With the fixture cooldown clock
+advanced, native precommit traffic passed and the waiter was granted once.
+Ready was projected before the granted PID held the DB and lock: acceptance
+refused. Native stopped, voter active, later WG/AWG replies from the Pod; no
+return COMMIT, no replay, retain claim. Bound passive owner observation before
+the single fresh acceptance; a new independent cycle is required to validate
+that change. Do not treat later replies as transaction success.

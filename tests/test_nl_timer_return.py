@@ -81,8 +81,13 @@ def test_timer_return(monkeypatch, tmp_path, case):
         "check_output",
         Mock(return_value="ActiveState=inactive\nJob=\nMainPID=0\nRestart=no\n"),
     )
+    visible = Mock(side_effect=[False, True])
+    monkeypatch.setattr(m, "writer_visible", visible)
     grant = Mock(side_effect=lambda session, pin, verify: verify())
     monkeypatch.setattr(m, "readmit", grant)
+    if case == "accepted":
+        observations = list(m.query.side_effect)
+        m.query.side_effect = [*observations, observations[-1]]
     if case in ("stop-unknown", "owner-changed", "claim-lost"):
         with pytest.raises((TimeoutError, RuntimeError)):
             m.resume(w, j, "boot")
