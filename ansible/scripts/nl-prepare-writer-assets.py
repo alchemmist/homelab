@@ -6,7 +6,6 @@ import socket
 import stat
 from pathlib import Path
 
-
 SOURCE = Path(
     "/var/lib/homelab-ha-staging/88329abf7f5862615baa4624c755bb8221fa1848/nl/writer-gate"
 )
