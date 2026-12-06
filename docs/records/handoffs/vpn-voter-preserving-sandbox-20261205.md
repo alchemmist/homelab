@@ -861,3 +861,16 @@ matched real waiter UID/CID/PID/start with Ready=true, used fresh WG/AWG,
 confirmed release and archived the journal. Return tick 3.413 s, reply gaps
 1.304/1.305 s, voter PID unchanged; guest stopped. Fixture adapters still
 cover the coordinator transport, cooldown, witness and synthetic DB paths.
+
+Separate ingress-source diagnostic, not independent off-HOME acceptance:
+12 fixed pairs of fresh AWG sessions, alternating order and keeping the
+same sealed HOME client, public Moscow listener and NL HTTPS egress check.
+Direct HOME-to-Moscow passed 12/12. For the other leg only encrypted AWG
+outer datagrams went across the mesh to a short-lived source-restricted,
+authenticated NL relay with fixed Moscow destination: 3/12 passed, four
+failures with a fresh handshake and five without. All nine discordant pairs
+favored direct. This leg adds both encapsulation and a different source/path;
+it neither isolates a faulty hop nor witnesses service during HOME loss. No
+profile or client key was copied. The temporary socket closed and no service
+or forwarding policy was installed. Do not select this leg as a replacement
+commissioning gate or infer a stable baseline from the direct successes.
