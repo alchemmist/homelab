@@ -4,6 +4,10 @@ set -euo pipefail
 sample14=$(hostname)
 [[ ${sample14} == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
 [[ $# == 0 || ($# == 1 && $1 == --restart-voter) ]] || exit 2
+if compgen -G '/run/nl-handback-*/transition.claim' >/dev/null; then
+  echo 'Prior ambiguous fixture handback: inspect before a new cycle' >&2
+  exit 1
+fi
 lab=/var/tmp/real-writer.snNve0nj
 export KUBECONFIG="${lab}/k"
 k=(k3s kubectl --request-timeout=12s)
@@ -239,7 +243,7 @@ if [[ $# == 1 ]]; then
   panel
   echo 'Single embedded voter restarted: same member ID, native PID/DB/lock retained, panel answered, new Pod refused, API write accepted'
 fi
-systemctl stop nl-commission-native
+python3 -I /run/nl-coordinated-handback.py "${d}"
 "${n[@]}" rollout status deploy/primary --timeout=120s
 await_writer gated
 p=$(writer)

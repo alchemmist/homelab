@@ -548,3 +548,15 @@ legacy systemd unit masked and fixture Pod admission frozen, the native writer
 held the interlock, the gated Pod failed to take it, and stopping native let
 the new Pod open the synthetic database. The voter PID was unchanged. This
 fixture grant is not the production coordinator or a client-outage measurement.
+
+NL coordinated fixture handback is **not accepted**. Stage `runtime/coordinator.py`
+as `/run/writer-coordinator.py` and `tools/rehearsals/nl-coordinated-handback.py`
+under `/run`. The singleton protocol and pinned SSH client reached LOCKED; after
+native withdrawal the API's running projection referred first to CRI PID 0. A
+separate disposable transaction that required CRI running and a positive PID
+still saw a process not yet named x-ui. Both refused COMMIT; later observation
+of x-ui and its flock did not retroactively grant release. No successful client
+outage timing or production admission follows. Inspect held fixture claims;
+never dispatch a fresh transfer to recover this state. Candidate needs a bounded,
+read-only wait for the same container's real exec/DB ownership transition and
+post-traffic verification. Do not equate Pod Ready with writer acceptance.
