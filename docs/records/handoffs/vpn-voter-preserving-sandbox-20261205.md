@@ -649,3 +649,19 @@ or production firewall change. This is a rollback measurement for an explicitly
 Pod-local fault only: path failure on an unknown hop is not evidence that a
 native takeover is appropriate. The production native prestart still requires
 whole-K3s fencing; this experiment does not authorize bypassing that guard.
+
+Post-grant local-listener-loss trial of `writer_postgrant.recover`: synthetic
+Recreate on an embedded voter; an empty Pod-local Xray runtime mount removed
+both UDP listeners while 3x-ui still served its panel and held DB and lifetime
+lock. Used fixture owner/admission, native startup and witness adapters with
+real processes, CRI, systemd and DB; coordinator liveness was a fixture, not a
+production SSH claim. The actual recovery function closed the pinned permit,
+issued one UID/resourceVersion-preconditioned API deletion and entered native
+recovery. Decision at +2.477 s; existing WG/AWG peers resumed with bounding
+reply gaps 4.763/4.764 s (only two successful samples each). Fresh acceptance
+in the transaction **failed**: testing only that `wgtest` disappeared raced
+with cleanup of the monitor's `uplink` veth. No success receipt or COMMIT.
+Later independent fresh WG/AWG payloads passed on the unchanged native PID;
+this cannot repair the transaction or establish an accepted cutover duration.
+For a new trial wait for the monitor process to exit successfully before
+reusing its namespace, as the coordinated handback fixture already does.
