@@ -1,4 +1,14 @@
 ---
+- name: Detect a prepared CoreDNS migration
+  ansible.builtin.stat:
+    path: /var/lib/public-dns-cutover/prepared
+  register: coredns_cutover
+
+- name: Refuse to reinstall Knot over a migrated writer
+  ansible.builtin.assert:
+    that: not coredns_cutover.stat.exists
+    fail_msg: This writer is managed by the public CoreDNS deployment.
+
 - name: Require a known authoritative listener
   ansible.builtin.assert:
     that:
