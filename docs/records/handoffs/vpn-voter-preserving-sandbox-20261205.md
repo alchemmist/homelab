@@ -740,3 +740,16 @@ one failed AWG probe all eight reached Moscow mesh and six were observed at
 NL. This narrows the dominant observed loss to the Moscow ingress-to-mesh
 path; not proof of Traefik, Xray, conntrack, or any one cause. Port-only
 return counts are not witness-specific. No ownership or dataplane changes.
+
+Moscow inner-hop sample: 16 prescheduled WG/AWG pairs with HOME uplink,
+Moscow public interface, Xray Pod eth0 (endpoint and NL-directed filters),
+and Moscow mesh sampled together. The Service had one Ready local endpoint
+10.42.7.93 and Traefik owned the public WG socket. WG and AWG each passed
+13/16. In all six failed samples every outbound HOME fingerprint reached
+Moscow eth0 (one per failed WG, eight per failed AWG); none appeared on the
+Xray endpoint or Moscow mesh, even searching the full window. In the 26
+successful samples matching datagrams appeared inside Xray and on the mesh.
+This bounds these six failures before Xray's Pod interface, not necessarily
+inside Traefik: packet arrival on eth0 does not prove process receipt. No
+lines in the sampled direct-owner log; mounted Service target uses a DNS
+name, neither fact proves DNS failure. No restart, route or policy change.
