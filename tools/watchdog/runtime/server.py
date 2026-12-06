@@ -840,7 +840,10 @@ class Watchdog:
 
     def _voter_tick(self) -> dict[str, object]:
         """Never enter legacy whole-node activation through an incomplete rollout."""
-        raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+        if self.config.get("writer_timer_adapter") != "locked-writer-v1" or self.config.get("persistent_witness") is not True:
+            raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+        from writer_timer import tick
+        return tick(self)
 
     def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
