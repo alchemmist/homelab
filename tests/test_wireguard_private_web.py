@@ -35,12 +35,8 @@ class WireGuardPrivateWebTests(unittest.TestCase):
         assert "enabled: true" in TASKS
         assert "ExecStart={{ wireguard_private_web_script_path }}" in UNIT
         assert "RemainAfterExit=yes" in UNIT
-        assert (
-            "Wants=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
-        )
-        assert (
-            "After=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
-        )
+        assert "Wants=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
+        assert "After=network-online.target {{ wireguard_private_web_wg_service }}" in UNIT
         assert "ExecStop=" not in UNIT
 
     def test_owns_only_its_nft_table_and_nat_hooks(self) -> None:
@@ -80,12 +76,15 @@ class WireGuardPrivateWebTests(unittest.TestCase):
             # Start with no owned table. Capture only the syntax-check call;
             # deliberately reject it, and fail the test if an apply is attempted.
             binary.write_text(
-                '#!/bin/sh\nset -eu\n: "${CAPTURE:?}"\nprintf "%s\\n" "$1" >> "$CAPTURE.calls"\n'
-                'case "$1" in\nlist) exit 1;;\n-c) [ "$#" = 3 ] && [ "$2" = -f ] || exit 2; cat "$3" > "$CAPTURE"; exit 1;;'
+                '#!/bin/sh\nset -eu\n: "${CAPTURE:?}"\n'
+                'printf "%s\\n" "$1" >> "$CAPTURE.calls"\n'
+                'case "$1" in\nlist) exit 1;;\n'
+                '-c) [ "$#" = 3 ] && [ "$2" = -f ] || exit 2; '
+                'cat "$3" > "$CAPTURE"; exit 1;;'
                 '\n*) touch "$CAPTURE.unexpected"; exit 1;;\nesac\n'
             )
             binary.chmod(0o755)
-            env = Environment(undefined=StrictUndefined)
+            env = Environment(autoescape=True, undefined=StrictUndefined)
             env.filters["bool"] = to_bool
             env.filters["quote"] = lambda value: shlex.quote(str(value))
             script = env.from_string(SCRIPT).render(
@@ -93,9 +92,7 @@ class WireGuardPrivateWebTests(unittest.TestCase):
                 | {
                     "ansible_os_family": "Debian",
                     "inventory_hostname": "socrat-2",
-                    "wireguard_private_web_binary_by_os_family": {
-                        "Debian": str(binary)
-                    },
+                    "wireguard_private_web_binary_by_os_family": {"Debian": str(binary)},
                     "wireguard_private_web_backup_path": str(directory / "backup"),
                 }
             )
@@ -112,15 +109,18 @@ class WireGuardPrivateWebTests(unittest.TestCase):
             dest = "ip daddr 10.250.0.2 tcp dport 443 dnat to 10.250.0.2:18443"
             assert capture.read_text().splitlines() == [
                 f"add table {table}",
-                f"add chain {table} prerouting {{ type nat hook prerouting priority -110; policy accept; }}",
-                f"add chain {table} output {{ type nat hook output priority -110; policy accept; }}",
-                f"add rule {table} prerouting iifname wg-socrat ip saddr != {{ 10.250.0.40 }} {dest}",
+                f"add chain {table} prerouting {{ type nat hook prerouting "
+                f"priority -110; policy accept; }}",
+                f"add chain {table} output {{ type nat hook output "
+                f"priority -110; policy accept; }}",
+                f"add rule {table} prerouting iifname wg-socrat "
+                f"ip saddr != {{ 10.250.0.40 }} {dest}",
                 f"add rule {table} output {dest}",
             ]
 
     def test_failed_atomic_apply_does_not_append_backup_rules(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
             state = directory / "state.json"
             state.write_text(json.dumps({"apply_calls": 0, "rules": ["original"]}))
             binary = directory / "nft"
@@ -142,7 +142,7 @@ p.write_text(json.dumps(s))
 sys.exit(1 if s['apply_calls'] == 1 else 0)
 """)
             binary.chmod(0o755)
-            environment = Environment(undefined=StrictUndefined)
+            environment = Environment(autoescape=True, undefined=StrictUndefined)
             environment.filters["bool"] = to_bool
             environment.filters["quote"] = lambda value: shlex.quote(str(value))
             rendered = environment.from_string(SCRIPT).render(
@@ -162,6 +162,7 @@ sys.exit(1 if s['apply_calls'] == 1 else 0)
                 ["/bin/sh", "-c", rendered],
                 capture_output=True,
                 text=True,
+                check=False,
                 env={**os.environ, "PRIVATE_WEB_TEST_STATE": str(state)},
             )
             assert result.returncode != 0
@@ -172,8 +173,8 @@ sys.exit(1 if s['apply_calls'] == 1 else 0)
             assert (directory / "backup.nft").exists()
             rules = (directory / "validated.nft").read_text()
             assert (
-                "prerouting iifname cni0 ip saddr 10.42.0.0/16 ip daddr 10.250.0.1 tcp dport 443 dnat to 10.250.0.1:18443"
-                in rules
+                "prerouting iifname cni0 ip saddr 10.42.0.0/16 "
+                "ip daddr 10.250.0.1 tcp dport 443 dnat to 10.250.0.1:18443" in rules
             )
             assert "192.168." not in rules
 
