@@ -6,8 +6,10 @@ import json
 import os
 import subprocess
 from pathlib import Path
+from typing import cast
 
-# gitjob and helmops are Rancher Fleet controllers. They stay while multi-cluster-management is enabled.
+# gitjob and helmops are Rancher Fleet controllers. They stay while
+# multi-cluster-management is enabled.
 TARGETS = [
     ("cattle-fleet-system", "gitjob"),
     ("cattle-fleet-system", "helmops"),
@@ -17,40 +19,58 @@ TARGETS = [
 NODES = ["socrat-0", "socrat-1"]
 
 
-def placement(document):
-    metadata, spec = document["metadata"], document["spec"]
+def require_moved(*, moved_to_nodes: bool) -> None:
+    """Raise the reviewed failure when a controller did not fully relocate."""
+    if not moved_to_nodes:
+        message = "Controller has not moved entirely to the large nodes"
+        raise ValueError(message)
+
+
+def placement(
+    document: "dict[str, object]",
+) -> "tuple[dict[str, object] | None, dict[str, object] | None]":
+    """Plan the affinity patch and its rollback for one allowed controller."""
+    metadata = cast("dict[str, object]", document["metadata"])
+    spec = cast("dict[str, object]", document["spec"])
     if (metadata["namespace"], metadata["name"]) not in TARGETS:
         message = "Deployment outside the explicit stateless-controller allowlist"
         raise ValueError(message)
-    if (
-        spec.get("paused")
-        or spec.get("strategy", {}).get("type", "RollingUpdate") != "RollingUpdate"
-    ):
+    strategy = cast("dict[str, object]", spec.get("strategy", {}))
+    if spec.get("paused") or strategy.get("type", "RollingUpdate") != "RollingUpdate":
         message = "Paused or non-rolling deployment needs separate handling"
         raise ValueError(message)
-    desired = spec.get("replicas", 1)
-    if desired < 1 or document.get("status", {}).get("readyReplicas", 0) < desired:
+    desired = cast("int", spec.get("replicas", 1))
+    status = cast("dict[str, object]", document.get("status", {}))
+    ready = cast("int", status.get("readyReplicas", 0))
+    if desired < 1 or ready < desired:
         message = "Controller is not healthy before capacity placement"
         raise ValueError(message)
-    pod = spec["template"]["spec"]
+    pod = cast("dict[str, object]", cast("dict[str, object]", spec["template"])["spec"])
+    volumes = cast("list[object]", pod.get("volumes", []))
     if any(
-        any(key in volume for key in ("persistentVolumeClaim", "hostPath", "nfs"))
-        for volume in pod.get("volumes", [])
+        any(
+            key in cast("dict[str, object]", volume)
+            for key in ("persistentVolumeClaim", "hostPath", "nfs")
+        )
+        for volume in volumes
     ):
         message = "Refusing to relocate a controller with persistent/local data"
         raise ValueError(message)
+    containers = cast("list[object]", pod["containers"]) + cast(
+        "list[object]", pod.get("initContainers", [])
+    )
     if any(
-        c.get("imagePullPolicy", "IfNotPresent") != "IfNotPresent"
-        for c in pod["containers"] + pod.get("initContainers", [])
+        cast("dict[str, object]", c).get("imagePullPolicy", "IfNotPresent") != "IfNotPresent"
+        for c in containers
     ):
         message = "Warm-image-only rollout requires IfNotPresent"
         raise ValueError(message)
-    pin = pod.get("nodeSelector", {}).get("kubernetes.io/hostname")
+    pin = cast("dict[str, object]", pod.get("nodeSelector", {})).get("kubernetes.io/hostname")
     if pin is not None and pin not in NODES:
         message = "Existing hostname pin conflicts with the large-node placement"
         raise ValueError(message)
     original = copy.deepcopy(pod.get("affinity"))
-    affinity = copy.deepcopy(original or {})
+    affinity = cast("dict[str, object]", copy.deepcopy(original or {}))
     required = {
         "requiredDuringSchedulingIgnoredDuringExecution": {
             "nodeSelectorTerms": [
@@ -88,14 +108,15 @@ def placement(document):
         "originalStrategy": copy.deepcopy(spec.get("strategy")),
         "appliedAffinity": affinity,
     }
-    return patch, rollback
+    return cast("dict[str, object]", patch), rollback
 
 
-def run(kubeconfig, state_directory):
+def run(kubeconfig: str, state_directory: Path) -> "dict[str, object]":
+    """Roll out the reviewed large-node pins with an audited rollback path."""
     state_directory.mkdir(mode=0o700, parents=True, exist_ok=False)
     base = ["k3s", "kubectl", "--kubeconfig", kubeconfig]
 
-    def command(arguments) -> str:
+    def command(arguments: "list[str]") -> str:
         return subprocess.check_output(base + arguments, text=True, timeout=200)
 
     nodes = json.loads(command(["get", "nodes", "-o", "json"]))
@@ -108,12 +129,12 @@ def run(kubeconfig, state_directory):
     if not set(NODES) <= ready:
         message = "Both large nodes must be Ready and schedulable"
         raise ValueError(message)
-    result = []
+    result: list[object] = []
     for namespace, name in TARGETS:
         get = ["-n", namespace, "get", "deployment", name, "-o", "json"]
         document = json.loads(command(get))
         patch, rollback = placement(document)
-        if patch is None:
+        if patch is None or rollback is None:
             result.append({"namespace": namespace, "name": name, "changed": False})
             continue
         with (state_directory / (namespace + "-" + name + ".json")).open("x") as stream:
@@ -159,9 +180,11 @@ def run(kubeconfig, state_directory):
                 and not p["metadata"].get("deletionTimestamp")
                 and any(o["uid"] in owners for o in p["metadata"].get("ownerReferences", []))
             ]
-            if not active or any(p["spec"].get("nodeName") not in NODES for p in active):
-                message = "Controller has not moved entirely to the large nodes"
-                raise ValueError(message)
+
+            require_moved(
+                moved_to_nodes=bool(active)
+                and all(p["spec"].get("nodeName") in NODES for p in active)
+            )
             result.append(
                 {
                     "namespace": namespace,
@@ -218,6 +241,7 @@ def run(kubeconfig, state_directory):
 
 
 def main() -> None:
+    """Apply the reviewed controller pinning with one audited transaction."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--kubeconfig", default="/etc/rancher/k3s/k3s.yaml")
     parser.add_argument("--state-directory", type=Path, required=True)
