@@ -34,10 +34,28 @@ Gate line: `manifests: 72 targets, 761 blocking findings, 0 reviewed matches,
 | 3 | `kube-linter-access-to-create-pods` |
 | 3 | `kube-linter-use-namespace` |
 | 3 | `kube-linter-sensitive-host-mounts` |
+| 3 | `kube-linter-job-ttl-seconds-after-finished` |
+| 2 | `kube-linter-dangling-servicemonitor` |
+| 1 | `kube-linter-host-pid` |
+| 1 | `kube-linter-cluster-admin-role-binding` |
+| 1 | `cluster-admin-role-binding` |
+| 1 | `kube-linter-readiness-port` |
+| 1 | `kube-linter-env-var-secret` |
 
 Sum: 761. `no-anti-affinity` = 3 and `use-namespace` = 3 confirm the corrections in
 [manifest-cross-render-sweep.md](manifest-cross-render-sweep.md); the "12 remaining"
 and "1 remaining" figures that circulated earlier were wrong.
+
+**Correction to this table's first published version (caught by re-derivation).** The
+table originally stopped after `sensitive-host-mounts` and still asserted "Sum: 761", but
+those 22 rows add to **751**. Seven rule ids carrying 10 findings were missing, and all
+10 were *already live* in the report this table was transcribed from - they were
+omissions, not drift. The last seven rows above restore them, so the table is the
+complete per-rule census it claims to be. Two look odd but are real as rendered: the
+cluster-admin finding is emitted under both the plain `cluster-admin-role-binding` and
+the `kube-linter-` prefixed id, and `readiness-port` is the `traefik-moscow`
+`hostNetwork` design point already analysed in
+[traefik-moscow-readiness-port.md](traefik-moscow-readiness-port.md).
 
 **Independently re-verified on the merged tip.** This table was first read from
 `2f8e95c15`; after #874 merged (tip `2d97bda54`) the gate was re-run against that
@@ -45,39 +63,17 @@ tip and still reports `72 targets, 761 blocking findings`, `use-namespace` = 3, 
 every per-rule count above unchanged — so 761 is the post-merge baseline, not just a
 pre-merge snapshot.
 
-**This is a dated snapshot, not a frozen invariant — and it has since drifted.** On
-the current tip the gate reports `72 targets, 763 blocking findings`: **every** rule
-in the table above is still at its recorded count (re-verified rule-by-rule), and the
-total rose by exactly the rules *not* in the table, all of them added by unrelated
-work merged after this note:
+**This is a dated snapshot, not a frozen invariant - and it has since drifted by two.**
+The gate now reports `72 targets, 763 blocking findings`. Diffed rule-by-rule against the
+report regenerated at `2d97bda54`, **every rule in the table above is still at its
+recorded count**, and exactly one rule class changed:
 
-| New since | Δ | Where it came from |
-| --- | --- | --- |
-| `kube-linter-job-ttl-seconds-after-finished` | +3 | `rancher-post-delete`, `rancher-pre-upgrade`, `observer-membership` Jobs — vendored `charts/rancher` templates, already covered by the Rancher hook-Job waiver that is still owed (the *opposite* fix direction to the `cert-manager-startupapicheck` TTL fix, which *added* the field to clear a `dangling` finding) |
-| `kube-linter-dangling-servicemonitor` | +2 | `kube-prometheus-stack-apiserver`, `…-kubelet`, on the newly-added `deploy/argocd/apps/prometheus.yaml` render |
-| `schema-unavailable` | +2 | `x-ui` now renders two `admissionregistration.k8s.io/v1` `ValidatingAdmissionPolicy`(Binding) kinds that have no reviewed offline schema |
-| `kube-linter-host-pid` | +1 | node-exporter DaemonSet on the new `deploy/argocd/apps/node-exporter.yaml` render |
-| `kube-linter-env-var-secret` | +1 | wiki-runtime env secret, on the new `deploy/argocd/apps/wiki-runtime.yaml` render |
-| `cluster-admin-role-binding` | +2 | rancher, split across the plain and `kube-linter-` prefixed rule ids |
-| `kube-linter-readiness-port` | +1 | `moscow-direct-owner` — the known `traefik-moscow` `hostNetwork` design point |
+| Rule | `2d97bda54` | now | why |
+| --- | --- | --- | --- |
+| `schema-unavailable` | 0 | 2 | `x-ui` now renders `admissionregistration.k8s.io/v1` `ValidatingAdmissionPolicy` and `ValidatingAdmissionPolicyBinding` (added by `6e86b331e` / `ac1db96b9`); neither kind has a reviewed offline schema |
 
-So the drift is +2 net across these new rule classes, while the 761 baseline itself is
-intact rule-for-rule. Re-derive before treating any single number here as live: the
-authoritative figure is whatever the gate reports, not this table. (One note for anyone tracing history: the harness commit
-`86698d951` — the `use-namespace` placeholder fix that brought `use-namespace` 18 -> 3
-— states "total 777 -> 762" in its message. Re-measuring `86698d951` in isolation does
-give 762, so that figure was correct *at that commit*. The single finding that
-disappears between it and the merged 761 was diffed rule-by-rule and is exactly
-`kube-linter-job-ttl-seconds-after-finished` going 4 -> 3: the `cert-manager-startupapicheck`
-Job loses its finding. The fix is `419b8651b` ("bound the startupapicheck Job
-lifetime"), which adds `ttlSecondsAfterFinished: 3600` to
-`deploy/platform/cert-manager/values.yaml` and whose own message reports the same
-762 -> 761 move. The merge resolution `fcb5d25c7` is *not* the cause - it only took
-main's richer comment on that already-present key, with no functional change. (An
-earlier draft of this note credited `fcb5d25c7` with setting the TTL; `git show`
-presents the TTL line as unchanged context in that diff, so that attribution was
-wrong.) So 762 is a legitimate pre-fix figure and 761 is the merged baseline; the
-1-finding gap is `419b8651b` landing on the branch, not a measurement disagreement.)
+That is the whole of the +2. Re-derive before treating any single number here as live:
+the authoritative figure is whatever the gate reports, not this table.
 
 ## Two counting traps that caused those disagreements
 
