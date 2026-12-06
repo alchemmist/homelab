@@ -17,6 +17,7 @@ def run(
 AGENT: str
 NATIVE: str
 ROOT: Path
+CONFIG: Path
 TCP: list[int]
 UDP: list[int]
 
