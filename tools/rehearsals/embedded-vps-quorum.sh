@@ -151,7 +151,7 @@ xray_start() {
   python3 - "${d}/xray.json" <<'PYCFG'
 import json,sys
 from pathlib import Path
-rows=[{'listen':'91.189.82.238','port':port,'protocol':'dokodemo-door','settings':{'address':'192.0.2.12','port':target,'network':proto}} for proto,port,target in [('udp',32085,31900),('udp',32086,31902)]]
+rows=[{'listen':'91.189.82.238','port':port,'protocol':'dokodemo-door','settings':{'address':'192.0.2.12','port':target,'network':proto}} for proto,port,target in [('tcp',80,31900),('tcp',443,31900),('tcp',32053,31900),('tcp',32083,31900),('tcp',32084,31900),('udp',443,31900),('udp',32085,31900),('udp',32086,31902)]]
 Path(sys.argv[1]).write_text(json.dumps({'inbounds':rows,'outbounds':[{'protocol':'freedom'}]}))
 PYCFG
   install -m0444 /dev/null "${d}/serving.lock"
@@ -162,6 +162,13 @@ PYCFG
     [[ /proc/${xpid}/exe -ef /var/tmp/shift-xray-fixture/xray ]] && break
     sleep .1
   done
+  # Type=simple can report running before Xray has parsed all listeners.
+  for _ in {1..100}; do
+    ip netns exec qg-vps-4 ss -Hlnup sport = :32086 | grep -F "pid=${xpid}," >/dev/null && break
+    kill -0 "${xpid}" || return 1
+    sleep .1
+  done
+
 }
 xray_probe() {
   [[ ${LAB_SHIFT_XRAY:-0} == 1 ]] || return 0
@@ -172,6 +179,14 @@ import os,sys,pathlib
 s=os.stat(sys.argv[2]);rows=[r.split() for r in pathlib.Path('/proc/locks').read_text().splitlines()];assert any(len(r)==8 and r[1:5]==['FLOCK','ADVISORY','WRITE',sys.argv[1]] and tuple(int(t,b) for t,b in zip(r[5].split(':'),(16,16,10)))==(os.major(s.st_dev),os.minor(s.st_dev),s.st_ino) for r in rows)
 PYLOCK
   for port in 32085 32086; do ns 4 ss -Hlnup sport = ":${port}" | grep -F "pid=${xpid}," >/dev/null; done
+  ns 4 python3 -I - "${agent_unit}-xray.service" "${d}/serving.lock" "${xpid}" <<'PYVERIFY'
+import os,sys,time
+sys.path.insert(0,'/run/shift-xray/runtime');import voter_cycle as v
+v.r.NATIVE=sys.argv[1];st=os.stat(sys.argv[2]);pin=dict(owner_device=st.st_dev,owner_inode=st.st_ino);args=('/var/tmp/shift-xray-fixture/xray','91.189.82.238');start=time.monotonic();assert v.native_owner(pin,*args)==sys.argv[3];print(f'Full native census accepted in {time.monotonic()-start:.3f}s');pin['owner_inode']+=1
+try:v.native_owner(pin,*args)
+except RuntimeError:pass
+else:raise AssertionError('wrong pin accepted')
+PYVERIFY
   ns 2 python3 -I /run/shift-xray/peer.py
   echo 'Same native Xray PID, exclusive inode and UDP owners; fresh client WG/AWG through 4 to backends on 2'
 }

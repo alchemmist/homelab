@@ -116,3 +116,23 @@ def test_interrupted_transaction_is_not_replayed(tmp_path, monkeypatch, mode, re
     ):
         operation.assert_not_called()
     assert c.marker.is_file() and not c.direct_permit.exists()
+
+
+@pytest.mark.parametrize(
+    "local,pids,ok",
+    [
+        ("91.189.82.238:443", "pid=42,fd=7", True),
+        ("91.189.82.238:4430", "pid=42,fd=7", False),
+        ("191.189.82.238:443", "pid=42,fd=7", False),
+        ("91.189.82.238:443", "pid=142,fd=7", False),
+        ("91.189.82.238:443", "pid=42,fd=7),(other,pid=8,fd=3", False),
+    ],
+)
+def test_exact_native_socket_owner(monkeypatch, local, pids, ok):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    v = importlib.import_module("voter_cycle")
+    row = f'LISTEN 0 64 {local} 0.0.0.0:* users:(("xray",{pids}))'
+    assert v.native_socket_owned([row], 42, "91.189.82.238", 443) is ok
+    assert not v.native_socket_owned([row, row], 42, "91.189.82.238", 443)

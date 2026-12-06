@@ -77,6 +77,16 @@ spec:
               value: {{ .Values.maxPreviousFindingsChars | quote }}
             - name: CONFIG__PERSISTENT_INLINE_COMMENTS
               value: {{ .Values.persistentInlineComments | quote }}
+            - name: PR_REVIEWER__REQUIRE_ESTIMATE_EFFORT_TO_REVIEW
+              value: "false"
+            - name: PR_REVIEWER__REQUIRE_FAILURE_MODES
+              value: "true"
+            - name: PR_REVIEWER__PUBLISH_ERROR_DETAILS
+              value: "true"
+            - name: PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY
+              value: "false"
+            - name: PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT
+              value: "false"
             - name: PR_REVIEWER__INLINE_KEY_ISSUES
               value: {{ .Values.inlineKeyIssues | quote }}
             - name: PR_REVIEWER__ENABLE_LARGE_PR_CHUNKING
