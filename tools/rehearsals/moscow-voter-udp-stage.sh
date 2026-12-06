@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Extend an already provisioned disposable timer fixture; no real client material.
 set -euo pipefail
-test "$(hostname)" = lima-ingress-cni-evening && test "$(id -u)" = 0 || exit 2
+sample2=$(hostname)
+sample1=$(id -u)
+test "${sample2}" = lima-ingress-cni-evening && test "${sample1}" = 0 || exit 2
 export KUBECONFIG=/var/tmp/real-writer.snNve0nj/k
 lab=/run/relay-timer-test
-test -f "$lab/routes.yaml" && test -x /tmp/lab-awg
+test -f "${lab}/routes.yaml" && test -x /tmp/lab-awg
 systemctl stop exit-watch.timer exit-watch.service
 ip netns add voter-udp
 ip link add voter-up type veth peer name voter-down
@@ -18,7 +20,7 @@ ip -n voter-udp route add 91.189.82.238/32 via 198.18.30.1
 ip netns exec voter-udp sysctl -qw net.ipv4.ip_forward=1
 ip netns exec voter-udp iptables -t nat -A POSTROUTING -o voter-down -s 192.0.2.2/32 -d 91.189.82.238/32 -j MASQUERADE
 iptables -I INPUT 1 -i voter-up -s 198.18.30.2 -d 91.189.82.238 -p udp -m multiport --dports 32085,32086 -j ACCEPT
-cat >>"$lab/routes.yaml" <<'YAML'
+cat >>"${lab}/routes.yaml" <<'YAML'
 udp:
   routers:
     wg: {entryPoints: [wg], service: wg}
@@ -27,7 +29,7 @@ udp:
     wg: {loadBalancer: {servers: [{address: '198.18.30.2:31900'}]}}
     awg: {loadBalancer: {servers: [{address: '198.18.30.2:31902'}]}}
 YAML
-k3s kubectl -n traefik-moscow create cm fixture-routes --from-file=routes.yaml="$lab/routes.yaml" --dry-run=client -o yaml | k3s kubectl apply -f -
+k3s kubectl -n traefik-moscow create cm fixture-routes --from-file=routes.yaml="${lab}/routes.yaml" --dry-run=client -o yaml | k3s kubectl apply -f -
 k3s kubectl -n traefik-moscow rollout restart deploy/moscow-direct-owner
 k3s kubectl -n traefik-moscow rollout status deploy/moscow-direct-owner --timeout=90s
 python3 - <<'PY'

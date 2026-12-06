@@ -1,8 +1,8 @@
 """Scope projection for the NL admission rehearsal; unrelated data stays out of output."""
 
 import json
-from pathlib import Path
 import runpy
+from pathlib import Path
 
 import pytest
 

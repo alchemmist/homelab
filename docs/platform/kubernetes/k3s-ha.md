@@ -461,3 +461,11 @@ a private netns kernel VPN owner; it does not qualify preserving existing
 production sandboxes, a Traefik/Xray cold transfer during conversion, public
 WAN paths or application data. The separate-agent reconnect remains covered
 by the target-shape mode, not by this combined migration run.
+
+Native UDP owner extension: in the `LAB_SHIFT_XRAY=1` shift rehearsal, a
+chart-image Xray process in namespace 4 owned UDP 32085/32086 under an exclusive
+lifetime flock. Fresh synthetic WG/AWG peers reached the backends in namespace
+2 before conversion, with the old worker process stopped, after API/voter
+promotion and after isolating both HOME interfaces. The Xray PID, executable,
+lock and socket owners were checked. This does not certify existing sessions,
+production credentials, WAN routing or the production watchdog installation.
