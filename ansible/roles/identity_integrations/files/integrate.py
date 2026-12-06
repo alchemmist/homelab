@@ -1,4 +1,24 @@
-"""Explicit native OIDC rollout. Back up configuration privately; never log secrets."""
+"""Explicit native OIDC rollout. Back up configuration privately; never log secrets.
+
+Each service branch keeps its own guarantees. Harbor migrates through its
+supported CONFIG_OVERWRITE_JSON, which is authoritative configuration and
+avoids resetting a human admin password merely to migrate authentication;
+active pre-existing non-admin local identities are refused rather than
+orphaned, the deployment's env entry is replaced (never merging value and
+valueFrom for the same key) and the public systeminfo readback follows the
+rollout to confirm the activated configuration, which contains no OIDC
+client secret. Grafana's public key/value settings were generated from the
+committed YAML by Ansible, avoiding a PyYAML dependency on the remote
+machine. Open WebUI links reviewed users through the application's own
+model method so only exact-ID linking happens. Rancher's webhook correctly
+makes existing principalIds immutable, and the rollout does not bypass it:
+it creates a separate external identity mirroring only the reviewed local
+user's Rancher-managed grants and keeps the local break-glass account; the
+authconfig write re-reads its dependencies immediately beforehand, because
+Kubernetes cannot make this a multi-resource transaction and the authconfig
+UID/RV tests protect the admission list against concurrent edits, including
+changes since the backup.
+"""
 
 from __future__ import annotations
 
@@ -18,7 +38,11 @@ clients = {} if service == "monori" else json.loads((root / "oidc-clients.json")
 
 
 def private_save(path: Path, data: object) -> None:
-    """Document the private save operation."""
+    """Persist ``data`` to ``path`` once with owner-only permissions.
+
+    The write stays private (mode 0600, create-exclusive) and never
+    overwrites an already-saved pre-change backup.
+    """
     if path.exists():
         return
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
@@ -27,7 +51,11 @@ def private_save(path: Path, data: object) -> None:
 
 
 def kubectl(args: list[str], body: object = None) -> str:
-    """Document the kubectl operation."""
+    """Run one kubectl invocation and return its standard output.
+
+    A non-zero exit is a single opaque error: failure details are suppressed
+    to protect configuration and secrets from landing in logs.
+    """
     result = subprocess.run(
         kube + args,
         input=json.dumps(body) if body is not None else None,
@@ -42,7 +70,11 @@ def kubectl(args: list[str], body: object = None) -> str:
 
 
 def idp(method: str, path: str, payload: object = None) -> object:
-    """Document the idp operation."""
+    """Call the Authentik API with the deployment token and decode the response.
+
+    The bearer token is read from the private runtime credentials file and
+    sent in one request; it is never printed or logged.
+    """
     runtime = json.loads((root / "credentials.json").read_text())
     request = urllib.request.Request(
         "https://auth.socrat.alchemmist.xyz/api/v3/" + path,
@@ -59,7 +91,11 @@ def idp(method: str, path: str, payload: object = None) -> object:
 
 
 def reviewed_user(username: str, account: dict[str, object]) -> dict[str, object]:
-    """Document the reviewed user operation."""
+    """Return the exactly one reviewed Authentik user record.
+
+    Any duplicate match or Authentik UUID mismatch is a hard error: no
+    relinking of a reviewed oidc subject is allowed.
+    """
     from urllib.parse import urlencode
 
     response = cast(
@@ -75,9 +111,6 @@ def reviewed_user(username: str, account: dict[str, object]) -> dict[str, object
 
 
 if service == "harbor":
-    # Harbor's supported CONFIG_OVERWRITE_JSON is authoritative configuration.
-    # It avoids resetting a human admin password merely to migrate authentication.
-    # Refuse to orphan pre-existing non-admin local identities.
     users = kubectl(
         [
             "-n",
@@ -128,7 +161,6 @@ if service == "harbor":
         "stringData": {"config-json": json.dumps(config)},
     }
     kubectl(["apply", "-f", "-"], secret)
-    # Replace env entry rather than merging value and valueFrom for the same key.
     containers = previous["spec"]["template"]["spec"]["containers"]
     core = next(c for c in containers if c["name"] == "core")
     env = [e for e in core.get("env", []) if e["name"] != "CONFIG_OVERWRITE_JSON"]
@@ -160,7 +192,6 @@ if service == "harbor":
         ]
     )
     kubectl(["-n", "harbor", "rollout", "status", "deployment/harbor-core", "--timeout=300s"])
-    # Public configuration contains no OIDC client secret.
     with urllib.request.urlopen(
         "https://harbor.socrat.alchemmist.xyz/api/v2.0/systeminfo", timeout=30
     ) as r:
@@ -170,8 +201,6 @@ if service == "harbor":
         raise RuntimeError(msg)
     print("Harbor OIDC configured via supported override; local admin password unchanged")
 elif service == "grafana":
-    # Public key/value settings were generated from the committed YAML by Ansible,
-    # avoiding a PyYAML dependency on the remote machine.
     public = json.loads((root / "grafana-public-env.json").read_text())
     secret = {
         "apiVersion": "v1",
@@ -235,7 +264,6 @@ elif service == "open-webui":
         links.append(
             {"id": account["openWebuiUserId"], "email": account["email"], "sub": user["uuid"]}
         )
-    # Use the application's own model method for reviewed, exact-ID linking.
     code = """import asyncio,json,sys
 from open_webui.models.users import Users
 async def main():
@@ -316,9 +344,6 @@ elif service == "rancher":
         user = reviewed_user(username, account)
         principal = "genericoidc_user://" + cast("str", user["uuid"])
         user_id = account["rancherUserId"]
-        # Rancher's webhook correctly makes existing principalIds immutable.
-        # Do not bypass it: create a separate external identity and mirror ONLY
-        # the reviewed local user's Rancher-managed grants. Keep local break-glass.
         import hashlib
 
         external_id = account.get("rancherOidcUserId", "u-authentik-" + username)
@@ -422,9 +447,6 @@ elif service == "rancher":
         "clientAuthenticatedSearch": False,
         "pkceMethod": "S256",
     }
-    # Re-read dependencies immediately before the write. Kubernetes cannot make
-    # this a multi-resource transaction; authconfig UID/RV tests protect its
-    # admission list against concurrent edits, including changes since backup.
     roles = json.loads(kubectl(["get", "globalroles.management.cattle.io", "-o", "json"]))["items"]
     ttl = json.loads(
         kubectl(
