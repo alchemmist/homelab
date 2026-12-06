@@ -7,45 +7,13 @@ import ssl
 import time
 import urllib.error
 import urllib.parse
-import urllib.request
-from collections.abc import Callable, Iterator
-from typing import Protocol, cast
-
-MIN_HTTP_STATUS = 100
-MAX_HTTP_STATUS = 599
-CAUSE_WALK_LIMIT = 12
-NATIVE_API_PREFIX = "/apis/management.cattle.io/v3/"
-HTTPS_OPEN_PHASE = "https_open"
-RESPONSE_READ_PHASE = "response_read"
-FAILURE_EVENT = "observer_reconciliation_failed"
-COMPLETED_EVENT = "observer_reconciliation_completed"
 
 
-class Response(Protocol):
-    """Minimal response surface the observer relies on."""
-
-    def read(self) -> bytes:
-        """Return the response body."""
-        ...
-
-    def close(self) -> None:
-        """Release the response resources."""
-        ...
-
-
-class Opener(Protocol):
-    """Minimal opener surface the observer wrapper needs."""
-
-    def open(self, request: urllib.request.Request, *args: object, **kwargs: object) -> Response:
-        """Open the URL and return the wrapped response."""
-        ...
-
-
-class DiagnosticError(RuntimeError):
+class DiagnosticFailure(RuntimeError):
     """Runtime error raised when an observer diagnostic fails."""
 
-    def __init__(self, event: dict[str, object]) -> None:
-        """Initialize the diagnostic failure with its bounded event."""
+    def __init__(self, event) -> None:
+        """Initialize the diagnostic failure."""
         super().__init__("Observer dependency operation failed")
         self.event = event
 
@@ -65,11 +33,10 @@ def classify_network(error: BaseException) -> dict[str, object] | None:
     return None
 
 
-def classify(error: BaseException) -> dict[str, object]:
+def classify(error):
     """Never use exception strings, URL, headers, body, subject or request data."""
     if isinstance(error, urllib.error.HTTPError):
-        status = error.code if MIN_HTTP_STATUS <= error.code <= MAX_HTTP_STATUS else 0
-        return {"kind": "http_status", "http_status": status}
+        return {"kind": "http_status", "http_status": error.code if 100 <= error.code <= 599 else 0}
     if isinstance(error, urllib.error.URLError):
         return (
             classify(error.reason)
@@ -86,19 +53,21 @@ def classify(error: BaseException) -> dict[str, object]:
     return {"kind": "validation_or_internal"}
 
 
-def stage(request: urllib.request.Request) -> str:
-    """Map a request to a fixed dependency stage name from a closed allowlist."""
+def stage(request):
+    # Use only fixed labels, never a logged URL or arbitrary path component.
     path = urllib.parse.urlsplit(request.full_url).path
-    exact = {
-        "/api/v3/core/groups/": "idp_groups",
-        "/api/v3/core/users/": "idp_users",
-        NATIVE_API_PREFIX + "users": "native_users",
-        NATIVE_API_PREFIX + "userattributes": "native_attributes",
-        NATIVE_API_PREFIX + "authconfigs/genericoidc": "native_authconfig",
-    }
-    if path in exact:
-        return exact[path]
-    if path.startswith(NATIVE_API_PREFIX + "userattributes/") and request.get_method() == "PATCH":
+    if path == "/api/v3/core/groups/":
+        return "idp_groups"
+    if path == "/api/v3/core/users/":
+        return "idp_users"
+    prefix = "/apis/management.cattle.io/v3/"
+    if path == prefix + "users":
+        return "native_users"
+    if path == prefix + "userattributes":
+        return "native_attributes"
+    if path == prefix + "authconfigs/genericoidc":
+        return "native_authconfig"
+    if path.startswith(prefix + "userattributes/") and request.get_method() == "PATCH":
         return "native_cache_patch"
     return "dependency_other"
 
@@ -106,55 +75,49 @@ def stage(request: urllib.request.Request) -> str:
 class ObservedHTTP:
     """urllib opener wrapper that records request diagnostics."""
 
-    def __init__(self, inner: Opener) -> None:
-        """Wrap the inner opener without inspecting it."""
+    def __init__(self, inner) -> None:
+
         self.inner = inner
 
     @contextlib.contextmanager
-    def open(
-        self,
-        request: urllib.request.Request,
-        *args: object,
-        **kwargs: object,
-    ) -> Iterator[Response]:
+    def open(self, request, *args, **kwargs):
         """Open a URL while recording timing and phase metrics."""
         started = time.monotonic()
-        phase = HTTPS_OPEN_PHASE
-        response: Response | None = None
+        phase = "https_open"
+        response = None
         try:
             response = self.inner.open(request, *args, **kwargs)
-            phase = RESPONSE_READ_PHASE
+            phase = "response_read"
             yield response
         except Exception as error:
             event = {
-                "event": FAILURE_EVENT,
+                "event": "observer_reconciliation_failed",
                 "stage": stage(request),
                 "phase": phase,
                 "duration_ms": round((time.monotonic() - started) * 1000),
                 "mutation_may_have_applied": request.get_method() == "PATCH",
                 **classify(error),
             }
-            raise DiagnosticError(event) from error
+            raise DiagnosticFailure(event) from None
         finally:
             if response is not None:
                 response.close()
 
 
-def failure_event(error: BaseException) -> dict[str, object]:
-    """Extract the first bounded observer event from the exception chain."""
+def failure_event(error):
     # Existing controller deliberately suppresses exception text, but retains
     # context. Find only our bounded metadata; never render underlying context.
-    current: BaseException | None = error
-    seen: set[int] = set()
-    for _ in range(CAUSE_WALK_LIMIT):
+    current = error
+    seen = set()
+    for _ in range(12):
         if current is None or id(current) in seen:
             break
         seen.add(id(current))
-        if isinstance(current, DiagnosticError):
+        if isinstance(current, DiagnosticFailure):
             return dict(current.event)
         current = current.__cause__ or current.__context__
     return {
-        "event": FAILURE_EVENT,
+        "event": "observer_reconciliation_failed",
         "stage": "snapshot_or_plan",
         "phase": "validation",
         "mutation_may_have_applied": None,
@@ -162,22 +125,11 @@ def failure_event(error: BaseException) -> dict[str, object]:
     }
 
 
-class Controller(Protocol):
-    """Reconciliation surface the runner depends on."""
-
-    opener: Callable[[ssl.SSLContext | None], object]
-
-    def reconcile_rancher(self) -> object:
-        """Reconcile the rancher state; return value is opaque to the runner."""
-        ...
-
-
-def run(controller: Controller) -> int:
-    """Install the observed opener, run once, and print one bounded event."""
+def run(controller):
     original = controller.opener
 
-    def observed(context: ssl.SSLContext | None = None) -> ObservedHTTP:
-        return ObservedHTTP(cast("Opener", original(context)))
+    def observed(*args: object, **kwargs: object) -> ObservedHTTP:
+        return ObservedHTTP(original(*args, **kwargs))
 
     controller.opener = observed
     started = time.monotonic()
@@ -185,13 +137,13 @@ def run(controller: Controller) -> int:
         controller.reconcile_rancher()
     except Exception as error:
         print(json.dumps(failure_event(error), sort_keys=True), flush=True)
-        raise SystemExit(1) from error
+        return 1
     finally:
         controller.opener = original
     print(
         json.dumps(
             {
-                "event": COMPLETED_EVENT,
+                "event": "observer_reconciliation_completed",
                 "duration_ms": round((time.monotonic() - started) * 1000),
             }
         ),
@@ -203,4 +155,4 @@ def run(controller: Controller) -> int:
 if __name__ == "__main__":
     import observer_membership
 
-    raise SystemExit(run(cast("Controller", observer_membership)))
+    raise SystemExit(run(observer_membership))
