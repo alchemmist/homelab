@@ -10,7 +10,8 @@ __pycache__/
 # Secrets
 *.vault.yml
 .vault-pass
-# Optional contributor-local Pi settings (may contain private credentials).
+# Private agent connection settings and legacy client files.
+/.agents/local/
 /.pi/
 
 # macOS

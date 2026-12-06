@@ -28,7 +28,7 @@ clean:
 	git clean -fdX -- reports/ .quality-graph/tmp/
 	find . -mindepth 1 \
 	  \( -name .git -o -name .venv -o -name .quality-tools -o -name node_modules \
-	     -o -name .pi -o -name .playwright-mcp -o -name vendor -o -name _vendor \
+	     -o -path ./.agents/local -o -name .pi -o -name .playwright-mcp -o -name vendor -o -name _vendor \
 	     -o \( -type d -exec test -e '{}/.git' \; \) \) -prune -o \
 	  \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \
 	     -o -name '*.pyc' -o -name '*.pyo' -o -name .DS_Store \) \
