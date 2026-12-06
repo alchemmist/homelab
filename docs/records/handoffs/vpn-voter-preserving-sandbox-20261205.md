@@ -727,3 +727,16 @@ no fresh handshake at inspection, no completed TCP connection, HTTP 000 and
 zero response bytes. Every accepted sample completed HTTPS 200 with NL egress.
 Last-round success is not a cutover gate. This isolates the observed failure
 stage, not the failing hop or owner. No service, route or policy change.
+
+Pre-withdrawal hop correlation from HOME: short-lived keyed UDP payload hashes
+(no packet captures or credentials saved), HOME physical uplink, Moscow eth0,
+Moscow and NL wg-socrat. First six-pair interval had only Ethernet captures
+(mesh link type is raw IP); next six-pair interval with all four taps passed
+12/12. Separate prescheduled 16-pair interval passed WG 9/16, AWG 10/16.
+For all 13 failed three-second probes the outbound HOME datagram fingerprints
+were present at Moscow eth0. In 12 failures none of these requests appeared
+on Moscow wg-socrat even searching the full capture for delayed delivery. In
+one failed AWG probe all eight reached Moscow mesh and six were observed at
+NL. This narrows the dominant observed loss to the Moscow ingress-to-mesh
+path; not proof of Traefik, Xray, conntrack, or any one cause. Port-only
+return counts are not witness-specific. No ownership or dataplane changes.
