@@ -527,3 +527,11 @@ The first full native census raced Type=simple startup. Bound the initial wait
 for the last UDP listener, then require the exact eight-socket census and reject
 a wrong lifetime inode. Four censuses took 54–82 ms, each with a fresh WG/AWG
 exchange. This measures inspection of a stable Xray, not transfer downtime.
+
+`tools/rehearsals/nl-existing-pod-restart.py` demonstrated the existing-Pod
+boundary on the disposable workload-bearing voter. The persistent writer policy
+rejected a new ungated Pod, but stopping the exact legacy container let kubelet
+start the pinned x-ui again with the same Pod UID and a new container ID. Only
+after retiring the Pod itself did the local running CRI inventory lose that UID
+while stale Pod creation remained denied. Neither observation grants a writer
+permit or proves native systemd admission; do not infer them from container exit.
