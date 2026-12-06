@@ -1,4 +1,10 @@
-"""Compile narrowly reviewed root HTTP admissions from the owner's complete Argo render."""
+"""Compile narrowly reviewed root HTTP admissions from the owner's complete Argo render.
+
+Reviewed document counts (one constant per owner render) pin the admission
+set: any drift changes that set. Each ROOTS entry fixes the namespace,
+resource name, approved host, pin, Service port, upstream port and target
+Pod selector; the table is reviewed, and a new label cannot add entries.
+"""
 
 import argparse
 import hashlib
@@ -20,13 +26,10 @@ CATALOG: Final = _PUBLIC_WEB_CATALOG
 HOST = "fq.alchemmist.xyz"
 PIN = "format-quorum-tls"
 OUTPUT = ROOT / "deploy/public-web/closed-root-owners.yaml"
-# Reviewed document counts per owner render; a drift changes the admission set.
 FORMAT_QUORUM_DOCUMENT_COUNT = 6
 VENICE_DOCUMENT_COUNT = 8
 
 
-# Namespace, resource name, approved host, pin, Service port, upstream port,
-# target Pod selector. This table is reviewed; a new label cannot add entries.
 ROOTS = {
     "blog": (
         "blog",
@@ -122,7 +125,34 @@ def eligible(
     *,
     owner: str = APP,
 ) -> bool:
-    """Only translate the complete reviewed root matcher and exact upstream contract."""
+    """Only translate the complete reviewed root matcher and exact upstream contract.
+
+    Per-owner review facts enforced below:
+
+    * img-proxy and remark42 are one two-container Pod whose nginx privacy
+      config and VPN sidecar must be reviewed together, and no additional
+      workload may share this egress selector; the reviewed Deployment binds
+      the named http port to remark42 itself, not to its service-vpn sidecar,
+      and credential data is never inspected. The reviewed document count
+      (one constant per owner render) is an exact admission-set guard.
+    * venice-api is only an HTTP bridge, never browser control or egress;
+      switching back to the legacy Deployment needs a separate review
+      rather than a fallback, and its reviewed document count is likewise an
+      exact admission-set guard.
+    * pr-agent admits only the reviewed GitHub application server; the
+      separate redelivery job must never acquire the label selected by the
+      closed egress policy.
+    * umami renders the release's own zero-RBAC account: no Role,
+      RoleBinding, ClusterRole or ClusterRoleBinding exists, and it projects
+      no API token. Admission still rejects any other object, so no new
+      workload, route or credential reference can join this egress selector;
+      its exact shape is pinned separately in
+      tests/fast/test_zero_rbac_workload_accounts.py, and the Deployment that
+      this route guards stays digest-pinned in
+      services/public_entry/routes/umami.py.
+    * the owner Ingress is validated completely, and only www is emitted
+      by the closed chart.
+    """
     ns, name, host, pin, svc_port, target_port, selector = ROOTS[owner]
     wiki = owner == "wiki-runtime"
     if view(view(catalog["hosts"]).get(ns, {})).get(host) != {
@@ -131,8 +161,6 @@ def eligible(
     }:
         return False
     if owner in {"img-proxy", "remark42"}:
-        # One two-container Pod; review the nginx privacy config and VPN sidecar
-        # together. No additional workload may share this egress selector.
         expected = {
             (
                 "Deployment",
@@ -149,8 +177,6 @@ def eligible(
         }
         extras = {("ServiceAccount", name)}
         if owner == "remark42":
-            # The reviewed Deployment binds the named http port to remark42,
-            # not to its service-vpn sidecar. Do not inspect credential data.
             expected = {
                 (
                     "Deployment",
@@ -163,7 +189,6 @@ def eligible(
             }
             extras = {("Secret", name + "-env"), ("PersistentVolumeClaim", name + "-data")}
         keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
-        # The reviewed document count is an exact admission-set guard.
         if len(keys) != FORMAT_QUORUM_DOCUMENT_COUNT or set(keys) != set(expected) | extras | {
             ("Ingress", name),
             ("Service", name),
@@ -179,8 +204,6 @@ def eligible(
             ):
                 return False
     if owner == "venice-api":
-        # Only bridge HTTP, never browser control or egress. A switch back to
-        # the legacy Deployment needs a separate review rather than a fallback.
         candidate = "venice-browser-candidate"
         reviewed = {
             (
@@ -197,7 +220,6 @@ def eligible(
             ): "3cc89643dcaa890398f1cbd1c4ad5a210a22c0a433d03040b5027f91ed5dbec4",
         }
         keys = [(plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items]
-        # The reviewed document count is an exact admission-set guard.
         if len(keys) != VENICE_DOCUMENT_COUNT or set(keys) != set(reviewed) | {
             ("Ingress", name),
             ("Service", name),
@@ -216,8 +238,6 @@ def eligible(
             ):
                 return False
     if owner == "pr-agent":
-        # Only the reviewed GitHub application server; the separate redelivery job
-        # must never acquire the label selected by the closed egress policy.
         redelivery = name + "-webhook-redelivery"
         if sorted((plain(d["kind"]), plain(view(d["metadata"])["name"])) for d in items) != sorted(
             [
@@ -244,12 +264,6 @@ def eligible(
         ("Deployment", name),
         ("Ingress", name),
         ("Service", name),
-        # The release's own zero-RBAC account: no Role, RoleBinding, ClusterRole or
-        # ClusterRoleBinding exists, and it projects no API token. Admission still
-        # rejects any other object, so no new workload, route or credential reference
-        # can join this egress selector. Its exact shape is pinned separately in
-        # tests/fast/test_zero_rbac_workload_accounts.py, and the Deployment that this route
-        # guards stays digest-pinned in services/public_entry/routes/umami.py.
         ("ServiceAccount", name),
     ]:
         return False
@@ -286,7 +300,6 @@ def eligible(
     ) and not _named_runtime(items, ns, name, selector, host, wiki=wiki):
         return False
     port = {"name": "http"} if wiki else {"number": svc_port}
-    # Validate the complete owner Ingress. Only www is emitted by the closed chart.
     source_hosts = ["alchemmist.xyz", host] if owner == "blog" else [host]
     return (
         ing["apiVersion"] == "networking.k8s.io/v1"
