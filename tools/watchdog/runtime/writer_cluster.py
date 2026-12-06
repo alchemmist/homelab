@@ -24,7 +24,7 @@ def query(*args):
     return json.loads(p.stdout)
 
 
-def container(pod, uid):
+def container(pod, uid, *, ready=True):
     """Reject a stale API projection, a different image, or the pre-migration template."""
     meta = pod["metadata"]
     spec = pod["spec"]
@@ -53,7 +53,7 @@ def container(pod, uid):
         c["containerID"] == "containerd://" + cid
         and re.fullmatch("[a-f0-9]{64}", cid)
         and c["name"] == "primary"
-        and c["ready"] is True
+        and c["ready"] is ready
         and "running" in c["state"]
     ):
         raise RuntimeError("No confirmed running Pod writer")
