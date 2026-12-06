@@ -3,43 +3,24 @@
 import argparse
 import datetime
 import hashlib
+import stat
 import ipaddress
 import json
 import os
 import re
-import stat
 import subprocess
 import sys
-from collections.abc import Iterator
 from pathlib import Path
-from typing import cast
 
-IMAGE = (
-    "docker.io/rancher/mirrored-library-traefik"
-    "@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf"
-)
+IMAGE = "docker.io/rancher/mirrored-library-traefik@sha256:aa942a00bce033c909bf1f7e861d93761be4b31a035f10d2410d33e38a8f41cf"
+NL_WRITER_IMAGE = "ghcr.io/mhsanaei/3x-ui@sha256:1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b"
 MESH = "10.250.0.40"
 PUBLIC = "91.189.82.238"
-ANY_ADDRESS = str(ipaddress.ip_address(0))
-BARRIER_FIELD_COUNT = 8
-SINGLETON_IDS = 1
 
 
-def field_map(value: object) -> dict[str, object]:
-    """Narrow a decoded JSON object for typed access."""
-    return cast("dict[str, object]", value)
-
-
-def row_list(value: object) -> list[dict[str, object]]:
-    """Narrow a decoded JSON array for typed access."""
-    return cast("list[dict[str, object]]", value)
-
-
-def expected(scope: str) -> set[tuple[str, str, int]]:
-    """Return the exact commissioned listener set for the scope."""
+def expected(scope):
     if scope not in ("mesh", "public"):
-        failure = "unknown socket scope"
-        raise ValueError(failure)
+        raise ValueError("unknown socket scope")
     ip, tcp, udp = (
         (MESH, [49580, 49543, 49553, 49583, 49584], [49543, 49585, 49586])
         if scope == "mesh"
@@ -50,8 +31,7 @@ def expected(scope: str) -> set[tuple[str, str, int]]:
     } | {("tcp", "127.0.0.1", 49544)}
 
 
-def decode_address(value: str) -> str:
-    """Decode a hex procps socket address into a readable IP literal."""
+def decode_address(value):
     packed = b"".join(
         int(value[i : i + 8], 16).to_bytes(4, sys.byteorder)
         for i in range(0, len(value), 8)
@@ -60,17 +40,14 @@ def decode_address(value: str) -> str:
     return str(getattr(a, "ipv4_mapped", None) or a)
 
 
-def listeners(tables: dict[str, str]) -> Iterator[tuple[str, str, int, int]]:
-    """Yield the listening sockets and inodes reported by one proc set."""
+def listeners(tables):
     if set(tables) != {"tcp", "tcp6", "udp", "udp6"}:
-        failure = "incomplete socket tables"
-        raise ValueError(failure)
+        raise ValueError("incomplete socket tables")
     for table, rows in tables.items():
         proto = table[:3]
         lines = rows.splitlines()
         if not lines or "local_address" not in lines[0]:
-            failure = "invalid socket table"
-            raise ValueError(failure)
+            raise ValueError("invalid socket table")
         for row in lines[1:]:
             c = row.split()
             local, port = c[1].split(":")
@@ -84,73 +61,59 @@ def listeners(tables: dict[str, str]) -> Iterator[tuple[str, str, int, int]]:
             yield proto, decode_address(local), int(port, 16), int(c[9])
 
 
-def verify(
-    scope: str, rows: Iterator[tuple[str, str, int, int]], owned: set[int]
-) -> None:
-    """Compare the observed listening sockets against the commissioned set."""
+def verify(scope, rows, owned):
     want = expected(scope)
     seen = set()
     for proto, ip, port, inode in rows:
         key = (proto, ip, port)
         if inode in owned:
             if key not in want or key in seen:
-                failure = "unexpected or duplicate owned listener"
-                raise ValueError(failure)
+                raise ValueError("unexpected or duplicate owned listener")
             seen.add(key)
         elif key in want or (
-            ip in ("::", ANY_ADDRESS)
+            ip in ("::", "0.0.0.0")
             and any(p == proto and n == port for p, _, n in want)
         ):
-            failure = "competing socket"
-            raise ValueError(failure)
+            raise ValueError("competing socket")
     if seen != want:
-        failure = "incomplete socket ownership"
-        raise ValueError(failure)
+        raise ValueError("incomplete socket ownership")
 
 
-def cri(*args: str) -> object:
-    """Run one read-only crictl query and return its decoded JSON."""
+def cri(*args):
     return json.loads(
         subprocess.check_output(["k3s", "crictl", *args], text=True, timeout=8)
     )
 
 
-def identity(uid: str) -> tuple[str, Path, str]:
-    """Pin the one running direct container behind the given pod uid."""
+def identity(uid):
     if not re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", uid):
-        failure = "invalid Kubernetes UID"
-        raise ValueError(failure)
-    containers = row_list(field_map(cri("ps", "-o", "json"))["containers"])
+        raise ValueError("invalid Kubernetes UID")
     ids = [
-        str(c["id"])
-        for c in containers
-        if field_map(c["labels"]).get("io.kubernetes.pod.uid") == uid
-        and field_map(c["labels"]).get("io.kubernetes.pod.namespace")
-        == "traefik-moscow"
-        and str(field_map(c["metadata"])["name"]) == "direct"
+        c["id"]
+        for c in cri("ps", "-o", "json")["containers"]
+        if c["labels"].get("io.kubernetes.pod.uid") == uid
+        and c["labels"].get("io.kubernetes.pod.namespace") == "traefik-moscow"
+        and c["metadata"]["name"] == "direct"
     ]
-    if len(ids) != SINGLETON_IDS:
-        failure = "expected one direct controller"
-        raise ValueError(failure)
-    inspected = field_map(cri("inspect", ids[0]))
-    s = field_map(inspected["status"])
-    pid = int(str(field_map(inspected["info"])["pid"]))
+    if len(ids) != 1:
+        raise ValueError("expected one direct controller")
+    o = cri("inspect", ids[0])
+    s = o["status"]
+    pid = int(o["info"]["pid"])
     proc = Path("/proc") / str(pid)
     if (
         s["id"] != ids[0]
         or s["state"] != "CONTAINER_RUNNING"
         or s["imageRef"] != IMAGE
-        or field_map(s["labels"]).get("io.kubernetes.pod.uid") != uid
-        or (proc / "ns/net").samefile("/proc/1/ns/net")
-        or (proc / "exe").readlink().name != "traefik"
+        or s["labels"].get("io.kubernetes.pod.uid") != uid
+        or not os.path.samefile(proc / "ns/net", "/proc/1/ns/net")
+        or Path(os.readlink(proc / "exe")).name != "traefik"
     ):
-        failure = "unexpected process, image or namespace"
-        raise ValueError(failure)
+        raise ValueError("unexpected process, image or namespace")
     return ids[0], proc, (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
 
 
-def verify_privileges(text: str) -> None:
-    """Reject any unexpected uid, gid, capability or no-new-privs drift."""
+def verify_privileges(text):
     fields = dict(line.split(":", 1) for line in text.splitlines() if ":" in line)
     if (
         any(fields[k].split() != ["65532"] * 4 for k in ("Uid", "Gid"))
@@ -160,12 +123,10 @@ def verify_privileges(text: str) -> None:
             int(fields[k], 16) != 0 for k in ("CapEff", "CapPrm", "CapInh", "CapAmb")
         )
     ):
-        failure = "unexpected direct controller privileges"
-        raise ValueError(failure)
+        raise ValueError("unexpected direct controller privileges")
 
 
-def inspect(scope: str, uid: str) -> None:
-    """Observe the owner twice without ever starting or stopping it."""
+def inspect(scope, uid):
     before = identity(uid)
     _, proc, _ = before
     for _ in range(2):
@@ -174,7 +135,7 @@ def inspect(scope: str, uid: str) -> None:
         owned = set()
         for fd in (proc / "fd").iterdir():
             try:
-                t = str(fd.readlink())
+                t = os.readlink(fd)
             except FileNotFoundError:
                 continue
             m = re.fullmatch(r"socket:\[(\d+)\]", t)
@@ -191,58 +152,47 @@ def inspect(scope: str, uid: str) -> None:
             owned,
         )
     if identity(uid) != before:
-        failure = "owner changed during observation"
-        raise ValueError(failure)
+        raise ValueError("owner changed during observation")
 
 
-def lookup() -> tuple[str, str, str]:
-    """Return the exact direct-owner sandbox id, pod uid and container id."""
+def lookup():
     rows = [
         r
-        for r in row_list(field_map(cri("pods", "-o", "json"))["items"])
+        for r in cri("pods", "-o", "json")["items"]
         if r["state"] == "SANDBOX_READY"
-        and str(field_map(r["metadata"])["namespace"]) == "traefik-moscow"
-        and field_map(r["labels"]).get("app.kubernetes.io/name")
-        == "moscow-direct-owner"
+        and r["metadata"]["namespace"] == "traefik-moscow"
+        and r["labels"].get("app.kubernetes.io/name") == "moscow-direct-owner"
     ]
-    if len(rows) != SINGLETON_IDS:
-        failure = "expected one direct-owner sandbox"
-        raise ValueError(failure)
+    if len(rows) != 1:
+        raise ValueError("expected one direct-owner sandbox")
     r = rows[0]
-    m = field_map(r["metadata"])
-    sid = str(r["id"])
-    uid = str(m["uid"])
+    m = r["metadata"]
+    sid = r["id"]
+    uid = m["uid"]
     if not re.fullmatch(
-        r"moscow-direct-owner-[a-z0-9]+-[a-z0-9]+", str(m["name"])
+        r"moscow-direct-owner-[a-z0-9]+-[a-z0-9]+", m["name"]
     ) or not re.fullmatch(r"[0-9a-f]{64}", sid):
-        failure = "invalid direct-owner identity"
-        raise ValueError(failure)
-    containers = row_list(
-        field_map(cri("ps", "--pod", sid, "-o", "json"))["containers"]
-    )
+        raise ValueError("invalid direct-owner identity")
+    containers = cri("ps", "--pod", sid, "-o", "json")["containers"]
     if (
-        len(containers) != SINGLETON_IDS
+        len(containers) != 1
         or containers[0]["podSandboxId"] != sid
-        or str(field_map(containers[0]["metadata"])["name"]) != "direct"
-        or field_map(containers[0]["labels"]).get("io.kubernetes.pod.uid") != uid
+        or containers[0]["metadata"]["name"] != "direct"
+        or containers[0]["labels"].get("io.kubernetes.pod.uid") != uid
     ):
-        failure = "ambiguous sandbox membership"
-        raise ValueError(failure)
-    return sid, uid, str(containers[0]["id"])
+        raise ValueError("ambiguous sandbox membership")
+    return sid, uid, containers[0]["id"]
 
 
-def claim_id(scope: str) -> str:
-    """Return the sandbox id that must never change across one inspection."""
+def claim_id(scope):
     first = lookup()
     inspect(scope, first[1])
     if identity(first[1])[0] != first[2] or lookup() != first:
-        failure = "direct sandbox changed"
-        raise ValueError(failure)
+        raise ValueError("direct sandbox changed")
     return first[0]
 
 
-def require_serving_lock(proc: Path, policy: dict[str, object]) -> None:
-    """Verify the commissioned lifetime interlock is held by this exact owner."""
+def require_serving_lock(proc, policy):
     host = Path("/var/lib/homelab-vpn-transit/port-owner/serving.lock")
     info = host.lstat()
     if (
@@ -260,11 +210,12 @@ def require_serving_lock(proc: Path, policy: dict[str, object]) -> None:
             info.st_ino,
         )
     ):
-        failure = "Direct process does not own the commissioned lifetime interlock"
-        raise ValueError(failure)
+        raise ValueError(
+            "Direct process does not own the commissioned lifetime interlock"
+        )
 
 
-def live_receipt(policy: dict[str, object] | None = None) -> dict[str, object]:
+def live_receipt(policy=None):
     """Positive same-boot evidence, not an instruction to stop the sandbox."""
     first = lookup()
     cid, proc, start = identity(first[1])
@@ -274,8 +225,7 @@ def live_receipt(policy: dict[str, object] | None = None) -> dict[str, object]:
     if policy is not None:
         require_serving_lock(proc, policy)
     if cid != first[2] or lookup() != first or identity(first[1]) != (cid, proc, start):
-        failure = "unstable direct owner"
-        raise ValueError(failure)
+        raise ValueError("unstable direct owner")
     return {
         "boot": Path("/proc/sys/kernel/random/boot_id").read_text().strip(),
         "sid": first[0],
@@ -286,8 +236,8 @@ def live_receipt(policy: dict[str, object] | None = None) -> dict[str, object]:
     }
 
 
-def cri_time_ns(value: object) -> int:
-    """Crictl emits UTC RFC3339Nano, while some CRI projections use integer ns."""
+def cri_time_ns(value):
+    """crictl emits UTC RFC3339Nano, while some CRI projections use integer ns."""
     if type(value) is int or (
         type(value) is str and re.fullmatch(r"[0-9]{1,19}", value)
     ):
@@ -296,69 +246,61 @@ def cri_time_ns(value: object) -> int:
         r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z", str(value)
     )
     if not match:
-        failure = "unsupported CRI time"
-        raise ValueError(failure)
+        raise ValueError("unsupported CRI time")
     second = datetime.datetime.strptime(match[1], "%Y-%m-%dT%H:%M:%S").replace(
-        tzinfo=datetime.UTC
+        tzinfo=datetime.timezone.utc
     )
     return int(second.timestamp()) * 1_000_000_000 + int((match[2] or "").ljust(9, "0"))
 
 
-def verify_exit(receipt: dict[str, object]) -> None:
+def verify_exit(receipt):
     """Prove death of the specific formerly serving process, never of its replacements."""
+    _verify_container_exit(receipt, IMAGE, "direct", "traefik-moscow")
+
+
+def verify_nl_writer_exit(receipt):
+    """Necessary evidence only: neither replacement exclusion nor a native grant."""
+    _verify_container_exit(receipt, NL_WRITER_IMAGE, "primary", "x-ui")
+
+
+def _verify_container_exit(receipt, image, name, namespace):
     cid = receipt["cid"]
     if (
         receipt["boot"] != Path("/proc/sys/kernel/random/boot_id").read_text().strip()
-        or not all(
-            re.fullmatch(r"[a-f0-9]{64}", str(receipt[k])) for k in ("cid", "sid")
-        )
+        or not all(re.fullmatch(r"[a-f0-9]{64}", receipt[k]) for k in ("cid", "sid"))
         or type(receipt["pid"]) is not int
         or receipt["pid"] <= 1
-        or not re.fullmatch(r"[0-9]+", str(receipt["start"]))
+        or not re.fullmatch(r"[0-9]+", receipt["start"])
     ):
-        failure = "invalid or cross-boot direct receipt"
-        raise ValueError(failure)
+        raise ValueError("invalid or cross-boot direct receipt")
 
-    def terminal() -> object:
-        """Return the durable exit timestamp after proving the container died."""
+    def terminal():
         rows = [
             r
-            for r in row_list(
-                field_map(cri("ps", "-a", "--pod", str(receipt["sid"]), "-o", "json"))[
-                    "containers"
-                ]
-            )
+            for r in cri("ps", "-a", "--pod", receipt["sid"], "-o", "json")[
+                "containers"
+            ]
             if r["id"] == cid
         ]
-        if len(rows) != SINGLETON_IDS or rows[0]["podSandboxId"] != str(receipt["sid"]):
-            failure = "old container/sandbox association unavailable"
-            raise ValueError(failure)
-        status = field_map(field_map(cri("inspect", str(cid)))["status"])
-        labels = field_map(status["labels"])
+        if len(rows) != 1 or rows[0]["podSandboxId"] != receipt["sid"]:
+            raise ValueError("old container/sandbox association unavailable")
+        status = cri("inspect", cid)["status"]
+        labels = status["labels"]
         if (
             status["id"] != cid
             or status["state"] != "CONTAINER_EXITED"
-            or status["imageRef"] != IMAGE
-            or str(field_map(status["metadata"])["name"]) != "direct"
+            or status["imageRef"] != image
+            or status["metadata"]["name"] != name
             or labels.get("io.kubernetes.pod.uid") != receipt["uid"]
-            or labels.get("io.kubernetes.pod.namespace") != "traefik-moscow"
+            or labels.get("io.kubernetes.pod.namespace") != namespace
             or not 0
             < cri_time_ns(status["startedAt"])
             <= cri_time_ns(status["finishedAt"])
         ):
-            failure = "no matching terminal CRI receipt"
-            raise ValueError(failure)
+            raise ValueError("no matching terminal CRI receipt")
         return status["finishedAt"]
 
     end = terminal()
-    scan_survivors(receipt, str(cid))
-    if terminal() != end:
-        failure = "terminal evidence changed"
-        raise ValueError(failure)
-
-
-def scan_survivors(receipt: dict[str, object], cid: str) -> None:
-    """Fail if the exited container id or its original pid still appears alive."""
     for proc in Path("/proc").iterdir():
         if not proc.name.isdecimal():
             continue
@@ -368,19 +310,20 @@ def scan_survivors(receipt: dict[str, object], cid: str) -> None:
                 and (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
                 == receipt["start"]
             ):
-                failure = "previous process or cgroup survives"
-                raise ValueError(failure)
+                raise ValueError("previous process or cgroup survives")
         except FileNotFoundError:
             if proc.exists():
                 raise
+    if terminal() != end:
+        raise ValueError("terminal evidence changed")
 
 
-def parent_owns_barrier(lines: list[str], pid: int, dev: int, ino: int) -> bool:
-    """Check a blocked request or lock in another process is not our transaction."""
+def parent_owns_barrier(lines, pid, dev, ino):
+    """A blocked request or a lock in another process is not our transaction."""
     for row in lines:
         fields = row.split()
         if (
-            len(fields) != BARRIER_FIELD_COUNT
+            len(fields) != 8
             or fields[1:5] != ["FLOCK", "ADVISORY", "WRITE", str(pid)]
             or fields[6:] != ["0", "EOF"]
         ):
@@ -395,40 +338,34 @@ def parent_owns_barrier(lines: list[str], pid: int, dev: int, ino: int) -> bool:
     return False
 
 
-def waiting_receipt(
-    previous: dict[str, object], policy: dict[str, object]
-) -> dict[str, object]:
+def waiting_receipt(previous, policy):
     """Under the host admission barrier, pin the exact waiting exec successor."""
     verify_exit(previous)
     directory = Path("/var/lib/homelab-vpn-transit/port-owner")
     gate = Path("/usr/local/libexec/vpn-direct-gate")
     lock = directory / "admission.lock"
 
-    def snapshot() -> dict[str, object]:
-        """Pin the exact waiting exec successor under the admission barrier."""
+    def snapshot():
         sid, uid, cid = lookup()
         if (
             (sid, uid) != (previous["sid"], previous["uid"])
             or cid == previous["cid"]
             or not re.fullmatch(r"[a-f0-9]{64}", cid)
         ):
-            failure = "not an exact same-sandbox replacement"
-            raise ValueError(failure)
-        row = field_map(cri("inspect", cid))
-        status = field_map(row["status"])
-        pid = int(str(field_map(row["info"])["pid"]))
+            raise ValueError("not an exact same-sandbox replacement")
+        row = cri("inspect", cid)
+        status = row["status"]
+        pid = int(row["info"]["pid"])
         if (
             pid <= 1
             or status["id"] != cid
             or status["state"] != "CONTAINER_RUNNING"
-            or status["imageRef"] != IMAGE
-            or str(field_map(status["metadata"])["name"]) != "direct"
-            or field_map(status["labels"]).get("io.kubernetes.pod.namespace")
-            != "traefik-moscow"
-            or field_map(status["labels"]).get("io.kubernetes.pod.uid") != uid
+            or status["imageRef"] != image
+            or status["metadata"]["name"] != name
+            or status["labels"].get("io.kubernetes.pod.namespace") != "traefik-moscow"
+            or status["labels"].get("io.kubernetes.pod.uid") != uid
         ):
-            failure = "replacement runtime identity mismatch"
-            raise ValueError(failure)
+            raise ValueError("replacement runtime identity mismatch")
         proc = Path("/proc", str(pid))
         owner = proc / "root/run/vpn-owner"
         exe = proc / "exe"
@@ -456,8 +393,7 @@ def waiting_receipt(
             or hashlib.sha256(exe.read_bytes()).hexdigest() != policy["sha256"]
             or any(os.path.lexists(owner / name) for name in ("direct", "cluster"))
         ):
-            failure = "replacement is not behind the commissioned gate"
-            raise ValueError(failure)
+            raise ValueError("replacement is not behind the commissioned gate")
         return {
             "boot": previous["boot"],
             "sid": sid,
@@ -469,14 +405,8 @@ def waiting_receipt(
 
     first = snapshot()
     if snapshot() != first:
-        failure = "waiting replacement changed"
-        raise ValueError(failure)
+        raise ValueError("waiting replacement changed")
     return first
-
-
-def emit(payload: object) -> None:
-    """Write one line of machine-readable output exactly like print would."""
-    sys.stdout.write(f"{payload}\n")
 
 
 if __name__ == "__main__":
@@ -485,32 +415,24 @@ if __name__ == "__main__":
     p.add_argument("uid")
     a = p.parse_args()
     if a.scope == "public" and a.uid == "locked-live-receipt":
-        emit(json.dumps(live_receipt(cast("dict[str, object]", json.load(sys.stdin)))))
+        print(json.dumps(live_receipt(json.load(sys.stdin))))
         raise SystemExit(0)
     if a.scope == "public" and a.uid == "live-receipt":
-        emit(json.dumps(live_receipt()))
+        print(json.dumps(live_receipt()))
         raise SystemExit(0)
     if a.scope == "public" and a.uid == "waiting-receipt":
-        evidence = cast("dict[str, object]", json.load(sys.stdin))
-        emit(
-            json.dumps(
-                waiting_receipt(
-                    field_map(evidence["previous"]),
-                    field_map(evidence["policy"]),
-                )
-            )
-        )
+        evidence = json.load(sys.stdin)
+        print(json.dumps(waiting_receipt(evidence["previous"], evidence["policy"])))
         raise SystemExit(0)
     if a.scope == "public" and a.uid == "exit-receipt":
-        detail = cast("dict[str, object]", json.load(sys.stdin))
+        detail = json.load(sys.stdin)
         verify_exit(detail)
-        emit("exact previous direct process exited")
+        print("exact previous direct process exited")
         raise SystemExit(0)
     if a.uid == "claim-id":
-        emit(claim_id(a.scope))
+        print(claim_id(a.scope))
         raise SystemExit(0)
     inspect(a.scope, a.uid)
-    emit(
-        "exact direct socket owner verified; CNI, authenticated wire and "
-        "fencing evidence separate"
+    print(
+        "exact direct socket owner verified; CNI, authenticated wire and fencing evidence separate"
     )

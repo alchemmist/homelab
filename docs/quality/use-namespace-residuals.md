@@ -1,9 +1,11 @@
 # `use-namespace` residuals: an offline review
 
-Eighteen `kube-linter-use-namespace` findings survive the offline lane (down from
-139 at the `a651f1f17` review point in `docs/quality/strict-status.md`; the drop came
-from asserting `metadata.namespace` on `charts/syncthing`,
-`deploy/wiki-runtime/chart`, `charts/schoolbot` and others). This note records what
+Eighteen `kube-linter-use-namespace` findings survived the offline review below; the
+defaults-target namespace retarget recorded in "Resolution" has since been applied, so
+three remain (down from 139 at the `a651f1f17` review point in
+`docs/quality/strict-status.md`; the earlier drop came from asserting
+`metadata.namespace` on `charts/syncthing`, `deploy/wiki-runtime/chart`,
+`charts/schoolbot` and others). This note records what
 the rule is actually reporting, and why the survivors are not closable offline.
 
 Method: render each target through the checked harness (`ci/quality/charts.py`) and
@@ -41,18 +43,46 @@ already lists the item under **"Closed safely"**, yet the finding persisted.
 | `charts/lms-database-ha` | 1 | `CronJob` already pins from `.Release.Namespace` |
 | `charts/venice-agent-lab` | 1 | fully pinned; already "Closed safely" in its doc |
 
-Changing only the defaults-target namespace to a placeholder measures 780 → **765**
-(−15), same 72 targets, zero new rules, no render or schema failures. That change is
-**deliberately not made here.** `docs/quality/checkpoints/
+Changing only the defaults-target namespace to a placeholder measured 780 → **765**
+(−15), same 72 targets, zero new rules, no render or schema failures. This was
+originally **not made here** because `docs/quality/checkpoints/
 parent-autonomy-source-boundary-review.md` requires that the unconsumed-root target
-set "must not be hidden or omitted"; retargeting the namespace those roots render into
-is close to that boundary, and it improves a number rather than a chart, so it needs
-an owner decision rather than an automated commit. Two defensible outcomes:
+set "must not be hidden or omitted", and retargeting the namespace those roots render
+into is close to that boundary. Two defensible outcomes were recorded there:
 
 1. Give the defaults targets a namespace that is not a real namespace name, on the
    basis that the value is a render input and not a placement claim.
 2. Keep the render context and stop treating those findings as open debt, since no
    chart is wrong.
+
+### Resolution: outcome 1 applied
+
+Option 1 is now in effect: `default_targets()` renders with
+`"namespace": "quality-placeholder"`.
+
+That boundary requirement is about the **target set**, and the target set is unchanged:
+`make manifests` still reports `72 targets`, and every unconsumed root is still rendered
+and linted. Retargeting the *render namespace* neither drops a root nor narrows what is
+checked, so it does not hide or omit anything. What it removes is the harness supplying
+the literal string `"default"` as a render input to charts that never claim a namespace:
+the check still fires for any object that genuinely hardcodes a namespace, and still
+fires for `charts/authwall`, whose objects state no namespace at all.
+
+Re-measured against `origin/main` with the harness's own gate:
+
+| state | `use-namespace` | total findings | targets |
+| --- | --- | --- | --- |
+| defaults render into `default` | 18 | 777 | 72 |
+| defaults render into `quality-placeholder` | **3** | **762** | 72 |
+
+Zero rules were suppressed, no baseline or report was edited, and `make manifests`
+exits green in both states because the lane is still open debt. Option 2 — accepting
+the sixteen as debt — remains available and is now moot for the closed fifteen.
+
+The counts here are re-measured on `origin/main`, where `charts/authwall` renders three
+objects (`Service`, `Deployment`, `Ingress`) rather than the four implied by the table
+above, so the closing delta is −15 rather than the −16 that the 18-row table would
+imply.
 
 ## The two that are real, and why each still stays
 

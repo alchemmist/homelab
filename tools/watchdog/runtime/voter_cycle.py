@@ -2,10 +2,60 @@
 
 import json
 import os
+import re
 import secrets
 import time
+from pathlib import Path
 
 import relay as r
+
+
+def native_socket_owned(rows, pid, address, port):
+    """Require one exact local endpoint and one kernel-reported PID (ss -Hlnpt/u)."""
+    if len(rows) != 1:
+        return False
+    fields = rows[0].split(None, 5)
+    return (
+        len(fields) == 6
+        and fields[3] == f"{address}:{port}"
+        and re.findall(r"\bpid=(\d+),", fields[5]) == [str(pid)]
+    )
+
+
+def native_owner(policy, executable, address):
+    """Read-only acceptance predicate shared by the entrypoint and its rehearsal."""
+    from direct_sockets import parent_owns_barrier
+
+    def identity():
+        pid = int(
+            r.run(
+                ["systemctl", "show", r.NATIVE, "--value", "-p", "MainPID"]
+            ).stdout.strip()
+        )
+        if pid <= 1:
+            raise RuntimeError("Invalid native MainPID")
+        proc = Path("/proc", str(pid))
+        start = (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+        if not (proc / "exe").samefile(executable) or not parent_owns_barrier(
+            Path("/proc/locks").read_text().splitlines(),
+            pid,
+            policy["owner_device"],
+            policy["owner_inode"],
+        ):
+            raise RuntimeError("Native executable or lifetime lock mismatch")
+        return pid, start
+
+    before = identity()
+    for proto, ports in [("t", r.TCP), ("u", r.UDP)]:
+        for port in ports:
+            rows = r.run(
+                ["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]
+            ).stdout.splitlines()
+            if not native_socket_owned(rows, before[0], address, port):
+                raise RuntimeError("Native socket mismatch")
+    if identity() != before:
+        raise RuntimeError("Native process changed during socket census")
+    return str(before[0])
 
 
 def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):

@@ -1,7 +1,6 @@
 """One fault-injection VM cycle. No production entrypoint or fallback to worker fencing."""
 
 import fcntl
-import hashlib
 import hmac
 import os
 import secrets
@@ -9,7 +8,6 @@ import socket
 import sys
 import time
 from pathlib import Path
-
 
 LAB = Path("/run/relay-timer-test")
 PUBLIC = "91.189.82.238"
@@ -95,42 +93,13 @@ def tick():
             return record
 
         def native_pid(self):
-            pid = r.run(
-                ["systemctl", "show", r.NATIVE, "--value", "-p", "MainPID"]
-            ).stdout.strip()
-            if (
-                not pid.isdigit()
-                or int(pid) <= 1
-                or not Path("/proc", pid, "exe").samefile(
-                    "/run/cri-xray/app/bin/xray-linux-arm64"
-                )
-            ):
-                raise RuntimeError("unexpected native executable")
-            for proto, ports in [("t", r.TCP), ("u", r.UDP)]:
-                for port in ports:
-                    rows = r.run(
-                        ["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]
-                    ).stdout.splitlines()
-                    if (
-                        len(rows) != 1
-                        or f"pid={pid}," not in rows[0]
-                        or f"{PUBLIC}:{port}" not in rows[0]
-                    ):
-                        raise RuntimeError("native socket mismatch")
-            policy = self.config["direct_voter_gate"]
-            if "owner_inode" in policy:
-                from direct_sockets import parent_owns_barrier
+            from voter_cycle import native_owner
 
-                if not parent_owns_barrier(
-                    Path("/proc/locks").read_text().splitlines(),
-                    int(pid),
-                    policy["owner_device"],
-                    policy["owner_inode"],
-                ):
-                    raise RuntimeError(
-                        "Native process does not own the lifetime interlock"
-                    )
-            return pid
+            return native_owner(
+                self.config["direct_voter_gate"],
+                "/run/cri-xray/app/bin/xray-linux-arm64",
+                PUBLIC,
+            )
 
     with (r.ROOT / "lock").open("a") as lock:
         try:
