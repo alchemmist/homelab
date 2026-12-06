@@ -717,3 +717,13 @@ peers and acknowledged Kubernetes return 3.336 s including preflight, gaps
 1.309/1.305 s. Same voter PID, native inactive at end, no coordinator claim,
 return-released in archived journal. Guest stopped after inspection. Earlier
 uncertain guests were not replayed. Production has not been switched.
+
+Pre-withdrawal production baseline, unchanged NL Pod: six prescheduled HOME
+WG/AWG pairs ten seconds apart, alternating protocol order. Each peer was
+fresh and used the normal Moscow endpoint, 3-second HTTPS limit, TLS and NL
+egress/host checks. WG accepted 3/6; AWG 4/6. Both failed rounds 1 and 2;
+round 3 only AWG passed; both passed rounds 4–6. All five failed samples had
+no fresh handshake at inspection, no completed TCP connection, HTTP 000 and
+zero response bytes. Every accepted sample completed HTTPS 200 with NL egress.
+Last-round success is not a cutover gate. This isolates the observed failure
+stage, not the failing hop or owner. No service, route or policy change.
