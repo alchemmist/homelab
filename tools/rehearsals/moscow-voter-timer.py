@@ -79,8 +79,13 @@ def tick():
 
         def _held_replacement(self, old):
             record = super()._held_replacement(old)
-            if self.state["mode"] == "native" and (LAB / "interrupt-held").is_file():
-                # Exact pre-mutation boundary, after the real CRI checks.
+            if (
+                self.state["mode"] == "native" and (LAB / "interrupt-held").is_file()
+            ) or (
+                self.state["mode"] == "voter-stopping-native"
+                and (LAB / "interrupt-stopped").is_file()
+            ):
+                # Pause after the actual waiter proof, at the selected boundary.
                 (LAB / "held-ready").touch(exist_ok=False)
                 deadline = time.monotonic() + 15
                 while not (LAB / "held-release").exists():

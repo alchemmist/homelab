@@ -897,7 +897,8 @@ class Controller:
             self.receipt("voter-direct-return-accepted", sandbox=sandbox, replacement=waiting)
         except Exception:
             self.revoke_direct()
-            self.save(mode="voter-return-needs-inspection", healthy=False)
+            self.save(mode="voter-return-needs-inspection", healthy=False,
+                      interrupted_phase=self.state.get("mode"))
             raise
 
     def _cold_handoff(self, lock: subprocess.Popen[bytes]) -> None:

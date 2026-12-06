@@ -472,3 +472,15 @@ LOCKED. No claim cleared to permit another transfer. Fixture resources removed
 only at teardown after stopping the scheduler and owners. Process polling is
 not a distributed atomic commit; no assertion that later disconnects cannot
 interrupt service or that an ambiguous claim may be cleared automatically.
+
+Post-stop coordinator loss (`--interrupt-stopped-claim`): interrupted the same
+acknowledged SSH session only after native stopped, all sockets were released,
+and the waiting replacement was reverified, but before granting direct. This
+case really lost service: old native PID gone, public TCP/443 explicitly
+refused, neither permit present, no direct acceptance. State records
+`voter-return-needs-inspection`, `healthy=false`, and the interrupted phase
+`voter-stopping-native`; the next timer invocation did not replay the transfer.
+Exact claim persisted and a second session was refused. Same voting K3s PID,
+new API write succeeded. No automatic claim removal or native restart; fixture
+teardown is not recovery proof. This differs from a pre-stop disconnect where
+native is still serving, despite the identical need for transaction inspection.

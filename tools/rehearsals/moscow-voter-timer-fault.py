@@ -182,9 +182,12 @@ if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
 s = wait(lambda s: s.get("mode") == "native")
 tn = time.monotonic()
 run(*k, "create", "cm", "timer-native-write", "--from-literal=value=native-active")
-if sys.argv[1:] == ["--interrupt-held-claim"]:
+post_stop = sys.argv[1:] == ["--interrupt-stopped-claim"]
+if sys.argv[1:] == ["--interrupt-held-claim"] or post_stop:
     lab = pathlib.Path("/run/relay-timer-test")
-    (lab / "interrupt-held").touch(exist_ok=False)
+    (lab / ("interrupt-stopped" if post_stop else "interrupt-held")).touch(
+        exist_ok=False
+    )
     native = s["native_pid"]
     c = r.Controller()
     marker = c.marker.read_bytes()
@@ -236,26 +239,72 @@ if sys.argv[1:] == ["--interrupt-held-claim"]:
         and os.path.samestat(st, claim.stat())
         and claim.read_bytes() == b"socrat-4\n"
     )
-    assert (
-        run("systemctl", "show", r.NATIVE, "--value", "-p", "MainPID") == native
-        and c.marker.read_bytes() == marker
-        and not os.path.lexists(c.direct_permit)
-    )
-    run(
-        "ip",
-        "netns",
-        "exec",
-        "voter-udp",
-        "python3",
-        "-I",
-        "/tmp/moscow-wireguard-peer.py",
-    )
+    assert c.marker.read_bytes() == marker and not os.path.lexists(c.direct_permit)
+    if post_stop:
+        import errno
+
+        def closed():
+            assert (
+                status()["mode"] == "voter-return-needs-inspection"
+                and status()["interrupted_phase"] == "voter-stopping-native"
+                and status()["healthy"] is False
+            )
+            assert (
+                not r.active(r.NATIVE) and not pathlib.Path(f"/proc/{native}").exists()
+            )
+            assert not os.path.lexists(c.permit) and not os.path.lexists(
+                c.direct_permit
+            )
+            c.released()
+            with socket.socket() as sock:
+                sock.settimeout(2)
+                assert sock.connect_ex(("91.189.82.238", 443)) == errno.ECONNREFUSED
+
+        closed()
+
+        # Observe a subsequent timer invocation without granting or repairing anything.
+        def invocation():
+            return run(
+                "systemctl",
+                "show",
+                "exit-watch.service",
+                "--value",
+                "-p",
+                "ExecMainStartTimestampMonotonic",
+            )
+
+        previous = invocation()
+        wait(lambda _: int(invocation()) > int(previous))
+        closed()
+        assert (
+            os.path.samestat(st, claim.stat()) and claim.read_bytes() == b"socrat-4\n"
+        )
+        run(
+            *k,
+            "create",
+            "cm",
+            "interrupted-return-api-write",
+            "--from-literal=value=held",
+        )
+    else:
+        assert run("systemctl", "show", r.NATIVE, "--value", "-p", "MainPID") == native
+        run(
+            "ip",
+            "netns",
+            "exec",
+            "voter-udp",
+            "python3",
+            "-I",
+            "/tmp/moscow-wireguard-peer.py",
+        )
     assert not list(root.glob("*voter-direct-return-accepted.json"))
     assert (
         run("systemctl", "show", "relay-voter-lab", "--value", "-p", "MainPID") == pid
     )
     print(
-        "Lost acknowledged SSH claim after waiter proof: same native owner serving both tunnels; durable claim unchanged, second session denied, inspection required"
+        "Lost claim after native stop: ports released, TCP refused, grants closed across another tick, durable claim retained and API writable"
+        if post_stop
+        else "Lost acknowledged SSH claim after waiter proof: same native owner serving both tunnels; durable claim unchanged, second session denied, inspection required"
     )
     sys.exit(0)
 if coordinator_loss:
