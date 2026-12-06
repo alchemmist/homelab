@@ -1,7 +1,7 @@
 [Unit]
 Description=NL workload-only native 3x-ui (live exec admission required)
 After=network-online.target
-ConditionPathIsSocket=/var/lib/homelab-vpn-owner/native-admission.sock
+ConditionPathExists=/var/lib/homelab-vpn-owner/native-admission.sock
 ConditionPathExists=!/var/lib/homelab-vpn-owner/writer-cluster
 ConditionPathExists=/var/lib/homelab-vpn-owner/writer-cluster.held
 

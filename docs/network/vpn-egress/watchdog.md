@@ -259,3 +259,13 @@ SO_PEERCRED, MainPID/start, pinned gate and exclusive flock before EXEC;
 same process, synthetic DB descriptor and lifetime flock after EXEC. The
 service and root were removed. The coordinator liveness and old Pod retirement
 inputs were fixtures, not a production ownership claim.
+
+Installed the separate static `homelab-vpn-workload-primary.service` on NL;
+the legacy fenced service and watchdog do not reference or start it. The
+controller requires the legacy unit masked before commissioning an actual
+workload start. No boot target, automatic restart or native admission socket
+was enabled. This systemd ignored ConditionPathIsSocket: the initial negative
+test instead failed at 226/NAMESPACE before executing the launcher. Replaced
+that directive with ConditionPathExists; a missing socket now skips the unit
+(ConditionResult=no, inactive, MainPID=0). The mandatory socket bind and the
+launcher's lock/peer protocol still apply; existence is not an exec grant.
