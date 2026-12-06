@@ -293,7 +293,12 @@ class GitHub:
         self.allow_issue_creation = allow_issue_creation
 
     def request(self, method: str, path: str, body: object = None) -> object:
-        """Call one reviewed repository API path with a scoped bearer token."""
+        """Call one reviewed repository API path with a scoped bearer token.
+
+        GET transport failures remap to bounded read errors regardless of
+        any transport envelope; writes retain finite failure and
+        ambiguous-intent reconciliation rules.
+        """
         if not path.startswith("/") or ".." in path or "://" in path:
             msg = "INVALID_GITHUB_PATH"
             raise Failure(msg)
@@ -320,9 +325,10 @@ class GitHub:
                 body,
             )
         except Failure as failure:
-            # Semantic GitHub GET only, regardless of any transport envelope.
-            # Writes retain finite failure/ambiguous-intent reconciliation rules.
-            if method == "GET" and failure.code in {"UPSTREAM_TIMEOUT", "UPSTREAM_NETWORK_ERROR"}:
+            if method == "GET" and failure.code in {
+                "UPSTREAM_TIMEOUT",
+                "UPSTREAM_NETWORK_ERROR",
+            }:
                 msg = (
                     "GITHUB_READ_TIMEOUT"
                     if failure.code == "UPSTREAM_TIMEOUT"
@@ -356,7 +362,13 @@ class GitHub:
                 raise Failure(msg)
 
     def issues(self, state: str = "open") -> list[dict[str, object]]:
-        """Return a stable, sorted snapshot of open SPI issues."""
+        """Return a stable, sorted snapshot of open SPI issues.
+
+        Catalog size is not a per-model-request budget: pagination, response
+        sizes and the caller's absolute deadline remain bounded, while
+        fingerprints must cover every open SPI, including catalogs larger
+        than 120.
+        """
         typed: list[dict[str, object]] = []
         for x in self.pages("/issues?state=" + state + "&sort=created&direction=asc"):
             if not isinstance(x, dict) or not isinstance(x.get("title"), str):
@@ -379,9 +391,6 @@ class GitHub:
         if len({_issue_number(x) for x in result}) != len(result):
             msg = "GITHUB_SNAPSHOT_UNSTABLE"
             raise Failure(msg, retry_after=15)
-        # Catalog size is not a per-model-request budget. Pagination, response
-        # sizes and the caller's absolute deadline remain bounded; fingerprints
-        # must cover every open SPI, including catalogs larger than 120.
         return sorted(result, key=_issue_number)
 
     def comments(self, number: int) -> list[object]:
@@ -445,10 +454,13 @@ class GitHub:
         return digest([(_issue_number(x), x["updated_at"]) for x in first])
 
     def snapshot(self) -> list[object]:
-        """Collect every open SPI with bounded bodies and recent comments."""
-        # One attempt only: no unbounded inline retries during repository churn.
+        """Collect every open SPI with bounded bodies and recent comments.
+
+        One attempt only; no unbounded inline retries during repository
+        churn. Title, root analysis and bounded latest comments are kept
+        so an issue is never silently dropped.
+        """
         issues = self.issues()
-        # Title, root analysis and bounded latest comments: never silently drop an issue.
         result: list[object] = []
         for x in issues:
             comments = (
@@ -535,7 +547,11 @@ class GitHub:
         return matches[0]
 
     def reconcile(self, marker: str, number: int = 0) -> int:
-        """Return the trusted issue/comment number carrying ``marker``, else 0."""
+        """Return the trusted issue/comment number carrying ``marker``, else 0.
+
+        Closed issues are considered only to reconcile an ambiguous previous
+        write, never for semantic matching a new incident.
+        """
         from evidence_bundle import trusted_comment
 
         if number:
@@ -547,8 +563,6 @@ class GitHub:
                 )
                 else 0
             )
-        # Closed issues are considered ONLY to reconcile an ambiguous previous write,
-        # never for semantic matching a new incident.
         return next(
             (
                 _issue_number(x)
@@ -570,14 +584,17 @@ class Model:
         min_interval: int = 21,
         store: Store | None = None,
     ) -> None:
-        """Bind the transport, key and optional shared durable admission store."""
+        """Bind the transport, key and optional shared durable admission store.
+
+        Production explicitly passes the worker Store; standalone instances
+        share the same configured PVC database, not an instance-local rate
+        limiter.
+        """
         self.http = http
         self.key = key
         self.base = base
         self.min_interval = min_interval
         self.last_request: float = 0
-        # Production explicitly passes the worker Store. Standalone instances share
-        # the same configured PVC database, not an instance-local rate limiter.
         self.store: Store | None = store
         from local_token_counter import configured_counter
 
@@ -585,7 +602,10 @@ class Model:
 
     @staticmethod
     def analysis_reference_ids(data: object) -> list[str] | None:
-        """Return the sorted artifact allowlist exposed to the model, if any."""
+        """Return the sorted artifact allowlist exposed to the model, if any.
+
+        Legacy calls without an artifact bundle get no allowlist.
+        """
         evidence = (
             cast("dict[str, object]", data).get("evidence") if isinstance(data, dict) else None
         )
@@ -594,7 +614,7 @@ class Model:
             if isinstance(evidence, dict)
             else None
         )
-        if context is None:  # Legacy calls without an artifact bundle.
+        if context is None:
             return None
         if not isinstance(context, dict) or not isinstance(context.get("index"), list):
             msg = "LLM_INVALID_EVIDENCE_CONTEXT"
@@ -674,12 +694,17 @@ class Model:
 
     @staticmethod
     def reservation(body: dict[str, object]) -> int:
-        """Reserve the conservative byte bound of one chat request."""
-        # qwen-byte-bound-v1: validated against the deployed revision's NFC +
-        # ByteLevel BPE and text-only, two-message, thinking-disabled template.
-        # Count actual content, NOT HTTP JSON escaping. BPE merges cannot
-        # increase the pre-merge byte count. Schema is charged separately even
-        # though vLLM guided decoding does not insert it in the prompt.
+        """Reserve the conservative byte bound of one chat request.
+
+        qwen-byte-bound-v1 is validated against the deployed revision's NFC
+        + ByteLevel BPE and text-only, two-message, thinking-disabled
+        template. Actual content is counted, not HTTP JSON escaping; BPE
+        merges cannot increase the pre-merge byte count. The schema is
+        charged separately even though vLLM guided decoding does not insert
+        it in the prompt. The rendered fixed template contributes <128
+        bytes including the generation prefix, so 256 is a conservative
+        doubled byte bound, not chars/4.
+        """
         messages = body.get("messages", [])
         contents: list[str] = []
         if (
@@ -698,13 +723,13 @@ class Model:
             contents.append(cast("str", message["content"]))
         content = sum(len(unicodedata.normalize("NFC", item).encode("utf-8")) for item in contents)
         schema_bytes = len(json.dumps(body["response_format"], ensure_ascii=False).encode("utf-8"))
-        # Rendered fixed template contributes <128 bytes (including generation
-        # prefix); 256 is a conservative doubled byte bound, not chars/4.
         return content + schema_bytes + 256 + cast("int", body["max_tokens"])
 
     def budget_reservation(self, body: dict[str, object]) -> int:
-        """Reserve through the configured tokenizer or the static byte bound."""
-        # Oversize is a bounded probe result, not a transport exception.
+        """Reserve through the configured tokenizer or the static byte bound.
+
+        Oversize is a bounded probe result, not a transport exception.
+        """
         return self.counter.reservation(body) if self.counter else self.reservation(body)
 
     @staticmethod
@@ -713,7 +738,10 @@ class Model:
 
         Lists/dict keys (including every candidate/artifact identity) survive.
         Large scalar text has local byte count/digest and unreviewed metadata.
-        Reference/identity/limitation fields are not excerpted.
+        Reference/identity/limitation fields are not excerpted. Structural
+        compaction already bounded repetitions: table cell identities are
+        never excerpted, label dictionary decoding is never corrupted, and
+        payload.redact still visits all cells for value sanitization.
         """
         protected = {
             "id",
@@ -742,9 +770,6 @@ class Model:
         def visit(item: object, key: str = "") -> object:
             if key in protected:
                 return item
-            # Structural compaction already bounded repetitions. Never excerpt
-            # table cell identities or corrupt label dictionary decoding. Final
-            # payload.redact still visits all cells for value sanitization.
             if isinstance(item, dict) and item.get("format") == "observed_metric_table_v1":
                 return item
             if isinstance(item, dict):
@@ -825,7 +850,11 @@ class Model:
 
     @staticmethod
     def _validated_choice(response: object, schema: dict[str, object], data: object) -> object:
-        """Validate one completion payload against the strict response schema."""
+        """Validate one completion payload against the strict response schema.
+
+        Reference-rejection logging uses counts only: never response/fact
+        text or references.
+        """
         if not isinstance(response, dict):
             msg = "INVALID_MODEL_SCHEMA"
             raise Failure(msg)
@@ -857,7 +886,6 @@ class Model:
                 missing += not refs
                 unknown += len(refs - allowed)
             if missing or unknown:
-                # Counts only: never log response/fact text or references.
                 logging.getLogger(__name__).warning(
                     "analysis_reference_rejected %s",
                     json.dumps(
@@ -875,7 +903,16 @@ class Model:
         return value
 
     def call(self, task: str, data: object, schema: dict[str, object], deadline: float) -> object:
-        """Run (at most) two bounded completions and validate against ``schema``."""
+        """Run (at most) two bounded completions and validate against ``schema``.
+
+        The fallback endpoint has no native json_schema support, so the
+        guided schema rides as prose guidance with a fresh token count.
+        A consumed repair is persisted before transport so a crash or
+        ambiguous response cannot authorize another paid regeneration
+        after restart; only citation failures get one bounded
+        regeneration, recorded before admission can defer or the process
+        can restart.
+        """
         body, tokens = self._prepared(task, data, schema)
         store = self.store
         binding = getattr(OWNER_CONTEXT, "binding", None)
@@ -910,8 +947,6 @@ class Model:
                 )
                 body, tokens = self._prepared(repair_task, data, schema)
             if alternate:
-                # The fallback endpoint has no native json_schema support; the
-                # guided schema rides as prose guidance with a fresh token count.
                 body["model"] = fallback
                 body.pop("chat_template_kwargs", None)
                 guidance = body.pop("response_format")["json_schema"]["schema"]
@@ -937,8 +972,6 @@ class Model:
                 store = self.store
             reservation = cast("int", store.reserve_llm(tokens, timeout=timeout))
             if durable and failures:
-                # Consume repair before transport. A crash/ambiguous response
-                # must not authorize another paid regeneration after restart.
                 self._consume_repair(store, binding, input_digest)
             response: object = {}
             try:
@@ -970,8 +1003,6 @@ class Model:
                     )
             except (KeyError, IndexError, TypeError, ValueError, Failure) as exc:
                 last = exc.code if isinstance(exc, Failure) else "INVALID_MODEL_SCHEMA"
-                # Only citation failures get one bounded regeneration. Persist
-                # before admission can defer or the process can restart.
                 if schema is REPORT_SCHEMA and last == "INVALID_EVIDENCE_REFERENCE":
                     failures += 1
                     if durable:
@@ -986,8 +1017,11 @@ class Model:
 
     @staticmethod
     def _reject(reason: str, issues: list[object]) -> Failure:
-        """Log a bounded-rejection summary and build the matching failure."""
-        # No raw IDs, bodies, events, credentials, or exception strings.
+        """Log a bounded-rejection summary and build the matching failure.
+
+        No raw IDs, bodies, events, credentials, or exception strings are
+        logged.
+        """
         numbers = [
             x.get("number") for x in issues if isinstance(x, dict) and type(x.get("number")) is int
         ]
@@ -1156,7 +1190,12 @@ class Model:
         checkpoint: Callable[[], None],
         on_progress: Callable[[object], None] | None = None,
     ) -> None:
-        """Review every unreviewed issue in bounded batches under checkpoints."""
+        """Review every unreviewed issue in bounded batches under checkpoints.
+
+        At most one checkpointed paid batch runs per durable request; a
+        fresh call never starts with the scraps of a previous batch's
+        stage budget.
+        """
         pending = [x for x in typed_issues if _issue_number(x) not in reviewed]
         while pending or (not typed_issues and not reviews):
             batch: list[dict[str, object]] = []
@@ -1207,8 +1246,6 @@ class Model:
                 and on_progress
                 and getattr(OWNER_CONTEXT, "binding", None)
             ):
-                # One checkpointed paid batch per durable request. Never start a
-                # fresh call with the scraps of a previous batch's stage budget.
                 msg = "MATCH_PROGRESS_DEFERRED"
                 raise Failure(msg, retry_after=1)
 
@@ -1219,14 +1256,26 @@ class Model:
         progress: object = None,
         on_progress: Callable[[object], None] | None = None,
     ) -> dict[str, object]:
-        """Review every open SPI in bounded, checkpointed batches against ``event``."""
+        """Review every open SPI in bounded, checkpointed batches against ``event``.
+
+        Every issue is examined; an incident is not failed merely because
+        the shared catalog crossed 120. Each request remains <=12
+        candidates and <=30000 tokens, with existing v3 checkpoints and
+        finite deadlines. A fixed byte-bounded excerpt policy prevents
+        one normal long issue from blocking review and the original
+        snapshot content binds every review; v3 progress lives in a
+        separate service result key: rollback cannot reinterpret it.
+        Staged snapshots persist transferred proofs even before
+        admission can defer; the pairwise bounded reduction reviews every
+        batch nominee with each comparison persisted so a rate deferral
+        never repeats completed final work, and when a previous pair
+        rejected both, the remaining nominee is no arbitrary shortcut: its
+        own completed batch review selected it.
+        """
         items = cast("list[object]", issues)
         deadline = min(time.monotonic() + 1800, getattr(REQUEST_DEADLINE, "at", float("inf")))
         event_identity = digest(event)
         event = self.bounded_context(event)
-        # Every issue is examined; do not fail every incident merely because
-        # the shared catalog crossed 120. Each request remains <=12 candidates
-        # and <=30000 tokens, with existing v3 checkpoints and finite deadlines.
         typed_issues: list[dict[str, object]] = []
         for item in items:
             if not isinstance(item, dict) or type(item.get("number")) is not int:
@@ -1266,8 +1315,6 @@ class Model:
             )
             return value
 
-        # A fixed byte-bounded excerpt policy prevents one normal long issue
-        # from blocking review. Original snapshot content binds every review.
         bounded = {_issue_number(x): excerpt(x) for x in typed_issues}
         contract = digest(
             {
@@ -1276,7 +1323,6 @@ class Model:
                 "excerpt_contract": "title-body1600-comments400-v1",
             }
         )
-        # v3 lives in a separate service result key: rollback cannot reinterpret it.
         old: dict[str, object] = (
             cast("dict[str, object]", progress)
             if isinstance(progress, dict)
@@ -1309,7 +1355,7 @@ class Model:
             if on_progress:
                 on_progress(value)
 
-        checkpoint()  # Persist transferred proofs even before admission can defer.
+        checkpoint()
         self._review_batches(
             task,
             event,
@@ -1322,8 +1368,6 @@ class Model:
             checkpoint,
             on_progress,
         )
-        # Pairwise bounded reduction reviews every batch nominee. Persist each
-        # comparison, so a rate deferral never repeats completed final work.
         comparisons: list[object] = []
         if selection:
             comparisons, finalists, result = self._replayed_selection(
@@ -1381,8 +1425,6 @@ class Model:
         if finalists and cast(
             "int", cast("dict[str, object]", result)["issue_number"]
         ) != _issue_number(cast("dict[str, object]", finalists[0])):
-            # A previous pair rejected both; the remaining nominee is not an
-            # arbitrary shortcut: its own completed batch review selected it.
             finalist = finalists[0]
             result = next(
                 cast("dict[str, object]", review)["decision"]
@@ -1400,7 +1442,12 @@ class Model:
         }
 
     def analyze(self, event: object, match: object, evidence: object) -> object:
-        """Write the evidence-grounded SPI report under strict citation rules."""
+        """Write the evidence-grounded SPI report under strict citation rules.
+
+        Full context is preferred: preliminary FULL report bodies are
+        compacted before diagnostic evidence, then progressively bounded,
+        explicit excerpts.
+        """
         evidence_map = dict(cast("dict[str, object]", evidence))
         bundle = evidence_map.pop("bundle", None)
         if isinstance(bundle, dict):
@@ -1501,8 +1548,6 @@ class Model:
             " values at that shared timestamp. Compaction retains every collected"
             " summary row; upstream limits still apply."
         )
-        # Prefer full context. Compact preliminary FULL report bodies before
-        # diagnostic evidence, then progressively bounded, explicit excerpts.
         from analysis_context import compact_analysis_context, project_metric_series
 
         compacted = cast("dict[str, object]", compact_analysis_context(original))
@@ -1526,7 +1571,8 @@ class Model:
             data = cast(
                 "dict[str, object]",
                 self.bounded_context(
-                    compact_analysis_context(project_metric_series(original, series_limit)), 300
+                    compact_analysis_context(project_metric_series(original, series_limit)),
+                    300,
                 ),
             )
         if self.budget_reservation(self.payload(task, data, REPORT_SCHEMA)) > _LLM_TOKEN_LIMIT:
@@ -1763,7 +1809,11 @@ class Evidence:
         expressions: list[str],
         window: tuple[int, int],
     ) -> None:
-        """Fetch bounded namespace workloads and log error frequency queries."""
+        """Fetch bounded namespace workloads and log error frequency queries.
+
+        v1 log evidence is counts and pattern frequency only, never
+        arbitrary raw log lines.
+        """
         lo, hi = window
         namespace = labels.get("namespace") or labels.get("k8s_namespace_name")
         unit = labels.get("name")
@@ -1803,7 +1853,6 @@ class Evidence:
                 + json.dumps(pod)
                 + "}"
             )
-        # Only counts/pattern frequency, never arbitrary raw log lines in v1.
         fetch(
             "loki_error_frequency",
             "/api/datasources/proxy/uid/loki/loki/api/v1/query_range",
@@ -1858,7 +1907,10 @@ class Evidence:
             break
 
     def collect(self, event: object) -> object:
-        """Collect every bounded evidence source into one redacted bundle."""
+        """Collect every bounded evidence source into one redacted bundle.
+
+        Unrelated rule catalogues are excluded from model context.
+        """
         event_map = cast("dict[str, object]", event)
         labels = cast("dict[str, object]", event_map["labels"])
         name = cast("str", labels["alertname"])
@@ -1918,7 +1970,6 @@ class Evidence:
         found_rules, expressions = self._prometheus_rule_definitions(rules, name)
         for rule in found_rules:
             rule_definitions.append(rule)
-        # Avoid including unrelated rule catalogues in model context.
         queries[:] = [
             x
             for x in queries
