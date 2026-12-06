@@ -1,4 +1,25 @@
-"""Bounded anonymous OpenHands auth observations, never follow or emit OAuth material."""
+"""Bounded anonymous OpenHands auth observations, never follow or emit OAuth material.
+
+Constants and their rationale, which cannot live in per-name docstrings:
+
+* :data:`Binding` holds the digests of the single-use ``state`` and
+  ``code_challenge`` of one authorize URL; :data:`MAX_LOCATION_LENGTH` is the
+  longest authorization redirect this probe will even parse.
+* :data:`PRINTABLE_MIN`/:data:`PRINTABLE_MAX` make a control character
+  ambiguous enough to split or log that the whole redirect is rejected when
+  any appears: US through space, plus DEL.
+* :data:`RESPONSE_PARTS` is three because the curl ``--write-out`` template
+  appends the status line and Location, so a complete anonymous response
+  always splits into exactly those parts.
+* :data:`CURL` is resolved from PATH, like every other probe in this
+  repository: the fixed argv contains no caller-supplied token, so PATH cannot
+  be steered.
+* :data:`MAX_QUERY_FIELDS` caps how many query parameters the authorize URL
+  may carry before it is rejected.
+* :data:`DENIAL_BODIES` lists the anonymous deny body with every
+  trailing-newline spelling the peer sends; :data:`DENIED` marks a reviewed
+  anonymous denial that carries no binding material.
+"""
 
 import hashlib
 import ipaddress
@@ -9,29 +30,18 @@ from urllib.parse import parse_qsl, urlsplit
 
 HOST = "openhands.socrat.alchemmist.xyz"
 CALLBACK = "https://" + HOST + "/oauth2/callback"
-# Digests of the single-use ``state`` and ``code_challenge`` of one authorize URL.
 Binding = tuple[bytes, bytes]
-# Longest authorization redirect this probe will even parse.
 MAX_LOCATION_LENGTH = 4096
-# Control characters make a Location header ambiguous to split or log, so the
-# whole redirect is rejected when any appears: US through space, plus DEL.
 PRINTABLE_MIN = 33
 PRINTABLE_MAX = 126
-# The write-out template appends the status line and Location, so a complete
-# anonymous response always splits into exactly these three parts.
 RESPONSE_PARTS = 3
-# curl is resolved from PATH, like every other probe in this repository: the
-# fixed argv below contains no caller-supplied token, so PATH cannot be steered.
 CURL = "curl"
 CURL_MAX_TIME_SECONDS = 7
 CURL_CONNECT_TIMEOUT_SECONDS = 4
 CURL_REQUEST_TIMEOUT_SECONDS = 9
 CURL_MAX_RESPONSE_BYTES = 8192
-# At most this many query parameters before the authorize URL is rejected.
 MAX_QUERY_FIELDS = 10
-# The anonymous deny body, with every trailing-newline spelling the peer sends.
 DENIAL_BODIES = (b"Unauthorized", b"Unauthorized\n", b"Unauthorized\r\n")
-# A reviewed anonymous denial carries no binding material.
 DENIED: Final = True
 
 
@@ -90,12 +100,15 @@ def challenge(location: object) -> Binding:
     return digests[0], digests[1]
 
 
-# Only fixed curl exit categories may leave the probe; never include curl output.
 CURL_FAILURES = {7: "connect-failed", 28: "request-timeout", 35: "tls-failed", 60: "untrusted"}
 
 
 class TransportFailure(Exception):
-    """Credential-free classification, not the failed redirect or body."""
+    """Credential-free classification, not the failed redirect or body.
+
+    Only the fixed curl exit categories of :data:`CURL_FAILURES` may leave the
+    probe in this exception; curl output is never included.
+    """
 
 
 def request(ip: str, path: str) -> Binding | Literal[True]:
@@ -149,7 +162,12 @@ def request(ip: str, path: str) -> Binding | Literal[True]:
 
 
 def check(ip: str) -> str:
-    """Report whether two authorize redirects bind differently and the deny is anonymous."""
+    """Report whether two authorize redirects bind differently and the deny is anonymous.
+
+    Both ``/`` probes are checked before :func:`request` can return
+    :data:`DENIED`, so the narrowing of the bindings happens here rather than
+    by trusting the caller's path.
+    """
     try:
         stage = "first-redirect"
         first = request(ip, "/")
@@ -157,11 +175,10 @@ def check(ip: str) -> str:
         second = request(ip, "/")
         stage = "anonymous-denial"
         denied = request(ip, "/oauth2/auth")
-        # Both "/" probes are checked before ``request`` can return DENIED, so
-        # narrowing happens here rather than by trusting the caller's path.
-        if not isinstance(first, tuple) or not isinstance(second, tuple):
-            return "unexpected-authorization-flow"
-        if first[0] == second[0] or first[1] == second[1] or denied is not DENIED:
+        if isinstance(first, tuple) and isinstance(second, tuple):
+            if first[0] == second[0] or first[1] == second[1] or denied is not DENIED:
+                return "unexpected-authorization-flow"
+        else:
             return "unexpected-authorization-flow"
     except TransportFailure as exc:
         return f"{stage}-{exc}"
