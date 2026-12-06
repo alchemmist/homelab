@@ -48,3 +48,43 @@ def test_first_writer_grant(monkeypatch, bad):
     else:
         go()
         assert moved == [(1, 3)]
+
+
+@pytest.mark.parametrize(
+    "bad", [None, "different-waiter", "different-db", "timeout", "lost", "wire"]
+)
+def test_first_accept_requires_same_waiter_across_witness(monkeypatch, bad):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("writer_first_grant")
+    cluster = importlib.import_module("writer_cluster")
+    session = Mock()
+    session.poll.side_effect = [None, 1 if bad == "lost" else None, None]
+    waiter = ("uid", "cid", 21, "7")
+    before = (*waiter, 2049, 10)
+    after = (*waiter, 2049, 11) if bad == "different-db" else before
+    idfn = Mock(
+        side_effect=[
+            ("other", *before[1:]) if bad == "different-waiter" else before,
+            after,
+        ]
+    )
+    monkeypatch.setattr(cluster, "identity", idfn)
+    monkeypatch.setattr(m, "native_fenced", Mock())
+    wire = Mock(side_effect=RuntimeError("wire") if bad == "wire" else None)
+    monkeypatch.setattr(m.subprocess, "run", wire)
+    monkeypatch.setattr(
+        m.time, "monotonic", Mock(side_effect=[1, 2, 11 if bad == "timeout" else 3, 4])
+    )
+
+    def go():
+        return m.accept(session, "pod", waiter, (1, 2), decision_deadline=10)
+
+    if bad:
+        with pytest.raises(RuntimeError):
+            go()
+    else:
+        assert go() == before
+        assert wire.call_args.kwargs["timeout"] == 8
+    assert wire.call_count == (0 if bad == "different-waiter" else 1)

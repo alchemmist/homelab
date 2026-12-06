@@ -112,3 +112,37 @@ def grant(session, old, expected_waiter, lock_pin, permit_pin, *, decision_deadl
         bounded()
 
     readmit(session, permit_pin, evidence)
+
+
+def accept(session, name, expected_waiter, lock_pin, *, decision_deadline):
+    """Verify the granted Pod in place; no retries, second grant, or implicit COMMIT."""
+    from writer_cluster import identity
+
+    def owned():
+        if session.poll() is not None or time.monotonic() >= decision_deadline:
+            raise RuntimeError("No acceptance margin or coordinator")
+        native_fenced()
+        receipt = identity(name, expected_waiter[0], lock_pin)
+        if receipt[:4] != expected_waiter:
+            raise RuntimeError("Accepted process is not the granted waiter")
+        return receipt
+
+    before = owned()
+    timeout = min(15, decision_deadline - time.monotonic())
+    if timeout <= 0:
+        raise RuntimeError("No fresh witness margin")
+    subprocess.run(
+        ["/usr/local/sbin/homelab-vpn-fresh-tunnels"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        timeout=timeout,
+        check=True,
+    )
+    if (
+        owned() != before
+        or time.monotonic() >= decision_deadline
+        or session.poll() is not None
+    ):
+        raise RuntimeError("New writer changed or decision window expired")
+    return before

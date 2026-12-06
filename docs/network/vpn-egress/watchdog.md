@@ -219,3 +219,13 @@ return as the initial grant. A Git change enabling the interlock on the existing
 Recreate Deployment alone would take down the old Pod before the gated Pod
 can pass readiness. Stage an exact retirement and bounded recovery executor
 before changing that Deployment. Never withdraw the shared Traefik signal.
+
+The first granted Pod must be accepted as the exact waiter (UID, CRI ID,
+PID, process start) with unchanged database and lifetime-lock identity on
+both sides of the installed dual-tunnel probe. Its timeout is capped by the
+remaining decision margin; no second grant on a timeout or changed identity.
+Live NL Pod API inspection shows real scheduler host-port reservations on
+18082/12096/32087, node selector socrat-2, and 30 s termination grace. A
+RollingUpdate surge of the unchanged Pod cannot pre-schedule a replacement
+there while the original still occupies those ports. Do not count unscheduled
+Pods as rollback capacity or infer a 60 s WAN bound from readiness alone.
