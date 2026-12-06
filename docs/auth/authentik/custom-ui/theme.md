@@ -24,8 +24,7 @@ receive real secrets.
 
 | Path | Purpose |
 |---|---|
-| `prototypes/authentik/01-frost.html` … `05-typewriter.html` | Historical visual variants; v5 chosen |
-| `prototypes/authentik/05-consent.html`, shared CSS/JS | Offline demo, not backend auth |
+| [Sign-in](../../../../deploy/authentik/quiet-mono/reference/05-typewriter.html) and [consent](../../../../deploy/authentik/quiet-mono/reference/05-consent.html) | Approved offline examples; neither performs authentication |
 | `deploy/authentik/quiet-mono/reference/` | Frozen approved reference; manifest sizes/SHA-256 |
 | `deploy/authentik/quiet-mono/theme.css` | Production native Brand CSS |
 | `deploy/authentik/quiet-mono/assets.json` | Reviewed asset names, paths, digests |

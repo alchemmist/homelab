@@ -1243,8 +1243,46 @@ class Controller:
         self.receipt("direct-native-late-verified")
 
     def _voter_tick(self) -> None:
-        """No legacy fallback if a voter timer lacks its commissioned adapter."""
-        raise RuntimeError("Workload-only relay timer has no commissioned adapter")
+        """Dispatch only an explicitly commissioned, lifetime-locked relay."""
+        policy = self.config.get("direct_voter_gate")
+        if not (
+            self.config.get("voter_adapter") == "locked-relay-v1"
+            and self.direct_owner()
+            and self.hostport_owner()
+            and self.config.get("observe_direct_exit") is True
+            and isinstance(policy, dict)
+            and all(
+                type(policy.get(k)) is int and policy[k] > 0
+                for k in ("device", "inode", "owner_device", "owner_inode")
+            )
+            and (policy["device"], policy["inode"])
+            != (policy["owner_device"], policy["owner_inode"])
+            and isinstance(policy.get("sha256"), str)
+            and re.fullmatch(r"[0-9a-f]{64}", policy["sha256"])
+        ):
+            raise RuntimeError("Workload-only relay timer has no commissioned adapter")
+        from voter_admission import exclusive
+        from voter_cycle import advance, native_owner
+
+        witness = "/usr/local/sbin/homelab-vpn-fresh-tunnels"
+        if not os.access(witness, os.X_OK):
+            raise RuntimeError("Fresh independent tunnel witness not installed")
+
+        def authenticate() -> None:
+            """An unavailable witness never counts as successful authentication."""
+            run([witness], timeout=15)
+
+        advance(
+            self,
+            lambda: exclusive(
+                self.permit.with_name("admission.lock"),
+                (policy["device"], policy["inode"]),
+            ),
+            authenticate,
+            lambda: native_owner(
+                policy, "/usr/local/libexec/xray-transit", "91.189.82.238"
+            ),
+        )
 
     def tick(self) -> None:
         """Run one supervision cycle of probe, decide and act."""

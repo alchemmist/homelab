@@ -1,4 +1,6 @@
-# Traffic Light — current Argo state strip (supersedes historical landscapes)
+# Traffic Light panel history
+
+These notes record successive layouts and their validation at the time. For the dashboard design, see [Traffic Light TV design](traffic-light-tv-design.md).
 
 Owner rejected the historical stacked graph, including Symlog refinement, and
 requested one thin real-time module with no title, legend, axes or history.

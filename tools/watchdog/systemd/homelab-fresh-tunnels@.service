@@ -1,0 +1,15 @@
+[Unit]
+Description=Independent WG and AWG payload verification
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/homelab-fresh-tunnels.py
+Environment=SSH_ORIGINAL_COMMAND=verify-fresh-tunnels
+StandardInput=socket
+StandardOutput=socket
+StandardError=null
+RuntimeMaxSec=15
+TimeoutStopSec=2
+KillMode=control-group
+PrivateMounts=yes
+NoNewPrivileges=yes
+UMask=0077
