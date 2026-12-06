@@ -22,7 +22,9 @@ def command(*args: str, data: bytes | None = None) -> bytes:
     return subprocess.check_output(args, input=data, stderr=subprocess.PIPE, timeout=10)
 
 
-def awg_exchange(public: str, client: list[str]) -> None:
+def awg_exchange(
+    public: str, client: list[str], observe: Callable[[list[str]], None] | None = None
+) -> None:
     """Use new userspace devices and keys for each mode; never print UAPI payloads."""
 
     def uapi(name: str, payload: str) -> list[bytes]:
@@ -86,6 +88,9 @@ def awg_exchange(public: str, client: list[str]) -> None:
                 f"peer {name} should complete a live AWG handshake",
             )
 
+        if observe:
+            observe(client)
+
 
 @contextlib.contextmanager
 def peer(public: str) -> Iterator[Callable[[], None]]:
@@ -136,8 +141,8 @@ def peer(public: str) -> Iterator[Callable[[], None]]:
             data=private,
         )
 
-        def probe() -> None:
-            """Provision a fresh keypair, prove a live handshake, then remove."""
+        def probe(observe: Callable[[list[str]], None] | None = None) -> None:
+            """Provision fresh peers and optionally sample payloads while both are active."""
             secret = command("wg", "genkey")
             pk = command("wg", "pubkey", data=secret).decode().strip()
             command("wg", "set", "wgtest", "peer", pk, "allowed-ips", "198.18.11.2/32")
@@ -162,9 +167,9 @@ def peer(public: str) -> Iterator[Callable[[], None]]:
                 > 0,
                 "the WireGuard peer should complete a live handshake",
             )
+            awg_exchange(public, client, observe)
             command("wg", "set", "wgtest", "peer", pk, "remove")
             command(*client, "wg", "set", "wgtest", "peer", pub, "remove")
-            awg_exchange(public, client)
 
         yield probe
     finally:

@@ -64,6 +64,7 @@
 
       "tests/test_nl_writer_scope.py",
       "tests/test_voter_cycle.py",
+      "tests/test_voter_timer_dispatch.py",
       "tests/test_moscow_local_owner.py",
       "tests/test_moscow_native_deadline.py",
       "tests/test_moscow_owner_inverse.py",

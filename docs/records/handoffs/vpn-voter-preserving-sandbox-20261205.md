@@ -581,3 +581,19 @@ render contained `geoip:private -> blocked` and the fixture had chosen a
 benchmark-range backend address (198.18.30.2). Do not relax the real route
 policy. Qualify an isolated, explicitly locally routed destination before
 entering another transaction. Keep the ambiguous fixture claim (inode 1685).
+
+Fresh independent NL wire cycle: preserved the 3x-ui private-address block.
+On the disposable VM alone, two synthetic `dokodemo-door` UDP inbounds on
+32085/32086 forwarded to WG/AWG in a veth-only backend namespace. The backend
+/32 was routed only via `voter-up`, with a reject rule against other egress.
+Packet headers exposed that AWG initially replied from the transit address,
+not the configured backend /32. An explicit namespace route to the proxy with
+the backend /32 as preferred source fixed that; both fresh handshakes and
+payloads passed on the unchanged native owner. The prior fixture claim was
+not released. In another clean VM we ran the coordinated native-to-Pod
+handback: parallel client pings (150 ms between samples, 1 s loss timeout),
+11 failed and 4 successful probes per protocol; largest successful reply gaps
+12.837 s WG and 12.839 s AWG. Fresh independent peers passed on the new owner
+before COMMIT; stop request to acceptance 13.56 s, RELEASED acknowledged.
+This exercises a fixed synthetic proxy endpoint, not production 3x-ui WG/AWG
+inbounds, a public WAN client, the outbound transfer, or a rollback bound.
