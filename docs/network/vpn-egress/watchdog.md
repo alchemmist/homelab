@@ -229,3 +229,16 @@ Live NL Pod API inspection shows real scheduler host-port reservations on
 RollingUpdate surge of the unchanged Pod cannot pre-schedule a replacement
 there while the original still occupies those ports. Do not count unscheduled
 Pods as rollback capacity or infer a 60 s WAN bound from readiness alone.
+
+First migration Argo maintenance hold: the parent-owned `x-ui` Application is
+pinned to the full serving revision beginning `3a25b67e6`, with **no**
+automated sync. The parent still reconciles the Application definition; the
+child will not automatically roll its Deployment on new main commits. The
+observed serving Deployment generation was 64, one Ready replica, unchanged
+Pod UID and zero container restarts. `charts/x-ui/values-first-writer.yaml`
+is an opt-in commissioning input, not selected by the live Application.
+Keep the hold until explicit reconciliation and wire receipts agree with the
+intended owner. Do not manually sync the pinned old template after granting
+the replacement. Recovery must keep native fenced, deny stale templates, and
+target only the reviewed Deployment revision. Restore normal Git tracking and
+automated policy explicitly after acceptance (or cancellation before transfer).
