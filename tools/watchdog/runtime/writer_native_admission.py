@@ -37,7 +37,7 @@ def admit(listener, coordinator, old, lock_pin, executable, deadline):
                 [
                     "systemctl",
                     "show",
-                    "homelab-vpn-primary.service",
+                    "homelab-vpn-workload-primary.service",
                     "--value",
                     "-p",
                     "MainPID",
@@ -56,9 +56,13 @@ def admit(listener, coordinator, old, lock_pin, executable, deadline):
                 raise RuntimeError("Native launcher identity or lock mismatch")
             return st
 
+        from writer_first_grant import native_fenced
+
         first = identity()
+        native_fenced()
         verify_nl_writer_exit(old)
         verify(old["uid"], *lock_pin)
+        native_fenced()
         if first != identity():
             raise RuntimeError("Native launcher changed during retirement checks")
         remaining()
@@ -75,7 +79,7 @@ def start_retired(coordinator, old, lock_pin, deadline):
 
     executable = Path("/usr/local/libexec/vpn-writer-native-gate")
     address = Path("/var/lib/homelab-vpn-owner/native-admission.sock")
-    unit = "homelab-vpn-primary.service"
+    unit = "homelab-vpn-workload-primary.service"
 
     def remaining():
         left = deadline - time.monotonic()
@@ -130,7 +134,10 @@ def start_retired(coordinator, old, lock_pin, deadline):
         ):
             raise RuntimeError("Exec-time native admission not commissioned")
 
+    from writer_first_grant import native_fenced
+
     commissioned()
+    native_fenced()
     verify_nl_writer_exit(old)
     verify(old["uid"], *lock_pin)
     commissioned()

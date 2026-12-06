@@ -20,7 +20,7 @@ def native_identity(device: int, inode: int) -> tuple:
             [
                 "/usr/bin/systemctl",
                 "show",
-                "homelab-vpn-primary.service",
+                "homelab-vpn-workload-primary.service",
                 "--value",
                 "-p",
                 "MainPID",
