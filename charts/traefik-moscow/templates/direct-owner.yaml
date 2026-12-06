@@ -26,7 +26,7 @@ data:
 {{- range $bindings }}{{ if and (eq (index . 1) $proto) (not (has (index . 0) (list "web" "sharedweb"))) }}
         {{ index . 0 }}:
           loadBalancer:
-            servers: [{address: 'vpn-transit.vpn-transit.svc.cluster.local:{{ index . 3 }}'}]
+            servers: [{address: 'vpn-transit.vpn-transit.svc.cluster.local{{ if has (index . 0) (list "wg" "awg") }}.{{ end }}:{{ index . 3 }}'}]
 {{- end }}{{ end }}{{ end }}
 ---
 apiVersion: apps/v1

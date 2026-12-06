@@ -42,10 +42,11 @@ def render():
         d["routers"][name] = router
         if proto == "tcp":
             router["rule"] = "HostSNI(`*`)"
+        suffix = "." if name in ("wg", "awg") else ""
         d["services"][name] = {
             "loadBalancer": {
                 "servers": [
-                    {"address": f"vpn-transit.vpn-transit.svc.cluster.local:{upstream}"}
+                    {"address": f"vpn-transit.vpn-transit.svc.cluster.local{suffix}:{upstream}"}
                 ]
             }
         }
