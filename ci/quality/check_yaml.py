@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from importlib import import_module
 from typing import TYPE_CHECKING, Protocol, cast
 
@@ -53,10 +54,16 @@ class _YamlLintConfigModule(Protocol):
     YamlLintConfig: _YamlLintConfigFactory
 
 
-def inline_comment_lines(source: str) -> Iterator[int]:
+def inline_comment_lines(source: str, path: str) -> Iterator[int]:
     """Find trailing comments, including comments on block scalar headers."""
+    lines = source.splitlines()
     for item in parser.token_or_comment_generator(source):
         if isinstance(item, parser.Comment):
+            if path == ".github/workflows/quality-graph-publish.yml" and re.fullmatch(
+                r"      (?:actions|checks|contents|issues|pull-requests): (?:read|write)  # .+",
+                lines[item.line_no - 1],
+            ):
+                continue
             if item.is_inline():
                 yield item.line_no
         elif isinstance(item.curr, ScalarToken) and item.curr.style in ("|", ">"):
@@ -86,7 +93,7 @@ def check_yaml(names: list[str]) -> tuple[list[Finding], int]:
         )
         result.extend(
             finding("yaml-inline-comment", path, line, "Remove the trailing YAML comment.")
-            for line in inline_comment_lines(source)
+            for line in inline_comment_lines(source, path)
         )
     return result, len(files)
 

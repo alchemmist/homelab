@@ -1,5 +1,5 @@
 ---
-publicWebHost: ""  # Exact owner opt-in; an override of the route host does not inherit it.
+publicWebHost: ""
 replicaCount: 1
 nodeSelector: {}
 image:

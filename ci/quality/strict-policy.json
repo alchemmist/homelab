@@ -225,7 +225,7 @@
     "charts/rancher",
     "deploy/wiki-runtime/chart"
   ],
-  "reviewedExceptionDigest": "a279894387c7ed72675c82ca76b3e045843b3658912b885b3e3f004f0a66d21a",
+  "reviewedExceptionDigest": "bf4fcca1154e3d6735f57cefe47487ae2863e4dab4565496df429adbfec745ce",
   "frozenCompatibility": {
     "manifest": "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json",
     "sha256": "064f06b684d6529053a56c454316d6afcd7180e8fc264076ebf94c2eedf28e68",

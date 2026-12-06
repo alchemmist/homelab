@@ -1,11 +1,11 @@
 ---
 publicBotApi: true
-serviceClusterIP: 10.43.194.185  # Native SPI RPC contract; preserves existing Service UID/VIP.
+serviceClusterIP: 10.43.194.185
 # Canonical full-service cluster values. No secret values.
 tokenAccountingMode: local-qwen-v1
 durableWaitEnabled: true
 llmMinuteTokens: 30000
-llmRetryModel: v-deepseek-uc  # Approved external fallback for SPI incident context.
+llmRetryModel: v-deepseek-uc
 s3Evidence:
   publicOrigin: https://rustfs.socrat.alchemmist.xyz
   enabled: true

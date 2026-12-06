@@ -45,3 +45,12 @@ def test_trailing_comments_are_not_scalar_content(
         for item in findings
         if item["ruleId"] == "yaml-inline-comment"
     ] == [2, 4]
+
+
+def test_publisher_permission_documentation_has_a_narrow_exception() -> None:
+    """Keep generated permission explanations required by zizmor, not unrelated comments."""
+    from ci.quality.check_yaml import inline_comment_lines
+
+    source = "permissions:\n      checks: write  # Document the grant.\nkey: value  # prose\n"
+    assert list(inline_comment_lines(source, ".github/workflows/quality-graph-publish.yml")) == [3]
+    assert list(inline_comment_lines(source, "other.yml")) == [2, 3]

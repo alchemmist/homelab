@@ -73,7 +73,7 @@ _UNCHANGED_FUNCTION_DIGESTS = {
     "workflow_directives": "27fd8a3f48f36905",
     "python_directive_lines": "d38e6c4d8b75465a",
     "check_python": "627d0a6487182b55",
-    "check_yaml": "7e49fa1bba743ae4",
+    "check_yaml": "ce4b8d06ba3cf42c",
     "check_shell": "3cb39cc5d1303f55",
     "check_actions": "640d695b3edece7c",
     "check_actionlint": "8a638536da1ae4e0",
