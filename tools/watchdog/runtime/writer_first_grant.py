@@ -11,7 +11,7 @@ from writer_permit import readmit
 from writer_prestart import CRI, KUBECONFIG, LOCK, verify
 
 
-def waiter(uid):
+def waiter(uid, *, native_return=False):
     """A Ready projection or free lock cannot identify a live, blocked replacement."""
     pods = query(
         "kubectl",
@@ -27,7 +27,13 @@ def waiter(uid):
         "json",
     )
     [pod] = pods["items"]
-    cid = container(pod, uid, ready=False)
+    ready = False
+    if native_return:
+        [status] = pod["status"]["containerStatuses"]
+        ready = status["ready"]
+        if type(ready) is not bool:
+            raise RuntimeError("Invalid waiter readiness projection")
+    cid = container(pod, uid, ready=ready)
     c = query("crictl", "--config=" + CRI, "inspect", cid)
     s = c["status"]
     pid = int(c["info"]["pid"])

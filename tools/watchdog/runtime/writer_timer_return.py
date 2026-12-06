@@ -81,12 +81,12 @@ def resume(watchdog, journal, boot):
         meta = pod["metadata"]
         uid = meta["uid"]
         name = meta["name"]
-        pinned = waiter(uid)
+        pinned = waiter(uid, native_return=True)
         if uid == old:
             raise RuntimeError("Retired Pod unexpectedly present")
         confirm(session, *LOCK_PIN, expected=owner)
         preflight()
-        if waiter(uid) != pinned:
+        if waiter(uid, native_return=True) != pinned:
             raise RuntimeError("Waiter changed before native stop")
         receipt(journal, "return-intent", {"uid": uid, "owner": owner, "boot": boot})
         deadline = time.monotonic() + 52
@@ -134,7 +134,7 @@ def resume(watchdog, journal, boot):
                 }
                 or Path("/proc", str(owner[0])).exists()
                 or os.path.lexists(OWNER / "native-admission.sock")
-                or waiter(uid) != pinned
+                or waiter(uid, native_return=True) != pinned
             ):
                 raise RuntimeError("Native retirement or waiter not confirmed")
             bounded()

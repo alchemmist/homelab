@@ -831,3 +831,18 @@ Separately round 9 WG/AWG had no fresh handshake or matching outbound HOME
 fingerprints at the NL mesh, a distinct pre-NL failure. Do not treat zero curl
 time_connect on error as a packet-level absence of TCP establishment, and do
 not tune MTU on this evidence. Production ownership unchanged.
+
+Four-point return-path window with IPv4 reassembly before fingerprinting:
+16 pairs, WG 16/16, AWG 14/16. In the two failed AWG attempts every matched
+NL response reached the HOME physical interface (8/8 and 2/2). Observed 101
+reassembled datagrams on each mesh tap and none on public-interface taps;
+previous missing whole-packet fingerprints are not reliable loss evidence.
+The two attempts did not share handshake status. No MTU or policy changes.
+
+Return adapter audit: production panel/Trojan probes use host-network TCP,
+so native can answer while the Pod is still a blocked shell. Unlike the lab
+adapter, the prior production waiter required Ready=false even during native
+return. Readiness is now non-authoritative only on that return path, which
+still checks exact gated command, API/CRI/process/lock mounts, closed permit,
+and native ownership before stop. First commissioning remains strict, and
+post-grant readiness alone still cannot accept a writer.

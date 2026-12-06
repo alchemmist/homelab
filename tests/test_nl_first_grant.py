@@ -88,3 +88,21 @@ def test_first_accept_requires_same_waiter_across_witness(monkeypatch, bad):
         assert go() == before
         assert wire.call_args.kwargs["timeout"] == 8
     assert wire.call_count == (0 if bad == "different-waiter" else 1)
+
+
+@pytest.mark.parametrize("native_return,expected", [(False, False), (True, True)])
+def test_host_network_ready_cannot_skip_waiter_inspection(
+    monkeypatch, native_return, expected
+):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("writer_first_grant")
+    pod = {"status": {"containerStatuses": [{"ready": True}]}}
+    cr = {"info": {"pid": 0}, "status": {}}
+    monkeypatch.setattr(m, "query", Mock(side_effect=[{"items": [pod]}, cr]))
+    container = Mock(return_value="cid")
+    monkeypatch.setattr(m, "container", container)
+    with pytest.raises(RuntimeError, match="No matching waiting writer"):
+        m.waiter("uid", native_return=native_return)
+    container.assert_called_once_with(pod, "uid", ready=expected)
