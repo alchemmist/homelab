@@ -18,6 +18,24 @@ import yaml
 
 from ci.quality.closed_root_backend import plain
 
+TIMEOUT_GRACE_SECONDS = 51
+CRI_TIMEOUT_SECONDS = 35
+TIMEOUT_STOP_SECONDS = 75
+RESTART_WITNESS_COUNT = 2
+COLD_WITNESS_COMMAND = "/usr/local/sbin/homelab-vpn-external-probe"
+PROBE_EVENT_SEQUENCE = [
+    "timeout",
+    "timeout",
+    "refused",
+    "timeout",
+    "refused",
+    "refused",
+    "refused",
+    "refused",
+    "ok",
+]
+REFUSAL_COUNT_SEQUENCE = (0, 0, 1, 0, 1, 2, 3)
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
@@ -701,7 +719,10 @@ def test_witness_explicit_release(tmp_path: Path, verb: bytes) -> None:
     assert not (tmp_path / "transition.claim").exists()
 
 
-def test_cni_release_is_independent_of_bind_and_fails_closed(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_cni_release_is_independent_of_bind_and_fails_closed(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     called = []
     monkeypatch.setattr(m, "free_ports", lambda: called.append("bound"))
@@ -723,7 +744,10 @@ def test_cni_release_is_independent_of_bind_and_fails_closed(ctl: CtlFixture, mo
         c.released()
 
 
-def test_hostport_status_requires_owner_before_and_after_public_probe(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_hostport_status_requires_owner_before_and_after_public_probe(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     called = []
     monkeypatch.setattr(m, "active", lambda name: name == m.AGENT)
@@ -743,7 +767,13 @@ def test_hostport_status_requires_owner_before_and_after_public_probe(ctl: CtlFi
     "fault", ["none", "before-stop", "unreleased", "claim-lost", "external-reject"]
 )
 @pytest.mark.parametrize("owner", ["traefik-hostport", "traefik-direct"])
-def test_coordinated_cold_return_order_and_fail_closed(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str, owner: str) -> None:
+def test_coordinated_cold_return_order_and_fail_closed(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fault: str,
+    owner: str
+) -> None:
     m, c = ctl
     c.config.update(
         cluster_public_owner=owner,
@@ -838,7 +868,11 @@ def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl: 
 @pytest.mark.parametrize(
     "fault", ["none", "agent-active", "changed", "stale", "already-released"]
 )
-def test_withdraw_only_verified_hostport_sandbox(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+def test_withdraw_only_verified_hostport_sandbox(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str
+) -> None:
     m, c = ctl
     sid = "a" * 64
     calls = []
@@ -880,7 +914,11 @@ def test_withdraw_only_verified_hostport_sandbox(ctl: CtlFixture, monkeypatch: p
 @pytest.mark.parametrize(
     "fault", ["none", "dnat", "replaced", "released", "bind-error", "still-busy"]
 )
-def test_direct_withdrawal_never_stops_a_different_owner(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+def test_direct_withdrawal_never_stops_a_different_owner(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str
+) -> None:
     import errno
 
     m, c = ctl
@@ -934,7 +972,10 @@ def test_direct_withdrawal_never_stops_a_different_owner(ctl: CtlFixture, monkey
     )
 
 
-def test_direct_claim_change_across_wire_probe(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_direct_claim_change_across_wire_probe(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     c.config["cluster_public_owner"] = "traefik-direct"
     ids = iter(["a", "b"])
@@ -973,7 +1014,11 @@ def test_no_new_direct_sandbox_before_native(ctl: CtlFixture, monkeypatch: pytes
         c._direct_sandbox_absent(old)
 
 
-def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path
+) -> None:
     """Use relay's persisted intermediate state, not a hand-built mode string."""
     m, c = ctl
     deadline = module("moscow-native-return-deadline")
@@ -1092,7 +1137,11 @@ def test_direct_release_before_and_after_worker_stop(ctl: CtlFixture, tmp_path: 
         assert "start" not in events and c.state["mode"] == "hostport-withdrawal"
 
 
-def test_cold_witness_denial_before_stop_returns_to_abort_protocol(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def test_cold_witness_denial_before_stop_returns_to_abort_protocol(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path
+) -> None:
     m, c = ctl
     c.save(mode="native")
     c.marker.touch()
@@ -1116,11 +1165,29 @@ def test_cold_witness_denial_before_stop_returns_to_abort_protocol(ctl: CtlFixtu
     assert list(tmp_path.glob("*-return-deferred.json"))
 
 
-@pytest.mark.parametrize("outcome,upstream,expected", [
-    ("healthy", False, False), ("timeout", True, False),
-    ("refused", False, False), ("refused", True, True),
-])
-def test_direct_trigger_requires_public_path_evidence(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, outcome: str, upstream: object, expected: str) -> None:
+class PublicEvidenceCase(NamedTuple):
+    """One classified outcome of the public-path evidence gate."""
+
+    outcome: str
+    upstream: bool
+    expected: bool
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        PublicEvidenceCase(outcome="healthy", upstream=False, expected=False),
+        PublicEvidenceCase(outcome="timeout", upstream=True, expected=False),
+        PublicEvidenceCase(outcome="refused", upstream=False, expected=False),
+        PublicEvidenceCase(outcome="refused", upstream=True, expected=True),
+    ],
+)
+def test_direct_trigger_requires_public_path_evidence(
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, case: PublicEvidenceCase
+) -> None:
+    outcome = case.outcome
+    upstream = case.upstream
+    expected = case.expected
     import errno
 
     m, c = ctl
@@ -1143,7 +1210,10 @@ def test_direct_trigger_requires_public_path_evidence(ctl: CtlFixture, monkeypat
     assert c.recovery_scope()["recover_local"] is expected
 
 
-def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     c.config.update(cluster_public_owner="traefik-direct")
     c.save(mode="kubernetes", boot_id="local", failures=3)
@@ -1156,7 +1226,11 @@ def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(ctl: Ctl
     assert c.state["failures"] == 0 and not c.marker.exists()
 
 
-def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(
+    ctl: CtlFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
     m, c = ctl
     original = "a" * 64
     monkeypatch.setattr(m.Controller, "permit", property(lambda _: tmp_path / "cluster"))
@@ -1178,7 +1252,12 @@ def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(ctl: 
 
 
 @pytest.mark.parametrize("fault", ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"])
-def test_voter_return_never_controls_node_service(ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+def test_voter_return_never_controls_node_service(
+    ctl: CtlFixture,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str
+) -> None:
     import contextlib
 
     m, c = ctl
@@ -1220,7 +1299,10 @@ def test_voter_return_never_controls_node_service(ctl: CtlFixture, tmp_path: Pat
     assert calls == ([] if fault == "preflight" else [["systemctl", "stop", m.NATIVE]])
 
 
-def test_direct_mixed_failures_cannot_accumulate_fencing_credit(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_direct_mixed_failures_cannot_accumulate_fencing_credit(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch
+) -> None:
     import errno
 
     m, c = ctl
@@ -1251,7 +1333,12 @@ def test_direct_mixed_failures_cannot_accumulate_fencing_credit(ctl: CtlFixture,
 
 
 @pytest.mark.parametrize("fault", ["missing-proof","replaced-at-grant","new-pid-before-wire","new-cid-after-wire","accepted"])
-def test_same_sandbox_requires_the_exact_gate_process_across_exec(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str) -> None:
+def test_same_sandbox_requires_the_exact_gate_process_across_exec(
+    ctl: CtlFixture,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    fault: str
+) -> None:
     import contextlib
     m,c=ctl
     old="a"*64
