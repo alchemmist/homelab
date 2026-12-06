@@ -88,24 +88,22 @@ def test_script_docstring_needs_triple_quotes_even_with_double_quote_character()
             "[lint]\n",
             '[lint]\nextend-per-file-ignores = { "scripts/*.py" = ["D102"] }\n',
         ),
-        ("\nignore =", "\n# ignore ="),
-        ("[lint.per-file-ignores]", "[unused]"),
+        ('select = ["ALL"]', 'select = ["E"]'),
+        ('"D203"', '"D"'),
     ],
 )
-def test_ruff_ignore_drift_fails_configuration(
+def test_ruff_policy_rejects_broad_or_indirect_configuration(
     original: str, replacement: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     config = (common.ROOT / "ci/quality/ruff.toml").read_text()
-    policy = json.loads((common.ROOT / "ci/quality/strict-policy.json").read_bytes())
     (tmp_path / "ci/quality").mkdir(parents=True)
     (tmp_path / "ci/quality/ruff.toml").write_text(
         config.replace(original, replacement)
     )
     monkeypatch.setattr(strict_guard, "ROOT", tmp_path)
-    with pytest.raises(
-        ValueError, match=r"Ruff (ignore list|per-file ignores) drifted"
-    ):
-        strict_guard.verify_ruff_policy(policy)
+    with pytest.raises(ValueError, match="Ruff"):
+        strict_guard.verify_ruff_policy()
+
 
 
 @pytest.mark.parametrize(

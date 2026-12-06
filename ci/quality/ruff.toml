@@ -3,7 +3,8 @@ line-length = 100
 
 [lint]
 select = ["ALL"]
-# Unsatisfiable rule pairs. Documented in docs/quality/strict-policy.md.
+# Keep D211 and D212 over their incompatible alternatives. The formatter owns
+# implicit concatenation layout and trailing commas.
 ignore = ["D203", "D213", "ISC001", "COM812"]
 
 [lint.per-file-ignores]
