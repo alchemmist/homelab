@@ -535,3 +535,28 @@ start the pinned x-ui again with the same Pod UID and a new container ID. Only
 after retiring the Pod itself did the local running CRI inventory lose that UID
 while stale Pod creation remained denied. Neither observation grants a writer
 permit or proves native systemd admission; do not infer them from container exit.
+
+NL combined synthetic handoff: stage `runtime/{server.py,writer_retirement.py}`
+under `/run/{writer-controller.py,writer-retirement.py}` respectively and
+`tools/rehearsals/nl-fixture-prestart.py` under `/run` on the disposable VM.
+`nl-legacy-restarters.sh` now calls the retirement verifier in the real native
+unit pre-start, not just before requesting the unit. The private network's own
+loopback refused the API and vetoed native start. In the successful test, only
+the fixture's read-only API inventory and admission dry-run used the guest
+host network namespace; the x-ui process retained PrivateNetwork. With the
+legacy systemd unit masked and fixture Pod admission frozen, the native writer
+held the interlock, the gated Pod failed to take it, and stopping native let
+the new Pod open the synthetic database. The voter PID was unchanged. This
+fixture grant is not the production coordinator or a client-outage measurement.
+
+NL coordinated fixture handback is **not accepted**. Stage `runtime/coordinator.py`
+as `/run/writer-coordinator.py` and `tools/rehearsals/nl-coordinated-handback.py`
+under `/run`. The singleton protocol and pinned SSH client reached LOCKED; after
+native withdrawal the API's running projection referred first to CRI PID 0. A
+separate disposable transaction that required CRI running and a positive PID
+still saw a process not yet named x-ui. Both refused COMMIT; later observation
+of x-ui and its flock did not retroactively grant release. No successful client
+outage timing or production admission follows. Inspect held fixture claims;
+never dispatch a fresh transfer to recover this state. Candidate needs a bounded,
+read-only wait for the same container's real exec/DB ownership transition and
+post-traffic verification. Do not equate Pod Ready with writer acceptance.
