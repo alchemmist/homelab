@@ -88,6 +88,7 @@ class TransitController(Protocol):
     last_probe: dict[str, object]
     config: dict[str, object]
     permit: pathlib.Path
+    direct_permit: pathlib.Path
 
     def tick(self) -> None: ...
 
@@ -106,6 +107,12 @@ class TransitController(Protocol):
     def failback(self) -> None: ...
 
     def recovery_scope(self) -> dict[str, object]: ...
+
+    def released(self) -> None: ...
+
+    def hostport_status(self) -> dict[str, object]: ...
+
+    def hostport_owner(self) -> bool: ...
 
 
 CtlFixture = tuple[ModuleType, TransitController]
@@ -1506,29 +1513,75 @@ def test_same_sandbox_requires_the_exact_gate_process_across_exec(
     fault: str
 ) -> None:
     import contextlib
-    m,c=ctl
-    old="a"*64
-    monkeypatch.setattr(m.Controller,"permit",property(lambda _:tmp_path/"cluster"))
-    c.config.update(cluster_public_owner="traefik-direct",verify_cni_release=True,persistent_witness=True,warm_return_enabled=True)
-    c.marker.touch();c.save(mode="native")
-    commands=[]; witnessed=[]
-    monkeypatch.setattr(m,"active",lambda unit:unit==m.NATIVE and not commands)
-    monkeypatch.setattr(m,"run",lambda cmd,**kw:commands.append(cmd));monkeypatch.setattr(m,"boot_id",lambda:"boot")
-    monkeypatch.setattr(c,"cni_gate",lambda _:None);monkeypatch.setattr(c,"released",lambda:None);monkeypatch.setattr(c,"_sandbox_owner",lambda:old)
-    genuine={"boot":"boot","cid":"b"*64,"sid":old,"uid":"pod","pid":9,"start":"22"}
-    def held(sid: str) -> None:
-        assert sid==old
-        if fault=="missing-proof":raise RuntimeError("old exit unverified")
-        return {**genuine,"start":"23"} if commands and fault=="replaced-at-grant" else genuine
-    def live() -> None:
-        if fault=="new-pid-before-wire":return {**genuine,"pid":10}
-        if fault=="new-cid-after-wire" and len(witnessed)==2:return {**genuine,"cid":"c"*64}
+    m, c = ctl
+    old = "a" * 64
+    monkeypatch.setattr(
+        m.Controller, "permit", property(lambda _p: tmp_path / "cluster")
+    )
+    c.config.update(
+        cluster_public_owner="traefik-direct",
+        verify_cni_release=True,
+        persistent_witness=True,
+        warm_return_enabled=True,
+    )
+    c.marker.touch()
+    c.save(mode="native")
+    commands: list[object] = []
+    witnessed: list[bool] = []
+    monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE and not commands)
+    monkeypatch.setattr(m, "run", lambda cmd, **_kw: commands.append(cmd))
+    monkeypatch.setattr(m, "boot_id", lambda: "boot")
+    monkeypatch.setattr(c, "cni_gate", lambda _: None)
+    monkeypatch.setattr(c, "released", lambda: None)
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: old)
+    genuine: dict[str, object] = {
+        "boot": "boot",
+        "cid": "b" * 64,
+        "sid": old,
+        "uid": "pod",
+        "pid": 9,
+        "start": "22",
+    }
+
+    def held(sid: str) -> dict[str, object]:
+        assert sid == old
+        if fault == "missing-proof":
+            failure = "old exit unverified"
+            raise RuntimeError(failure)
+        if commands and fault == "replaced-at-grant":
+            return {**genuine, "start": "23"}
         return genuine
-    monkeypatch.setattr(c,"_held_replacement",held);monkeypatch.setattr(c,"_live_direct_identity",live)
-    def apply():c._readmit_direct_workload(old,lambda:None,contextlib.nullcontext,lambda:witnessed.append(True),same_sandbox=True)
-    if fault=="accepted":
-        apply();assert c.state["mode"]=="kubernetes" and not c.marker.exists()
+
+    def live() -> dict[str, object]:
+        if fault == "new-pid-before-wire":
+            return {**genuine, "pid": 10}
+        if fault == "new-cid-after-wire" and len(witnessed) == RESTART_WITNESS_COUNT:
+            return {**genuine, "cid": "c" * 64}
+        return genuine
+
+    monkeypatch.setattr(c, "_held_replacement", held)
+    monkeypatch.setattr(c, "_live_direct_identity", live)
+    readmit_direct_workload = attrgetter("_readmit_direct_workload")
+
+    def apply() -> None:
+        readmit_direct_workload(c)(
+            old,
+            lambda: None,
+            contextlib.nullcontext,
+            lambda: witnessed.append(True),
+            same_sandbox=True,
+        )
+
+    if fault == "accepted":
+        apply()
+        assert c.state["mode"] == "kubernetes"
+        assert not c.marker.exists()
     else:
-        with pytest.raises(RuntimeError):apply()
-        assert c.marker.exists() and not c.direct_permit.exists()
-    assert commands==([] if fault=="missing-proof" else [["systemctl","stop",m.NATIVE]])
+        with pytest.raises(RuntimeError):
+            apply()
+        assert c.marker.exists()
+        assert not c.direct_permit.exists()
+    assert commands == (
+        [] if fault == "missing-proof" else [["systemctl", "stop", m.NATIVE]]
+    )
+
