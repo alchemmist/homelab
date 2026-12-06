@@ -251,3 +251,11 @@ under `/run` could not execute (permission denied); the PID disappeared and
 the controller refused ownership. A subsequent fixture with a separately bound
 executable did not pass unit commissioning before start. Neither test is a
 successful end-to-end handoff. No production Pod, permit or database used.
+
+Follow-up: the original fixture name remained failed (`Result=exit-code`)
+after removal, not a clean inactive unit. A new uniquely named service and
+private executable `/var/tmp` root completed the controller-to-systemd test:
+SO_PEERCRED, MainPID/start, pinned gate and exclusive flock before EXEC;
+same process, synthetic DB descriptor and lifetime flock after EXEC. The
+service and root were removed. The coordinator liveness and old Pod retirement
+inputs were fixtures, not a production ownership claim.
