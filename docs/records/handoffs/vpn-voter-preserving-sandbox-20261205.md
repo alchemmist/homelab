@@ -634,3 +634,18 @@ measures a known, pre-admission launcher failure and workload-local CAS, not
 Argo reconciliation latency, production masked-unit commissioning, a stuck
 terminating Pod, or a return after a writer already received its grant. It
 does not license replay of an uncertain production patch.
+
+Post-grant Recreate fault in the isolated embedded-voter VM: installed the
+valid gated Pod template on the synthetic DB. After observing the Pod writer
+holding the DB and lock, injected an OUTPUT drop matching only that writer's
+exact cgroup, the fixture backend /32 and its two UDP ports. Panel still
+answered; both client probes failed and the matching rule counted drops. Kept
+stale template creation denied, froze new Pod starts, scaled down once, required
+failed UID gone, old PID gone, DB idle, unchanged lock and checked prestart.
+Started the **gated native** writer, not the failed Pod template. Decision
++3.552 s, largest WG/AWG reply gaps 5.919/5.918 s; fresh independent peers and
+payloads accepted +6.613 s from original withdrawal. Same K3s PID. No host
+or production firewall change. This is a rollback measurement for an explicitly
+Pod-local fault only: path failure on an unknown hop is not evidence that a
+native takeover is appropriate. The production native prestart still requires
+whole-K3s fencing; this experiment does not authorize bypassing that guard.
