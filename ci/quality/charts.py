@@ -196,12 +196,13 @@ def default_targets(result: list[RenderTarget], consumed: set[str]) -> list[Rend
                     # A placeholder namespace rather than "default".  kube-linter's
                     # use-namespace rule fires on the *resolved* value, so rendering
                     # every unconsumed chart with chart defaults in "default" reported
-                    # the sweep itself rather than the chart: fifteen of the eighteen
-                    # residual findings were objects that inherit their namespace from
-                    # the release, which is the intended behaviour.  A placeholder keeps
-                    # that guarantee and stops the harness from manufacturing findings.
-                    # Three stay visible, including charts/authwall, which states no
-                    # namespace at all; see docs/quality/use-namespace-residuals.md.
+                    # the sweep itself rather than the chart: the residual findings were
+                    # objects that inherit their namespace from the release, which is the
+                    # intended behaviour.  A placeholder keeps that guarantee and stops
+                    # the harness from manufacturing findings.  Three chart roots have no
+                    # Application in deploy/argocd/apps at all (authwall,
+                    # lms-database-ha, venice-agent-lab) and authwall states no namespace;
+                    # see docs/quality/use-namespace-residuals.md.
                     "namespace": "quality-placeholder",
                     "release": "quality-check",
                     "values": [],

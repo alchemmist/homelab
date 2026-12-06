@@ -140,9 +140,18 @@ below are the current inventory so a future pass can start from them.
 - `dangling-service` 16 (plus the 17th standalone-only diagnostic),
   `dangling-networkpolicy` 13, `dangling-servicemonitor` 2: cross-release and
   operator-managed targets. See `dangling-service-residuals.md`.
-- `no-anti-affinity` 3. `thanos-query` and `monitoring-service-probes` already
-  carry `topologySpreadConstraints` with `whenUnsatisfiable: DoNotSchedule` per
-  `476ebbd2e`; kube-linter does not treat that as anti-affinity. Silencing the
+- `no-anti-affinity` 3: `cats`, `monitoring-service-probes`, `thanos-query`. All
+  three are genuine - each renders 2 replicas with no `podAntiAffinity` - and all
+  three pre-date this branch, so none of them is a side effect of the placeholder
+  namespace. `monitoring-service-probes` and `thanos-query` already spread via
+  `topologySpreadConstraints` with `whenUnsatisfiable: DoNotSchedule` per
+  `476ebbd2e`, which kube-linter does not accept as anti-affinity. `charts/cats`
+  is the one real gap and it is a one-word fix: its `topologySpreadConstraints`
+  block renders with `whenUnsatisfiable: ScheduleAnyway`, the soft variant, so two
+  `cats` replicas may share a node. Changing that value to `DoNotSchedule` would
+  match the other two, but `charts/cats` is deployed (`deploy/argocd/apps/cats.yaml`,
+  `selfHeal: true`, `enabled: false`) so it is a live placement change and is left
+  for the owner. Silencing the
   rule means adding a redundant `podAntiAffinity` block, which is counter
   chasing against a documented placement design.
 - `image-digest` 7: all seven are **missing** digests, none is a wrong one, and they are
