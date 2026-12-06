@@ -753,3 +753,19 @@ This bounds these six failures before Xray's Pod interface, not necessarily
 inside Traefik: packet arrival on eth0 does not prove process receipt. No
 lines in the sampled direct-owner log; mounted Service target uses a DNS
 name, neither fact proves DNS failure. No restart, route or policy change.
+
+Moscow process boundary: separate 16-pair fixed window, stable direct Traefik
+PID/threads, public UDP FDs 8/9. A temporary PID-filtered tracefs instance
+observed successful UDP reads and connected writes to the Service IP/ports;
+only timestamps, role and byte counts retained. Removed instance verified.
+WG 11/16, AWG 13/16 accepted. Five failed WG requests (one datagram each)
+and three failed AWG requests (eight each): every observed public packet had
+a same-size read on the corresponding Traefik FD within 15 ms, zero same-size
+Service writes within 20 ms, zero matching payload fingerprints at the Xray
+Pod over the entire window. Read matching is timing/length correlation, not
+process-buffer inspection. Successful Service writes were observed in the
+same window. Strong evidence against loss before Traefik read or inside
+Xray in these eight failures, not yet proof of DNS, Go scheduling or a UDP
+session fault. Direct-owner resolver has four search suffixes, ndots:5, and
+the upstream Service name has no terminal dot; correlate actual DNS queries
+and replies before changing that configuration. No workload mutation.
