@@ -69,9 +69,7 @@ WILDCARD_INTERFACE = socket.inet_ntoa(struct.pack("!L", socket.INADDR_ANY))
 
 def module(name: str) -> ModuleType:
     """Test behavior for module."""
-    s = importlib.util.spec_from_file_location(
-        name, ROOT / "ansible/scripts" / f"{name}.py"
-    )
+    s = importlib.util.spec_from_file_location(name, ROOT / "ansible/scripts" / f"{name}.py")
     if s is None or s.loader is None or not s.has_location:
         reason = "Cannot load script module"
         raise ValueError(reason)
@@ -119,9 +117,7 @@ CtlFixture = tuple[ModuleType, TransitController]
 
 
 @pytest.fixture
-def ctl(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[ModuleType, TransitController]:
+def ctl(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[ModuleType, TransitController]:
     """Test behavior for ctl."""
     m = module("vpn-transit-failover")
     monkeypatch.setattr(m, "ROOT", tmp_path)
@@ -157,9 +153,7 @@ def test_no_api_only_failover_and_failure_threshold(
     assert c.state["grace_until"] == 0
 
 
-def test_prepared_and_native_are_sticky(
-    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_prepared_and_native_are_sticky(ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch) -> None:
     """Test behavior for test_prepared_and_native_are_sticky."""
     m, c = ctl
     calls: list[object] = []
@@ -288,9 +282,7 @@ def test_tcp_time_wait_reuse_never_allows_a_live_owner_or_udp_reuse() -> None:
 
 def test_machine_https_exception_is_exact_not_a_human_acl_relaxation() -> None:
     """Keep the machine passthrough exact and the role default empty."""
-    host = yaml.safe_load(
-        (ROOT / "ansible/inventory/host_vars/socrat-2.yml").read_text()
-    )
+    host = yaml.safe_load((ROOT / "ansible/inventory/host_vars/socrat-2.yml").read_text())
     defaults = yaml.safe_load(
         (ROOT / "ansible/roles/wireguard_private_web/defaults/main.yml").read_text()
     )
@@ -323,9 +315,7 @@ def test_late_native_health_reconciles_without_replaying_lifecycle(
     assert len(list(m.ROOT.glob("*-native-reconciled.json"))) == 1
 
 
-@pytest.mark.parametrize(
-    ("native", "healthy"), [(False, True), (True, False), (False, False)]
-)
+@pytest.mark.parametrize(("native", "healthy"), [(False, True), (True, False), (False, False)])
 def test_unhealthy_native_transition_stays_fenced(
     ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, *, native: bool, healthy: bool
 ) -> None:
@@ -335,9 +325,7 @@ def test_unhealthy_native_transition_stays_fenced(
     c.save(mode="transition-to-native", failures=4)
     monkeypatch.setattr(m, "active", lambda unit: native if unit == m.NATIVE else False)
     monkeypatch.setattr(c, "healthy", lambda: healthy)
-    monkeypatch.setattr(
-        c, "prerequisites", lambda: pytest.fail("no transition acceptance")
-    )
+    monkeypatch.setattr(c, "prerequisites", lambda: pytest.fail("no transition acceptance"))
     c.tick()
     assert c.state["mode"] == "transition-to-native"
     assert not c.state["healthy"]
@@ -417,9 +405,7 @@ def test_unhealthy_primary_never_restarts_agent_or_releases_fence(
     c.save(mode="native-primary")
     monkeypatch.setattr(m, "active", lambda unit: unit == m.NATIVE)
     monkeypatch.setattr(c, "healthy", lambda: False)
-    monkeypatch.setattr(
-        m, "run", lambda *_a, **_k: pytest.fail("must not change lifecycle")
-    )
+    monkeypatch.setattr(m, "run", lambda *_a, **_k: pytest.fail("must not change lifecycle"))
     c.tick()
     assert not c.state["healthy"]
     assert c.marker.exists()
@@ -523,9 +509,7 @@ def test_upstream_failure_never_fences_worker_or_releases_marker(
     monkeypatch.setattr(
         c,
         "activate",
-        lambda _why: pytest.fail(
-            "must not fence healthy local listeners for upstream failure"
-        ),
+        lambda _why: pytest.fail("must not fence healthy local listeners for upstream failure"),
     )
     for _ in range(12):
         c.tick()
@@ -673,9 +657,7 @@ def test_manual_return_cannot_bypass_busy_shared_lock(
     c.save(mode="native")
     monkeypatch.setattr(c, "prerequisites", lambda: None)
     monkeypatch.setattr(c, "warm_return", lambda: None)
-    monkeypatch.setattr(
-        m, "run", lambda *_a, **_k: pytest.fail("must not touch native relay")
-    )
+    monkeypatch.setattr(m, "run", lambda *_a, **_k: pytest.fail("must not touch native relay"))
     with pytest.raises(RuntimeError, match="deferred"):
         c.failback()
     assert c.marker.exists()
@@ -746,8 +728,7 @@ def test_witness_explicit_release(tmp_path: Path, verb: bytes) -> None:
 
 
 def test_cni_release_is_independent_of_bind_and_fails_closed(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m, c = ctl
     called = []
@@ -774,19 +755,17 @@ def test_cni_release_is_independent_of_bind_and_fails_closed(
 
 
 def test_hostport_status_requires_owner_before_and_after_public_probe(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m, c = ctl
     called = []
     monkeypatch.setattr(m, "active", lambda name: name == m.AGENT)
+
     def gate(mode: str) -> None:
         called.append(mode)
 
     monkeypatch.setattr(c, "cni_gate", gate)
-    monkeypatch.setattr(
-        m, "probe", lambda *_args, **_kwargs: called.append(_kwargs.get("host"))
-    )
+    monkeypatch.setattr(m, "probe", lambda *_args, **_kwargs: called.append(_kwargs.get("host")))
     with pytest.raises(RuntimeError, match="required"):
         c.hostport_status()
     c.config["verify_cni_release"] = True
@@ -802,11 +781,7 @@ def test_hostport_status_requires_owner_before_and_after_public_probe(
 )
 @pytest.mark.parametrize("owner", ["traefik-hostport", "traefik-direct"])
 def test_coordinated_cold_return_order_and_fail_closed(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    fault: str,
-    owner: str
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str, owner: str
 ) -> None:
     m, c = ctl
     c.config.update(
@@ -819,9 +794,7 @@ def test_coordinated_cold_return_order_and_fail_closed(
     monkeypatch.setattr(m, "boot_id", lambda: "fixture-boot")
     c.marker.touch()
     c.save(mode="native")
-    monkeypatch.setattr(
-        m.Controller, "permit", property(lambda _p: tmp_path / "permit")
-    )
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _p: tmp_path / "permit"))
     units: dict[str, bool | str] = {m.NATIVE: True, m.AGENT: False}
     calls: list[object] = []
 
@@ -911,20 +884,14 @@ def test_incomplete_hostport_policy_refuses_legacy_fallback_before_fencing(ctl: 
     assert not c.marker.exists()
 
 
-@pytest.mark.parametrize(
-    "fault", ["none", "agent-active", "changed", "stale", "already-released"]
-)
+@pytest.mark.parametrize("fault", ["none", "agent-active", "changed", "stale", "already-released"])
 def test_withdraw_only_verified_hostport_sandbox(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    fault: str
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     m, c = ctl
     sid = "a" * 64
     calls: list[object] = []
-    monkeypatch.setattr(
-        m, "active", lambda unit: unit == m.AGENT and fault == "agent-active"
-    )
+    monkeypatch.setattr(m, "active", lambda unit: unit == m.AGENT and fault == "agent-active")
 
     def gate(mode: str) -> None:
         calls.append(mode)
@@ -940,9 +907,7 @@ def test_withdraw_only_verified_hostport_sandbox(
 
     monkeypatch.setattr(c, "cni_gate", gate)
     monkeypatch.setattr(c, "released", release)
-    monkeypatch.setattr(
-        c, "_sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid
-    )
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: "b" * 64 if fault == "changed" else sid)
     monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(tuple(cmd)))
     withdraw_sandbox = attrgetter("_withdraw_sandbox")
     if fault in ("agent-active", "changed", "stale"):
@@ -952,9 +917,7 @@ def test_withdraw_only_verified_hostport_sandbox(
         withdraw_sandbox(c)(sid)
     stops = [v for v in calls if isinstance(v, tuple)]
     assert stops == (
-        [("k3s", "crictl", "--timeout=15s", "stopp", sid)]
-        if fault in ("none", "stale")
-        else []
+        [("k3s", "crictl", "--timeout=15s", "stopp", sid)] if fault in ("none", "stale") else []
     )
     if fault in ("none", "already-released", "stale"):
         assert calls[-1] == "bind+cni"
@@ -964,9 +927,7 @@ def test_withdraw_only_verified_hostport_sandbox(
     "fault", ["none", "dnat", "replaced", "released", "bind-error", "still-busy"]
 )
 def test_direct_withdrawal_never_stops_a_different_owner(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    fault: str
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     import errno
 
@@ -1006,9 +967,7 @@ def test_direct_withdrawal_never_stops_a_different_owner(
     monkeypatch.setattr(c, "released", release)
     monkeypatch.setattr(c, "_direct_sandbox_absent", lambda _sid: None)
     monkeypatch.setattr(m, "free_ports", bind)
-    monkeypatch.setattr(
-        c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid
-    )
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: "2" * 64 if fault == "replaced" else sid)
     monkeypatch.setattr(m, "run", lambda cmd, **_kw: calls.append(cmd))
     withdraw_sandbox = attrgetter("_withdraw_sandbox")
     if fault in ("none", "released"):
@@ -1021,14 +980,11 @@ def test_direct_withdrawal_never_stops_a_different_owner(
         if fault in ("none", "still-busy")
         else []
     )
-    assert ("verified-release" in calls) == (
-        fault in ("none", "released", "still-busy")
-    )
+    assert ("verified-release" in calls) == (fault in ("none", "released", "still-busy"))
 
 
 def test_direct_claim_change_across_wire_probe(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m, c = ctl
     c.config["cluster_public_owner"] = "traefik-direct"
@@ -1039,10 +995,19 @@ def test_direct_claim_change_across_wire_probe(
         attrgetter("_claimed_probe")(c)()
 
 
-@pytest.mark.parametrize("changed", [False, True])
+class DirectSandboxCase(NamedTuple):
+    """Whether the recorded sandbox identity changed before the native stop."""
+
+    changed: bool
+
+
+@pytest.mark.parametrize(
+    "case", [DirectSandboxCase(changed=False), DirectSandboxCase(changed=True)]
+)
 def test_no_new_direct_sandbox_before_native(
-    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, changed: bool
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, case: DirectSandboxCase
 ) -> None:
+    changed = case.changed
     import json
     import types
 
@@ -1072,9 +1037,7 @@ def test_no_new_direct_sandbox_before_native(
 
 
 def test_interrupted_direct_withdrawal_cannot_be_promoted_by_deadline(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """Use relay's persisted intermediate state, not a hand-built mode string."""
     m, c = ctl
@@ -1182,13 +1145,13 @@ def test_withdrawal_loses_verified_claim_before_agent_stop(
 
 
 @pytest.mark.parametrize("fault", ["none", "pre-release", "post-release", "worker-active"])
-def test_direct_release_before_and_after_worker_stop(ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str) -> None:
+def test_direct_release_before_and_after_worker_stop(
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
     m, c = ctl
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
     sid = "a" * 64
-    monkeypatch.setattr(
-        m.Controller, "permit", property(lambda _p: tmp_path / "cluster")
-    )
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _p: tmp_path / "cluster"))
     c.config.update(
         cluster_public_owner="traefik-direct",
         verify_cni_release=True,
@@ -1262,9 +1225,7 @@ def test_direct_release_before_and_after_worker_stop(ctl: CtlFixture, tmp_path: 
 
 
 def test_cold_witness_denial_before_stop_returns_to_abort_protocol(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     m, c = ctl
     c.save(mode="native")
@@ -1344,8 +1305,7 @@ def test_direct_trigger_requires_public_path_evidence(
 
 
 def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m, c = ctl
     c.config.update(cluster_public_owner="traefik-direct")
@@ -1365,9 +1325,7 @@ def test_direct_healthy_path_keeps_worker_without_control_plane_or_home(
 
 
 def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(
-    ctl: CtlFixture,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     m, c = ctl
     original = "a" * 64
@@ -1390,12 +1348,12 @@ def test_workload_only_release_never_manages_k3s_and_rejects_reopened_gate(
         release_direct_workload(c)(original)
 
 
-@pytest.mark.parametrize("fault", ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"])
+@pytest.mark.parametrize(
+    "fault",
+    ["preflight", "after-stop", "barrier-exit", "same-owner", "post-wire", "none"],
+)
 def test_voter_return_never_controls_node_service(
-    ctl: CtlFixture,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    fault: str
+    ctl: CtlFixture, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
 ) -> None:
     import contextlib
 
@@ -1416,9 +1374,7 @@ def test_voter_return_never_controls_node_service(
     monkeypatch.setattr(m, "boot_id", lambda: "fixture")
     monkeypatch.setattr(c, "cni_gate", lambda _: None)
     monkeypatch.setattr(c, "released", lambda: None)
-    monkeypatch.setattr(
-        c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b" * 64
-    )
+    monkeypatch.setattr(c, "_sandbox_owner", lambda: old if fault == "same-owner" else "b" * 64)
 
     def witness() -> None:
         if (fault == "preflight" and not calls) or (fault == "post-wire" and calls):
@@ -1454,8 +1410,7 @@ def test_voter_return_never_controls_node_service(
 
 
 def test_direct_mixed_failures_cannot_accumulate_fencing_credit(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import errno
 
@@ -1505,19 +1460,24 @@ def test_direct_mixed_failures_cannot_accumulate_fencing_credit(
     assert c.state["direct_refusals"] == 0
 
 
-@pytest.mark.parametrize("fault", ["missing-proof","replaced-at-grant","new-pid-before-wire","new-cid-after-wire","accepted"])
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing-proof",
+        "replaced-at-grant",
+        "new-pid-before-wire",
+        "new-cid-after-wire",
+        "accepted",
+    ],
+)
 def test_same_sandbox_requires_the_exact_gate_process_across_exec(
-    ctl: CtlFixture,
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    fault: str
+    ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, fault: str
 ) -> None:
     import contextlib
+
     m, c = ctl
     old = "a" * 64
-    monkeypatch.setattr(
-        m.Controller, "permit", property(lambda _p: tmp_path / "cluster")
-    )
+    monkeypatch.setattr(m.Controller, "permit", property(lambda _p: tmp_path / "cluster"))
     c.config.update(
         cluster_public_owner="traefik-direct",
         verify_cni_release=True,
@@ -1581,7 +1541,4 @@ def test_same_sandbox_requires_the_exact_gate_process_across_exec(
             apply()
         assert c.marker.exists()
         assert not c.direct_permit.exists()
-    assert commands == (
-        [] if fault == "missing-proof" else [["systemctl", "stop", m.NATIVE]]
-    )
-
+    assert commands == ([] if fault == "missing-proof" else [["systemctl", "stop", m.NATIVE]])
