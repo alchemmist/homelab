@@ -253,6 +253,11 @@ def main() -> None:
     overrides = local_web_answers(
         os.environ.get("PUBLIC_DNS_SELF_IP_OWNERS", ""), socket.gethostname()
     )
+    selection = os.environ.get("PUBLIC_DNS_WISHLIST_SITE")
+    if selection is not None:
+        if not overrides or "wishlist" not in overrides:
+            raise ValueError("Wishlist must belong to the managed cohort")
+        overrides["wishlist"] = {"home": HOME, "moscow": MOSCOW, "nl": VPS}[selection]
     home_up = (
         True
         if args.assume_home == "up"
