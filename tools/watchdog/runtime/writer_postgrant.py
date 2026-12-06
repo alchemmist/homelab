@@ -27,7 +27,18 @@ def require_absent_udp():
             )
 
 
-def recover(session, k, name, pinned, lock_pin, permit_pin, log, deadline):
+def recover(
+    session,
+    k,
+    name,
+    pinned,
+    lock_pin,
+    permit_pin,
+    log,
+    deadline,
+    *,
+    accepted_owner=None,
+):
     """Hold future starts closed, delete exactly once and only start native after exit."""
     uid, cid, pid, start = pinned
 
@@ -111,5 +122,7 @@ def recover(session, k, name, pinned, lock_pin, permit_pin, log, deadline):
     owner = start_retired(session, old, lock_pin, deadline)
     confirm(session, *lock_pin, expected=owner, deadline=deadline)
     bounded()
+    if accepted_owner is not None:
+        accepted_owner(owner)
     log("native-recovery-accepted")
     return {"mode": "native", "first_migration_recovered": True}

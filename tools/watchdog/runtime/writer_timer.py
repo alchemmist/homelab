@@ -31,7 +31,9 @@ def tick(watchdog):
         raise RuntimeError("First writer receipts disagree")
     journal = JOURNAL / "timer-native-transition"
     if os.path.lexists(journal):
-        raise RuntimeError("Existing workload transition requires inspection")
+        from writer_timer_return import resume
+
+        return resume(watchdog, journal, boot)
     native_fenced()
     require_denial()
     k = ["kubectl", "--kubeconfig=" + KUBECONFIG, "--request-timeout=4s"]
@@ -85,6 +87,16 @@ def tick(watchdog):
             PERMIT_PIN,
             log,
             time.monotonic() + 50,
+            accepted_owner=lambda owner: receipt(
+                journal,
+                "accepted-owner",
+                {
+                    "owner": owner,
+                    "boot": boot,
+                    "retired_uid": uid,
+                    "accepted": time.monotonic(),
+                },
+            ),
         )
 
     result = watchdog._coordinated_writer(transfer, activating=False, first=True)
@@ -98,6 +110,14 @@ def tick(watchdog):
         os.fsync(out.fileno())
     sync(journal)
     return {"mode": "native", "fresh_tunnels_verified": True}
+
+
+def receipt(directory, name, data):
+    with (directory / name).open("x") as out:
+        json.dump(data, out)
+        out.flush()
+        os.fsync(out.fileno())
+    sync(directory)
 
 
 def sync(directory):
