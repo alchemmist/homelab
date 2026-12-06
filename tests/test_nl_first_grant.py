@@ -106,3 +106,26 @@ def test_host_network_ready_cannot_skip_waiter_inspection(
     with pytest.raises(RuntimeError, match="No matching waiting writer"):
         m.waiter("uid", native_return=native_return)
     container.assert_called_once_with(pod, "uid", ready=expected)
+
+
+def test_pinned_shell_uses_container_absolute_target(monkeypatch, tmp_path):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("writer_first_grant")
+    root = tmp_path / "root"
+    b = root / "bin"
+    b.mkdir(parents=True)
+    bb = b / "busybox"
+    bb.touch()
+    sh = b / "sh"
+    sh.symlink_to("/bin/busybox")
+    exe = tmp_path / "exe"
+    exe.hardlink_to(bb)
+    assert m.pinned_shell(tmp_path, root)
+    exe.unlink()
+    exe.touch()
+    assert not m.pinned_shell(tmp_path, root)
+    bb.unlink()
+    bb.symlink_to(exe)
+    assert not m.pinned_shell(tmp_path, root)

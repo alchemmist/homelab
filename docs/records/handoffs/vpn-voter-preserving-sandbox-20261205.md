@@ -846,3 +846,18 @@ return. Readiness is now non-authoritative only on that return path, which
 still checks exact gated command, API/CRI/process/lock mounts, closed permit,
 and native ownership before stop. First commissioning remains strict, and
 post-grant readiness alone still cannot accept a writer.
+
+Fresh embedded voter fixture at de90b7647: actual chart-matching gated shell,
+node name, pinned image, host-network Ready=true while native serves, real
+API/CRI and production waiter implementation. Pod-to-native accepted at
++7.681 s (WG/AWG inter-reply gaps 7.070/7.069 s). Before any return transaction
+the strict first grant correctly refused Ready, but the native return check
+found `/proc/PID/root/bin/sh` dangling from the host view: the pinned image
+uses an absolute symlink to `/bin/busybox`. No return intent/claim existed;
+native was still holding the DB. Resolved that exact reviewed target inside
+the process root, refusing alternate symlinks or executable inode mismatch.
+A separate return then used the original acknowledged activation receipt,
+matched real waiter UID/CID/PID/start with Ready=true, used fresh WG/AWG,
+confirmed release and archived the journal. Return tick 3.413 s, reply gaps
+1.304/1.305 s, voter PID unchanged; guest stopped. Fixture adapters still
+cover the coordinator transport, cooldown, witness and synthetic DB paths.

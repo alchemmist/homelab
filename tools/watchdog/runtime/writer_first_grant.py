@@ -11,6 +11,20 @@ from writer_permit import readmit
 from writer_prestart import CRI, KUBECONFIG, LOCK, verify
 
 
+def pinned_shell(proc, root):
+    """Resolve the pinned image's absolute /bin/sh link inside the writer root."""
+    shell = root / "bin/sh"
+    busybox = root / "bin/busybox"
+    return (
+        not (root / "bin").is_symlink()
+        and shell.is_symlink()
+        and os.readlink(shell) == "/bin/busybox"
+        and not busybox.is_symlink()
+        and busybox.is_file()
+        and (proc / "exe").samefile(busybox)
+    )
+
+
 def waiter(uid, *, native_return=False):
     """A Ready projection or free lock cannot identify a live, blocked replacement."""
     pods = query(
@@ -52,7 +66,7 @@ def waiter(uid, *, native_return=False):
     start = (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
     if (
         args != [*(x.encode() for x in command), b""]
-        or not (proc / "exe").samefile(root / "bin/sh")
+        or not pinned_shell(proc, root)
         or not (root / "run/vpn-owner/writer.lock").samefile(LOCK)
         or not (root / "writer-gate").samefile("/usr/local/libexec/vpn-writer-gate")
         or os.path.lexists(root / "run/vpn-owner/writer-cluster")
