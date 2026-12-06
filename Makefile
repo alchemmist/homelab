@@ -25,14 +25,7 @@ public-https:
 	uv run --locked pytest -q tests/medium/test_public_web_entrances.py::test_public_https
 
 clean:
-	git clean -fdX -- reports/ .quality-graph/tmp/
-	find . -mindepth 1 \
-	  \( -name .git -o -name .venv -o -name .quality-tools -o -name node_modules \
-	     -o -path ./.agents/local -o -name .pi -o -name .playwright-mcp -o -name vendor -o -name _vendor \
-	     -o \( -type d -exec test -e '{}/.git' \; \) \) -prune -o \
-	  \( -name __pycache__ -o -name .pytest_cache -o -name .mypy_cache -o -name .ruff_cache \
-	     -o -name '*.pyc' -o -name '*.pyo' -o -name .DS_Store \) \
-	  -prune -exec git --literal-pathspecs clean -fdX -- {} +
+	python3 scripts/clean-worktree.py
 
 setup:
 	uv sync --locked
