@@ -191,3 +191,13 @@ paused around the unit installation only and resumed after verifying the same
 Pod process and K3s PID. This does not admit native with K3s running. Do not
 start this unit to test the installation. Do not roll out the Pod command
 until stale replacement denial, local withdrawal and rollback are ready.
+
+The NL activation coordinator uses `/usr/local/sbin/homelab-vpn-fresh-tunnels`
+on **socrat-2**, not the separately installed Moscow copy. NL now has its own
+0600 Ed25519 key, created on NL; HOME admits that public key only from the
+NL mesh address, with `restrict` and the fixed request executable. The client
+pins the HOME host key and accepts only `fresh-wg-awg-ok`. Invoking the actual
+installed NL client verified both fresh HOME-to-Moscow tunnels with NL HTTPS
+egress on the unchanged Kubernetes owner. This is a prerequisite for native
+acceptance, not a handshake after ownership transfer. Do not copy the Moscow
+identity, allow root SSH, or infer ownership from this return code alone.
