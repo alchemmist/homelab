@@ -11,7 +11,7 @@ d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
 bridge=qg-vps-lab
 ip link add "$bridge" type bridge
 agent_unit="qg-agent-${d##*.}"
-cleanup(){ if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 6 4 2 1 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 6 4 2 1 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in "${nodes[@]}";do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;if [[ ${1:-} == --restore-snapshot || -e "$d/restore-ns" ]];then ip netns del qg-vps-6 || :;fi;ip link del "$bridge";rm -rf -- "$d"; }
+cleanup(){ if [[ -d $d/role4 ]];then unset 'pid[4]';fi;systemctl stop "${agent_unit}-promote" >/dev/null 2>&1 || :;if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 6 4 2 1 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 6 4 2 1 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in "${nodes[@]}";do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;if [[ ${1:-} == --restore-snapshot || -e "$d/restore-ns" ]];then ip netns del qg-vps-6 || :;fi;ip link del "$bridge";rm -rf -- "$d"; }
 trap cleanup EXIT
 ip link set "$bridge" up
 ns(){ local i=$1;shift;ip netns exec "qg-vps-$i" "$@"; }
@@ -35,6 +35,25 @@ et(){ local i=$1;shift;local cert="$d/$i/server/tls/etcd";ns "$i" "$ctl" --endpo
 ready(){ local i=$1; for _ in {1..70};do if [[ $(k "$i" get --raw=/readyz 2>/dev/null) == ok ]];then return;fi;sleep 1;done;echo "API $i not ready" >&2;return 1; }
 voters(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==int(sys.argv[1]) and all(not x.get("isLearner") and x["name"] for x in r)' "$2"; }
 members(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert all(len(x["peerURLs"])==1 and not x.get("isLearner") and x["name"] for x in r);print(json.dumps({x["peerURLs"][0]:format(x["ID"],"x") for x in r},sort_keys=True))'; }
+cat >"$d/agent-start" <<'AGENT'
+set -eu
+base=$1;role=$2;shift 2
+mount --make-rprivate /
+# ip netns exec remounts sysfs and hides its cgroup2 submount.
+mountpoint -q /sys/fs/cgroup || mount -t cgroup2 none /sys/fs/cgroup
+for p in /run/k3s /run/flannel;do mkdir -p "$p";mount -t tmpfs tmpfs "$p";done
+mkdir -p /etc/rancher /var/lib/rancher /var/lib/kubelet
+mount --bind "$base/etc" /etc/rancher
+mount -t tmpfs tmpfs /var/lib/rancher
+mount --bind "$base/kubelet" /var/lib/kubelet
+exec k3s "$role" "$@"
+AGENT
+wg_fixture(){
+ local i
+for i in 4 9;do wg genkey >"$d/key$i";wg pubkey <"$d/key$i" >"$d/pub$i";ns "$i" ip link add testwg type wireguard;ns "$i" ip addr add "198.18.11.$i/24" dev testwg;ns "$i" wg set testwg private-key "$d/key$i" listen-port 32085;ns "$i" ip link set testwg up;done
+ns 4 wg set testwg peer "$(cat "$d/pub9")" allowed-ips 198.18.11.9/32;ns 9 wg set testwg peer "$(cat "$d/pub4")" endpoint "$(addr 4):32085" allowed-ips 198.18.11.4/32
+ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
+}
 start 0 --cluster-init;ready 0
 count=1
 for i in "${joins[@]}";do count=$((count+1));flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
@@ -45,7 +64,20 @@ for i in "${joins[@]}";do count=$((count+1));flags=();if [[ $i == 2 ]];then flag
   snaps=("$d"/0/server/db/snapshots/before-shift-*);[[ ${#snaps[@]} == 1 && -s ${snaps[0]} ]]
  fi
  install -m0600 "$d/0/server/token" "$d/join$i"
+ if [[ ${1:-} == --shift-vote && $i == 4 ]];then
+  mkdir -p "$d/role4/etc" "$d/role4/kubelet";wg_fixture
+  role4(){ local role=$1;shift;systemd-run --collect --unit="${agent_unit}-promote" -p Delegate=yes -p KillMode=control-group ip netns exec qg-vps-4 unshare -m bash "$d/agent-start" "$d/role4" "$role" --server="https://$(addr 0):6443" --token-file="$d/join4" --node-name=fixture-4 --node-ip="$(addr 4)" --flannel-iface=qge4 --snapshotter=native --data-dir="$d/4" "$@"; }
+  role4 agent
+  for _ in {1..75};do if [[ $(k 0 get node fixture-4 -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null) == True ]];then break;fi;sleep 1;done
+  k 0 wait --for=condition=Ready node/fixture-4 --timeout=10s
+  worker_uid=$(k 0 get node fixture-4 -o jsonpath='{.metadata.uid}');[[ -n $worker_uid && -s $d/role4/etc/node/password && ! -d $d/4/server/db/etcd ]]
+  worker_pass=$(sha256sum "$d/role4/etc/node/password");worker_pid=$(systemctl show "${agent_unit}-promote" -p MainPID --value);[[ $worker_pid -gt 1 ]]
+  ns 9 ping -c1 -W2 198.18.11.4 >/dev/null;systemctl stop "${agent_unit}-promote";[[ ! -e /proc/$worker_pid ]];ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
+  role4 server --advertise-address="$(addr 4)" --tls-san="$(addr 4)" --write-kubeconfig="$d/k4" --disable=traefik,servicelb,metrics-server,coredns,local-storage
+  pid[4]=$(systemctl show "${agent_unit}-promote" -p MainPID --value);[[ ${pid[4]} -gt 1 && ${pid[4]} != "$worker_pid" ]]
+ else
  start "$i" --server="https://$(addr 0):6443" --token-file="$d/join$i" "${flags[@]}"
+ fi
  for _ in {1..75};do if voters 0 "$count" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$count";# Membership on 0 can precede the joining server exposing its own TLS
  # client listener. Wait for local read readiness before the health window.
  for _ in {1..45};do if et "$i" endpoint status >/dev/null 2>&1;then break;fi;sleep 1;done
@@ -53,6 +85,10 @@ for i in "${joins[@]}";do count=$((count+1));flags=();if [[ $i == 2 ]];then flag
 if [[ ${1:-} == --shift-vote ]];then
  # Lab member IDs come only from the isolated TLS-authenticated etcd. Do
  # not generalize this fixture into a production membership command.
+ ready 4;[[ $(k 4 get node fixture-4 -o jsonpath='{.metadata.uid}') == "$worker_uid" && $(sha256sum "$d/role4/etc/node/password") == "$worker_pass" ]];k 4 wait --for=condition=Ready node/fixture-4 --timeout=45s
+ for _ in {1..45};do if [[ $(k 4 get node fixture-4 -o 'jsonpath={.metadata.labels.node-role\.kubernetes\.io/etcd}') == true ]];then break;fi;sleep 1;done
+ [[ $(k 4 get node fixture-4 -o 'jsonpath={.metadata.labels.node-role\.kubernetes\.io/etcd}') == true ]];ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
+ echo 'Former worker now Ready voter/API: same Node UID/password, changed K3s PID, separate WG still serving'
  ready 4;k 4 create cm promoted-canary --from-literal=value=four-voters
 
  map=$(members 0);python3 -c 'import json,sys;a,b=map(json.loads,sys.argv[1:]);assert len(a)==3 and a.items()<=b.items() and set(b)-set(a)=={"https://192.0.2.14:2380"}' "$original" "$map"
@@ -81,36 +117,27 @@ ready 4;k 4 create cm before-loss --from-literal=value=original
 # Agent uses a dedicated systemd cgroup: stopping it destroys the old tunnel,
 # kubelet and containerd, while the registered identity remains on synthetic disk.
 mkdir -p "$d/agent/etc" "$d/agent/kubelet"
-cat >"$d/agent-start" <<'AGENT'
-set -eu
-base=$1;shift
-mount --make-rprivate /
-# ip netns exec remounts sysfs and hides its cgroup2 submount.
-mountpoint -q /sys/fs/cgroup || mount -t cgroup2 none /sys/fs/cgroup
-for p in /run/k3s /run/flannel;do mkdir -p "$p";mount -t tmpfs tmpfs "$p";done
-mkdir -p /etc/rancher /var/lib/rancher /var/lib/kubelet
-mount --bind "$base/etc" /etc/rancher
-mount -t tmpfs tmpfs /var/lib/rancher
-mount --bind "$base/kubelet" /var/lib/kubelet
-exec k3s agent "$@"
-AGENT
-agent(){ systemd-run --collect --unit="$agent_unit" -p KillMode=control-group -p Delegate=yes ip netns exec qg-vps-8 unshare -m bash "$d/agent-start" "$d/agent" --server="https://$(addr 4):6443" --token-file="$d/0/server/token" --node-name=fixture-agent --node-ip="$(addr 8)" --flannel-iface=qge8 --snapshotter=native --data-dir="$d/agent/data"; }
+agent(){ systemd-run --collect --unit="$agent_unit" -p KillMode=control-group -p Delegate=yes ip netns exec qg-vps-8 unshare -m bash "$d/agent-start" "$d/agent" agent --server="https://$(addr 4):6443" --token-file="$d/0/server/token" --node-name=fixture-agent --node-ip="$(addr 8)" --flannel-iface=qge8 --snapshotter=native --data-dir="$d/agent/data"; }
 node_uid(){ k 4 get node fixture-agent -o jsonpath='{.metadata.uid}'; }
 lease(){ k 4 get lease -n kube-node-lease fixture-agent -o jsonpath='{.spec.renewTime}'; }
 agent_ready(){ for _ in {1..100};do if [[ $(k 4 get node fixture-agent -o 'jsonpath={.status.conditions[?(@.type=="Ready")].status}' 2>/dev/null) == True ]] && [[ -n $(lease 2>/dev/null) ]];then return;fi;sleep 1;done;echo 'Agent did not become Ready' >&2;return 1; }
+if [[ ${1:-} != --shift-vote ]];then
 agent;agent_ready;uid=$(node_uid);oldpid=$(systemctl show "$agent_unit" -p MainPID --value);[[ $oldpid -gt 1 && -n $uid ]]
-for i in 4 9;do wg genkey >"$d/key$i";wg pubkey <"$d/key$i" >"$d/pub$i";ns "$i" ip link add testwg type wireguard;ns "$i" ip addr add "198.18.11.$i/24" dev testwg;ns "$i" wg set testwg private-key "$d/key$i" listen-port 32085;ns "$i" ip link set testwg up;done
-ns 4 wg set testwg peer "$(cat "$d/pub9")" allowed-ips 198.18.11.9/32;ns 9 wg set testwg peer "$(cat "$d/pub4")" endpoint "$(addr 4):32085" allowed-ips 198.18.11.4/32
-ns 9 ping -c1 -W2 198.18.11.4 >/dev/null
+wg_fixture
+fi
 ip link set qgeb0 down
 if [[ ${1:-} == --shift-vote ]];then ip link set qgeb1 down;if ns 9 ping -c1 -W1 "$(addr 1)" >/dev/null;then exit 1;fi;fi
 if ns 9 ping -c1 -W1 "$(addr 0)" >/dev/null;then exit 1;fi
+if [[ ${1:-} != --shift-vote ]];then
 systemctl stop "$agent_unit";[[ ! -e /proc/$oldpid ]];ready 4;baseline=$(lease);[[ -n $baseline ]]
 agent;newpid=$(systemctl show "$agent_unit" -p MainPID --value);[[ $newpid -gt 1 && $newpid != "$oldpid" ]]
 for _ in {1..85};do current=$(lease 2>/dev/null || :);if [[ -n $current && $current != "$baseline" ]];then break;fi;sleep 1;done
 [[ -n $current && $current != "$baseline" && $(node_uid) == "$uid" ]];agent_ready
 ns 8 ss -Htn state established | grep -F "$(addr 4):6443" >/dev/null
 echo 'New K3s agent PID, same Node UID, fresh Lease and established VPS API connection after HOME isolation'
+else
+ ready 4;lease4(){ k 4 get lease -n kube-node-lease fixture-4 -o jsonpath='{.spec.renewTime}'; };baseline=$(lease4);[[ -n $baseline ]];for _ in {1..45};do next=$(lease4);[[ $next != "$baseline" && -n $next ]] && break;sleep 1;done;[[ $next != "$baseline" && -n $next && $(k 4 get node fixture-4 -o jsonpath='{.metadata.uid}') == "$worker_uid" ]]
+fi
 ready 4;[[ $(k 4 get cm before-loss -o jsonpath='{.data.value}') == original ]];k 4 create cm after-loss --from-literal=value=survived
 [[ $(k 4 get cm after-loss -o jsonpath='{.data.value}') == survived ]];et 2 endpoint health;et 4 endpoint health;voters 4 3
 ns 9 ping -c3 -W2 198.18.11.4 >/dev/null;for i in 2 4;do kill -0 "${pid[$i]}";done

@@ -444,3 +444,20 @@ ping passed. The role restart interrupts API 1 itself, not a seamless endpoint
 handoff. Servers in this test are agentless: workload-bearing node identity,
 existing containers/storage on 1, and worker-to-voting-server conversion on 4
 remain separate qualifications. Do not copy fixture commands onto production.
+
+In-place worker role extension to `--shift-vote`: registered 4 as an actual
+Ready K3s agent before its server datastore existed. Quiesced that process,
+started K3s server with agent enabled on the same address, node name, data
+directory and private node-password directory. Required changed process PID,
+unchanged Node UID/password, Ready status, etcd role label, caught-up voting
+member and authenticated API 4 write before relinquishing vote 1. Independent
+kernel WG tunnel pings passed before, between and after the role services.
+After 1 returned as an API without a vote, isolated both HOME links: the same
+Node UID renewed its kubelet Lease, API 4 read pre-migration state and accepted
+a write, 2/4 committed health proposals, WG ping passed. A first run stopped
+on a fixture loop-variable collision checking the wrong namespace; fixed the
+helper scope and reran from fresh state. No production data. This fixture uses
+a private netns kernel VPN owner; it does not qualify preserving existing
+production sandboxes, a Traefik/Xray cold transfer during conversion, public
+WAN paths or application data. The separate-agent reconnect remains covered
+by the target-shape mode, not by this combined migration run.
