@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 from server import CONFIG_PATH, Watchdog
+from writer_permit import require_closed
 from writer_retirement import local_inventory, verify_window
 
 KUBECONFIG = "/etc/rancher/k3s/k3s.yaml"
@@ -72,6 +73,7 @@ def verify(uid: str, device: int, inode: int):
         raise RuntimeError("Requires NL writer node")
 
     def pinned():
+        require_closed()
         info = LOCK.lstat()
         if (info.st_dev, info.st_ino, info.st_mode, info.st_uid, info.st_nlink) != (
             device,
