@@ -31,3 +31,19 @@ def test_same_process_may_exec():
 def test_changed_candidate_is_not_a_retry(row):
     with pytest.raises(RuntimeError):
         bind("uid", OLD, row)
+
+
+@pytest.mark.parametrize(
+    "identity",
+    [
+        ("other", "a" * 64, 42, "100"),
+        ("uid", "a" * 63, 42, "100"),
+        ("uid", "g" * 64, 42, "100"),
+        ("uid", "a" * 64, 1, "100"),
+        ("uid", "a" * 64, 42, ""),
+        ("uid", "a" * 64, 42, "0"),
+    ],
+)
+def test_first_observation_must_identify_a_process(identity: tuple[str, str, int, str]) -> None:
+    with pytest.raises(RuntimeError, match="Unexpected or replaced handback candidate"):
+        bind("uid", None, identity)

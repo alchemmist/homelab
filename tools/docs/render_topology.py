@@ -10,6 +10,7 @@ import yaml
 
 
 def main() -> None:
+    """Render the atlas from local manifests and icons, then validate it before writing."""
     s = [
         """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2240 2120" role="img" aria-labelledby="t d"><title id="t">Socrat • infrastructure atlas</title><desc id="d">Logical map of web entrances, the home ingress VIP, six WireGuard nodes and selected service dependencies.</desc><defs><pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#273743"/></pattern><linearGradient id="panel" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#192a35"/><stop offset="1" stop-color="#101923"/></linearGradient></defs><rect width="2240" height="2120" fill="#09121b"/><rect width="2240" height="2120" fill="url(#grid)"/>"""
     ]
@@ -21,40 +22,63 @@ def main() -> None:
     white = "#edf4f6"
     grey = "#a7bcca"
 
-    def text(x, y, v, n=17, c=white, b=450, mono=False):
+    def text(
+        x: int,
+        y: int,
+        value: str,
+        *,
+        size: int = 17,
+        color: str = white,
+        weight: int = 450,
+        mono: bool = False,
+    ) -> None:
+        font = "monospace" if mono else "system-ui,sans-serif"
         w(
-            f'<text x="{x}" y="{y}" font-family="{("monospace" if mono else "system-ui,sans-serif")}" font-size="{n}" font-weight="{b}" fill="{c}">{html.escape(v)}</text>'
+            f'<text x="{x}" y="{y}" font-family="{font}" font-size="{size}" '
+            f'font-weight="{weight}" fill="{color}">{html.escape(value)}</text>'
         )
 
-    def label(x, y, v, c=grey):
-        text(x, y, v, 13, c, 650, True)
+    def label(x: int, y: int, value: str, color: str = grey) -> None:
+        text(x, y, value, size=13, color=color, weight=650, mono=True)
 
-    def rect(x, y, a, h, c="#395061", f="url(#panel)", r=12):
+    def rect(
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+        *,
+        stroke: str = "#395061",
+        fill: str = "url(#panel)",
+        radius: int = 12,
+    ) -> None:
         w(
-            f'<rect x="{x}" y="{y}" width="{a}" height="{h}" rx="{r}" fill="{f}" stroke="{c}"/>'
+            f'<rect x="{x}" y="{y}" width="{width}" height="{height}" '
+            f'rx="{radius}" fill="{fill}" stroke="{stroke}"/>'
         )
 
-    def wire(d, c, dash=""):
+    def wire(path: str, color: str, dash: str = "") -> None:
         w(
-            f'<path d="{d}" fill="none" stroke="{c}" stroke-width="3" stroke-linejoin="round" stroke-dasharray="{dash or "none"}"/>'
+            f'<path d="{path}" fill="none" stroke="{color}" stroke-width="3" '
+            f'stroke-linejoin="round" stroke-dasharray="{dash or "none"}"/>'
         )
 
-    def port(x, y, c):
-        rect(x - 9, y - 5, 18, 10, c, "#09121b", 2)
+    def port(x: int, y: int, color: str) -> None:
+        rect(x - 9, y - 5, 18, 10, stroke=color, fill="#09121b", radius=2)
 
-    def logo(x, y, k, size=28):
-        p = Path("assets/service-icons/" + k + ".svg")
-        data = base64.b64encode(p.read_bytes()).decode()
+    def logo(x: int, y: int, key: str, size: int = 28) -> None:
+        icon = Path("assets/service-icons") / f"{key}.svg"
+        data = base64.b64encode(icon.read_bytes()).decode()
         w(
-            f'<image x="{x}" y="{y}" width="{size}" height="{size}" href="data:image/svg+xml;base64,{data}"/>'
+            f'<image x="{x}" y="{y}" width="{size}" height="{size}" '
+            f'href="data:image/svg+xml;base64,{data}"/>'
         )
 
-    def section(x, y, v, c):
-        label(x, y, v, c)
-        wire(f"M{x} {y + 10} h58", c)
+    def section(x: int, y: int, value: str, color: str) -> None:
+        label(x, y, value, color)
+        wire(f"M{x} {y + 10} h58", color)
 
-    text(42, 72, "Socrat", 54, white, 760)
-    text(228, 72, "Infrastructure atlas", 43, grey, 400)
+    text(42, 72, "Socrat", size=54, color=white, weight=760)
+    text(228, 72, "Infrastructure atlas", size=43, color=grey, weight=400)
     label(43, 105, "FIELD GUIDE   /   NETWORK, COMPUTE & SERVICE PLACEMENT")
     label(1270, 77, "GIT DESIRED STATE   /   01")
     rect(40, 146, 335, 359)
@@ -71,13 +95,12 @@ def main() -> None:
         wire(f"M62 {y} h34", c, "5 4" if i == 0 else "")
         port(97, y, c)
         label(116, y + 4, k, c)
-        text(62, y + 29, v, 16)
-    text(62, 481, "Lines are logical, not physical cables.", 15, grey)
-    # Internet fanout, custom cloud silhouette
+        text(62, y + 29, v, size=16)
+    text(62, 481, "Lines are logical, not physical cables.", size=15, color=grey)
     w(
         '<path d="M733 199 Q702 198 701 176 Q699 151 728 147 Q742 111 777 130 Q799 109 825 133 Q850 131 858 152 Q892 155 888 179 Q887 199 857 199 Z" fill="#263646" stroke="#e8b26a"/>'
     )
-    text(743, 176, "Internet", 20, white, 700)
+    text(743, 176, "Internet", size=20, color=white, weight=700)
     wire("M795 199 V234 H590 V267 M795 234 H1328 V267 M993 234 V267", gold, "6 6")
     for x, k, title, rows in [
         (
@@ -99,28 +122,28 @@ def main() -> None:
             ["Traefik Moscow · VPN transit", "Entrance node  /  socrat-4"],
         ),
     ]:
-        rect(x, 267, 355, 124, gold)
+        rect(x, 267, 355, 124, stroke=gold)
         label(x + 18, 293, k, gold)
-        text(x + 18, 325, title, 25, white, 720)
+        text(x + 18, 325, title, size=25, color=white, weight=720)
         text(x + 18, 352, rows[0])
-        text(x + 18, 376, rows[1], 16, grey)
+        text(x + 18, 376, rows[1], size=16, color=grey)
         port(x + 178, 267, gold)
     wire("M579 391 V421 H481 V441 M579 421 H678 V441", ice)
     for x, v in [(407, "socrat-0  •  .23"), (602, "socrat-1  •  .24")]:
-        rect(x, 441, 184, 39, ice)
-        text(x + 12, 466, v, 17)
-    text(819, 438, "Entrance policy follows the hostname.", 21, white, 600)
+        rect(x, 441, 184, 39, stroke=ice)
+        text(x + 12, 466, v, size=17)
+    text(819, 438, "Entrance policy follows the hostname.", size=21, color=white, weight=600)
     text(
         819,
         469,
         "Three sites in Git do not imply three interchangeable backends.",
-        18,
-        grey,
+        size=18,
+        color=grey,
     )
     section(42, 550, "02   COMPUTE FABRIC", mint)
     wire("M64 607 H1536", mint)
-    rect(579, 585, 442, 44, mint, "#112c2a")
-    text(611, 614, "wg-socrat    /    WireGuard overlay", 21, mint, 650)
+    rect(579, 585, 442, 44, stroke=mint, fill="#112c2a")
+    text(611, 614, "wg-socrat    /    WireGuard overlay", size=21, color=mint, weight=650)
     nodes = [
         (
             "0",
@@ -184,14 +207,14 @@ def main() -> None:
         rect(x, 651, 238, 211)
         port(x + 118, 651, c)
         label(x + 16, 678, "NODE / 0" + idx, c)
-        text(x + 16, 710, "socrat-" + idx, 27, white, 700)
-        text(x + 16, 735, "10.250.0." + ip, 15, mint, 500, True)
-        text(x + 16, 766, title, 19, white, 650)
-        text(x + 16, 790, sub, 15, grey)
-        text(x + 16, 819, rows[0], 16)
-        text(x + 16, 844, rows[1] + " / " + rows[2] if i == 1 else rows[2], 14, grey)
+        text(x + 16, 710, "socrat-" + idx, size=27, color=white, weight=700)
+        text(x + 16, 735, "10.250.0." + ip, size=15, color=mint, weight=500, mono=True)
+        text(x + 16, 766, title, size=19, color=white, weight=650)
+        text(x + 16, 790, sub, size=15, color=grey)
+        text(x + 16, 819, rows[0], size=16)
+        text(x + 16, 844, rows[1] + " / " + rows[2] if i == 1 else rows[2], size=14, color=grey)
     section(42, 913, "03   SERVICE PLACEMENT", pink)
-    text(1030, 913, "Selected workloads • not a live scheduling view", 16, grey)
+    text(1030, 913, "Selected workloads • not a live scheduling view", size=16, color=grey)
     for x, y, width, k, title, items in [
         (
             40,
@@ -224,21 +247,21 @@ def main() -> None:
             ],
         ),
     ]:
-        rect(x, y, width, 240, pink)
+        rect(x, y, width, 240, stroke=pink)
         label(x + 18, y + 28, k, pink)
-        text(x + 18, y + 60, title, 26, white, 690)
+        text(x + 18, y + 60, title, size=26, color=white, weight=690)
         cols = 1 if width < 500 else 3
         for j, (icon, name, detail) in enumerate(items):
             a = x + 16 + j % cols * ((width - 28) // cols)
             b = y + 78 + j // cols * 51
             cw = (width - 38) // cols
-            rect(a, b, cw, 46, "#344856", "#172530", 6)
+            rect(a, b, cw, 46, stroke="#344856", fill="#172530", radius=6)
             if icon:
                 logo(a + 9, b + 8, icon, 30)
             else:
                 label(a + 9, b + 28, "FS" if name == "NFS" else "AI", mint)
-            text(a + 50, b + 20, name, 16, white, 670)
-            text(a + 50, b + 37, detail, 14, grey)
+            text(a + 50, b + 20, name, size=16, color=white, weight=670)
+            text(a + 50, b + 37, detail, size=14, color=grey)
     section(42, 1230, "04   FOLLOW A REQUEST", ice)
     for i, (title, stages) in enumerate(
         [
@@ -249,12 +272,12 @@ def main() -> None:
     ):
         x = 40 + 512 * i
         rect(x, 1260, 493, 137)
-        text(x + 15, 1295, title, 21, white, 680)
+        text(x + 15, 1295, title, size=21, color=white, weight=680)
         wire(f"M{x + 30} 1334 h425", ice)
         for j, st in enumerate(stages):
             a = x + 14 + j * 157
-            rect(a, 1314, 143, 41, ice, "#152633", 6)
-            text(a + 8, 1340, st, 15)
+            rect(a, 1314, 143, 41, stroke=ice, fill="#152633", radius=6)
+            text(a + 8, 1340, st, size=15)
         label(
             x + 16,
             1380,
@@ -276,15 +299,15 @@ def main() -> None:
     cyan = "#73d7de"
     x = 1590
 
-    def head(x, y, k, v, c):
+    def head(x: int, y: int, k: str, v: str, c: str) -> None:
         label(x, y, k, c)
-        text(x, y + 36, v, 27, white, 700)
+        text(x, y + 36, v, size=27, color=white, weight=700)
 
-    def bar(x, y, a, h, c):
-        rect(x, y, a, h, c, c, 2)
+    def bar(x: int, y: int, a: int, h: int, c: str) -> None:
+        rect(x, y, a, h, stroke=c, fill=c, radius=2)
 
     head(x, 54, "TECHNICAL CUTAWAYS   /   A—C", "Inside the platform", mint)
-    rect(x, 146, 610, 359, gold)
+    rect(x, 146, 610, 359, stroke=gold)
     head(
         x + 22,
         177,
@@ -300,31 +323,30 @@ def main() -> None:
     ]
     for j, r in enumerate(rs):
         y = 264 + j * 30
-        rect(x + 15, y, 579, 26, "#2b3c49", "#172430", 4)
+        rect(x + 15, y, 579, 26, stroke="#2b3c49", fill="#172430", radius=4)
         text(
             x + 25,
             y + 18,
             str(r["external_port"]) + " / " + r["protocol"].upper(),
-            15,
-            gold,
-            500,
-            True,
+            size=15,
+            color=gold,
+            weight=500,
+            mono=True,
         )
         text(
             x + 186,
             y + 18,
             str(r["destination_address"]) + ":" + str(r["destination_port"]),
-            15,
-            white,
-            500,
-            True,
+            size=15,
+            color=white,
+            weight=500,
+            mono=True,
         )
-        text(x + 403, y + 18, r["name"].removeprefix("socrat-"), 15)
-    text(x + 20, 493, "Managed rules only • not a scan of open ports.", 15, grey)
-    rect(x, 540, 610, 322, mint)
+        text(x + 403, y + 18, r["name"].removeprefix("socrat-"), size=15)
+    text(x + 20, 493, "Managed rules only • not a scan of open ports.", size=15, color=grey)
+    rect(x, 540, 610, 322, stroke=mint)
     head(x + 22, 574, "B  /  SOCRAT-0     •     GPU WORKER", "Inference engine", mint)
-    # stylized GPU board with fan and contact pads
-    rect(x + 22, 643, 164, 103, mint, "#18332f", 7)
+    rect(x + 22, 643, 164, 103, stroke=mint, fill="#18332f", radius=7)
     for xx in (x + 67, x + 142):
         w(f'<circle cx="{xx}" cy="692" r="29" fill="#0c1a21" stroke="{mint}"/>')
         for angle in range(0, 360, 60):
@@ -333,17 +355,17 @@ def main() -> None:
             )
     for j in range(12):
         bar(x + 32 + j * 10, 747, 6, 6, gold)
-    text(x + 211, 659, "Qwen3.8-27B-INT4", 22, white, 700)
-    text(x + 211, 690, "1 NVIDIA GPU  /  bfloat16 compute", 17)
-    text(x + 211, 716, "FP8 KV cache  /  114,688-token context", 17)
-    text(x + 211, 742, "40 Gi model cache  /  local-path", 17)
-    for j, (a, b) in enumerate(
+    text(x + 211, 659, "Qwen3.8-27B-INT4", size=22, color=white, weight=700)
+    text(x + 211, 690, "1 NVIDIA GPU  /  bfloat16 compute", size=17)
+    text(x + 211, 716, "FP8 KV cache  /  114,688-token context", size=17)
+    text(x + 211, 742, "40 Gi model cache  /  local-path", size=17)
+    for j, (metric, capacity) in enumerate(
         [("CPU", "2 → 8 cores"), ("MEMORY", "10 → 24 Gi"), ("SEQUENCES", "1 at a time")]
     ):
-        rect(x + 21 + j * 194, 780, 183, 59, "#32514d")
-        label(x + 32 + j * 194, 801, a, mint)
-        text(x + 32 + j * 194, 827, b, 18)
-    rect(x, 894, 610, 504, ice)
+        rect(x + 21 + j * 194, 780, 183, 59, stroke="#32514d")
+        label(x + 32 + j * 194, 801, metric, mint)
+        text(x + 32 + j * 194, 827, capacity, size=18)
+    rect(x, 894, 610, 504, stroke=ice)
     head(
         x + 22,
         932,
@@ -358,9 +380,9 @@ def main() -> None:
         ]
     ):
         y = 998 + j * 48
-        rect(x + 20, y, 570, 39, ice, "#142733", 5)
+        rect(x + 20, y, 570, 39, stroke=ice, fill="#142733", radius=5)
         label(x + 33, y + 25, k, ice)
-        text(x + 170, y + 25, path, 17)
+        text(x + 170, y + 25, path, size=17)
     label(x + 22, 1123, "STATIC PV   /   SOCrat-5".upper(), ice)
     label(x + 492, 1123, "CAPACITY", ice)
     pv = []
@@ -371,13 +393,10 @@ def main() -> None:
     for j, (k, v) in enumerate(pv):
         y = 1148 + j * 28
         bar(x + 23, y - 10, 4, 12, ice)
-        text(x + 39, y, k, 16)
-        text(x + 496, y, v, 16, ice, 650, True)
-    text(
-        x + 22, 1390, "Declared capacity, not disk usage or backup coverage.", 16, grey
-    )
-    # Lower deck: applications grouped by actual destination namespace, with dynamic column packing.
-    apps = collections.defaultdict(list)
+        text(x + 39, y, k, size=16)
+        text(x + 496, y, v, size=16, color=ice, weight=650, mono=True)
+    text(x + 22, 1390, "Declared capacity, not disk usage or backup coverage.", size=16, color=grey)
+    apps: collections.defaultdict[str, list[str]] = collections.defaultdict(list)
     for f in Path("deploy/argocd/apps").glob("*.yaml"):
         d = yaml.safe_load(f.read_text())
         apps[d["spec"]["destination"].get("namespace", "cluster scope")].append(
@@ -394,33 +413,33 @@ def main() -> None:
         1450,
         1545,
         f"{sum(map(len, apps.values()))} Applications   /   {len(apps)} destination groups",
-        22,
-        pink,
-        600,
+        size=22,
+        color=pink,
+        weight=600,
     )
-    cols = [[] for _ in range(5)]
+    columns: list[list[tuple[str, list[str], int]]] = [[] for _ in range(5)]
     height = [0] * 5
-    for ns, items in sorted(apps.items(), key=lambda t: (-len(t[1]), t[0])):
+    for ns, applications in sorted(apps.items(), key=lambda t: (-len(t[1]), t[0])):
         i = height.index(min(height))
         rows = []
-        for a in sorted(items):
-            if rows and len(rows[-1]) + len(a) < 42:
-                rows[-1] += " · " + a
+        for application in sorted(applications):
+            if rows and len(rows[-1]) + len(application) < 42:
+                rows[-1] += " · " + application
             else:
-                rows.append(a)
+                rows.append(application)
         h = 48 + len(rows) * 23
-        cols[i].append((ns, rows, h))
+        columns[i].append((ns, rows, h))
         height[i] += h + 9
-    for i, col in enumerate(cols):
+    for i, col in enumerate(columns):
         x = 40 + 436 * i
         y = 1585
         c = [pink, ice, mint, gold, cyan][i]
         for ns, rows, h in col:
-            rect(x, y, 416, h, "#384b5c")
+            rect(x, y, 416, h, stroke="#384b5c")
             bar(x + 1, y + 12, 3, 20, c)
-            text(x + 14, y + 27, ns, 19, c, 660)
+            text(x + 14, y + 27, ns, size=19, color=c, weight=660)
             for j, row in enumerate(rows):
-                text(x + 14, y + 54 + 23 * j, row, 15)
+                text(x + 14, y + 54 + 23 * j, row, size=15)
             y += h + 9
     H = 1585 + max(height) + 80
     s[0] = (

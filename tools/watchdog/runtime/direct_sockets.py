@@ -1,6 +1,7 @@
 """Read-only Linux/CRI evidence for a direct Moscow listener; never starts an owner."""
 
 import argparse
+from collections.abc import Container, Iterable, Iterator, Mapping
 import datetime
 import hashlib
 import stat
@@ -18,7 +19,7 @@ MESH = "10.250.0.40"
 PUBLIC = "91.189.82.238"
 
 
-def expected(scope):
+def expected(scope: str) -> set[tuple[str, str, int]]:
     if scope not in ("mesh", "public"):
         raise ValueError("unknown socket scope")
     ip, tcp, udp = (
@@ -31,7 +32,7 @@ def expected(scope):
     } | {("tcp", "127.0.0.1", 49544)}
 
 
-def decode_address(value):
+def decode_address(value: str) -> str:
     packed = b"".join(
         int(value[i : i + 8], 16).to_bytes(4, sys.byteorder)
         for i in range(0, len(value), 8)
@@ -40,7 +41,7 @@ def decode_address(value):
     return str(getattr(a, "ipv4_mapped", None) or a)
 
 
-def listeners(tables):
+def listeners(tables: Mapping[str, str]) -> Iterator[tuple[str, str, int, int]]:
     if set(tables) != {"tcp", "tcp6", "udp", "udp6"}:
         raise ValueError("incomplete socket tables")
     for table, rows in tables.items():
@@ -61,7 +62,7 @@ def listeners(tables):
             yield proto, decode_address(local), int(port, 16), int(c[9])
 
 
-def verify(scope, rows, owned):
+def verify(scope: str, rows: Iterable[tuple[str, str, int, int]], owned: Container[int]) -> None:
     want = expected(scope)
     seen = set()
     for proto, ip, port, inode in rows:
@@ -113,7 +114,7 @@ def identity(uid):
     return ids[0], proc, (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
 
 
-def verify_privileges(text):
+def verify_privileges(text: str) -> None:
     fields = dict(line.split(":", 1) for line in text.splitlines() if ":" in line)
     if (
         any(fields[k].split() != ["65532"] * 4 for k in ("Uid", "Gid"))
@@ -236,7 +237,7 @@ def live_receipt(policy=None):
     }
 
 
-def cri_time_ns(value):
+def cri_time_ns(value: object) -> int:
     """crictl emits UTC RFC3339Nano, while some CRI projections use integer ns."""
     if type(value) is int or (
         type(value) is str and re.fullmatch(r"[0-9]{1,19}", value)
