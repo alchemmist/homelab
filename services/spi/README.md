@@ -169,3 +169,14 @@ homelab deployment/identity configuration are prepared. Live activation still
 requires restored trusted operator access, runtime client Secret and protected
 naturally drained shared-image release. See [queue OIDC](docs/queue-oidc.md) for
 protocol, role/session limits and the honest runtime acceptance status.
+
+### Homelab publisher cutover
+
+Dispatch `spi-release.yml` on `main` for the native tests. Publication is off
+unless `SPI_RELEASE_ENABLED=true`. Before enabling it, configure the protected
+`spi-triage-production` environment with the scoped Harbor publisher username
+and password (`HARBOR_USERNAME`, `HARBOR_PASSWORD`). Do not reuse pull secrets.
+Use the digest in the successful publish job summary in a reviewed GitOps PR;
+never dispatch a stateful replacement directly from the image build. Verify the
+worker and UI image IDs after idle-gated promotion. The standalone publisher
+remains the fallback until this path succeeds end to end.
