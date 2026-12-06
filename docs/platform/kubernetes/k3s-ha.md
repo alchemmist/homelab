@@ -412,3 +412,21 @@ Process birth times unchanged, leader present at both ends and zero recorded
 leader changes on all three. No induced writes. One minute cannot qualify WAN
 quorum or future load; no WAL evidence for 4 because it is not a voter. Do
 not add a voter to measure it or export live credentials to a lab VM.
+
+### Embedded membership transition from an existing three-voter set
+
+`embedded-vps-quorum.sh --shift-vote` (fresh disposable Linux namespaces only):
+first established 0/1/2, recorded their exact member IDs and peer URLs, wrote
+a canary and saved a compressed pre-change K3s snapshot. Joined 4 using K3s;
+verified the original three IDs still present and exactly one new non-learner
+at 4. After a post-promotion write, required five consecutive all-four health
+windows and a local applied index on 4 at least the sampled commit watermark.
+Removed only the ID resolved for 1, once, while all four were live. All three
+survivors agreed on the remaining original 0/2 IDs and promoted 4. No automatic
+retry or rollback of a membership mutation. With HOME subsequently isolated,
+external API on 4 served the original canary UID and accepted a new write;
+agent reconnected (new process, same Node UID, fresh Lease) and separate WG
+ping passed. The source and destination here were synthetic voters. Member 1
+was etcd-only and retired in the fixture, not converted back to an API server;
+4 did not start as a workload-bearing worker. This is not qualification of
+those two in-place role changes or permission to operate on live member IDs.

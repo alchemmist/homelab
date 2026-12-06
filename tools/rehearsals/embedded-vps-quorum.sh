@@ -2,19 +2,21 @@
 # Fresh isolated target topology, not a production migration or restore command.
 set -euo pipefail
 [[ $(hostname) == lima-ingress-cni-evening && ${EUID} == 0 ]] || exit 2
-[[ $# == 0 || ( $# == 1 && ( $1 == --restart-voters || $1 == --supervised-restart || $1 == --restore-snapshot ) ) ]] || exit 2
+[[ $# == 0 || ( $# == 1 && ( $1 == --restart-voters || $1 == --supervised-restart || $1 == --restore-snapshot || $1 == --shift-vote ) ) ]] || exit 2
 supervised=false;[[ ${1:-} != --supervised-restart ]] || supervised=true
+nodes=(0 2 4 8 9);joins=(2 4)
+if [[ ${1:-} == --shift-vote ]];then nodes+=(1);joins=(1 2 4);fi
 umask 077
 d=$(mktemp -d /var/tmp/embedded-vps.XXXXXXXX);declare -A pid
 bridge=qg-vps-lab
 ip link add "$bridge" type bridge
 agent_unit="qg-agent-${d##*.}"
-cleanup(){ if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 6 4 2 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 6 4 2 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in 0 2 4 8 9;do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;if [[ ${1:-} == --restore-snapshot || -e "$d/restore-ns" ]];then ip netns del qg-vps-6 || :;fi;ip link del "$bridge";rm -rf -- "$d"; }
+cleanup(){ if $supervised;then for i in 0 2 4;do systemctl stop "${agent_unit}-s$i" >/dev/null 2>&1 || :;unset 'pid[$i]';done;fi;systemctl stop "${agent_unit}" >/dev/null 2>&1 || :;for i in 6 4 2 1 0;do if [[ -v pid[$i] ]];then kill -- "-${pid[$i]}" 2>/dev/null || :;fi;done;for i in 6 4 2 1 0;do if [[ -v pid[$i] ]];then wait "${pid[$i]}" || :;fi;done;for i in "${nodes[@]}";do ip link del "qgeb$i" 2>/dev/null || :;ip netns del "qg-vps-$i" || :;done;if [[ ${1:-} == --restore-snapshot || -e "$d/restore-ns" ]];then ip netns del qg-vps-6 || :;fi;ip link del "$bridge";rm -rf -- "$d"; }
 trap cleanup EXIT
 ip link set "$bridge" up
 ns(){ local i=$1;shift;ip netns exec "qg-vps-$i" "$@"; }
 addr(){ echo "192.0.2.$(($1+10))"; }
-for i in 0 2 4 8 9;do
+for i in "${nodes[@]}";do
  ip netns add "qg-vps-$i";ip link add "qgeb$i" type veth peer name "qge$i";ip link set "qge$i" netns "qg-vps-$i";ip link set "qgeb$i" master "$bridge";ip link set "qgeb$i" up
  ns "$i" ip link set lo up;ns "$i" ip link set "qge$i" up;ns "$i" ip addr add "$(addr "$i")/24" dev "qge$i";ns "$i" ip route add default dev "qge$i"
 done
@@ -32,14 +34,39 @@ k(){ local i=$1;shift;ns 9 k3s kubectl --server="https://$(addr "$i"):6443" --ku
 et(){ local i=$1;shift;local cert="$d/$i/server/tls/etcd";ns "$i" "$ctl" --endpoints=https://127.0.0.1:2379 --cacert="$cert/server-ca.crt" --cert="$cert/client.crt" --key="$cert/client.key" --command-timeout=4s "$@"; }
 ready(){ local i=$1; for _ in {1..70};do if [[ $(k "$i" get --raw=/readyz 2>/dev/null) == ok ]];then return;fi;sleep 1;done;echo "API $i not ready" >&2;return 1; }
 voters(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert len(r)==int(sys.argv[1]) and all(not x.get("isLearner") and x["name"] for x in r)' "$2"; }
+members(){ et "$1" member list -w json|python3 -c 'import json,sys;r=json.load(sys.stdin)["members"];assert all(len(x["peerURLs"])==1 and not x.get("isLearner") and x["name"] for x in r);print(json.dumps({x["peerURLs"][0]:format(x["ID"],"x") for x in r},sort_keys=True))'; }
 start 0 --cluster-init;ready 0
-for i in 2 4;do flags=();if [[ $i == 2 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
+count=1
+for i in "${joins[@]}";do count=$((count+1));flags=();if [[ $i == 2 || $i == 1 ]];then flags+=(--disable-apiserver --disable-controller-manager --disable-scheduler);fi
+ if [[ ${1:-} == --shift-vote && $i == 4 ]];then
+  voters 0 3;original=$(members 0);k 0 create cm original-canary --from-literal=value=three-voters;original_uid=$(k 0 get cm original-canary -o jsonpath='{.metadata.uid}');[[ -n $original_uid ]]
+  ns 0 k3s etcd-snapshot save --data-dir="$d/0" --node-name=fixture-0 --name=before-shift --snapshot-compress >"$d/snapshot.log" 2>&1
+  snaps=("$d"/0/server/db/snapshots/before-shift-*);[[ ${#snaps[@]} == 1 && -s ${snaps[0]} ]]
+ fi
  install -m0600 "$d/0/server/token" "$d/join$i"
  start "$i" --server="https://$(addr 0):6443" --token-file="$d/join$i" "${flags[@]}"
- for _ in {1..75};do if voters 0 "$((i/2+1))" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$((i/2+1))";# Membership on 0 can precede the joining server exposing its own TLS
+ for _ in {1..75};do if voters 0 "$count" >/dev/null 2>&1;then break;fi;sleep 1;done;voters 0 "$count";# Membership on 0 can precede the joining server exposing its own TLS
  # client listener. Wait for local read readiness before the health window.
  for _ in {1..45};do if et "$i" endpoint status >/dev/null 2>&1;then break;fi;sleep 1;done
  for _ in {1..3};do et "$i" endpoint health;sleep 1;done;done
+if [[ ${1:-} == --shift-vote ]];then
+ # Lab member IDs come only from the isolated TLS-authenticated etcd. Do
+ # not generalize this fixture into a production membership command.
+ ready 4;k 4 create cm promoted-canary --from-literal=value=four-voters
+
+ map=$(members 0);python3 -c 'import json,sys;a,b=map(json.loads,sys.argv[1:]);assert len(a)==3 and a.items()<=b.items() and set(b)-set(a)=={"https://192.0.2.14:2380"}' "$original" "$map"
+ read -r old replacement <<<"$(python3 -c 'import sys,json;m=json.loads(sys.argv[1]);assert set(m)=={"https://192.0.2.%d:2380"%n for n in (10,11,12,14)} and len(set(m.values()))==4;print(m["https://192.0.2.11:2380"],m["https://192.0.2.10:2380"])' "$map")"
+ # Require member 4 to have applied at least a post-promotion commit, not
+ # merely to be listed. Keep all four live throughout this preflight.
+ index=$(et 0 endpoint status -w json|python3 -c 'import json,sys;print(json.load(sys.stdin)[0]["Status"]["raftAppliedIndex"])')
+ for _ in {1..5};do for v in 0 1 2 4;do [[ $(members "$v") == "$map" ]];et "$v" endpoint health >/dev/null;done;sleep 1;done
+ et 4 endpoint status -w json|python3 -c 'import json,sys;s=json.load(sys.stdin)[0]["Status"];assert s["leader"] and s["raftAppliedIndex"]>=int(sys.argv[1])' "$index"
+ leader=$(et 1 endpoint status -w json|python3 -c 'import json,sys;print(format(json.load(sys.stdin)[0]["Status"]["leader"],"x"))');if [[ $leader == "$old" ]];then et 1 move-leader "$replacement";fi
+ [[ -n $old && $(members 0) == "$map" ]];et 0 member remove "$old";remaining=$(python3 -c 'import json,sys;m=json.loads(sys.argv[1]);del m["https://192.0.2.11:2380"];print(json.dumps(m,sort_keys=True))' "$map")
+ for v in 0 2 4;do [[ $(members "$v") == "$remaining" ]];et "$v" endpoint health;done
+ kill -TERM -- "-${pid[1]}" 2>/dev/null || :;wait "${pid[1]}" || :;unset 'pid[1]'
+ echo 'Single committed removal: original 0/2 and promoted 4 member IDs verified on all remaining endpoints'
+fi
 ready 4;k 4 create cm before-loss --from-literal=value=original
 # Agent uses a dedicated systemd cgroup: stopping it destroys the old tunnel,
 # kubelet and containerd, while the registered identity remains on synthetic disk.
@@ -78,6 +105,7 @@ ready 4;[[ $(k 4 get cm before-loss -o jsonpath='{.data.value}') == original ]];
 ns 9 ping -c3 -W2 198.18.11.4 >/dev/null;for i in 2 4;do kill -0 "${pid[$i]}";done
 echo 'Embedded target: three voters; HOME isolated; VPS API read/write, both surviving etcd endpoints and separate WG tunnel passed'
 
+if [[ ${1:-} == --shift-vote ]];then [[ $(k 4 get cm original-canary -o jsonpath='{.metadata.uid}') == "$original_uid" && $(k 4 get cm promoted-canary -o jsonpath='{.data.value}') == four-voters && $(members 4) == "$remaining" ]];exit 0;fi
 [[ $# == 1 ]] || exit 0
 if [[ $1 == --restore-snapshot ]];then
  # Restore from only snapshot + local synthetic server token, on an island
