@@ -26,3 +26,29 @@ def test_explicit_policy_never_falls_through(monkeypatch, role, policy):
         c.tick()
         c._voter_tick.assert_called_once_with()
     c.activate.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "config, explicit",
+    [
+        ({"timer_policy": "workload-only-v1", "persistent_witness": True}, False),
+        ({"timer_policy": "workload-only-v1", "persistent_witness": False}, True),
+        ({"persistent_witness": True}, True),
+        ({"timer_policy": "workload-only-v1", "persistent_witness": "true"}, True),
+    ],
+)
+def test_coordinator_rejects_mixed_modes_before_ssh(monkeypatch, config, explicit):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("server")
+    c = m.Watchdog(config)
+    popen = Mock(side_effect=AssertionError("unexpected SSH"))
+    monkeypatch.setattr(m.subprocess, "Popen", popen)
+    transfer = Mock(side_effect=AssertionError("unexpected transfer"))
+    with pytest.raises(
+        RuntimeError, match="durable coordinator|Legacy return forbidden"
+    ):
+        c.coordinated_return(workload_transfer=transfer if explicit else None)
+    popen.assert_not_called()
+    transfer.assert_not_called()

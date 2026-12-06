@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from collections.abc import Callable
 import contextlib
 import fcntl
 import hashlib
@@ -695,8 +696,15 @@ class Watchdog:
         msg = "External VPN acceptance deadline expired"
         raise RuntimeError(msg)
 
-    def coordinated_return(self) -> dict[str, object]:
+    def coordinated_return(self, *, workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None = None) -> dict[str, object]:
         """Defer the transfer on a witness outage or busy lock; never force it."""
+        if workload_transfer is not None and not (
+            self.config.get("timer_policy") == "workload-only-v1"
+            and self.config.get("persistent_witness") is True
+        ):
+            raise RuntimeError("Workload return requires a durable coordinator")
+        if self.config.get("timer_policy") == "workload-only-v1" and workload_transfer is None:
+            raise RuntimeError("Legacy return forbidden by workload-only timer policy")
         with subprocess.Popen(
             [
                 "ssh",
@@ -719,7 +727,7 @@ class Watchdog:
             try:
                 if not select.select([stdout], [], [], 5)[0] or stdout.readline() != b"LOCKED\n":
                     return {"mode": "fallback", "return_deferred": True}
-                result = self.warm_return(lock)
+                result = self.warm_return(lock) if workload_transfer is None else workload_transfer(lock)
                 completed = result.get("mode") == "kubernetes"
                 if self.config.get("persistent_witness"):
                     if not (

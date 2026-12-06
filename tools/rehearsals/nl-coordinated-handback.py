@@ -210,9 +210,15 @@ def main():
             if (d / "pid").exists():
                 break
             time.sleep(0.05)
-        w = W({"persistent_witness": True})
-        w.warm_return = handback
-        assert w.coordinated_return() == {"mode": "kubernetes", "warm_return": True}
+
+        class FixtureTimer(W):
+            def _voter_tick(self):
+                return self.coordinated_return(workload_transfer=handback)
+
+        w = FixtureTimer(
+            {"persistent_witness": True, "timer_policy": "workload-only-v1"}
+        )
+        assert w.tick() == {"mode": "kubernetes", "warm_return": True}
         assert not claim.exists()
         print("Acknowledged coordinator release after handback")
     finally:
