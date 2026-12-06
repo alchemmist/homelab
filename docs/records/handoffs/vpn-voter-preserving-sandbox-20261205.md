@@ -705,3 +705,15 @@ refused. Native stopped, voter active, later WG/AWG replies from the Pod; no
 return COMMIT, no replay, retain claim. Bound passive owner observation before
 the single fresh acceptance; a new independent cycle is required to validate
 that change. Do not treat later replies as transaction success.
+
+At 6a9715bf9 a new independent Lima guest exercised both actual timer branches
+in sequence. Synthetic missing-Xray fault, isolated WG/AWG peers, real K3s
+voter/CRI/Pod, systemd native process, SQLite and lifetime flock. Local
+coordinator protocol, fixture paths and identity/witness adapters, shortened
+cooldown via fixture clock; this is not production SSH/Argo/WAN acceptance.
+Activation decision +3.539 s; accepted fresh tunnels and native ownership at
++7.689 s; bounding reply gaps WG/AWG 7.071/7.071 s. Return tick through fresh
+peers and acknowledged Kubernetes return 3.336 s including preflight, gaps
+1.309/1.305 s. Same voter PID, native inactive at end, no coordinator claim,
+return-released in archived journal. Guest stopped after inspection. Earlier
+uncertain guests were not replayed. Production has not been switched.
