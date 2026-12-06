@@ -127,6 +127,44 @@ def execute(watchdog):
             ),
             "fence",
         )
-        return watchdog.coordinated_first_cycle(
+        result = watchdog.coordinated_first_cycle(
             k, old, LOCK_PIN, PERMIT_PIN, JOURNAL, gate
         )
+        if result == {"commissioning_deferred": True}:
+            return result
+        record_release(result, old, JOURNAL)
+        return result
+
+
+def record_release(result, old, journal):
+    """Publish eligibility only after the SSH coordinator confirmed RELEASED."""
+    if result == {"mode": "kubernetes", "warm_return": True}:
+        phase = "workload-accepted"
+    elif result == {"mode": "native", "first_migration_recovered": True}:
+        phase = "native-recovery-accepted"
+    else:
+        raise RuntimeError("Not an accepted first writer outcome")
+    accepted = json.loads((journal / phase).read_bytes())
+    if not (
+        accepted["phase"] == phase
+        and accepted["uid"] == old["uid"]
+        and accepted["boot"] == old["boot"]
+    ):
+        raise RuntimeError("First writer acceptance does not match the transaction")
+    with (journal / "coordinator-released").open("x") as out:
+        json.dump(
+            {
+                "mode": result["mode"],
+                "source_uid": old["uid"],
+                "boot": old["boot"],
+                "phase": phase,
+            },
+            out,
+        )
+        out.flush()
+        os.fsync(out.fileno())
+    fd = os.open(journal, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)

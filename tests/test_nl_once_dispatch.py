@@ -26,7 +26,7 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
     base = tmp_path / "receipts"
     base.mkdir()
     src = base / "old"
-    src.write_text('{"uid":"fixture"}')
+    src.write_text('{"uid":"fixture","boot":"fixture-boot"}')
     coord = tmp_path / "coord"
     coord.mkdir()
     conf = tmp_path / "config"
@@ -99,6 +99,9 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
         journal.mkdir()
         if case == "uncertain":
             raise TimeoutError("uncertain fixture result")
+        (journal / "native-recovery-accepted").write_text(
+            json.dumps({**old, "phase": "native-recovery-accepted"})
+        )
         return {"mode": "native", "first_migration_recovered": True}
 
     monkeypatch.setattr(cycle, "first_cycle", transfer)
@@ -115,3 +118,5 @@ def test_first_writer_cli(monkeypatch, tmp_path, case, capsys):
         assert not list(coord.iterdir())
     if case == "uncertain":
         assert s.main() == 1 and "Prior commissioning" in capsys.readouterr().out
+
+    assert (base / "journal/coordinator-released").is_file() == (case == "accepted")
