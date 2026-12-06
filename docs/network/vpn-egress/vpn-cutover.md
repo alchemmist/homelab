@@ -282,3 +282,11 @@ owner. AWG requires the exported header-protection, padding, timer and boolean
 parameters in addition to J/S/H/I fields. Even after the userspace device
 accepted its full profile, the payload check failed. The combined witness
 correctly withheld success; no withdrawal or ownership claim was attempted.
+
+Public baseline on the current owner: direct invocation of the HOME verifier
+created fresh WG and AWG devices and received a complete TLS-verified HTTPS
+200 trace through each interface with the expected NL source 109.120.141.60.
+Neither DNS control qualified; an AWG HTTPS request for a larger page returned
+headers before timeout. The small response proves real data, not all payload
+sizes. The restricted Moscow invocation did not return the required receipt;
+do not start a handoff on the strength of the direct run alone.

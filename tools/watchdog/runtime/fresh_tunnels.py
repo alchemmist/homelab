@@ -23,6 +23,40 @@ def run(*args: str) -> str:
     return result.stdout.decode().strip()
 
 
+def verify_https(ip: str, name: str) -> None:
+    """Require a complete authenticated HTTPS response reporting the NL public egress."""
+    body = run(
+        ip,
+        "netns",
+        "exec",
+        name,
+        "/usr/bin/curl",
+        "-q",
+        "--noproxy",
+        "*",
+        "--interface",
+        name,
+        "--resolve",
+        "one.one.one.one:443:" + TARGET,
+        "--max-time",
+        "3",
+        "--max-filesize",
+        "4096",
+        "--fail",
+        "--silent",
+        "--write-out",
+        "\nstatus=%{http_code}",
+        "https://one.one.one.one/cdn-cgi/trace",
+    )
+    fields = dict(line.split("=", 1) for line in body.splitlines() if "=" in line)
+    if (
+        fields.get("status") != "200"
+        or fields.get("h") != "one.one.one.one"
+        or fields.get("ip") != "109.120.141.60"
+    ):
+        raise RuntimeError("HTTPS tunnel egress not confirmed")
+
+
 def protected(path: Path, mode: int) -> None:
     """Accept only the provisioned root-owned directory or private regular file."""
     st = path.lstat()
@@ -69,19 +103,7 @@ def peer(protocol: str) -> None:
         run(ip, "-n", name, "addr", "add", str(addr), "dev", name)
         run(ip, "-n", name, "link", "set", name, "up")
         run(ip, "-n", name, "route", "add", TARGET + "/32", "dev", name)
-        run(
-            ip,
-            "netns",
-            "exec",
-            name,
-            "/usr/bin/ping",
-            "-n",
-            "-c",
-            "1",
-            "-W",
-            "2",
-            TARGET,
-        )
+        verify_https(ip, name)
         key, epoch = run(*prefix, "show", name, "latest-handshakes").split()
         if key != endpoints[0] or not 0 <= time.time() - int(epoch) < 10:
             raise RuntimeError("No fresh handshake")
@@ -197,19 +219,7 @@ def userspace_awg() -> None:
             raise RuntimeError("Expected fresh AWG device")
         run(ip, "-n", name, "link", "set", name, "up")
         run(ip, "-n", name, "route", "add", TARGET + "/32", "dev", name)
-        run(
-            ip,
-            "netns",
-            "exec",
-            name,
-            "/usr/bin/ping",
-            "-n",
-            "-c",
-            "1",
-            "-W",
-            "2",
-            TARGET,
-        )
+        verify_https(ip, name)
         if not 0 <= time.time() - epoch() < 10:
             raise RuntimeError("No fresh AWG handshake")
 

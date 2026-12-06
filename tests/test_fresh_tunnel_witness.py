@@ -6,7 +6,9 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("bad", ["endpoint", "previous", "payload", "stale", None])
+@pytest.mark.parametrize(
+    "bad", ["endpoint", "previous", "payload", "stale", "wrong-exit", None]
+)
 def test_fresh_payload(monkeypatch, tmp_path, bad):
     monkeypatch.syspath_prepend(
         str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
@@ -25,8 +27,12 @@ def test_fresh_payload(monkeypatch, tmp_path, bad):
             if sum(c[-1] == "latest-handshakes" for c in calls) == 1:
                 return "pub " + ("1" if bad == "previous" else "0")
             return "pub " + ("1" if bad == "stale" else str(int(m.time.time())))
-        if "/usr/bin/ping" in args and bad == "payload":
-            raise RuntimeError("no payload")
+        if "/usr/bin/curl" in args:
+            if bad == "payload":
+                raise RuntimeError("incomplete body")
+            return "h=one.one.one.one\nstatus=200\nip=" + (
+                "192.0.2.1" if bad == "wrong-exit" else "109.120.141.60"
+            )
         return ""
 
     monkeypatch.setattr(m, "run", run)
