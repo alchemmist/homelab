@@ -266,3 +266,10 @@ install path is `/usr/local/libexec/amneziawg-go-witness`; provision only the
 verified digest above. The dedicated `awg.uapi` profile uses UAPI fields (no
 `set=1` header), one fixed Moscow endpoint and `allowed_ip=1.1.1.1/32`.
 Do not use a subscriber profile. This trial was not a public path receipt.
+
+Moscow's dedicated witness key uses the HOME `homelab-vpn-witness` SSH user,
+not root. The source-restricted forced command accepts only `verify-fresh-tunnels`
+and reads a single systemd socket response. No shell, sudo grant, forwarding
+or change to sshd root-login policy. The socket limits concurrency to one;
+only the exact positive response counts. A successful SSH exit with empty
+output is not evidence. The socket alone does not provision panel peers.

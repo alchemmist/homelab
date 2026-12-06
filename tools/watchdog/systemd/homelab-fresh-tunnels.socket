@@ -1,0 +1,14 @@
+[Unit]
+Description=Local request socket for the independent VPN payload witness
+
+[Socket]
+ListenStream=/run/homelab-fresh-tunnels.sock
+SocketUser=root
+SocketGroup=homelab-vpn-witness
+SocketMode=0660
+Accept=yes
+MaxConnections=1
+RemoveOnStop=yes
+
+[Install]
+WantedBy=sockets.target

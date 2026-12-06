@@ -92,3 +92,53 @@ def test_relay_requires_distinct_lifetime_lock_and_tunnel_witness(monkeypatch):
     run.assert_called_once_with(
         ["/usr/local/sbin/homelab-vpn-fresh-tunnels"], timeout=15
     )
+
+
+@pytest.mark.parametrize(
+    "reply,expected",
+    [
+        ({"mode": "fallback", "return_deferred": True}, False),
+        ({"mode": "native", "writer_verified": True}, False),
+        (
+            {"mode": "native", "writer_verified": True, "fresh_tunnels_verified": 1},
+            False,
+        ),
+        (
+            {"mode": "native", "writer_verified": True, "fresh_tunnels_verified": True},
+            True,
+        ),
+    ],
+)
+def test_activation_does_not_release_on_handback_or_partial_evidence(
+    monkeypatch, reply, expected
+):
+    import io
+    from unittest.mock import MagicMock
+
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
+    m = importlib.import_module("server")
+    w = m.Watchdog({"timer_policy": "workload-only-v1", "persistent_witness": True})
+    w.config.update(writer_lock_device=3, writer_lock_inode=7)
+    monkeypatch.setattr(m.os, "access", lambda *_: True)
+    confirm = Mock()
+    monkeypatch.setattr(
+        importlib.import_module("writer_acceptance"), "confirm", confirm
+    )
+    lock = MagicMock()
+    lock.stdout = io.BytesIO(b"LOCKED\nRELEASED\n")
+    lock.poll.return_value = None
+    lock.wait.return_value = 0
+    child = MagicMock()
+    child.__enter__.return_value = lock
+    monkeypatch.setattr(m.subprocess, "Popen", lambda *a, **kw: child)
+    monkeypatch.setattr(m.select, "select", lambda *a: ([lock.stdout], [], []))
+    if expected:
+        assert w.coordinated_activation(lambda session: reply) == reply
+        confirm.assert_called_once_with(lock, 3, 7)
+        lock.stdin.write.assert_called_once_with(b"COMMIT\n")
+    else:
+        with pytest.raises(RuntimeError, match="retaining coordinator claim"):
+            w.coordinated_activation(lambda session: reply)
+        lock.stdin.write.assert_not_called()

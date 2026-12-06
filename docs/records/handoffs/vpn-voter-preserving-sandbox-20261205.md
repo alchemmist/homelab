@@ -609,3 +609,13 @@ attempt stopped before withdrawal because the temporary AWG binary had been
 removed by guest reboot. These are isolated proxy fixture measurements, not
 production elapsed times, commissioning of production units or a guaranteed
 rollback budget.
+
+On socrat-2 two transient private-network systemd services used an empty
+RootDirectory with no production database mount. The first executed the
+installed static `/writer-gate` without a role, deliberately exercising only
+its argument check (status 2), not acquiring the live lock. The second saw
+`/writer-gate` at `2049:139777` mode 0755 and `/run/vpn-owner/writer.lock`
+at `2049:140353` mode 0444 through the candidate read-only bind paths. The
+native primary remained inactive and Kubernetes x-ui PID 793121 was unchanged.
+This verifies systemd bind/exec behavior, not admission, workload handoff or
+traffic. Neither service used the active native unit or Pod template.
