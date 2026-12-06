@@ -108,7 +108,10 @@ def start_retired(coordinator, old, lock_pin, deadline):
         )
         fields = dict(line.split("=", 1) for line in data.splitlines())
         cmd = fields["ExecStart"]
-        mounts = set(fields["BindReadOnlyPaths"].split())
+        mounts = {
+            entry.removesuffix(":rbind")
+            for entry in fields["BindReadOnlyPaths"].split()
+        }
         if (
             fields["ActiveState"] != "inactive"
             or fields["MainPID"] != "0"

@@ -242,3 +242,12 @@ intended owner. Do not manually sync the pinned old template after granting
 the replacement. Recovery must keep native fenced, deny stale templates, and
 target only the reviewed Deployment revision. Restore normal Git tracking and
 automated policy explicitly after acceptance (or cancellation before transfer).
+
+NL exec-time admission, partial isolated test on socrat-2: systemd serializes
+`BindReadOnlyPaths` with an explicit `:rbind` suffix. Normalize only that
+suffix without dropping either path check. With synthetic retirement evidence,
+the temporary service reached the exec authorization, but its synthetic binary
+under `/run` could not execute (permission denied); the PID disappeared and
+the controller refused ownership. A subsequent fixture with a separately bound
+executable did not pass unit commissioning before start. Neither test is a
+successful end-to-end handoff. No production Pod, permit or database used.
