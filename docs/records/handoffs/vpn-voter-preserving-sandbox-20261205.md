@@ -784,3 +784,22 @@ had even completed TLS. Search amplification is real, but a missing DNS
 answer cannot explain the whole outage. Do not equate packet-level DNS reply
 with process acceptance, or assume a shorter upstream dial deadline without
 checking the deployed version. Production left unchanged.
+
+Inspected the serving Moscow executable: Traefik 3.7.19 (Go 1.27.4), no WG
+or AWG entrypoint timeout override. Upstream tag `v3.7.19/pkg/udp/proxy.go`
+uses `net.Dial("udp", target)` per session, not a configured short backend
+dial timeout. `pkg/udp/conn.go` separately checks session activity every
+`timeout/10`; default 3 s, thus 300 ms cadence. A new Conn has zero-valued
+lastActivity before the Read/Write path updates it. A DNS response visible
+before the client's 3 s timeout need not imply the listener session was still
+alive. This is a plausible mechanism, not a production per-flow verdict.
+
+Same serving executable, separate Moscow network/mount namespaces, loopback
+listeners and nonce echo only, no default route. Resolver relay used real
+cluster DNS for the exact Service name and its normal search forms, replacing
+only the backend IPv4 destination with loopback for the fixture. Twelve
+alternating pairs with distinct UDP clients: both 12/12. Search form issued
+8 suffix plus 2 exact questions every time, first reply 38–153 ms; absolute
+form issued only 2 exact questions, 7–20 ms. No delay injection; no failed
+session in this fixture. This validates removing suffix expansion, not a cure
+for every production failure. No live ConfigMap or owner mutation.
