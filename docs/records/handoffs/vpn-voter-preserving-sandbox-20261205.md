@@ -484,3 +484,19 @@ Exact claim persisted and a second session was refused. Same voting K3s PID,
 new API write succeeded. No automatic claim removal or native restart; fixture
 teardown is not recovery proof. This differs from a pre-stop disconnect where
 native is still serving, despite the identical need for transaction inspection.
+
+Operator-only post-stop reconciliation (`--reconcile-stopped-claim`), disposable
+single-participant installation. Initial fixture setup WG ping failed before
+fault injection; mounted route hash matched source on inspection and public UDP
+listeners existed. Cause not established; separate baseline with fresh peers
+passed. After the injected disconnect, reproduced the outage, denied second
+session and persistent exact claim. Stopped the timer, took the local transaction
+lock plus exclusive gate barrier and coordinator mutex. Verified old boot,
+generation, exact exited process and positively identified waiting replacement,
+closed grants and released sockets/CNI; archived only the observed orphan inode.
+A **new** strict SSH session acquired a distinct claim and repeated closed-state
+and exact replacement proof before granting. Verified the same replacement's
+live lock and sockets before and after fresh HMAC/WG/AWG proofs. Same-session
+COMMIT/RELEASED, archive unchanged, timer restored. No invented return ticket
+or age expiry. This fixture has no second installed controller; it cannot
+authorize a production orphan archive without independent checks on both VPSes.

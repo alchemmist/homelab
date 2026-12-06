@@ -182,7 +182,8 @@ if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
 s = wait(lambda s: s.get("mode") == "native")
 tn = time.monotonic()
 run(*k, "create", "cm", "timer-native-write", "--from-literal=value=native-active")
-post_stop = sys.argv[1:] == ["--interrupt-stopped-claim"]
+recover_stopped = sys.argv[1:] == ["--reconcile-stopped-claim"]
+post_stop = sys.argv[1:] == ["--interrupt-stopped-claim"] or recover_stopped
 if sys.argv[1:] == ["--interrupt-held-claim"] or post_stop:
     lab = pathlib.Path("/run/relay-timer-test")
     (lab / ("interrupt-stopped" if post_stop else "interrupt-held")).touch(
@@ -306,6 +307,141 @@ if sys.argv[1:] == ["--interrupt-held-claim"] or post_stop:
         if post_stop
         else "Lost acknowledged SSH claim after waiter proof: same native owner serving both tunnels; durable claim unchanged, second session denied, inspection required"
     )
+    if recover_stopped:
+        import fcntl
+        import hashlib
+        import hmac
+        import secrets
+        from voter_admission import exclusive
+
+        # Operator-only exercise, a single installed participant in this VM.
+        # Never a production timer action or a way to take over an SSH session.
+        run("systemctl", "stop", "exit-watch.timer", "exit-watch.service")
+        c = r.Controller()
+        old = c.state["serving_identity"]["sid"]
+        pin = c.config["direct_voter_gate"]
+
+        def barrier():
+            return exclusive(
+                c.permit.with_name("admission.lock"), (pin["device"], pin["inode"])
+            )
+
+        def prove_closed():
+            closed()
+            assert (
+                marker == c.marker.read_bytes()
+                and json.loads(marker)["generation"] == c.state["voter_generation"]
+                and c.state["voter_boot"] == r.boot_id()
+            )
+            c.cni_gate("released")
+            return c._held_replacement(old)
+
+        with (root / "lock").open("a") as local:
+            fcntl.flock(local, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            with barrier(), (claim.parent / "transition.lock").open("r") as mutex:
+                fcntl.flock(mutex, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                expected = prove_closed()
+                assert (
+                    os.path.samestat(st, claim.lstat())
+                    and claim.read_bytes() == b"socrat-4\n"
+                    and st.st_nlink == 1
+                )
+                archived = claim.with_name(f"interrupted-{st.st_ino}.claim")
+                assert not os.path.lexists(archived)
+                claim.rename(archived)
+                fd = os.open(claim.parent, os.O_DIRECTORY)
+                try:
+                    os.fsync(fd)
+                finally:
+                    os.close(fd)
+
+            def handoff(session):
+                def locked():
+                    if session.poll() is not None:
+                        raise RuntimeError("fresh session lost")
+
+                with barrier():
+                    assert (
+                        prove_closed() == expected
+                        and claim.stat().st_ino != st.st_ino
+                        and claim.read_bytes() == b"socrat-4\n"
+                    )
+                    locked()
+                    c.save(mode="fixture-reconciling-direct", healthy=False)
+                    r.atomic(
+                        c.direct_permit,
+                        {"owner": "traefik-direct", "boot": r.boot_id()},
+                    )
+                try:
+                    deadline = time.monotonic() + 30
+                    while True:
+                        locked()
+                        try:
+                            actual = c._live_direct_identity()
+                            break
+                        except RuntimeError:
+                            if time.monotonic() >= deadline:
+                                raise
+                            time.sleep(0.2)
+                    assert (
+                        actual == expected
+                        and c._sandbox_owner() == old
+                        and not r.active(r.NATIVE)
+                    )
+                    nonce = secrets.token_bytes(32)
+                    with (
+                        socket.create_connection(("91.189.82.238", 32083), 3) as sock,
+                        sock.makefile("rb") as stream,
+                    ):
+                        sock.sendall(nonce)
+                        assert hmac.compare_digest(
+                            stream.read(32),
+                            hmac.digest((lab / "secret").read_bytes(), nonce, "sha256"),
+                        )
+                    run(
+                        "ip",
+                        "netns",
+                        "exec",
+                        "voter-udp",
+                        "python3",
+                        "-I",
+                        "/tmp/moscow-wireguard-peer.py",
+                    )
+                    assert (
+                        c._live_direct_identity() == expected
+                        and not r.active(r.NATIVE)
+                        and c.marker.read_bytes() == marker
+                    )
+                    locked()
+                    c.marker.unlink()
+                    c.save(
+                        mode="kubernetes", healthy=True, failures=0, direct_refusals=0
+                    )
+                except Exception:
+                    c.revoke_direct()
+                    c.save(mode="fixture-reconcile-needs-inspection", healthy=False)
+                    raise
+
+            c._coordinated_return(handoff)
+            assert (
+                c.state["mode"] == "kubernetes"
+                and not os.path.lexists(claim)
+                and archived.stat().st_ino == st.st_ino
+                and archived.read_bytes() == b"socrat-4\n"
+            )
+            c.receipt(
+                "fixture-operator-direct-reconciled",
+                archived_inode=st.st_ino,
+                replacement=expected,
+            )
+        run("systemctl", "start", "exit-watch.timer")
+        assert (
+            run("systemctl", "show", "relay-voter-lab", "--value", "-p", "MainPID")
+            == pid
+        )
+        print(
+            "Operator recovery: exact orphan archived, distinct SSH claim committed and released after same-container lock/socket and fresh TCP/WG/AWG proofs"
+        )
     sys.exit(0)
 if coordinator_loss:
     native = s["native_pid"]
