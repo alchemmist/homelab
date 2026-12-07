@@ -98,19 +98,26 @@ def desired(interface: str, cidr: str) -> list[_JSON]:
 
 
 def owned(doc: _JSON, text: str = "") -> bool:
-    """Perform the owned operation."""
+    """Perform the owned operation.
+
+    nft 1.0.6 omits table comments from JSON, but preserves them in
+    text, so ownership falls back to the text dump.
+    """
     table: dict[str, object] = next(
         (cast("_JSON", x["table"]) for x in _rows(doc) if "table" in x), {}
     )
     if "comment" in table:
         return bool(table["comment"] == OWNER)
-    # nft 1.0.6 omits table comments from JSON, but preserves them in text.
     lines = text.splitlines()
     return len(lines) > 1 and lines[1].strip() == f'comment "{OWNER}"'
 
 
 def normalize(doc: _JSON) -> list[object]:
-    """Perform the normalize operation."""
+    """Perform the normalize operation.
+
+    Table comments are popped here only because ownership is
+    verified separately by owned().
+    """
 
     def clean(x: object) -> object:
         if isinstance(x, list):
@@ -122,19 +129,24 @@ def normalize(doc: _JSON) -> list[object]:
     result: list[object] = [clean(x) for x in _rows(doc) if "metainfo" not in x]
     for item in result:
         if isinstance(item, dict) and "table" in item:
-            cast("dict[str, object]", item["table"]).pop("comment", None)  # verified separately
+            cast("dict[str, object]", item["table"]).pop("comment", None)
     return result
 
 
 def main() -> None:
-    """Run the command-line entry point."""
+    """Run the command-line entry point.
+
+    Absence is never inferred from a failed privileged read, the
+    read-only nft --check syntax/capability probe runs even when
+    already converged, and the owned table is deleted and recreated
+    in one atomic netlink transaction.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--interface", default="flannel.1")
     p.add_argument("--pod-cidr", default="10.42.0.0/16")
     p.add_argument("--apply", action="store_true")
     args = p.parse_args()
     os.umask(0o077)
-    # Do not infer absence from a failed privileged read.
     tables = _rows(json.loads(run("nft", "-j", "list", "tables").stdout))
     exists = any(
         cast("_JSON", x.get("table", {})).get("name") == TABLE
@@ -152,7 +164,6 @@ def main() -> None:
         raise RuntimeError(msg)
     batch = rules(args.interface, args.pod_cidr, exists)
     expected = normalize({"nftables": desired(args.interface, args.pod_cidr)})
-    # Read-only kernel syntax/capability check, even when already converged.
     run("nft", "--check", "-f", "-", stdin=batch)
     needed = normalize(before) != expected
     if needed and args.apply:
@@ -162,7 +173,6 @@ def main() -> None:
         directory.mkdir(mode=0o700, parents=True)
         (directory / "before.json").write_text(json.dumps(before, indent=2) + "\n")
         (directory / "before.nft").write_text(before_text)
-        # Delete/recreate only the owned table in ONE atomic netlink transaction.
         run("nft", "-f", "-", stdin=batch)
         after = json.loads(run("nft", "-j", "list", "table", "inet", TABLE).stdout)
         (directory / "after.json").write_text(json.dumps(after, indent=2) + "\n")
