@@ -60,6 +60,44 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+          # The listener is all this container does, and nginx exits by itself when the
+          # template render or the bind fails, so an unprobed pod can sit Scheduled and
+          # permanently unscraped. A TCP connect is both liveness (the process really
+          # bound) and readiness (Prometheus can reach it). Not an httpGet: /metrics
+          # answers 403 without the bearer token and every other path answers 404, so an
+          # HTTP probe would fail on a healthy proxy, and any path that did answer 2xx
+          # would add a kubelet-paced proxy hop to etcd beside the 5s scrape.
+          #
+          # The host is the part that matters. nginx binds exactly one address, the one
+          # METRICS_BIND picked for this node above, and the pod is hostNetwork, so the
+          # default port-only probe dials the pod IP -- which is not that address.
+          # Reproduced in a network namespace of the same shape: connection-refused, so
+          # every kubelet poll would fail and restart a healthy etcd metrics proxy on
+          # every node, forever. Loopback is not bound either, so naming 127.0.0.1 would
+          # fail the same way, and hard-coding a host cannot work on a DaemonSet where
+          # each pod binds a different node's address.
+          #
+          # So the probe reads $METRICS_BIND from the process that is already bound to
+          # it: same source of truth as the listener, so the two cannot drift. BusyBox
+          # nc exits 0 only on a successful TCP connect, which is exactly the liveness
+          # question. charts/private-gateway/templates/gateway-deployment.yaml resolves
+          # the same hostNetwork problem by having nginx bind a loopback health port and
+          # probing that; that needs an extra listener in the ConfigMap and so a rollout
+          # of the etcd scrape path, which is the thing this probe exists to protect.
+          # A probe must not be the reason the thing it watches restarts.
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'nc -z -w 2 "$METRICS_BIND" {{ .Values.port }}']
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'nc -z -w 2 "$METRICS_BIND" {{ .Values.port }}']
+            initialDelaySeconds: 5
+            periodSeconds: 20
+            timeoutSeconds: 4
+            failureThreshold: 3
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

@@ -1,0 +1,178 @@
+"""Regression contract for the monitoring-etcd-metrics proxy probes.
+
+The proxy is a hostNetwork DaemonSet whose nginx binds exactly one address: the
+node address its start script selects into METRICS_BIND. A probe has to dial that
+address. A port-only tcpSocket probe dials the pod IP instead, which under
+hostNetwork is not the bound address and answers connection-refused; the pod then
+never turns Ready, so such a probe restarts a perfectly healthy etcd metrics path
+on every node, forever. Naming any single host is equally wrong on a DaemonSet,
+where each pod binds a different node's address.
+
+So the probe reads $METRICS_BIND from the process already bound to it: the same
+source of truth the listener uses. These tests pin that, because all three wrong
+variants render as valid YAML and pass kube-linter.
+"""
+
+import pathlib
+import shutil
+import unittest
+from typing import Any
+
+import yaml
+
+from ci.quality.common import command
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+CHART = "charts/monitoring-k3s"
+RELEASE = "monitoring-etcd-metrics"
+NAMESPACE = "monitoring-k3s"
+DAEMONSET = "monitoring-etcd-metrics"
+PROBES = ("readinessProbe", "livenessProbe")
+
+
+def _values() -> dict[str, Any]:
+    """Read the chart's own defaults, which are the render's only input."""
+    with (ROOT / CHART / "values.yaml").open(encoding="utf-8") as handle:
+        return yaml.safe_load(handle)
+
+
+@unittest.skipUnless(shutil.which("helm"), "helm unavailable")
+class EtcdMetricsProxyProbeTests(unittest.TestCase):
+    """The probe must dial the address the proxy actually binds."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        """Render the chart once and keep the DaemonSet plus its ConfigMap."""
+        helm = shutil.which("helm")
+        assert helm is not None
+        result = command(
+            [helm, "template", RELEASE, CHART, "--namespace", NAMESPACE],
+            timeout=180,
+        )
+        documents = [
+            document
+            for document in yaml.safe_load_all(result.stdout)
+            if isinstance(document, dict)
+        ]
+        cls.daemonsets = [
+            document
+            for document in documents
+            if document.get("kind") == "DaemonSet"
+            and document["metadata"]["name"] == DAEMONSET
+        ]
+        cls.configmaps = [
+            document
+            for document in documents
+            if document.get("kind") == "ConfigMap"
+            and document["metadata"]["name"] == f"{DAEMONSET}-config"
+        ]
+        cls.values = _values()
+
+    def container(self) -> dict[str, Any]:
+        """The single nginx proxy container."""
+        assert len(self.daemonsets) == 1, "expected exactly one proxy DaemonSet"
+        spec = self.daemonsets[0]["spec"]["template"]["spec"]
+        assert spec.get("hostNetwork") is True, "probe reasoning assumes hostNetwork"
+        containers = spec["containers"]
+        assert len(containers) == 1, "expected exactly one proxy container"
+        return containers[0]
+
+    def nginx_bind(self) -> str:
+        """The address the listener binds, straight out of the rendered config."""
+        assert len(self.configmaps) == 1, "expected exactly one proxy ConfigMap"
+        template = self.configmaps[0]["data"]["nginx.conf.template"]
+        return next(
+            line for line in template.splitlines() if line.strip().startswith("listen")
+        )
+
+    def test_both_probes_exist(self) -> None:
+        """An unprobed proxy can sit Scheduled and permanently unscraped."""
+        container = self.container()
+        for kind in PROBES:
+            assert container.get(kind), f"proxy lost its {kind}"
+
+    def test_probes_are_not_bare_port_tcpsocket(self) -> None:
+        """A bare port probe dials the pod IP, which this listener never binds.
+
+        This is the regression that motivated the exec probe: it renders fine and
+        passes kube-linter while failing every kubelet poll in production.
+        """
+        container = self.container()
+        for kind in PROBES:
+            probe = container[kind]
+            socket = probe.get("tcpSocket")
+            assert socket is None or "host" in socket, (
+                f"{kind} is a port-only tcpSocket probe; under hostNetwork it dials "
+                "the pod IP instead of $METRICS_BIND and never passes"
+            )
+
+    def test_probes_resolve_the_host_from_the_binding(self) -> None:
+        """The host must come from METRICS_BIND, not from a hard-coded address."""
+        container = self.container()
+        for kind in PROBES:
+            command_line = container[kind].get("exec", {}).get("command")
+            assert command_line, f"{kind} is not an exec probe"
+            script = " ".join(command_line)
+            assert "METRICS_BIND" in script, (
+                f"{kind} does not read $METRICS_BIND, so its host can drift from "
+                "the address nginx binds"
+            )
+
+    def test_probe_host_is_not_hard_coded_to_one_node(self) -> None:
+        """Each pod binds a different node's address, so no literal host is valid."""
+        container = self.container()
+        nodes = self.values["nodes"]
+        assert len(nodes) > 1, "test assumes a multi-node binding map"
+        for kind in PROBES:
+            script = " ".join(container[kind].get("exec", {}).get("command", []))
+            for address in nodes.values():
+                assert address not in script, (
+                    f"{kind} hard-codes {address}, which only exists on one node"
+                )
+
+    def test_probe_port_follows_the_scrape_port(self) -> None:
+        """One port value feeds both the Endpoints and the probe."""
+        port = self.values["port"]
+        container = self.container()
+        for kind in PROBES:
+            script = " ".join(container[kind].get("exec", {}).get("command", []))
+            assert str(port) in script, f"{kind} does not probe the metrics port {port}"
+
+    def test_probe_only_opens_a_connection(self) -> None:
+        """Never speak HTTP: /metrics needs the bearer token and 403s without it.
+
+        A probe that speaks would also add a kubelet-paced proxy hop to etcd
+        beside the 5s scrape.
+        """
+        container = self.container()
+        for kind in PROBES:
+            probe = container[kind]
+            assert "httpGet" not in probe, f"{kind} speaks HTTP and would read 403"
+            script = " ".join(probe.get("exec", {}).get("command", []))
+            assert "nc -z" in script, f"{kind} does not use a connect-only check"
+
+    def test_listener_binds_the_variable_the_probe_reads(self) -> None:
+        """Probe host and listener host have to share one source of truth."""
+        line = self.nginx_bind()
+        assert "${METRICS_BIND}" in line, (
+            f"listener no longer binds $METRICS_BIND ({line.strip()!r}), so the "
+            "probe host and the bound address can drift apart"
+        )
+
+    def test_start_script_still_selects_the_bind_address(self) -> None:
+        """The case statement is what makes $METRICS_BIND node-correct."""
+        script = yaml.dump(self.container())
+        assert "METRICS_BIND=" in script, (
+            "the start script no longer assigns METRICS_BIND per node"
+        )
+
+    def test_config_checksum_annotation_present(self) -> None:
+        """The listener config is baked in, so a config edit must roll the pods."""
+        annotations = self.daemonsets[0]["spec"]["template"]["metadata"]["annotations"]
+        assert any(key.endswith("checksum/config") for key in annotations), (
+            "proxy pods no longer roll when the nginx config changes"
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
