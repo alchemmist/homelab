@@ -5,6 +5,10 @@ Private directory contains credentials.json (AUTHENTIK_API_TOKEN) and persistent
 rustfs-client.json. Existing object drift stops, never silently updates grants.
 Uses the same provider serializers/flows as the existing configure.py, but does
 not invoke that broad identity bootstrap.
+
+OWNER_UUID is an explicit live-validated human identity, never granted
+admin through an entire SSO group; its UUID is also this provider's
+signed subject (sub_mode=user_uuid).
 """
 
 from __future__ import annotations
@@ -27,8 +31,6 @@ if TYPE_CHECKING:
 
 BASE = "https://auth.socrat.alchemmist.xyz/api/v3/"
 GROUPS = ("homelab-owner", "homelab-platform-operator")
-# Explicit live-validated human identity; never grant admin to an entire SSO group.
-# UUID is also this provider's signed subject (sub_mode=user_uuid).
 OWNER_UUID = "9e33877a-3eaa-4541-98eb-8cdc10088ef6"
 CONSOLE_ADMIN_CONDITION = (
     "request.user.pk == 5"
@@ -273,7 +275,11 @@ def reconcile_object(
     value: str,
     settings: dict[str, object],
 ) -> dict[str, object]:
-    """Add the missing object or refuse on drift; never edit existing objects."""
+    """Add the missing object or refuse on drift; never edit existing objects.
+
+    Some serializers redact secrets, so client_secret drift never
+    triggers an implicit rotation.
+    """
     session = catalogue["session"]
     inventory = catalogue["inventory"]
     old = lookup(inventory[path], key, value)
@@ -284,7 +290,6 @@ def reconcile_object(
                 if sorted(cast("list[str]", actual or [])) != sorted(cast("list[str]", v)):
                     raise ValueError("existing object drift: " + path)
             elif k == "client_secret":
-                # Some serializers redact secrets. Never rotate implicitly.
                 continue
             elif actual != v:
                 raise ValueError("existing object drift: " + path)
@@ -337,7 +342,14 @@ def load_or_init_client(
 
 
 def main() -> None:
-    """Execute main."""
+    """Execute main.
+
+    The application list is admission-filtered, including for automation
+    principals, so the exact dedicated detail GET respects RBAC without
+    requiring superuser listing. Unexplained pre-existing providers are
+    refused when the private journal is lost. An inventory-only plan has
+    no mutation, not even local client secret persistence.
+    """
     p = argparse.ArgumentParser()
     p.add_argument("--private-dir", type=Path, required=True)
     p.add_argument("--apply", action="store_true")
@@ -364,8 +376,6 @@ def main() -> None:
 
     catalogue["inventory"] = {path: read_generator(session, path) for path in COLLECTIONS}
     inventory = catalogue["inventory"]
-    # Application list is admission-filtered, including for automation principals.
-    # Exact dedicated detail GET respects RBAC without requiring superuser listing.
     inventory["core/applications/"] = []
     for slug in ("spi-rustfs-native",):
         app = call_api(session, "GET", "core/applications/" + slug + "/", allow_missing=True)
@@ -376,8 +386,11 @@ def main() -> None:
             inventory["core/applications/"].append(app)
 
     def required_pk(path: str, key: str, value: str) -> object:
+        """Return the primary key of the unique matching row.
+
+        A required lookup either returns its unique row or raises.
+        """
         row = lookup(inventory[path], key, value, required=True)
-        # A required lookup either returns its unique row or raises.
         return cast("dict[str, object]", row)["pk"]
 
     groups = [required_pk("core/groups/", "name", name) for name in GROUPS]
@@ -395,7 +408,6 @@ def main() -> None:
         builtin_scope(inventory["propertymappings/provider/scope/"], name)
         for name in ("openid", "profile", "email")
     ]
-    # Refuse unexplained pre-existing providers when the private journal is lost.
     client = load_or_init_client(
         b,
         d,
@@ -403,7 +415,6 @@ def main() -> None:
         is not None,
         session=session,
     )
-    # Inventory-only plan has no mutation, even local client secret persistence.
     if not args.apply:
         print(PLAN_MSG)
         return
