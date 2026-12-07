@@ -3,6 +3,11 @@
 
 No reject/drop/NAT, no packet logging, no panel/SSH/WG/443 changes. Not a firewall
 hardening completion receipt: client inventory is required before enforcing anything.
+Ownership is recognized only as the complete exact counter policy —
+including chain parameters, expressions and rule comments — because
+nft 1.0.6 omits table comments in JSON. Ruleset reads keep permission
+errors from masquerading as an absent table, and finalization is an
+exact semantic validation, never an install or retry.
 """
 
 import argparse
@@ -157,16 +162,17 @@ def validate_objects(selected: list[dict[str, object]]) -> None:
             if comment not in (None, OWNER):
                 msg = "Unowned table comment"
                 raise ValueError(msg)
-    # nft 1.0.6 omits table comments in JSON. Recognize ONLY the complete exact
-    # counter policy, including chain parameters, expressions and rule comments.
     if normalize(copy) != normalize(expected_objects()):
         msg = "Existing table is not the exact owned counter policy"
         raise ValueError(msg)
 
 
 def read_table() -> list[dict[str, object]] | None:
-    """Read and validate the owned counter table, or None when absent."""
-    # Read the ruleset so permission errors cannot masquerade as an absent table.
+    """Read and validate the owned counter table, or None when absent.
+
+    The ruleset is read so permission errors cannot masquerade as an
+    absent table.
+    """
     data = json.loads(run(["nft", "-j", "list", "ruleset"]))["nftables"]
     selected: list[dict[str, object]] = [
         item
@@ -242,7 +248,11 @@ def apply(approval: str, state: Path) -> dict[str, object]:
 
 
 def finalize_readback(approval: str, state: Path) -> dict[str, object]:
-    """Finalize an interrupted apply from its private readback markers, never retry."""
+    """Finalize an interrupted apply from its private readback markers, never retry.
+
+    The final readback is an exact semantic validation, never an
+    install or retry.
+    """
     if socket.gethostname() != "socrat-2" or os.geteuid() != 0:
         msg = "Finalization requires root on socrat-2"
         raise ValueError(msg)
@@ -259,7 +269,7 @@ def finalize_readback(approval: str, state: Path) -> dict[str, object]:
         ):
             msg = "Original empty preimage and exact interrupted approval required"
             raise ValueError(msg)
-        after = read_table()  # Exact semantic validation, never an install/retry.
+        after = read_table()
         if after is None:
             msg = "No completed table to finalize"
             raise ValueError(msg)
