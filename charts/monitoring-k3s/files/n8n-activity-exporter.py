@@ -89,8 +89,14 @@ def get_page(cursor: str | None = None, status: str | None = None) -> Page:
 
 
 def collect() -> Counts:
-    # History is sorted by descending execution ID. Count recent starts by
-    # current outcome, not recent completions of arbitrarily old executions.
+    """Count recent-start executions and explicitly fetched active ones.
+
+    History is sorted by descending execution ID, so this counts
+    recent starts by current outcome, not recent completions of
+    arbitrarily old executions. The unfiltered API deliberately
+    excludes active executions, so they are fetched explicitly;
+    waiting workflows are not actively running.
+    """
     now = time.time()
     rows, cursor = [], None
     for _ in range(40):
@@ -103,8 +109,6 @@ def collect() -> Counts:
     else:
         message = "recent-start scan exceeds 4000 execution budget"
         raise RuntimeError(message)
-    # The unfiltered API deliberately excludes active executions. Fetch them
-    # explicitly. Waiting workflows are not actively running.
     active, cursor = [], None
     for _ in range(10):
         page = get_page(cursor, "running")
@@ -121,13 +125,17 @@ def collect() -> Counts:
 
 
 def loop() -> None:
+    """Poll execution metadata on a fixed interval, never logging API detail.
+
+    On failure no response bodies, workflow metadata or API
+    credentials are logged.
+    """
     while True:
         try:
             counts = collect()
             with LOCK:
                 STATE.update({"ok": 1, "at": time.time(), "counts": counts})
         except Exception:
-            # Do not log response bodies, workflow metadata or API credentials.
             with LOCK:
                 STATE["ok"] = 0
         time.sleep(30)
@@ -173,8 +181,11 @@ class MetricsServer(ThreadingHTTPServer):
 
     @override
     def server_bind(self) -> None:
-        """Bind without reverse DNS and pin the server name."""
-        # Avoid slow reverse DNS lookups during HTTPServer initialization.
+        """Bind without reverse DNS and pin the server name.
+
+        Slow reverse DNS lookups are avoided during HTTPServer
+        initialization.
+        """
         socketserver.TCPServer.server_bind(self)
         self.server_name = "n8n-observer"
         self.server_port = self.server_address[1]
