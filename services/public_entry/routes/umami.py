@@ -1,19 +1,23 @@
-"""Translate the native Umami root without sending analytics or reading credentials."""
+"""Translate the native Umami root without sending analytics or reading credentials.
+
+DEPLOYMENT_SHA256 is the SHA-256 of the entire reviewed Helm Deployment,
+sorted compact JSON in UTF-8. Review workload, external credential
+references and PG CA mounts before repinning. The Deployment was moved onto
+a dedicated zero-RBAC ServiceAccount: the only added fields are the Pod's
+serviceAccountName and automountServiceAccountToken: false. Image, env,
+envFrom, the pg-ca mount, both /api/heartbeat probes, ports, resources and
+the node pin are unchanged, and the rendered Ingress and Service are
+byte-identical, so the native HTTPS rule, priority and backend this route
+guards still describe the same workload. The release also gains a bare
+umami ServiceAccount object, which this pin does not cover. See
+docs/quality/umami-manifest-residuals.md.
+"""
 
 import hashlib
 import json
 
 from ci.quality.closed_root_owners import eligible
 
-# SHA-256 of the entire reviewed Helm Deployment, sorted compact JSON in UTF-8.
-# Review workload, external credential references and PG CA mounts before repinning.
-# Moved onto a dedicated zero-RBAC ServiceAccount: the only added fields are the Pod's
-# serviceAccountName and automountServiceAccountToken: false. Image, env, envFrom, the
-# pg-ca mount, both /api/heartbeat probes, ports, resources and the node pin are
-# unchanged, and the rendered Ingress and Service are byte-identical, so the native
-# HTTPS rule, priority and backend this route guards still describe the same workload.
-# The release also gains a bare umami ServiceAccount object, which this pin does not
-# cover. See docs/quality/umami-manifest-residuals.md.
 DEPLOYMENT_SHA256 = "aa980e6ebb22292047e7ac8b2eba48f72d6ca413ba327a8707c67c3475e4562c"
 
 
