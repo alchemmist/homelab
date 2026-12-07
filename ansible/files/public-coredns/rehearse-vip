@@ -3,11 +3,13 @@ set -euo pipefail
 bin=$(realpath "${1:?pass the verified CoreDNS executable}")
 start=$(realpath "$(dirname "$0")/start-on-address")
 if [[ ${2:-} != isolated ]]; then
-    exec unshare --user --map-root-user --net "$0" "${bin}" isolated
+    original_ns=$(readlink /proc/self/ns/net)
+    exec unshare --user --map-root-user --net "$0" "${bin}" isolated "${original_ns}"
 fi
 parent_ns=$(readlink /proc/self/ns/net)
-host_ns=$(readlink /proc/1/ns/net)
-[[ ${parent_ns} != "${host_ns}" ]]
+read -r inside outside count < /proc/self/uid_map
+[[ ${inside} == 0 && ${outside} != 0 && ${count} == 1 ]]
+[[ ${parent_ns} != "${3:?expected the original network namespace}" ]]
 links=$(ip -o link show | wc -l)
 [[ ${links} -eq 1 && -e /sys/class/net/lo ]]
 work=$(mktemp -d)
