@@ -31,12 +31,15 @@ def run(
     check: bool = True,
     timeout: int = 180,
 ) -> subprocess.CompletedProcess[str]:
-    """Run one synthetic fixture command and return its captured result."""
+    """Run one synthetic fixture command and return its captured result.
+
+    Only synthetic fixture commands reach this helper; no operator
+    secrets are ever involved.
+    """
     result = subprocess.run(
         argv, input=data, text=True, capture_output=True, check=False, timeout=timeout
     )
     if check and result.returncode:
-        # Only synthetic fixture commands reach this helper; no operator secrets.
         msg = f"Ephemeral {argv[0]} failed ({result.returncode}): {result.stderr[-3000:]}"
         raise RuntimeError(msg)
     return result
@@ -58,13 +61,17 @@ class Kube(Protocol):
 
 @pytest.fixture(scope="module")
 def cluster(tmp_path_factory: pytest.TempPathFactory) -> "Iterator[tuple[str, Path, str, Kube]]":
-    """Create one disposable Kind cluster scoped to this module's session."""
+    """Create one disposable Kind cluster scoped to this module's session.
+
+    An explicit kubeconfig file prevents Kind from merging or
+    writing the operator's kubeconfig, and only this fixture's exact
+    UUID-named cluster is ever removed on teardown.
+    """
     directory = tmp_path_factory.mktemp("kind-private")
     directory.chmod(0o700)
     config = directory / "kubeconfig"
     name = "homelab-qg-" + uuid4().hex[:12]
     context = "kind-" + name
-    # An explicit file prevents Kind from merging/writing the operator's kubeconfig.
     try:
         run(
             [
@@ -117,7 +124,6 @@ def cluster(tmp_path_factory: pytest.TempPathFactory) -> "Iterator[tuple[str, Pa
         assert version["serverVersion"]["minor"].rstrip("+") == "36"
         yield name, config, context, kube
     finally:
-        # Only this fixture's exact UUID-named cluster is ever removed.
         run(
             ["kind", "delete", "cluster", "--name", name, "--kubeconfig", str(config)],
             timeout=120,
@@ -127,12 +133,15 @@ def cluster(tmp_path_factory: pytest.TempPathFactory) -> "Iterator[tuple[str, Pa
 def test_release_reconciles_and_serves_http(
     cluster: "tuple[str, Path, str, Kube]",
 ) -> None:
-    """Run test release reconciles and serves http."""
+    """Run test release reconciles and serves http.
+
+    The repository chart is exercised with an explicit public HTTP
+    test workload, testing controller/service/rollout behavior and
+    not the private Cats application.
+    """
     _, config, context, kube = cluster
     ns = "chart-contract"
     kube("create", "namespace", ns)
-    # Exercise the repository chart with an explicit public HTTP test workload.
-    # This tests controller/service/rollout behavior, not the private Cats application.
     args = [
         "helm",
         "upgrade",
