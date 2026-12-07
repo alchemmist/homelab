@@ -29,7 +29,13 @@ NODES = {
 
 
 def kube(*args: str, document: "Mapping[str, object] | None" = None) -> "dict[str, object] | None":
-    """Run one kubectl operation through the pinned SSH host wrapper."""
+    """Run one kubectl operation through the pinned SSH host wrapper.
+
+    kubectl wait and delete emit human-readable output rather than
+    resource JSON; their exit status is checked first, so a
+    successful deletion is never mistaken for a parser failure or
+    retried only because its text was not JSON.
+    """
     result = subprocess.run(
         [
             "ssh",
@@ -51,9 +57,6 @@ def kube(*args: str, document: "Mapping[str, object] | None" = None) -> "dict[st
     if result.returncode:
         msg = "Kubernetes bootstrap operation failed; sensitive response omitted"
         raise RuntimeError(msg)
-    # kubectl wait/delete emit human-readable output, not resource JSON.
-    # Their exit status is checked above; never mistake a successful deletion
-    # for a parser failure or retry it solely because its text was not JSON.
     command = (
         args[2]
         if len(args) >= NAMESPACED_SUBCOMMAND_DEPTH and args[0] in {"-n", "--namespace"}
@@ -199,7 +202,11 @@ def resources(
 
 
 def run(bundle: Path, output: Path) -> None:
-    """Provision the native OTEL bootstrap artifacts under one protected output."""
+    """Provision the native OTEL bootstrap artifacts under one protected output.
+
+    kubectl -o json returns a TokenRequest with its expiration, and
+    only the private output files retain it.
+    """
     os.umask(0o077)
     output.mkdir(mode=0o700, exist_ok=True)
     if (output / "bootstrap.json").exists():
@@ -269,7 +276,6 @@ def run(bundle: Path, output: Path) -> None:
             "dict[str, object]",
             kube("-n", NS, "create", "token", "otel-host-" + node, "--duration=24h", "-o", "json"),
         )
-        # kubectl -o json returns a TokenRequest with the expiration; only private files retain it.
         (directory / "token.json").write_text(json.dumps(token["status"]))
         (directory / "kubernetes-ca.crt").write_text(ca)
         (directory / "credentials.json").write_text(
