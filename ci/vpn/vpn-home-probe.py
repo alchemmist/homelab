@@ -3,6 +3,9 @@
 
 Takes private prepared configs and a checksum-pinned copy of the running Xray core.
 Only temporary loopback SOCKS proxies and a single64KiB request per protocol.
+The bare-subprocess S603/S607 calls are all reviewed read-only host
+inspections, fixed curl transfers or the checksum-pinned own Xray
+core, each on the approved home host.
 """
 
 import argparse
@@ -33,8 +36,11 @@ PROOF_BYTES = 65536
 
 
 def network(endpoint: str = DEFAULT_PROBE_ENDPOINT) -> dict[str, object]:
-    """Snapshot the approved home WAN route and its global network state hashes."""
-    # S603/S607: read-only ip route inspection on the approved home host.
+    """Snapshot the approved home WAN route and its global network state hashes.
+
+    Both ip calls are the reviewed read-only S603/S607 route and
+    main-table inspections on the approved home host.
+    """
     r = subprocess.run(
         ["ip", "-j", "route", "get", endpoint],
         check=False,
@@ -49,7 +55,6 @@ def network(endpoint: str = DEFAULT_PROBE_ENDPOINT) -> dict[str, object]:
     if len(rows) != 1 or rows[0].get("dev") != "eno1" or rows[0].get("gateway") != "192.168.0.1":
         msg = "Not approved home WAN route"
         raise ValueError(msg)
-    # S603/S607: read-only main routing-table snapshot on the approved home host.
     main = subprocess.run(
         ["ip", "-j", "route", "show", "table", "main"],
         check=False,
@@ -160,8 +165,11 @@ def wait_listener(process: subprocess.Popen[bytes], port: int) -> None:
 
 
 def require_nl_egress(port: int) -> None:
-    """Prove the tunnel egresses from the pinned Netherlands IPv4 address."""
-    # S603/S607: the reviewed fixed curl egress check through the own tunnel.
+    """Prove the tunnel egresses from the pinned Netherlands IPv4 address.
+
+    The curl is the reviewed fixed S603/S607 egress check through the
+    own tunnel.
+    """
     egress = subprocess.run(
         [
             "curl",
@@ -187,7 +195,10 @@ def require_nl_egress(port: int) -> None:
 
 
 def transfer_and_verify(state: Path, label: str, port: int) -> dict[str, object]:
-    """Fetch one 64KiB proof body through the tunnel and hash it."""
+    """Fetch one 64KiB proof body through the tunnel and hash it.
+
+    The single bounded S603/S607 transfer runs through the own tunnel.
+    """
     body = state / (label + "-body.bin")
     args = [
         "curl",
@@ -205,7 +216,6 @@ def transfer_and_verify(state: Path, label: str, port: int) -> dict[str, object]
         "%{http_code} %{size_download}",
         "https://speed.cloudflare.com/__down?bytes=65536",
     ]
-    # S603/S607: the reviewed single bounded transfer through the own tunnel.
     r = subprocess.run(
         args,
         check=False,
@@ -237,7 +247,11 @@ def probe_label(
     config: dict[str, object],
     binary: Path,
 ) -> dict[str, object]:
-    """Run one prepared protocol config on its own port and return the proof."""
+    """Run one prepared protocol config on its own port and return the proof.
+
+    The spawned core is the checksum-pinned own S603 Xray copy from
+    the private state directory.
+    """
     add_ipify_rule(config)
     port = reserve_port()
     cast("list[dict[str, object]]", config["inbounds"])[0]["port"] = port
@@ -246,7 +260,6 @@ def probe_label(
     logpath = state / (label + "-log-private.txt")
     fd = os.open(logpath, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as log:
-        # S603: the checksum-pinned own xray copy from the private state directory.
         process = subprocess.Popen(
             [str(binary), "run", "-c", str(path)], stdout=log, stderr=subprocess.STDOUT
         )
