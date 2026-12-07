@@ -1,7 +1,0 @@
-alchemmist.xyz:1053 {
-    bind 127.0.0.1
-    errors
-    file {$PUBLIC_DNS_ZONE_FILE} alchemmist.xyz {
-        reload 5s
-    }
-}
