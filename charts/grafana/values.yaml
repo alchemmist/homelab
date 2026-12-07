@@ -44,6 +44,11 @@ grafana:
     image:
       tag: 2.14.1
       sha: 092dbe0c335fba9af414a27630ca68f34df6185784fa847d9954187e69dbfdd7
+    # k8s-sidecar 2.x always serves /healthz on HEALTH_PORT. Upstream renders
+    # that variable for the *init* sidecars only and ships the probe hooks
+    # empty, so the two long-running watchers below run unprobed and on the 8080
+    # default - a port this pod already binds for the in-pod alert-graphs
+    # gateway. They pin HEALTH_PORT explicitly and the shared probe below.
     dashboards:
       enabled: true
       label: grafana_dashboard
@@ -61,6 +66,12 @@ grafana:
         foldersFromFilesStructure: true
       folderAnnotation: grafana_folder
       env:
+        # k8s-sidecar 2.x serves /healthz on HEALTH_PORT and defaults to 8080 when
+        # unset. Upstream's per-sidecar default (8084 here) is derived only from a
+        # startupProbe this release does not set, and its readiness/liveness hooks
+        # ship empty, so this watcher ran unprobed on a port this pod already binds
+        # for the in-pod alert-graphs gateway. Pin the port the shared probe targets.
+        HEALTH_PORT: "8085"
         GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email offline_access
         GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 8h
         GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 8h
@@ -85,9 +96,42 @@ grafana:
         implementation: prometheus
       url: http://thanos-query.cattle-monitoring-system.svc.cluster.local:9090
       env:
+        HEALTH_PORT: "8085"
         GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email offline_access
         GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 8h
         GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 8h
+    # k8s-sidecar 2.x serves /healthz from HEALTH_PORT, and one handler answers
+    # both questions: 503 until the initial sync finishes, 503 when a watcher
+    # thread dies or its K8s contact goes stale, 200 otherwise. So the same
+    # httpGet is a truthful readiness *and* liveness probe; without it a
+    # silently stalled dashboard watch keeps Grafana "ready" forever while the
+    # cluster drifts away from Git.
+    #
+    # The hook is shared by every enabled watcher (and ships empty), so both
+    # watchers above pin HEALTH_PORT to the port probed here. A watcher added
+    # later must pin 8085 too, or its probe would read another container's
+    # listener; tests/fast/test_grafana_sidecar_probes.py guards that pairing.
+    #
+    # Deliberately an integer port rather than `port: health` with a declared
+    # containerPort: upstream's _pod.tpl renders no ports block for sidecars, so
+    # kube-linter reports liveness-port/readiness-port for them either way, and a
+    # named port would only be a second hand-maintained copy of the same number.
+    #
+    # Neither HEALTH_PORT nor these hooks feed checksum/config (verified: changing
+    # HEALTH_PORT leaves that hash untouched), so this lands through a chart bump
+    # or a restart, not a values-only change. test_grafana_sidecar_probes.py
+    # asserts that gap instead of pretending the rollouts are wired.
+    readinessProbe:
+      httpGet: {path: /healthz, port: 8085}
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    livenessProbe:
+      httpGet: {path: /healthz, port: 8085}
+      initialDelaySeconds: 60
+      periodSeconds: 20
+      timeoutSeconds: 2
+      failureThreshold: 3
     resources:
       limits:
         memory: 256Mi
