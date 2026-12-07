@@ -20,7 +20,11 @@ def run(
     *,
     publish: bool = False,
 ) -> Mapping[str, object]:
-    """Analyze one push and report, or publish, the proposed updates entry."""
+    """Analyze one push and report, or publish, the proposed updates entry.
+
+    The analyzed head commit's timestamp is used, never the
+    model's invented date.
+    """
     if not validate_event(event):
         return {"status": "ignored"}
     compare = github.compare(event["before"], event["after"])
@@ -61,7 +65,6 @@ def run(
     decision = validate_decision(json.loads(answer["choices"][0]["message"]["content"]), context)
     if not decision["should_update"]:
         return {"status": "skipped", "decision": decision}
-    # Use the analyzed head commit's timestamp, never the model's invented date.
     commits = compare.get("commits", [])
     head = next((c for c in commits if c["sha"] == event["after"]), None)
     if not head:
