@@ -1,11 +1,10 @@
 ---
-- name: Serve alchemmist.xyz from the hosts, outside Kubernetes
-  hosts: socrat-0:socrat-1:socrat-2
-  order: sorted
+- ansible.builtin.import_playbook: public-coredns-prepare.yml
+
+- name: Restore one commissioned authoritative writer
+  hosts: public_zone_writers
   serial: 1
-  gather_facts: true
   become: true
   any_errors_fatal: true
   roles:
     - public_authoritative_dns
-...

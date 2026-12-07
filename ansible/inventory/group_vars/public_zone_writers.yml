@@ -1,5 +1,5 @@
 ---
-# Wire-admitted managed cohort, identical on all four Knot writers.
+# Wire-admitted managed cohort, identical on all four authoritative DNS writers.
 public_dns_self_ip_owners:
   - "@"
   - argocd.socrat
