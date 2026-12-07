@@ -1,5 +1,17 @@
 #!/usr/bin/env python3
-"""Render the alchemmist.xyz zone from static records and ingress health."""
+"""Render the alchemmist.xyz zone from static records and ingress health.
+
+FAILOVER lists the names that currently publish both public entrances
+and can follow health. SELF_IP_BY_NODE is the renderer-shared mapping
+(Identical renderer on every authority; the operator cannot supply
+arbitrary IPs) for the exact, comma-separated cohort Systemd may opt in
+only after wire admission. SELF_IP_ONLY owners (sync.socrat) are never
+published via the legacy health/failover policy. STATIC_A names have a
+single published address and must not move. Existing LMS/OIDC
+primary/standby policy is preserved, the moscow canary owner stays a
+disposable HTTP-01 identity outside the health-driven set, and the
+explicit assume flags keep offline acceptance deterministic.
+"""
 
 import argparse
 import os
@@ -13,7 +25,6 @@ MOSCOW = "91.189.82.238"
 TTL = 60
 MOSCOW_CANARY = "ingress-canary-moscow"
 
-# Names that currently publish both public entrances and can follow health.
 FAILOVER = [
     "@",
     "www",
@@ -54,15 +65,12 @@ FAILOVER = [
     "wishlist",
 ]
 
-# Systemd may opt in an exact, comma-separated cohort only after wire admission.
-# Identical renderer on every authority; the operator cannot supply arbitrary IPs.
 SELF_IP_BY_NODE = {
     "socrat-0": HOME,
     "socrat-1": HOME,
     "socrat-2": VPS,
     "socrat-4": MOSCOW,
 }
-# Never publish this new owner via the legacy health/failover policy.
 SELF_IP_ONLY = {"sync.socrat"}
 SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
@@ -81,7 +89,6 @@ def local_web_answers(cohort, node):
     return dict.fromkeys(owners, SELF_IP_BY_NODE[node])
 
 
-# Names that have a single published address and must not move.
 STATIC_A = {
     "pg.socrat": [HOME],
     "mariadb.socrat": [HOME],
@@ -163,13 +170,17 @@ def render(
     web_answers=None,
     moscow_canary=False,
 ):
-    """Execute render."""
+    """Execute render.
+
+    The existing production LMS/OIDC primary/standby policy is
+    preserved. The moscow canary is a disposable HTTP-01 owner, never a
+    member of the health-driven set.
+    """
     addresses = healthy_addresses(home_up, vps_up)
     lines = [
         "$ORIGIN alchemmist.xyz.",
         "$TTL %d" % TTL,
-        "@ IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. (%d 60 30 604800 60)"
-        % serial,
+        "@ IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. (%d 60 30 604800 60)" % serial,
         "@ IN NS ns1.alchemmist.xyz.",
         "@ IN NS ns2.alchemmist.xyz.",
         "@ IN NS ns3.alchemmist.xyz.",
@@ -183,7 +194,6 @@ def render(
     for name in FAILOVER:
         if web_answers and name in web_answers:
             continue
-        # Preserve the existing production LMS/OIDC primary/standby policy.
         selected = [HOME] if home_up and name in {"lms", "auth.socrat"} else addresses
         if name == "monori":
             selected = monori_addresses(
@@ -200,7 +210,6 @@ def render(
             raise ValueError(msg)
         lines.append(f"{name} IN A {address}")
     if moscow_canary:
-        # A disposable HTTP-01 owner, never a member of the health-driven set.
         if any(
             fields[0].lower() == MOSCOW_CANARY
             for row in lines
@@ -227,23 +236,20 @@ def probe(address, port, timeout) -> bool | None:
 
 
 def main() -> None:
-    """Execute main."""
+    """Execute main.
+
+    The explicit assume flags keep offline acceptance deterministic.
+    """
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--home-target", default=HOME)
     parser.add_argument("--vps-target", default=VPS)
-    parser.add_argument(
-        "--assume-moscow", choices=("probe", "up", "down"), default="probe"
-    )
+    parser.add_argument("--assume-moscow", choices=("probe", "up", "down"), default="probe")
     parser.add_argument("--port", type=int, default=443)
     parser.add_argument("--timeout", type=float, default=3)
-    parser.add_argument(
-        "--assume-home", choices=("probe", "up", "down"), default="probe"
-    )
-    parser.add_argument(
-        "--assume-vps", choices=("probe", "up", "down"), default="probe"
-    )
+    parser.add_argument("--assume-home", choices=("probe", "up", "down"), default="probe")
+    parser.add_argument("--assume-vps", choices=("probe", "up", "down"), default="probe")
     parser.add_argument(
         "--moscow-canary",
         action="store_true",
@@ -268,7 +274,6 @@ def main() -> None:
         else probe(args.vps_target, args.port, args.timeout)
     )
 
-    # Explicit assume flags keep offline acceptance deterministic.
     def checked(mode, up, target):
         return up and (mode != "probe" or monori_https(target, args.port, args.timeout))
 
