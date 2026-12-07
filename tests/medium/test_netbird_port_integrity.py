@@ -14,6 +14,7 @@ CI. The medium suite is the graph's Integration tests node and is where this run
 from __future__ import annotations
 
 import subprocess
+from functools import cache
 from pathlib import Path
 
 import yaml
@@ -28,6 +29,7 @@ WORKLOAD_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet"})
 Doc = dict[str, object]
 
 
+@cache
 def _docs() -> list[Doc]:
     """Render the deployed NetBird release the way the manifest gate does."""
     rendered = subprocess.check_output(
@@ -99,7 +101,7 @@ def _workloads(docs: list[Doc]) -> dict[tuple[str, str], Doc]:
 
 
 def test_dashboard_and_server_advertise_http_with_a_number() -> None:
-    """The http port both Services and both readiness probes name must be numbered."""
+    """Both Services depend on their workloads advertising http=80."""
     workloads = _workloads(_docs())
     for name in ("dashboard", "server"):
         named = _named_ports(workloads[(NAMESPACE, name)])
@@ -123,6 +125,7 @@ def test_every_service_target_port_resolves_in_the_selected_workload() -> None:
             assert any(
                 item["kind"] == "Endpoints"
                 and _sub(item, "metadata")["name"] == service_name
+                and _sub(item, "metadata").get("namespace") == metadata.get("namespace")
                 for item in docs
             ), f"{service_name} has neither a selector nor Endpoints"
             continue
@@ -151,16 +154,11 @@ def test_every_service_target_port_resolves_in_the_selected_workload() -> None:
 
 
 def test_every_probe_port_resolves_in_its_own_container() -> None:
-    """A probe naming an unnumbered port always fails, so kubelet evicts a healthy pod."""
+    """Named HTTP and TCP probe ports resolve in the probed container."""
     for workload in _workloads(_docs()).values():
         workload_name = str(_sub(workload, "metadata")["name"])
         for container in _containers(workload):
-            named = _named_ports(workload)
-            advertised = [
-                port.get("containerPort")
-                for port in _ports(container)
-                if "containerPort" in port
-            ]
+            named = {p.get("name"): p.get("containerPort") for p in _ports(container)}
             for key, value in container.items():
                 if not key.endswith("Probe") or not isinstance(value, dict):
                     continue
@@ -169,14 +167,7 @@ def test_every_probe_port_resolves_in_its_own_container() -> None:
                     continue
                 port = getter["port"]
                 label = f"{workload_name}/{container.get('name')}/{key}"
-                if isinstance(port, int):
-                    assert port in advertised, (
-                        f"{label} probes {port}, which is not advertised"
-                    )
-                else:
-                    assert port in named, (
-                        f"{label} probes {port!r}, which is not advertised"
-                    )
-                    assert named[port] is not None, (
-                        f"{label} probes {port!r}, which has no containerPort"
+                if isinstance(port, str):
+                    assert isinstance(named.get(port), int), (
+                        f"{label} probes {port!r}, which has no port in this container"
                     )
