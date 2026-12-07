@@ -116,7 +116,10 @@ def external_login(
     role: str,
     links: "dict[str, str]",
 ) -> str:
-    """Adopt a reviewed federated identity into a wiki session."""
+    """Adopt a reviewed federated identity into a wiki session.
+
+    No unreviewed subject may acquire the local owner's identity.
+    """
     if not subject or not isinstance(subject, str) or len(subject) > MAX_SUBJECT_LENGTH:
         raise HTTPException(403, "Invalid identity subject")
     if role not in ("reader", "editor", "admin"):
@@ -129,7 +132,6 @@ def external_login(
         row = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
         if not row or row["disabled"]:
             raise HTTPException(403, "Account is not active")
-        # No unreviewed subject may acquire the local owner's identity.
         if user_id in store.local_owners and links.get(subject) != user_id:
             raise HTTPException(403, "Owner requires an explicit subject mapping")
         if not binding:
@@ -154,9 +156,12 @@ def external_login(
 def request_role(
     claims: object, issuer: str, groups: dict[str, str], overrides: dict[str, str]
 ) -> str:
-    """Validate claims and map group membership to an application role."""
+    """Validate claims and map group membership to an application role.
+
+    Authlib validates signature, exp, aud and nonce; this still pins
+    the issuer and subject.
+    """
     claims_dict = cast("dict[str, object]", claims)
-    # Authlib validates signature, exp, aud and nonce; still pin issuer.
     if not claims_dict or claims_dict.get("iss") != issuer or not claims_dict.get("sub"):
         message = "Invalid ID token"
         raise ValueError(message)
@@ -180,7 +185,12 @@ def install_oidc(
     cookie_path: str,
     session_seconds: int,
 ) -> None:
-    """Mount the OIDC routes onto the given FastAPI application."""
+    """Mount the OIDC routes onto the given FastAPI application.
+
+    Failures never surface codes, JWTs, credentials or provider
+    exception URLs: the cause stays on the 401 path and FastAPI
+    answers with JSON only.
+    """
     from authlib.integrations.starlette_client import OAuth
     from starlette.middleware.sessions import SessionMiddleware
 
@@ -243,8 +253,6 @@ def install_oidc(
         except HTTPException:
             raise
         except Exception as error:
-            # Never surface codes, JWTs, credentials or provider exception URLs:
-            # the cause stays on the 401 path, FastAPI answers with JSON only.
             raise HTTPException(401, "OIDC verification failed") from error
         request.session.clear()
         response = RedirectResponse(
