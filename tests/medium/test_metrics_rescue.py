@@ -34,6 +34,13 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     assert (
         "exporters" not in pipelines["metrics"]
     )  # primary inherits the original exporter
+    base = yaml.safe_load((ROOT / "deploy/monitoring/otel/cluster.yaml").read_text())
+    primary = base["service"]["pipelines"]["metrics"]
+    assert primary["exporters"] == ["otlp_http/metrics"]
+    assert set(primary["processors"]) <= base["processors"].keys()
+    assert shadow["processors"] == ["filter/shadow_canary", "batch/metrics"]
+    assert shadow["processors"][-1] in base["processors"]
+    assert shadow["exporters"] == ["otlp_http/shadow_canary"]
     queue = collector["exporters"][shadow["exporters"][0]]["sending_queue"]
     assert queue["block_on_overflow"] is False and queue["queue_size"] == 8 * 1024**2
     data = resources["ConfigMap", "metrics-shadow-query-datasource-v1"]["data"]
@@ -47,6 +54,15 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     pod = resources["Deployment", "metrics-shadow-v1"]["spec"]["template"]["spec"]
     assert pod["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
     assert pod["automountServiceAccountToken"] is False
+    args = pod["containers"][0]["args"]
+    assert "--storage.tsdb.retention.time=24h" in args
+    assert "--storage.tsdb.retention.size=8GB" in args
+    pvc = resources["PersistentVolumeClaim", "metrics-shadow-v1"]
+    assert pvc["spec"]["resources"]["requests"]["storage"] == "12Gi"
+    assert (
+        pvc["metadata"]["annotations"]["argocd.argoproj.io/sync-options"]
+        == "Prune=false,Delete=false"
+    )
     prom = yaml.safe_load(
         resources["ConfigMap", "metrics-shadow-v1"]["data"]["prometheus.yml"]
     )
@@ -61,6 +77,7 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     assert witness["sample_limit"] == 3
     keep, rename = witness["metric_relabel_configs"]
     assert keep["action"] == "keep" and "email" not in keep["regex"]
-    assert rename["target_label"] == "__name__" and rename["replacement"].startswith(
-        "rescue_source_"
+    assert (
+        rename["target_label"] == "__name__"
+        and rename["replacement"] == "rescue_source_vpn_${1}"
     )
