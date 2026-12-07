@@ -99,13 +99,17 @@ def application_query() -> str:
 
 
 def build() -> "dict[str, object]":
-    """Rebuild the dashboards strip panel while preserving owner geometry."""
+    """Rebuild the dashboards strip panel while preserving owner geometry.
+
+    Owner geometry is authoritative: the grid position snapshot is
+    restored verbatim.
+    """
     d = cast("dict[str, object]", copy.deepcopy(json.loads(SOURCE.read_text())))
     panels = cast("list[dict[str, object]]", d["panels"])
     panel = next(p for p in panels if p["id"] == PANEL_ID)
     field_config = cast("dict[str, object]", panel.get("fieldConfig", {}))
     had_overrides = "overrides" in field_config
-    grid = copy.deepcopy(panel["gridPos"])  # Owner geometry is authoritative.
+    grid = copy.deepcopy(panel["gridPos"])
     plugin_version = panel.get("pluginVersion")
     defaults = cast("dict[str, object]", field_config["defaults"])
     thresholds = copy.deepcopy(defaults.get("thresholds"))
