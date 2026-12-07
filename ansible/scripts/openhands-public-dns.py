@@ -22,7 +22,11 @@ def require(ok: object, message: str) -> None:
 
 
 def load(path: Path, name: str) -> ModuleType:
-    """Load one reviewed renderer module or refuse to continue."""
+    """Load one reviewed renderer module or refuse to continue.
+
+    Loader and renderer failures are contained before any DNS write;
+    other bugs fail with a traceback.
+    """
     require(path.is_file() and not path.is_symlink(), "Unsafe renderer")
     spec = importlib.util.spec_from_file_location(name, path)
     if spec is None or spec.loader is None:
@@ -40,7 +44,6 @@ def load(path: Path, name: str) -> ModuleType:
         TypeError,
         ValueError,
     ):
-        # Contain loader/renderer failures before any DNS write; other bugs fail with a traceback.
         raise RuntimeError("Invalid DNS renderer: " + path.name) from None
     return module
 
@@ -80,7 +83,12 @@ def delta(old: ModuleType, new: ModuleType) -> None:
 
 
 def main() -> None:
-    """Apply or print the plan for the single-record renderer swap."""
+    """Apply or print the plan for the single-record renderer swap.
+
+    The public renderer is intentionally 0755; it is non-owner
+    writes — not reads or exec — that violate integrity, and
+    importlib does not apply Unix setuid/setgid semantics.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
@@ -94,8 +102,6 @@ def main() -> None:
         "Unsafe state directory",
     )
     proposed = ROOT / "proposed.py"
-    # Public renderer is intentionally 0755; non-owner writes, not reads/exec,
-    # violate integrity. importlib does not apply Unix setuid/setgid semantics.
     for path in [CURRENT, proposed]:
         require(
             path.is_file()
