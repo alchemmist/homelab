@@ -1,4 +1,8 @@
-"""GitHub API boundary. No shell commands and no credentials in logs."""
+"""GitHub API boundary. No shell commands and no credentials in logs.
+
+MAX_REASON_CHARS caps the PR body's model-authored reason block before
+insertion, matching the GitHub limit.
+"""
 
 import base64
 import json
@@ -17,7 +21,6 @@ from .core import (
     UnsafeInputError,
 )
 
-# GitHub caps the PR body's model-authored reason block before insertion.
 MAX_REASON_CHARS = 2_000
 
 
@@ -43,8 +46,10 @@ class GitHub:
         self.token = token
 
     def api(self, method: str, path: str, body: object = None) -> object:
-        """Call the fixed GitHub API destination with the configured token."""
-        # All destinations are fixed; model input never controls API paths.
+        """Call the fixed GitHub API destination with the configured token.
+
+        All destinations are fixed; model input never controls API paths.
+        """
         request = urllib.request.Request(
             "https://api.github.com/repos/" + REPO + "/" + path,
             method=method,
@@ -64,7 +69,12 @@ class GitHub:
             raise RuntimeError(msg) from None
 
     def compare(self, before: str, after: str) -> Comparison:
-        """Validate both commit SHAs before any comparison is attempted."""
+        """Validate both commit SHAs before any comparison is attempted.
+
+        Files are returned on page one only; ambiguous or truncated
+        compares are rejected, since GitHub returns at most 300 files
+        per compare response.
+        """
         for sha in (before, after):
             if not re.fullmatch("[a-f0-9]{40}", sha):
                 msg = "Full SHA required"
@@ -79,8 +89,6 @@ class GitHub:
         if result.get("status") not in ("ahead", "identical"):
             msg = "Non-forward push requires manual review"
             raise UnsafeInputError(msg)
-        # Files are returned on page one only; reject ambiguous/truncated compares.
-        # GitHub returns at most 300 files per compare response.
         if len(result.get("files", [])) >= MAX_COMPARE_FILES:
             msg = "Compare file limit exceeded"
             raise UnsafeInputError(msg)
@@ -118,12 +126,18 @@ class GitHub:
     def propose(
         self, after: str, content: str, reason: str, *, as_draft: bool = False
     ) -> dict[str, str]:
-        """Open a pull request carrying the reviewed update content."""
+        """Open a pull request carrying the reviewed update content.
+
+        The search includes closed PRs: closing a proposal is an
+        editorial decision, not a retry. The proposal is pinned to the
+        analyzed commit so a later main change cannot be silently
+        overwritten, and ref creation is the atomic idempotency lock
+        under which a competing delivery fails closed.
+        """
         if not re.fullmatch("[a-f0-9]{40}", after):
             msg = "Full SHA required"
             raise UnsafeInputError(msg)
         branch = "automation/blog-updates-" + after + ("-test" if as_draft else "")
-        # Include closed PRs: closing a proposal is an editorial decision, not a retry.
         existing = cast(
             "list[_PullRequest]",
             self.api(
@@ -133,7 +147,6 @@ class GitHub:
         )
         if existing:
             return {"status": "existing", "url": existing[0]["html_url"]}
-        # Pin proposal to the analyzed commit. A later main change cannot be silently overwritten.
         ref = cast("_GitRef", self.api("GET", "git/ref/heads/main"))
         main = ref["object"]["sha"]
         if main != after:
@@ -142,7 +155,6 @@ class GitHub:
         original, _ = self.read_updates(after)
         if content == original:
             return {"status": "no_change"}
-        # Ref creation is an atomic idempotency lock: a competing delivery fails closed.
         self.api("POST", "git/refs", {"ref": "refs/heads/" + branch, "sha": after})
         _, file_sha = self.read_updates(branch)
         self.api(
