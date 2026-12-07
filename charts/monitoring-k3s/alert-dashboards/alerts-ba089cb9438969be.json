@@ -246,7 +246,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"}) > time() - 90))) or vector(0))",
+          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90))) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -304,7 +304,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"}) > time() - 90))) or vector(0)) < 2",
+          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90))) or vector(0)) < 2",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -362,7 +362,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"}) > time() - 90))) or vector(0))",
+          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90))) or vector(0))",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
@@ -420,7 +420,7 @@
       "targets": [
         {
           "refId": "1",
-          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"}) > time() - 90))) or vector(0)) < 3",
+          "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90))) or vector(0)) < 3",
           "datasource": {
             "type": "prometheus",
             "uid": "prometheus"
