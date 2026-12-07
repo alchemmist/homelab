@@ -75,3 +75,15 @@ Removed only the two live environment overrides; retained the separate IdP host 
 Post-change acceptance: consecutive scheduled Jobs `observer-membership-29944544` and `observer-membership-29944545` each succeeded without the explicit API host. These validate the normal writer on the existing placement, not automatic failover.
 
 Deployment receipt: after `47e456b65` reached main, Argo CD `rancher` reported Synced/Healthy with a successful operation. The live CronJob had no single-node selector and required affinity for 0 or 1. Its normally scheduled Pod `observer-membership-29944547-hsbxx` succeeded on `socrat-1`; no node was drained and no duplicate writer was started. This proves alternate placement, not a physical outage.
+
+### Regional listener and DNS baseline (2026-12-07 19:48 UTC)
+
+| Region | Existing private path observed | Consequence for staging |
+| --- | --- | --- |
+| Home | Operator verified native API `/readyz` directly on `.1` and `.3` earlier. | Healthy direct servers are backends; do not overwrite their K3s listeners to introduce a frontend. |
+| Moscow (`socrat-4`) | Operator TCP to `10.250.0.40:6443` and UDP DNS to `.40:53` timed out; host `socrat-5` could open TCP to `.40:6443`. | Client reachability differs. No proof the listener serves a ready API. Verify the approved operator path and listener ownership before considering this address. |
+| NL (`socrat-2`) | TCP to `10.250.0.2:6443` succeeded from operator and node 5. Using normal kubeconfig trust, operator `/readyz` on that address returned `ServiceUnavailable: apiserver disabled`. | Do **not** publish this existing listener as the NL API or bind over it. A private frontend needs a distinct free address or port and must forward to a ready API machine. TCP-only health would incorrectly accept this listener. |
+
+Explicit A queries to the private WG DNS addresses `.1`, `.3` and `.2` all returned `10.250.0.2` for the existing positive control `2.socrat.alchemmist.xyz` (TTL 0). All three returned NXDOMAIN for the **candidate only** `api.socrat.alchemmist.xyz`, with the public-zone SOA. This distinguishes working host-level private records from fallback for an unclaimed name. It does not show the operator's default resolver selection. `homelab_private_dns` renders host dnsmasq records; the Moscow DNS transit playbook instead relays to the NL authority. Do not equate that relay with independent authority or deploy the fleet-wide WireGuard playbook for one record.
+
+Next implementation gate: stage private-only L4 listeners separately from K3s (including the NL supervisor), prove each can reach `/readyz` on healthy backends with certificate verification, and test the regional selector before publishing a name. Do not reuse the public web selector's HTTP results as API health. No API name, listener, public DNS entry or client configuration was changed by these probes.
