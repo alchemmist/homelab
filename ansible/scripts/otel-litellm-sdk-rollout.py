@@ -73,7 +73,11 @@ def require(expected: object, message: str) -> None:
 
 
 def run(output: Path, *, apply: bool) -> None:
-    """Render the SDK rollout and gate any apply behind the canary and renewal proofs."""
+    """Render the SDK rollout and gate any apply behind the canary and renewal proofs.
+
+    On failure only our own ConfigMap revision is restored; another
+    writer is never clobbered.
+    """
     os.umask(0o077)
     parent = Path.home() / "Library/Application Support/homelab/otel-controller"
     require(
@@ -230,7 +234,6 @@ def run(output: Path, *, apply: bool) -> None:
                 "json",
             )
         except Exception:
-            # Restore only our own ConfigMap revision; never clobber another writer.
             kube(
                 "-n",
                 "llm",
