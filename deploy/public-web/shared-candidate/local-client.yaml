@@ -4,6 +4,7 @@ kind: Service
 metadata: {name: local-entrance, namespace: public-entry-private}
 spec:
   type: ClusterIP
+  clusterIP: 10.43.25.232
   internalTrafficPolicy: Local
   selector: {app: shared-entry-green}
   ports: [{name: https, protocol: TCP, port: 443, targetPort: websecure}]
@@ -39,4 +40,16 @@ spec:
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik-moscow}}
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {app.kubernetes.io/name: traefik}}
+      ports: [{protocol: TCP, port: 443}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: observer-auth-tls-ingress, namespace: public-entry-private}
+spec:
+  podSelector: {matchLabels: {app: shared-entry-green}}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cattle-system}}
+          podSelector: {matchLabels: {app: observer-membership}}
       ports: [{protocol: TCP, port: 443}]
