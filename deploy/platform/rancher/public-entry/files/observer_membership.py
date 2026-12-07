@@ -37,6 +37,7 @@ PAGE_SIZE: Final = 100
 MAX_PAGES: Final = 200
 # Rancher's own collection listing page size; the identity providers use PAGE_SIZE.
 NATIVE_PAGE_SIZE: Final = 100
+IDP_READ_TIMEOUT_SECONDS: Final = 15
 REQUEST_TIMEOUT_SECONDS: Final = 5
 # The one group whose members may hold the native observer cache grant.
 OBSERVER_GROUP: Final = "homelab-observer"
@@ -173,7 +174,7 @@ class MembershipReader:
                 headers={"Authorization": "Bearer " + token},
             )
             try:
-                with self.http.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
+                with self.http.open(request, timeout=IDP_READ_TIMEOUT_SECONDS) as response:
                     raw = response.read(MAX_RESPONSE_BYTES + 1)
                     payload = json.loads(raw)
             except Exception:
