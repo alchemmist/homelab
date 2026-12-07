@@ -27,11 +27,7 @@ def native_owner(policy, executable, address):
     from direct_sockets import parent_owns_barrier
 
     def identity():
-        pid = int(
-            r.run(
-                ["systemctl", "show", r.NATIVE, "--value", "-p", "MainPID"]
-            ).stdout.strip()
-        )
+        pid = int(r.run(["systemctl", "show", r.NATIVE, "--value", "-p", "MainPID"]).stdout.strip())
         if pid <= 1:
             raise RuntimeError("Invalid native MainPID")
         proc = Path("/proc", str(pid))
@@ -48,9 +44,7 @@ def native_owner(policy, executable, address):
     before = identity()
     for proto, ports in [("t", r.TCP), ("u", r.UDP)]:
         for port in ports:
-            rows = r.run(
-                ["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]
-            ).stdout.splitlines()
+            rows = r.run(["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)]).stdout.splitlines()
             if not native_socket_owned(rows, before[0], address, port):
                 raise RuntimeError("Native socket mismatch")
     if identity() != before:
@@ -59,11 +53,14 @@ def native_owner(policy, executable, address):
 
 
 def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
-    """Called under the node transaction lock, never by the production worker timer."""
+    """Called under the node transaction lock, never by the production worker timer.
+
+    Type=simple reports started before a launcher has even run, so
+    authorization is kept live until actual native ownership has
+    been observed.
+    """
     if not (
-        c.direct_owner()
-        and c.hostport_owner()
-        and c.config.get("observe_direct_exit") is True
+        c.direct_owner() and c.hostport_owner() and c.config.get("observe_direct_exit") is True
     ):
         raise RuntimeError("Not commissioned for direct owner observation")
     mode = c.state["mode"]
@@ -116,8 +113,6 @@ def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
                 },
             )
             r.run(["systemctl", "start", r.NATIVE])
-            # Type=simple reports started before a launcher has even run. Keep
-            # authorization live until actual native ownership has been observed.
             deadline = time.monotonic() + 15
             while True:
                 try:
@@ -156,6 +151,12 @@ def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
         c.save(return_after=time.monotonic() + cooldown)
 
         def handoff(session):
+            """Re-admit the direct workload, deferring return when the witness is unavailable.
+
+            The caller sends ABORT on the existing SSH session and
+            requires RELEASED.
+            """
+
             def locked():
                 if session.poll() is not None:
                     raise RuntimeError("lost coordinator")
@@ -173,11 +174,8 @@ def advance(c, barrier, authenticate, native_pid, *, cooldown=1800):
                     or os.path.lexists(c.permit)
                     or os.path.lexists(c.direct_permit)
                 ):
-                    raise RuntimeError(
-                        "Cannot confirm unchanged precommit owner"
-                    ) from None
+                    raise RuntimeError("Cannot confirm unchanged precommit owner") from None
                 c.receipt("return-deferred", reason="voter-native-witness-unavailable")
-                # Caller sends ABORT on the existing SSH session and requires RELEASED.
 
         c._coordinated_return(handoff)
         return
