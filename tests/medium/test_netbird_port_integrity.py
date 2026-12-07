@@ -98,7 +98,7 @@ def _workloads(docs: list[Doc]) -> dict[tuple[str, str], Doc]:
     for doc in docs:
         if doc["kind"] in WORKLOAD_KINDS:
             metadata = _sub(doc, "metadata")
-            found[(str(metadata["namespace"]), str(metadata["name"]))] = doc
+            found[(str(metadata.get("namespace", NAMESPACE)), str(metadata["name"]))] = doc
     return found
 
 
@@ -127,14 +127,14 @@ def test_every_service_target_port_resolves_in_the_selected_workload() -> None:
             assert any(
                 item["kind"] == "Endpoints"
                 and _sub(item, "metadata")["name"] == service_name
-                and _sub(item, "metadata").get("namespace") == metadata.get("namespace")
+                and _sub(item, "metadata").get("namespace", NAMESPACE) == metadata.get("namespace", NAMESPACE)
                 for item in docs
             ), f"{service_name} has neither a selector nor Endpoints"
             continue
         matched = [
             workload
             for (namespace, _), workload in workloads.items()
-            if namespace == str(metadata["namespace"])
+            if namespace == str(metadata.get("namespace", NAMESPACE))
             and all(_labels(workload).get(k) == v for k, v in selector.items())
         ]
         assert len(matched) == 1, f"{service_name} selects {len(matched)} workloads"
