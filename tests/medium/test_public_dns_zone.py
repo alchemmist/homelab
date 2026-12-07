@@ -76,6 +76,17 @@ def test_reviewed_addition_refuses_missing_wrong_or_duplicate_records(
 
 
 def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
+    """New records are additive; the historical fixture is normalized for approved moves.
+
+    The additive-name contract is independent of the approved VPS IP
+    migration, so only that address is normalized in the historical
+    fixture. The independently approved VPN-only Moscow cutover removed
+    only the two numbered public owners and the retired "vpn" name; the
+    independently approved concurrent SPI DNS addition is also
+    historical-fixture scope. The exact reviewed new records are
+    required before the unchanged-record comparison; monori alone has a
+    separately tested primary/standby publication policy.
+    """
     import subprocess
 
     original = subprocess.check_output(
@@ -83,12 +94,8 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
     )
     prior = {}
     exec(compile(original, "prior_public_dns_zone.py", "exec"), prior)
-    # The additive-name contract is independent of the approved VPS IP migration.
-    # Normalize only that address in the historical fixture; compare all records.
     prior["VPS"] = zone.VPS
     prior["STATIC_A"]["netbird-relay-vps.socrat"] = [zone.VPS]
-    # Independently approved VPN-only Moscow cutover; do not normalize other names.
-    # The retirement candidate removes only the two numbered public owners.
     for numbered in ("0.socrat", "1.socrat"):
         prior["FAILOVER"].remove(numbered)
         assert numbered not in zone.SELF_IP_OWNERS and numbered not in zone.STATIC_A
@@ -96,22 +103,16 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
     prior["STATIC_A"]["vpn"] = ["91.189.82.238"]
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
         new = zone.render(123, home, vps).splitlines()
-        # Require the exact reviewed new records before the unchanged historical comparison.
         new = _reviewed_openhands_addition(new, zone.healthy_addresses(home, vps))
         mariadb_prefix = "mariadb.socrat IN A "
-        assert [r for r in new if r.startswith(mariadb_prefix)] == [
-            mariadb_prefix + zone.HOME
-        ]
+        assert [r for r in new if r.startswith(mariadb_prefix)] == [mariadb_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(mariadb_prefix)]
         redis_prefix = "redis.socrat IN A "
-        assert [r for r in new if r.startswith(redis_prefix)] == [
-            redis_prefix + zone.HOME
-        ]
+        assert [r for r in new if r.startswith(redis_prefix)] == [redis_prefix + zone.HOME]
         new = [r for r in new if not r.startswith(redis_prefix)]
         prefix = "pg.socrat IN A "
         assert [r for r in new if r.startswith(prefix)] == [prefix + zone.HOME]
         new = [r for r in new if not r.startswith(prefix)]
-        # Independently approved concurrent SPI DNS addition is also historical-fixture scope.
         names = (
             "rustfs.socrat IN A ",
             "spi-evidence.socrat IN A ",
@@ -122,7 +123,6 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
             "venice.socrat IN A ",
             "password.socrat IN A ",
         )
-        # Monori alone has a separately tested primary/standby publication policy.
         historical = prior["render"](123, home, vps).splitlines()
         assert [x for x in new if x.startswith("monori IN A ")] == [
             "monori IN A " + ip for ip in zone.monori_addresses(home, True)
@@ -130,9 +130,7 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
         assert [
             line
             for line in new
-            if not line.startswith(
-                (*names, "monori IN A ", "lms IN A ", "auth.socrat IN A ")
-            )
+            if not line.startswith((*names, "monori IN A ", "lms IN A ", "auth.socrat IN A "))
             and line not in ("@ IN NS ns3.alchemmist.xyz.", "ns3 IN A 91.189.82.238")
         ] == [
             x
@@ -152,9 +150,7 @@ def test_kuma_administration_name_follows_both_reviewed_entrances() -> None:
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
         text = zone.render(7, home, vps)
         for ip in [zone.HOME, zone.VPS]:
-            assert (f"kuma.socrat IN A {ip}" in text) == (
-                ip in zone.healthy_addresses(home, vps)
-            )
+            assert (f"kuma.socrat IN A {ip}" in text) == (ip in zone.healthy_addresses(home, vps))
 
 
 def test_retired_tv_alias_is_not_rendered() -> None:
@@ -184,9 +180,7 @@ def test_vpn_has_only_moscow_even_when_original_entrances_fail() -> None:
 )
 def test_monori_https_selection_is_scoped(home, moscow, ips) -> None:
     lines = zone.render(123, True, True, monori_health=(home, moscow)).splitlines()
-    assert [x for x in lines if x.startswith("monori IN A ")] == [
-        "monori IN A " + ip for ip in ips
-    ]
+    assert [x for x in lines if x.startswith("monori IN A ")] == ["monori IN A " + ip for ip in ips]
     assert [x for x in lines if x.startswith("lms IN A ")] == ["lms IN A " + zone.HOME]
 
 
@@ -200,9 +194,7 @@ def test_monori_https_requires_verified_exchange(
     import subprocess
 
     def run(argv, **kwargs):
-        assert (
-            argv[argv.index("--resolve") + 1] == "monori.alchemmist.xyz:8443:127.0.0.1"
-        )
+        assert argv[argv.index("--resolve") + 1] == "monori.alchemmist.xyz:8443:127.0.0.1"
         assert argv[-1] == "https://monori.alchemmist.xyz:8443/"
         assert argv[argv.index("--max-time") + 1] == "3"
         assert "--insecure" not in argv
@@ -222,8 +214,7 @@ def test_existing_production_oidc_pair_preserved(home: bool, vps: bool) -> None:
     for name in ("lms", "auth.socrat"):
         prefix = name + " IN A "
         assert [x for x in lines if x.startswith(prefix)] == [
-            prefix + ip
-            for ip in ([zone.HOME] if home else zone.healthy_addresses(home, vps))
+            prefix + ip for ip in ([zone.HOME] if home else zone.healthy_addresses(home, vps))
         ]
 
 
@@ -249,14 +240,10 @@ def test_disposable_moscow_record_preserves_every_working_rrset() -> None:
         )
 
 
-def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_changes() -> (
-    None
-):
+def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_changes() -> None:
     import yaml
 
-    catalog = yaml.safe_load(
-        (SCRIPT.parents[2] / "deploy/public-web/entrances.yaml").read_text()
-    )
+    catalog = yaml.safe_load((SCRIPT.parents[2] / "deploy/public-web/entrances.yaml").read_text())
     expected = {
         "@" if h == "alchemmist.xyz" else h.removesuffix(".alchemmist.xyz")
         for names in catalog["hosts"].values()
@@ -284,10 +271,7 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
                     return [
                         line
                         for line in text.splitlines()
-                        if not (
-                            line.split()[0] in owners
-                            and line.split()[1:3] == ["IN", "A"]
-                        )
+                        if not (line.split()[0] in owners and line.split()[1:3] == ["IN", "A"])
                     ]
 
                 assert untouched(candidate) == untouched(baseline)
@@ -297,9 +281,7 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
                     if line.split()[0] in owners and line.split()[1:3] == ["IN", "A"]
                 ) == sorted(f"{owner} IN A {ip}" for owner in owners)
                 assert (
-                    zone.render(
-                        123, home, nl, web_answers=zone.local_web_answers("", node)
-                    )
+                    zone.render(123, home, nl, web_answers=zone.local_web_answers("", node))
                     == baseline
                 )
     for owners, node in [
@@ -318,8 +300,7 @@ def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():
     from jinja2 import Environment, StrictUndefined
 
     template = (
-        SCRIPT.parents[1]
-        / "roles/public_authoritative_dns/templates/public-dns-refresh.sh.j2"
+        SCRIPT.parents[1] / "roles/public_authoritative_dns/templates/public-dns-refresh.sh.j2"
     ).read_text()
     env = Environment(undefined=StrictUndefined, trim_blocks=True)
     env.filters["quote"] = shlex.quote
@@ -335,9 +316,7 @@ def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():
     assert baseline == render(**params, public_dns_self_ip_owners=[])
     selected = render(**params, public_dns_self_ip_owners=["www", "@", "monori"])
     assignment = "export PUBLIC_DNS_SELF_IP_OWNERS=@,monori,www\n"
-    assert (
-        selected.count(assignment) == 1 and selected.replace(assignment, "") == baseline
-    )
+    assert selected.count(assignment) == 1 and selected.replace(assignment, "") == baseline
     for node, ip in zone.SELF_IP_BY_NODE.items():
         assert zone.local_web_answers("@,monori,www", node) == dict.fromkeys(
             ("@", "monori", "www"), ip
@@ -350,16 +329,12 @@ def test_published_inventory_cohort_has_only_the_four_authority_writers():
     inventory = SCRIPT.parents[1] / "inventory"
     groups = yaml.safe_load((inventory / "hosts.yml").read_text())["all"]["children"]
     assert set(groups["public_zone_writers"]["hosts"]) == set(zone.SELF_IP_BY_NODE)
-    variables = yaml.safe_load(
-        (inventory / "group_vars/public_zone_writers.yml").read_text()
-    )
+    variables = yaml.safe_load((inventory / "group_vars/public_zone_writers.yml").read_text())
     assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
 
 
 @pytest.mark.parametrize("node", ["socrat-0", "socrat-1", "socrat-2", "socrat-4"])
-@pytest.mark.parametrize(
-    "home,vps", [(False, False), (False, True), (True, False), (True, True)]
-)
+@pytest.mark.parametrize("home,vps", [(False, False), (False, True), (True, False), (True, True)])
 def test_numbered_owners_and_validation_stay_retired(node, home, vps):
     answers = zone.local_web_answers("sync.socrat", node)
     text = zone.render(1, home, vps, web_answers=answers)
