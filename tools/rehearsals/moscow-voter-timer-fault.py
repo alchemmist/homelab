@@ -1,4 +1,17 @@
-"""Lab-only injector: delay replacement startup, stop exact container, observe timer."""
+"""Lab-only injector: delay replacement startup, stop exact container, observe timer.
+
+Mode scope notes. --coordinator-loss simulates an absent HOME site by
+rejecting only the disposable loopback coordinator — the durable claim, SSH
+policy, controller state and timer are never edited to fake the outage. The
+--interrupt-after-condition / --interrupt-lifetime modes rely on the
+disposable native unit's ExecStartPre, which signals entry and waits for
+release; the orphaned hold they leave behind must not be acquirable or
+clearable by a new SSH session. The single-participant section is an
+operator-only exercise in this VM, never a production timer action or a way
+to take over an SSH session. --restart-voter is a separate restart experiment
+that pauses only the lab return scheduler, leaving the native owner, grants,
+workload, coordinator and return deadline alone.
+"""
 
 import atexit
 import json
@@ -155,8 +168,6 @@ if coordinator_loss:
         r.Controller().config.get("fixture_udp_witness") is True,
         "fixture UDP witness must stay on for the coordinator-loss drill",
     )
-    # Only the disposable loopback coordinator. Do not edit the durable claim,
-    # SSH policy, controller state, or timer to simulate an absent HOME site.
     fixture_rule = [
         "-o",
         "lo",
@@ -189,7 +200,6 @@ if coordinator_loss:
 t0 = time.monotonic()
 run("k3s", "crictl", "stop", cid)
 if sys.argv[1:] in (["--interrupt-after-condition"], ["--interrupt-lifetime"]):
-    # The disposable native unit's ExecStartPre signals entry and waits for release.
     lab = pathlib.Path("/run/relay-timer-test")
     s = wait(
         lambda state: state.get("mode") == "voter-starting-native" and (lab / "prestart").exists()
@@ -309,7 +319,6 @@ if sys.argv[1:] == ["--interrupt-held-claim"] or post_stop:
     )
     (lab / "held-release").touch()
     wait(lambda state: state.get("mode") == "voter-return-needs-inspection")
-    # A new SSH session must not acquire or clear the orphaned hold.
     refused = subprocess.run(
         [
             "ssh",
@@ -392,9 +401,12 @@ if sys.argv[1:] == ["--interrupt-held-claim"] or post_stop:
 
         closed()
 
-        # Observe a subsequent timer invocation without granting or repairing anything.
         def invocation() -> str:
-            """Return the monotonic start timestamp of the last timer run."""
+            """Return the monotonic start timestamp of the last timer run.
+
+            Observation only: the subsequent timer invocation is watched
+            without granting or repairing anything.
+            """
             return run(
                 "systemctl",
                 "show",
@@ -459,8 +471,6 @@ if sys.argv[1:] == ["--interrupt-held-claim"] or post_stop:
 
         from voter_admission import exclusive
 
-        # Operator-only exercise, a single installed participant in this VM.
-        # Never a production timer action or a way to take over an SSH session.
         run("systemctl", "stop", "exit-watch.timer", "exit-watch.service")
         c = r.Controller()
         old = str(cast("dict[str, object]", c.state["serving_identity"])["sid"])
@@ -701,8 +711,6 @@ if coordinator_loss:
         flush=True,
     )
 if sys.argv[1:] == ["--restart-voter"]:
-    # Separate restart experiment: pause only the lab return scheduler. Leave
-    # the native owner, grants, workload, coordinator and return deadline alone.
     run("systemctl", "stop", "exit-watch.timer", "exit-watch.service")
     from direct_sockets import parent_owns_barrier
 
