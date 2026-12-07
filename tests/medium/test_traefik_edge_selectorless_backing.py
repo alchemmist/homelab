@@ -38,15 +38,19 @@ CHART = ROOT / "charts/traefik-edge"
 NAMESPACE = "traefik-edge"
 RELEASE = "traefik-edge"
 
-# This chart hands backends off through EndpointSlice only. A switch to Endpoints (the
-# syncthing shape) would be a contract change this test must not paper over.
 BACKING_KIND = "EndpointSlice"
 
 
 def _render() -> list[Obj]:
-    """Render the chart with the offline harness command; no cluster access."""
+    """Render the chart with the offline harness command; no cluster access.
+
+    This chart hands backends off through EndpointSlice only. A switch
+    to Endpoints (the syncthing shape) would be a contract change this
+    suite must not paper over (BACKING_KIND). The missing-helm branch
+    below is guarded by skipUnless on every caller.
+    """
     helm = shutil.which("helm")
-    if helm is None:  # pragma: no cover - guarded by skipUnless on every caller
+    if helm is None:  # pragma: no cover
         msg = "helm is required to render the chart"
         raise RuntimeError(msg)
     result = command([helm, "template", RELEASE, str(CHART), "--namespace", NAMESPACE])
@@ -83,7 +87,12 @@ def _rendered_route_services(docs: list[Obj]) -> dict[str, Obj]:
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 def test_selectorless_services_are_pinned_by_matching_endpointslices() -> None:
-    """Every configured route's selector-less Service has its backend object."""
+    """Every configured route's selector-less Service has its backend object.
+
+    Each backend must resolve to exactly one node-pinned address, not
+    load-balanced, and the Service target port and the EndpointSlice
+    port must agree.
+    """
     docs = _render()
     routes = _configured_routes()
     services = _rendered_route_services(docs)
@@ -103,13 +112,11 @@ def test_selectorless_services_are_pinned_by_matching_endpointslices() -> None:
         assert _namespace_of(service) == _namespace_of(endpoint)
         labels = view(view(endpoint["metadata"]).get("labels", {}))
         assert labels.get("kubernetes.io/service-name") == service_name
-        # Exactly one backend address: node-pinned, not load-balanced.
         slice_endpoints = entries(endpoint["endpoints"])
         assert len(slice_endpoints) == 1, (
             f"{service_name} must resolve to exactly one backend address"
         )
         assert len(entries(view(slice_endpoints[0])["addresses"])) == 1
-        # Service target port and EndpointSlice port agree.
         service_port = view(entries(spec["ports"])[0])
         slice_port = view(entries(endpoint["ports"])[0])
         assert whole(service_port["port"]) == whole(slice_port["port"]), (
@@ -133,11 +140,14 @@ def test_service_name_links_are_unique_per_route() -> None:
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 def test_renderer_emits_one_service_and_one_slice_per_route() -> None:
-    """Count invariant over the *route-derived* objects: N routes => N + N."""
+    """Count invariant over the *route-derived* objects: N routes => N + N.
+
+    The name set is derived from the configured routes and compared as
+    complete lists, so every route -- not a frozen four -- is inside the
+    invariant on both sides.
+    """
     docs = _render()
     routes = _configured_routes()
-    # Derive the name set from the configured routes, then compare complete lists, so
-    # every route -- not a frozen four -- is inside the invariant on both sides.
     expected = {f"{RELEASE}-{route}" for route in routes}
     services = [n for n in map(_name, _by_kind(docs, "Service")) if n in expected]
     slices = [n for n in map(_name, _by_kind(docs, BACKING_KIND)) if n in expected]
