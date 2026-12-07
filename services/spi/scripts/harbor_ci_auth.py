@@ -1,7 +1,8 @@
 """Authenticate the existing push robot over verified HTTPS; never log credentials.
 
 BuildKit receives the ordinary Docker credential file, not an alternate token or
-public registry. Its isolated Go TLS setting is configured by the workflow.
+public registry. Its isolated Go TLS setting is configured by the workflow. The CLI
+failure path never exposes URLs, HTTP bodies, credential material or token text.
 """
 
 import argparse
@@ -19,6 +20,14 @@ HOST = "harbor.socrat.alchemmist.xyz"
 
 
 def configure(repository: str) -> None:
+    """Authenticate the push robot and write the ordinary Docker credential file.
+
+    Normal DNS, native robot auth and certificate verification are
+    used, and no redirects are expected or followed on the native
+    registry machine endpoint. The claim check is only a grant sanity
+    check of an HTTPS-authenticated issuer response; registry
+    signature validation remains the registry's responsibility.
+    """
     if not re.fullmatch(r"homelab/[a-z0-9-]+", repository):
         msg = "INVALID_REPOSITORY"
         raise ValueError(msg)
@@ -34,8 +43,6 @@ def configure(repository: str) -> None:
         "https://" + HOST + "/service/token?" + query, headers={"Authorization": "Basic " + auth}
     )
 
-    # Normal DNS, native robot auth and certificate verification. No redirects
-    # should be involved in the native registry machine endpoint.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         @override
         def redirect_request(
@@ -59,8 +66,6 @@ def configure(repository: str) -> None:
     if not isinstance(token, str):
         msg = "TOKEN_RESPONSE_INVALID"
         raise ValueError(msg)
-    # This is a grant sanity check of an HTTPS-authenticated issuer response;
-    # registry signature validation remains the registry's responsibility.
     part = token.split(".")[1]
     claims = cast(
         "dict[str, object]",
@@ -82,9 +87,7 @@ def configure(repository: str) -> None:
         json.dump({"auths": {HOST: {"auth": auth}}}, stream)
     with open(os.environ["GITHUB_ENV"], "a") as stream:
         stream.write("DOCKER_CONFIG=" + str(directory) + "\n")
-    print(
-        "Verified scoped robot pull/push grant; configured private ephemeral Docker credentials."
-    )
+    print("Verified scoped robot pull/push grant; configured private ephemeral Docker credentials.")
 
 
 if __name__ == "__main__":
@@ -94,6 +97,5 @@ if __name__ == "__main__":
     try:
         configure(args.repository)
     except Exception as error:
-        # No URLs, HTTP bodies, credential material or token text in tracebacks.
         print("Harbor authentication preflight failed: " + type(error).__name__)
         raise SystemExit(1) from None
