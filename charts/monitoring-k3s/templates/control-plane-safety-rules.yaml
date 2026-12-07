@@ -1,4 +1,4 @@
-{{- $freshVoters := `count(max by(node) ((etcd_server_has_leader{job="kube-etcd",node=~"socrat-[012]"} == 1) and (timestamp(etcd_server_has_leader{job="kube-etcd",node=~"socrat-[012]"}) > time() - 90))) or vector(0)` -}}
+{{- $freshVoters := `count(max by(node) ((etcd_server_has_leader{job="kube-etcd",node=~"socrat-[024]"} == 1) and (timestamp(etcd_server_has_leader{job="kube-etcd",node=~"socrat-[024]"}) > time() - 90))) or vector(0)` -}}
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

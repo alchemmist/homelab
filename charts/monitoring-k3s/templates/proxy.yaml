@@ -26,6 +26,11 @@ spec:
                     operator: In
                     values:
 {{ keys .Values.nodes | sortAlpha | toYaml | indent 22 }}
+      tolerations:
+        - key: homelab.io/bootstrap
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 101
