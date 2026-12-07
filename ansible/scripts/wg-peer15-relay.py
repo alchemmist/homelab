@@ -20,7 +20,12 @@ TARGET = ("192.168.0.24", 51830)
 
 
 def main() -> None:
-    """Relay WG ciphertext between the fixed front and back endpoints."""
+    """Relay WG ciphertext between the fixed front and back endpoints.
+
+    The connected UDP socket enforces the exact fixed source, and
+    e.g. target ICMP errors do not create an uncontrolled restart
+    loop, arbitrary target or fallback WAN route.
+    """
     alive = True
 
     def stop(_signum: int, _frame: FrameType | None) -> None:
@@ -63,12 +68,9 @@ def main() -> None:
                         back.send(data)
                         stats["accepted"] += 1
                     else:
-                        # Connected UDP socket enforces exact fixed source.
                         front.sendto(data, CLIENT)
                         stats["returned"] += 1
                 except OSError:
-                    # E.g. target ICMP errors do not create an uncontrolled
-                    # restart loop, arbitrary target or fallback WAN route.
                     stats["errors"] += 1
             if time.monotonic() - report >= 15:
                 print(json.dumps(stats), flush=True)
