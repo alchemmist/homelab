@@ -1,17 +1,28 @@
+---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: metrics-shadow-v1}
+metadata:
+  name: metrics-shadow-v1
 spec:
-  podSelector: {matchLabels: {app: metrics-shadow-v1}}
-  policyTypes: [Ingress, Egress]
+  podSelector:
+    matchLabels:
+      app: metrics-shadow-v1
+  policyTypes:
+    - Ingress
+    - Egress
   ingress:
-  - from: [{podSelector: {matchLabels: {statefulset.kubernetes.io/pod-name: prometheus-kube-prometheus-stack-prometheus-0}}}]
-    ports: [{port: 9090}]
+    - from:
+        - podSelector:
+            matchLabels:
+              statefulset.kubernetes.io/pod-name: prometheus-kube-prometheus-stack-prometheus-0
+      ports:
+        - port: 9090
   egress: []
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: metrics-shadow-v1}
+metadata:
+  name: metrics-shadow-v1
 data:
   prometheus.yml: |
     storage:
@@ -29,36 +40,86 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
-  accessModes: [ReadWriteOnce]
+  accessModes:
+    - ReadWriteOnce
   storageClassName: local-ssd
-  resources: {requests: {storage: 12Gi}}
+  resources:
+    requests:
+      storage: 12Gi
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: metrics-shadow-v1}
+metadata:
+  name: metrics-shadow-v1
 spec:
-  selector: {app: metrics-shadow-v1}
-  ports: [{name: http, port: 9090}]
+  selector:
+    app: metrics-shadow-v1
+  ports:
+    - name: http
+      port: 9090
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: metrics-shadow-v1}
+metadata:
+  name: metrics-shadow-v1
 spec:
   replicas: 1
-  strategy: {type: Recreate}
-  selector: {matchLabels: {app: metrics-shadow-v1}}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: metrics-shadow-v1
   template:
-    metadata: {labels: {app: metrics-shadow-v1}}
+    metadata:
+      labels:
+        app: metrics-shadow-v1
     spec:
       automountServiceAccountToken: false
-      nodeSelector: {kubernetes.io/hostname: socrat-5}
-      securityContext: {runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
+      nodeSelector:
+        kubernetes.io/hostname: socrat-5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65534
+        fsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-      - name: prometheus
-        image: quay.io/prometheus/prometheus@sha256:b2a413d5a03ea6a76782a508d1c7947440bba3b973931a25676e278431891b01
-        args: ['--config.file=/cfg/prometheus.yml','--storage.tsdb.path=/data','--storage.tsdb.retention.time=24h','--storage.tsdb.retention.size=8GB','--web.enable-otlp-receiver']
-        securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-        resources: {requests: {cpu: 100m, memory: 256Mi}, limits: {cpu: '2', memory: 2Gi}}
-        readinessProbe: {httpGet: {port: 9090, path: /-/ready}}
-        volumeMounts: [{name: data, mountPath: /data}, {name: cfg, mountPath: /cfg, readOnly: true}]
-      volumes: [{name: data, persistentVolumeClaim: {claimName: metrics-shadow-v1}}, {name: cfg, configMap: {name: metrics-shadow-v1}}]
+        - name: prometheus
+          # yamllint disable-line rule:line-length
+          image: quay.io/prometheus/prometheus@sha256:b2a413d5a03ea6a76782a508d1c7947440bba3b973931a25676e278431891b01
+          args:
+            - --config.file=/cfg/prometheus.yml
+            - --storage.tsdb.path=/data
+            - --storage.tsdb.retention.time=24h
+            - --storage.tsdb.retention.size=8GB
+            - --web.enable-otlp-receiver
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          readinessProbe:
+            httpGet:
+              port: 9090
+              path: /-/ready
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: cfg
+              mountPath: /cfg
+              readOnly: true
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: metrics-shadow-v1
+        - name: cfg
+          configMap:
+            name: metrics-shadow-v1
