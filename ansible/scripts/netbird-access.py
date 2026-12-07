@@ -4,6 +4,7 @@
 Run on the trusted controller with existing private API credentials. All mutation
 requires a freshly approved plan hash. User membership actions are additive,
 UUID-pinned, and never overwrite other memberships. Uncertain writes stop.
+APP is a stable issuer/connector identifier, not a topology label.
 """
 
 import argparse
@@ -23,7 +24,7 @@ from typing import NamedTuple, cast, override
 
 ADMIN = "netbird-internal-admins"
 LEGACY_LOGIN = "netbird-pilot-login"
-APP = "netbird-pilot"  # Stable issuer/connector identifier, not a topology label.
+APP = "netbird-pilot"
 PROFILE_MAPPING = "homelab-netbird-profile-groups"
 PROFILE_MAPPING_DESCRIPTION = (
     "Genuine user groups for NetBird embedded IdP, which requests profile but not groups"
@@ -293,7 +294,11 @@ def _admin_admission_operations(
 
 
 def _trusted_admission_updates(account: object, settings: object) -> list[dict[str, object]]:
-    """Plan the trusted-group SSO admission settings updates."""
+    """Plan the trusted-group SSO admission settings updates.
+
+    IdP group+MFA admission replaces the redundant per-user approval
+    gate.
+    """
     operations: list[dict[str, object]] = []
     raw_settings = cast("dict[str, object]", settings)
     allowed = cast("list[str]", raw_settings.get("jwt_allow_groups") or [])
@@ -308,7 +313,6 @@ def _trusted_admission_updates(account: object, settings: object) -> list[dict[s
         extra.get("peer_approval_enabled") is False,
         "Manual peer approval changed; review before claiming automatic device access",
     )
-    # IdP group+MFA admission replaces the redundant per-user approval gate.
     extra["user_approval_required"] = False
     updated["extra"] = extra
     raw_account = cast("dict[str, object]", account)
@@ -326,7 +330,11 @@ def _trusted_admission_updates(account: object, settings: object) -> list[dict[s
 
 
 def reconcile_plan(s: object) -> list[dict[str, object]]:
-    """Compute the audited infrastructure updates from the reviewed state snapshot."""
+    """Compute the audited infrastructure updates from the reviewed state snapshot.
+
+    A group grant must never silently bless an unrelated Default/All
+    policy.
+    """
     snapshot = cast("dict[str, object]", s)
     reviewed = _require_account_settings(s)
     flows = _require_provider_flows(s)
@@ -339,7 +347,6 @@ def reconcile_plan(s: object) -> list[dict[str, object]]:
         "Never synthesize an API-issued human source group",
     )
     all_group = unique(cast("list[object]", snapshot["nb_groups"]), "name", "All")
-    # A group grant must never silently bless an unrelated Default/All policy.
     require(
         _effective_admin_rule(
             s,
