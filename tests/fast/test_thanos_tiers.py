@@ -1,4 +1,11 @@
-"""Retention must be gated by a complete, readable successor, never by age alone."""
+"""Retention must be gated by a complete, readable successor, never by age alone.
+
+Production anchors block windows to real time, so the fake clock
+sits far ahead of the frozen windows written in each case; every case
+then shifts its window age_days relative to that clock.
+NEAR_EXPIRY_AGE_DAYS is one day past the guard, so the cold hour is
+too old to endorse retiring its 5m parent.
+"""
 
 import importlib.util
 import json
@@ -47,8 +54,6 @@ NO_DOWNSAMPLE_MARK = "/no-downsample-mark.json"
 RAW_RESOLUTION = 0
 SAMPLE_COUNT = 100
 WINDOW_SPAN = TIER.DAY
-# Production anchors block windows to real time, so the fake clock sits far ahead of the
-# frozen windows written below; each case then shifts its window age_days before the clock.
 FAKE_NOW_DAYS = 20_000
 FAKE_NOW_SECONDS = FAKE_NOW_DAYS * TIER.DAY // 1_000
 RETRY_AFTER_REFUSAL = 2
@@ -147,7 +152,6 @@ def marked(bucket: FakeBucket, ulid: str, mark: str) -> bool:
 
 
 MARKS = (DELETION_MARK, NO_COMPACT_MARK, NO_DOWNSAMPLE_MARK)
-# One day past the guard, so the cold hour is too old to endorse retiring its 5m parent.
 NEAR_EXPIRY_AGE_DAYS = 730 - TIER.EXPIRY_SLACK_DAYS + ONE_BLOCK
 READABLE = True
 REFUSED = False
@@ -178,8 +182,6 @@ FIVE_MARKS = frozenset({FIVE_BLOCK + DELETION_MARK})
         pytest.param(90, Outcome(READABLE, MATCHING, RAW_MARKS | FIVE_MARKS)),
         pytest.param(91, Outcome(REFUSED, MATCHING, frozenset())),
         pytest.param(91, Outcome(READABLE, MISMATCHED, RAW_MARKS)),
-        # Past the expiry guard the cold hour can endorse neither a 5m deletion nor a
-        # release, so with no attestation the warm blocks stay unmarked.
         pytest.param(NEAR_EXPIRY_AGE_DAYS, Outcome(READABLE, MATCHING, RAW_MARKS)),
     ],
 )
@@ -189,7 +191,12 @@ def test_marks_require_age_a_complete_successor_and_a_readable_copy(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A dry run writes nothing, and an apply run marks only the blocks that qualified."""
+    """A dry run writes nothing, and an apply run marks only the blocks that qualified.
+
+    Past the expiry guard the cold hour can endorse neither a 5m
+    deletion nor a release, so with no attestation the warm blocks
+    stay unmarked.
+    """
     bucket = build_case(
         age_days,
         tmp_path,
