@@ -185,3 +185,17 @@ def test_moscow_reuses_actual_watchdog_observation_without_more_tls_or_lock(
     assert out["check_success"] == 1
     assert out["off"] == 0
     assert out["observed_timestamp_seconds"] == (tmp_path / "state.json").stat().st_mtime
+
+
+def test_paused_watchdog_uses_live_observation_for_stale_cache(tmp_path: Path) -> None:
+    """Never relabel a stale cached check as current when the producer is paused."""
+    import os
+
+    profile = dict(m.PROFILES["socrat-4"], marker=str(tmp_path / "fallback.active"))
+    cache = tmp_path / "state.json"
+    cache.write_text("{}")
+    os.utime(cache, (1, 1))
+    observe = m.observe
+    with patch.object(m, "active", return_value=False), patch.object(m, "observe") as live:
+        assert observe(profile, proc=tmp_path) is live.return_value
+        live.assert_called_once_with(profile, tmp_path, live_check=True)
