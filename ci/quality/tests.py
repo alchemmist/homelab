@@ -1,4 +1,8 @@
-"""Run an explicit reviewed suite; Linux CI has loopback-only network and no SSH agent."""
+"""Run an explicit reviewed suite; Linux CI has loopback-only network and no SSH agent.
+
+A failed setup must never admit yesterday's report: the suite's JUnit
+XML is unlinked before the run.
+"""
 
 from __future__ import annotations
 
@@ -14,14 +18,23 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def main() -> int:
-    """Run exactly one reviewed suite under a sanitized, network-limited harness."""
+    """Run exactly one reviewed suite under a sanitized, network-limited harness.
+
+    On Darwin the sandbox policy applies to pytest and every child,
+    allowing only loopback IP sockets; ansible-core's controller hosts
+    its local worker RPC API on an AF_UNIX socket under TMPDIR
+    (https://github.com/ansible/ansible/issues/87031), and Unix-domain
+    sockets are local IPC only, so they are allowed unconditionally.
+    On Linux the isolation removes external interfaces and routes,
+    which prevents accidents, not hostile code with runner sudo.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("suite", choices=("fast", "medium", "cluster"))
     parser.add_argument("--isolate-network", action="store_true")
     args = parser.parse_args()
     output = ROOT / f"reports/tests-{args.suite}.xml"
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.unlink(missing_ok=True)  # A failed setup must never admit yesterday's report.
+    output.unlink(missing_ok=True)
     env = dict(os.environ)
     for key in list(env):
         if key.startswith(("AWS_", "AZURE_", "GOOGLE_", "SSH_")) or key in {
@@ -44,10 +57,6 @@ def main() -> int:
         f"tests/{args.suite}",
     ]
     if args.isolate_network and platform.system() == "Darwin":
-        # Apply to pytest and every child; only allow IP sockets on loopback.
-        # ansible-core's controller hosts its local worker RPC API on an AF_UNIX
-        # socket under TMPDIR (https://github.com/ansible/ansible/issues/87031).
-        # Unix-domain sockets are local IPC only, so allow them unconditionally.
         policy = (
             "(version 1)(allow default)(deny network*)"
             '(allow network-outbound (remote ip "localhost:*"))'
@@ -57,7 +66,6 @@ def main() -> int:
         )
         argv = ["/usr/bin/sandbox-exec", "-p", policy, *argv]
     elif args.isolate_network and platform.system() == "Linux":
-        # No external interfaces/routes. This prevents accidents, not hostile code with runner sudo.
         argv = [
             "sudo",
             "-n",
