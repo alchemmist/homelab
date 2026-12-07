@@ -1,0 +1,49 @@
+"""Render the production chart and verify the rescue path stays isolated."""
+
+import subprocess
+from pathlib import Path
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
+    """The primary is not rerouted and Grafana cannot submit metrics via the datasource."""
+    chart = ROOT / "charts/prometheus"
+    rendered = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            "kube-prometheus-stack",
+            str(chart),
+            "-f",
+            str(chart / "alert-graphs.values.yaml"),
+        ],
+        text=True,
+    )
+    resources = {
+        (d["kind"], d["metadata"]["name"]): d for d in yaml.safe_load_all(rendered) if d
+    }
+    collector = yaml.safe_load(
+        resources["ConfigMap", "software-update-otel"]["data"]["collector.yaml"]
+    )
+    pipelines = collector["service"]["pipelines"]
+    shadow = pipelines["metrics/shadow_canary"]
+    assert shadow["receivers"] == pipelines["metrics"]["receivers"]
+    assert (
+        "exporters" not in pipelines["metrics"]
+    )  # primary inherits the original exporter
+    queue = collector["exporters"][shadow["exporters"][0]]["sending_queue"]
+    assert queue["block_on_overflow"] is False and queue["queue_size"] == 8 * 1024**2
+    data = resources["ConfigMap", "metrics-shadow-query-datasource-v1"]["data"]
+    source = yaml.safe_load(data["metrics-shadow.yaml"])["datasources"][0]
+    assert (
+        not source["isDefault"]
+        and source["url"] == "http://metrics-shadow-query-v1:8080"
+    )
+    proxy = resources["ConfigMap", "metrics-shadow-query-v1"]["data"]["nginx.conf"]
+    assert "location / { return 403; }" in proxy and "otlp" not in proxy
+    pod = resources["Deployment", "metrics-shadow-v1"]["spec"]["template"]["spec"]
+    assert pod["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
+    assert pod["automountServiceAccountToken"] is False

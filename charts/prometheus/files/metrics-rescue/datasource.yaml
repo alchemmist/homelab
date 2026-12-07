@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: metrics-shadow-query-datasource-v1
+  labels: {grafana_datasource: '1'}
+data:
+  metrics-shadow.yaml: |
+    apiVersion: 1
+    datasources:
+    - name: Metrics rescue (VPN, n8n, OTel up; 24h)
+      uid: socrat-metrics-rescue-v1
+      type: prometheus
+      access: proxy
+      url: http://metrics-shadow-query-v1:8080
+      isDefault: false
+      editable: false
+      jsonData: {httpMethod: POST, prometheusType: Prometheus, timeInterval: 5s}
