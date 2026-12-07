@@ -13,6 +13,11 @@ Upstream reads go through the existing HTTP client:
 Query parameters are encoded into that URL. The client enforces
 REQUEST_DEADLINE; this module also stops before further reads once that
 deadline, or a fixed request cap, is exhausted.
+
+The incident window is context around [startsAt, endsAt], clipped to
+the collector clock and a fixed lookback; API parameters use whole
+Unix seconds, and Grafana Explore links use the same instants as
+absolute milliseconds.
 """
 
 from __future__ import annotations
@@ -34,9 +39,6 @@ from integrations import HTTP, REQUEST_DEADLINE
 PUBLIC_GRAFANA_URL = "https://grafana.socrat.alchemmist.xyz"
 DATASOURCE_UIDS = ("loki", "prometheus", "tempo")
 
-# Incident window: context around [startsAt, endsAt], clipped to the collector
-# clock and a fixed lookback. API parameters use whole Unix seconds. Grafana
-# Explore links use the same instants as absolute milliseconds.
 WINDOW_LEAD_SECONDS = 300
 WINDOW_TRAIL_SECONDS = 300
 MAX_LOOKBACK_SECONDS = 6 * 3600
@@ -268,7 +270,11 @@ def grafana_explore_url(
     end: int,
     query_field: str,
 ) -> str:
-    """Grafana Explore URL with a datasource UID and an absolute millisecond range."""
+    """Grafana Explore URL with a datasource UID and an absolute millisecond range.
+
+    forceLogin is set because an anonymous Viewer would otherwise
+    silently land on the home dashboard.
+    """
     query: dict[str, object] = {
         "refId": "A",
         "datasource": {"type": datasource_uid, "uid": datasource_uid},
@@ -291,7 +297,6 @@ def grafana_explore_url(
             ("orgId", "1"),
             ("schemaVersion", "1"),
             ("panes", json.dumps({"spi": pane}, separators=(",", ":"), sort_keys=True)),
-            # Anonymous Viewer otherwise silently lands on the home dashboard.
             ("forceLogin", "true"),
         ]
     )
