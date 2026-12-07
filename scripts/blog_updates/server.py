@@ -1,4 +1,10 @@
-"""Internal serialized executor; externally verified GitHub events arrive via n8n."""
+"""Internal serialized executor; externally verified GitHub events arrive via n8n.
+
+One push event with base64 file payloads stays small, so requests
+are bounded at 2 MB. The pod spec passes LISTEN_BIND; binding the
+container's configured interface is intentional and is gated by
+NetworkPolicy plus the ingress edge for reachability.
+"""
 
 import hmac
 import json
@@ -14,10 +20,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 EXECUTION_LOCK = Lock()
-# One push event with base64 file payloads stays small; bound requests at 2 MB.
 MAX_REQUEST_BYTES = 2_000_000
-# The pod spec passes LISTEN_BIND; binding the container's configured interface is
-# intentional and NetworkPolicy plus the ingress edge gate reachability.
 LISTEN_BIND = os.environ["LISTEN_BIND"]
 LISTEN_PORT = 8080
 
@@ -28,7 +31,6 @@ class Handler(BaseHTTPRequestHandler):
     @override
     def log_message(self, *args: object) -> None:
         """Silence request logging: no bodies, credentials or content in logs."""
-        # no request bodies, credentials or content in logs
 
     def do_GET(self) -> None:
         """Answer liveness probes on /healthz and 404 otherwise."""
