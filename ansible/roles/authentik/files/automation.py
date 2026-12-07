@@ -2,7 +2,15 @@
 
 The legacy credential key remains an alias for existing consumers, not a bootstrap
 token. apply/check never delete humans; retire-akadmin is a separate explicit
-guarded action. Never prints credentials.
+guarded action. Never prints credentials. The module entry point also
+serializes migration and retries; consumers only read atomically
+replaced files.
+
+REVIEWED_RECIPE_STATEMENTS is the number of statements required inside
+the reviewed conditional migration recipe; MAX_BOOTSTRAP_BYTES is the
+upper bound of the bootstrap source before structural matching is
+attempted; DEFAULT_ADMIN_PK is the reviewed primary key of the
+authentik default admin identity.
 """
 
 import argparse
@@ -22,11 +30,8 @@ NAME = "homelab-identity-automation"
 GROUP = "homelab-identity-automation-admin"
 OWNER_UUID = "9e33877a-3eaa-4541-98eb-8cdc10088ef6"
 BASE = "https://auth.socrat.alchemmist.xyz/api/v3/"
-# Statements required inside the reviewed conditional migration recipe.
 REVIEWED_RECIPE_STATEMENTS = 3
-# Upper bound of the bootstrap source before structural matching is attempted.
 MAX_BOOTSTRAP_BYTES = 1_048_576
-# Reviewed primary key of the authentik default admin identity.
 DEFAULT_ADMIN_PK = 4
 
 
@@ -41,11 +46,14 @@ def _matches_migration_recipe(
     index: int,
     manifest_index: int,
 ) -> bool:
-    """Match the reviewed active-journal recipe exactly, including statement order."""
+    """Match the reviewed active-journal recipe exactly, including statement order.
+
+    Requires the actual source statements — not matching text in a
+    comment, string or unreachable nested function. Additional
+    statements need review.
+    """
     if not runtime_index < journal_index < index < manifest_index:
         return False
-    # Require the actual source statements, not matching text in a comment,
-    # string or unreachable nested function. Additional statements need review.
     if conditional.orelse or len(conditional.body) != REVIEWED_RECIPE_STATEMENTS:
         return False
     load, guard, removal = conditional.body
@@ -243,11 +251,14 @@ def _verify_active_journal(path: Path, journal: dict[str, object], old: object) 
 def _create_journal(
     root: Path, path: Path, old: str, values: dict[str, object]
 ) -> dict[str, object]:
-    """Reject adoption of foreign identities, back up credentials, persist a journal."""
+    """Reject adoption of foreign identities, back up credentials, persist a journal.
+
+    Token creation lists metadata only and never overwrites an existing
+    token identifier.
+    """
     if exact(old, "core/users/", "username", NAME) or exact(old, "core/groups/", "name", GROUP):
         msg = "Refusing adoption of existing identity"
         raise RuntimeError(msg)
-    # List metadata only; never overwrite an existing token identifier.
     matches = [
         t
         for t in cast(
@@ -363,7 +374,11 @@ def _ensure_token(old: str, user: dict[str, object], journal: dict[str, object])
 
 
 def migrate(root: Path, action: str) -> None:
-    """Migrate the explicit owner-admin machine API access for one deployment root."""
+    """Migrate the explicit owner-admin machine API access for one deployment root.
+
+    New access is validated before atomically switching any existing
+    consumer.
+    """
     if root.stat().st_mode & 0o077:
         msg = "Deployment directory is not private"
         raise RuntimeError(msg)
@@ -390,7 +405,6 @@ def migrate(root: Path, action: str) -> None:
     _ensure_token(old, user, journal)
     journal["token"] = api(old, "GET", "core/tokens/" + NAME + "/view_key/")["key"]
     verify(cast("str", journal["token"]), journal)
-    # Validate new access before atomically switching any existing consumer.
     values["AUTHENTIK_BOOTSTRAP_TOKEN"] = journal["token"]
     save(credentials, values)
     journal["status"] = "active"
@@ -529,7 +543,6 @@ if __name__ == "__main__":
     if a.action == "retire-akadmin" and not a.confirm_delete_akadmin:
         p.error("retire-akadmin requires --confirm-delete-akadmin")
     try:
-        # Serialize migration and retries; consumers only read atomically replaced files.
         with (a.root / "automation-migration.lock").open("a") as lock:
             Path(lock.name).chmod(0o600)
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
