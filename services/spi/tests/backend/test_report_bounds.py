@@ -1,4 +1,9 @@
-"""Offline regression for #17941: bounded generation, never partial-report salvage."""
+"""Offline regression for #17941: bounded generation, never partial-report salvage.
+
+Reviewed generation budgets: the guided analysis completion cap, the
+match budget and the conservative worst-case byte bound of one
+canonical report.
+"""
 
 import copy
 import json
@@ -14,8 +19,6 @@ from core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
 from integrations import Model
 from report_bounds import ARRAY_LIMITS, TEXT_LIMITS, guided_report_schema, validate_generated_report
 
-# Reviewed generation budgets: the guided analysis completion cap, the match
-# budget and the conservative worst-case byte bound of one canonical report.
 ANALYSIS_MAX_TOKENS = 2500
 MATCH_MAX_TOKENS = 768
 WORST_CASE_BYTE_CAP = 2200
@@ -65,7 +68,12 @@ class ReportBoundsTests(unittest.TestCase):
         return Model(http, "test-only", store=store)
 
     def test_every_variable_prose_field_is_bounded_before_generation(self) -> None:
-        """Every variable prose field carries its bound before generation."""
+        """Every variable prose field carries its bound before generation.
+
+        The upstream decoder ignores maxLength combined with pattern
+        and crashes with multiple bounded pattern fields, so prose
+        uses maxLength alone.
+        """
         before = copy.deepcopy(REPORT_SCHEMA)
         m = self.model()
         body = m.payload("analysis", {}, REPORT_SCHEMA)
@@ -80,8 +88,6 @@ class ReportBoundsTests(unittest.TestCase):
             assert cast("dict[str, object]", properties[key]["items"])["maxLength"] == length
         assert body["max_tokens"] == ANALYSIS_MAX_TOKENS
         assert body["chat_template_kwargs"] == {"enable_thinking": False}
-        # This decoder ignores maxLength with pattern, and crashes with
-        # multiple bounded pattern fields. Prose must use maxLength alone.
         assert "pattern" not in properties["summary"]
         fact_pattern = cast(
             "str", cast("dict[str, object]", properties["facts"]["items"])["pattern"]
@@ -92,12 +98,15 @@ class ReportBoundsTests(unittest.TestCase):
         self.http.request.assert_not_called()
 
     def test_worst_canonical_completion_fits_without_any_bpe_merges(self) -> None:
-        """The worst canonical completion fits without any BPE merges."""
+        """The worst canonical completion fits without any BPE merges.
+
+        The byte-level upper bound is conservative: output BPE merges
+        can only help.
+        """
         schema = guided_report_schema(issue_numbers=[2147483647])
         value = maximal(schema)
         validate(value, schema)
         raw = json.dumps(value, ensure_ascii=False, separators=(",", ":")).encode("ascii")
-        # Conservative byte-level upper bound: output BPE merges can only help.
         assert len(raw) <= WORST_CASE_BYTE_CAP
         worst_tokens = cast("int", self.model().payload("x", {}, REPORT_SCHEMA)["max_tokens"])
         assert len(raw) < worst_tokens
