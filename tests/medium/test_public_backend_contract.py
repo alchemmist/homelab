@@ -356,11 +356,12 @@ def test_malformed_service_port_is_not_a_ready_target() -> None:
 
 
 def test_named_target_uses_slice_resolution_not_frontend_port() -> None:
+    """Assert the Service port — not its targetPort — names the backend port."""
     catalog, objects = fixture()
     _kids(_spec(objects[1]), "ports")[0]["targetPort"] = "tls-listener"
     assert not inventory(catalog, objects)["errors"]
     _kids(objects[2], "ports")[0]["name"] = "tls-listener"
-    assert inventory(catalog, objects)["errors"]  # Must name Service port, not targetPort.
+    assert inventory(catalog, objects)["errors"]
 
 
 def test_malformed_duplicate_port_cannot_disappear_during_name_lookup() -> None:
@@ -659,7 +660,13 @@ def test_router_logging_and_tracing_suppression_is_not_confused_with_inheritance
 
 
 def test_path_diff_preserves_source_priority_for_overlapping_exact_route() -> None:
-    """Expanding Prefix syntax must not outrank an overlapping Exact router."""
+    """Expanding Prefix syntax must not outrank an overlapping Exact router.
+
+    The candidate's longer segment-aware expression would invert
+    precedence if its length were accidentally used instead of the
+    original priority, and an explicit tie must remain visible even
+    when both policies agree.
+    """
     prefix: dict[str, object] = {
         "host": "site.test",
         "path": "/api",
@@ -675,8 +682,6 @@ def test_path_diff_preserves_source_priority_for_overlapping_exact_route() -> No
         "owner": "site/login",
         "service": "site/login",
     }
-    # The candidate's longer segment-aware expression would invert precedence
-    # if its length were accidentally used instead of the original priority.
     old_prefix = source_priority("site.test", "/api", "Prefix", strict_prefix=False)
     new_prefix = source_priority("site.test", "/api", "Prefix", strict_prefix=True)
     exact_priority = source_priority("site.test", "/api/probe/x", "Exact", strict_prefix=False)
@@ -684,7 +689,6 @@ def test_path_diff_preserves_source_priority_for_overlapping_exact_route() -> No
     report = path_diff([prefix, exact], source_strict=False)
     assert all(row["witness"] != "/api/probe/x" for row in report)
     assert any(row["witness"] == "/api-probe" for row in report)
-    # An explicit tie must remain visible even when both policies agree.
     exact["priority"] = str(old_prefix)
     tied = path_diff([prefix, exact], source_strict=False)
     tie = next(row for row in tied if row["witness"] == "/api/probe/x")
