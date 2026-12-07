@@ -144,13 +144,16 @@ def mypy_on(files: list[str], timeout: int) -> list[Finding]:
 
 
 def mypy_findings(files: list[str]) -> list[Finding]:
-    """Combine syntax findings with a full type-check of every remaining file."""
+    """Combine syntax findings with a full type-check of every remaining file.
+
+    Exit 2 is a fatal mypy stop; smaller sets are retried instead
+    of keeping a partial report.
+    """
     syntax, remaining = python_syntax_findings(files)
     syntax_names = {item["location"]["path"] for item in syntax}
     if syntax_names | set(remaining) != set(files) or syntax_names & set(remaining):
         msg = "mypy coverage incomplete"
         raise RuntimeError(msg)
-    # Exit 2 is a fatal mypy stop. Retry smaller sets instead of keeping a partial report.
     return syntax + mypy_on(remaining, 2400)
 
 
