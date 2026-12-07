@@ -71,7 +71,11 @@ def _port_set(value: object) -> set[int]:
 
 
 def listening(proc: Path, protocol: str) -> set[int]:
-    """Read listening/local ports from the /proc socket tables."""
+    """Read listening/local ports from the /proc socket tables.
+
+    TCP LISTEN and established sessions count, and any UDP socket
+    prevents a false OFF verdict.
+    """
     ports: set[int] = set()
     for suffix in ("", "6"):
         lines = (proc / ("net/" + protocol + suffix)).read_text().splitlines()
@@ -80,7 +84,6 @@ def listening(proc: Path, protocol: str) -> set[int]:
             if len(fields) < SOCKET_TABLE_MIN_FIELDS:
                 msg = "Malformed socket table"
                 raise ValueError(msg)
-            # TCP LISTEN or established sessions; any UDP socket prevents a false OFF.
             if protocol == "udp" or fields[3] in ("0A", "01"):
                 ports.add(int(fields[1].rsplit(":", 1)[1], 16))
     return ports
@@ -147,12 +150,16 @@ def units_snapshot(units: list[str]) -> dict[str, bool]:
 def observe(
     profile: dict[str, object], proc: Path = Path("/proc"), *, live_check: bool = False
 ) -> dict[str, object]:
-    """Collect one read-only runtime observation of a VPN profile."""
+    """Collect one read-only runtime observation of a VPN profile.
+
+    When the relay's persisted check is fresh enough, reuse the
+    watchdog's actual persisted check rather than adding another
+    TLS handshake/CLI lock to the constrained Moscow relay every
+    30 seconds.
+    """
     before = Path(str(profile["marker"])).exists()
     cached = profile["component"] == "relay" and not live_check
     if cached:
-        # Reuse the watchdog's actual persisted check. Do not add another TLS
-        # handshake/CLI lock to the constrained Moscow relay every30seconds.
         path = Path(str(profile["marker"])).parent / "state.json"
         stamp = path.stat()
         status = json.loads(path.read_text())
@@ -232,7 +239,11 @@ def write_metrics(path: Path, component: str, values: dict[str, object]) -> None
 def audit(
     host: str, profile: dict[str, object], expected_image: str | None = None
 ) -> dict[str, object]:
-    """Deep read-only audit of one VPN host's runtime shape."""
+    """Deep read-only audit of one VPN host's runtime shape.
+
+    The imported watchdog's preflight covers read-only files plus a
+    SQLite quick_check, with no activation.
+    """
     observation = observe(profile, live_check=True)
     native_units = [
         command(["systemctl", "cat", unit], 5).stdout for unit in _unit_list(profile["native"])
@@ -266,7 +277,7 @@ def audit(
     else:
         config = json.loads(Path("/etc/homelab-vpn-failover/config.json").read_text())
         klass = runpy.run_path("/usr/local/sbin/homelab-vpn-failover")["Watchdog"]
-        klass(config).preflight()  # read-only files + SQLite quick_check, no activation
+        klass(config).preflight()
         boot_fence = "ConditionPathExists=!" + str(profile["marker"]) in agent
         obsolete = command(["systemctl", "cat", "k3s-agent.service"], 5).stdout
         native_fences = all(
