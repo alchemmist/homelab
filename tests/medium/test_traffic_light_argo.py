@@ -47,15 +47,19 @@ class TrafficLightArgoTest(unittest.TestCase):
         assert not set(self.panels) & set(range(950, 976))
 
     def test_current_strip_is_per_application_native_bar_gauge_without_chrome(self) -> None:
+        """The strip is a positive-categorical bar gauge with manual sizing.
+
+        Codes are positive categorical values shown as equal full
+        blocks; auto sizing is disabled because it ignores the zero min
+        width and clips narrow panels.
+        """
         p = self.panels[909]
         assert p["type"] == "bargauge"
         assert p["gridPos"] == {"x": 0, "y": 18, "w": 12, "h": 1}
         assert p["title"] == ""
         assert p["transparent"]
         assert p["fieldConfig"]["defaults"]["min"] == 0
-        assert (
-            p["fieldConfig"]["defaults"]["max"] == 1
-        )  # Positive categorical codes: equal full blocks.
+        assert p["fieldConfig"]["defaults"]["max"] == 1
         assert p["interval"] == "15s"
         assert p["maxDataPoints"] == 1
         assert len(p["targets"]) == 1
@@ -80,9 +84,7 @@ class TrafficLightArgoTest(unittest.TestCase):
         assert p["options"]["namePlacement"] == "hidden"
         assert p["options"]["textMode"] == "none"
         assert not p["options"]["showUnfilled"]
-        assert (
-            p["options"]["sizing"] == "manual"
-        )  # Auto ignores zero min width and clips narrow panels.
+        assert p["options"]["sizing"] == "manual"
         assert p["options"]["minVizWidth"] == 0
         assert p["options"]["minVizHeight"] == 0
         assert [t["id"] for t in p["transformations"]] == [
@@ -152,6 +154,15 @@ class TrafficLightArgoTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("promtool"), "promtool needed for PromQL semantics")
     def test_promql_partition_latest_labels_and_telemetry_gaps(self) -> None:
+        """Promtool cases cover freshness-gated label selection and gaps.
+
+        A fresh healthy app cannot hide a second app with stale
+        telemetry; an old Healthy label set may linger while the newer
+        Degraded one wins; contradictory same-timestamp label sets still
+        count one app with red winning. The promtool returncode is
+        asserted explicitly; subprocess makes no implicit check.
+        """
+
         def series(name: str, values: str = "1+0x120") -> dict[str, str]:
             return {"series": name, "values": values}
 
@@ -216,13 +227,11 @@ class TrafficLightArgoTest(unittest.TestCase):
                 "input_series": [up, app("a", values="1")],
                 "promql_expr_test": checks([None] * 5, "3m"),
             },
-            # A fresh healthy app cannot hide a second app with stale telemetry.
             {
                 "interval": "15s",
                 "input_series": [up, app("a"), app("b", values="1")],
                 "promql_expr_test": checks([None] * 5, "3m"),
             },
-            # The old Healthy label set lingers but the new Degraded one is newer.
             {
                 "interval": "15s",
                 "input_series": [
@@ -232,7 +241,6 @@ class TrafficLightArgoTest(unittest.TestCase):
                 ],
                 "promql_expr_test": checks([0, 0, 0, 1, 0], "1m30s"),
             },
-            # Contradictory same-timestamp label sets still count one app, red wins.
             {
                 "interval": "15s",
                 "input_series": [up, app("a"), app("a", "Degraded")],
@@ -290,7 +298,6 @@ class TrafficLightArgoTest(unittest.TestCase):
                 json.dumps({"rule_files": [], "evaluation_interval": "15s", "tests": cases})
             )
             result = subprocess.run(
-                # The returncode is asserted explicitly; no implicit check.
                 ["promtool", "test", "rules", str(path)],
                 capture_output=True,
                 text=True,
