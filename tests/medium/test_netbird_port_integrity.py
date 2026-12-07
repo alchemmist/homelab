@@ -68,7 +68,7 @@ def _pod_spec(workload: Doc) -> Doc:
 
 def _labels(workload: Doc) -> dict[str, object]:
     template = _sub(_sub(workload, "spec"), "template")
-    return dict(_sub(template, "metadata").get("labels", {}))
+    return _sub(_sub(template, "metadata"), "labels")
 
 
 def _containers(workload: Doc) -> list[Doc]:
