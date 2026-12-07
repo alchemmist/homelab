@@ -64,7 +64,7 @@
         group: root
     - name: Install address gate and rollback command
       ansible.builtin.copy:
-        src: ../files/public-coredns/{{ item }}
+        src: public-coredns/{{ item }}
         dest: "{{ install_dir }}/{{ item }}"
         mode: "{{ '0755' if item == 'start-on-address' else '0700' }}"
       loop: [start-on-address, rollback]
@@ -98,7 +98,7 @@
         content: "PUBLIC_DNS_ADDRESS={{ addresses[inventory_hostname] }}\n"
     - name: Install unit without activating it
       ansible.builtin.copy:
-        src: ../files/public-coredns/public-coredns.service
+        src: public-coredns/public-coredns.service
         dest: /etc/systemd/system/public-coredns.service
         mode: "0644"
     - name: Preserve the NL mesh startup dependency

@@ -18,15 +18,13 @@
         | select('equalto', true) | list | length == 3
 
 - name: Detect a legacy listener before changing its writer
-  ansible.builtin.command: systemctl is-active knot.service
-  register: legacy_authority
-  changed_when: false
-  failed_when: legacy_authority.rc not in [0, 3, 4]
-  check_mode: false
+  ansible.builtin.service_facts: {}
 
 - name: Refuse implicit live migration
   ansible.builtin.assert:
-    that: legacy_authority.stdout in ['inactive', 'unknown']
+    that: >-
+      'knot.service' not in ansible_facts.services or
+      ansible_facts.services['knot.service'].state == 'stopped'
 
 - name: Create the engine-independent zone directory
   ansible.builtin.file:
