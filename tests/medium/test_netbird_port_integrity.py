@@ -5,6 +5,10 @@ looking it up in the selected pod's container port list. A named port carrying n
 number resolves to no port at all: traffic is never forwarded and the probe can never
 succeed. This chart keeps its resources as literal data, so a number can disappear
 from a port entry with no chart-level failure, and ``helm lint`` stays green.
+
+This guard lives in the medium suite on purpose: the fast suite is not scheduled in the
+quality graph (see ci/quality/local-checks.json), so a check placed there never runs in
+CI. The medium suite is the graph's Integration tests node and is where this runs.
 """
 
 from __future__ import annotations
