@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 
-"""Relabel node series in the Rancher Grafana dashboards."""
+"""Relabel node series in the Rancher Grafana dashboards.
+
+NODE_DETAIL_CPU_PANEL_ID is the panel on the node detail dashboard
+that gets the avg() wrapper; GRAFANA_FOLDER is the Grafana sidecar
+folder label, recorded as an annotation on retained ConfigMaps.
+"""
 
 import json
 import sys
@@ -31,7 +36,6 @@ RANCHER_DASHBOARD_UIDS = {
 NODE_NAMES = 'max by (instance, nodename) (node_uname_info{job="node-exporter"})'
 
 NODE_DASHBOARD_UIDS = {"rancher-node-1", "rancher-node-detail-1"}
-# Panel on the node detail dashboard that gets the avg() wrapper.
 NODE_DETAIL_CPU_PANEL_ID = 4
 NODE_SELECTOR_QUERY = "query_result(" + NODE_NAMES + ")"
 EXPORTER_QUERY = (
@@ -68,7 +72,6 @@ CPU_TEMPERATURE_DESCRIPTION = (
     "AMD systems may provide only shared CPU sensors. VPS hosts usually expose no "
     "sensors. Missing data does not mean 0 °C. GPU and disk sensors are excluded."
 )
-# Grafana sidecar folder label, recorded as an annotation on retained ConfigMaps.
 GRAFANA_FOLDER = str(Path("/") / "tmp" / "dashboards" / "Rancher")
 
 
@@ -201,13 +204,16 @@ def panels(dashboard: "dict[str, object]") -> "Iterator[dict[str, object]]":
 
 
 def _pin_node_series(dashboard: "dict[str, object]") -> None:
-    """Rewrite one pinned dashboard's targets to use nodename labels."""
+    """Rewrite one pinned dashboard's targets to use nodename labels.
+
+    Target expressions are plain PromQL strings stored next to the
+    legend.
+    """
     for panel in panels(dashboard):
         for target in _l(panel.get("targets", [])):
             legend = cast("str", target.get("legendFormat", ""))
             if "{{instance}}" not in legend:
                 continue
-            # Target expressions are plain PromQL strings stored next to the legend.
             expression = cast("str", target["expr"])
             target["expr"] = (
                 "(" + expression.strip() + ") * on (instance) group_left (nodename) " + NODE_NAMES
