@@ -5,6 +5,12 @@ Fresh anonymous browser only. The inspector query exposes a native debug toggle,
 but its API must remain denied. The redirect challenge is a local browser-only
 layout probe with a blocked .invalid target, not a server auth response. No real
 saved HTML, session/context, credentials, screenshots or fixtures are stored.
+A normal anonymous login must not show the debug control without its
+explicit inspector query; the plan-history probe spans only an
+empty local layout box, so no native snapshots or history entries
+are forged; and the redirect challenge is a local-only native
+component probe, not an authentication response or permission
+grant.
 """
 
 import argparse
@@ -43,7 +49,6 @@ with sync_playwright() as p:
     )
     page.goto(BASE + "/if/flow/default-authentication-flow/?inspector=available")
     page.locator("input[name=uidField]").wait_for()
-    # Normal anonymous login must not show the debug control without its explicit query.
     anonymous = b.new_page()
     anonymous.goto(BASE + "/if/flow/default-authentication-flow/")
     anonymous.locator("input[name=uidField]").wait_for()
@@ -94,7 +99,6 @@ with sync_playwright() as p:
     if statuses[-1] not in (403, 404):
         msg = "Native inspector API must remain denied"
         raise RuntimeError(msg)
-    # Empty local layout box only: no native snapshots/history entries are forged.
     for width in [1440, 390]:
         page.set_viewport_size({"width": width, "height": 960})
         result = page.locator("ak-flow-inspector").evaluate("""e=>{
@@ -116,7 +120,6 @@ with sync_playwright() as p:
             raise RuntimeError(msg)
         print("PASS: Plan History natural height, no internal scrolling", width)
     page.set_viewport_size({"width": 1440, "height": 960})
-    # Local-only native component probe, not an authentication response or permission grant.
     target = "https://example.invalid/quiet-mono-native-control-probe"
     attempts: list[bool] = []
 
