@@ -140,7 +140,11 @@ def main() -> None:
 
 
 def install_rules(users: dict[str, tuple[str, list[str]]]) -> None:
-    """Reconcile the persistent ACL secret lines and the three live runtimes."""
+    """Reconcile the persistent ACL secret lines and the three live runtimes.
+
+    Redis ACL changes are process-local, so each verified server is
+    set individually — no restart or ACL SAVE.
+    """
     rules = {
         u: ["on", "#" + hashlib.sha256(p.encode()).hexdigest(), *r] for u, (p, r) in users.items()
     }
@@ -179,7 +183,6 @@ def install_rules(users: dict[str, tuple[str, list[str]]]) -> None:
             "--patch-file=/dev/stdin",
             data=json.dumps(patch),
         )
-    # Redis ACL changes are process-local; set each verified server (no restart or ACL SAVE).
     for ordinal in range(3):
         server = f"redis-common-server-{ordinal}"
 
