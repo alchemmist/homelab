@@ -13,7 +13,7 @@ hand. That is exactly the coupling these tests guard.
 import pathlib
 import shutil
 import unittest
-from typing import Any  # noqa: F401  (typing only)
+from typing import Any
 
 import yaml
 
