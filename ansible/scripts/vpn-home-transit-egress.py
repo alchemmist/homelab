@@ -215,7 +215,11 @@ def upgrade_direct_probe() -> None:
 
 
 def run(*, boot: bool = False) -> None:
-    """Apply or re-validate the owned egress table on the reviewed home nodes."""
+    """Apply or re-validate the owned egress table on the reviewed home nodes.
+
+    Only the startup safety fence belonging to this service may be
+    removed.
+    """
     if os.geteuid() != 0:
         reason = "The egress tool must run as root"
         raise RuntimeError(reason)
@@ -273,7 +277,6 @@ def run(*, boot: bool = False) -> None:
             json.dumps({"rules_sha256": digest, "only_owned_table_added": True})
         )
         (ROOT / "attempt.json").rename(ROOT / "original-attempt.json")
-    # Only the startup safety fence belonging to this service may be removed.
     fence = ["ip", "-4", "route", "del", "prohibit", EXIT + "/32", "metric", "32760"]
     removed = subprocess.run(fence, capture_output=True, check=False)
     if boot and removed.returncode != 0:
