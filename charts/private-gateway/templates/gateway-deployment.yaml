@@ -33,6 +33,21 @@ spec:
       # untouched.
       serviceAccountName: {{ .Release.Name | quote }}
       automountServiceAccountToken: false
+      # Run the gateway as nginx's own unprivileged account (alpine UID/GID 101)
+      # instead of root. The ports (18443/18444) are non-privileged and the
+      # per-node TLS material is delivered through projected Secret items, so no
+      # capability is required to bind or to read it. The image's own
+      # /etc/nginx/nginx.conf is owned by root (0644) and sits on the read-only
+      # root filesystem, so the per-node config is copied into the writable
+      # nginx-writable emptyDir and nginx is started with `-c` there; the pid
+      # and request-buffer paths are relocated into the same emptyDir. Every
+      # other path the config references (TLS, node JS, editor headers) is
+      # absolute, so the alternate config location resolves identically.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
       hostNetwork: true
       dnsPolicy: Default
       affinity:
@@ -55,9 +70,15 @@ spec:
             - /bin/sh
             - -ec
             - |
-              cp "/etc/nginx/nodes/${NODE_NAME}.conf" /etc/nginx/nginx.conf
-              nginx -t
-              exec nginx -g 'daemon off;'
+              # /etc/nginx/nginx.conf is root-owned on the read-only root fs and
+              # cannot be overwritten by UID 101, so the rendered per-node config
+              # is copied into the writable emptyDir and nginx runs from there.
+              # nginx's compiled-in prefix stays /etc/nginx, so the absolute
+              # paths this config uses keep resolving to their Secret/ConfigMap
+              # mounts unchanged.
+              cp "/etc/nginx/nodes/${NODE_NAME}.conf" /var/run/nginx/nginx.conf
+              nginx -t -c /var/run/nginx/nginx.conf
+              exec nginx -c /var/run/nginx/nginx.conf -g 'daemon off;'
           env:
             - name: NODE_NAME
               valueFrom:
@@ -70,6 +91,15 @@ spec:
             - name: private-health
               containerPort: {{ .Values.healthPort }}
               protocol: TCP
+          securityContext:
+            # Non-root + read-only root filesystem. No Linux capabilities are
+            # needed (the listener ports are non-privileged), so ALL can be
+            # dropped without affecting binding.
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           # The probe must watch this pod's own nginx. The health listener is
           # bound to 127.0.0.1 and to this node's own WireGuard address, so a
           # literal peer address would point every replica at one node: that
@@ -101,6 +131,8 @@ spec:
             - name: basic-auth
               mountPath: /etc/nginx/auth
               readOnly: true
+            - name: nginx-writable
+              mountPath: /var/run/nginx
       volumes:
         {{- if .Values.editorAuthSecret }}
         - name: wiki-editor-secret
@@ -124,4 +156,8 @@ spec:
             items:
               - key: users
                 path: users
+        # Writable home for the relocated nginx pid/temp paths; the pod fsGroup grants
+        # group write access without relying on world-writable permissions.
+        - name: nginx-writable
+          emptyDir: {}
 {{- end }}
