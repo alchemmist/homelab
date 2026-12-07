@@ -29,3 +29,13 @@ loss of socrat-5 still affects this path. This query cannot reconstruct an
 interval from before the receiver started. Do not copy its results into the
 historical primary under primary labels. Keep n8n reconstructions from
 retained execution records separate from observed metric samples as well.
+
+For workflow activity, `rescue_source_n8n_activity_starts` is an independent
+30-second scrape of the existing CNPG metrics Service. It uses no database
+credentials and only retains success/error/other counts for the source's
+five-minute window. Do not interpret these overlapping windows as additive
+counters. Require `up{job="rescue-n8n-source"} == 1` and fresh samples;
+exclude both `rescue-.*-source` jobs from OTLP mirror parity. Independence
+here is from the collector and primary *Prometheus*, not from PostgreSQL:
+if the DB primary or its exporter fails there can still be a gap until the
+metrics Service follows a healthy primary. Do not fill that interval with zero.
