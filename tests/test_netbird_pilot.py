@@ -1,4 +1,9 @@
-"""Offline compiler tests, NOT live routing/failure/revocation acceptance."""
+"""Offline compiler tests, NOT live routing/failure/revocation acceptance.
+
+The TEST constants below are synthetic, not discovered or proposed
+production values; the synthetic TEST fixtures likewise use addresses
+that are not discovered or proposed production addresses.
+"""
 
 import base64
 import hashlib
@@ -18,7 +23,6 @@ from unittest.mock import patch
 import pytest
 import yaml
 
-# Synthetic TEST constants, not discovered or proposed production values.
 CLI_BLOCKED_EXIT = 2
 STUN_UDP_PORT = 3478
 METRICS_FORBIDDEN_PORT = 9090
@@ -62,7 +66,7 @@ class Inputs(TypedDict):
 
 
 def inputs() -> Inputs:
-    # Synthetic TEST fixtures only, not discovered or proposed production addresses.
+    """Return synthetic TEST fixtures only, not discovered or proposed production addresses."""
     return {
         "schema_version": 1,
         "management_fqdn": "vpn.test.invalid.test",
@@ -426,7 +430,10 @@ class PilotTests(unittest.TestCase):
         ] == ["netbird-pilot"]
 
     def test_router_runtime_key_file_and_separate_interface(self) -> None:
-        """The router uses a runtime key file and a separate interface."""
+        """The router uses a runtime key file and a separate interface.
+
+        Host networking mode cannot request a new container hostname.
+        """
         c = inputs()
         compose = nb.router_compose(c, c["routing_peers"][0])
         peer = compose["services"]["routing-peer"]
@@ -436,7 +443,7 @@ class PilotTests(unittest.TestCase):
         assert peer["environment"]["NB_ALLOW_SERVER_SSH"] == "false"
         assert peer["environment"]["NB_INTERFACE_NAME"] == "nb-pilot0"
         assert peer["environment"]["NB_HOSTNAME"] == "router-a"
-        assert "hostname" not in peer  # host network cannot request a new container hostname
+        assert "hostname" not in peer
         assert "privileged" not in peer
 
     def test_policy_compiler_defaults_deny_specific_tcp_only(self) -> None:
@@ -503,7 +510,11 @@ class PilotTests(unittest.TestCase):
     def test_destination_group_propagation_and_incomplete_responses_refused(
         self,
     ) -> None:
-        """Destination group propagation and incomplete responses are refused."""
+        """Destination group propagation and incomplete responses are refused.
+
+        A second JWT group named like the destination is unsafe even
+        if the bound ID is API-issued.
+        """
         assert nb.account_settings(inputs())["groups_propagation_enabled"]
         malformed_cases: list[tuple[str, list[object]]] = [
             ("issued", ["missing", None, "jwt", "integration", ""]),
@@ -522,7 +533,6 @@ class PilotTests(unittest.TestCase):
                     pytest.raises(ValueError, match="destination groups must be complete"),
                 ):
                     nb.access_requests(inputs(), bindings(), s)
-        # A second JWT group with the destination name is unsafe even if the bound ID is API-issued.
         s = snapshot()
         s["groups"].append({**s["groups"][2], "id": "duplicate0001", "issued": "jwt"})
         with pytest.raises(ValueError, match="group ID/name mismatch"):
