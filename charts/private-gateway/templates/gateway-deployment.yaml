@@ -33,6 +33,17 @@ spec:
       # untouched.
       serviceAccountName: {{ .Release.Name | quote }}
       automountServiceAccountToken: false
+      # Run the gateway as nginx's own unprivileged account (alpine UID/GID 101)
+      # instead of root. The ports (18443/18444) are non-privileged and the
+      # per-node TLS material is delivered through projected Secret items, so no
+      # capability is required to bind or to read it. pid/temp paths are
+      # relocated into the writable nginx-writable emptyDir below so the read-
+      # only root filesystem is not a blocker.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
       hostNetwork: true
       dnsPolicy: Default
       affinity:
@@ -70,6 +81,15 @@ spec:
             - name: private-health
               containerPort: {{ .Values.healthPort }}
               protocol: TCP
+          securityContext:
+            # Non-root + read-only root filesystem. No Linux capabilities are
+            # needed (the listener ports are non-privileged), so ALL can be
+            # dropped without affecting binding.
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
           # The probe must watch this pod's own nginx. The health listener is
           # bound to 127.0.0.1 and to this node's own WireGuard address, so a
           # literal peer address would point every replica at one node: that
@@ -101,6 +121,8 @@ spec:
             - name: basic-auth
               mountPath: /etc/nginx/auth
               readOnly: true
+            - name: nginx-writable
+              mountPath: /var/run/nginx
       volumes:
         {{- if .Values.editorAuthSecret }}
         - name: wiki-editor-secret
@@ -124,4 +146,9 @@ spec:
             items:
               - key: users
                 path: users
+        # Writable home for the relocated nginx pid/temp paths; an emptyDir is
+        # created world-writable so UID 101 can create its pid file and request
+        # buffers on top of the read-only root filesystem.
+        - name: nginx-writable
+          emptyDir: {}
 {{- end }}
