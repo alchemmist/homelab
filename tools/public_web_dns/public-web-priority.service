@@ -1,0 +1,9 @@
+[Unit]
+Description=Select public HTTPS entrances from Moscow
+After=network-online.target
+[Service]
+Type=oneshot
+User=alchemmist
+WorkingDirectory=/home/alchemmist/.local/share/web-priority
+ExecStart=/usr/bin/python3 -m tools.public_web_dns.publish_round
+NoNewPrivileges=yes

@@ -1,8 +1,12 @@
 # Public DNS alchemmist.xyz
 
-Updated **12 November 2026** (ns3 and the parent delegation check; the old acceptances are dated below). The current network summary: [network-access.md](../README.md). This is the scheme and the results of the performed acceptances, not a continuous healthcheck and not an instruction to repeat a migration apply.
+## Managed web names: HOME → Moscow → NL
 
-## Current state on 12 November
+For each of the [managed owners](../../../ansible/inventory/group_vars/public_zone_writers.yml), all three authorities publish the same single A once their refreshes converge. The Moscow selector uses service-specific HTTPS checks, not ping or NS order. Each owner independently falls back to Moscow, then NL. If no entrance passes, or the selector stops, an initialized writer retains its last decision. Fixed infrastructure, mail, VPN, delegation and external zones are not selected this way.
+
+See the [runtime and rollback guide](../../../tools/public_web_dns/README.md) and [production timing observations](../../records/handoffs/public-web-priority-20261206.md). The November notes below are historical, not the current managed-web selection policy.
+
+## Historical state on 12 November
 
 The NS3 NS/A are published on0/1/2/4; the REG.RU and parent .xyz delegation/glue
 were verified. All6Ready after a separate fix of the Moscow watchdog.
@@ -159,3 +163,5 @@ all three authorities gave that pair on both transports. None of the 432 A/AAAA
 queries for the complete 36-name inventory was unknown. Exact self-A and empty
 AAAA on both transports matched only Authentik and LMS at HOME, none at NL or
 Moscow. No reload, timer execution, zone write or canary publication was requested.
+
+For priority selector or writer replacement, follow the [Ansible restore procedure](../../../tools/public_web_dns/README.md#restore-the-automation-with-ansible), not the historical migration playbooks.

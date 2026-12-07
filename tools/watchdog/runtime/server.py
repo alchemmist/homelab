@@ -717,7 +717,16 @@ class Watchdog:
             raise RuntimeError("Native writer acceptance not commissioned")
         return self._coordinated_writer(transfer, activating=True)
 
-    def _coordinated_writer(self, workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None, *, activating: bool) -> dict[str, object]:
+    def coordinated_first_cycle(self, k, old, lock_pin, permit_pin, journal, check_recovery):
+        """Hold the same persistent claim until first Pod or native recovery acceptance."""
+        from writer_first_cycle import first_cycle, commissioned_source
+        if self.config.get("timer_policy") != "workload-only-v1" or self.config.get("persistent_witness") is not True:
+            raise RuntimeError("First commissioning requires the workload coordinator")
+        def transfer(session):
+            return first_cycle(session,k,old,lock_pin,permit_pin,journal,commissioned_source,check_recovery)
+        return self._coordinated_writer(transfer, activating=False, first=True)
+
+    def _coordinated_writer(self, workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None, *, activating: bool, first: bool = False) -> dict[str, object]:
         """Only the SSH session that received LOCKED can finish this transfer."""
         with subprocess.Popen(
             [
@@ -740,6 +749,8 @@ class Watchdog:
             stdin = cast("IO[bytes]", lock.stdin)
             try:
                 if not select.select([stdout], [], [], 5)[0] or stdout.readline() != b"LOCKED\n":
+                    if first:
+                        return {"commissioning_deferred": True}
                     if activating:
                         return {"activation_deferred": True}
                     return {"mode": "fallback", "return_deferred": True}
@@ -755,6 +766,10 @@ class Watchdog:
                         from writer_acceptance import confirm
 
                         confirm(lock, self.config["writer_lock_device"], self.config["writer_lock_inode"])
+                    elif first:
+                        completed = result == {"mode": "kubernetes", "warm_return": True} or result == {"mode": "native", "first_migration_recovered": True}
+                        if not completed or lock.poll() is not None:
+                            raise RuntimeError("Unknown first migration outcome; retaining coordinator claim")
                     elif not (
                         (completed and result.get("warm_return") is True)
                         or (result.get("mode") == "fallback" and result.get("return_deferred") is True)
@@ -825,7 +840,10 @@ class Watchdog:
 
     def _voter_tick(self) -> dict[str, object]:
         """Never enter legacy whole-node activation through an incomplete rollout."""
-        raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+        if self.config.get("writer_timer_adapter") != "locked-writer-v1" or self.config.get("persistent_witness") is not True:
+            raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+        from writer_timer import tick
+        return tick(self)
 
     def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
@@ -945,13 +963,16 @@ class Watchdog:
 def main() -> int | None:
     """Execute the main operation."""
     parser = argparse.ArgumentParser()
-    parser.add_argument("action", choices=["tick", "check", "status", "guard", "writer_guard", "failback"])
+    parser.add_argument("action", choices=["tick", "check", "status", "guard", "writer_guard", "failback", "first-writer-once"])
     parser.add_argument("--config", default=CONFIG_PATH)
     args = parser.parse_args()
     try:
         config = cast("WatchdogConfig", json.loads(Path(args.config).read_text()))
         watchdog = Watchdog(config)
-        if args.action in ("tick", "failback"):
+        if args.action == "first-writer-once":
+            from writer_once import execute
+            result = execute(watchdog)
+        elif args.action in ("tick", "failback"):
             watchdog.state.mkdir(mode=0o700, parents=True, exist_ok=True)
             with (watchdog.state / "lock").open("w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)

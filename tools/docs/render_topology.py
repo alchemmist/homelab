@@ -11,7 +11,7 @@ import yaml
 
 def main() -> None:
     s = [
-        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2240 2120" role="img" aria-labelledby="t d"><title id="t">Socrat • infrastructure atlas</title><desc id="d">Logical map of web entrances, the home ingress VIP, six WireGuard nodes and selected service dependencies.</desc><defs><pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#273743"/></pattern><linearGradient id="panel" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#192a35"/><stop offset="1" stop-color="#101923"/></linearGradient></defs><rect width="2240" height="2120" fill="#09121b"/><rect width="2240" height="2120" fill="url(#grid)"/>"""
+        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2240 2120" role="img" aria-labelledby="t d"><title id="t">Socrat • infrastructure atlas</title><desc id="d">Per-host HTTPS selection: HOME, then Moscow, then NL. Logical map of web entrances, the home ingress VIP, six WireGuard nodes and selected service dependencies.</desc><defs><pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#273743"/></pattern><linearGradient id="panel" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#192a35"/><stop offset="1" stop-color="#101923"/></linearGradient></defs><rect width="2240" height="2120" fill="#09121b"/><rect width="2240" height="2120" fill="url(#grid)"/>"""
     ]
     w = s.append
     ice = "#77c8fc"
@@ -73,30 +73,32 @@ def main() -> None:
         label(116, y + 4, k, c)
         text(62, y + 29, v, 16)
     text(62, 481, "Lines are logical, not physical cables.", 15, grey)
-    # Internet fanout, custom cloud silhouette
-    w(
-        '<path d="M733 199 Q702 198 701 176 Q699 151 728 147 Q742 111 777 130 Q799 109 825 133 Q850 131 858 152 Q892 155 888 179 Q887 199 857 199 Z" fill="#263646" stroke="#e8b26a"/>'
-    )
-    text(743, 176, "Internet", 20, white, 700)
-    wire("M795 199 V234 H590 V267 M795 234 H1328 V267 M993 234 V267", gold, "6 6")
+    sites = yaml.safe_load(Path("deploy/public-web/entrances.yaml").read_text())["replicas"]
+    owners = yaml.safe_load(Path("ansible/inventory/group_vars/public_zone_writers.yml").read_text())["public_dns_self_ip_owners"]
+    rect(401, 146, 1154, 83, gold)
+    label(421, 172, f"PUBLIC WEB DNS   /   {len(owners)} MANAGED NAMES", gold)
+    text(421, 206, "One A per hostname", 24, white, 700)
+    text(795, 178, "socrat-4 tests HTTPS in order; first matching entrance wins.", 19)
+    text(795, 207, "No match or selector offline: retain the last decision.", 17, grey)
+    wire("M983 229 V267 M579 267 V247 H1378 V267", gold, "6 6")
     for x, k, title, rows in [
         (
             401,
-            "HOME   /   WAN2",
-            "Rotek RX-23302",
-            ["HTTP + HTTPS  →  ingress VIP", "192.168.0.250   •   keepalived"],
+            "1   /   PREFERRED",
+            "HOME · WAN2",
+            [f"ns1  /  {sites['home']['publicIP']}", "Rotek → ingress VIP 192.168.0.250"],
         ),
         (
             805,
-            "NL   /   VPS",
-            "Netherlands",
-            ["Traefik edge ingress", "Entrance node  /  socrat-2"],
+            "2   /   FIRST FALLBACK",
+            "Moscow",
+            [f"ns3  /  {sites['moscow']['publicIP']}", "Traefik Moscow  /  socrat-4"],
         ),
         (
             1200,
-            "MOW   /   VPS",
-            "Moscow",
-            ["Traefik Moscow · VPN transit", "Entrance node  /  socrat-4"],
+            "3   /   LAST FALLBACK",
+            "Netherlands",
+            [f"ns2  /  {sites['nl']['publicIP']}", "Traefik edge  /  socrat-2"],
         ),
     ]:
         rect(x, 267, 355, 124, gold)
@@ -109,14 +111,9 @@ def main() -> None:
     for x, v in [(407, "socrat-0  •  .23"), (602, "socrat-1  •  .24")]:
         rect(x, 441, 184, 39, ice)
         text(x + 12, 466, v, 17)
-    text(819, 438, "Entrance policy follows the hostname.", 21, white, 600)
-    text(
-        819,
-        469,
-        "Three sites in Git do not imply three interchangeable backends.",
-        18,
-        grey,
-    )
+    label(819, 421, "PUBLICATION   /   KNOT WRITERS ON SOCRAT-0, 1, 2, 4", gold)
+    text(819, 451, "All three authorities serve the selected A after refresh.", 20)
+    text(819, 479, "TTL 60 s; resolver caches may lag. NS, mail and VPN stay fixed.", 17, grey)
     section(42, 550, "02   COMPUTE FABRIC", mint)
     wire("M64 607 H1536", mint)
     rect(579, 585, 442, 44, mint, "#112c2a")

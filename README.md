@@ -19,6 +19,4 @@ Start with the **[Socrat Wiki](https://wiki.socrat.alchemmist.xyz/)** for the
 public documentation (in Russian). If you’re working on the cluster, start with the [operator documentation](docs/README.md):
 [what runs where](docs/platform/system-overview.md) and [how to check a change](docs/quality/README.md).
 
-[![Socrat network and platform topology](docs/platform/socrat-topology.svg)](docs/platform/socrat-topology.svg)
-
 [How to regenerate and extend the atlas](docs/platform/topology-atlas.md)

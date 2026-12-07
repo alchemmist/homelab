@@ -102,9 +102,9 @@ def test_exact_managed_names() -> None:
 
 
 @pytest.mark.parametrize(
-    ("mode", "expected"), [("self", 0), ("dual", 1), ("incomplete", 1), ("ipv6", 1)]
+    ("mode", "expected"), [("agreed", 0), ("self", 1), ("dual", 1), ("incomplete", 1), ("ipv6", 1)]
 )
-def test_cli_only_accepts_full_self_ip_observation(
+def test_cli_only_accepts_full_agreed_observation(
     monkeypatch: pytest.MonkeyPatch, mode: str, expected: int
 ) -> None:
     def observe(
@@ -113,7 +113,10 @@ def test_cli_only_accepts_full_self_ip_observation(
         rows: dict[str, dict[str, list[str] | None]] = {
             h + "/" + t: {"A": [ip], "AAAA": []} for h in names for t in ("udp", "tcp")
         }
-        if site == "nl" and mode != "self":
+        if mode != "self":
+            for key in rows:
+                rows[key] = {"A": ["109.173.40.247"], "AAAA": []}
+        if site == "nl" and mode not in {"self", "agreed"}:
             drift: dict[str, dict[str, list[str] | None]] = {
                 "dual": {"A": [ip, "192.0.2.1"], "AAAA": []},
                 "incomplete": {"A": [ip], "AAAA": None},

@@ -1,0 +1,14 @@
+[Unit]
+Description=Observe public Wishlist entrances without changing DNS
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RuntimeDirectory=wishlist-witness
+RuntimeDirectoryPreserve=yes
+ExecStart=/bin/sh -ec '/usr/local/libexec/wishlist-observe > /run/wishlist-witness/round.tmp; mv /run/wishlist-witness/round.tmp /run/wishlist-witness/round'

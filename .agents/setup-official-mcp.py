@@ -8,7 +8,6 @@ import io
 import json
 import os
 import platform
-import shlex
 import shutil
 import subprocess
 import sys
@@ -161,8 +160,14 @@ def write_viewer_credentials(ssh_host: str, folder: Path) -> None:
 
 def configure_project_files(project: Path, *, target: Path, folder: Path) -> None:
     """Install cached-path settings into an ignored project MCP config."""
-    destination = project / ".pi/mcp.json"
-    relative = ".pi/mcp.json"
+    destination = project / ".agents/local/mcp.json"
+    relative = ".agents/local/mcp.json"
+    if (
+        (project / ".agents").is_symlink()
+        or destination.parent.is_symlink()
+        or destination.is_symlink()
+    ):
+        raise ValueError("Refuse symlink project config")
     tracked = (
         subprocess.run(
             ["git", "-C", str(project), "ls-files", "--error-unmatch", relative],
@@ -183,16 +188,13 @@ def configure_project_files(project: Path, *, target: Path, folder: Path) -> Non
             "use an ignored local configuration."
         )
         raise ValueError(msg)
-    if destination.parent.is_symlink() or destination.is_symlink():
-        msg = "Refuse symlink project config"
-        raise ValueError(msg)
     if destination.exists():
         private_write(
             folder / "project-backups" / ("mcp-" + str(time.time_ns()) + ".json"),
             destination.read_bytes(),
         )
-    config = json.loads((ROOT / "deploy/mcp/examples/pi-mcp.json").read_text())
-    for server in config["mcpServers"].values():
+    config = json.loads((ROOT / ".agents/mcp.example.json").read_text())
+    for server in config["servers"].values():
         if server.get("command") == "python3":
             server["args"] = [
                 str(target / "bin" / "run-official-mcp.py")
@@ -200,11 +202,10 @@ def configure_project_files(project: Path, *, target: Path, folder: Path) -> Non
                 else arg
                 for arg in server.get("args", [])
             ]
-        for key, value in server.get("headers", {}).items():
-            server["headers"][key] = value.replace(
-                "scripts/mcp-credential.py",
-                shlex.quote(str(target / "bin" / "mcp-credential.py")),
-            )
+        for argv in server.get("headerCommands", {}).values():
+            if argv[:2] != ["python3", "scripts/mcp-credential.py"]:
+                raise ValueError("Unrecognized credential helper")
+            argv[1] = str(target / "bin" / "mcp-credential.py")
     private_write(destination, (json.dumps(config, indent=2) + "\n").encode())
     print(
         "Ignored project MCP settings updated with cached runtime paths; "
@@ -230,7 +231,7 @@ def main() -> None:
         "--configure-project",
         type=Path,
         help=(
-            "Install cached-path settings into a checkout where .pi/mcp.json remains "
+            "Install cached-path settings into a checkout where .agents/local/mcp.json remains "
             "ignored/untracked; backup first, never merge/reset tracked work"
         ),
     )
@@ -247,7 +248,7 @@ def main() -> None:
     )
     print(
         "n8n requires owner to enable Instance-level MCP; Umami requires its own "
-        "authorized API key. See docs/official-mcp.md."
+        "authorized API key. See docs/platform/agent-access/official-mcp.md."
     )
 
 

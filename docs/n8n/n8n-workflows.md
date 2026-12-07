@@ -396,7 +396,7 @@ verified ID or unambiguous name; on ambiguity, stop.
   and `tools/list`: this blocker is closed. In the local project config the Mac client
   is enabled; `search_workflows` and `get_workflow_details` are available, the server-side
   `execute_workflow` is hidden from the agent. Workflows were not executed during the check.
-  In the example `deploy/mcp/examples/pi-mcp.json` the entry is still disabled — do not carry the local
+  In the example `.agents/mcp.example.json` the entry is still disabled — do not carry the local
   enablement onto other checkouts/machines as already done.
   The exact ingress belongs to `charts/n8n/templates/access.yaml`; the UI gate is kept.
   [The MCP runbook in the wiki](../platform/agent-access/official-mcp.md) records the current state and access boundaries.

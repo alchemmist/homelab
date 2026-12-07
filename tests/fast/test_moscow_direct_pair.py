@@ -59,7 +59,8 @@ def test_private_pair_never_claims_public_or_reads_secrets() -> None:
     for proto, ports in [("tcp", {32053, 32083, 32084}), ("udp", {443, 32085, 32086})]:
         services = routes[proto]["services"]
         assert {s["loadBalancer"]["servers"][0]["address"] for s in services.values()} == {
-            "vpn-transit.vpn-transit.svc.cluster.local:" + str(p) for p in ports
+            f"vpn-transit.vpn-transit.svc.cluster.local{'.' if p in (32085, 32086) else ''}:{p}"
+            for p in ports
         }
         assert set(routes[proto]["routers"]) == set(services)
 
