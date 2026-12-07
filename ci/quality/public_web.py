@@ -1,4 +1,10 @@
-"""Compile one location-independent public replica from the reviewed app registry."""
+"""Compile one location-independent public replica from the reviewed app registry.
+
+The fleet checks read the reviewed catalog, zone and repository root
+through this module, so those are part of its import surface and are
+listed in __all__ explicitly, satisfying strict
+--no-implicit-reexport without an alias that PLC0414 rejects.
+"""
 
 import argparse
 import ipaddress
@@ -10,12 +16,9 @@ import yaml
 from ci.quality.public_web_catalog import CATALOG, ROOT, ZONE
 from services.public_entry.tls_issuance import _mapping
 
-# The fleet checks read the reviewed catalog, zone and repository root through this
-# module, so they are part of its import surface. Listed here to satisfy strict
-# --no-implicit-reexport without an alias that PLC0414 rejects.
 __all__ = ["CATALOG", "ROOT", "ZONE"]
 
-VALUES = ROOT / "charts/traefik-edge/values.yaml"  # Legacy controller migration checks only.
+VALUES = ROOT / "charts/traefik-edge/values.yaml"
 REPLICA_FIELDS = {"node", "publicIP"}
 MAX_SERIAL = 2**32
 MSG_REPLICA_INVENTORY_FIELDS = "Replica inventory may specify only node and publicIP"
@@ -27,7 +30,12 @@ MSG_MANAGED_OUTSIDE_ZONE = "Managed web host outside the authoritative zone"
 def replica_values(
     catalog: dict[str, object], instance: dict[str, object], serial: int
 ) -> dict[str, object]:
-    """Keep authority, mail and transport RRs; replace managed web A records only."""
+    """Keep authority, mail and transport RRs; replace managed web A records only.
+
+    The traefik-edge values path is read for the legacy controller
+    migration checks only, and the baseline is pure offline: the
+    live Knot publisher is never probed, written or invoked.
+    """
     if set(instance) != REPLICA_FIELDS:
         raise ValueError(MSG_REPLICA_INVENTORY_FIELDS)
     address_value = instance["publicIP"]
@@ -54,7 +62,6 @@ def replica_values(
     if any(host != ZONE and not host.endswith("." + ZONE) for host in managed):
         raise ValueError(MSG_MANAGED_OUTSIDE_ZONE)
     owners = {"@" if host == ZONE else host.removesuffix("." + ZONE) for host in managed}
-    # Pure offline baseline. Never probe, write or invoke the live Knot publisher.
     home_up = True
     vps_up = True
     zone = runpy.run_path(str(ROOT / "ansible/scripts/public_dns_zone.py"))["render"](
