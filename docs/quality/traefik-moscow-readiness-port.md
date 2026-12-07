@@ -108,3 +108,40 @@ Reproduce (offline):
 python3 -m ci.quality.charts            # 1 readiness-port finding
 pytest tests/fast/test_moscow_direct_pair.py # proves "ports" not in c is required
 ```
+
+## The companion `no-liveness-probe` is not fixable either
+
+`make manifests` also reports one `kube-linter-no-liveness-probe` on the same
+container. It looks like the cheap win in this file: the sibling `traefik-moscow`
+controller in the *same chart* already probes `/ping` on its `health` port, so the
+ping handler is evidently present in the pinned image
+(`rancher/mirrored-library-traefik@sha256:aa942a…`, Traefik 3.7.19). I built and
+ran the three candidate fixes against that image and the deployed arg set
+(`providers.file.directory=/entry`, three entrypoints, `hostNetwork`, read-only
+root) instead of reasoning about them. All three are net-zero or worse.
+
+| liveness shape | measured result |
+| --- | --- |
+| `httpGet /ping` on the already-bound loopback entrypoint `websecure` (`127.0.0.1:49544`) | `wget 127.0.0.1:49544/ping` returns `OK` in a live container, so the probe is *correct* — but it clears `no-liveness-probe` and adds one `liveness-port`: 752 → **752**, and declaring `containerPort: 49544` is barred by the same `test_moscow_direct_pair.py` invariant quoted above |
+| native exec probe `traefik healthcheck` | exits 1 unless `--ping` is enabled; enabling `--ping` on `websecure` does **not** green the exec probe, because it dials the `traefik` entrypoint, not the one you pointed `--ping.entrypoint` at |
+| `--ping=true` alone (default `traefik` entrypoint) | greens the exec probe but opens an extra `:8080` **host** listener (`wget 127.0.0.1:8080/ping` → `OK`) — a new attack surface on a public ingress node the chart deliberately does not open |
+
+So the finding cannot be closed without either swapping one kube-linter finding
+for another (and breaking the `ports`-absent invariant), or adding a host listener
+the chart intentionally keeps shut.
+
+The liveness question is also already answered outside the pod by a stronger
+signal than an in-process `/ping`. `tools/watchdog/runtime/direct_sockets.py`
+grants ownership only when it sees **exactly one** `SANDBOX_READY`
+`moscow-direct-owner` pod, and `tools/watchdog/runtime/relay.py` refuses to release
+the CNI permit while any direct sandbox "remains eligible to bind". Those compare
+the same socket readiness dials, but against the pair contract and the owner
+permit, so a half-live Traefik that answers `/ping` while its routed backends are
+down cannot fool them. That is the acceptance test. A liveness probe would only add
+restart pressure to a single-replica `hostNetwork` Deployment that owns public
+ports on `socrat-4`, where one needless restart drops every socket on the node.
+
+Disposition, same as readiness: **accept, do not edit, do not suppress.**
+Reproduce the net-zero claim offline: add `livenessProbe.httpGet` `/ping` on
+`49544`, then `python3 -m ci.quality.charts` reports `no-liveness-probe: 0`,
+`liveness-port: 1`, total still 752.
