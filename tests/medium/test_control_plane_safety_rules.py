@@ -64,7 +64,10 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
                 },
             ]
         )
-        for n in (0, 2, 4)[:voters]:
+        voter_ids = (0, 2, 4)
+        assert 0 <= voters <= len(voter_ids)
+        assert not stale or voters == len(voter_ids), "staleness fixture requires the third voter"
+        for n in voter_ids[:voters]:
             series.append(
                 {
                     "series": f'etcd_server_has_leader{{job="kube-etcd",node="socrat-{n}"}}',
