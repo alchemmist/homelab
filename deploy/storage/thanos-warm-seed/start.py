@@ -69,7 +69,10 @@ class SeedJob(Resource):
 
 
 def kube(*args: str, data: str | None = None) -> str:
-    """Run one reviewed kubectl call and require it to exit zero."""
+    """Run one reviewed kubectl call and require it to exit zero.
+
+    Errors carry no capability paths.
+    """
     p = subprocess.run(
         ["kubectl", "--context=Socrat", "-n", NS, *args],
         input=data,
@@ -79,7 +82,7 @@ def kube(*args: str, data: str | None = None) -> str:
         check=False,
     )
     if p.returncode:
-        raise RuntimeError("kubectl failed: " + str(args[:2]))  # no capability paths in errors
+        raise RuntimeError("kubectl failed: " + str(args[:2]))
     return p.stdout
 
 
