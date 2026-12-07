@@ -1,7 +1,12 @@
 """Native OIDC operator BFF, isolated from worker machine credentials.
 
 Only verified opaque server sessions authorize; caller identity headers are ignored.
+The container listens on every interface, but the published name is the only Host
+accepted; that pod listener is the reviewed S104 exemption, and the edge admits one
+Host name.
 Only fixed bounded backend routes; no cookie, OIDC token or worker token forwarding.
+Existing open tabs may still use the old /queue/api routes until their next reload,
+so those redirects keep answering.
 """
 
 from __future__ import annotations
@@ -37,7 +42,6 @@ ROUTES = {
     "/api/cancel-batch": "/operator/queue/cancel-batch",
     "/api/list": "/operator/queue/list",
     "/api/cancel": "/operator/queue/cancel",
-    # Existing open tabs may still use the old API until their next reload.
     "/queue/api/list": "/operator/queue/list",
     "/queue/api/cancel": "/operator/queue/cancel",
 }
@@ -60,8 +64,6 @@ BUSY_HEADERS = (
 HOST = "spi.socrat.alchemmist.xyz"
 UPSTREAM_HOST = "spi-triage.automation.svc.cluster.local"
 UPSTREAM_PORT = 8080
-# The container listens on every interface; the published name is the only Host accepted.
-# The pod listener itself is the reviewed S104 exemption: the edge admits one Host name.
 LISTENER_ADDRESS = ("0.0.0.0", 8080)
 HTTP_OK = 200
 HTTP_BAD_REQUEST = 400
@@ -266,8 +268,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send(auth, json.dumps({"code": code}).encode())
 
     def upstream_failure(self, reason: str) -> None:
-        """Report one unavailable worker with one opaque 502."""
-        # Never log URLs, cookies, request/response bodies or exception text.
+        """Report one unavailable worker with one opaque 502.
+
+        URLs, cookies, request/response bodies and exception text are
+        never logged.
+        """
         LOGGER.warning("queue_upstream_unavailable reason=%s", reason)
         self.send(HTTP_BAD_GATEWAY, b'{"code":"QUEUE_UNAVAILABLE"}')
 
@@ -380,9 +385,12 @@ class Server(http.server.ThreadingHTTPServer):
 
     @override
     def process_request(self, request: _RequestType, client_address: _RetAddress) -> None:
-        """Admit the connection, or answer 503 in-band before dropping the socket."""
+        """Admit the connection, or answer 503 in-band before dropping the socket.
+
+        Closing without an HTTP response would become a misleading
+        proxy 502, so the busy answer is sent before the drop.
+        """
         if not self.slots.acquire(blocking=False):
-            # Closing without an HTTP response becomes a misleading proxy 502.
             response = busy_response()
             LOGGER.warning("queue_frontend_busy")
             try:
