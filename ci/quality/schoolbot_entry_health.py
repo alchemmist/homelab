@@ -44,7 +44,10 @@ def healthy(status: int, content_type: str, body: bytes) -> bool:
 
 
 def response_healthy(resp: http.client.HTTPResponse) -> bool:
-    """Do not accept a valid-looking JSON prefix of a truncated response."""
+    """Do not accept a valid-looking JSON prefix of a truncated response.
+
+    A short read is not accepted when more body bytes follow.
+    """
     length = resp.getheader("Content-Length")
     if length is not None and (
         not length.isascii()
@@ -56,7 +59,7 @@ def response_healthy(resp: http.client.HTTPResponse) -> bool:
         return False
     body = resp.read(LIMIT + 1)
     if length is None and len(body) <= LIMIT and resp.read(1):
-        return False  # Do not accept a short read when more body bytes follow.
+        return False
     if length is not None and len(body) != int(length):
         return False
     return healthy(resp.status, resp.getheader("Content-Type", ""), body)
