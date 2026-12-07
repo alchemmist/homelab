@@ -1,4 +1,18 @@
-"""Bounded native four-host metrics canary. Never targets production ingestion."""
+"""Bounded native four-host metrics canary. Never targets production ingestion.
+
+Bounded canary constants and their guarantees: OTLP_BACKEND_PORT is the
+OTLP gRPC port the receiver binds on the backend host only, never 0.0.0.0;
+SCRAPE_CONTRACT_MAX_AGE is the largest tolerated clock skew (seconds) on the
+native scrape-contract stamp; NATIVE_AGENT_COUNT is the number of distinct
+native host agents the canary must observe together; AGENT_CONVERGENCE_SAMPLES
+is the count of consecutive stable observations required before accepting
+agent convergence; AGENT_FRESHNESS_MAX_AGE is the upper bound (seconds) on
+an individual host-agent freshness age value; AGENT_POLL_INTERVAL is the
+poll interval (seconds) between agent convergence observations;
+TELEMETRY_PHASE_BUDGET is the wall-clock budget (seconds) for one telemetry
+convergence phase; TELEMETRY_QUEUE_SETTLE is the minimum settle time
+(seconds) before an await-queued size is trusted.
+"""
 
 from __future__ import annotations
 
@@ -46,21 +60,13 @@ Phase = Literal[
     "cleanup",
 ]
 
-# OTLP gRPC port the receiver binds on the backend host only, never 0.0.0.0.
 OTLP_BACKEND_PORT = 43170
-# Largest tolerated clock skew (seconds) on the native scrape-contract stamp.
 SCRAPE_CONTRACT_MAX_AGE = 900
-# Number of distinct native host agents the canary must observe together.
 NATIVE_AGENT_COUNT = 4
-# Consecutive stable observations required before accepting agent convergence.
 AGENT_CONVERGENCE_SAMPLES = 3
-# Upper bound (seconds) on an individual host-agent freshness age value.
 AGENT_FRESHNESS_MAX_AGE = 15
-# Poll interval (seconds) between agent convergence observations.
 AGENT_POLL_INTERVAL = 5
-# Wall-clock budget (seconds) for one telemetry convergence phase.
 TELEMETRY_PHASE_BUDGET = 60
-# Minimum settle time (seconds) before an await-queued size is trusted.
 TELEMETRY_QUEUE_SETTLE = 12
 
 
@@ -338,10 +344,13 @@ def telemetry(_root: Path) -> dict[str, float]:
 
 
 def classify_shutdown_replay(text: str) -> Doc:
-    """Account shutdown send errors against items replayed from the queue."""
-    # Pinned upstream 0.164 logs every Send error as "Dropping data", but
-    # persistent_queue.onDone retains IsShutdownErr items for startup replay.
-    # Never exempt generic send failures or merely trust the log wording.
+    """Account shutdown send errors against items replayed from the queue.
+
+    Pinned upstream 0.164 logs every Send error as "Dropping data", but
+    persistent_queue.onDone retains IsShutdownErr items for startup replay.
+    Generic send failures are never exempted and the log wording is never
+    merely trusted.
+    """
     shutdown, unexpected, replayed = 0, 0, 0
     storage_errors = 0
     for line in text.splitlines():
@@ -637,11 +646,14 @@ def outage_proof_phase(root: Path, request: Doc, result: Result) -> None:
 
 
 def cleanup_phase(root: Path, _request: Doc, result: Result) -> None:
-    """Stop every owned service and remove the temporary credentials."""
+    """Stop every owned service and remove the temporary credentials.
+
+    Credentials are cleaned up only after an explicit all-agent barrier and
+    a backend-last stop.
+    """
     labels = ["agent", "exporter"] + (
         ["gateway", "prometheus"] if socket.gethostname() == "socrat-1" else []
     )
-    # Cleanup credentials only after an explicit all-agent barrier and backend-last stop.
     states = [
         command(["systemctl", "show", unit(root, name), "-p", "MainPID", "--value"]).strip()
         for name in labels
