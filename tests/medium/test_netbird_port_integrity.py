@@ -87,6 +87,8 @@ def _named_ports(workload: Doc) -> dict[str, object]:
         for port in _ports(container):
             name = port.get("name")
             if isinstance(name, str):
+                assert name not in named, f"duplicate Pod port name: {name}"
+
                 named[name] = port.get("containerPort")
     return named
 
