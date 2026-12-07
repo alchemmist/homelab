@@ -1,4 +1,8 @@
-"""Report Prometheus data disk allocation per Thanos block directory."""
+"""Report Prometheus data disk allocation per Thanos block directory.
+
+A compactor may rename a file while walking; the last complete
+sample is kept in that case.
+"""
 
 import os
 import time
@@ -114,7 +118,6 @@ def main() -> None:
     output = os.environ.get("OUTPUT", "/textfile/socrat-metrics-disk.prom")
     interval = int(os.environ.get("INTERVAL_SECONDS", "30"))
     while True:
-        # A compactor renamed a file while walking. Keep the last complete sample.
         with suppress(FileNotFoundError):
             write(output, render(node, rows(host_root)))
         time.sleep(interval)
