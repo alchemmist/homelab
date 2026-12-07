@@ -3,6 +3,10 @@
 Only opaque, host-only session IDs reach the browser. Code/PKCE/client credentials
 and tokens stay server-side. Sessions never outlive the verified ID token (5min
 in Socrat); restart invalidates them. No email linking or local password login.
+PyJWT is imported only when present, as it ships in the pinned release image.
+Duplicate security cookies are rejected outright rather than letting a parser
+choose one, and each code/state gets exactly one attempt even on ambiguous
+upstream failure.
 """
 
 import base64
@@ -29,7 +33,7 @@ from types import ModuleType
 from typing import IO, NoReturn, Protocol, Self, cast, override
 
 JWT: ModuleType | None = None
-if importlib.util.find_spec("jwt") is not None:  # PyJWT ships in the pinned release image.
+if importlib.util.find_spec("jwt") is not None:
     import jwt
 
     JWT = jwt
@@ -153,7 +157,6 @@ def cookie_value(headers: Message, name: str) -> str | None:
     values = headers.get_all("Cookie", [])
     if len(values) != SINGLE_VALUE or len(values[0]) > COOKIE_BYTES:
         return None
-    # Reject duplicate security cookies, rather than letting a parser choose one.
     pairs = [
         part.strip().split(COOKIE_SEPARATOR, NAME_VALUE_PARTS) for part in values[0].split(";")
     ]
@@ -250,8 +253,12 @@ class OIDC:
         return cls(**value)
 
     def _request(self, method: str, url: str, data: bytes | None = None) -> Claims:
-        """Fetch one fixed metadata-derived endpoint with a hard response bound."""
-        # Endpoints are fixed by discovery() below, never caller/token supplied.
+        """Fetch one fixed metadata-derived endpoint with a hard response bound.
+
+        Endpoints are fixed by discovery(), never caller or token
+        supplied, and an ambiguous token exchange is never retried nor
+        are IdP responses exposed.
+        """
         headers: dict[str, str] = dict(ACCEPT_JSON)
         if data is not None:
             headers["Content-Type"] = FORM_CONTENT_TYPE
@@ -266,7 +273,6 @@ class OIDC:
             return cast("Claims", json.loads(raw))
         except urllib.error.HTTPError as error:
             error.close()
-            # Never retry an ambiguous token exchange or expose IdP responses.
             if method == POST_GRANT and error.code in REJECTED_CODES:
                 raise Rejected from None
             raise Unavailable from None
@@ -354,7 +360,10 @@ class OIDC:
         )
 
     def finish(self, query: str, headers: Message) -> str:
-        """Exchange one verified callback for a session and return its cookie."""
+        """Exchange one verified callback for a session and return its cookie.
+
+        A code/state gets one attempt even on ambiguous upstream failure.
+        """
         if len(query) > MAX_PARAM_BYTES:
             raise Rejected
         try:
@@ -383,7 +392,6 @@ class OIDC:
                 or not secrets.compare_digest(binding, cast("str", pending["binding"]))
             ):
                 raise Rejected
-            # A code/state gets one attempt even on ambiguous upstream failure.
             del self.pending[state]
         if not self.slots.acquire(blocking=False):
             raise Unavailable
