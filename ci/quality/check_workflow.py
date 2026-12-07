@@ -45,13 +45,15 @@ def check_actions(names: list[str]) -> tuple[list[Finding], int]:
 
 
 def _suppression_offset(source: str, script: yaml.ScalarNode, token: tokenize.TokenInfo) -> int:
-    """Offset one noqa comment inside its YAML scalar, folding-aware."""
+    """Offset one noqa comment inside its YAML scalar, folding-aware.
+
+    Folding/quoting can remove physical newlines. If the comment has a
+    unique verbatim spelling inside this scalar, its source line is
+    reported; escaped/ambiguous spellings can only be attributed
+    reliably to the scalar as a whole.
+    """
     if script.style == "|":
         return token.start[0]
-    # Folding/quoting can remove physical newlines. If the comment has a
-    # unique verbatim spelling inside this scalar, report its source line.
-    # Escaped/ambiguous spellings can only be attributed reliably to the
-    # scalar as a whole.
     raw = source[script.start_mark.index : script.end_mark.index]
     comment = token.string.rstrip()
     return raw[: raw.index(comment)].count("\n") if raw.count(comment) == 1 else 0
@@ -76,7 +78,13 @@ def _default_shell(mapping: dict[str, yaml.Node], fallback: str) -> str:
 
 
 def python_directive_lines(source: str) -> set[int]:
-    """Find noqa comment tokens in Python run steps, not YAML prose or shell data."""
+    """Find noqa comment tokens in Python run steps, not YAML prose or shell data.
+
+    Inside a folded/quoted scalar the same folding-aware offsetting as
+    `_suppression_offset` applies: a unique verbatim comment spelling is
+    attributed to its source line, while escaped/ambiguous spellings are
+    only attributable to the scalar as a whole.
+    """
     document = _fields(yaml.compose(source, Loader=yaml.SafeLoader))
     lines = set()
     for job in _fields(document.get("jobs")).values():
@@ -100,10 +108,6 @@ def python_directive_lines(source: str) -> set[int]:
                     if script.style == "|":
                         offset = token.start[0]
                     else:
-                        # Folding/quoting can remove physical newlines. If the
-                        # comment has a unique verbatim spelling inside this scalar,
-                        # report its source line. Escaped/ambiguous spellings can
-                        # only be attributed reliably to the scalar as a whole.
                         raw = source[script.start_mark.index : script.end_mark.index]
                         comment = token.string.rstrip()
                         offset = (
