@@ -270,7 +270,11 @@ def _request(
 
 
 def _require_key_state(request: ApiRequester, token: str, master: str) -> None:
-    """Require the existing key restricted to metrics and still enforced."""
+    """Require the existing key restricted to metrics and still enforced.
+
+    A missing key is a prerequisite failure, never authorization to
+    generate one.
+    """
     status, info = request(
         "/key/info?" + urllib.parse.urlencode({"key": token}),
         credential=master,
@@ -296,9 +300,12 @@ def verify(
     runner: ClusterRunner | None = None,
     opener: UrlOpener | None = None,
 ) -> bool:
-    """Execute the verify operation."""
-    # subprocess.run and the urllib opener accept more than this tool ever
-    # asks of them, so the seam narrows the stdlib view to the reviewed shape.
+    """Execute the verify operation.
+
+    subprocess.run and the urllib opener accept more than this tool
+    ever asks of them, so the seam narrows the stdlib view to the
+    reviewed shape.
+    """
     active_runner: ClusterRunner = cast("ClusterRunner", subprocess.run)
     active_opener: UrlOpener = cast("UrlOpener", urllib.request.build_opener(NoRedirect()).open)
     if runner is not None:
@@ -323,7 +330,6 @@ def verify(
     service = get(args.namespace, "service", args.release)
     base = _require_base_url(service)
 
-    # Missing key is a prerequisite failure, never authorization to generate one.
     metrics_secret = get(args.namespace, "secret", args.secret)
     token = decode_secret(metrics_secret, API_KEY_FIELD)
     master_secret = get(args.namespace, "secret", ref["name"])
@@ -352,7 +358,11 @@ def verify(
 
 
 def main() -> None:
-    """Execute the main operation."""
+    """Execute the main operation.
+
+    HTTP/key-info errors may contain a token in their URL, so they
+    are never echoed.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--namespace", required=True)
     parser.add_argument("--release", required=True)
@@ -368,7 +378,6 @@ def main() -> None:
     try:
         verify(args)
     except Exception:
-        # HTTP/key-info errors may contain a token in their URL. Never echo them.
         msg = PRIVATE_FAILURE_SUMMARY
         raise SystemExit(msg) from None
     print("changed=false")
