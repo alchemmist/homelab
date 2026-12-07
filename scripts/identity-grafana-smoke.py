@@ -2,6 +2,10 @@
 """Explicit acceptance test: temporary observer, real MFA/OIDC, then fixture cleanup.
 
 Run from the owner Mac with private DNS/WireGuard. Never tests as the real owner.
+Challenge data, TOTP secrets and OAuth parameters stay in memory.
+The private gateway intentionally strips Basic Authorization, so
+cleanup uses the internal service from the owner node, not a change
+to gateway policy.
 """
 
 from __future__ import annotations
@@ -185,7 +189,6 @@ try:
             for _inner in range(12):
                 component = challenge.get("component")
                 kind = challenge.get("type")
-                # Challenge data, TOTP secrets and OAuth parameters stay in memory.
                 if kind == "redirect" or component == "xak-flow-redirect":
                     target = urllib.parse.urljoin(base, _field(challenge, "to"))
                     break
@@ -265,8 +268,6 @@ try:
 finally:
     admin("DELETE", "core/users/" + str(user_pk) + "/")
     print("Temporary Authentik acceptance identity removed")
-    # The private gateway intentionally strips Basic Authorization. Cleanup uses
-    # the internal service from the owner node, not a change to gateway policy.
     import subprocess
 
     cleanup = """import base64,json,os,subprocess,urllib.request
