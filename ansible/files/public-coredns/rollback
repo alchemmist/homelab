@@ -3,6 +3,10 @@ set -eu
 state=/var/lib/public-dns-cutover
 cd "$state"
 test -f prepared
+if ! command -v knotd >/dev/null; then
+    printf '%s\n' 'Restore the reviewed offline Knot package and configuration before rollback.' >&2
+    exit 1
+fi
 systemctl stop public-dns-refresh.timer
 systemctl start --wait public-dns-refresh.service || true
 systemctl disable --now public-coredns.service

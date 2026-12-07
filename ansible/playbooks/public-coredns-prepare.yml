@@ -67,7 +67,7 @@
         src: ../files/public-coredns/{{ item }}
         dest: "{{ install_dir }}/{{ item }}"
         mode: "{{ '0755' if item == 'start-on-address' else '0700' }}"
-      loop: [start-on-address, cutover, rollback]
+      loop: [start-on-address, cutover, rollback, retire-knot]
     - name: Configure exact public listener and existing NL transit socket
       ansible.builtin.copy:
         dest: /etc/public-coredns/Corefile
