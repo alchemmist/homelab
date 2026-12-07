@@ -41,7 +41,20 @@ spec:
         image: {{ include "monori.image" .Values.images.sync }}
         imagePullPolicy: IfNotPresent
         env: [{ name: MONORI_CONNECTOR_DEBUG, value: "1" }]
-        ports: [{ name: http, containerPort: 8010 }]
+        ports: [{ name: http, containerPort: {{ $.Values.syncHealthPort }} }]
+        # The same check upstream deploy/docker-compose.yml runs for `sync`; it was
+        # never ported to Kubernetes, so a sync pod that came back without its
+        # restored connector data had no probe to catch it.
+        readinessProbe:
+          httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
+          initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
+          periodSeconds: 10
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
+          initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
+          periodSeconds: 30
+          timeoutSeconds: 3
         volumeMounts: [{ name: data, mountPath: /app/data }]
       volumes:
       - name: data
@@ -131,13 +144,29 @@ spec:
               key: client-secret
               optional: true
         {{- end }}
-        ports: [{ name: http, containerPort: 8000 }]
+        ports: [{ name: http, containerPort: {{ $.Values.backHealthPort }} }]
         volumeMounts:
         - {name: data, mountPath: /app/data}
         {{- if .Values.postgresEnabled }}
         - {name: pg-ca, mountPath: /pg-ca, readOnly: true}
-        readinessProbe: {tcpSocket: {port: 8000}, periodSeconds: 4}
         {{- end }}
+        # Upstream deploy/docker-compose.yml health-checks `back` with a 2s GET of
+        # /openapi.json; the chart only ever had a TCP readiness probe, and only in
+        # the postgresEnabled branch, so the SQLite path shipped with no probe at all.
+        # /openapi.json is served by FastAPI unconditionally and answers only once the
+        # app is really dispatching, unlike a TCP check that passes while the process
+        # is still importing. Deliberately not /api/snapshot: that runs a finance
+        # database query on every kubelet poll.
+        readinessProbe:
+          httpGet: {path: {{ $.Values.backHealthPath }}, port: {{ $.Values.backHealthPort }}}
+          initialDelaySeconds: {{ $.Values.backInitialDelaySeconds }}
+          periodSeconds: 10
+          timeoutSeconds: 3
+        livenessProbe:
+          httpGet: {path: {{ $.Values.backHealthPath }}, port: {{ $.Values.backHealthPort }}}
+          initialDelaySeconds: {{ $.Values.backInitialDelaySeconds }}
+          periodSeconds: 30
+          timeoutSeconds: 3
       volumes:
       {{- if .Values.postgresEnabled }}
       - {name: pg-ca, configMap: {name: pg-common-ca}}
@@ -171,4 +200,18 @@ spec:
       - name: front
         image: {{ include "monori.image" .Values.images.front }}
         imagePullPolicy: IfNotPresent
-        ports: [{ name: http, containerPort: 8000 }]
+        ports: [{ name: http, containerPort: {{ $.Values.frontProbePort }} }]
+        # Unlike back and sync, the front image exposes no health route and answers
+        # GET / from a catch-all SPA fallback, so an HTTP probe would report healthy
+        # with a broken bundle and would 404 outright whenever STATIC_DIR is absent.
+        # TCP is the most truthful check available without an upstream image change.
+        readinessProbe:
+          tcpSocket: {port: {{ $.Values.frontProbePort }}}
+          initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
+          periodSeconds: 10
+          timeoutSeconds: 3
+        livenessProbe:
+          tcpSocket: {port: {{ $.Values.frontProbePort }}}
+          initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
+          periodSeconds: 30
+          timeoutSeconds: 3

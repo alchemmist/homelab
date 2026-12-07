@@ -8,6 +8,17 @@ hostPath: /srv/monori
 secretName: monori-env
 oidc:
   enabled: false
+# Health wiring, matching upstream deploy/docker-compose.yml wherever the image
+# actually exposes a health route. See charts/monori/templates/deployment.yaml.
+backHealthPath: /openapi.json
+backHealthPort: 8000
+backInitialDelaySeconds: 15
+syncHealthPath: /health
+syncHealthPort: 8010
+syncInitialDelaySeconds: 10
+# front ships no health route at all, so it only gets a TCP probe on this port.
+frontProbePort: 8000
+frontInitialDelaySeconds: 5
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/homelab/monori
