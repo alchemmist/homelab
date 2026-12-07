@@ -1,5 +1,6 @@
 ---
-- ansible.builtin.import_playbook: public-coredns-prepare.yml
+- name: Install the pinned CoreDNS runtime
+  ansible.builtin.import_playbook: public-coredns-prepare.yml
 
 - name: Restore one commissioned authoritative writer
   hosts: public_zone_writers
