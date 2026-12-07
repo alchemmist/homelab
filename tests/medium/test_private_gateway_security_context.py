@@ -107,8 +107,9 @@ def test_writable_emptydir_is_mounted_at_the_relocation_dir() -> None:
     pod = _pod(_daemon_set(_rendered()))
     container = _container(pod)
 
-    mounts = {m["name"]: m["mountPath"] for m in container["volumeMounts"]}
-    assert mounts.get("nginx-writable") == WRITABLE_DIR, mounts
+    mount = next(m for m in container["volumeMounts"] if m["name"] == "nginx-writable")
+    assert mount["mountPath"] == WRITABLE_DIR
+    assert not mount.get("readOnly", False)
 
     volumes = {v["name"]: v for v in pod["volumes"]}
     assert "nginx-writable" in volumes, sorted(volumes)
