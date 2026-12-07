@@ -91,9 +91,12 @@ def sdk_environment() -> "dict[str, str]":
 
 
 def environment_matches(entry: object, name: str, value: str) -> bool:
-    """Check one live EnvVar against the canonical default representation."""
-    # Kubernetes omits explicit empty EnvVar.value in its API representation.
-    # Accept only that exact canonical default, never valueFrom or other fields.
+    """Check one live EnvVar against the canonical default representation.
+
+    Kubernetes omits an explicit empty EnvVar.value in its API
+    representation; only that exact canonical default is accepted,
+    never valueFrom or other fields.
+    """
     return entry == {"name": name, "value": value} or (value == "" and entry == {"name": name})
 
 
