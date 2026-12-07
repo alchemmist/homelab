@@ -39,7 +39,7 @@ PINS = {
     "openhands": "e23fc87599cfcddf6cf621dcb1209ce2ad0b028b4b44b07296e3d7feca317401",
     "spi-triage": "e073ecff868b0dc9a3efddd76c2447c9e720e917e39894fa0a09a91f7faab779",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
-    "rancher": "0d29c2dd71d477fb60601f99746689d7ea43d34fe17abc40046cc2ebb9c0826f",
+    "rancher": "1393a8a9b3b184ce44fc9eab28bb9ca27b374cdb594a0db93c0e7719a7c6f7d0",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
     # Both containers in syncthing-browser-oidc ran with no resources block, so
     # kube-linter read their effective request as zero and reported
