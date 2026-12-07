@@ -88,7 +88,14 @@ def _keyed_values(expression: object) -> tuple[object, object, list[object]] | N
 
 
 def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> None:
-    """CNPG creates these Pods; role changes must move metrics endpoints, not policy scope."""
+    """CNPG creates these Pods; role changes must move metrics endpoints, not policy scope.
+
+    CNPG's documented Pod labels are cnpg.io/cluster and
+    cnpg.io/instanceRole; promotions are modeled by changing only the
+    primary role, as the operator does, which transfers the metrics
+    endpoint without changing the ingress policy. Commit 77c83ffd
+    retired the standalone async standby and its inbound peer grant.
+    """
     objects = _render()
     services = {
         view(obj["metadata"])["name"]: obj for obj in objects if obj.get("kind") == "Service"
@@ -138,8 +145,6 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
     pgadmin_spec = view(services["pgadmin"]["spec"])
     assert pgadmin_spec["selector"] == {"app": "pgadmin"}
 
-    # CNPG's documented Pod labels: cnpg.io/cluster and cnpg.io/instanceRole.
-    # Model promotions by changing only the primary role, as the operator does.
     for cluster in ("pg-common", "pg-critical"):
         policy = view(policies[f"{cluster}-ingress"]["spec"])
         selected_by_policy = view(policy["podSelector"])
@@ -152,7 +157,6 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
             pod = {"cnpg.io/cluster": cluster, "cnpg.io/instanceRole": role}
             assert _matches(selected_by_policy, pod)
             assert _matches(selector, pod) is (role == "primary")
-        # Promoting a standby transfers the metrics endpoint without changing ingress policy.
         promoted = {"cnpg.io/cluster": cluster, "cnpg.io/instanceRole": "primary"}
         assert _matches(selector, promoted)
         assert _matches(selected_by_policy, promoted)
@@ -160,7 +164,6 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
     internal = {"cnpg.io/cluster": "pg-internal", "cnpg.io/instanceRole": "primary"}
     internal_spec = view(policies["pg-internal-ingress"]["spec"])
     assert _matches(view(internal_spec["podSelector"]), internal)
-    # 77c83ffd retired the standalone async standby and its inbound peer grant.
     assert all(view(obj["metadata"])["name"] != "pg-critical-async" for obj in objects)
     critical = entries(view(policies["pg-critical-ingress"]["spec"])["ingress"])
     assert not any(
@@ -171,7 +174,11 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
 
 
 def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
-    """Render regressions guard the explicit namespaces, labels, and ports for real clients."""
+    """Render regressions guard the explicit namespaces, labels, and ports for real clients.
+
+    The permitted probe workload is owned by the monitoring-k3s
+    chart, not this one.
+    """
     objects = _render()
     policies = {
         view(obj["metadata"])["name"]: obj for obj in objects if obj.get("kind") == "NetworkPolicy"
@@ -215,7 +222,6 @@ def test_database_client_and_probe_policy_peers_remain_narrow() -> None:
     assert view(peer["podSelector"])["matchLabels"] == {"app": "monitoring-service-probes"}
     assert view(entries(probe["ingress"])[0])["ports"] == [{"port": 5432, "protocol": "TCP"}]
 
-    # The permitted probe workload is owned by the monitoring-k3s chart, not this one.
     monitor = _render(
         ROOT / "charts/monitoring-k3s",
         release="monitoring-k3s",
