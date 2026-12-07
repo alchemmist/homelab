@@ -118,9 +118,12 @@ The open question was framed as "move the NetBird dashboard to 8080". That frami
 understates the scope but overstates how fixable the neighbours are, and the
 correction matters more than the count.
 
-`traefik-edge` and `vpn-transit` are on this same list, so a NetBird-only answer
-leaves 9 of the 11 entries in place. But neither of those is a free move, and both
-are argued out in [manifest-cross-render-sweep.md](manifest-cross-render-sweep.md):
+`traefik-edge` (the public listener) and `vpn-transit` bind privileged **host**
+ports; `rancher`, `socrat-home` and `netbird` expose privileged **container**
+ports with no host binding. All six are on the same `privileged-ports` rule, so a
+NetBird-only answer leaves 9 of the 11 entries in place, and the two real
+host-port moves are argued out in
+[manifest-cross-render-sweep.md](manifest-cross-render-sweep.md):
 
 - `traefik-edge` binds 80 and 443 with `containerPort` and `hostPort` rendered from
   the *same* values (`charts/traefik-edge/templates/deployment.yaml:88-95`, from
@@ -147,17 +150,22 @@ Refinement on NetBird specifically, verified by rendering `charts/netbird` with
 `deploy/netbird/values.yaml`: the two netbird findings (`dashboard`, `server`) are
 **not** `hostPort` bindings. Neither container sets a `hostPort` (the render has zero
 `hostPort` fields) and both are `hostNetwork: false`; the rule fires on
-`containerPort: 80` (port name `http`). So netbird raises a *different* question from
-the other five, which do bind privileged host ports - netbird is only exposing a
-privileged *container* port. `charts/netbird` is a first-party chart (`type:
+`containerPort: 80` (port name `http`). Only `traefik-edge` and `vpn-transit` bind
+privileged *host* ports; `rancher` (vendored) and `socrat-home` are also
+container-port findings, so netbird shares the question with those two rather than
+being the lone container-port case. `charts/netbird` is a first-party chart (`type:
 application`, no subchart dependency), and the dashboard's `containerPort: 80` is
 declared inline in `deploy/netbird/values.yaml` (dashboard container, port name
 `http`, with the HTTP probe also on `80`), so it *is* editable in-repo. But it is not
 the one-value "move to 8080" the original framing implied: the `netbirdio/dashboard`
 image binds 80 internally, so a move must change the containerPort, the HTTP probe, and
 the Service `targetPort` together and confirm the image can be told to listen
-elevated. It is the *most* tractable of the six because no client or public contract is
-attached, not a free change.
+elevated. A named `targetPort: http` follows the rename, but the
+`deny-cluster-signup` NetworkPolicy in the same file allows TCP `80` to these pods
+both from the identity-namespace `netbird-edge-forwarder` and from fixed ipBlocks, so
+that policy's port must move too or an enforcing CNI will drop the forwarder once the
+listener changes. It is the *most* tractable of the six because no client or public
+contract is attached, not a free change.
 
 Correction note: an earlier draft of this page asserted that `traefik-edge` declared
 `ports: 8000/8443` against `hostPort: 80/443`. That was wrong - I had misattributed
@@ -229,8 +237,17 @@ exact-identity `secret-false-positives.json` allow-list is never consulted here 
 its manifests count is permanently `0 reviewed matches`. So the `env-value-from` half
 (104) is a harness-scope artifact with no annotation/waiver mechanism available, and the
 `read-secret-from-env-var` half (125) is a genuine, accepted application design choice with
-the same absence of a waiver.
-The only real exits are (a) and (b); they should not be dispositioned as one bucket, and
+the same absence of a waiver. One per-container exception worth recording: Grafana's
+`GF_DATABASE_PASSWORD` reaches the pod through `envValueFrom.secretKeyRef`
+(`deploy/grafana/values.yaml:23`), yet its own vendored chart documents a file-provider
+alternative (`charts/grafana/.../README.md:109,116`, `GF_DATABASE_PASSWORD__FILE` +
+`$__file{...}`) that the chart already uses elsewhere for the Postgres CA. Swapping
+that one reference is a values-only change that drops a single
+`read-secret-from-env-var` entry without touching the harness or upstream code - it
+clears one of the 125, not the class. The same `secretKeyRef` keeps the
+`env-value-from` entry for Grafana, because the `grafana-postgres` Secret is created
+outside the chart and is still unresolvable at single-chart render scope.
+The only real exits for the class remain (a) and (b); they should not be dispositioned as one bucket, and
 neither can be resolved by suppressing the scanner.
 
 ## `unset-cpu/memory-requirements` is a real single authority, verified
