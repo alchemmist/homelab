@@ -1,4 +1,19 @@
-"""Run the telemetry real-source canary against explicit pinned artifacts."""
+"""Run the telemetry real-source canary against explicit pinned artifacts.
+
+WORKSPACE_ROOT is the root-owned parent for the private canary
+workspaces; cleanup only ever removes a labelled child of this exact
+directory. A canary identity is one reviewed name — "otel-canary-" plus
+a 12 hex character suffix (CANARY_NAME_LENGTH). KUBECTL_TIMEOUT_SECONDS
+is the kubectl budget for one canary API call. The inventory freshness,
+collection and convergence budgets are expressed in seconds
+(INVENTORY_MAX_AGE_SECONDS, COLLECTION_DEADLINE_SECONDS,
+TARGET_MAX_AGE_SECONDS, STABLE_CONSECUTIVE_ROUNDS), and
+CHILD_TERMINATE_SECONDS/CHILD_KILL_SECONDS bound the grace and force
+budget for one canary child process. A Document is a decoded Prometheus
+or Kubernetes document — the canary only ever reads — and a PathMap maps
+a reviewed source mount path to the private staging file that replaces
+it.
+"""
 
 import argparse
 import base64
@@ -20,25 +35,17 @@ from typing import IO, Final, cast
 NAMESPACE: Final = "cattle-monitoring-system"
 PROMETHEUS: Final = "kube-prometheus-stack-prometheus"
 CERT_ROOT: Final = "/etc/prometheus/certs/"
-# Root-owned parent for the private canary workspaces; cleanup only ever
-# removes a labelled child of this exact directory.
 WORKSPACE_ROOT: Final = "/var/tmp/otel-real-source-canary"
-# One reviewed canary identity: "otel-canary-" plus a 12 hex character suffix.
 CANARY_NAME_LENGTH: Final = 24
-# kubectl budget for one canary API call.
 KUBECTL_TIMEOUT_SECONDS: Final = 45
-# Bundle freshness and canary convergence budgets, in seconds.
 INVENTORY_MAX_AGE_SECONDS: Final = 900
 COLLECTION_DEADLINE_SECONDS: Final = 150
 TARGET_MAX_AGE_SECONDS: Final = 15
 STABLE_CONSECUTIVE_ROUNDS: Final = 3
-# Grace and force budget for one canary child process.
 CHILD_TERMINATE_SECONDS: Final = 10
 CHILD_KILL_SECONDS: Final = 5
 
-# A decoded Prometheus or Kubernetes document; the canary only ever reads.
 Document = dict[str, object]
-# Reviewed source mount path -> private staging file that replaces it.
 PathMap = dict[str, str]
 
 
