@@ -279,6 +279,16 @@
       "sha256": "9bfb79e823393dfce57fbc60e1f69efd8ec28d1bdeb59b163c869f2e123cefc5",
       "apiVersion": "traefik.io/v1alpha1",
       "kind": "IngressRouteUDP"
+    },
+    {
+      "path": "validatingadmissionpolicy-admissionregistration-v1.json",
+      "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/6ea44f54bb5cdedb2f61fba42c9b342e97959262/v1.36.0-standalone-strict/validatingadmissionpolicy-admissionregistration-v1.json",
+      "sha256": "6f694e5637b097f781139af4fc466afa63b992d3dc55d28808028c99746be35e"
+    },
+    {
+      "path": "validatingadmissionpolicybinding-admissionregistration-v1.json",
+      "url": "https://raw.githubusercontent.com/yannh/kubernetes-json-schema/6ea44f54bb5cdedb2f61fba42c9b342e97959262/v1.36.0-standalone-strict/validatingadmissionpolicybinding-admissionregistration-v1.json",
+      "sha256": "829b6a2fabcad663ba303c13e493a9b8c18a5737b0ca91c45dc0cf49a24c3927"
     }
   ],
   "unavailable": [
