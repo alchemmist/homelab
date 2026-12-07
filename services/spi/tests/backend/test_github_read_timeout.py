@@ -1,4 +1,11 @@
-"""Semantic read patience; no network, credentials or inference."""
+"""Semantic read patience; no network, credentials or inference.
+
+READ_TIMEOUT_SECONDS/RESET_DELAY_LOWER_BOUND/RESET_DELAY_UPPER_BOUND/
+WRITE_FAILURE_BUDGET/ANALYSIS_COMPLETE_STAGE pin the read-patience and
+restart windows asserted by these regressions; PRESERVED_TABLE_QUERIES
+are the allowlisted audit tables whose full contents must survive
+restarts.
+"""
 
 import copy
 import tempfile
@@ -14,13 +21,11 @@ from core import PATIENT_TRANSIENT, Failure, Store
 from integrations import REQUEST_DEADLINE, GitHub
 from service import Engine, GitHubApi
 
-# Read-patience and restart windows pinned by these regressions.
 READ_TIMEOUT_SECONDS: Final[int] = 60
 RESET_DELAY_LOWER_BOUND: Final[int] = 61
 RESET_DELAY_UPPER_BOUND: Final[int] = 63
 WRITE_FAILURE_BUDGET: Final[int] = 8
 ANALYSIS_COMPLETE_STAGE: Final[int] = 3
-# Allowlisted audit tables whose full contents must survive restarts.
 PRESERVED_TABLE_QUERIES: Final[dict[str, str]] = {
     "snapshot_budget": "SELECT * FROM snapshot_budget",
     "match_review_v3": "SELECT * FROM match_review_v3",
@@ -33,7 +38,10 @@ class GitHubReadTimeoutTests(unittest.TestCase):
     """Semantic GET-timeout patience across every method and failure code."""
 
     def test_only_known_semantic_get_timeout(self) -> None:
-        """Only typed GET read failures defer; everything else stays finite."""
+        """Only typed GET read failures defer; everything else stays finite.
+
+        Unrelated transport timeouts are not reinterpreted either.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             token = Path(tmp) / "token"
             token.write_text("test-only")
@@ -69,7 +77,6 @@ class GitHubReadTimeoutTests(unittest.TestCase):
                             assert caught.value.retry_after == READ_TIMEOUT_SECONDS
                         else:
                             assert caught.value is original
-            # Unrelated transport timeouts are not reinterpreted either.
             http = Mock()
             github = GitHub(http, str(token))
             http.request.side_effect = TimeoutError("not a typed Failure")
@@ -172,9 +179,12 @@ class GitHubReadTimeoutTests(unittest.TestCase):
 
 
 class EngineReadRecoveryTests(unittest.TestCase):
-    """Analyze-stage read recovery against the shared engine fixture."""
+    """Analyze-stage read recovery against the shared engine fixture.
 
-    # Attributes provided by the fixture.EngineTests.setUp delegation below.
+    The attributes below are provided by the fixture.EngineTests.setUp
+    delegation.
+    """
+
     tmp: tempfile.TemporaryDirectory[str]
     store: Store
     github: Mock
@@ -192,7 +202,10 @@ class EngineReadRecoveryTests(unittest.TestCase):
         f.EngineTests.tearDown(cast("f.EngineTests", self))
 
     def test_actual_analyze_resumes_after_read_deadline(self) -> None:
-        """Analyze defers on read timeouts and resumes without a paid replay."""
+        """Analyze defers on read timeouts and resumes without a paid replay.
+
+        Another job can acquire while the read patiently waits.
+        """
         key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.store.claim()
         self.engine.run("match", key)
@@ -214,7 +227,6 @@ class EngineReadRecoveryTests(unittest.TestCase):
                 del REQUEST_DEADLINE.at
         assert self.store.get(key)["result"] == old
         self.model.analyze.assert_not_called()
-        # Another job can acquire while the read patiently waits.
         other = self.store.enqueue(f.event(start="2026-11-03T15:00:00Z"))["job_id"]
         assert self.store.claim()["job_id"] == other
         self.store.fail(cast("str", other), "HTTP_403")
