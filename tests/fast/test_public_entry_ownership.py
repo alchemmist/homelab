@@ -1,4 +1,8 @@
-"""Migration contracts: exact payload preservation and one owner per resource."""
+"""Migration contracts: exact payload preservation and one owner per resource.
+
+The _Annotations TypedDict uses functional syntax to keep the dotted
+YAML annotation key "checksum/config" as a valid identifier.
+"""
 
 import copy
 import hashlib
@@ -16,7 +20,6 @@ from tests.public_entry_contract import CHARTS, ROOT, assert_status_upstream, re
 PUBLIC_HANDOFF = "c6121e1975eb6218804a9be43d7c2a8e99584838"
 
 
-# Functional syntax keeps the dotted YAML annotation key as a valid identifier.
 _Annotations = TypedDict("_Annotations", {"checksum/config": str})
 
 
@@ -151,6 +154,10 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
     Validate the Rancher recovery wave, Gatus transition and Grafana inputs before
     projecting those fields back to the original reviewed handoff. All other
     fields still participate unchanged in the immutable fixture comparison.
+    The current inputs are materialized from the existing reviewed files,
+    not a new current-state baseline, so CI never depends on historical
+    path availability in its checkout. The Rancher proxy (d43c0634)
+    depends on its backend, so both deploy in sync-wave 0.
     """
     name = resource["metadata"]["name"]
     if resource["metadata"]["namespace"] == "uptime-kuma":
@@ -160,7 +167,6 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
         "cattle-system",
         "public-web-rancher-proxy",
     ):
-        # d43c0634: readiness depends on the backend, so both deploy in wave 0.
         wave = "argocd.argoproj.io/sync-wave"
         assert resource["metadata"].get("annotations", {}).get(wave) == "0", (
             "Rancher proxy must reconcile with its backend"
@@ -204,8 +210,6 @@ def migration_payload(resource: _HandoffResource) -> _HandoffResource:
         key: (ROOT / base / key).read_bytes()
         for key in ("grafana-policy.conf", "traffic-light-inset.js")
     }
-    # Materialize existing reviewed inputs, not a new current-state baseline.
-    # CI must not depend on historical path availability in its checkout.
     original_files = {
         key: (ROOT / "tests/fixtures/public-entry-handoff-inputs" / (key + ".txt")).read_bytes()
         for key in current_files
@@ -247,7 +251,12 @@ class OwnershipTests(unittest.TestCase):
     def test_every_transferred_payload_is_identical_to_reviewed_pre_migration_render(
         self,
     ) -> None:
-        """Every transferred payload is identical to reviewed pre migration render."""
+        """Every transferred payload is identical to reviewed pre migration render.
+
+        The syncthing-browser-oidc route was added after the historical
+        handoff, not transferred by it, and the historical handoff
+        includes two deliberately retired public Ingresses.
+        """
         fixture = json.loads((ROOT / "tests/fixtures/public-entry-handoff.json").read_text())
         actual: dict[str, dict[str, str]] = {}
         for owner in CHARTS:
@@ -269,12 +278,10 @@ class OwnershipTests(unittest.TestCase):
                     ).encode()
                 ).hexdigest()
                 actual[key] = {"owner": owner, "sha256": digest}
-        # This route was added after the historical handoff, not transferred by it.
         assert actual.pop("Ingress/syncthing/syncthing-browser-oidc-browser") == {
             "owner": "syncthing",
             "sha256": "589ffc4874bc7aa9528abcd9e2bfdd823d640a22872d3dc6d9f88a1f9d3e0fe5",
         }
-        # Historical handoff includes two deliberately retired public Ingresses.
         for n in (0, 1):
             key = f"Ingress/syncthing/syncthing-{n}-browser"
             assert key not in actual
