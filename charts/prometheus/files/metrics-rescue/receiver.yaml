@@ -17,7 +17,13 @@ spec:
               statefulset.kubernetes.io/pod-name: prometheus-kube-prometheus-stack-prometheus-0
       ports:
         - port: 9090
-  egress: []
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.250.0.2/32
+      ports:
+        - port: 9100
+          protocol: TCP
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -25,6 +31,25 @@ metadata:
   name: metrics-shadow-v1
 data:
   prometheus.yml: |
+    scrape_configs:
+      # Independent source witness. Keep separate names from the exact OTLP mirror.
+      - job_name: rescue-vpn-source
+        scrape_interval: 5s
+        scrape_timeout: 3s
+        body_size_limit: 2MB
+        sample_limit: 3
+        params:
+          collect[]: [textfile]
+        static_configs:
+          - targets: ["10.250.0.2:9100"]
+        metric_relabel_configs:
+          - source_labels: [__name__]
+            regex: socrat_vpn_(active_clients|collection_success|collection_timestamp_seconds)
+            action: keep
+          - source_labels: [__name__]
+            target_label: __name__
+            regex: socrat_vpn_(.+)
+            replacement: rescue_source_vpn_${1}
     storage:
       tsdb:
         out_of_order_time_window: 30m
