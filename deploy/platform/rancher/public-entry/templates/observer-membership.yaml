@@ -66,6 +66,10 @@ spec:
           labels: {app: observer-membership}
         spec:
           restartPolicy: Never
+          # Retain public TLS identity without leaving the cluster for IdP reads.
+          hostAliases:
+            - ip: 10.43.25.232
+              hostnames: [auth.socrat.alchemmist.xyz]
           serviceAccountName: observer-membership
           nodeSelector: {kubernetes.io/hostname: socrat-0}
           securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
