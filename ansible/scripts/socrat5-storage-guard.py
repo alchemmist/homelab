@@ -32,7 +32,11 @@ def require_expected_scope(docs: list[ManifestDoc]) -> None:
 def apply_missing(
     missing: list[ManifestDoc], before: list[object], docs: list[ManifestDoc]
 ) -> None:
-    """Create absent objects once under a private recovery receipt directory."""
+    """Create absent objects once under a private recovery receipt directory.
+
+    Native create is the absent-object CAS; a foreign live policy
+    is never applied or replaced.
+    """
     os.umask(0o077)
     receipt = Path("/var/lib/homelab-recovery") / (
         "socrat5-storage-guard-" + datetime.datetime.now(datetime.UTC).strftime("%Y%m%dT%H%M%S%f")
@@ -43,7 +47,6 @@ def apply_missing(
         f.flush()
         os.fsync(f.fileno())
     for o in missing:
-        # Native create is the absent-object CAS; never apply/replace a foreign live policy.
         actual = kub(["create", "-f", "-", "-o", "json"], o)
         (receipt / (o["kind"] + ".accepted.json")).write_text(json.dumps(actual))
         if o["kind"] == KINDS[0]:
