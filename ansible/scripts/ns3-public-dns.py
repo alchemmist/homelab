@@ -92,7 +92,12 @@ def delta(old: "ModuleType", new: "ModuleType") -> None:
 
 
 def main() -> None:
-    """Stage and optionally apply the reviewed ns3 renderer update."""
+    """Stage and optionally apply the reviewed ns3 renderer update.
+
+    The public renderer is intentionally 0755: non-owner writes, not
+    reads/exec, violate integrity, and importlib does not apply Unix
+    setuid/setgid semantics.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
@@ -106,8 +111,6 @@ def main() -> None:
         "Unsafe state directory",
     )
     proposed = ROOT / "proposed.py"
-    # Public renderer is intentionally 0755; non-owner writes, not reads/exec,
-    # violate integrity. importlib does not apply Unix setuid/setgid semantics.
     for path in [CURRENT, proposed]:
         require(
             path.is_file()
