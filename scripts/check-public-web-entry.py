@@ -13,11 +13,14 @@ from pathlib import Path
 
 
 def addresses(explicit=None):
-    """Perform the addresses operation."""
+    """Perform the addresses operation.
+
+    Without an explicit inventory, the existing migration-owned
+    public address inventory is reused.
+    """
     if explicit:
         values = explicit
     else:
-        # Reuse the existing migration-owned public address inventory.
         source = Path(__file__).with_name("check-public-ingress.py")
         tree = ast.parse(source.read_text())
         values = next(
