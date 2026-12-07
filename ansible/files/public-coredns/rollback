@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 state=/var/lib/public-dns-cutover
-cd "$state"
+cd "${state}"
 test -f prepared
 if ! command -v knotd >/dev/null; then
     printf '%s\n' 'Restore the reviewed offline Knot package and configuration before rollback.' >&2
