@@ -89,9 +89,13 @@ def _item_findings(review: _Review, item: dict[str, object]) -> None:
 
 
 def _covers(parent: tuple[str, str, str], child: tuple[str, str, str]) -> bool:
-    """Determine whether the parent path selector covers the child under Kubernetes semantics."""
+    """Determine whether the parent path selector covers the child under Kubernetes semantics.
+
+    ImplementationSpecific match types are treated as covered;
+    controller-specific semantics require separate owner review.
+    """
     if parent[2] == "ImplementationSpecific":
-        return True  # Controller-specific semantics require owner review.
+        return True
     if parent[2] == "Exact":
         return parent[1] == child[1]
     prefix = parent[1].rstrip("/")
