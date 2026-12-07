@@ -6,6 +6,11 @@ creating fixtures when offline_access is absent. Expects renewed cookies to reta
 Secure; Argo CD 3.5.6 server.insecure=true fails this check.
 No real owner password/MFA is read or reset. No QR/secret/session traces are saved.
 Requires Playwright + Chromium. Run from the owner Mac with --run.
+Address resolution is process-local public-edge resolution keeping verified
+TLS/SNI with no system DNS changes. During the idle probe no application polls
+or heartbeats run: the check waits beyond the REAL five-minute expiry instead
+of forging a JWT or shortening a production token lifetime, and the subsequent
+preemptive-refresh proof likewise forges no tokens and changes no TTL.
 """
 
 import argparse
@@ -35,7 +40,6 @@ HTTP_OK = 200
 HTTP_CLIENT_ERROR = 400
 MAX_TOKEN_LIFETIME_SECONDS = 305
 PRIVILEGED_GROUP_DENYLIST = {"homelab-owner", "homelab-platform-operator"}
-# Process-local public-edge resolution; keep verified TLS/SNI, no system DNS changes.
 import socket
 
 _original_getaddrinfo = socket.getaddrinfo
@@ -400,8 +404,6 @@ try:
                     msg = "Session token lifetime must stay within the reviewed bound"
                     raise RuntimeError(msg)
                 page.goto("about:blank")
-                # No application polls/heartbeats during the idle period. Wait beyond the REAL
-                # five-minute expiry; do not forge a JWT or shorten a production token lifetime.
                 delay = max(0, old["exp"] - time.time() + 8)
                 print(
                     "Native MFA and read-only login passed; waiting past actual token expiry:",
@@ -441,7 +443,6 @@ try:
                     "Secure preserved, same subject, no IdP navigation or admin grant",
                     flush=True,
                 )
-                # Then prove preemptive refresh as well, without forging tokens or changing TTL.
                 active = new
                 deadline = active["exp"] + 15
                 while time.time() < deadline:
