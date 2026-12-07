@@ -60,8 +60,11 @@ def switch(link: Path, old: Path, new: Path, verify: Callable[[Path], bytes]) ->
 
 
 def verify(cli: Path) -> bytes:
-    """Through the candidate CLI only, report the live direct-owner sandbox id."""
-    # The caller already holds relay's flock; do not recurse via its locked CLI.
+    """Through the candidate CLI only, report the live direct-owner sandbox id.
+
+    The caller already holds relay's flock; do not recurse via its
+    locked CLI.
+    """
     script = """import sys,os,re
 sys.path.insert(0,sys.argv[1]); import relay
 c=relay.Controller(); c.prerequisites()
