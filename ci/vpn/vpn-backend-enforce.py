@@ -156,7 +156,12 @@ def require_unique_fixture(s: SessionLike, identity: ProbeIdentity) -> None:
 def stage_own_probe(
     s: SessionLike, identity: ProbeIdentity
 ) -> tuple[int, subprocess.Popen[bytes], TextIO]:
-    """Stage the fixture, config and own trojan client; return port, process, log."""
+    """Stage the fixture, config and own trojan client; return port, process, log.
+
+    The owned-xray probe executable is reviewed and deployed inside
+    the approved private session state; no partial-path shell is
+    involved.
+    """
     h.save(
         s.state / "fixture-private.json",
         {
@@ -207,8 +212,6 @@ def stage_own_probe(
     )
     log = os.fdopen(fd, "w")
     executable = s.state / "owned-xray-probe"
-    # S603: the reviewed owned-xray probe executable deployed inside the
-    # approved private session state; no partial-path shell is involved.
     process = subprocess.Popen(
         [str(executable), "run", "-c", str(s.state / "trojan-client-private.json")],
         stdout=log,
@@ -233,12 +236,15 @@ def wait_probe_ready(process: subprocess.Popen[bytes], port: int) -> None:
 
 
 def capture_publication_baseline(s: SessionLike, identity: ProbeIdentity) -> PublicationBaseline:
-    """Snapshot subscriptions excluding the probe fixture, plus the proxy config."""
+    """Snapshot subscriptions excluding the probe fixture, plus the proxy config.
+
+    Actor-marked GETs may update last_sub_fetch and never count as a
+    device refresh, so the probe's own client id is excluded.
+    """
     with closing(sqlite3.connect(s.database.as_uri() + "?mode=ro", uri=True)) as c:
         own_id = c.execute("SELECT id FROM clients WHERE email=?", (identity["email"],)).fetchone()[
             0
         ]
-    # Actor-marked GETs may update last_sub_fetch, never count as device refresh.
     before = publication.snapshot(
         s.database, s.state, "backend-before-uri", exclude_client_ids=(own_id,)
     )
