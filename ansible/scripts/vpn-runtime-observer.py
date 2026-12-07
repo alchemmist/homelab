@@ -122,7 +122,16 @@ def direct_relay_owner(proc: Path, profile: dict[str, object]) -> bool:
             group = (pid / "cgroup").read_text()
             if "0::/kubepods.slice/" not in group or "/cri-containerd-" not in group:
                 continue
-            held = {os.readlink(fd) for fd in (pid / "fd").iterdir()}
+            held: set[str] = set()
+            for fd in (pid / "fd").iterdir():
+                try:
+                    held.add(os.readlink(fd))
+                except FileNotFoundError:
+                    # Short-lived client connections may close during enumeration.
+                    # A missing listener still fails the full inode subset check.
+                    continue
+                if sockets <= held:
+                    break
             if sockets <= held and group == (pid / "cgroup").read_text():
                 return True
         except (FileNotFoundError, ProcessLookupError, PermissionError):
