@@ -1,4 +1,8 @@
-"""Offline contract tests: never contact n8n, Telegram, or the SPI worker."""
+"""Offline contract tests: never contact n8n, Telegram, or the SPI worker.
+
+The rendered triage workflow has exactly this many nodes, and the sync
+walks two list pages before refusing creation when nothing matches.
+"""
 
 import copy
 import importlib.util
@@ -19,9 +23,7 @@ ROOT = Path(__file__).resolve().parents[2]
 REPO = ROOT.parent.parent
 RELATIVE = "integrations/n8n/triage-workflow.json"
 
-# The rendered triage workflow has exactly this many nodes.
 WORKFLOW_NODE_COUNT = 10
-# The sync walks two list pages before refusing creation when nothing matches.
 EMPTY_LIST_PAGE_CALLS = 2
 
 
@@ -56,15 +58,20 @@ class EventWorkflowTests(unittest.TestCase):
         self.mapping = {"worker": {"id": "existing-worker-id", "name": "SPI worker internal"}}
 
     def test_authenticated_immediate_webhook_and_linear_pipeline(self) -> None:
-        """Verify the webhook authenticates and the pipeline stays linear."""
+        """Verify the webhook authenticates and the pipeline stays linear.
+
+        The trigger's webhookId must equal its id: n8n otherwise
+        reports the workflow active but registers no production hook.
+        The five native stage URLs use the reviewed Service VIP pinned
+        by 52f0eb5e7 (DNS-independent fenced RPC, see docs/n8n/spi
+        docs).
+        """
         w = self.workflow
         nodes = {n["name"]: n for n in w["nodes"]}
         assert not any("schedule" in n["type"].lower() for n in w["nodes"])
         trigger = nodes["Dispatch Triage Job"]
         assert trigger["id"] == "9c393df1-a66f-41bf-acaf-b2b66f31a393"
-        assert (
-            trigger["webhookId"] == trigger["id"]
-        )  # n8n otherwise reports active but registers no production hook
+        assert trigger["webhookId"] == trigger["id"]
         assert trigger["type"] == "CUSTOM.socratSpiDispatchWebhook"
         assert trigger["parameters"] == {"path": "spi-incident-triage-dispatch"}
         chain = [
@@ -116,8 +123,6 @@ class EventWorkflowTests(unittest.TestCase):
         ]:
             node = nodes[name]
             p = node["parameters"]
-            # The five native stage URLs use the reviewed Service VIP pinned by
-            # 52f0eb5e7 (DNS-independent fenced RPC, see docs/n8n/spi docs).
             assert p["url"] == "http://10.43.194.185:8080/" + endpoint
             assert p["method"] == "POST"
             assert p["genericAuthType"] == "httpHeaderAuth"
@@ -151,7 +156,11 @@ class EventWorkflowTests(unittest.TestCase):
             assert settings[key] is True
 
     def test_actual_envelope_validator_rejects_unknown_and_early_terminal(self) -> None:
-        """Verify the envelope validator rejects unknown or early terminal entries."""
+        """Verify the envelope validator rejects unknown or early terminal entries.
+
+        The node route runs through the reviewed subprocess dispatcher
+        on a resolved path.
+        """
         code = next(n for n in self.workflow["nodes"] if n["name"] == "Select Claimed Job")[
             "parameters"
         ]["jsCode"]
@@ -187,7 +196,6 @@ class EventWorkflowTests(unittest.TestCase):
             + ";console.log(JSON.stringify(inputs.map(x=>{try{return run([{json:x}],"
             '{id:"1234"}).length}catch(e){return "error"}})));'
         )
-        # Route node through the reviewed subprocess dispatcher on a resolved path.
         node = shutil.which("node")
         assert node is not None
         stdout = runner.command([node, "-e", js]).stdout
