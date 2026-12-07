@@ -155,6 +155,10 @@ def observe(
         # handshake/CLI lock to the constrained Moscow relay every30seconds.
         path = Path(str(profile["marker"])).parent / "state.json"
         stamp = path.stat()
+        # A deliberately paused watchdog no longer refreshes its health cache.
+        # Observe via the existing read-only status path; never start the watchdog.
+        if time.time() - stamp.st_mtime >= 90 and not active(str(profile["timer"])):
+            return observe(profile, proc, live_check=True)
         status = json.loads(path.read_text())
         after = path.stat()
         if (stamp.st_ino, stamp.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
