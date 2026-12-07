@@ -98,7 +98,11 @@ def command(
     timeout: float | None = 120,
     cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    """Run a bounded source tool with explicit cwd; never expose failure output."""
+    """Run a bounded source tool with explicit cwd; never expose failure output.
+
+    Arbitrary tool stdout/stderr is never published on failure: it can
+    contain Secret values.
+    """
     process = subprocess.run(
         argv,
         input=stdin,
@@ -109,7 +113,6 @@ def command(
         check=False,
     )
     if process.returncode not in allowed:
-        # Never publish arbitrary tool stdout/stderr: it can contain Secret values.
         message = f"{Path(argv[0]).name} failed (exit {process.returncode}); no fallback"
         raise RuntimeError(message)
     return process
@@ -166,6 +169,13 @@ def frozen_source_files() -> frozenset[str]:
 
     No unlisted path or whole directory becomes exempt. Any manifest, path or
     frozen-byte drift is an error rather than an opportunity to hide new code.
+    The whole compatibility snapshot is verified, but the locally patched
+    Homelab renovation modules are linted under the shared per-file review
+    policies instead: core.py, durable_wait.py, service.py, s3_evidence.py,
+    dispatcher.py, integrations.py, telemetry.py, local_token_counter.py,
+    card_correlation.py, grafana_links.py, storage_runtime.py,
+    github_broker.py, queue_admin.py, evidence_bundle.py and provenance.py
+    are fully strict-gate clean.
     """
     policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())
     record = policy.get("frozenCompatibility")
@@ -232,16 +242,9 @@ def frozen_source_files() -> frozenset[str]:
             message = "Frozen compatibility bytes drift: " + relative
             raise ValueError(message)
         verified.add(relative)
-    # Verify the whole compatibility snapshot, but lint our locally patched modules.
     return frozenset(verified) - {
         "charts/spi-triage/files/telegram_delivery.py",
         "charts/spi-triage/files/telegram_links.py",
-        # Homelab renovation patch set: core.py, durable_wait.py, service.py,
-        # s3_evidence.py, dispatcher.py, integrations.py, telemetry.py,
-        # local_token_counter.py, card_correlation.py, grafana_links.py,
-        # storage_runtime.py, github_broker.py, queue_admin.py,
-        # evidence_bundle.py and provenance.py are fully strict-gate clean
-        # under the shared per-file review policies.
         "charts/spi-triage/files/core.py",
         "charts/spi-triage/files/durable_wait.py",
         "charts/spi-triage/files/service.py",
@@ -309,8 +312,11 @@ def finding(
 
 
 def unique(findings: Iterable[Finding]) -> list[Finding]:
-    """Keep repeated finding identities distinct without using the line number."""
-    # Repeated identical contexts remain separate findings, without line-number identity.
+    """Keep repeated finding identities distinct without using the line number.
+
+    Repeated identical contexts remain separate findings, without
+    line-number identity.
+    """
     counts: Counter[str] = Counter()
     result: list[Finding] = []
     for item in findings:
