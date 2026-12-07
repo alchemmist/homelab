@@ -137,7 +137,11 @@ class SnapshotConsistencyTests(unittest.TestCase):
     def test_old_desc_insert_reproduces_actual_current_duplicate_with_valid_proof(
         self,
     ) -> None:
-        """Verify late inserts reproduce duplicates with a valid proof."""
+        """Verify late inserts reproduce duplicates with a valid proof.
+
+        Page iteration keeps the padded duplicate header row: 62 rows,
+        61 unique.
+        """
         original = self.rows()
         m = cast("PreparedModel", Model(Mock(), "fake"))
         m.call = Mock(return_value={"issue_number": 0, "reason": "different", "confidence": "low"})
@@ -152,12 +156,10 @@ class SnapshotConsistencyTests(unittest.TestCase):
             cast("SnapshotRow", row)
             for row in g.pages("/issues?state=open&sort=created&direction=desc")
         ]
-        # Page iteration keeps the padded duplicate header row: 62 rows, 61 unique.
         paged_rows = 62
         unique_rows = 61
         assert len(current) == paged_rows
         assert len({x["number"] for x in current}) == unique_rows
-        # Execute the exact clean pre-fix matcher, not an approximation.
         baseline = load_pre_snapshot_integrations()
         old = baseline.Model(Mock(), "fake")
         old.call = Mock()
@@ -176,7 +178,12 @@ class SnapshotConsistencyTests(unittest.TestCase):
         assert proof == saved[-1]
 
     def test_insert_close_reopen_reorder_coherent_or_visible_instability(self) -> None:
-        """Verify inserts, closes and reorders stay coherent or visibly unstable."""
+        """Verify inserts, closes and reorders stay coherent or visibly unstable.
+
+        Snapshot pagination is bounded: at most twenty page fetches. The
+        comparison uses the exact clean pre-fix matcher, not an
+        approximation.
+        """
         for n in (61, 62):
             mutations: list[Callable[[list[SnapshotRow]], None]] = [
                 append_dup_number,
@@ -187,7 +194,6 @@ class SnapshotConsistencyTests(unittest.TestCase):
             for mutation in mutations:
                 with self.subTest(n=n, mutation=mutation):
                     g, calls = self.transport(mutation, n=n)
-                    # Snapshot pagination is bounded: at most twenty page fetches.
                     page_fetch_limit = 20
                     unstable_code = None
                     try:
@@ -205,7 +211,10 @@ class SnapshotConsistencyTests(unittest.TestCase):
                     assert len(calls) <= page_fetch_limit
 
     def test_comment_window_update_defers_no_model(self) -> None:
-        """Verify comment-window updates defer without model calls."""
+        """Verify comment-window updates defer without model calls.
+
+        The unstable window is re-read exactly once before failing.
+        """
         g = GitHub(Mock(), "unused")
         first = self.rows()
         second = copy.deepcopy(first)
@@ -217,7 +226,6 @@ class SnapshotConsistencyTests(unittest.TestCase):
         with pytest.raises(Failure) as e:
             g.snapshot()
         assert e.value.code == "GITHUB_SNAPSHOT_UNSTABLE"
-        # The unstable window is re-read exactly once before failing.
         snapshot_retries = 2
         assert issues_probe.call_count == snapshot_retries
 
@@ -233,11 +241,14 @@ class SnapshotConsistencyTests(unittest.TestCase):
 
 
 class PatientBudgetTests(unittest.TestCase):
-    """Tests for the patient snapshot budget."""
+    """Tests for the patient snapshot budget.
 
-    # Declared here so that a rebind inside a test body stays an attribute
-    # assignment. Without this mypy scopes self.store to the method and every
-    # later read fails with 'Cannot determine type of store'.
+    The class attribute store below is declared here so that a rebind
+    inside a test body stays an attribute assignment; without this mypy
+    scopes self.store to the method and every later read fails with
+    'Cannot determine type of store'.
+    """
+
     store: Store
     engine: Engine
     github: Mock
@@ -264,7 +275,11 @@ class PatientBudgetTests(unittest.TestCase):
             )
 
     def test_snapshot_deferral_preserves_proof_and_failure_budget(self) -> None:
-        """Verify snapshot deferrals preserve proofs and failure budgets."""
+        """Verify snapshot deferrals preserve proofs and failure budgets.
+
+        The 15s hint plus bounded jitter re-schedules within 15-18
+        seconds.
+        """
         key = cast("str", self.store.enqueue(f.event())["job_id"])
         self.store.claim()
         self.store.save(key, 0, {"match_progress_v3": {"proof": "retained"}})
@@ -273,7 +288,6 @@ class PatientBudgetTests(unittest.TestCase):
             row = self.store.get(key)
             result = cast("dict[str, object]", row["result"])
             assert result["match_progress_v3"] == {"proof": "retained"}
-            # The 15s hint plus bounded jitter re-schedules within 15-18 seconds.
             retry_delay_floor = 15
             retry_delay_ceiling = 18
             assert (
