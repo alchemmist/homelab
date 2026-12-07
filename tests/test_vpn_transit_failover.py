@@ -1,4 +1,10 @@
-"""Check VPN transit failover decisions, image bytes, and source contracts."""
+"""Check VPN transit failover decisions, image bytes, and source contracts.
+
+WILDCARD_INTERFACE is the all-interfaces address built from its
+packed bytes, keeping the wildcard bind an explicit reviewed setup
+step rather than a bare literal. The prepare playbook never uses
+"state: started", so it never steals live ports.
+"""
 
 import hashlib
 import importlib.util
@@ -62,8 +68,6 @@ FORBIDDEN_STATUS = 403
 WARM_RETURN_AFTER_SECONDS = 3615
 FAILURE_THRESHOLD = 4
 NATIVE_PROBE_PORT = 32053
-# The all-interfaces address, built from its packed bytes so the wildcard
-# bind stays an explicit reviewed setup step rather than a bare literal.
 WILDCARD_INTERFACE = socket.inet_ntoa(struct.pack("!L", socket.INADDR_ANY))
 
 
@@ -362,7 +366,7 @@ def test_deployment_single_host_no_api_token_and_native_boot_fence() -> None:
     play = (ROOT / "ansible/playbooks/vpn-transit-mesh-runtime.yml").read_text()
     assert "ExecCondition=/usr/bin/test ! -e" in play
     assert "ExecCondition=+/usr/bin/test -e" in play
-    assert "state: started" not in play  # prepare never steals live ports
+    assert "state: started" not in play
     controller = (ROOT / "ansible/scripts/vpn-transit-failover.py").read_text()
     assert module("vpn-transit-failover").AGENT == "k3s-agent.service"
     assert "k3s.service" not in controller
@@ -590,7 +594,10 @@ class FailureScopeCase(NamedTuple):
 def test_failure_scope_uses_direct_upstream_not_api(
     ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch, case: FailureScopeCase
 ) -> None:
-    """Test behavior for test_failure_scope_uses_direct_upstream_not_api."""
+    """Verify failure scope probes the direct upstream, not the machine API.
+
+    The probe records its observation in-place in the call detail.
+    """
     agent, listeners, upstream, recover, scope = case
     m, c = ctl
     monkeypatch.setattr(m, "active", lambda _unit: agent)
@@ -599,7 +606,7 @@ def test_failure_scope_uses_direct_upstream_not_api(
     def check(_config: object, host: object, source: object, detail: object) -> bool:
         assert host == "10.250.0.2"
         assert source == ("10.250.0.40", 0)
-        assert isinstance(detail, dict)  # probe records its observation in-place
+        assert isinstance(detail, dict)
         if not upstream:
             raise TimeoutError
         return True
@@ -613,7 +620,11 @@ def test_failure_scope_uses_direct_upstream_not_api(
 def test_upstream_failure_never_fences_worker_or_releases_marker(
     ctl: CtlFixture, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Test behavior for test_upstream_failure_never_fences_worker_or_releases_marker."""
+    """Verify an upstream failure never fences the worker or releases the marker.
+
+    When upstream recovers but the local TLS path remains bad, a local
+    recovery is justified.
+    """
     m, c = ctl
     monkeypatch.setattr(m, "boot_id", lambda: "boot")
     c.save(mode="kubernetes", boot_id="boot", grace_until=0)
@@ -635,7 +646,6 @@ def test_upstream_failure_never_fences_worker_or_releases_marker(
     assert not c.marker.exists()
     assert c.state["failures"] == FAILURE_THRESHOLD
     assert len(list(m.ROOT.glob("*-failure-classified.json"))) == 1
-    # Upstream recovers but local TLS path remains bad: now a local recovery is justified.
     calls: list[object] = []
     monkeypatch.setattr(c, "activate", calls.append)
     monkeypatch.setattr(
