@@ -3,6 +3,11 @@
 
 Local source changes only; never modifies dotfiles or deploys anything.
 Requires Pillow with WebP support. Re-run with the same Pillow/libwebp versions for byte parity.
+The gate's Pillow venv is stubbed; the real annotated class covers every
+operation the builders use, including `info` clearing and in-place thumbnails.
+AVIF is the preferred transfer, with the reviewed WebP kept as fallback, and
+AVIF's inherited ICC info is stripped explicitly so AVIF, WebP and preview all
+share the same metadata-free RGB data.
 """
 
 import argparse
@@ -17,8 +22,6 @@ from typing import NamedTuple, cast
 from PIL import Image, ImageOps, features
 from PIL import __version__ as pillow_version
 
-# The gate's Pillow venv is stubbed; the real annotated class covers every
-# operation the builders use, including `info` clearing and in-place thumbnails.
 type PILImage = Image.Image
 
 
@@ -100,6 +103,11 @@ def _add_derivative(
         scene.path,
         scene.ident,
     )
+    """Encode one reviewed WebP derivative plus its preferred AVIF transfer.
+
+    AVIF is the preferred transfer while the reviewed WebP fallback
+    is kept.
+    """
     derivative = image.copy()
     derivative.thumbnail((width, width), Image.Resampling.LANCZOS)
     content, quality = _encode_webp(derivative, cap, path.name)
@@ -114,7 +122,6 @@ def _add_derivative(
     record[label + "Dimensions"] = list(derivative.size)
     record[label + "Bytes"] = len(content)
     record[label + "Quality"] = quality
-    # AVIF is the preferred transfer; keep the reviewed WebP fallback.
     avif_content, avif_quality = _encode_avif(derivative, label)
     _reject_metadata(avif_content)
     avif_name = f"nature-{ident}-{width}.avif"
@@ -130,7 +137,12 @@ def _add_derivative(
 
 
 def build(source: Path, output: Path) -> None:
-    """Derive reviewed scene derivatives from the owner's dotfiles images."""
+    """Derive reviewed scene derivatives from the owner's dotfiles images.
+
+    AVIF inherits the ICC profile from image.info by default while
+    WebP does not, so all metadata is stripped explicitly and AVIF,
+    WebP and preview share the same metadata-free RGB data.
+    """
     files = _collect_files(source)
     manifest: dict[str, dict[str, str]] = {
         k: v
@@ -168,8 +180,6 @@ def build(source: Path, output: Path) -> None:
         with Image.open(io.BytesIO(raw)) as opened:
             _ensure_single_frame(opened)
             image = ImageOps.exif_transpose(opened).convert("RGB")
-            # AVIF inherits ICC from im.info by default; WebP does not. Strip all
-            # metadata explicitly so both formats/preview share the same RGB data.
             image.info.clear()
             record: dict[str, object] = {
                 "id": ident,
