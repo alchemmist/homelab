@@ -118,10 +118,13 @@ def replace_address(text: str, old: str, new: str) -> str:
 
 
 def run(argv: Sequence[str]) -> str:
-    """Run a command and return stdout; a failure never echoes the stderr."""
+    """Run a command and return stdout; a failure never echoes the stderr.
+
+    stderr may contain credentials or configuration, so it is never
+    echoed either.
+    """
     result = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
     if result.returncode:
-        # stderr may contain credentials/configuration; never echo it.
         raise MigrationError("Command failed: " + Path(argv[0]).name)
     return result.stdout
 
@@ -218,14 +221,17 @@ def write_changes(
     preimages: Preimages,
     relative: Callable[[Path], str | Path],
 ) -> None:
-    """Rewrite planned files in place, saving a private preimage for each first."""
+    """Rewrite planned files in place, saving a private preimage for each first.
+
+    Owner and mode are preserved and /etc/hosts bind mounts are
+    supported; replacements never change syntax, only validated IP
+    literals, and preimages survive errors.
+    """
     for path, before, after in changes:
         if path.is_symlink() or path.read_text() != before:
             msg = "Configuration drift after planning; stop and re-audit"
             raise MigrationError(msg)
         preimages.save(path, relative(path))
-        # Preserve owner/mode and support /etc/hosts bind mounts. Replacements
-        # never change syntax, only validated IP literals. Preimages survive errors.
         with path.open("w") as stream:
             stream.write(after)
             stream.flush()
@@ -442,7 +448,11 @@ def required_services(changes: Sequence[Change]) -> list[str]:
 
 
 def refresh_guard(old_text: str, new: str) -> None:
-    """Move the owned WireGuard TCP guard rule from the old to the new address."""
+    """Move the owned WireGuard TCP guard rule from the old to the new address.
+
+    The new owned rule is added before exactly its old counterpart is
+    removed.
+    """
     match = re.search(
         r"wireguard-tcp-transport-guard.py\s+([A-Za-z0-9_.:-]{1,15})\s+([0-9.]+)\s+([0-9]+)",
         old_text,
@@ -451,7 +461,6 @@ def refresh_guard(old_text: str, new: str) -> None:
         msg = "Unknown guard unit format; manual review required"
         raise MigrationError(msg)
     interface, old, port = match.groups()
-    # Add the new owned rule before removing exactly its old counterpart.
     run(
         [
             sys.executable,
@@ -503,7 +512,11 @@ def host(
     require_assigned: bool = False,
     reviewed_service_states: Mapping[str, str] | None = None,
 ) -> dict[str, object]:
-    """Plan, and on approval apply, the host-side phase of the migration."""
+    """Plan, and on approval apply, the host-side phase of the migration.
+
+    Unanticipated errors can include SQL rows, secrets or command
+    arguments, so the failure handler prints no error details.
+    """
     if hostname not in HOSTS or socket.gethostname().split(".")[0] != hostname:
         msg = "Unexpected host identity"
         raise MigrationError(msg)
@@ -644,7 +657,6 @@ def main() -> int:
         sqlite3.Error,
         subprocess.SubprocessError,
     ) as error:
-        # Unanticipated errors can include SQL rows, secrets, command arguments.
         print(
             json.dumps(
                 {
