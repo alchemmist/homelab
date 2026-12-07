@@ -198,6 +198,23 @@ spec:
               mountPath: /app/data
             - name: shm
               mountPath: /dev/shm
+          securityContext:
+            # The pinned image declares this identity itself (`USER appuser`,
+            # `appuser:x:10001:10001` in /etc/passwd) and the pod already
+            # supplies fsGroup 10001, so this restates the image contract instead
+            # of imposing a new one. Reading it off the pinned digest rather than
+            # guessing is what the manifest findings asked for.
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            # The app writes only /app/data (PVC) and /dev/shm (emptyDir), and
+            # HOME=/app stays read-write only via that PVC; verified by writing as
+            # uid 10001 inside the pinned digest, including /dev/shm with and
+            # without the emptyDir mount, because fsGroup does not cover /dev/shm.
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
       volumes:
         - name: data
           persistentVolumeClaim:
