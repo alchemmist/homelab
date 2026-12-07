@@ -50,7 +50,12 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     prom = yaml.safe_load(
         resources["ConfigMap", "metrics-shadow-v1"]["data"]["prometheus.yml"]
     )
-    (witness,) = prom["scrape_configs"]
+    witness, workflow = prom["scrape_configs"]
+    assert workflow["sample_limit"] == 3
+    assert (
+        workflow["metric_relabel_configs"][-1]["replacement"]
+        == "rescue_source_n8n_activity_starts"
+    )
     assert witness["job_name"] == "rescue-vpn-source"
     assert witness["params"] == {"collect[]": ["textfile"]}
     assert witness["sample_limit"] == 3
