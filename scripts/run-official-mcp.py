@@ -16,7 +16,14 @@ BASE = Path.home() / ".local/share/homelab/mcp"
 
 
 def command(name: str) -> tuple[list[str], dict[str, str]]:
-    """Build the argv and environment for one pinned official MCP server."""
+    """Build the argv and environment for one pinned official MCP server.
+
+    The metrics datasource intentionally points to Thanos, not
+    directly to the TSDB; v0.18.0 --prometheus.backend overrides the
+    tool allowlist even for prometheus, so it is omitted — core
+    query APIs are Thanos-compatible — and the ancillary web listener
+    is restricted so stdio never opens :8080.
+    """
     env = dict(os.environ)
     if name == "argocd":
         env.update(
@@ -30,10 +37,6 @@ def command(name: str) -> tuple[list[str], dict[str, str]]:
             "stdio",
         ]
     elif name == "metrics":
-        # This datasource intentionally points to Thanos, NOT directly to the TSDB.
-        # v0.18.0 --prometheus.backend overrides the tool allowlist, even for
-        # prometheus; omit it. Core query APIs are Thanos-compatible.
-        # Restrict the ancillary web listener too: stdio must not open :8080.
         args = [
             str(BASE / "prometheus-0.18.0/prometheus-mcp-server"),
             "--mcp.transport=stdio",
