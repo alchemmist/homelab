@@ -1,4 +1,8 @@
-"""Offline regressions for the two reported executions. No external requests."""
+"""Offline regressions for the two reported executions. No external requests.
+
+Catalog and iteration budgets are pinned by these recovery regressions,
+and the paid-call counts are verified by the fingerprint/repair flows.
+"""
 
 import contextlib
 import io
@@ -21,14 +25,12 @@ if TYPE_CHECKING:
 from test_large_spi_catalog import LargeCatalogTests
 from test_wait_integration import IntegrationTests
 
-# Catalog/iteration budgets pinned by these recovery regressions.
 CATALOG_ISSUE_COUNT = 151
 MIN_REMAINING_SECONDS = 1799
 MAX_RESTART_ITERATIONS = 30
 FRESH_CATALOG_BATCHES = 13
 NOMINEE_CATALOG_BATCHES = 25
 CHECKPOINT_BATCH_PREFIX = 13
-# Paid-call counts verified by the fingerprint/repair flows.
 FRESH_FAILURE_CALLS = 2
 CONSUMED_REPAIR_CALLS = 2
 
@@ -154,8 +156,11 @@ class MatchSliceTests(IntegrationTests):
         def paid(
             _task: str, data: dict[str, object], _schema: object, deadline: float
         ) -> dict[str, object]:
-            """Record one bounded paid batch and return its verdict."""
-            # A single paid batch is fast enough; the whole catalog is not.
+            """Record one bounded paid batch and return its verdict.
+
+            Emulates a real batch boundary: a single paid batch is
+            fast enough, but the whole catalog is not.
+            """
             assert deadline - self.now >= MIN_REMAINING_SECONDS
             self.now += 200
             ids = [x["number"] for x in cast("list[dict[str, object]]", data["open_issues"])]
@@ -194,7 +199,7 @@ class MatchSliceTests(IntegrationTests):
         )
         assert len(batches) == (NOMINEE_CATALOG_BATCHES if nominees else FRESH_CATALOG_BATCHES)
         assert waits == len(batches) - 1
-        self.github.snapshot.assert_called_once()  # no repeated per-issue comments
+        self.github.snapshot.assert_called_once()
         assert self.store.get(cast("str", self.key))["attempts"] == 1
         with self.store.db() as c:
             assert c.execute("SELECT count(*) FROM job_failure_budget").fetchone()[0] == 0
@@ -252,7 +257,12 @@ class RepairTests(unittest.TestCase):
     """Repair-budget regressions for analysis outputs across restarts."""
 
     def test_repair_budget_survives_admission_and_restart(self) -> None:
-        """A failed output spends one repair budget and never repeats it."""
+        """A failed output spends one repair budget and never repeats it.
+
+        Crash recovery is conservative: a consumed repair is not
+        repeated, even if its valid answer was lost before the report
+        checkpoint.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(tmp + "/db")
             key = store.enqueue(f.event())["job_id"]
@@ -298,8 +308,6 @@ class RepairTests(unittest.TestCase):
                     "Previous output failed"
                     in http.request.call_args.args[3]["messages"][1]["content"]
                 )
-                # Conservative crash recovery: consumed repair cannot be repeated,
-                # even if its valid answer was lost before the report checkpoint.
                 store = Store(store.path)
                 with pytest.raises(Failure, match="LLM_INVALID_EVIDENCE_REFERENCE"):
                     Model(http, "fake", store=store).call(
