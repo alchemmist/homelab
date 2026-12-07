@@ -38,4 +38,15 @@ spec:
           resources:
             requests: {cpu: 5m, memory: 16Mi}
             limits: {cpu: 100m, memory: 64Mi}
+        - name: cache-back
+          image: {{ include "monori.image" .Values.images.back }}
+          imagePullPolicy: IfNotPresent
+          command: [/app/.venv/bin/python, -I, -S, -c, pass]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 5m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
 {{- end }}
