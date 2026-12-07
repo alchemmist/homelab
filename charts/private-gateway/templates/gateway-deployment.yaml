@@ -156,9 +156,8 @@ spec:
             items:
               - key: users
                 path: users
-        # Writable home for the relocated nginx pid/temp paths; an emptyDir is
-        # created world-writable so UID 101 can create its pid file and request
-        # buffers on top of the read-only root filesystem.
+        # Writable home for the relocated nginx pid/temp paths; the pod fsGroup grants
+        # group write access without relying on world-writable permissions.
         - name: nginx-writable
           emptyDir: {}
 {{- end }}
