@@ -668,14 +668,17 @@ def node_lock_packages(path: Path) -> list[tuple[str, str]] | None:
 
 
 def _advisory_ids(result: object) -> list[str]:
-    """Return advisory identities for one distribution, rejecting malformed rows."""
+    """Return advisory identities for one distribution, rejecting malformed rows.
+
+    Until pagination is implemented, incomplete results remain
+    blocking.
+    """
     if not isinstance(result, dict):
         raise TypeError(_DEPENDENCY_PROTOCOL_FAILURE)
     if set(result) - {"vulns", "next_page_token"}:
         raise TypeError(_DEPENDENCY_PROTOCOL_FAILURE)
     token = result.get("next_page_token", "")
     if not isinstance(token, str) or token:
-        # Until pagination is implemented, incomplete results remain blocking.
         raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE)
     if "vulns" not in result:
         return []
