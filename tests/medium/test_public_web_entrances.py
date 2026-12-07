@@ -52,7 +52,11 @@ HOME_ONLY = {
 
 
 def fleet_http01(doc: Doc) -> bool:
-    """Admit only the exact solver prefix through the bridge, never app HTTPS."""
+    """Admit only the exact solver prefix through the bridge, never app HTTPS.
+
+    sync.socrat.alchemmist.xyz remains HTTP-01 only until the browser
+    cutover.
+    """
     if _g(doc["metadata"]).get("name") != "entrance-fleet-challenge":
         return False
     assert _g(doc["metadata"])["namespace"] == "traefik-edge"
@@ -67,7 +71,7 @@ def fleet_http01(doc: Doc) -> bool:
             if _g(policy)["dns"] == "managed"
         }
         - {"alchemmist.xyz", "www.alchemmist.xyz", "monori.alchemmist.xyz"}
-        | {"sync.socrat.alchemmist.xyz"}  # HTTP-01 only until browser cutover
+        | {"sync.socrat.alchemmist.xyz"}
     )
     assert doc["spec"] == {
         "ingressClassName": "traefik",
@@ -96,7 +100,11 @@ def fleet_http01(doc: Doc) -> bool:
 
 
 def check_ingress(doc: Doc, fallback: str) -> None:
-    """Reject unknown hosts, catch-all routes and unscoped TLS in catalog namespaces."""
+    """Reject unknown hosts, catch-all routes and unscoped TLS in catalog namespaces.
+
+    HOME_ONLY routes are explicitly approved to exist only on HOME; an
+    NL watch is never granted for them.
+    """
     if doc.get("kind") != "Ingress":
         return
     if fleet_http01(doc):
@@ -105,7 +113,6 @@ def check_ingress(doc: Doc, fallback: str) -> None:
     ns = metadata.get("namespace", fallback)
     spec = _g(doc["spec"])
     if ns not in CAT:
-        # These explicitly approved routes exist only on HOME; never grant an NL watch.
         key = (ns, metadata.get("name"))
         assert ns not in WATCH, ("undeclared ingress", key)
         assert key in HOME_ONLY, ("undeclared ingress", key)
@@ -326,14 +333,21 @@ def test_public_ingresses() -> None:
 
 
 def test_public_https() -> None:
-    """Require an explicit HTTPS route and certificate reference per public host."""
+    """Require an explicit HTTPS route and certificate reference per public host.
+
+    HOME_ONLY values are merged in as str hostnames only. ACME
+    presentation traffic is intentionally plain HTTP and is not HTTPS
+    coverage; only that complete path/owner/backend/entrypoint contract
+    is admitted. Argo CD is an upstream chart, not part of the local
+    Helm render set.
+    """
     expected = {
         host
         for hosts in CAT.values()
         for host, policy in _g(hosts).items()
         if _g(policy).get("route", "web") == "web"
     }
-    expected.update(HOME_ONLY.values())  # str hostnames only
+    expected.update(HOME_ONLY.values())
     routes: set[str] = set()
     certificates: set[str] = set()
     errors: list[str] = []
@@ -346,8 +360,6 @@ def test_public_https() -> None:
         annotations: Doc = _g(raw_annotations) if raw_annotations is not None else {}
         if fleet_http01(doc):
             continue
-        # ACME presentation is intentionally plain HTTP. It is not HTTPS coverage;
-        # admit only this complete path, owner, backend and entrypoint contract.
         challenges = {
             "entrance-monori-challenge": ("monori", "monori.alchemmist.xyz"),
             "entrance-blog-apex-challenge": ("blog", "alchemmist.xyz"),
@@ -400,7 +412,6 @@ def test_public_https() -> None:
                     errors.append(
                         f"{namespace}/{metadata['name']}: {host} lacks explicit HTTPS routing"
                     )
-    # Argo CD is an upstream chart, not part of the local Helm render set.
     app = _g(yaml.safe_load((ROOT / "deploy/argocd/apps/argo-cd.yaml").read_text()))
     source = next(
         _g(src) for src in _l(_g(app["spec"])["sources"]) if _g(src).get("chart") == "argo-cd"
