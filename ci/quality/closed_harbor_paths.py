@@ -3,6 +3,9 @@
 Offline fixture input, not authorization to publish, grant backend egress or read keys.
 The caller must separately establish both the original prefix mode and exclusivity
 of the host across providers. Never publish a partial result on rejection.
+
+The __main__ block feeds the output of owner_command() back on
+stdin; live keys are never accepted.
 """
 
 import sys
@@ -131,7 +134,6 @@ def compile_fixture(
 
 if __name__ == "__main__":
     owner_command()
-    # Feed the output of owner_command() on stdin; never accept live keys.
     render = [obj for obj in yaml.safe_load_all(sys.stdin) if obj]
     yaml.safe_dump(
         compile_fixture(render, yaml.safe_load(CATALOG.read_text()), source_strict=False),
