@@ -1,4 +1,8 @@
-"""Coverage-gated retention for the warm bucket only. Never remove objects directly."""
+"""Coverage-gated retention for the warm bucket only. Never remove objects directly.
+
+Retention ages in days: raw 5-day, 5m suppression at 90 days, and
+two days of expiry slack.
+"""
 
 import hashlib
 import json
@@ -15,7 +19,6 @@ from hour_copy import HOUR, ULID, Bucket, objstore_config, run
 DAY = 86400000
 FIVE = 300000
 INVENTORY_ATTEMPTS = 13
-# Retention ages in days: raw 5-day, 5m suppression at 90 days, two days of expiry slack.
 RAW_RETENTION_DAYS = 5
 FIVE_RETENTION_DAYS = 90
 EXPIRY_SLACK_DAYS = 2
@@ -164,8 +167,11 @@ def loaded(store: str) -> dict[str, dict[str, object]]:
 
 
 def serves(store: str, block: dict[str, object], source: dict[str, object]) -> bool:
-    """Probe for samples through the named Store at the source midpoint and successor resolution."""
-    # A positive Store-only read supplements the exact loaded-block, range and lineage checks.
+    """Probe for samples through the named Store at the source midpoint and successor resolution.
+
+    A positive Store-only read supplements the exact loaded-block,
+    range and lineage checks.
+    """
     t = (row_int(source, "minTime") + row_int(source, "maxTime")) // 2000
     q = urlencode(
         {
@@ -307,13 +313,16 @@ def five_marks(
     *,
     apply: bool,
 ) -> None:
-    """Retire an aged 5m block, or suppress its regeneration, once the hour covers it."""
+    """Retire an aged 5m block, or suppress its regeneration, once the hour covers it.
+
+    Compaction must not generate a fresh 5m ULID without the
+    suppression markers.
+    """
     if not current(b, m):
         return
     if age >= FIVE_RETENTION_DAYS * DAY:
         marker(b, uid, "deletion", apply=apply)
         return
-    # Do not let compaction generate a fresh 5m ULID without the suppression marker.
     marker(b, uid, "no-compact", apply=apply)
     marker(b, uid, "no-downsample", apply=apply)
 
@@ -340,7 +349,11 @@ def active_blocks(b: WarmBucket) -> dict[str, dict[str, object]]:
 
 
 def tiers(b: WarmBucket, dest: Path, confirmed: set[str], *, apply: bool = False) -> None:
-    """Evaluate warm blocks for retention marks using successor coverage and Store readbacks."""
+    """Evaluate warm blocks for retention marks using successor coverage and Store readbacks.
+
+    Released hour blocks have regeneration suppressed from every
+    still-live overlapping parent before release.
+    """
     warm, cold = loaded("thanos-store"), loaded("thanos-store-1h")
     active = active_blocks(b)
     print(
@@ -371,7 +384,6 @@ def tiers(b: WarmBucket, dest: Path, confirmed: set[str], *, apply: bool = False
             if res == FIVE:
                 five_marks(b, uid, m, age, apply=apply)
             if res == HOUR and hour_attested(b, dest, confirmed, uid) and current(b, m):
-                # Suppress regeneration from every still-live overlapping parent before release.
                 release_hour(b, dest, active, m, t, apply=apply)
             break
 
