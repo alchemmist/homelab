@@ -114,3 +114,27 @@ def test_writable_emptydir_is_mounted_at_the_relocation_dir() -> None:
     assert "nginx-writable" in volumes, sorted(volumes)
     # emptyDir (not hostPath/PVC): created writable, sized to the ephemeral buffers.
     assert volumes["nginx-writable"].get("emptyDir") is not None, volumes["nginx-writable"]
+
+
+def test_startup_runs_nginx_from_the_writable_dir_not_the_read_only_etc() -> None:
+    """The container must never write to the root-owned /etc/nginx/nginx.conf.
+
+    The image ships /etc/nginx/nginx.conf as root:root 0644. Under
+    readOnlyRootFilesystem + runAsUser 101 a `cp ... /etc/nginx/nginx.conf` fails
+    (Read-only file system AND Permission denied), so the pod would CrashLoop.
+    Proven on nginx:1.27-alpine in a container runtime. The startup must instead
+    copy the per-node config into the writable emptyDir and start nginx with
+    `-c` there.
+    """
+    command = _container(_pod(_daemon_set(_rendered())))["command"]
+    script = "\n".join(command)
+    # Drop comment lines so we assert on executed statements only.
+    code = "\n".join(ln for ln in script.splitlines() if not ln.strip().startswith("#"))
+    # Never write to / run the built-in config: it is root-owned on the read-only
+    # root fs, so any use as a cp target or `-c` argument would fail at startup.
+    assert "/etc/nginx/nginx.conf" not in code, code
+    # Config is staged into the writable emptyDir and nginx is launched from it.
+    assert f"cp \"/etc/nginx/nodes/${{NODE_NAME}}.conf\" {WRITABLE_DIR}/nginx.conf" in code, code
+    assert f"nginx -t -c {WRITABLE_DIR}/nginx.conf" in code, code
+    assert f"exec nginx -c {WRITABLE_DIR}/nginx.conf -g 'daemon off;'" in code, code
+
