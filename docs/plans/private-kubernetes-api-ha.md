@@ -65,3 +65,9 @@ Baseline: plan `811812940`, main `ee90723e3`. Read-only operator sample at appro
 | Hosted quality jobs | Both quality workflows install kind/kubectl and invoke `make tests-cluster`; `tests/README.md` identifies this as disposable-cluster integration. | These steps are not a Socrat API acceptance vantage. Do not add a production kubeconfig to the quality jobs. Other automation still needs owner inventory. |
 
 Next receipt: an authorized remote operator should report only the resolver/path class, route interface, verified TLS/readiness outcome and time from an existing approved client with no home LAN. For cold bootstrap, collect the same from an approved spare host with the intended host networking active but K3s not started; keep actual enrollment for the migration gate. Until then neither row counts as passed.
+
+### Observer canary and scoped correction (2026-12-07 19:43 UTC)
+
+The `rancher` Application tracks this CronJob; `kubectl-set` owned the two live-only API environment fields. Two short-lived non-reconciling Jobs copied the live pod labels, policy, identity, image, IdP alias and 50 s deadline. Without either override, both nodes 0 and 1 completed: authenticated GET of `authconfigs/genericoidc` returned 200 via both `kubernetes.default.svc` and the injected Service IP, and the production IdP reader completed a refresh. Durations: 14 s and 10 s respectively. No native patch or second reconciliation was run by the probes.
+
+Removed only the two live environment overrides; retained the separate IdP host alias to `public-entry-private/local-entrance`. The chart now preserves that existing Service address and allows the two tested nodes. Placement is a Git change pending deployment, not proof of rescheduling. If native API reconciliation stalls, restore `KUBERNETES_SERVICE_HOST=10.250.0.1` and `KUBERNETES_SERVICE_PORT_HTTPS=6443` on this CronJob only and investigate. Revert placement separately if necessary; preserve the IdP alias.
