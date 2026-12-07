@@ -45,13 +45,16 @@ def write_atomic(path: Path, content: str) -> None:
 
 
 def refresh(root: str, branch: str, base: str) -> None:
-    """Refresh the cached PR number for the branch into <base>.pr."""
+    """Refresh the cached PR number for the branch into <base>.pr.
+
+    arc pr status resolves the local branch -> remote ->
+    review-request; on a branch without a PR (including trunk) the
+    output is plain text, not JSON, and that case lands in the
+    except branch below and clears the cache.
+    """
     base_path = Path(base + ".pr")
     base_path.parent.mkdir(parents=True, exist_ok=True)
     pr_out = ""
-    # arc pr status resolves the local branch -> remote -> review-request.
-    # On a branch without a PR (including trunk) the output is plain text, not
-    # JSON; that case lands in the except branch below and clears the cache.
     out = arc(["pr", "status", branch or "", "--json"], cwd=root)
     try:
         payload = json.loads(out)
