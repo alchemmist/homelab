@@ -30,9 +30,12 @@ def ident(name: str) -> str:
 
 
 def schema(url: str) -> None:
-    """Run the native Alembic migrations with a validating SSL context installed."""
-    # Native Alembic environment uses pg8000; install a validating SSLContext
-    # instead of its limited string-mode adapter. No service/scheduler is run.
+    """Run the native Alembic migrations with a validating SSL context installed.
+
+    The native Alembic environment uses pg8000; a validating
+    SSLContext is installed instead of its limited string-mode
+    adapter. No service or scheduler is run.
+    """
     parsed = make_url(url)
     if parsed.query.get("ssl") != "verify-full":
         msg = "Connection URL must require TLS verification"
@@ -172,7 +175,12 @@ def _normalize(row: tuple[object, ...], types: list[str]) -> tuple[object, ...]:
 
 
 async def transfer(url: str, source_path: Path) -> None:
-    """Copy the verified source database into the target schema transactionally."""
+    """Copy the verified source database into the target schema transactionally.
+
+    In the non-trial mode the writer must already be stopped, and
+    because a read-only WAL volume may not permit SQLite to create
+    its shared memory file, recovery happens privately.
+    """
     conn = await asyncpg.connect(
         make_url(url)
         .difference_update_query(["ssl"])
@@ -233,8 +241,6 @@ if __name__ == "__main__":
     if trial:
         asyncio.run(transfer(url, source))
     else:
-        # The writer must already be stopped. A read-only WAL volume may not
-        # permit SQLite to create its shared memory file. Recover privately.
         import shutil
         import tempfile
 
