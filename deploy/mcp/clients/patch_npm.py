@@ -1,4 +1,8 @@
-"""Rebuild reviewed npm artifacts from pinned upstream bytes; never run package code."""
+"""Rebuild reviewed npm artifacts from pinned upstream bytes; never run package code.
+
+SOURCES keys are upstream identities (also used for advisory
+lookup), not package aliases.
+"""
 
 import argparse
 import base64
@@ -11,7 +15,6 @@ import tarfile
 import tempfile
 from pathlib import Path
 
-# Keys are upstream identities (also used for advisory lookup), not package aliases.
 SOURCES = {
     "argocd-mcp": (
         "0.9.0",
@@ -52,7 +55,13 @@ def rewrite(name: str, path: str, data: bytes) -> bytes:
 
 
 def materialize(name: str, directory: Path, offline: bool) -> None:
-    """Make a deterministic uncompressed tar, checked by npm ci against the lock."""
+    """Make a deterministic uncompressed tar, checked by npm ci against the lock.
+
+    Fresh destinations use just npm's cache, and npm flattens scoped
+    names when naming tarballs, so the sole regular .tgz in the
+    newly-created private directory is selected rather than parsing
+    stdout.
+    """
     version, digest = SOURCES[name]
     stem = f"{name.rsplit('/', 1)[-1]}-{version}"
     dest = directory / f"{stem}-homelab.tar"
@@ -63,7 +72,6 @@ def materialize(name: str, directory: Path, offline: bool) -> None:
         verify(dest, name, directory)
         return
     url = f"https://registry.npmjs.org/{name}/-/{stem}.tgz"
-    # The workstation installer supports fresh destinations using just npm's cache.
     with tempfile.TemporaryDirectory(dir=directory) as cached:
         subprocess.run(
             [
@@ -79,8 +87,6 @@ def materialize(name: str, directory: Path, offline: bool) -> None:
             timeout=60,
             stdout=subprocess.DEVNULL,
         )
-        # npm flattens scoped names when naming tarballs. Select the sole
-        # regular .tgz in our newly-created private directory, not stdout.
         archives = list(Path(cached).iterdir())
         if (
             len(archives) != 1
