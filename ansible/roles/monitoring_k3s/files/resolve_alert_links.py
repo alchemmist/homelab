@@ -6,6 +6,15 @@ match upstream byte for byte; they are pinned by golden tests and are not free t
 be simplified. The probe reads only through `k3s kubectl` at fixed reviewed
 paths, and refuses to emit a partial answer: an unresolved rule raises rather
 than writing a dashboard that quietly lost its links.
+
+Typing boundary decisions owned here: payloads arrive from the Kubernetes
+and Grafana APIs as loosely shaped JSON, so a TypedDict per level keeps
+`.get()` answers precise — a flat dict[str, object] would widen every lookup
+to object, which then escapes into json.dumps, len and sorted; required keys
+are only those this module indexes directly. Any of the four reviewed paths
+may answer with any JSON shape, so the transport boundary (`Json`) widens to
+`object` and the named readers cast once to the shape each call site is
+documented to read.
 """
 
 from __future__ import annotations
@@ -34,10 +43,6 @@ GRAFANA_PATH = (
     "kube-prometheus-stack-grafana:80/proxy/api/frontend/settings"
 )
 
-# Payloads arrive from the Kubernetes and Grafana APIs as loosely shaped JSON.
-# A TypedDict per level keeps `.get()` answers precise: a flat dict[str, object]
-# widens every lookup to object, which then escapes into json.dumps, len and
-# sorted. Required keys are only those this module indexes directly.
 Labels = dict[str, str]
 
 
@@ -146,9 +151,6 @@ PanelLinks = dict[str, list[Link]]
 Identity = tuple[str, str, str, str]
 Values = dict[str, PanelLinks]
 
-# Any of the four reviewed paths may answer with any JSON shape, so the transport
-# boundary widens to `object`; the named readers below cast once to the shape each
-# call site is documented to read.
 Json = object
 
 ALERT_TYPE: Final = "alerting"
@@ -321,7 +323,10 @@ def expected_rules(
 
     Formatting shells out per distinct expression, so identical text is served
     from a cache; the same name prefix that scopes the panels scopes discovery,
-    otherwise a filtered dashboard would demand rules it never references.
+    otherwise a filtered dashboard would demand rules it never references. Each
+    aggregation entry is spelled as a typed Rule rather than an inline dict:
+    the literal would otherwise infer its value type as the join of str and
+    Labels, i.e. Collection[str], which cannot satisfy Rule.
     """
     names = set().union(*(panel_rules(panel, name_prefix) for panel in panels(dashboard)))
     expected = []
@@ -336,9 +341,6 @@ def expected_rules(
                 expression = str(rule["expr"])
                 if expression not in cache:
                     cache[expression] = formatter(expression)
-                # Spelled as a typed Rule rather than an inline dict: the literal
-                # would otherwise infer its value type as the join of str and
-                # Labels, i.e. Collection[str], which cannot satisfy Rule.
                 entry: Rule = {
                     "name": rule["alert"],
                     "query": cache[expression],
