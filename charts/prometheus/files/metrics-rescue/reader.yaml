@@ -1,32 +1,67 @@
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata: {name: metrics-shadow-query-v1}
-spec:
-  podSelector: {matchLabels: {app: metrics-shadow-query-v1}}
-  policyTypes: [Ingress,Egress]
-  ingress:
-  - from: [{podSelector: {matchLabels: {app.kubernetes.io/name: grafana, app.kubernetes.io/instance: kube-prometheus-stack}}}]
-    ports: [{port: 8080}]
-  egress:
-  - to: [{podSelector: {matchLabels: {app: metrics-shadow-v1}}}]
-    ports: [{port: 9090}]
-  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
-    ports: [{port: 53, protocol: UDP},{port: 53, protocol: TCP}]
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
-metadata: {name: metrics-shadow-query-to-tsdb-v1}
+metadata:
+  name: metrics-shadow-query-v1
 spec:
-  podSelector: {matchLabels: {app: metrics-shadow-v1}}
-  policyTypes: [Ingress]
+  podSelector:
+    matchLabels:
+      app: metrics-shadow-query-v1
+  policyTypes:
+    - Ingress
+    - Egress
   ingress:
-  - from: [{podSelector: {matchLabels: {app: metrics-shadow-query-v1}}}]
-    ports: [{port: 9090}]
+    - from:
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: grafana
+              app.kubernetes.io/instance: kube-prometheus-stack
+      ports:
+        - port: 8080
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: metrics-shadow-v1
+      ports:
+        - port: 9090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: metrics-shadow-query-to-tsdb-v1
+spec:
+  podSelector:
+    matchLabels:
+      app: metrics-shadow-v1
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: metrics-shadow-query-v1
+      ports:
+        - port: 9090
 ---
 apiVersion: v1
 kind: ConfigMap
-metadata: {name: metrics-shadow-query-v1}
+metadata:
+  name: metrics-shadow-query-v1
 data:
+  # yamllint disable rule:line-length
   nginx.conf: |
     worker_processes 1;
     pid /tmp/nginx.pid;
@@ -48,32 +83,77 @@ data:
         location / { return 403; }
       }
     }
+  # yamllint enable rule:line-length
 ---
 apiVersion: v1
 kind: Service
-metadata: {name: metrics-shadow-query-v1}
+metadata:
+  name: metrics-shadow-query-v1
 spec:
-  selector: {app: metrics-shadow-query-v1}
-  ports: [{port: 8080}]
+  selector:
+    app: metrics-shadow-query-v1
+  ports:
+    - port: 8080
 ---
 apiVersion: apps/v1
 kind: Deployment
-metadata: {name: metrics-shadow-query-v1}
+metadata:
+  name: metrics-shadow-query-v1
 spec:
   replicas: 1
-  selector: {matchLabels: {app: metrics-shadow-query-v1}}
+  selector:
+    matchLabels:
+      app: metrics-shadow-query-v1
   template:
-    metadata: {labels: {app: metrics-shadow-query-v1}}
+    metadata:
+      labels:
+        app: metrics-shadow-query-v1
     spec:
       automountServiceAccountToken: false
-      nodeSelector: {kubernetes.io/hostname: socrat-5}
-      securityContext: {runAsNonRoot: true, runAsUser: 101, seccompProfile: {type: RuntimeDefault}}
+      nodeSelector:
+        kubernetes.io/hostname: socrat-5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
       containers:
-      - name: query
-        image: docker.io/library/nginx@sha256:54f2a904c251d5a34adf545a72d32515a15e08418dae0266e23be2e18c66fefa
-        command: [nginx, -c, /cfg/nginx.conf, -g, 'daemon off;']
-        securityContext: {readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
-        resources: {requests: {cpu: 10m, memory: 12Mi}, limits: {cpu: 200m, memory: 48Mi}}
-        readinessProbe: {httpGet: {path: /health, port: 8080}}
-        volumeMounts: [{name: cfg, mountPath: /cfg, readOnly: true},{name: tmp, mountPath: /tmp}]
-      volumes: [{name: cfg, configMap: {name: metrics-shadow-query-v1}},{name: tmp, emptyDir: {sizeLimit: 16Mi}}]
+        - name: query
+          # yamllint disable-line rule:line-length
+          image: docker.io/library/nginx@sha256:54f2a904c251d5a34adf545a72d32515a15e08418dae0266e23be2e18c66fefa
+          command:
+            - nginx
+            - -c
+            - /cfg/nginx.conf
+            - -g
+            - daemon off;
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          resources:
+            requests:
+              cpu: 10m
+              memory: 12Mi
+            limits:
+              cpu: 200m
+              memory: 48Mi
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+          volumeMounts:
+            - name: cfg
+              mountPath: /cfg
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: cfg
+          configMap:
+            name: metrics-shadow-query-v1
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
