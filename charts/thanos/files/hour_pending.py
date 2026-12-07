@@ -40,7 +40,11 @@ def block_stamp(uid: str) -> int:
 
 
 def sample(bucket: BlockInventory, now: float) -> tuple[int, int]:
-    """Measure eligible warm bytes; copied but not yet released blocks count conservatively."""
+    """Measure eligible warm bytes; copied but not yet released blocks count conservatively.
+
+    Age uses ULID creation time, not the (possibly much older)
+    observation window.
+    """
     inventory = bucket.listing()
     total = oldest = 0
     for key in inventory:
@@ -67,7 +71,6 @@ def sample(bucket: BlockInventory, now: float) -> tuple[int, int]:
         files = bucket.listing(prefix)
         if prefix + "deletion-mark.json" in files or key not in files:
             continue
-        # ULID creation time, not the (possibly much older) observation window.
         oldest = max(oldest, int(now - block_stamp(uid) / MILLISECONDS_PER_SECOND))
         total += sum(files.values())
     return total, oldest
