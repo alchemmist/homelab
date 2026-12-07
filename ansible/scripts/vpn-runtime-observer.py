@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
+MOSCOW_PUBLIC_LISTENER = "91.189.82.238"
 OUTPUT = Path("/var/lib/node_exporter/textfile_collector/vpn-runtime.prom")
 METRICS_MODE = 0o644
 SOCKET_TABLE_MIN_FIELDS = 4
@@ -88,9 +89,19 @@ def listening(proc: Path, protocol: str) -> set[int]:
     return ports
 
 
+def direct_relay_healthy() -> bool:
+    """Use the controller's strict transport probe at the verified direct listener."""
+    controller = runpy.run_path("/usr/local/libexec/vpn-transit-failover.py")
+    config = json.loads(controller["CONFIG"].read_text())
+    try:
+        return controller["probe"](config, host=MOSCOW_PUBLIC_LISTENER) is True
+    except (OSError, AssertionError):
+        return False
+
+
 def direct_relay_owner(proc: Path, profile: dict[str, object]) -> bool:
     """Require one Kubernetes Traefik process holding all seven public sockets."""
-    address = socket.inet_aton("91.189.82.238")[::-1].hex().upper()
+    address = socket.inet_aton(MOSCOW_PUBLIC_LISTENER)[::-1].hex().upper()
     sockets: set[str] = set()
     for proto, state in (("tcp", "0A"), ("udp", "07")):
         wanted = _port_set(profile[proto])
@@ -241,6 +252,8 @@ def observe(
         and active("k3s.service")
     ):
         runtime = 0
+        status[key] = direct_relay_healthy()
+        observed = time.time()
     tcp = listening(proc, "tcp")
     udp = listening(proc, "udp")
     off = not (tcp & _port_set(profile["tcp"]) or udp & _port_set(profile["udp"]))

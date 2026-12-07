@@ -249,3 +249,17 @@ def test_direct_relay_requires_all_public_socket_inodes(tmp_path: Path) -> None:
     assert m.direct_relay_owner(tmp_path, profile)
     (fds / "1").unlink()
     assert not m.direct_relay_owner(tmp_path, profile)
+
+
+def test_direct_transport_uses_bound_address_and_preserves_probe_failure(tmp_path: Path) -> None:
+    """Only a successful full controller probe makes direct transport healthy."""
+    from unittest.mock import Mock
+
+    config = tmp_path / "config.json"
+    config.write_text("{}")
+    probe = Mock(return_value=True)
+    with patch.object(m.runpy, "run_path", return_value={"CONFIG": config, "probe": probe}):
+        assert m.direct_relay_healthy()
+        probe.assert_called_once_with({}, host="91.189.82.238")
+        probe.side_effect = ConnectionRefusedError
+        assert not m.direct_relay_healthy()
