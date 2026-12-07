@@ -1,6 +1,10 @@
 """Existing-user app membership lifecycle. Default plan/check are GET-only.
 
 Never creates/deletes/merges humans, resets passwords/MFA or manages legacy groups.
+Failure never emits provider response bodies, token-bearing requests
+or tracebacks. A local lock serializes THIS lifecycle tool only, not
+UI or other controllers; a partial failure is safe to replan because
+there is no distributed transaction.
 """
 
 import argparse
@@ -79,10 +83,13 @@ def _verify_applications(
     groups: dict[object, dict[str, object]],
     applications: dict[object, dict[str, object]],
 ) -> None:
-    """Verify each generic SSO application exists with its admission bindings."""
+    """Verify each generic SSO application exists with its admission bindings.
+
+    Portal-only apps and subject-only integrations do not become
+    generic SSO.
+    """
     for slug, raw in services.items():
         service = cast("dict[str, object]", raw)
-        # Portal-only apps and subject-only integrations do not become generic SSO.
         if service.get("managedBy") or not service.get("appRoles"):
             continue
         app = applications.get(slug)
@@ -215,7 +222,6 @@ def _user_operations(
         "groups": sorted(cast("list[str]", user["groups"])),
     }
     operations: list[dict[str, object]] = []
-    # Disable FIRST, before membership removals. Never enable on preserve.
     if state == "disabled" and user["is_active"]:
         operations.append({"action": "disable", "username": name, "pk": user["pk"]})
     for action, members in (("remove", managed - set(wanted)), ("add", added)):
@@ -240,7 +246,12 @@ def build_plan(
     manifest: dict[str, object],
     reviewed: dict[str, object],
 ) -> dict[str, object]:
-    """Compute a reviewed lifecycle plan: validated reads only, no writes."""
+    """Compute a reviewed lifecycle plan: validated reads only, no writes.
+
+    Disable comes FIRST, before membership removals, and enable is
+    never performed on preserve. The plan's hash covers reviewed input
+    plus complete current membership/state, not only writes.
+    """
     if set(manifest) != {"version", "users"} or manifest["version"] != 1:
         message = "Unsupported lifecycle schema"
         raise RuntimeError(message)
@@ -267,7 +278,6 @@ def build_plan(
         )
         snapshot.append(entry)
         operations.extend(ops)
-    # Hash covers reviewed input + complete current membership/state, not only writes.
     context = {
         "manifest": manifest,
         "services": services,
@@ -310,14 +320,18 @@ def apply_plan(api: Api, plan: dict[str, object], approval: object) -> None:
 
 
 def main() -> int:
-    """Print the membership plan, report drift, or apply and verify the approved changes."""
+    """Print the membership plan, report drift, or apply and verify the approved changes.
+
+    After apply, a partial failure is safe to replan: there is no
+    distributed transaction, so the tool rebuilds the plan and fails if
+    post-apply drift remains.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("action", choices=["plan", "check", "apply"], default="plan", nargs="?")
     parser.add_argument("--approve-sha256")
     args = parser.parse_args()
     root = args.root
-    # A local lock serializes THIS lifecycle tool, not UI/other controllers.
     with os.fdopen(os.open(root / ".lifecycle.lock", os.O_CREAT | os.O_WRONLY, 0o600), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         api = api_for(root)
@@ -327,7 +341,6 @@ def main() -> int:
         plan = build_plan(api, services, manifest, reviewed)
         if args.action == "apply":
             apply_plan(api, plan, args.approve_sha256)
-            # A partial failure is safe to replan; there is no distributed transaction.
             after = build_plan(api, services, manifest, reviewed)
             if after["operations"]:
                 message = "Post-apply drift; replan without resetting credentials"
@@ -342,7 +355,6 @@ if __name__ == "__main__":
     try:
         raise SystemExit(main())
     except (urllib.error.URLError, OSError, KeyError, ValueError, TypeError):
-        # Do not emit provider response bodies, token-bearing requests or tracebacks.
         message = "Lifecycle failed: API/private input unavailable or invalid"
         raise SystemExit(message) from None
     except RuntimeError as error:
