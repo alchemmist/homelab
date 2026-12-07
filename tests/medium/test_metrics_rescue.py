@@ -47,3 +47,15 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     pod = resources["Deployment", "metrics-shadow-v1"]["spec"]["template"]["spec"]
     assert pod["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
     assert pod["automountServiceAccountToken"] is False
+    prom = yaml.safe_load(
+        resources["ConfigMap", "metrics-shadow-v1"]["data"]["prometheus.yml"]
+    )
+    (witness,) = prom["scrape_configs"]
+    assert witness["job_name"] == "rescue-vpn-source"
+    assert witness["params"] == {"collect[]": ["textfile"]}
+    assert witness["sample_limit"] == 3
+    keep, rename = witness["metric_relabel_configs"]
+    assert keep["action"] == "keep" and "email" not in keep["regex"]
+    assert rename["target_label"] == "__name__" and rename["replacement"].startswith(
+        "rescue_source_"
+    )
