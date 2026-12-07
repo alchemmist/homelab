@@ -1,6 +1,10 @@
 """Read-only Moscow TCP/443 blog and Monori path witness.
 
-Never capture traffic or export session bytes.
+Never capture traffic or export session bytes. HTTP responses are
+capped at HTTP_MAX_BODY: the trusted page fits below the threshold
+and anything larger is not reviewed; TLS pump reads use the
+TLS_READ_CHUNK socket chunk in bytes; one reading of the Readings
+mapping is the socket inode mapped to its acknowledged byte counter.
 """
 
 import argparse
@@ -25,9 +29,7 @@ from ci.quality.public_web import CATALOG, ROOT
 CONFIG = ROOT / "deploy/vpn-hardening/moscow-transit.json"
 FILE = "/etc/homelab-vpn-transit/user.json"
 HOST = "www.alchemmist.xyz"
-# HTTP response cap (bytes): the trusted page fits below this, anything larger is not reviewed.
 HTTP_MAX_BODY = 131_072
-# Socket read chunk (bytes) used by the TLS pump.
 TLS_READ_CHUNK = 16384
 SSH_CONNECT_TIMEOUT = 4
 SSH_COMMAND_TIMEOUT = 8
@@ -39,7 +41,6 @@ CONTAINERD_PREFIX = "containerd://"
 CRI_CID_PATTERN = "[0-9a-f]{64}"
 NATIVE_UNIT = "homelab-vpn-transit-native.service"
 LISTENER_CGROUP_PREFIX = "cgroup:/"
-# One reading is the socket inode mapped to its acknowledged byte counter.
 Readings = dict[int, int]
 
 
