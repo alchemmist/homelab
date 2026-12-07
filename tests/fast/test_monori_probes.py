@@ -166,12 +166,15 @@ class MonoriProbeTests(unittest.TestCase):
                     >= container["readinessProbe"]["periodSeconds"]
                 ), f"{mode}/{name} liveness polls faster than readiness"
 
-    def test_service_targets_still_resolve(self) -> None:
+    def test_service_wiring_still_resolves(self) -> None:
         """Each Service must still select its workload and resolve its port name.
 
-        The Services target the `http` port name, which only resolves against a
-        named containerPort, so renaming the port or the pod label breaks routing
-        while every probe keeps passing.
+        Two silent-breakage paths live here. The Services select on the `app`
+        label while the Deployments carry it through pod template labels, and they
+        target the `http` port name, which only resolves against a named
+        containerPort. Renaming either breaks routing while every probe keeps
+        passing. The Service names are also not the Deployment names, so the
+        mapping is pinned rather than derived.
         """
         helm = shutil.which("helm")
         assert helm is not None
@@ -183,31 +186,35 @@ class MonoriProbeTests(unittest.TestCase):
             for document in yaml.safe_load_all(result.stdout)
             if isinstance(document, dict)
         ]
-        by_kind: dict[str, dict[str, Any]] = {
-            "Service": {},
-            "Deployment": {},
-        }
+        services: dict[str, Any] = {}
+        deployments: dict[str, Any] = {}
         for document in documents:
-            if document["kind"] in by_kind:
-                by_kind[document["kind"]][document["metadata"]["name"]] = document
+            if document["kind"] == "Service":
+                services[document["metadata"]["name"]] = document
+            elif document["kind"] == "Deployment":
+                deployments[document["metadata"]["name"]] = document
+
+        containers = self.rendered["postgres"]
         for service_name, deployment_name, container_name in SERVICE_OWNERS:
-            service = by_kind["Service"][service_name]
-            deployment = by_kind["Deployment"][deployment_name]
-            container = deployment["spec"]["template"]["spec"]["containers"][0]
-            assert container["name"] == container_name, deployment_name
+            service = services[service_name]
+            deployment = deployments[deployment_name]
+            assert containers[container_name]["name"] == container_name
+
             selector = service["spec"]["selector"]
             labels = deployment["spec"]["template"]["metadata"]["labels"]
             assert selector.items() <= labels.items(), (
-                f"{service_name} selects {selector}, pod labels are {labels}"
+                f"Service {service_name} selects {selector}, but {deployment_name} "
+                f"pods carry {labels}"
             )
+
             named = {
                 port_entry["name"]
-                for port_entry in container.get("ports", [])
+                for port_entry in containers[container_name].get("ports", [])
                 if "name" in port_entry
             }
             for port in service["spec"]["ports"]:
                 assert port["targetPort"] in named, (
-                    f"{service_name} targets {port['targetPort']!r}, container "
+                    f"Service {service_name} targets {port['targetPort']!r}, container "
                     f"{container_name} names {sorted(named)}"
                 )
 
