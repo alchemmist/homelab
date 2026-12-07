@@ -46,7 +46,11 @@ class _Pod(_Node):
 
 
 def ready_canary_pod(pods: dict[str, object], nodes: dict[str, object]) -> str:
-    """Return the newest ready LMS pod on a ready node."""
+    """Return the newest ready LMS pod on a ready node.
+
+    Needed because a raw kubectl exec deploy/lms can select a stale
+    Ready/Terminating pod on a lost node.
+    """
     ready_nodes = {
         node["metadata"]["name"]
         for node in cast("list[_Node]", nodes["items"])
@@ -92,7 +96,6 @@ def kubepython(code: str) -> dict[str, object]:
         payload: dict[str, object] = json.loads(result.stdout)
         return payload
 
-    # exec deploy/lms can select a stale Ready/Terminating pod on a lost node.
     pod = ready_canary_pod(
         inspect("kubectl -n lms get pods -l app.kubernetes.io/name=lms -o json"),
         inspect("kubectl get nodes -o json"),
@@ -202,9 +205,12 @@ def _run_browser_canary(args: argparse.Namespace, cookie: str) -> tuple[_Browser
 
 
 def _await_trace(grafana_url: object, trace_id: str) -> dict[str, object]:
-    """Poll production Tempo until the browser canary trace is visible."""
+    """Poll production Tempo until the browser canary trace is visible.
+
+    The existing tail sampler waits 30 seconds; backend visibility is
+    eventual.
+    """
     trace = None
-    # Existing tail sampler waits 30 seconds; backend visibility is eventual.
     for _attempt in range(36):
         try:
             trace = get_json(
@@ -225,12 +231,15 @@ def _await_trace(grafana_url: object, trace_id: str) -> dict[str, object]:
 def _verify_waterfall(
     records: list[_SpanRecord], observation: _BrowserObservation
 ) -> tuple[set[str], list[str]]:
-    """Verify the chain of parent spans and name the intermediate proxies."""
+    """Verify the chain of parent spans and name the intermediate proxies.
+
+    Production Traefik adds GET + ReverseProxy between browser and LMS,
+    so the ancestry is verified rather than incorrectly requiring a
+    direct edge.
+    """
     page = next(s for s in records if s["name"] == "browser.page")
     api_id = observation["apiContext"].split("-")[2]
     api = next(s for s in records if s["id"] == api_id)
-    # Production Traefik adds GET + ReverseProxy between browser and LMS.
-    # Verify the ancestry rather than incorrectly requiring a direct edge.
     by_id = {s["id"]: s for s in records}
     seen = set()
     proxy_names = []
@@ -257,7 +266,13 @@ class _LokiStream(TypedDict):
 
 
 def _verify_loki_correlation(grafana_url: object, trace_id: str) -> int:
-    """Require the trace id to appear in correlated real LMS Loki logs."""
+    """Require the trace id to appear in correlated real LMS Loki logs.
+
+    Grafana may omit jsonData for an incompletely provisioned
+    datasource; that is treated as no derived fields rather than
+    turning verification into a KeyError unrelated to the trace-link
+    assertion.
+    """
     query = '{k8s_namespace_name="lms"} |= "' + trace_id + '"'
     logs = get_json(
         str(grafana_url)
@@ -304,9 +319,6 @@ def _verify_dashboard(
         raise RuntimeError("Live Grafana browser verification failed: " + ui.stderr[-2500:])
     ui_proof = json.loads(ui.stdout)
     loki = get_json(args.grafana_url + "/api/datasources/uid/loki")
-    # Grafana may omit jsonData for an incompletely provisioned datasource;
-    # treat that as no derived fields rather than turning verification into a
-    # KeyError unrelated to the trace-link assertion.
     json_data = cast("dict[str, object]", loki.get("jsonData", {}))
     derived = cast("list[dict[str, object]]", json_data.get("derivedFields", []))
     link_verified = any(
