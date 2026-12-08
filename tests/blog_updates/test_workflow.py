@@ -1,4 +1,8 @@
-"""Tests for the blog updates stage helpers module."""
+"""Tests for the blog updates stage helpers module.
+
+checked_model retries a rejected model answer once, so a bad
+answer is seen twice (MODEL_CALL_CEILING).
+"""
 
 import unittest
 from typing import TYPE_CHECKING
@@ -11,7 +15,6 @@ from scripts.blog_updates.workflow import checked_model
 if TYPE_CHECKING:
     from scripts.blog_updates import core as e
 
-# checked_model retries a rejected model answer once, so a bad answer is seen twice.
 MODEL_CALL_CEILING = 2
 
 
@@ -28,8 +31,9 @@ class ModelBoundaryTests(unittest.TestCase):
         }
 
         def model(prompt: str, data: object) -> object:
+            """Record prompts only; answer malformed once, then valid."""
             calls.append(prompt)
-            del data  # the stub only records prompts
+            del data
             return {"extra": True} if len(calls) == 1 else valid
 
         context: e.Context = {
@@ -45,7 +49,8 @@ class ModelBoundaryTests(unittest.TestCase):
         calls = []
 
         def model(prompt: str, data: object) -> object:
-            del prompt, data  # the stub always answers with a malformed payload
+            """Answer every call with a malformed payload."""
+            del prompt, data
             calls.append(1)
             return []
 
