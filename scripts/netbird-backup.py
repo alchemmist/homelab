@@ -138,7 +138,11 @@ def outside(path) -> None:
 
 
 def main() -> None:
-    """Write the backup plan and, when confirmed, execute the quiesced copy."""
+    """Write the backup plan and, when confirmed, execute the quiesced copy.
+
+    The yaml import is local so the plan stays free of a rendered
+    secret.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("command", choices=["plan", "execute"])
     p.add_argument("--node", required=True)
@@ -150,7 +154,6 @@ def main() -> None:
     body = plan(a.node, a.image)
     a.out.mkdir(mode=0o700, parents=True, exist_ok=False)
     manifest = a.out / "sqlite-copy-pod.yaml"
-    # Local import keeps the plan free of a rendered secret.
     import yaml
 
     manifest.write_text(yaml.safe_dump(body["pod"], sort_keys=False))
