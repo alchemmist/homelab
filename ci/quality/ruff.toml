@@ -295,6 +295,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # S608 hits are false positives. The broad conversion except folds every
 # possible cell failure into one operational ValueError diagnostic.
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
+# The nl-coordinated-handback rehearsal is an operator-run evidence program on
+# the disposable guest: its asserts are the admissibility checkpoints of the
+# reviewed handback sequence (S101, and each multi-part assert is one
+# checkpoint invariant, PT018), its prints are the fresh wire-gap and
+# coordinator-release observations the operator collects (T201), its commands
+# run fixed provisioned binaries and guest units (S603, S607), and the main
+# and handback procedures stay single sequential runbooks (C901, PLR0915).
+"tools/rehearsals/nl-coordinated-handback.py" = [
+    "S101", "PT018", "T201", "S603", "S607", "C901", "PLR0915",
+]
+
 # The nl-existing-pod restart rehearsal is an operator-run evidence program: its
 # limactl/k3s/crictl/stat operand lists are the fixed reviewed remote commands it
 # exists to replay, its `print` lines are the two recorded verdicts of the run,

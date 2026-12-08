@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Synthetic writer handback only: real SSH protocol, no production VPN credentials."""
 
 import hashlib
@@ -11,11 +12,18 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    import server
 
 Candidate = tuple[str, str, int, str]
 CONTAINER_ID_HEX_LENGTH = 64
 HANDBACK_TIMEOUT_SECONDS = 55
 WIRE_WARMUP_REPLIES = 3
+WIRE_SAMPLE_FIELD_COUNT = 3
+LOCKS_FIELD_COUNT = 8
+WIRE_MONITOR_STOP_SECONDS = 6
 WIRE_RETURN_TIMEOUT_SECONDS = 45
 
 
@@ -74,7 +82,7 @@ def _wire_samples() -> dict[str, list[float]]:
         proto: [
             float(t)
             for row in lines
-            if len(words := row.split()) == 3
+            if len(words := row.split()) == WIRE_SAMPLE_FIELD_COUNT
             for name, t, ok in [words]
             if name == proto and ok == "1"
         ]
@@ -88,7 +96,9 @@ def main() -> None:
         message = "disposable guest root required"
         raise RuntimeError(message)
     os.umask(0o077)
-    watchdog_class = runpy.run_path("/run/writer-controller.py")["Watchdog"]
+    watchdog_class = cast(
+        "type[server.Watchdog]", runpy.run_path("/run/writer-controller.py")["Watchdog"]
+    )
     config = Path("/etc/homelab-vpn-failover/transition.ssh")
     config.parent.mkdir(exist_ok=True)
     k = [
@@ -120,7 +130,7 @@ def main() -> None:
             assert hashlib.file_digest(binary, "sha256").digest() == executable
         assert any(os.path.samestat(f.stat(), st) for f in (proc / "fd").iterdir())
         assert any(
-            len(t) == 8
+            len(t) == LOCKS_FIELD_COUNT
             and t[1:5] == ["FLOCK", "ADVISORY", "WRITE", str(pid)]
             and tuple(int(x, b) for x, b in zip(t[5].split(":"), (16, 16, 10), strict=False))
             == (os.major(lk.st_dev), os.minor(lk.st_dev), lk.st_ino)
@@ -238,7 +248,7 @@ def main() -> None:
                         )
                         time.sleep(0.1)
                     Path("/run/wire-monitor-stop").touch(exist_ok=False)
-                    assert monitor.wait(6) == 0
+                    assert monitor.wait(WIRE_MONITOR_STOP_SECONDS) == 0
                     for proto, values in _wire_samples().items():
                         left = max(t for t in values if t <= start)
                         right = min(t for t in values if t > start)
@@ -298,11 +308,14 @@ def main() -> None:
                 break
             time.sleep(0.05)
 
-        class FixtureTimer(watchdog_class):
-            def _voter_tick(self):
-                return self.coordinated_return(workload_transfer=handback)
+        def _fixture_tick(self: object) -> "dict[str, object]":
+            """Route the workload-only timer onto the injected handback transfer."""
+            watchdog = cast("server.Watchdog", self)
+            return watchdog.coordinated_return(workload_transfer=handback)
 
-        w = FixtureTimer({"persistent_witness": True, "timer_policy": "workload-only-v1"})
+        fixture_timer = type("FixtureTimer", (watchdog_class,), {"_voter_tick": _fixture_tick})
+
+        w = fixture_timer({"persistent_witness": True, "timer_policy": "workload-only-v1"})
         assert w.tick() == {"mode": "kubernetes", "warm_return": True}
         assert not claim.exists()
         print("Acknowledged coordinator release after handback")
