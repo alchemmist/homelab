@@ -9,10 +9,13 @@ from playwright.async_api import async_playwright
 
 
 async def main() -> None:
-    """Verify the public NetBird entry redirects to the reviewed auth flow."""
+    """Verify the public NetBird entry redirects to the reviewed auth flow.
+
+    The browser context is fresh and anonymous with trusted TLS.
+    """
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
-        context = await browser.new_context()  # trusted TLS, fresh anonymous context
+        context = await browser.new_context()
         page = await context.new_page()
         failures: list[object] = []
         navigation: list[str] = []
