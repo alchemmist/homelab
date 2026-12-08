@@ -61,9 +61,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             timeout=180,
         )
         cls.documents = [
-            document
-            for document in yaml.safe_load_all(result.stdout)
-            if isinstance(document, dict)
+            document for document in yaml.safe_load_all(result.stdout) if isinstance(document, dict)
         ]
         cls.pods = [
             document["spec"]["template"]["spec"]
@@ -75,9 +73,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
     def containers(self) -> dict[str, dict[str, Any]]:
         """Map container name to spec for the enabled watchers."""
         assert len(self.pods) == 1, "expected exactly one grafana pod template"
-        containers = {
-            container["name"]: container for container in self.pods[0]["containers"]
-        }
+        containers = {container["name"]: container for container in self.pods[0]["containers"]}
         return {name: containers[name] for name in WATCHERS if name in containers}
 
     def test_both_watchers_are_rendered(self) -> None:
@@ -95,9 +91,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         for name, container in self.containers().items():
             for kind in ("readinessProbe", "livenessProbe"):
                 probe = container[kind]
-                assert list(probe) and "httpGet" in probe, (
-                    f"{name} {kind} is not an httpGet"
-                )
+                assert list(probe) and "httpGet" in probe, f"{name} {kind} is not an httpGet"
                 assert probe["httpGet"]["path"] == HEALTH_PATH, f"{name} {kind} path"
 
     def test_probe_port_matches_the_listeners_own_health_port(self) -> None:
@@ -131,9 +125,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             container["readinessProbe"]["httpGet"]["port"]
             for container in self.containers().values()
         ]
-        assert len(set(ports)) == len(ports), (
-            f"watchers share a readiness listener port: {ports}"
-        )
+        assert len(set(ports)) == len(ports), f"watchers share a readiness listener port: {ports}"
 
     def test_health_port_does_not_collide_with_the_grafana_container(self) -> None:
         """Each watcher's own listener must not collide with the grafana container.
@@ -190,9 +182,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                     and document.get("kind") == "Deployment"
                     and document["metadata"]["name"] == f"{RELEASE}-grafana"
                 ):
-                    annotations = document["spec"]["template"]["metadata"][
-                        "annotations"
-                    ]
+                    annotations = document["spec"]["template"]["metadata"]["annotations"]
                     return str(annotations.get("checksum/config"))
             self.fail("grafana deployment not rendered")
 
@@ -230,17 +220,14 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         uncreatable in init mode. The enabled watchers keep their own
         per-sidecar pair; the shared hooks must stay empty.
         """
-        values = yaml.safe_load(
-            (ROOT / "charts" / "grafana" / "values.yaml").read_text()
-        )
+        values = yaml.safe_load((ROOT / "charts" / "grafana" / "values.yaml").read_text())
         sidecar = values["grafana"]["sidecar"]
         assert "livenessProbe" not in sidecar, (
             "grafana.sidecar.livenessProbe re-added: it will be copied into init "
             "containers when init mode is enabled and the API will reject the Pod"
         )
         assert "readinessProbe" not in sidecar, (
-            "grafana.sidecar.readinessProbe re-added: same init-container risk as "
-            "livenessProbe"
+            "grafana.sidecar.readinessProbe re-added: same init-container risk as livenessProbe"
         )
 
     def test_per_sidecar_probe_override_survives_chart_bump(self) -> None:
@@ -252,23 +239,14 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         will not be rendered into the containers at all. This test asserts the
         override is still present in the vendored file.
         """
-        pod_tpl = (
-            ROOT
-            / "charts"
-            / "grafana"
-            / "charts"
-            / "grafana"
-            / "templates"
-            / "_pod.tpl"
-        )
+        pod_tpl = ROOT / "charts" / "grafana" / "charts" / "grafana" / "templates" / "_pod.tpl"
         text = pod_tpl.read_text()
         # The patch uses `default .Values.sidecar.livenessProbe
         # .Values.sidecar.dashboards.livenessProbe` to prefer the per-sidecar
         # probe and fall back to the shared hook when the per-sidecar block is
         # absent.
         assert (
-            "default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe"
-            in text
+            "default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe" in text
         ), (
             "vendored _pod.tpl no longer contains the per-sidecar probe fallback; "
             "the watcher probes defined in values.yaml will silently disappear"
@@ -283,6 +261,78 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             assert container.get("livenessProbe"), (
                 f"{name} lost its liveness probe; the vendored override is gone"
             )
+
+    def test_declared_container_port_requires_a_probe(self) -> None:
+        """The declared `health` containerPort and the watcher\'s probe must agree.
+
+        Upstream\'s vendored _pod.tpl originally added `ports: [containerPort:
+        HEALTH_PORT]` gated only on `HEALTH_PORT` being set, while the probe
+        pair next to it kept falling back to the shared
+        `.Values.sidecar.*Probe` hook (empty in this release, see
+        test_shared_sidecar_probes_stay_empty). A watcher left enabled while
+        its own probe pair was removed would then keep publishing the port
+        with nothing probing it: kube-linter stops flagging it as
+        unprobed/unlisted, and the port silently lands on the default the
+        image falls back to instead -- 8080, already used by the in-pod
+        alert-graphs gateway in this same Pod network namespace. The template
+        now gates the containerPort block on the probe actually resolving, so
+        port and probe fall back together. This test renders with the
+        per-sidecar probe pair removed and asserts the port declaration
+        disappears with it, which the old template did not do.
+        """
+        helm = shutil.which("helm")
+        assert helm is not None
+        for watcher, sidecar in (
+            ("grafana-sc-dashboard", "dashboards"),
+            ("grafana-sc-datasources", "datasources"),
+        ):
+            with self.subTest(watcher=watcher):
+                result = command(
+                    [
+                        helm,
+                        "template",
+                        RELEASE,
+                        CHART,
+                        "--namespace",
+                        NAMESPACE,
+                        "--values",
+                        str(ROOT / "charts" / "grafana" / "values.yaml"),
+                        "--set",
+                        f"grafana.sidecar.{sidecar}.livenessProbe=null",
+                        "--set",
+                        f"grafana.sidecar.{sidecar}.readinessProbe=null",
+                    ],
+                    timeout=180,
+                )
+                documents = [
+                    document
+                    for document in yaml.safe_load_all(result.stdout)
+                    if isinstance(document, dict)
+                ]
+                pods = [
+                    document["spec"]["template"]["spec"]
+                    for document in documents
+                    if document.get("kind") == "Deployment"
+                    and document["metadata"]["name"] == f"{RELEASE}-grafana"
+                ]
+                assert len(pods) == 1, "expected exactly one grafana pod template"
+                container = next(c for c in pods[0]["containers"] if c["name"] == watcher)
+                assert not container.get("livenessProbe"), (
+                    f"{watcher} still has a liveness probe after nulling it; "
+                    "this render does not actually test the fallback case"
+                )
+                assert not container.get("readinessProbe"), (
+                    f"{watcher} still has a readiness probe after nulling it; "
+                    "this render does not actually test the fallback case"
+                )
+                declared = [port.get("name") for port in container.get("ports", [])]
+                assert "health" not in declared, (
+                    f"{watcher} still declares a `health` containerPort while "
+                    "probing is off: the port falls back to the image's 8080 "
+                    "default, which this pod already binds for the in-pod "
+                    "alert-graphs gateway, and kube-linter would stop flagging "
+                    "it as unlisted"
+                )
 
 
 if __name__ == "__main__":

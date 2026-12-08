@@ -812,7 +812,8 @@ containers:
     image: "{{ $registry }}/{{ .Values.sidecar.image.repository }}:{{ .Values.sidecar.image.tag }}"
     {{- end }}
     imagePullPolicy: {{ .Values.sidecar.imagePullPolicy }}
-    {{- if .Values.sidecar.dashboards.env.HEALTH_PORT }}
+    {{- $dashProbe := default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe }}
+    {{- if and (hasKey .Values.sidecar.dashboards.env "HEALTH_PORT") .Values.sidecar.dashboards.env.HEALTH_PORT $dashProbe }}
     ports:
       - name: health
         containerPort: {{ int .Values.sidecar.dashboards.env.HEALTH_PORT }}
@@ -953,7 +954,8 @@ containers:
     image: "{{ $registry }}/{{ .Values.sidecar.image.repository }}:{{ .Values.sidecar.image.tag }}"
     {{- end }}
     imagePullPolicy: {{ .Values.sidecar.imagePullPolicy }}
-    {{- if .Values.sidecar.datasources.env.HEALTH_PORT }}
+    {{- $dsProbe := default .Values.sidecar.livenessProbe .Values.sidecar.datasources.livenessProbe }}
+    {{- if and (hasKey .Values.sidecar.datasources.env "HEALTH_PORT") .Values.sidecar.datasources.env.HEALTH_PORT $dsProbe }}
     ports:
       - name: health
         containerPort: {{ int .Values.sidecar.datasources.env.HEALTH_PORT }}
