@@ -69,6 +69,11 @@ spec:
                 fieldRef:
                   fieldPath: spec.nodeName
             - name: METRICS_BIND
+              # The start script also sets METRICS_BIND per node via a case block;
+              # this downward-API copy exists so the exec probe inherits the value
+              # as a container env var. The per-node case is authoritative for the
+              # listener; this one must be kept in sync (status.podIP == the node's
+              # address under hostNetwork, and the nodes values map pins those).
               valueFrom:
                 fieldRef:
                   fieldPath: status.podIP

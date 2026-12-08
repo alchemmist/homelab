@@ -198,6 +198,29 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
             "proxy pods no longer roll when the nginx config changes"
         )
 
+    def test_script_case_map_matches_the_nodes_values_map(self) -> None:
+        """The start-script case block and .Values.nodes must assign the same
+        address per node. The downward-API METRICS_BIND (status.podIP) and the
+        case-assigned value are two independent sources for the same host; if
+        the case block drifts from nodes, nginx binds an address the probe
+        (which reads status.podIP) will not reach. This test parses the rendered
+        args script and asserts every "NODE) METRICS_BIND=<addr>" line agrees
+        with .Values.nodes.
+        """
+        script = "\n".join(self.container()["args"])
+        import re
+
+        case_lines = re.findall(
+            r"^\s*(\S+)\)\s*METRICS_BIND=(\S+)\s*;;\s*$", script, re.MULTILINE
+        )
+        assert case_lines, "no per-node METRICS_BIND case lines found in the script"
+        script_map = {node: addr for node, addr in case_lines}
+        assert script_map == self.values["nodes"], (
+            f"start-script case map {script_map} does not match .Values.nodes "
+            f"{self.values['nodes']}; the probe would dial an address nginx "
+            "did not bind"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

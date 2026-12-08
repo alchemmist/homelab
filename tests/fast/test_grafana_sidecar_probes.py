@@ -270,6 +270,16 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             "vendored _pod.tpl no longer contains the per-sidecar probe fallback; "
             "the watcher probes defined in values.yaml will silently disappear"
         )
+        # Cross-check against the live render: a bump that reverts the patch
+        # would also drop the rendered probes, so assert the watchers still get
+        # their per-sidecar pair end-to-end (covers both directions of drift).
+        for name, container in self.containers().items():
+            assert container.get("readinessProbe"), (
+                f"{name} lost its readiness probe; the vendored override is gone"
+            )
+            assert container.get("livenessProbe"), (
+                f"{name} lost its liveness probe; the vendored override is gone"
+            )
 
 
 if __name__ == "__main__":

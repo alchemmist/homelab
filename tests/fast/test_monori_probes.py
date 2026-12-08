@@ -109,7 +109,9 @@ class MonoriProbeTests(unittest.TestCase):
                 names = {p.get("name") for p in port_entries if p.get("name")}
                 for kind in PROBES:
                     target = self.probe_port(container[kind])
-                    ok = target in numbers or (isinstance(target, str) and target in names)
+                    ok = target in numbers or (
+                        isinstance(target, str) and target in names
+                    )
                     assert ok, (
                         f"{mode}/{name} {kind} probes {target!r}, "
                         f"listens on ports={sorted(numbers)} names={sorted(names)}"
@@ -124,11 +126,18 @@ class MonoriProbeTests(unittest.TestCase):
         return None
 
     def test_health_routes_come_from_values(self) -> None:
-        """Keep the routes configurable without silently changing what is probed."""
+        """Keep the routes configurable without silently changing what is probed.
+
+        An empty or whitespace-only path renders as a self-consistent probe that
+        always hits the same endpoint regardless of intent, so the values must
+        also be non-empty, not merely equal to themselves.
+        """
         expected = {
             "sync": self.values["syncHealthPath"],
             "back": self.values["backHealthPath"],
         }
+        for name, path in expected.items():
+            assert path and path.strip(), f"{name}HealthPath is empty"
         for mode, containers in self.rendered.items():
             for name, path in expected.items():
                 for kind in PROBES:
@@ -157,6 +166,24 @@ class MonoriProbeTests(unittest.TestCase):
                     f"{mode}/front {kind} became an HTTP probe; the front image "
                     "serves no health route and the SPA fallback would mask a "
                     "broken bundle"
+                )
+
+    def test_front_probe_targets_a_resolvable_port_key(self) -> None:
+        """The front tcpSocket must name a port the container actually declares.
+
+        back/sync parameterise their port via values; the front image listens on
+        a fixed 8000 and the probe references the named `http` port, which only
+        resolves against a containerPort named http. If the containerPort rename
+        or removal slips in, the front probes would target an unresolvable name.
+        """
+        for mode, containers in self.rendered.items():
+            for kind in PROBES:
+                probe = containers["front"][kind]
+                target = probe["tcpSocket"]["port"]
+                declared = {p.get("name") for p in containers["front"].get("ports", [])}
+                assert target in declared, (
+                    f"{mode}/front {kind} targets {target!r}, not declared as a "
+                    f"port name in {sorted(declared)}"
                 )
 
     def test_sync_probes_the_route_upstream_checks(self) -> None:
@@ -224,6 +251,42 @@ class MonoriProbeTests(unittest.TestCase):
                     f"Service {service_name} targets {port['targetPort']!r}, container "
                     f"{container_name} names {sorted(named)}"
                 )
+
+    def test_sync_service_port_follows_the_values_knob(self) -> None:
+        """syncHealthPort is the single knob; the Service and MONORI_SYNC_URL obey it.
+
+        The sync Service port and the MONORI_SYNC_URL literal used to hard-code
+        8010 independently of syncHealthPort. If the image moved its listener
+        the values knob would update the container/probe but leave the Service
+        and the back->sync URL pointing at the old port. Both now read the value.
+        """
+        port = self.values["syncHealthPort"]
+        assert port, "syncHealthPort is empty"
+        helm = shutil.which("helm")
+        assert helm is not None
+        result = command(
+            [helm, "template", RELEASE, CHART, "--namespace", NAMESPACE], timeout=180
+        )
+        services: dict[str, Any] = {}
+        containers: dict[str, Any] = {}
+        for document in yaml.safe_load_all(result.stdout):
+            if isinstance(document, dict) and document.get("kind") == "Service":
+                services[document["metadata"]["name"]] = document
+            elif isinstance(document, dict) and document.get("kind") == "Deployment":
+                for c in document["spec"]["template"]["spec"]["containers"]:
+                    if c["name"] == "back":
+                        containers["back"] = c
+        assert services["monori-sync"]["spec"]["ports"][0]["port"] == port, (
+            f"monori-sync Service port does not follow syncHealthPort={port}"
+        )
+        url = next(
+            e["value"]
+            for e in containers["back"]["env"]
+            if e["name"] == "MONORI_SYNC_URL"
+        )
+        assert url == f"http://monori-sync:{port}", (
+            f"MONORI_SYNC_URL {url!r} does not follow syncHealthPort={port}"
+        )
 
 
 if __name__ == "__main__":
