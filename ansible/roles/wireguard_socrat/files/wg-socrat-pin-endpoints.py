@@ -64,7 +64,11 @@ def drifts(
 
 
 def home_underlay(wanted: "dict[str, str]") -> None:
-    """Prefer direct WG transport only on worker 3's verified home Wi-Fi LAN."""
+    """Prefer direct WG transport only on worker 3's verified home Wi-Fi LAN.
+
+    Without the home gateway the configured WAN endpoint is
+    retained; the source route applies only to LAN UDP.
+    """
     if (
         socket.gethostname().split(".")[0] != "socrat-3"
         or DIRECT_LAN_ENDPOINT_HOST not in wanted.values()
@@ -87,7 +91,7 @@ def home_underlay(wanted: "dict[str, str]") -> None:
         for r in ip("neigh", "show", "to", gateway)
     )
     if not home:
-        return  # retain configured WAN endpoint; source route applies only to LAN UDP
+        return
     subnet = "192.168.0.23/32"
     subprocess.run(["ip", "route", "replace", "table", "183", subnet, "dev", dev], check=True)
     rules = ip("rule", "show")
