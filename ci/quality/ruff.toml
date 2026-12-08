@@ -216,6 +216,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # fixed reviewed subprocess/socket calls, bounded retry loops and guard chains
 # are inseparable safety steps under a single tree lock.
 "tools/watchdog/runtime/relay.py" = ["TRY300", "TRY301", "PLR2004", "S603", "S607", "S104", "C901", "PLR0912", "PLR0915", "T201"]
+# The voter-cycle test pins the relay Controller's private handoff seams
+# through a Mock double; exercising those private seams is its entire purpose.
+"tests/fast/test_voter_cycle.py" = ["SLF001"]
+# The voter cycle is the reviewed candidate driver of the relay Controller's
+# private handoff seams (orchestrating them is its whole purpose), and one
+# cohesive fenced state-machine procedure is the documented pinned interface,
+# so the shape and private-access rules stay per-file ignored like relay above.
+"tools/watchdog/runtime/voter_cycle.py" = ["C901", "PLR0911", "PLR0912", "PLR0915", "SLF001"]
 # The direct-sockets probe is the reviewed read-only CRI/netns evidence program:
 # its /proc and crictl operands are fixed literals behind an exact-digest image,
 # the /proc/locks row format (eight whitespace columns) and socket tables are the

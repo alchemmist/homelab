@@ -19,11 +19,9 @@ import pytest
     ],
 )
 def test_coordinated_voter_deferral_keeps_ambiguity_fenced(
-    tmp_path, monkeypatch, fault
-):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime")
-    )
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime"))
     v = importlib.import_module("voter_cycle")
     c = Mock()
     monkeypatch.setattr(v.r, "boot_id", lambda: "fixture")
@@ -44,19 +42,21 @@ def test_coordinated_voter_deferral_keeps_ambiguity_fenced(
     session.poll.return_value = None
     c._coordinated_return.side_effect = lambda cb: cb(session)
 
-    def readmit(*args, **kwargs):
+    def readmit(*_args: object, **_kwargs: object) -> None:
         if fault == "permit-reappeared":
             c.direct_permit.touch()
         if fault == "marker-changed":
             c.marker.write_text("{}")
         if fault == "after-mutation":
-            raise RuntimeError("postcommit failure")
-        raise v.r.PrecommitWitnessUnavailableError("fixture")
+            failure = "postcommit failure"
+            raise RuntimeError(failure)
+        witness_failure = "fixture"
+        raise v.r.PrecommitWitnessUnavailableError(witness_failure)
 
     c._readmit_direct_workload.side_effect = readmit
     ids = iter(("42", "43" if fault == "owner-changed" else "42"))
 
-    def advance():
+    def advance() -> None:
         v.advance(c, Mock(), Mock(), lambda: next(ids))
 
     if fault == "unchanged":
@@ -82,10 +82,14 @@ def test_coordinated_voter_deferral_keeps_ambiguity_fenced(
     ],
 )
 @pytest.mark.parametrize("reboot", [True, False])
-def test_interrupted_transaction_is_not_replayed(tmp_path, monkeypatch, mode, reboot):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime")
-    )
+def test_interrupted_transaction_is_not_replayed(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+    *,
+    reboot: bool,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime"))
     v = importlib.import_module("voter_cycle")
     c = Mock()
     monkeypatch.setattr(v.r, "boot_id", lambda: "new" if reboot else "old")
@@ -103,7 +107,7 @@ def test_interrupted_transaction_is_not_replayed(tmp_path, monkeypatch, mode, re
     c.direct_permit = tmp_path / "direct"
     c.marker.write_text(json.dumps({"generation": "generation", "boot": "old"}))
     barrier, auth, pid = Mock(), Mock(), Mock()
-    with pytest.raises(RuntimeError, match="reboot|interrupted handoff"):
+    with pytest.raises(RuntimeError, match=r"reboot|interrupted handoff"):
         v.advance(c, barrier, auth, pid)
     for operation in (
         barrier,
@@ -115,11 +119,12 @@ def test_interrupted_transaction_is_not_replayed(tmp_path, monkeypatch, mode, re
         c._coordinated_return,
     ):
         operation.assert_not_called()
-    assert c.marker.is_file() and not c.direct_permit.exists()
+    assert c.marker.is_file()
+    assert not c.direct_permit.exists()
 
 
 @pytest.mark.parametrize(
-    "local,pids,ok",
+    ("local", "pids", "ok"),
     [
         ("91.189.82.238:443", "pid=42,fd=7", True),
         ("91.189.82.238:4430", "pid=42,fd=7", False),
@@ -128,10 +133,14 @@ def test_interrupted_transaction_is_not_replayed(tmp_path, monkeypatch, mode, re
         ("91.189.82.238:443", "pid=42,fd=7),(other,pid=8,fd=3", False),
     ],
 )
-def test_exact_native_socket_owner(monkeypatch, local, pids, ok):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime")
-    )
+def test_exact_native_socket_owner(
+    monkeypatch: pytest.MonkeyPatch,
+    local: str,
+    pids: str,
+    *,
+    ok: bool,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime"))
     v = importlib.import_module("voter_cycle")
     row = f'LISTEN 0 64 {local} 0.0.0.0:* users:(("xray",{pids}))'
     assert v.native_socket_owned([row], 42, "91.189.82.238", 443) is ok
