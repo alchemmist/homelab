@@ -228,6 +228,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # not Python types: an inventory missing its items list is an operational
 # evidence failure, so the reviewed ValueError stays (TRY004 does not apply).
 "tools/watchdog/runtime/writer_retirement.py" = ["TRY004"]
+# The Rancher monitor SQL interpolates only the quoted column names harvested
+# from the frozen DESIRED literal (values stay bound ? parameters), which
+# S608's string-based-query heuristic cannot see, and the UPDATE keeps the
+# same shape with the same closed identifier set.
+"ansible/roles/uptime_kuma_private_monitoring/files/configure_monitor.py" = ["S608"]
 # The direct-sockets probe is the reviewed read-only CRI/netns evidence program:
 # its /proc and crictl operands are fixed literals behind an exact-digest image,
 # the /proc/locks row format (eight whitespace columns) and socket tables are the
