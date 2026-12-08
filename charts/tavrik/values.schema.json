@@ -412,6 +412,46 @@
           }
         }
       }
+    },
+    "smb": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "secretName",
+        "storage",
+        "image"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "secretName": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
+        },
+        "storage": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "image": {
+          "type": "object",
+          "required": [
+            "repository",
+            "digest"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "repository": {
+              "const": "ghcr.io/servercontainers/samba"
+            },
+            "digest": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          }
+        }
+      }
     }
   },
   "if": {
