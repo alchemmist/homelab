@@ -141,7 +141,13 @@ def create_model_secret() -> None:
 
 
 def main() -> None:
-    """Provision the scoped OpenHands model key and native agent settings."""
+    """Provision the scoped OpenHands model key and native agent settings.
+
+    o-deepseek rpm is shared: the scoped key must not hold
+    that model, parallelism stays at least 3 and is never
+    lowered below the live key. Input travels on a private
+    exec stream, not argv, logs, chat or Git.
+    """
     dry = os.environ.get("PROVISION_OPENHANDS_DRY_RUN") == "1"
     current = kube_secret("openhands", "openhands-model")
     if dry and not monori_secret_current(current):
@@ -158,8 +164,6 @@ def main() -> None:
         failure = "openhands-model secret carries no data mapping"
         raise TypeError(failure)
     key = base64.b64decode(str(model_data["api-key"])).decode()
-    # o-deepseek rpm is shared. This key must not hold that model. Parallelism
-    # stays at least 3 and is never lowered below the live key.
     env_secret = kube_secret("llm", "litellm-env")
     if env_secret is None:
         failure = "litellm-env secret missing"
@@ -251,7 +255,6 @@ def main() -> None:
         },
         "conversation_settings_diff": {"max_iterations": 200},
     }
-    # Input travels on a private exec stream, not argv, logs, chat or Git.
     code = """import json,sys,pathlib,urllib.request
 settings=json.load(sys.stdin)
 key=pathlib.Path('/home/openhands/.openhands/agent-canvas/api-key.txt').read_text().strip()
