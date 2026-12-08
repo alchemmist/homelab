@@ -28,7 +28,12 @@ def serialize(result: object) -> str:
 
 
 async def main() -> None:
-    """Run the command-line entry point."""
+    """Run the command-line entry point.
+
+    Repeated identical valid calls warn first and then stop
+    the loop; a genuinely different command clears the
+    warning in a fresh response.
+    """
     connections = await Config.get("terminal_server.connections", [])
     connection = next(
         c for c in connections if c.get("id") == "socrat-terminal" and c.get("enabled", True)
@@ -174,7 +179,6 @@ async def main() -> None:
         ):
             msg = "Failed display tool must produce no card"
             raise RuntimeError(msg)
-        # Repeated identical valid calls warn first and then stop the loop.
         metadata["message_id"] = str(uuid.uuid4())
         cast("dict[str, object]", metadata["tools"])["read_file"] = {
             "type": "terminal",
@@ -229,7 +233,6 @@ async def main() -> None:
         if error != REPEAT_STOP_MESSAGE:
             msg = "Repeat stop must use the reviewed stop message"
             raise RuntimeError(msg)
-        # A genuinely different command clears the warning in a fresh response.
         metadata["message_id"] = str(uuid.uuid4())
         await read({"path": path + ".missing"})
         if guard_stopped(metadata):
