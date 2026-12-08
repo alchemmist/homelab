@@ -1,4 +1,10 @@
-"""The Moscow-rehearsal marker tests pin every adopted control exactly."""
+"""The Moscow-rehearsal marker tests pin every adopted control exactly.
+
+One wire observation samples the blog control, both marker
+paths and the closing blog control — four probes per full
+cycle — and SAMPLE_TIMEOUT_SECONDS is the per-connection
+deadline every sample passes to the transport.
+"""
 
 from pathlib import Path
 from typing import cast
@@ -8,10 +14,7 @@ import pytest
 from ci.quality import moscow_marker_adoption as m
 from ci.quality import moscow_marker_wire as wire
 
-# One wire observation samples the blog control, both marker paths and the
-# closing blog control: four probes per full cycle.
 WIRE_CYCLE_CALLS = 4
-# The per-connection deadline every sample passes to the transport.
 SAMPLE_TIMEOUT_SECONDS = 5
 
 
