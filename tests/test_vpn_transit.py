@@ -9,7 +9,11 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_fixed_destinations_and_public_backend_protection() -> None:
-    """Test behavior for test_fixed_destinations_and_public_backend_protection."""
+    """Test behavior for test_fixed_destinations_and_public_backend_protection.
+
+    The rewriteAddress is an accepted incident workaround:
+    reconnect inside Moscow's live WG.
+    """
     config = json.loads((ROOT / "deploy/vpn-hardening/moscow-transit.json").read_text())
     management = json.loads((ROOT / "deploy/vpn-hardening/moscow-management.json").read_text())
     assert config["outbounds"] == [
@@ -31,7 +35,6 @@ def test_fixed_destinations_and_public_backend_protection() -> None:
             assert "rewritePort" not in inbound["settings"]
         else:
             assert inbound["tag"] in {"management-wg-relay", "management-wg-tcp-relay"}
-            # Accepted incident workaround: reconnect inside Moscow's live WG.
             assert inbound["settings"]["rewriteAddress"] == "10.250.0.2"
             assert inbound["settings"]["rewritePort"] in {51830, 51840}
     assert not ports & {22, 2222, 12096, 18082, 32063, 32087}
@@ -97,7 +100,7 @@ def test_home_egress_has_only_known_exact_destination_and_no_default_route() -> 
     assert "dnat ip to 10.250.0.40:53" in rules
     assert "dnat ip to 91.189.82.238:51832" in rules
     assert "masquerade" in rules
-    assert "3478" not in rules  # Do not pretend STUN NAT traversal has been validated.
+    assert "3478" not in rules
     play = yaml.safe_load((ROOT / "ansible/playbooks/vpn-transit-home-egress.yml").read_text())
     assert play[0]["hosts"] == "socrat-0:socrat-1:socrat-3"
     assert play[0]["serial"] == 1
