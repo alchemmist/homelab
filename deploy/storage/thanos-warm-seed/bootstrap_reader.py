@@ -69,6 +69,13 @@ def _role_policy(role: str) -> dict[str, object]:
 
 
 def main() -> None:
+    """Create the read-only bootstrap user and its immutable Secret.
+
+    A failed bootstrap must be inspected, not automatically
+    retried against an existing user. Fixture mode stages only
+    synthetic files from the previous 28-day block drill,
+    never a live shelf.
+    """
     """Provision one new bucket-scoped Store identity for one of three roles."""
     fixture = sys.argv[1:] == ["--run", "--synthetic-hour"]
     role = (
@@ -99,7 +106,6 @@ def main() -> None:
             "http_config": {"tls_config": {"ca_file": "/trust/ca.crt"}},
         },
     }
-    # A failed bootstrap must be inspected, not automatically retried against an existing user.
     create(
         "Secret",
         {
@@ -152,7 +158,6 @@ echo 'workshop read-only policy attached'
         )
     extra = []
     if fixture:
-        # Only synthetic files from the previous 28-day block drill, never a live shelf.
         uid = kube(
             "get",
             "pods",
