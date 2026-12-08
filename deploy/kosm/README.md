@@ -12,16 +12,12 @@ zero replicas with its public Ingress excluded from the overlay.
    application, and the `kosm-developers` group binding. Add approved users to
    the group and verify that the signed access token carries the `groups`
    claim. The blueprint leaves group membership to the identity operator.
-3. Start the [BuildKit Compose service](builder/compose.yaml) on a dedicated
-   private VM or build host. It runs Dockerfiles and builds images on behalf of
-   authenticated Kosm users. A network firewall must limit TCP port 1234 to
-   the Kosm API's egress addresses. Restrict outbound access to the registries
-   and package sources this sandbox needs.
-4. In `kosm-test`, create ConfigMap `kosm-builder` with key `address` and value
-   `tcp://<private-builder>:1234`. Create Secret `kosm-buildkit-client` with keys
-   `ca.crt`, `tls.crt`, and `tls.key`. Set `kosm-harbor-build` from a
-   project-scoped pull/push robot and `kosm-harbor-pull` from a pull-only
-   robot. Both registry Secrets use the `kubernetes.io/dockerconfigjson` type.
+3. Provision a dedicated private VM or build host with Docker Compose and
+   restrict inbound port 1234 to the Kosm API. Use the Ansible playbook below
+   to install and start the BuildKit worker.
+4. Use the playbook's `cluster` tag to provision the builder address, mutual
+   TLS client credentials, and scoped Harbor credentials in `kosm-test`.
+   The namespace must already exist before applying these resources.
 5. Remove the zero-replica patch after publishing the images and provisioning
    the dependencies. Check API readiness over the private cluster route.
 
@@ -30,15 +26,45 @@ their personal Authentik accounts. The API and workers use operator-provisioned
 credentials. The [Kosm setup guide](https://github.com/markmelix/kosm/blob/6fc661eecd0fe14eec0619e82e9ddc3d2cc05ba2/install-remote/SETUP.md)
 has the configuration details.
 
-### BuildKit host settings
+### Provision with Ansible
 
-Set `BUILDKIT_BIND_IP` to an address on the private build network and
-`BUILDKIT_TLS_DIR` to a directory containing `client-ca.crt`, `server.crt`,
-and `server.key`. The server certificate must include the DNS SAN
-`kosm-buildkit`. Grant the container's UID 1000 read access to those files on
-the build host. Use a separate TLS client certificate and key for the API.
-Keep TLS keys outside Git. The rootless container uses relaxed process sandbox
-settings and belongs on a dedicated worker with no other workloads.
+From `ansible/`, use a dedicated operator inventory containing exactly one
+host in `kosm_builders`. Keep inventory variables containing paths to private
+files outside Git. Run only the matching tag for each phase.
+
+```sh
+ansible-playbook -i /path/to/kosm-inventory.yml playbooks/kosm.yml --tags builder
+ansible-playbook -i /path/to/kosm-inventory.yml playbooks/kosm.yml --tags cluster
+```
+
+The `builder` tag uses the following inventory variables:
+
+- `kosm_builder_private_ip` is an RFC 1918 address assigned to the worker.
+- `kosm_builder_tls_source` is a local directory containing `client-ca.crt`,
+  `server.crt`, and `server.key`. The server certificate must include the DNS
+  SAN `kosm-buildkit`.
+- `kosm_builder_network_ready` records that the private network and firewall
+  are in place. Restrict outbound access to the registries and package sources
+  the sandbox needs.
+
+The playbook installs and starts the [BuildKit Compose service](builder/compose.yaml).
+The rootless container uses relaxed process sandbox settings and belongs on a
+dedicated worker with no other workloads. It receives the server TLS files.
+Kubernetes and Harbor credentials remain with the API.
+
+The `cluster` tag uses operator-local variables:
+
+- `kosm_operator_kubeconfig` points to a kubeconfig authorized to create and
+  patch the Kosm namespace configuration.
+- `kosm_buildkit_address` is the reachable `tcp://<private-builder>:1234` address.
+- `kosm_buildkit_client_tls` points to the directory containing the server trust
+  root `ca.crt`, API client certificate `tls.crt`, and client key `tls.key`.
+- `kosm_harbor_build_config` and `kosm_harbor_pull_config` point to Docker
+  configuration files for the project-scoped pull/push and pull-only robots.
+
+The namespace resources created by this play are the `kosm-builder` ConfigMap
+and the `kosm-buildkit-client`, `kosm-harbor-build`, and `kosm-harbor-pull`
+Secrets. Keep keys and registry credentials outside Git.
 
 ## Public entrance admission
 
