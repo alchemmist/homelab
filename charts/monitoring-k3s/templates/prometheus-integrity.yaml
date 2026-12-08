@@ -22,5 +22,8 @@ spec:
           labels:
             severity: critical
           annotations:
+            {{- with index (.Values.alertGraphAnnotations | default dict) "SocratPrometheusTsdbCorruptionObserved" }}
+            spi_graphs: {{ . | quote }}
+            {{- end }}
             summary: Prometheus observed corruption in its writable TSDB head or WAL.
             description: Preserve logs and surviving samples. Compare fixed windows against the independent rescue receiver. Do not restart the primary or delete WAL/chunks as an alert remedy. This signal is not proof of disk failure.
