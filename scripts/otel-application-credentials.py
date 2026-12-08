@@ -60,6 +60,11 @@ def validate_destination(entry):
 
 
 def run():
+    """Distribute each application client leaf after validation.
+
+    The key pair and the actual private native ingress are
+    validated before distribution.
+    """
     token_root = Path("/var/run/secrets/kubernetes.io/serviceaccount")
     token = (token_root / "token").read_text().strip()
     context = ssl.create_default_context(cafile=str(token_root / "ca.crt"))
@@ -109,7 +114,6 @@ def run():
             key: cast("dict[str, str]", source["data"])[key]
             for key in ["tls.crt", "tls.key", "ca.crt"]
         }
-        # Validate pair and actual private native ingress before distribution.
         with tempfile.TemporaryDirectory(dir="/run/otel-check") as temporary:
             root = Path(temporary)
             for key, value in data.items():
