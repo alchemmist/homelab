@@ -173,7 +173,7 @@ protocol, role/session limits and the honest runtime acceptance status.
 ### Homelab publisher cutover
 
 Dispatch `spi-release.yml` on `main` for the native tests. Publication is off
-unless `SPI_RELEASE_ENABLED=true`. Before enabling it, configure the protected
+unless the repository or organization Actions variable `SPI_RELEASE_ENABLED` is `true`. Before enabling it, configure the protected
 `spi-triage-production` environment with the scoped Harbor publisher username
 and password (`HARBOR_USERNAME`, `HARBOR_PASSWORD`). Do not reuse pull secrets.
 Use the digest in the successful publish job summary in a reviewed GitOps PR;
