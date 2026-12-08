@@ -329,6 +329,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The production witness dispatches the fixed, allowlisted hosted-runner
+# commands (the runner's bash and curl, word-built argv, no shell): that is the
+# credential-free witness surface this module exists to pin down.
+"ci/quality/production_witness.py" = ["S603", "S607"]
+
 # The etcd-wal-window rehearsal reads one member's local WAL fsync metrics on
 # the operator's own staging nodes and prints the folded window as JSON; the
 # host assert and the print are the extent of the operator-run evidence report,
