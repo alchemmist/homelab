@@ -67,8 +67,8 @@ def test_smb_is_private_and_uses_external_credentials() -> None:
 
 def test_disabling_smb_removes_only_its_resources() -> None:
     """The feature switch leaves the existing application render unchanged."""
-    disabled = render("smb.enabled=false")
-    enabled = render("smb.enabled=true")
+    disabled = render("smb.enabled=false", "smb.clientEnabled=false")
+    enabled = render("smb.enabled=true", "smb.clientEnabled=false")
     assert disabled == [
         obj for obj in enabled if obj["metadata"]["name"] != "tavrik-smb"
     ]
