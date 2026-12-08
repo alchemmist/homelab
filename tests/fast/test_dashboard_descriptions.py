@@ -1,4 +1,8 @@
-"""Dashboard descriptions preserve query, alert timing and unrelated display settings."""
+"""Dashboard descriptions preserve query, alert timing and unrelated display settings.
+
+_AlertRule uses functional TypedDict syntax to preserve the
+reserved Python keyword "for".
+"""
 
 from __future__ import annotations
 
@@ -41,7 +45,6 @@ class _Dashboard(TypedDict):
     panels: list[_Panel]
 
 
-# Functional syntax preserves Prometheus's reserved Python keyword "for".
 _AlertRule = TypedDict(
     "_AlertRule",
     {"alert": str, "expr": str, "for": str, "annotations": dict[str, str]},
