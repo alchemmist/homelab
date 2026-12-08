@@ -219,6 +219,13 @@ def test_rsa_same_modulus_with_different_exponent_is_not_the_leaf_key() -> None:
 
 
 def test_exact_refresh_does_not_lose_a_denial_on_later_failure_or_refetch_keys() -> None:
+    """Keep an exact refresh from losing a denial across failures or refetch keys.
+
+    The True reply exploits bool being an int subclass: it
+    defeats an isinstance-only guard, exercising the exact
+    type() check in refresh, and must classify as
+    invalid-response.
+    """
     import base64
 
     from services.public_entry.tls_refresh import Refresh, refresh
@@ -248,6 +255,7 @@ def test_exact_refresh_does_not_lose_a_denial_on_later_failure_or_refetch_keys()
         return replies[ref]
 
     def scan() -> Refresh:
+        """Run one refresh with the scripted replies and assert the poll order."""
         calls.clear()
         r = refresh(pins, read, NOW)
         assert calls == refs
@@ -257,8 +265,6 @@ def test_exact_refresh_does_not_lose_a_denial_on_later_failure_or_refetch_keys()
     assert set(initial.material) == set(refs)
     assert not initial.withdrawn
     original = dict(replies)
-    # bool is an int subclass: it defeats an isinstance-only guard, exercising
-    # the exact type() check in refresh. It must classify as invalid-response.
     replies[refs[1]] = (True, None)
     assert scan().withdrawn == {refs[1]: "invalid-response"}
     replies[refs[0]] = (403, {"message": "sensitive-fixture"})
