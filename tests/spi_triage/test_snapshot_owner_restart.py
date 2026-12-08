@@ -86,9 +86,12 @@ class SnapshotOwnerRestartTests(unittest.TestCase, WaitFixture):
     def test_expensive_snapshot_churn_keeps_original_two_replacement_limit(
         self,
     ) -> None:
-        """Verify snapshot churn keeps the two-replacement limit."""
-        # The fence admits two replacements, so the third generation is the
-        # first one that must be refused.
+        """Verify snapshot churn keeps the two-replacement limit.
+
+        The fence admits exactly two replacements, so the
+        third generation is the first one that must be
+        refused.
+        """
         churn_generations = 3
         rejected_generation = churn_generations - 1
         data = self.data
@@ -110,7 +113,6 @@ class SnapshotOwnerRestartTests(unittest.TestCase, WaitFixture):
             self.github.snapshot.return_value = []
         job = self.store.get(self.key)
         assert (job["state"], job["error"]) == ("dead", "WRITE_NEEDS_REVIEW")
-        # Only two snapshot replacements are budgeted: the third generation is refused.
         replacement_limit = 2
         with self.store.db() as c:
             assert (
@@ -123,7 +125,11 @@ class SnapshotOwnerRestartTests(unittest.TestCase, WaitFixture):
         self.github.request.assert_not_called()
 
     def test_job_and_owner_rewind_roll_back_together_on_receipt_failure(self) -> None:
-        """Verify job and owner rewind together on receipt failure."""
+        """Verify job and owner rewind together on receipt failure.
+
+        The transaction is exercised directly: no generic
+        fail() runs after the injected fault.
+        """
         data = self.to_analyze()
         with self.store.db() as c:
             before_job = tuple(
@@ -135,7 +141,6 @@ class SnapshotOwnerRestartTests(unittest.TestCase, WaitFixture):
                     (self.key,),
                 ).fetchone()
             )
-        # Direct transaction exercise; do not run generic fail() after the injected fault.
         from core import OWNER_CONTEXT
 
         _, owner = self.store.owners.begin("analyze", data, self.now)
