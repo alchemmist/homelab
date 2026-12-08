@@ -38,6 +38,8 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     base = yaml.safe_load((ROOT / "deploy/monitoring/otel/cluster.yaml").read_text())
     primary = base["service"]["pipelines"]["metrics"]
     assert primary["exporters"] == ["otlp_http/metrics"]
+    assert set(primary["exporters"]) <= base["exporters"].keys()
+
     assert set(primary["processors"]) <= base["processors"].keys()
     assert shadow["processors"] == ["filter/shadow_canary", "batch/metrics"]
     assert shadow["processors"][-1] in base["processors"]
