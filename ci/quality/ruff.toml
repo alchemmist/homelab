@@ -219,6 +219,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The voter-cycle test pins the relay Controller's private handoff seams
 # through a Mock double; exercising those private seams is its entire purpose.
 "tests/fast/test_voter_cycle.py" = ["SLF001"]
+# The direct-sockets contract suite drives its nl/direct cases through one
+# parametrized boolean axis (nl and expected are pytest case variables, not a
+# boolean API flag), so the test signature mirrors the case list verbatim.
+"tests/fast/test_moscow_direct_sockets.py" = ["FBT001"]
 # The voter cycle is the reviewed candidate driver of the relay Controller's
 # private handoff seams (orchestrating them is its whole purpose), and one
 # cohesive fenced state-machine procedure is the documented pinned interface,
