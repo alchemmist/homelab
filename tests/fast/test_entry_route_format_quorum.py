@@ -12,13 +12,17 @@ from tests.entry_route_view import load_balancer_of, metadata_name, path_of, rou
 
 
 def test_owner_render_and_drift() -> None:
+    """Verify owner render and the native Prefix rule retention.
+
+    Native Prefix / carries no method restriction, so
+    POST /api/format is retained.
+    """
     objects = owner_render(owner="format-quorum")
     catalog = yaml.safe_load(CATALOG.read_text())
     result = compile_route(objects, catalog)
     router = router_of(result, "format_quorum-web")
     assert router["entryPoints"] == ["websecure"]
     assert router["tls"] == {}
-    # Native Prefix / has no method restriction: POST /api/format is retained.
     assert router["rule"] == "Host(`fq.alchemmist.xyz`) && PathPrefix(`/`)"
     assert load_balancer_of(result, "format_quorum-native")["servers"] == [
         {"url": "http://format-quorum.format-quorum.svc.cluster.local:80"}
