@@ -224,6 +224,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # cohesive fenced state-machine procedure is the documented pinned interface,
 # so the shape and private-access rules stay per-file ignored like relay above.
 "tools/watchdog/runtime/voter_cycle.py" = ["C901", "PLR0911", "PLR0912", "PLR0915", "SLF001"]
+# The writer-retirement preflight validates the *shape of decoded JSON evidence*,
+# not Python types: an inventory missing its items list is an operational
+# evidence failure, so the reviewed ValueError stays (TRY004 does not apply).
+"tools/watchdog/runtime/writer_retirement.py" = ["TRY004"]
 # The direct-sockets probe is the reviewed read-only CRI/netns evidence program:
 # its /proc and crictl operands are fixed literals behind an exact-digest image,
 # the /proc/locks row format (eight whitespace columns) and socket tables are the
