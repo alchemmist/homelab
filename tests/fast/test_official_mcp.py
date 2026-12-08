@@ -140,7 +140,12 @@ def test_package_lock_and_release_checksums_are_pinned() -> None:
 
 
 def test_native_n8n_mcp_is_exact_service_owned_without_bypassing_ui() -> None:
-    """Keep the native n8n UI and an exact machine MCP path on the same service."""
+    """Keep the native n8n UI and an exact machine MCP path on the same service.
+
+    Topic 57767f73 deliberately retired the external IdP
+    proxy: the UI is native n8n, not an unauthenticated
+    machine-route shortcut through the old outpost.
+    """
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     helm = app["source"]["helm"]
     cmd = [
@@ -174,8 +179,6 @@ def test_native_n8n_mcp_is_exact_service_owned_without_bypassing_ui() -> None:
     machine = ingresses["n8n-machine-endpoints"]
     assert machine["metadata"]["name"] == "n8n-machine-endpoints"
     assert machine["metadata"]["namespace"] == "automation"
-    # 57767f73 deliberately retired the external IdP proxy: UI is native n8n,
-    # not an unauthenticated machine-route shortcut through the old outpost.
     ui = (ROOT / "charts/n8n/templates/ingress.yaml").read_text()
     assert "path: /" in ui
     assert "name: n8n" in ui
