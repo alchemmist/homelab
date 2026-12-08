@@ -105,7 +105,10 @@ Acceptance: the rendered backend selects SMB, reaches the internal Service on
 TCP 445, reads the password by file path and keeps the existing local photo root.
 The client timeout is five seconds and backend and frontend readiness allow ten seconds for the
 probe; liveness remains independent of SMB. Enabling the client requires the
-SMB service to be enabled. Do not merge activation until the reviewed application
+SMB service to be enabled. This client configuration targets the chart-owned
+standalone Samba service, using its fixed WORKGROUP domain. External corporate
+SMB/DFS endpoints and domain credentials require a separate integration change.
+Do not merge activation until the reviewed application
 image has been published and its migration has reconciled.
 
 The application stores the destination identity with each photo set. Retain the

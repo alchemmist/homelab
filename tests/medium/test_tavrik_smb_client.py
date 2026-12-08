@@ -20,6 +20,7 @@ def test_client_is_opt_in_and_only_backend_receives_credentials() -> None:
     assert env["PHOTO_SMB_PORT"] == "445"
     assert env["PHOTO_SMB_SHARE"] == "photos"
     assert env["PHOTO_SMB_USERNAME"] == "tavrik"
+    assert env["PHOTO_SMB_DOMAIN"] == "WORKGROUP"
     assert env["PHOTO_SMB_PASSWORD_FILE"] == "/etc/tavrik-smb/password"
     assert env["PHOTO_SMB_TEMP_ROOT"] == "/tmp/tavrik-smb"
     assert env["PHOTO_SMB_TIMEOUT_SECONDS"] == "5"
