@@ -50,12 +50,12 @@ spec:
         # never ported to Kubernetes, so a sync pod that came back without its
         # restored connector data had no probe to catch it.
         readinessProbe:
-          httpGet: {path: {{ $.Values.syncHealthPath }}, port: http}
+          httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
           initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          httpGet: {path: {{ $.Values.syncHealthPath }}, port: http}
+          httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
           initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3
@@ -161,15 +161,14 @@ spec:
         # app is really dispatching, unlike a TCP check that passes while the process
         # is still importing. Deliberately not /api/snapshot: that runs a finance
         # database query on every kubelet poll. backHealthPort is the single source of
-        # truth for the API listener (8000); the port is named http so the probes use
-        # the named port, not a second hand-maintained copy of the number.
+        # truth for the API listener (8000); the probes use the same value.
         readinessProbe:
-          httpGet: {path: {{ $.Values.backHealthPath }}, port: http}
+          httpGet: {path: {{ $.Values.backHealthPath }}, port: {{ $.Values.backHealthPort }}}
           initialDelaySeconds: {{ $.Values.backInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          httpGet: {path: {{ $.Values.backHealthPath }}, port: http}
+          httpGet: {path: {{ $.Values.backHealthPath }}, port: {{ $.Values.backHealthPort }}}
           initialDelaySeconds: {{ $.Values.backInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3
@@ -211,8 +210,8 @@ spec:
         # GET / from a catch-all SPA fallback, so an HTTP probe would report healthy
         # with a broken bundle and would 404 outright whenever STATIC_DIR is absent.
         # TCP is the most truthful check available without an upstream image change.
-        # The port is named http so the probe can reference the container's named port
-        # directly, avoiding a second hand-maintained copy of the number.
+        # The container listens on the fixed front container port, referenced by name
+        # so the probe cannot silently diverge from the listener.
         readinessProbe:
           tcpSocket: {port: http}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
