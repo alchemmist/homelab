@@ -6,8 +6,12 @@ from services.public_entry.evidence_alias import CANONICAL, render
 
 
 def extend(graph: "dict[str, object]", catalog: "dict[str, object]") -> "dict[str, object]":
-    """Append a fixed graph to the private compiled bundle, not a generic middleware translator."""
-    render(catalog)  # Requires the complete pinned RustFS owner and shared alias/SAN ownership.
+    """Append a fixed graph to the private compiled bundle, not a generic middleware translator.
+
+    render(catalog) requires the complete pinned RustFS owner and
+    the shared alias/SAN ownership.
+    """
+    render(catalog)
     http = cast("dict[str, object]", graph["http"])
     host = CANONICAL
     names = {
