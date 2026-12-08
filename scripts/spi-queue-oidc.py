@@ -337,7 +337,10 @@ def validate_existing(
 
 
 def main() -> None:
-    """Print the reviewed plan, or apply it with the exact approved hash only."""
+    """Print the reviewed plan, or apply it with the exact approved hash only.
+
+    The journal is persisted before the first identity write.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--credentials", type=Path, required=True)
     parser.add_argument("--state-dir", type=Path, required=True)
@@ -413,7 +416,7 @@ def main() -> None:
         "client_id": settings["client_id"],
         "client_secret": secrets.token_urlsafe(48),
     }
-    save(journal, state)  # Persist before the first identity write.
+    save(journal, state)
     api.write = True
     if not groups["app-spi-triage-operator"]:
         groups["app-spi-triage-operator"] = cast(
