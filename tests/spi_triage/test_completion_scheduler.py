@@ -54,7 +54,10 @@ class CompletionSchedulerTests(unittest.TestCase):
                 self.set_competition(jitter)
 
     def set_competition(self, jitter: int) -> None:
-        """Seed the competition outcome for the next scheduler run."""
+        """Seed the competition outcome for the next scheduler run.
+
+        Restarting the store retains ledger and policy.
+        """
         with self.s.db() as c:
             c.execute("DELETE FROM jobs")
             c.execute("DELETE FROM llm_admission")
@@ -74,7 +77,7 @@ class CompletionSchedulerTests(unittest.TestCase):
         self.s.finish_llm(reservation)
         with patch("core._RETRY_JITTER.uniform", return_value=jitter):
             self.s.fail(key, "LLM_ADMISSION_DEFERRED", retry_after=61)
-        self.s = Store(self.s.path)  # restart retains ledger and policy
+        self.s = Store(self.s.path)
         for t in range(101, 161 + jitter):
             self.now = t
             self.add("arrival-" + str(t))
@@ -138,10 +141,14 @@ class CompletionSchedulerTests(unittest.TestCase):
         assert self.s.claim()["job_id"] == "analysis"
 
     def test_abandoned_active_ledger_bounded_wake_and_expiry(self) -> None:
-        """Verify abandoned ledgers wake bounded and eventually expire."""
+        """Verify abandoned ledgers wake bounded and eventually expire.
+
+        The active request is lost on restart and expires at
+        the pinned tick.
+        """
         self.add("match")
         self.add("analysis", 2, "retry", 764, "LLM_ADMISSION_DEFERRED")
-        self.s.reserve_llm(30000)  # active request lost on restart, expires at 761
+        self.s.reserve_llm(30000)
         self.s = Store(self.s.path)
         self.now = 761
         assert self.s.reserve_dispatch() == (None, 764)
@@ -153,12 +160,15 @@ class CompletionSchedulerTests(unittest.TestCase):
             self.s.reserve_llm(1)
 
     def test_stage_ties_and_age_alert_remain_natural(self) -> None:
-        """Verify stage ties and age alerts order naturally."""
+        """Verify stage ties and age alerts order naturally.
+
+        "old-match" was inserted at now=100, so at now=110 it
+        is ten seconds old.
+        """
         self.add("old-match")
         self.now = 110
         self.add("z-analysis", 2)
         self.add("a-analysis", 2)
-        # "old-match" was inserted at now=100, so at now=110 it is ten seconds old.
         stale_age_seconds = 10
         assert self.s.health()["oldest_pending_seconds"] == stale_age_seconds
         assert self.s.claim()["job_id"] == "a-analysis"
