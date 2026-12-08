@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Exercise 0/1/2 -> 0/2/4 membership, outside-HOME API writes and snapshot recovery.
 
 Disposable isolated VM only. Synthetic K3s with external etcd processes, not the

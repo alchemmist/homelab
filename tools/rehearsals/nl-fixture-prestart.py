@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Disposable unit pre-start; never install this fixture grant on a VPN node."""
 
 import json

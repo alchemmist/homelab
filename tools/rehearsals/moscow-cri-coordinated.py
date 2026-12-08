@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Exercise watchdog CRI withdrawal and real SSH coordinator on an isolated Lima voter.
 
 Fixture preparation: chart-rendered direct-owner Deployment with synthetic route,

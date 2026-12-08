@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Synthetic WireGuard peers in two disposable namespaces; keys never leave memory."""
 
 import base64
