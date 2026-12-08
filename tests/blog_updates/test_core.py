@@ -1,4 +1,7 @@
-"""Tests for the blog update core module."""
+"""Tests for the blog update core module.
+
+CONTEXT_A names file "a" as the only substantive change.
+"""
 
 import unittest
 
@@ -6,7 +9,6 @@ import pytest
 
 from scripts.blog_updates import core as e
 
-# A compare context naming file "a" as the only substantive change.
 CONTEXT_A: e.Context = {
     "files": [{"filename": "a"}],
     "recent_updates": "",
