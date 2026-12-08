@@ -278,6 +278,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the failure report by design, and /var/tmp/real-writer.snNve0nj is the reviewed
 # fixed kubeconfig/lock workspace literal shared with the K prefix above.
 "tools/rehearsals/nl-existing-pod-restart.py" = ["S101", "S603", "T201", "S108"]
+# The composite-mode promtool case builder exposes exactly the seven fixture
+# knobs of the reviewed traffic-light expression (component letter and the six
+# series shaping parameters); collapsing them would hide the tested contract.
+"tests/test_vpn_composite_mode.py" = ["PLR0913"]
+# The public single-name rehearsal stubs must mirror the full render and
+# owner_render signatures (all keyword axes stay accepted even when a
+# given stub ignores some of them), so unused stub parameters stay flagged off.
+"tests/medium/test_public_dns_single_name.py" = ["ARG001", "ARG005"]
 # The native-wire rehearsal is one cohesive end-to-end verification sequence:
 # the staged private-namespace survey runs over the reviewed fixed wire
 # entries/ports in a single procedure, its openssl/ss operand lists and partial
