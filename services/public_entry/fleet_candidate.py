@@ -25,7 +25,11 @@ from services.public_entry.route_bundle import compose
 
 
 def compile_fleet(archive: Path, serial: int) -> "dict[str, object]":
-    """Never select routes per site. Keep fixture TLS assumptions out of live charts."""
+    """Never select routes per site. Keep fixture TLS assumptions out of live charts.
+
+    Production leafs use Traefik system roots, never the
+    rehearsal trust file.
+    """
     catalog = yaml.safe_load(CATALOG.read_text())
     sections = compose(
         [
@@ -41,7 +45,6 @@ def compile_fleet(archive: Path, serial: int) -> "dict[str, object]":
         ]
     )
     graph = rustfs_private.extend(cast("dict[str, object]", sections), catalog)
-    # Production leafs use Traefik system roots, never the rehearsal trust file.
     http = cast("dict[str, object]", graph["http"])
     middlewares = cast("dict[str, object]", http["middlewares"])
     rustfs_local_auth = cast("dict[str, object]", middlewares["rustfs-local-auth"])
