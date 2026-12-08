@@ -103,11 +103,11 @@ class ManagedCatalog:
                 self.aliases[old] = number
 
     def route(self, event: dict[str, object], previous: int = 0) -> dict[str, object]:
+        """Route one event by bounded operational identities only."""
         if previous in self.aliases:
             key = self.by_issue[self.aliases[previous]]
         else:
             labels = cast("dict[str, object]", event.get("labels", {}))
-            # Bounded operational identities, not model prose or raw log matching.
             scope = " ".join(
                 str(labels.get(k, ""))
                 for k in (
@@ -188,6 +188,10 @@ class ManagedCatalog:
         }
 
     def issue(self, github: GitHubApi, route: dict[str, object]) -> dict[str, object]:
+        """Create or update the routed issue without ever loading comment history.
+
+        The analysis prompt carries no comment history.
+        """
         key = cast("str", route.get("topic"))
         if (
             route.get("version") != 1
@@ -207,7 +211,6 @@ class ManagedCatalog:
         ):
             msg = "CATALOG_TARGET_UNAVAILABLE"
             raise Failure(msg)
-        # Do not load any comment history into the analysis prompt.
         return {
             "number": row["number"],
             "title": cast("str", self.topics[key]["title"]),
