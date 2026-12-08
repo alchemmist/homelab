@@ -38,6 +38,23 @@ WATCHER_HEALTH_PORT = {
 WATCHERS = tuple(WATCHER_HEALTH_PORT)
 
 
+def _probe_port(value: object) -> int:
+    """Return a probe's httpGet.port as an int, regardless of how it rendered.
+
+    Today Helm renders it as a YAML integer, but the value reaches the
+    template through a `default` fallback chain rather than a literal, so
+    nothing structurally prevents a string someday. Comparing types directly
+    would silently pass or fail on a type change; this fails loudly instead.
+    """
+    if isinstance(value, bool):
+        msg = f"probe port rendered a bool: {value!r}"
+        raise AssertionError(msg)
+    if isinstance(value, int):
+        return value
+    msg = f"probe port rendered {value!r} ({type(value).__name__}), want an int"
+    raise AssertionError(msg)
+
+
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 class GrafanaSidecarProbeTests(unittest.TestCase):
     """The enabled watchers must be probed, and probed on their own listener."""
@@ -107,10 +124,12 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                 f"{name} HEALTH_PORT is {health.get('HEALTH_PORT')!r}, want {want}"
             )
             for kind in ("readinessProbe", "livenessProbe"):
-                assert container[kind]["httpGet"]["port"] == want, (
-                    f"{name} {kind} probes {container[kind]['httpGet']['port']}, "
-                    f"its listener is on {want}"
-                )
+                got = container[kind]["httpGet"]["port"]
+                # Rendered as a YAML integer today, but the chart reaches it
+                # through Helm's `default` fallback chain, not a literal that
+                # can never change type; an int() cast pins the comparison to
+                # a numeric port rather than letting "8084" == 8084 decide.
+                self.assertEqual(_probe_port(got), want, f"{name} {kind}")
 
     def test_watchers_do_not_share_a_health_listener(self) -> None:
         """One Pod network namespace; a shared port collides on the second bind.
@@ -187,9 +206,14 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             self.fail("grafana deployment not rendered")
 
         expected_port = WATCHER_HEALTH_PORT["grafana-sc-dashboard"]
-        assert str(expected_port) != "8086", (
-            "the probe's own port and the comparison port must differ, or this "
-            "test compares a render against itself and passes vacuously"
+        other_watcher_ports = {
+            port for name, port in WATCHER_HEALTH_PORT.items()
+            if name != "grafana-sc-dashboard"
+        }
+        assert expected_port not in other_watcher_ports, (
+            f"grafana-sc-dashboard HEALTH_PORT={expected_port} collides with "
+            f"another watcher's own listener port {sorted(other_watcher_ports)}; "
+            "that is a real listener collision to fix, not a checksum problem"
         )
         assert checksum(str(expected_port)) == checksum("8086"), (
             "checksum/config now follows the sidecar HEALTH_PORT: this change would "
@@ -332,6 +356,83 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                     "default, which this pod already binds for the in-pod "
                     "alert-graphs gateway, and kube-linter would stop flagging "
                     "it as unlisted"
+                )
+
+    def test_probe_requires_the_health_port_it_dials(self) -> None:
+        """Reverse direction of the containerPort/probe gate: no HEALTH_PORT, no probe.
+
+        The port block and the probe pair now share one gate (a probe renders
+        only with HEALTH_PORT set, and the port declaration renders only with
+        the probe), so neither can appear without the other. A watcher whose
+        probe pair resolves (its own, or a re-added shared .Values.sidecar.*Probe
+        hook) but whose HEALTH_PORT is absent would otherwise keep a probe whose
+        own port comes from the probe map itself, which has nothing to do with
+        what the watcher actually binds -- the sidecar defaults to 8080, the
+        pod's alert-graphs gateway port, the same collision this whole patch
+        exists to avoid. This renders with each watcher's own HEALTH_PORT nulled
+        and asserts its probe pair disappears with it. Uses --set rather than a
+        temp override file: a second --values file whose top level repeats this
+        chart's own dependency name (`grafana`) is silently dropped by Helm's
+        subchart key-stripping, so an override written that way is a no-op and
+        would make every assertion below pass vacuously.
+        """
+        helm = shutil.which("helm")
+        assert helm is not None
+        for watcher, sidecar in (
+            ("grafana-sc-dashboard", "dashboards"),
+            ("grafana-sc-datasources", "datasources"),
+        ):
+            with self.subTest(watcher=watcher):
+                result = command(
+                    [
+                        helm,
+                        "template",
+                        RELEASE,
+                        CHART,
+                        "--namespace",
+                        NAMESPACE,
+                        "--values",
+                        str(ROOT / "charts" / "grafana" / "values.yaml"),
+                        "--set",
+                        f"grafana.sidecar.{sidecar}.env.HEALTH_PORT=null",
+                    ],
+                    timeout=180,
+                )
+                documents = [
+                    document
+                    for document in yaml.safe_load_all(result.stdout)
+                    if isinstance(document, dict)
+                ]
+                pods = [
+                    document["spec"]["template"]["spec"]
+                    for document in documents
+                    if document.get("kind") == "Deployment"
+                    and document["metadata"]["name"] == f"{RELEASE}-grafana"
+                ]
+                assert len(pods) == 1, "expected exactly one grafana pod template"
+                container = next(c for c in pods[0]["containers"] if c["name"] == watcher)
+                health_port_entries = {
+                    entry["name"]: entry.get("value")
+                    for entry in container.get("env", [])
+                    if entry["name"] == "HEALTH_PORT"
+                }
+                assert health_port_entries.get("HEALTH_PORT") in (None, ""), (
+                    f"{watcher} kept a real HEALTH_PORT "
+                    f"({health_port_entries.get('HEALTH_PORT')!r}) despite the "
+                    "--set null: this render is not testing the fallback case"
+                )
+                assert not container.get("livenessProbe"), (
+                    f"{watcher} still has a liveness probe with no HEALTH_PORT: "
+                    "the port pair and the probe pair must share one gate"
+                )
+                assert not container.get("readinessProbe"), (
+                    f"{watcher} still has a readiness probe with no HEALTH_PORT: "
+                    "the port pair and the probe pair must share one gate"
+                )
+                declared = [port.get("name") for port in container.get("ports", [])]
+                assert "health" not in declared, (
+                    f"{watcher} still declares a `health` containerPort with no "
+                    "HEALTH_PORT, which cannot be right"
                 )
 
 

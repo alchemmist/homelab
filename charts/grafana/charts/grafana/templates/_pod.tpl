@@ -920,15 +920,16 @@ containers:
       - name: REQ_RETRY_READ
         value: "{{ .Values.sidecar.dashboards.maxReadRetries }}"
       {{- end }}
+    {{- $dashHasHealthPort := and (hasKey .Values.sidecar.dashboards.env "HEALTH_PORT") .Values.sidecar.dashboards.env.HEALTH_PORT }}
     {{- $liveness := default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe }}
-    {{- with $liveness }}
+    {{- if and $dashHasHealthPort $liveness }}
     livenessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $liveness | nindent 6 }}
     {{- end }}
     {{- $readiness := default .Values.sidecar.readinessProbe .Values.sidecar.dashboards.readinessProbe }}
-    {{- with $readiness }}
+    {{- if and $dashHasHealthPort $readiness }}
     readinessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $readiness | nindent 6 }}
     {{- end }}
     {{- with .Values.sidecar.resources }}
     resources:
@@ -1058,15 +1059,16 @@ containers:
       - name: REQ_RETRY_READ
         value: "{{ .Values.sidecar.datasources.maxReadRetries }}"
       {{- end }}
+    {{- $dsHasHealthPort := and (hasKey .Values.sidecar.datasources.env "HEALTH_PORT") .Values.sidecar.datasources.env.HEALTH_PORT }}
     {{- $liveness := default .Values.sidecar.livenessProbe .Values.sidecar.datasources.livenessProbe }}
-    {{- with $liveness }}
+    {{- if and $dsHasHealthPort $liveness }}
     livenessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $liveness | nindent 6 }}
     {{- end }}
     {{- $readiness := default .Values.sidecar.readinessProbe .Values.sidecar.datasources.readinessProbe }}
-    {{- with $readiness }}
+    {{- if and $dsHasHealthPort $readiness }}
     readinessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $readiness | nindent 6 }}
     {{- end }}
     {{- with .Values.sidecar.resources }}
     resources:
