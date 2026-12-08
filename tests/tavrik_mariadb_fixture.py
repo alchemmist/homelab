@@ -39,7 +39,11 @@ class DatabaseFixture:
     run: Runner
 
     def provision(self, docker: list[str], prefix: str, passwords: dict[str, str]) -> None:
-        """Create bounded synthetic accounts and a foreign-database denial target."""
+        """Create bounded synthetic accounts and a foreign-database denial target.
+
+        Both passwords are generated hexadecimal fixture
+        values, never real credentials.
+        """
         statements = [
             "CREATE DATABASE IF NOT EXISTS tavrik;",
             "CREATE DATABASE IF NOT EXISTS foreign_fixture;",
@@ -54,7 +58,6 @@ class DatabaseFixture:
                 "SELECT, INSERT, UPDATE, DELETE, CREATE, ALTER, DROP, INDEX, REFERENCES",
             ),
         ]:
-            # Both passwords are generated hexadecimal fixture values, never real credentials.
             assert all(char in "0123456789abcdef" for char in password)
             statements += [
                 f"CREATE USER IF NOT EXISTS '{username}'@'%' "
@@ -76,7 +79,12 @@ class DatabaseFixture:
 
 
 def create_fixture(private: Path, run: Runner) -> DatabaseFixture:
-    """Generate private, short-lived test trust and server inputs without network access."""
+    """Generate private, short-lived test trust and server inputs without network access.
+
+    The containing temporary directory remains 0700 on the
+    host; container UID 999 needs to read its bind-mounted
+    synthetic server key, and no production key is used.
+    """
     tls = private / "fixture-tls"
     tls.mkdir(mode=0o755)
     for name in ["ca", "wrong-ca"]:
@@ -134,8 +142,6 @@ def create_fixture(private: Path, run: Runner) -> DatabaseFixture:
             str(tls / "server.crt"),
         ]
     )
-    # The containing temporary directory remains 0700 on the host. Container UID 999
-    # needs to read its bind-mounted synthetic server key; no production key is used.
     for name in ["ca.crt", "server.crt", "server.key"]:
         (tls / name).chmod(0o644)
     tls_mounts: list[Node] = [
