@@ -343,7 +343,38 @@ def test_kosm_wildcard_probes_api_canary(monkeypatch):
     assert attempted == [
         ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["home"]),
         ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+        (priority.KOSM_SUFFIX_CANARY, priority.SITES["moscow"]),
     ]
+
+
+def test_kosm_wildcard_retains_verified_cache(tmp_path, monkeypatch):
+    """Cold start stays unpublished and corrupt caches cannot remove an active record."""
+    import subprocess
+
+    from tools.public_web_dns import fetch
+
+    monkeypatch.setattr(fetch, "Path", lambda _: tmp_path)
+    wildcard = "*.apps.socrat"
+    owners = ["www", wildcard]
+    local = {"www": zone.HOME}
+
+    def unavailable(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("ssh", 4)
+
+    monkeypatch.setattr(fetch.subprocess, "check_output", unavailable)
+    assert fetch.answers(local, owners) == local
+
+    raw = b'{"www":"home","*.apps.socrat":"moscow"}'
+    monkeypatch.setattr(fetch.subprocess, "check_output", lambda *_args, **_kwargs: raw)
+    expected = {"www": zone.HOME, wildcard: zone.MOSCOW}
+    assert fetch.answers(local, owners) == expected
+
+    monkeypatch.setattr(fetch.subprocess, "check_output", unavailable)
+    (tmp_path / "sites.json").write_text("corrupt")
+    assert fetch.answers(local, owners) == expected
+    (tmp_path / "last-verified-sites.json").write_text("corrupt")
+    with pytest.raises(ValueError, match="retaining the existing zone"):
+        fetch.answers(local, owners)
 
 
 def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():

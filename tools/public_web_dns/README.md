@@ -27,10 +27,13 @@ The play refuses an unexpected renderer or cohort, fetches and validates the who
 ## Stage the Kosm sandbox wildcard
 
 `*.apps.socrat` is an optional managed owner. The publisher probes the
-reserved Kosm API hostname `kosm.apps.socrat.alchemmist.xyz` on each entrance
-in the usual order and records the winner. The wildcard has no static or
+reserved Kosm API hostname and a second platform-owned name under the same
+suffix on each entrance in the usual order. Both must pass on the same
+entrance before the publisher selects it. The wildcard has no static or
 self-IP fallback. A writer can emit it only from a valid current or cached
-managed decision for the configured cohort.
+managed decision for the configured cohort. A separate verified snapshot
+protects against primary cache corruption. If both snapshots exist but
+neither validates, the renderer fails and leaves the previous zone in place.
 
 Before adding `*.apps.socrat` to the managed inventory, configure one-label
 SNI routing for the suffix on the eligible entrances. Forward it to the same

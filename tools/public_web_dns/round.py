@@ -11,6 +11,7 @@ from ci.quality.public_advertised_routes import check
 ROOT = Path(__file__).resolve().parents[2]
 KOSM_WILDCARD = "*.apps.socrat"
 KOSM_CANARY = "kosm.apps.socrat.alchemmist.xyz"
+KOSM_SUFFIX_CANARY = "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz"
 SITES = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
 
 
@@ -25,8 +26,9 @@ def probe_host(owner: str) -> str:
 
 def choose(owner: str) -> tuple[str, str | None]:
     host = probe_host(owner)
+    hosts = (host, KOSM_SUFFIX_CANARY) if owner == KOSM_WILDCARD else (host,)
     for site, ip in SITES.items():
-        if check(host, ip) == "matched":
+        if all(check(candidate, ip) == "matched" for candidate in hosts):
             return owner, site
     return owner, None
 
