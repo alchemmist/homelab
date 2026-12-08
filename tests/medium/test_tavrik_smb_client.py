@@ -23,7 +23,7 @@ def test_client_is_opt_in_and_only_backend_receives_credentials() -> None:
     assert env["PHOTO_SMB_DOMAIN"] == "WORKGROUP"
     assert env["PHOTO_SMB_PASSWORD_FILE"] == "/etc/tavrik-smb/password"
     assert env["PHOTO_SMB_TEMP_ROOT"] == "/tmp/tavrik-smb"
-    assert env["PHOTO_SMB_TIMEOUT_SECONDS"] == "5"
+    assert env["PHOTO_SMB_TIMEOUT_SECONDS"] == "20"
     assert env["PHOTO_STORAGE_ROOT"] == "/app/storage/photos"
     mount = next(
         m for m in backend["volumeMounts"] if m["mountPath"] == "/etc/tavrik-smb"
@@ -69,7 +69,7 @@ def test_readiness_waits_for_client_but_liveness_stays_process_only() -> None:
         old, new = [
             next(c for c in pod["containers"] if c["name"] == name) for pod in pods
         ]
-        assert new["readinessProbe"]["timeoutSeconds"] == 10
+        assert new["readinessProbe"]["timeoutSeconds"] == 25
         assert new["livenessProbe"] == old["livenessProbe"]
         assert new["startupProbe"] == old["startupProbe"]
         assert new["securityContext"] == old["securityContext"]
