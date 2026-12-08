@@ -22,7 +22,10 @@ jobs:
           docker run --rm --network none --read-only --cpus 1
           --memory 384m --memory-swap 384m --pids-limit 256
           --tmpfs /tmp:rw,nosuid,nodev,size=64m
-          -v "${PWD}/.github/workflows/spi-release.yml:/workspace/spi-release.yml:ro"
+          -v "${PWD}/services/spi:/repo/services/spi:ro"
+          -v "${PWD}/ci/quality:/repo/ci/quality:ro"
+          -v "${PWD}/.github/workflows/spi-release.yml:/repo/.github/workflows/spi-release.yml:ro"
+          --workdir /repo/services/spi
           -e SPI_REQUIRE_NATIVE_TESTS=true spi:test
       - name: Test PostgreSQL queue concurrency on disposable runner
         run: |
