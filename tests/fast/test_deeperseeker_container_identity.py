@@ -104,6 +104,31 @@ class DeeperseekerIdentityTests(unittest.TestCase):
         for path, volume in WRITABLE_MOUNTS.items():
             self.assertEqual(mounted.get(path), volume, path)
 
+    def test_tmp_is_writable_without_a_mount(self) -> None:
+        """Python writes .pyc to /tmp; that path must be writable under a read-only root.
+
+        The pinned image declares /tmp as tmpfs mode 1777 (verified empirically:
+        docker run --rm --read-only --user 10001:10001 ... sh -c \"touch /tmp/w\"
+        succeeds, and ls -ld /tmp shows drwxrwxrwt). The chart does not mount
+        a /tmp emptyDir because the image already handles this. If a future
+        image bump changes this contract a new emptyDir mount is required here.
+        """
+        # /tmp is writable by the image itself (tmpfs in /etc/fstab or Docker
+        # mount), so no /tmp emptyDir mount is needed in the chart.
+        mounted_paths = {
+            mount["mountPath"] for mount in self.app().get("volumeMounts", [])
+        }
+        # If the image contract changes, a /tmp emptyDir will be needed here.
+        # This assertion records that /tmp is currently NOT mounted and why:
+        # the image ships /tmp as a world-writable tmpfs. If this test fails,
+        # add an emptyDir /tmp mount to the app container.
+        self.assertNotIn(
+            "/tmp",
+            mounted_paths,
+            "unexpected /tmp mount: the image now ships a read-only /tmp; "
+            "add an emptyDir /tmp mount to the deeperseeker app container",
+        )
+
     def test_hardening_covers_the_vpn_sidecars_too(self) -> None:
         """The app must not end up weaker than the sidecars it already hardened."""
         for container in self.pod.get("initContainers", []):

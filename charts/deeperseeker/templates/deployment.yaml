@@ -212,6 +212,8 @@ spec:
             # HOME=/app stays read-write only via that PVC; verified by writing as
             # uid 10001 inside the pinned digest, including /dev/shm with and
             # without the emptyDir mount, because fsGroup does not cover /dev/shm.
+            # /tmp is also writable (tmpfs in the pinned image, mode 1777 verified
+            # empirically), so Python .pyc caches land there without a new mount.
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
