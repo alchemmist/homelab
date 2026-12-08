@@ -128,9 +128,7 @@ def checkout(root: pathlib.Path, revision: str, *paths: str) -> pathlib.Path:
     """Extract only the Git inputs for an offline baseline render."""
     target = root / revision
     target.mkdir(exist_ok=True)
-    archive = subprocess.check_output(
-        ["git", "-C", str(R), "archive", revision, *paths]
-    )
+    archive = subprocess.check_output(["git", "-C", str(R), "archive", revision, *paths])
     subprocess.run(["tar", "-xf", "-", "-C", str(target)], input=archive, check=True)
     return target
 
@@ -142,6 +140,11 @@ def _mapping(value: object) -> dict[str, object]:
 
 
 _MONORI_PROBED_CONTAINER = {
+    # The workload name (Deployment metadata.name) is not the container name
+    # (spec.template.spec.containers[].name) for `monori`: the Deployment is
+    # `monori`, the container is `front`. back and sync keep matching names.
+    # Lookup is by name (see _container_by_name), never by index, so this map
+    # must stay accurate if either name is ever renamed.
     "monori": "front",
     "monori-back": "back",
     "monori-sync": "sync",
@@ -234,20 +237,14 @@ def expect_spi_cutover(
         if g["name"] == "require-existing-spi"
     ]
     # #590 adds a reviewed, storage-independent bot patch in both DB modes.
-    (worker,) = [
-        w for w in map(_mapping, _sequence(pod["containers"])) if w["name"] == "worker"
-    ]
+    (worker,) = [w for w in map(_mapping, _sequence(pod["containers"])) if w["name"] == "worker"]
     env = _sequence(worker["env"])
     index = next(
-        i
-        for i, item in enumerate(env)
-        if _mapping(item)["name"] == "SPI_LLM_MINUTE_TOKENS"
+        i for i, item in enumerate(env) if _mapping(item)["name"] == "SPI_LLM_MINUTE_TOKENS"
     )
     env.insert(index, {"name": "SPI_LLM_RETRY_MODEL", "value": "v-deepseek-uc"})
     # de1e94948 selects the scoped HTTPS client in both storage modes.
-    index = next(
-        i for i, item in enumerate(env) if _mapping(item)["name"] == "WRITE_ENABLED"
-    )
+    index = next(i for i, item in enumerate(env) if _mapping(item)["name"] == "WRITE_ENABLED")
     env.insert(
         index,
         {
@@ -338,9 +335,9 @@ def expect_monori_hardening(
         "metadata",
         "automountServiceAccountToken",
     }, account
-    assert not [
-        key for key in now if key[0] in {"Role", "RoleBinding", "ClusterRole"}
-    ], sorted(str(key) for key in now)
+    assert not [key for key in now if key[0] in {"Role", "RoleBinding", "ClusterRole"}], sorted(
+        str(key) for key in now
+    )
     expected[("ServiceAccount", "monori")] = copy.deepcopy(account)
     # No gate container may seal its root filesystem: that needs a reviewed writable-path
     # proof per image (docs/quality/monori-manifest-residuals.md), and none exists. If a
@@ -382,12 +379,8 @@ def assert_monori_release_images(
         expected = image["repository"] + "@" + image["digest"]
         doc = _mapping(matches[0])
         pod = _mapping(_mapping(_mapping(doc["spec"])["template"])["spec"])
-        for container in _sequence(pod["containers"]) + _sequence(
-            pod.get("initContainers", [])
-        ):
-            assert _mapping(container)["image"] == expected, (
-                "Current Monori release image differs"
-            )
+        for container in _sequence(pod["containers"]) + _sequence(pod.get("initContainers", [])):
+            assert _mapping(container)["image"] == expected, "Current Monori release image differs"
 
 
 class StatefulBoundaries(unittest.TestCase):
@@ -428,9 +421,7 @@ class StatefulBoundaries(unittest.TestCase):
             if values is None:
                 msg = f"{chart} requires a values file"
                 raise AssertionError(msg)
-            images: dict[str, dict[str, str]] = yaml.safe_load(
-                (R / values).read_text()
-            )["images"]
+            images: dict[str, dict[str, str]] = yaml.safe_load((R / values).read_text())["images"]
             assert set(images) == {"front", "back", "sync"}
             for fields in images.values():
                 assert set(fields) == {"repository", "tag", "digest", "fallback"}
@@ -448,9 +439,7 @@ class StatefulBoundaries(unittest.TestCase):
         pod.pop("nodeSelector", None)
         pod.pop("hostAliases", None)
         kept = [
-            c
-            for c in pod.get("initContainers", [])
-            if not c["name"].startswith("require-existing")
+            c for c in pod.get("initContainers", []) if not c["name"].startswith("require-existing")
         ]
         if kept:
             pod["initContainers"] = kept
@@ -552,15 +541,11 @@ class StatefulBoundaries(unittest.TestCase):
                     # Defaults bind the per-case values at definition time, so the
                     # closure cannot read a later loop iteration.
                     root = checkout(pathlib.Path(self.tmp.name), revision, *_paths)
-                    if (
-                        _chart == "deploy/wiki-runtime/chart"
-                        and revision == CUTOVERS[_chart]
-                    ):
+                    if _chart == "deploy/wiki-runtime/chart" and revision == CUTOVERS[_chart]:
                         # Isolate the approved mirror update including Helm's ConfigMap checksum.
                         # Use the independent canonical source, never the actual rendered payload.
                         source = (
-                            R
-                            / "deploy/platform/rancher/public-entry/files/observer_membership.py"
+                            R / "deploy/platform/rancher/public-entry/files/observer_membership.py"
                         )
                         (root / _chart / "files/observer_membership.py").write_bytes(
                             source.read_bytes()
@@ -603,18 +588,12 @@ class StatefulBoundaries(unittest.TestCase):
                         assert "labels" not in meta
                         meta["labels"] = {"homelab.alchemmist.xyz/public-web": "true"}
                         cache = current.pop(("Job", "monori-sync-image-cache"))
-                        annotations = _mapping(
-                            _mapping(cache["metadata"])["annotations"]
-                        )
+                        annotations = _mapping(_mapping(cache["metadata"])["annotations"])
                         assert annotations["argocd.argoproj.io/hook"] == "PreSync"
                         assert annotations["argocd.argoproj.io/sync-wave"] == "-1"
-                        cache_pod = _mapping(
-                            _mapping(_mapping(cache["spec"])["template"])["spec"]
-                        )
+                        cache_pod = _mapping(_mapping(_mapping(cache["spec"])["template"])["spec"])
                         sync = current[("Deployment", "monori-sync")]
-                        sync_pod = _mapping(
-                            _mapping(_mapping(sync["spec"])["template"])["spec"]
-                        )
+                        sync_pod = _mapping(_mapping(_mapping(sync["spec"])["template"])["spec"])
                         assert cache_pod["nodeSelector"] == sync_pod["nodeSelector"]
                         assert "volumes" not in cache_pod
                         container = _mapping(_sequence(cache_pod["containers"])[0])
@@ -668,31 +647,42 @@ class StatefulBoundaries(unittest.TestCase):
                         # this block runs. The probe dicts come from the candidate
                         # render (never pinned as literals) and are checked
                         # structurally, so a probe edit fails this test rather than
-                        # silently rerouting the Service or the listener.
+                        # silently rerouting the Service or the listener. Verified:
+                        # this is the only place in this file that touches
+                        # readinessProbe/livenessProbe at all, so `expected_target
+                        # [_kind] = probe` below cannot silently overwrite an
+                        # earlier explicit probe expectation from a previous
+                        # mutation step -- there is none to overwrite.
+                        # front is the exception: it serves an SPA catch-all
+                        # at "/", so no route tells the probe anything the port
+                        # does not already prove, and the chart keeps it on a
+                        # tcpSocket against the named "http" port (chart/values
+                        # own that name; see charts/monori/templates/
+                        # deployment.yaml) instead of an httpGet path the way
+                        # back (which really serves /openapi.json) and sync
+                        # (which really serves /health) do. If front ever gains
+                        # a real health route, switch this tuple entry to an
+                        # httpGet path the same way, not just the port number.
                         for _workload, _path, _want in (
                             ("monori", ("tcpSocket", "port"), "http"),
                             ("monori-back", ("httpGet", "path"), "/openapi.json"),
                             ("monori-sync", ("httpGet", "path"), "/health"),
                         ):
                             expected_pod = _mapping(
-                                _mapping(
-                                    _mapping(expected[("Deployment", _workload)])[
-                                        "spec"
-                                    ]
-                                )["template"]
+                                _mapping(_mapping(expected[("Deployment", _workload)])["spec"])[
+                                    "template"
+                                ]
                             )["spec"]
                             current_pod = _mapping(
-                                _mapping(
-                                    _mapping(current[("Deployment", _workload)])["spec"]
-                                )["template"]
+                                _mapping(_mapping(current[("Deployment", _workload)])["spec"])[
+                                    "template"
+                                ]
                             )["spec"]
                             _cname = _MONORI_PROBED_CONTAINER[_workload]
                             expected_target = _container_by_name(expected_pod, _cname)
                             current_source = _container_by_name(current_pod, _cname)
                             for _kind in ("readinessProbe", "livenessProbe"):
-                                assert _kind in current_source, (
-                                    f"{_workload} lost {_kind}"
-                                )
+                                assert _kind in current_source, f"{_workload} lost {_kind}"
                                 probe = current_source[_kind]
                                 node = _mapping(probe[_path[0]])
                                 assert node[_path[1]] == _want, (
@@ -721,9 +711,7 @@ class StatefulBoundaries(unittest.TestCase):
                     if chart == "deploy/wiki-runtime/chart":
                         wiki_deployment = expected["Deployment", "wiki-runtime-wiki"]
                         wiki_pod = _mapping(
-                            _mapping(_mapping(wiki_deployment["spec"])["template"])[
-                                "spec"
-                            ]
+                            _mapping(_mapping(wiki_deployment["spec"])["template"])["spec"]
                         )
                         # The wiki-readiness gate ran without a resource bound, so
                         # kube-linter read its effective request as zero and the Pod's
@@ -731,26 +719,18 @@ class StatefulBoundaries(unittest.TestCase):
                         # bound below is the sibling gate `preserve-native-oidc` from
                         # this same Pod, byte for byte, so the Pod's effective request
                         # is unchanged; the initContainer only gains the field it lacked.
-                        wiki_init_first = _mapping(
-                            _sequence(wiki_pod["initContainers"])[0]
-                        )
+                        wiki_init_first = _mapping(_sequence(wiki_pod["initContainers"])[0])
                         assert wiki_init_first["name"] == "preserve-native-oidc"
-                        wiki_init_second = _mapping(
-                            _sequence(wiki_pod["initContainers"])[1]
-                        )
+                        wiki_init_second = _mapping(_sequence(wiki_pod["initContainers"])[1])
                         assert wiki_init_second["name"] == "require-existing-wiki"
                         assert "resources" not in wiki_init_second
-                        wiki_init_second["resources"] = copy.deepcopy(
-                            wiki_init_first["resources"]
-                        )
+                        wiki_init_second["resources"] = copy.deepcopy(wiki_init_first["resources"])
                         expect_ordinary_issuer_dns(wiki_deployment)
                         wiki = expected["Ingress", "wiki-runtime-wiki"]
                         wiki_rules = _sequence(_mapping(wiki["spec"])["rules"])
                         first_rule = _mapping(wiki_rules[0])
                         assert _text(first_rule["host"]) == "wiki.socrat.alchemmist.xyz"
-                        wiki_labels = _mapping(
-                            _mapping(wiki["metadata"]).setdefault("labels", {})
-                        )
+                        wiki_labels = _mapping(_mapping(wiki["metadata"]).setdefault("labels", {}))
                         wiki_labels["homelab.alchemmist.xyz/public-web"] = "true"
                     compare_namespace_inputs(expected, chart, ns)
                     assert current == expected
@@ -775,11 +755,9 @@ class StatefulBoundaries(unittest.TestCase):
                     )
                     for name in ("monori", "monori-back", "monori-sync"):
                         pod = _mapping(
-                            _mapping(
-                                _mapping(current[("Deployment", name)]["spec"])[
-                                    "template"
-                                ]
-                            )["spec"]
+                            _mapping(_mapping(current[("Deployment", name)]["spec"])["template"])[
+                                "spec"
+                            ]
                         )
                         assert pod["serviceAccountName"] == "monori", name
                         assert pod["automountServiceAccountToken"] is False, name
@@ -792,29 +770,19 @@ class StatefulBoundaries(unittest.TestCase):
                         "format-quorum",
                     ):
                         expected_ingress = copy.deepcopy(old)
-                        labels = _mapping(expected_ingress["metadata"]).setdefault(
-                            "labels", {}
-                        )
+                        labels = _mapping(expected_ingress["metadata"]).setdefault("labels", {})
                         _mapping(labels)["homelab.alchemmist.xyz/public-web"] = "true"
                         assert after[key] == expected_ingress
                         continue
                     if old != after[key]:
                         if chart == "charts/format-quorum" and key[0] == "Deployment":
                             old = copy.deepcopy(old)
-                            old_pod = _mapping(
-                                _mapping(_mapping(old["spec"])["template"])["spec"]
-                            )
+                            old_pod = _mapping(_mapping(_mapping(old["spec"])["template"])["spec"])
                             current_pod = _mapping(
-                                _mapping(_mapping(after[key]["spec"])["template"])[
-                                    "spec"
-                                ]
+                                _mapping(_mapping(after[key]["spec"])["template"])["spec"]
                             )
-                            assert (
-                                current_pod.get("serviceAccountName") == "format-quorum"
-                            )
-                            assert not current_pod.get(
-                                "automountServiceAccountToken", True
-                            )
+                            assert current_pod.get("serviceAccountName") == "format-quorum"
+                            assert not current_pod.get("automountServiceAccountToken", True)
                             old_pod["serviceAccountName"] = "format-quorum"
                             old_pod["automountServiceAccountToken"] = False
                         self._assert_changed_document(key, old, after[key], allowed)
@@ -824,9 +792,7 @@ class StatefulBoundaries(unittest.TestCase):
         revision = CUTOVERS[chart]
         pinned = checkout(pathlib.Path(self.tmp.name), revision, chart, values)
         image, _ = self._historical_inputs(chart, values)
-        expected = render(
-            pinned, chart, values, "automation", "spi-triage", release_image=image
-        )
+        expected = render(pinned, chart, values, "automation", "spi-triage", release_image=image)
         expect_spi_cutover(expected, postgres=False)
         compare_namespace_inputs(expected, chart, "automation")
         # f927f5a4 retires the handoff Service target, even with the old flag set.
@@ -851,9 +817,7 @@ class StatefulBoundaries(unittest.TestCase):
             "litellm-branding",
         ]:
             docs = list(
-                yaml.safe_load_all(
-                    (R / "deploy/storage" / (file + "-socrat5.yaml")).read_text()
-                )
+                yaml.safe_load_all((R / "deploy/storage" / (file + "-socrat5.yaml")).read_text())
             )
             for pv, pvc in zip(docs[::2], docs[1::2], strict=False):
                 count += 1
@@ -914,16 +878,12 @@ class CurrentMonoriRelease(unittest.TestCase):
 
     def test_current_image_mutation_is_not_hidden_by_historical_input(self) -> None:
         images = yaml.safe_load((R / "deploy/monori/values.yaml").read_text())["images"]
-        documents = render(
-            R, "charts/monori", "deploy/monori/values.yaml", "monori", "monori"
-        )
+        documents = render(R, "charts/monori", "deploy/monori/values.yaml", "monori", "monori")
         assert_monori_release_images(documents, images)
         changed = copy.deepcopy(documents)
         back = _mapping(changed[("Deployment", "monori-back")])
         pod = _mapping(_mapping(_mapping(back["spec"])["template"])["spec"])
         container = _mapping(_sequence(pod["containers"])[0])
         container["image"] = "unreviewed:latest"
-        with pytest.raises(
-            AssertionError, match="Current Monori release image differs"
-        ):
+        with pytest.raises(AssertionError, match="Current Monori release image differs"):
             assert_monori_release_images(changed, images)

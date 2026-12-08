@@ -102,8 +102,18 @@ class MonoriProbeTests(unittest.TestCase):
 
         A probe may target either a numeric containerPort or a named port declared
         in the same container's `ports` list (Kubernetes resolves the name to the
-        container's listener). Both forms are accepted; anything else is a mismatch.
+        container's listener); both forms are accepted, anything else is a
+        mismatch. Beyond that: every workload here declares exactly one port, and
+        the Services route to it by the `http` name (front) or by the same
+        numeric value the probes use (back/sync), so the probe and the Service
+        must also agree with each other, not merely both resolve. Pin that
+        explicitly instead of leaving the numeric/name choice between them
+        unconstrained.
         """
+        service_port = {
+            "sync": self.values["syncHealthPort"],
+            "back": self.values["backHealthPort"],
+        }
         for mode, containers in self.rendered.items():
             for name, container in containers.items():
                 port_entries = container.get("ports", [])
@@ -111,13 +121,21 @@ class MonoriProbeTests(unittest.TestCase):
                 names = {p.get("name") for p in port_entries if p.get("name")}
                 for kind in PROBES:
                     target = self.probe_port(container[kind])
-                    ok = target in numbers or (
-                        isinstance(target, str) and target in names
-                    )
+                    ok = target in numbers or (isinstance(target, str) and target in names)
                     assert ok, (
                         f"{mode}/{name} {kind} probes {target!r}, "
                         f"listens on ports={sorted(numbers)} names={sorted(names)}"
                     )
+                    if name == "front":
+                        assert isinstance(target, str) and target in names, (
+                            f"{mode}/front {kind} targets {target!r} numerically, "
+                            "but the front Service routes by port name"
+                        )
+                    else:
+                        assert target == service_port[name], (
+                            f"{mode}/{name} {kind} probes {target!r} but the "
+                            f"Service resolves to port {service_port[name]!r}"
+                        )
 
     @staticmethod
     def probe_port(probe: dict[str, Any]) -> Any:
@@ -284,13 +302,25 @@ class MonoriProbeTests(unittest.TestCase):
         8010 independently of syncHealthPort. If the image moved its listener
         the values knob would update the container/probe but leave the Service
         and the back->sync URL pointing at the old port. Both now read the value.
+        Checked with the same explicit `postgresEnabled=true` override the rest of
+        this class uses, so this test never silently validates an undocumented
+        default render mode instead.
         """
         port = self.values["syncHealthPort"]
         assert port, "syncHealthPort is empty"
         helm = shutil.which("helm")
         assert helm is not None
         result = command(
-            [helm, "template", RELEASE, CHART, "--namespace", NAMESPACE], timeout=180
+            [
+                helm,
+                "template",
+                RELEASE,
+                CHART,
+                "--namespace",
+                NAMESPACE,
+                *self.mode_args["postgres"],
+            ],
+            timeout=180,
         )
         services: dict[str, Any] = {}
         containers: dict[str, Any] = {}
@@ -301,14 +331,13 @@ class MonoriProbeTests(unittest.TestCase):
                 for c in document["spec"]["template"]["spec"]["containers"]:
                     if c["name"] == "back":
                         containers["back"] = c
+        assert "back" in containers, (
+            "the render has no 'back' container, so this test cannot check MONORI_SYNC_URL"
+        )
         assert services["monori-sync"]["spec"]["ports"][0]["port"] == port, (
             f"monori-sync Service port does not follow syncHealthPort={port}"
         )
-        url = next(
-            e["value"]
-            for e in containers["back"]["env"]
-            if e["name"] == "MONORI_SYNC_URL"
-        )
+        url = next(e["value"] for e in containers["back"]["env"] if e["name"] == "MONORI_SYNC_URL")
         assert url == f"http://monori-sync:{port}", (
             f"MONORI_SYNC_URL {url!r} does not follow syncHealthPort={port}"
         )

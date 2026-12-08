@@ -208,12 +208,17 @@ spec:
             runAsUser: 10001
             runAsGroup: 10001
             allowPrivilegeEscalation: false
-            # The app writes only /app/data (PVC) and /dev/shm (emptyDir), and
-            # HOME=/app stays read-write only via that PVC; verified by writing as
-            # uid 10001 inside the pinned digest, including /dev/shm with and
-            # without the emptyDir mount, because fsGroup does not cover /dev/shm.
-            # /tmp is also writable (tmpfs in the pinned image, mode 1777 verified
-            # empirically), so Python .pyc caches land there without a new mount.
+            # Read-only root is bounded by where the app actually writes, all
+            # verified empirically inside the pinned digest as uid 10001 and
+            # re-checked by tests/fast/test_deeperseeker_container_identity.py:
+            # /app/data (PVC) and /dev/shm (emptyDir) are the app's write
+            # targets, HOME=/app itself stays read-only (it is not a separate
+            # write target), and /tmp is already a world-writable tmpfs shipped
+            # by the image (mode 1777, confirmed with a real
+            # `docker run --rm --read-only --user 10001:10001 ... touch /tmp/w`)
+            # so Python .pyc caches land there without the chart mounting it.
+            # See docs/quality/deeperseeker-manifest-residuals.md for the full
+            # write-path investigation.
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
