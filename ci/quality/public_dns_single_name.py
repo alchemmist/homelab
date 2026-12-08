@@ -22,7 +22,7 @@ from ci.quality.public_dns_snapshot import EXPECTED_SITES
 from ci.quality.public_web import CATALOG, ROOT
 from services.public_entry.tls_issuance import _mapping
 
-__all__ = ["CATALOG", "ROOT"]
+__all__ = ["CATALOG", "ROOT", "owner_render"]
 
 OWNER = "www"
 HOST = "www.alchemmist.xyz"
