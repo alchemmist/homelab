@@ -271,6 +271,13 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # S608 hits are false positives. The broad conversion except folds every
 # possible cell failure into one operational ValueError diagnostic.
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
+# The nl-existing-pod restart rehearsal is an operator-run evidence program: its
+# limactl/k3s/crictl/stat operand lists are the fixed reviewed remote commands it
+# exists to replay, its `print` lines are the two recorded verdicts of the run,
+# its inline `assert`s are pass/fail scaffolding whose AssertionError traceback is
+# the failure report by design, and /var/tmp/real-writer.snNve0nj is the reviewed
+# fixed kubeconfig/lock workspace literal shared with the K prefix above.
+"tools/rehearsals/nl-existing-pod-restart.py" = ["S101", "S603", "T201", "S108"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
 "deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
