@@ -103,7 +103,12 @@ def network_snapshot(
 
 
 def main() -> None:
-    """Hand over NetBird ownership to the exact reviewed subject user."""
+    """Hand over NetBird ownership to the exact reviewed subject user.
+
+    A private PAT is never forwarded to a redirect
+    destination; standard trusted TLS only, with no
+    certificate bypass, redirect or mutation retries.
+    """
     os.umask(0o077)
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--subject", required=True)
@@ -125,7 +130,7 @@ def main() -> None:
             _headers: Message,
             _newurl: str,
         ) -> "urllib.request.Request | None":
-            return None  # Never forward a private PAT to a redirect destination.
+            return None
 
     opener = urllib.request.build_opener(NoRedirect)
 
@@ -139,7 +144,6 @@ def main() -> None:
             data=None if body is None else json.dumps(body).encode(),
             method="GET" if body is None else "PUT",
         )
-        # Standard trusted TLS, no certificate bypass, redirect or mutation retries.
         with opener.open(request, timeout=20) as r:
             payload: list[dict[str, object]] = json.load(r)
             return payload
