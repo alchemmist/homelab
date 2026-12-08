@@ -92,10 +92,15 @@ def test_old_nft_table_comment_is_not_a_false_drift_or_ownership_bypass() -> Non
 
 
 def test_proven_collision_and_clean_boundary() -> None:
-    """Keep the chosen mark clear of netbird and hostport mask bits."""
+    """Keep the chosen mark clear of netbird and hostport mask bits.
+
+    Netbird's reverse mark uses the 0x10000 kube-router allow
+    bit and the 0x2000 CNI hostport masquerade bit, which the
+    chosen overlay mark must never touch.
+    """
     netbird_reverse_mark = 0x1BD22
-    assert netbird_reverse_mark & 0x10000  # kube-router allow bit
-    assert netbird_reverse_mark & 0x2000  # CNI hostport masquerade bit
+    assert netbird_reverse_mark & 0x10000
+    assert netbird_reverse_mark & 0x2000
     assert not (0 & (0x10000 | 0x2000))
 
 
