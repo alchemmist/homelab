@@ -312,6 +312,40 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
             zone.local_web_answers(owners, node)
 
 
+def test_kosm_wildcard_requires_managed_decision():
+    """Only a successful or retained managed decision can publish the wildcard."""
+    wildcard = "*.apps.socrat"
+    cohort = f"www,{wildcard}"
+    assert zone.managed_web_owners(cohort) == ["www", wildcard]
+    local = zone.local_web_answers(cohort, "socrat-0")
+    assert local == {"www": zone.HOME}
+    fallback = zone.render(123, True, True, web_answers=local)
+    assert f"{wildcard} IN A" not in fallback
+
+    managed = {**local, wildcard: zone.MOSCOW}
+    rendered = zone.render(123, True, True, web_answers=managed)
+    assert rendered.replace(f"{wildcard} IN A {zone.MOSCOW}\n", "") == fallback
+    assert rendered.count(f"{wildcard} IN A ") == 1
+
+
+def test_kosm_wildcard_probes_api_canary(monkeypatch):
+    """The selector tests a real TLS/HTTP hostname before publishing the wildcard."""
+    from tools.public_web_dns import round as priority
+
+    attempted = []
+
+    def probe(host, ip):
+        attempted.append((host, ip))
+        return "matched" if ip == priority.SITES["moscow"] else "tls-verification-failed"
+
+    monkeypatch.setattr(priority, "check", probe)
+    assert priority.choose("*.apps.socrat") == ("*.apps.socrat", "moscow")
+    assert attempted == [
+        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["home"]),
+        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+    ]
+
+
 def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort():
     import shlex
 
