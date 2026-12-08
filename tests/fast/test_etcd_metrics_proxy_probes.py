@@ -214,13 +214,27 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         )
 
     def test_script_case_map_matches_the_nodes_values_map(self) -> None:
-        """The start-script case block and .Values.nodes must assign the same
+        """Close two of the three legs of the probe/listener host agreement.
+
+        The start-script case block and .Values.nodes must assign the same
         address per node. The downward-API METRICS_BIND (status.podIP) and the
         case-assigned value are two independent sources for the same host; if
         the case block drifts from nodes, nginx binds an address the probe
         (which reads status.podIP) will not reach. This test parses the rendered
         args script and asserts every "NODE) METRICS_BIND=<addr>" line agrees
         with .Values.nodes.
+
+        The third leg -- "status.podIP as reported by the kubelet actually
+        equals .Values.nodes[node] on a real node" -- is a live-cluster fact,
+        not a source/render fact, and no offline render test can prove it. It
+        stays an accepted risk bounded by what is checkable here: the case
+        block and the values map (this test), the listener binding the same
+        $METRICS_BIND the probe dials (test_listener_binds_the_variable_the_probe_reads),
+        and the env injection itself (test_metrics_bind_is_a_container_env_var).
+        A node whose real pod IP diverges from its recorded value would need a
+        live probe to catch; that observation belongs to the same class as any
+        other "is this node's address actually what the repo says it is" check,
+        not to manifest review.
         """
         script = "\n".join(self.container()["args"])
         import re
