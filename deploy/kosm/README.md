@@ -73,3 +73,8 @@ hostname. Keep the owner out of the production cohort until the shared
 entrance passes admission. New services then require no individual DNS
 records or Homelab pull requests. Keep exact-name overrides available for
 infrastructure hosts.
+
+The API image runs as UID/GID 65532, matching the API Pod's `fsGroup`.
+The group can read the mounted registry config with mode 0440. Kubernetes
+uses `imagePullSecrets` for image pulls, so the controller has no mounted
+Harbor credential.
