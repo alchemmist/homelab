@@ -89,14 +89,17 @@ def projection(con: sqlite3.Connection) -> dict[str, list[dict[str, object]]]:
 
 
 def summarize(config: dict[str, list[dict[str, object]]]) -> dict[str, object]:
-    """Summarize the projection without ever emitting identities, keys or targets."""
+    """Summarize the projection without ever emitting identities, keys or targets.
+
+    A target may be an address or a host:port, never an
+    arbitrary URL or userinfo.
+    """
     links = config["client_inbounds"]
     result: list[dict[str, object]] = []
     for row in sorted(config["inbounds"], key=lambda x: cast("int", x["port"])):
         stream = json.loads(str(row["stream_settings"] or "{}"))
         reality = stream.get("realitySettings") or {}
         target = reality.get("target", reality.get("dest", ""))
-        # Target may be an address or a host:port, never emit arbitrary URLs/userinfo.
         if not isinstance(target, str) or any(x in target for x in ("/", "@", "?", "#", "\n")):
             target = "[non-host target withheld]"
         result.append(
@@ -145,12 +148,15 @@ def summarize(config: dict[str, list[dict[str, object]]]) -> dict[str, object]:
 
 
 def inspect(database: Path | str, state: Path | None = None) -> dict[str, object]:
-    """Project the database read-only and optionally copy one evidence snapshot."""
+    """Project the database read-only and optionally copy one evidence snapshot.
+
+    No immutable=1 is used, so committed WAL state is
+    included; the copy is one consistent snapshot.
+    """
     database = check_path(database)
     if not database.is_file():
         msg = "Database must be an existing regular file"
         raise ValueError(msg)
-    # No immutable=1: include committed WAL state. Copy to one consistent snapshot.
     with (
         closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as source,
         closing(sqlite3.connect(":memory:")) as snapshot,
