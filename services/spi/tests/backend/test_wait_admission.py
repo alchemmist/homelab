@@ -1,4 +1,9 @@
-"""Admission regressions: local fixtures only; no inference or network."""
+"""Admission regressions: local fixtures only; no inference or network.
+
+The owning wake keeps its slot reserved for
+OWNER_RESERVATION_SECONDS, and only the single owning wait
+may occupy the WAIT_OWNER_SLOTS_QUERY phases.
+"""
 
 import concurrent.futures
 import tempfile
@@ -10,9 +15,7 @@ import test_triage as f
 from core import Store, digest
 from service import Engine
 
-# The owning wake keeps its slot reserved for this long.
 OWNER_RESERVATION_SECONDS = 180
-# Only the single owning wait may occupy these wait owner phases.
 WAIT_OWNER_SLOTS_QUERY = (
     "SELECT count(*) FROM workflow_wait_owner WHERE phase IN ('ready','waiting','running')"
 )
@@ -99,8 +102,11 @@ class OwnerAdmissionTests(unittest.TestCase):
             assert c.execute(WAIT_OWNER_SLOTS_QUERY).fetchone()[0] == 1
 
     def test_existing_older_match_owner_wins_even_just_before_wake(self) -> None:
-        """A valid older match owner wins even just before its wake."""
-        # Seed a valid pre-upgrade cohort, not a new claim permitted by policy.
+        """A valid older match owner wins even just before its wake.
+
+        A valid pre-upgrade cohort is seeded, not a new claim
+        permitted by policy.
+        """
         older = self.waiting()
         key = self.queued()
         self.now += 1
