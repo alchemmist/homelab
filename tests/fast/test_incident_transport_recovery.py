@@ -1,11 +1,14 @@
-"""Keep the accepted 11 November transport workaround and security boundary."""
+"""Keep the accepted 11 November transport workaround and security boundary.
+
+The 11 November Moscow management ports are the contract, not
+labels: the UDP ingress rewrites onto the live mesh port and
+the TCP ingress keeps its own port.
+"""
 
 import json
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-# Accepted 11 November Moscow management ports: UDP ingress rewrites onto the live
-# mesh port; the TCP ingress keeps its own port. Values are the contract, not labels.
 MANAGEMENT_UDP_INBOUND_PORT = 51832
 LIVE_MESH_UDP_PORT = 51830
 MANAGEMENT_TCP_PORT = 51840
