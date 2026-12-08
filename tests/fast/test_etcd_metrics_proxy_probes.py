@@ -160,10 +160,25 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         )
 
     def test_start_script_still_selects_the_bind_address(self) -> None:
-        """The case statement is what makes $METRICS_BIND node-correct."""
-        script = yaml.dump(self.container())
+        """The case statement is what makes $METRICS_BIND node-correct.
+
+        Asserts against the live render's own `args`, not a `yaml.dump` round-trip
+        of the whole container (which is true for any container that merely
+        mentions the name somewhere), and pairs the existence check with a probe
+        wiring check so the test is not satisfiable by a correct-looking case
+        block whose value never reaches the probe.
+        """
+        script = "\n".join(self.container()["args"])
         assert "METRICS_BIND=" in script, (
             "the start script no longer assigns METRICS_BIND per node"
+        )
+        probe_reads_bind = any(
+            "METRICS_BIND" in " ".join(self.container()[kind]["exec"]["command"])
+            for kind in PROBES
+        )
+        assert probe_reads_bind, (
+            "the start script assigns METRICS_BIND but no probe reads it, so a "
+            "correct case block still cannot keep probe and listener in sync"
         )
 
     def test_metrics_bind_is_a_container_env_var(self) -> None:

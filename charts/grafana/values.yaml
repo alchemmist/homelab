@@ -150,9 +150,12 @@ grafana:
     # Each watcher sets a *per-sidecar* probe (dashboards 8084, datasources 8082)
     # via .Values.sidecar.dashboards.*Probe / .datasources.*Probe, patched into
     # _pod.tpl as a per-sidecar override that falls back to the shared hook.
-    # The shared value below still ships empty for any future watcher that does
-    # not set its own pair; tests/fast/test_grafana_sidecar_probes.py guards that
-    # every enabled watcher pins a distinct HEALTH_PORT and a matching probe.
+    # The shared hook is intentionally empty (see below), so that fallback is
+    # dead by construction, not a supported path: a watcher that forgets its own
+    # HEALTH_PORT/probe pair gets neither, rather than silently inheriting a
+    # wrong shared listener. tests/fast/test_grafana_sidecar_probes.py is the
+    # real gate - it asserts every enabled watcher pins a distinct HEALTH_PORT
+    # and a matching probe, so the fallback is never relied on end-to-end.
     #
     #
     # Upstream's _pod.tpl originally rendered no ports block for sidecars, so

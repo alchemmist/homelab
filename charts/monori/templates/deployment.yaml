@@ -42,9 +42,13 @@ spec:
         imagePullPolicy: IfNotPresent
         env: [{ name: MONORI_CONNECTOR_DEBUG, value: "1" }]
         # syncHealthPort is the single source of truth for the connector listener.
-        # The port is named http so the Service (and MONORI_SYNC_URL) can reference
-        # it by name, and the probe below also uses the container's named port.
-        # The sync image listens on 8010; syncHealthPort is pinned to 8010 in values.yaml.
+        # The containerPort, the Service targetPort and both probes all read the
+        # same value, so none of the four can drift from each other inside the
+        # chart. It is not a knob to move the real listener on its own: the sync
+        # image's nginx binds a fixed 8010 (pinned alongside the image digest in
+        # values.yaml), so changing syncHealthPort without a matching image change
+        # moves the Service and the probe off the port the image actually answers
+        # on. That coupling is intentional and mirrors the image pin itself.
         ports: [{ name: http, containerPort: {{ $.Values.syncHealthPort }} }]
         # The same process-response check upstream deploy/docker-compose.yml runs
         # for `sync`; it was never ported to Kubernetes, so a sync pod whose HTTP
