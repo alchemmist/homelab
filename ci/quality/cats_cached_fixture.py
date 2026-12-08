@@ -63,7 +63,17 @@ def fixture(namespace: str) -> "list[dict[str, object]]":
                     "failureThreshold": 2,
                 }
             )
-            or set(container) - {"readinessProbe"}
+            or (
+                container.get("livenessProbe")
+                != {
+                    "httpGet": {"path": "/", "port": 5173},
+                    "initialDelaySeconds": 15,
+                    "periodSeconds": 30,
+                    "timeoutSeconds": 3,
+                    "failureThreshold": 3,
+                }
+            )
+            or set(container) - {"readinessProbe", "livenessProbe"}
             != {"name", "image", "imagePullPolicy", "ports", "resources"}
             or container["imagePullPolicy"] != "IfNotPresent"
         ):
