@@ -46,13 +46,14 @@ The public API Ingress is staged out of the overlay. Admit the exact API
 hostname `kosm.apps.socrat.alchemmist.xyz` through the
 [managed public-web procedure](../../tools/public_web_dns/README.md).
 Verify the expected backend response and hostname/TLS on every eligible
-entrance before publishing the name. Admit app names explicitly during the
-pilot, starting with `hello.apps.socrat.alchemmist.xyz`.
+entrance before publishing the name. The two pilot names check the entrance and the initial end-to-end deployment.
 
 Run the read-only admission probe from the repository root after installing
 the candidate routes and trusted certificates on the entrances. It connects
 to the fixed entrance IPs and checks the requested hostname against TLS,
-the API's `204` readiness response, and the test app's `Hello world` body.
+the API's `204` readiness response, and the test fixture's exact `Hello world`
+body. The test fixture is fixed for this probe. Changes to ordinary app copy
+do not affect admission.
 
 ```sh
 uv run --locked python -m tools.public_web_dns.kosm_preflight
@@ -62,9 +63,11 @@ The probe does not turn on the public Ingress or write the DNS zone. When
 admission is reviewed, add the two exact names to the managed selector
 cohort and regenerate the private DNS fleet bundle as part of publication.
 
-For automatic names after the pilot, a platform-level admission policy should
-cover one dedicated suffix. A managed wildcard would require the same
-sandbox router and a verified shared canary on every eligible entrance,
-plus DNS-01 for the wildcard certificate. Per-name admission could instead
-use a DNS publisher scoped to that suffix, driven by ready KosmService
-resources. Either approach keeps application releases out of Homelab Git.
+For general app deployment, admit the sandbox suffix once. Publish the
+managed wildcard `*.apps.socrat.alchemmist.xyz` only after a common sandbox
+route and canary pass TLS and backend checks on each eligible entrance.
+Provision the wildcard certificate with DNS-01 for the shared ingress.
+Kosm already derives each host from `service.name` in the repo manifest.
+New services use the managed wildcard and do not require individual DNS
+records or Homelab pull requests. Keep exact-name overrides available for
+infrastructure hosts.
