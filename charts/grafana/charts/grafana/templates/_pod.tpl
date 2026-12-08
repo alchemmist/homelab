@@ -812,10 +812,12 @@ containers:
     image: "{{ $registry }}/{{ .Values.sidecar.image.repository }}:{{ .Values.sidecar.image.tag }}"
     {{- end }}
     imagePullPolicy: {{ .Values.sidecar.imagePullPolicy }}
+    {{- if .Values.sidecar.dashboards.env.HEALTH_PORT }}
     ports:
       - name: health
-        containerPort: {{ int (default "8080" .Values.sidecar.dashboards.env.HEALTH_PORT) }}
+        containerPort: {{ int .Values.sidecar.dashboards.env.HEALTH_PORT }}
         protocol: TCP
+    {{- end }}
     env:
       {{- range $key, $value := .Values.sidecar.dashboards.env }}
       - name: "{{ $key }}"
@@ -951,10 +953,12 @@ containers:
     image: "{{ $registry }}/{{ .Values.sidecar.image.repository }}:{{ .Values.sidecar.image.tag }}"
     {{- end }}
     imagePullPolicy: {{ .Values.sidecar.imagePullPolicy }}
+    {{- if .Values.sidecar.datasources.env.HEALTH_PORT }}
     ports:
       - name: health
-        containerPort: {{ int (default "8080" .Values.sidecar.datasources.env.HEALTH_PORT) }}
+        containerPort: {{ int .Values.sidecar.datasources.env.HEALTH_PORT }}
         protocol: TCP
+    {{- end }}
     env:
       {{- range $key, $value := .Values.sidecar.datasources.env }}
       - name: "{{ $key }}"

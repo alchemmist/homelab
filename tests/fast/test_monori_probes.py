@@ -175,15 +175,25 @@ class MonoriProbeTests(unittest.TestCase):
         a fixed 8000 and the probe references the named `http` port, which only
         resolves against a containerPort named http. If the containerPort rename
         or removal slips in, the front probes would target an unresolvable name.
+        Pin the numeric value too, so a change to the fixed literal (which would
+        desync the Service targetPort and the image's real listener) is caught.
         """
         for mode, containers in self.rendered.items():
             for kind in PROBES:
                 probe = containers["front"][kind]
                 target = probe["tcpSocket"]["port"]
-                declared = {p.get("name") for p in containers["front"].get("ports", [])}
+                declared = {
+                    p.get("name"): p.get("containerPort")
+                    for p in containers["front"].get("ports", [])
+                    if p.get("name")
+                }
                 assert target in declared, (
                     f"{mode}/front {kind} targets {target!r}, not declared as a "
                     f"port name in {sorted(declared)}"
+                )
+                assert declared.get("http") == 8000, (
+                    f"{mode}/front http port is {declared.get('http')}, expected 8000 "
+                    "(matches the front image listener and the front Service)"
                 )
 
     def test_sync_probes_the_route_upstream_checks(self) -> None:
