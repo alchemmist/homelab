@@ -5,6 +5,12 @@ A redacted copy is delivered to every registered downstream processor BEFORE
 BatchSpanProcessor queue admission. Original exceptions may transiently exist
 inside the application's SDK; never claim this prevents all in-memory creation.
 Prototype only until pinned-runtime canaries and maintained bootstrap pass.
+
+On_end has no exception fallback: the original unredacted
+span is never forwarded. The factory substitution is
+deliberately explicit and must happen before app imports —
+it changes application bootstrap, not any installed SDK
+files.
 """
 
 import re
@@ -113,7 +119,6 @@ def activate() -> None:
 
         @override
         def on_end(self, span: "ReadableSpan") -> None:
-            # No exception fallback: never forward the original unredacted span.
             self.downstream.on_end(redact_span(span))
 
         @override
@@ -132,6 +137,4 @@ def activate() -> None:
         def add_span_processor(self, processor: object) -> None:
             super().add_span_processor(BeforeQueuePrivacy(cast("SpanProcessor", processor)))
 
-    # Factory substitution is deliberately explicit and must happen before app
-    # imports. This changes application bootstrap, not any installed SDK files.
     vars(sdk)["TracerProvider"] = SourcePrivateTracerProvider
