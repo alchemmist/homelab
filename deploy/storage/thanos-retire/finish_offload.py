@@ -14,13 +14,16 @@ other = ["ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "socra
 
 
 def _wait_offload_succeeded() -> None:
-    """Wait for the off-host copy job, failing closed while the backup is retained."""
+    """Wait for the off-host copy job, failing closed while the backup is retained.
+
+    The status lookup is read-only: never interpret a lost
+    API connection as success.
+    """
     deadline = time.monotonic() + 20 * 3600
     while time.monotonic() < deadline:
         try:
             j = json.loads(output([*K, "--request-timeout=20s", "get", "job", NAME, "-o", "json"]))
         except subprocess.CalledProcessError:
-            # Status lookup is read-only. Never interpret a lost API connection as success.
             time.sleep(45)
             continue
         s = j["status"]
@@ -36,7 +39,11 @@ def _wait_offload_succeeded() -> None:
 
 
 def main() -> None:
-    """Run the finishing entry point for the approved offload cleanup."""
+    """Run the finishing entry point for the approved offload cleanup.
+
+    At this point the working archive on node 0 is only a
+    byte-identical duplicate of the verified copy on node 3.
+    """
     if sys.flags.optimize:
         msg = "safety checks need standard Python"
         raise RuntimeError(msg)
@@ -102,7 +109,6 @@ def main() -> None:
     if proof["sha256"] != released["archive"]:
         msg = "off-host readback archive digest differs from released.json"
         raise RuntimeError(msg)
-    # The working archive on 0 is now only a byte-identical duplicate of the verified copy on 3.
     scrub = (
         (D / "tree.py").read_text() + "\nfrom pathlib import Path\n"
         f"p=Path({SPOOL!r});r=json.loads((p/'released.json').read_bytes());"
