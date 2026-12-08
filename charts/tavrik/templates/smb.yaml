@@ -1,0 +1,116 @@
+{{- if .Values.smb.enabled }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ .Release.Name }}-smb
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    helm.sh/resource-policy: keep
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: {{ .Values.storage.className }}
+  resources:
+    requests:
+      storage: {{ .Values.smb.storage }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-smb
+  namespace: {{ .Release.Namespace }}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: smb}
+  template:
+    metadata:
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/smb-config.yaml") . | sha256sum }}
+      labels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: smb}
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/hostname: {{ .Values.nodeName }}}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10002
+        runAsGroup: 10002
+        fsGroup: 10002
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: samba
+          image: {{ include "tavrik.image" .Values.smb.image | quote }}
+          imagePullPolicy: IfNotPresent
+          command: [sh, /config/start.sh]
+          ports: [{name: smb, containerPort: 1445, protocol: TCP}]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 25m, memory: 64Mi, ephemeral-storage: 64Mi}
+            limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
+          startupProbe:
+            tcpSocket: {port: smb}
+            periodSeconds: 2
+            failureThreshold: 30
+          readinessProbe:
+            tcpSocket: {port: smb}
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: {port: smb}
+            periodSeconds: 20
+          volumeMounts:
+            - {name: share, mountPath: /share}
+            - {name: state, mountPath: /state}
+            - {name: tmp, mountPath: /tmp}
+            - {name: config, mountPath: /etc/passwd, subPath: passwd, readOnly: true}
+            - {name: config, mountPath: /etc/group, subPath: group, readOnly: true}
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+      volumes:
+        - {name: state, emptyDir: {medium: Memory, sizeLimit: 64Mi}}
+        - {name: tmp, emptyDir: {sizeLimit: 16Mi}}
+        - name: share
+          persistentVolumeClaim: {claimName: {{ .Release.Name }}-smb}
+        - name: config
+          configMap: {name: {{ .Release.Name }}-smb}
+        - name: credentials
+          secret:
+            secretName: {{ .Values.smb.secretName }}
+            defaultMode: 0440
+            items: [{key: password, path: password}]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-smb
+  namespace: {{ .Release.Namespace }}
+spec:
+  type: ClusterIP
+  selector: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: smb}
+  ports: [{name: smb, port: 445, targetPort: smb, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ .Release.Name }}-smb
+  namespace: {{ .Release.Namespace }}
+spec:
+  podSelector:
+    matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: smb}
+  policyTypes: [Ingress, Egress]
+  egress: []
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: {app.kubernetes.io/instance: {{ .Release.Name }}}
+            matchExpressions:
+              - key: app.kubernetes.io/component
+                operator: In
+                values: [web, smb-client]
+      ports: [{protocol: TCP, port: 1445}]
+{{- end }}

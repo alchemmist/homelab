@@ -23,6 +23,17 @@ spec:
         - { name: DISABLE_TELEMETRY, value: "true" }
         - { name: TRACKER_SCRIPT_NAME, value: script.js }
         ports: [{ name: http, containerPort: 3000 }]
+        # CPU is requested but not capped (removeCpuLimit in
+        # ansible/vars/container-resources.yml): Umami is bursty analytics and a
+        # hard CPU cap would throttle ingest spikes without protecting the node.
+        resources:
+          requests:
+            cpu: 10m
+            memory: 384Mi
+            ephemeral-storage: 64Mi
+          limits:
+            memory: 768Mi
+            ephemeral-storage: 1Gi
         volumeMounts:
         - { name: pg-ca, mountPath: /etc/pg-common, readOnly: true }
         livenessProbe:

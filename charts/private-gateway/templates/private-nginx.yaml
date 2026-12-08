@@ -13,7 +13,16 @@ data:
   {{ range $node := .Values.nodes }}
   {{ .nodeName }}.conf: |
     events {}
+    pid /var/run/nginx/nginx.pid;
     http {
+      # Non-root (read-only root fs) support: relocate nginx request buffers
+      # into the writable emptyDir mounted at /var/run/nginx; the image's
+      # built-in cache directories are not writable by the container UID.
+      client_body_temp_path /var/run/nginx/client_temp;
+      proxy_temp_path       /var/run/nginx/proxy_temp;
+      fastcgi_temp_path     /var/run/nginx/fastcgi_temp;
+      uwsgi_temp_path       /var/run/nginx/uwsgi_temp;
+      scgi_temp_path        /var/run/nginx/scgi_temp;
       # HTTP context only: never log query strings, headers or client addresses.
       map $status $access_level {
         default info;

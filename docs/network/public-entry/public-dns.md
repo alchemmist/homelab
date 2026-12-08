@@ -45,6 +45,17 @@ configuration and drop-ins, unmask, then use `/opt/public-coredns/rollback` on o
 This regenerates current zone contents and returns the listener to Knot. Verify both
 transports and the refresh timer before advancing; do not change the VIP or registrar.
 
+### Pre-cutover checks (6 December 2026)
+
+The pre-cutover procedure called for comparing Knot and the loopback-only CoreDNS shadow
+at matching SOA serials. For a future migration, compare non-recursive UDP and TCP answers, flags, TTLs
+and record sets across a refresh, including negative answers and child referrals.
+NL reachability differed by observer; one successful path did not establish general reachability.
+The HOME standby could not bind an unowned VIP with nonlocal bind disabled. Exercise VIP loss,
+return and cold start rather than widening the listener or changing host-wide bind policy.
+The old refresh and verification tools depended on the Knot account and knotc: verify the
+replacement timer and authoritative wire responses before retiring a writer implementation.
+
 ## Historical state on 12 November
 
 The NS3 NS/A are published on0/1/2/4; the REG.RU and parent .xyz delegation/glue

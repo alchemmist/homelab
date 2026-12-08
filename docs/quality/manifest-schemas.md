@@ -46,3 +46,9 @@ All 16 release objects were compared with identical Argo inputs: ten chart
 version labels changed and upstream no longer attaches the chart version label
 to the Grafana pod. The selector, pod spec, RBAC, OIDC/TLS, PVC, dashboards and
 renderer are unchanged. The new opt-in repository-sync sidecar is not rendered.
+
+The pinned Kubernetes v1.36 standalone ValidatingAdmissionPolicy schema checks
+structure, not every API-server admission constraint. In particular it does not
+require `spec.matchConstraints` or enumerate `failurePolicy`, `matchPolicy`, and
+validation `reason` values. Offline schema success is not API-server acceptance;
+keep the upstream bytes intact rather than patching the receipt locally.

@@ -36,11 +36,16 @@ class NvidiaDevicePluginChartTests(unittest.TestCase):
         assert pod_spec["runtimeClassName"] == "nvidia"
         assert not pod_spec["automountServiceAccountToken"]
         [container] = pod_spec["containers"]
-        # v0.20.2 is the owner-published, cluster-verified plugin tag (main
-        # 20721c33). nvcr.io rejects anonymous manifest reads, so the OCI
-        # digest stays owner-supply evidence; assert the exact identity so
-        # no latest/unqualified drift slips in instead.
-        assert container["image"] == "nvcr.io/nvidia/k8s-device-plugin:v0.20.2"
+        # The plugin image is pinned by immutable digest (cluster-resolved for
+        # the nvcr.io/nvidia/k8s-device-plugin:v0.20.2 tag, main 20721c33).
+        # nvcr.io rejects anonymous manifest reads, so the digest was taken from
+        # the live kubelet-resolved imageID. Assert the exact digest so no
+        # latest/mutable-tag drift slips in instead.
+        assert (
+            container["image"]
+            == "nvcr.io/nvidia/k8s-device-plugin@sha256:"
+            "9e9a486aedcfb3a119194a38b3c9bf7075fd82ce7415b806dff9639f8fe64135"
+        )
         [mount] = container["volumeMounts"]
         assert mount["mountPath"] == "/var/lib/kubelet/device-plugins"
         assert not mount.get("readOnly", False)
