@@ -5,15 +5,18 @@ import json
 import unittest
 from datetime import UTC
 from pathlib import Path
+from typing import cast
 
 import pytest
 
+SAMPLED_BYTES_PER_SECOND = 2
+MERGED_NODES = 4
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "signal_inventory", ROOT / "scripts/otel-signal-inventory.py"
 )
-SIGNALS = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SIGNALS)
+SIGNALS = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", SPEC))
+cast("importlib.machinery.SourceFileLoader", SPEC.loader).exec_module(SIGNALS)
 
 
 class SignalInventoryTests(unittest.TestCase):
@@ -37,7 +40,7 @@ class SignalInventoryTests(unittest.TestCase):
             for node in ["socrat-0", "socrat-1", "socrat-2", "socrat-3"]
         }
         result = SIGNALS.summarize(pods, journals)
-        assert result["observedContainerBytesPerSecond"] == 2
+        assert result["observedContainerBytesPerSecond"] == SAMPLED_BYTES_PER_SECOND
         assert result["observedSourcesReadable"]
         assert not result["logRatesComplete"]
         assert not result["traceRateMeasured"]
@@ -71,7 +74,7 @@ class SignalInventoryTests(unittest.TestCase):
 
     def test_zero_measurement_window_is_rejected(self) -> None:
         """Zero measurement window is rejected."""
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Measurement window must be positive"):
             SIGNALS.summarize({"windowSeconds": 0, "sources": []}, {})
 
     def test_probe_returns_counts_not_log_contents_or_env_values(self) -> None:
@@ -92,7 +95,7 @@ if __name__ == "__main__":
 class PrivilegedJournalTests(unittest.TestCase):
     """Verify privileged journal evidence collection requirements."""
 
-    def evidence(self, directory, **updates) -> None:
+    def evidence(self, directory: "Path", **updates: "object") -> None:
         """Return a fixture evidence document with updates applied."""
         from datetime import datetime
 
@@ -124,7 +127,7 @@ class PrivilegedJournalTests(unittest.TestCase):
             directory = Path(name)
             self.evidence(directory, MESSAGE="not-persisted-in-report")
             result = SIGNALS.privileged_journals(directory)
-            assert len(result) == 4
+            assert len(result) == MERGED_NODES
             assert all(item["systemJournalAccessVerified"] for item in result.values())
             assert "not-persisted-in-report" not in str(result)
 
@@ -132,18 +135,31 @@ class PrivilegedJournalTests(unittest.TestCase):
         """Stale or incomplete evidence is rejected."""
         import tempfile
 
-        for update in [
-            {"collectedAt": "2020-01-01T00:00:00+00:00"},
-            {"truncated": True},
-            {"rootAccessVerified": False},
-            {"invalidRecords": 1},
-            {"records": True},
-        ]:
-            with self.subTest(update=update), tempfile.TemporaryDirectory() as name:
-                directory = Path(name)
-                self.evidence(directory, **update)
-                with pytest.raises(ValueError):
-                    SIGNALS.privileged_journals(directory)
+        with self.subTest(case="stale timestamp"), tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            self.evidence(directory, collectedAt="2020-01-01T00:00:00+00:00")
+            with pytest.raises(ValueError, match="stale or has an invalid timestamp"):
+                SIGNALS.privileged_journals(directory)
+        with self.subTest(case="incomplete read"), tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            self.evidence(directory, truncated=True)
+            with pytest.raises(ValueError, match="does not establish a complete privileged"):
+                SIGNALS.privileged_journals(directory)
+        with self.subTest(case="unprivileged"), tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            self.evidence(directory, rootAccessVerified=False)
+            with pytest.raises(ValueError, match="does not establish a complete privileged"):
+                SIGNALS.privileged_journals(directory)
+        with self.subTest(case="invalid records"), tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            self.evidence(directory, invalidRecords=1)
+            with pytest.raises(ValueError, match="Unsupported or incomplete journal"):
+                SIGNALS.privileged_journals(directory)
+        with self.subTest(case="non-integer counts"), tempfile.TemporaryDirectory() as name:
+            directory = Path(name)
+            self.evidence(directory, records=True)
+            with pytest.raises(ValueError, match="must be nonnegative integers"):
+                SIGNALS.privileged_journals(directory)
 
     def test_public_evidence_file_is_rejected(self) -> None:
         """Public evidence file is rejected."""
@@ -153,11 +169,13 @@ class PrivilegedJournalTests(unittest.TestCase):
             directory = Path(name)
             self.evidence(directory)
             (directory / "socrat-0.json").chmod(0o644)
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="must be private regular files"):
                 SIGNALS.privileged_journals(directory)
 
 
 class ActiveLogSourceTests(unittest.TestCase):
+    """Active counts must not hide historical evidence gaps."""
+
     def test_historical_unavailable_sources_are_not_hidden_by_active_counts(
         self,
     ) -> None:
