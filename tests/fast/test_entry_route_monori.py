@@ -21,8 +21,6 @@ from tests.entry_route_view import (
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# The synthetic adapter failure this test injects. Pinning the exact text on both
-# sides means the CLI check cannot pass on a reason other than the one raised.
 CAUSE = "synthetic validator reason"
 
 
@@ -69,6 +67,12 @@ def test_owner_render_and_drift() -> None:
 def test_validator_error_preserved_for_library_but_not_cli(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
+    """Keep the synthetic adapter failure pinned on both sides.
+
+    CAUSE pins the exact text injected and asserted, so the
+    CLI check cannot pass on a reason other than the one
+    raised.
+    """
     route_cli = importlib.import_module("services.public_entry.route_cli")
     monori = importlib.import_module("services.public_entry.routes.monori")
 
