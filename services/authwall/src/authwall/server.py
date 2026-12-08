@@ -347,8 +347,8 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             self._json(404, {"error": "not found"})
 
         def do_POST(self) -> None:
+            """Handle uploads, with one stable internal callback for the active n8n workflow."""
             path = urlparse(self.path).path
-            # Stable internal callback used by the active n8n workflow.
             if path == "/authwall/internal/lossless":
                 path = PREFIX + "/internal/lossless"
             length = int(self.headers.get("Content-Length", "0"))
