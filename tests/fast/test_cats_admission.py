@@ -80,6 +80,7 @@ class RepositoryShapesTest(unittest.TestCase):
     """Render only: runtime metadata below is synthetic, not cluster evidence."""
 
     def test_held_out_of_sync_and_adopted_chart(self) -> None:
+        """Verify adoption with defaulted probe scheme in API snapshots."""
         root = pathlib.Path(__file__).resolve().parents[2]
         app = yaml.safe_load((root / "deploy/argocd/apps/cats.yaml").read_text())
         source = app["spec"]["source"]
@@ -120,7 +121,6 @@ class RepositoryShapesTest(unittest.TestCase):
         assert adopted["held"]
         assert adopted["applied"]
         assert not adopted["sync_authorized"]
-        # Kubernetes defaults the HTTP action's scheme in API snapshots.
         pod["spec"]["containers"][0]["readinessProbe"]["httpGet"]["scheme"] = "HTTP"
         assert evaluate(sa, [pod], [endpoint], app)["applied"]
         for mutation in (
