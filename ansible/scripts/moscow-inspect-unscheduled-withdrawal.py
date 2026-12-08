@@ -15,12 +15,15 @@ import subprocess
 import sys
 
 
-def require(ok):
+def require(ok: object) -> None:
+    """Refuse the inspection unless every precondition holds."""
     if not ok:
-        raise RuntimeError("Native ownership inspection refused")
+        message = "Native ownership inspection refused"
+        raise RuntimeError(message)
 
 
-def main():
+def main() -> None:
+    """Inspect one unsolicited direct withdrawal at the pinned release."""
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("boot")
     args.add_argument("marker_time", type=float)
@@ -46,7 +49,7 @@ def main():
             and "argv[]=/usr/local/bin/homelab-watchdog relay agent-allowed ;" in condition
         )
 
-        def inspect():
+        def inspect() -> str:
             """Inspect withdrawal preconditions through the pinned controller.
 
             The failback relies on the pinned controller's durable
