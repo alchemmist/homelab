@@ -228,6 +228,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # not Python types: an inventory missing its items list is an operational
 # evidence failure, so the reviewed ValueError stays (TRY004 does not apply).
 "tools/watchdog/runtime/writer_retirement.py" = ["TRY004"]
+# The fresh-tunnel witness is the same root-only runtime sibling relay and
+# direct_sockets are: its wg/awg/ip binaries are fixed root-owned paths
+# (S603), the one print is the forced-command receipt the SSH wrapper
+# string-compares against (T201), and the userspace-AWG procedure stays one
+# cohesive instrumented sequence (C901, PLR0915).
+"tools/watchdog/runtime/fresh_tunnels.py" = ["S603", "T201", "C901", "PLR0915"]
 # The Rancher monitor SQL interpolates only the quoted column names harvested
 # from the frozen DESIRED literal (values stay bound ? parameters), which
 # S608's string-based-query heuristic cannot see, and the UPDATE keeps the
