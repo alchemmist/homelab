@@ -70,6 +70,11 @@
       "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
     },
     {
+      "application": "kosm",
+      "decision": "own-app-no-new-wrapper",
+      "reason": "The sandbox has a native authenticated CLI and API. Argo CD covers installation state; no separate agent connector is needed."
+    },
+    {
       "application": "img-proxy",
       "decision": "no-first-party-runtime-mcp-identified",
       "reason": "No suitable first-party operational MCP identified in upstream source/docs; do not install community wrappers."
