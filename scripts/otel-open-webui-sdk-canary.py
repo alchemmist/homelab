@@ -281,14 +281,18 @@ def run() -> None:
         tracer = trace.get_tracer("homelab.synthetic.open-webui-profile")
 
         def emit_request() -> dict[str, object]:
+            """Emit a synthetic request with no ambient Python context.
+
+            TestClient propagates Python context into its ASGI
+            thread; clearing it forces server instrumentation to
+            extract the explicit W3C header, as it would for an
+            actual remote caller, and not create INTERNAL spans.
+            """
             with tracer.start_as_current_span("homelab.synthetic.open-webui-validation") as parent:
                 parent.set_attribute("homelab.synthetic", MARKER_TRUE)
                 parent.set_status(Status(StatusCode.ERROR, "synthetic mandatory sampling root"))
                 trace_id = format(parent.get_span_context().trace_id, "032x")
                 parent_id = format(parent.get_span_context().span_id, "016x")
-                # TestClient propagates Python context into its ASGI thread. Clear
-                # it so server instrumentation must extract the explicit W3C header,
-                # as it would for an actual remote caller, not create INTERNAL spans.
                 from opentelemetry.context import Context, attach, detach
 
                 token = attach(Context())
