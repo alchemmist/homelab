@@ -31,7 +31,11 @@ NODE_NAMES = {
 
 
 def peers() -> list[dict[str, object]]:
-    """Build the staged peer manifests with server routes re-enabled."""
+    """Build the staged peer manifests with server routes re-enabled.
+
+    Staged manifests stay at replicas=0; activation happens only
+    through the separate guarded flow after live gates.
+    """
     spec = importlib.util.spec_from_file_location(
         "machine_peers", ROOT / "scripts/netbird-host-peer.py"
     )
@@ -50,7 +54,6 @@ def peers() -> list[dict[str, object]]:
         for e in env:
             if e["name"] == "NB_DISABLE_SERVER_ROUTES":
                 e["value"] = "false"
-        # Keep staged replicas=0; separate guarded activation only after live gates.
         docs.extend(objects)
     return docs
 
