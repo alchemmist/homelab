@@ -93,7 +93,7 @@ class DNSPreflightSafetyTests(unittest.TestCase):
         self.addCleanup(guard.os.umask, previous_umask)
 
         def fixture_permissions(ok: object, message: str) -> None:
-            # Fixture files are user-owned; retain every non-ownership safety check.
+            """Keep every non-ownership safety check despite user-owned fixtures."""
             if message not in ("Unsafe renderer", "Unsafe state directory"):
                 require(ok, message)
 
@@ -104,8 +104,8 @@ class DNSPreflightSafetyTests(unittest.TestCase):
             (base / "proposed.py").write_text("VALUE = 2\n")
 
             def acquired(_fd: int, operation: object) -> None:
+                """Simulate a prior writer leaving an uncertain marker before release."""
                 assert operation == guard.fcntl.LOCK_EX
-                # Simulate a prior writer leaving an uncertain marker before releasing its lock.
                 (base / "uncertain.json").write_text("{}")
 
             loader = Mock()
