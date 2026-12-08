@@ -86,7 +86,7 @@ spec:
             - {name: PHOTO_SMB_DOMAIN, value: WORKGROUP}
             - {name: PHOTO_SMB_PASSWORD_FILE, value: /etc/tavrik-smb/password}
             - {name: PHOTO_SMB_TEMP_ROOT, value: /tmp/tavrik-smb}
-            - {name: PHOTO_SMB_TIMEOUT_SECONDS, value: "5"}
+            - {name: PHOTO_SMB_TIMEOUT_SECONDS, value: "20"}
             {{- end }}
             - {name: PHOTO_STORAGE_MIN_FREE_BYTES, value: {{ .Values.app.minimumFreePhotoBytes | quote }}}
             - {name: ORDER_HISTORY_PATH, value: /app/runtime/order-history.json}
@@ -96,7 +96,7 @@ spec:
             {{- toYaml .Values.resources.backend | nindent 12 }}
           readinessProbe:
             exec: {command: [php, yii, health/ready]}
-            timeoutSeconds: {{ ternary 10 5 .Values.smb.clientEnabled }}
+            timeoutSeconds: {{ ternary 25 5 .Values.smb.clientEnabled }}
             periodSeconds: 10
           livenessProbe:
             exec:
@@ -130,7 +130,7 @@ spec:
             {{- toYaml .Values.resources.frontend | nindent 12 }}
           readinessProbe:
             httpGet: {path: /health/ready, port: http}
-            timeoutSeconds: {{ ternary 10 5 .Values.smb.clientEnabled }}
+            timeoutSeconds: {{ ternary 25 5 .Values.smb.clientEnabled }}
             periodSeconds: 10
           livenessProbe:
             httpGet: {path: /health/live, port: http}
