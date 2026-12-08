@@ -50,7 +50,13 @@ def _verify_read_only_sort(database: Path) -> None:
 
 
 def _linux_sort_reproduction() -> None:
-    """Run only this regression with a real 1 MiB SQLite temp filesystem, not the whole suite."""
+    """Run only this regression with a real 1 MiB SQLite temp filesystem, not the whole suite.
+
+    /dev/shm is covered only in this private child mount
+    namespace. No repository code is executed as root:
+    runuser drops privileges before Python, and env -i does
+    not pass through credentials or fixture selectors.
+    """
     if not sys.platform.startswith("linux") or os.getuid() == 0:
         message = "The synthetic sort fixture requires an unprivileged Linux test runner"
         raise RuntimeError(message)
@@ -64,9 +70,6 @@ def _linux_sort_reproduction() -> None:
             )
             db.commit()
         database.chmod(0o400)
-        # /dev/shm is covered ONLY in this private child mount namespace. No
-        # repository code is executed as root. runuser drops privileges before
-        # Python; env -i does not pass through credentials or fixture selectors.
         command(
             [
                 "/usr/bin/sudo",
