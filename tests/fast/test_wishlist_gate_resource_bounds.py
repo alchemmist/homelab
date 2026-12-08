@@ -54,7 +54,7 @@ def test_deployed_handoff_gate_is_bounded():
 
 
 def test_sqlite_handoff_gate_is_bounded():
-    pod = _pod("--set", "persistence.requireExistingData=true")
+    pod = _pod("--set", "postgresEnabled=false,persistence.requireExistingData=true")
     init = next(
         c for c in pod["initContainers"] if c["name"] == "require-existing-wishlist"
     )
