@@ -38,7 +38,11 @@ def probe(
     tls: bool = False,
     timeout: float = 4,
 ) -> "dict[str, object]":
-    """Connect once and record only class-level reachability evidence, no payloads."""
+    """Connect once and record only class-level reachability evidence, no payloads.
+
+    No response bodies, certificates or credentials are ever
+    recorded; only the exception class name is kept.
+    """
     started = time.monotonic()
     result = {"ip": ip, "port": port, "tcp_connected": False, "tls_verified": False}
     try:
@@ -48,9 +52,7 @@ def probe(
                 with ssl.create_default_context().wrap_socket(raw, server_hostname=dns_name):
                     result["tls_verified"] = True
     except (OSError, ssl.SSLError) as exc:
-        result["error_class"] = type(
-            exc
-        ).__name__  # No response bodies, certificates or credentials.
+        result["error_class"] = type(exc).__name__
     result["duration_seconds"] = round(time.monotonic() - started, 3)
     return result
 
@@ -69,10 +71,13 @@ def _validated_resource(resource: object) -> "tuple[str, list[object]]":
 
 
 def _dns_matches(resource: "dict[str, object]", ip: str, expect: str) -> bool:
-    """Return whether the resource DNS name resolves to its exact network address."""
+    """Return whether the resource DNS name resolves to its exact network address.
+
+    A DNS failure must never turn an expected denial into a
+    pass.
+    """
     if expect != "allow" or not resource.get("dns_name"):
         return True
-    # Do not let DNS failure turn an expected denial into a pass.
     try:
         resolved = {x[4][0] for x in socket.getaddrinfo(str(resource["dns_name"]), None)}
     except OSError:
