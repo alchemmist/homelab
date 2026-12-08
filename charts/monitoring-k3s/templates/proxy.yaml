@@ -55,11 +55,66 @@ spec:
               envsubst '${METRICS_BIND} ${METRICS_TOKEN}' < /etc/metrics-config/nginx.conf.template > /tmp/nginx.conf
               unset METRICS_TOKEN
               exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+          # The exec probes below run as a fresh container process, so the host they
+          # dial must come from METRICS_BIND in the *container* environment, not only
+          # from the start script's shell. On hostNetwork the pod IP is the node's
+          # address, so the downward API injects that address as METRICS_BIND without a
+          # per-node literal -- which a DaemonSet cannot hard-code -- and it matches the
+          # listener's chosen $address. The probe and the listener then share one host
+          # even though nginx runs as a separate process. ${METRICS_BIND:?} makes the
+          # probe fail loudly rather than dialing an empty host if the injection breaks.
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            - name: METRICS_BIND
+              # The start script also sets METRICS_BIND per node via a case block;
+              # this downward-API copy exists so the exec probe inherits the value
+              # as a container env var. The per-node case is authoritative for the
+              # listener; this one must be kept in sync (status.podIP == the node's
+              # address under hostNetwork, and the nodes values map pins those).
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          # The listener is all this container does, and nginx exits by itself when the
+          # template render or the bind fails, so an unprobed pod can sit Scheduled and
+          # permanently unscraped. A TCP connect is both liveness (the process really
+          # bound) and readiness (Prometheus can reach it). Not an httpGet: /metrics
+          # answers 403 without the bearer token and every other path answers 404, so an
+          # HTTP probe would fail on a healthy proxy, and any path that did answer 2xx
+          # would add a kubelet-paced proxy hop to etcd beside the 5s scrape.
+          #
+          # The host is the part that matters. nginx binds exactly one address, the one
+          # METRICS_BIND picked for this node above, and the pod is hostNetwork, so the
+          # default port-only probe dials the pod IP -- which is not that address.
+          # Reproduced in a network namespace of the same shape: connection-refused, so
+          # every kubelet poll would fail and restart a healthy etcd metrics proxy on
+          # every node, forever. Loopback is not bound either, so naming 127.0.0.1 would
+          # fail the same way, and hard-coding a host cannot work on a DaemonSet where
+          # each pod binds a different node's address.
+          #
+          # So the probe reads $METRICS_BIND from the process that is already bound to
+          # it: same source of truth as the listener, so the two cannot drift. BusyBox
+          # nc exits 0 only on a successful TCP connect, which is exactly the liveness
+          # question. charts/private-gateway/templates/gateway-deployment.yaml resolves
+          # the same hostNetwork problem by having nginx bind a loopback health port and
+          # probing that; that needs an extra listener in the ConfigMap and so a rollout
+          # of the etcd scrape path, which is the thing this probe exists to protect.
+          # A probe must not be the reason the thing it watches restarts.
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'nc -z -w 2 "${METRICS_BIND:?}" {{ .Values.port }}']
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'nc -z -w 2 "${METRICS_BIND:?}" {{ .Values.port }}']
+            initialDelaySeconds: 5
+            periodSeconds: 20
+            timeoutSeconds: 4
+            failureThreshold: 3
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

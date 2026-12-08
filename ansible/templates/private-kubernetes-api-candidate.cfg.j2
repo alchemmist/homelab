@@ -10,6 +10,7 @@ defaults
 
 frontend private_api
     bind {{ {'socrat-2': '10.250.0.2', 'socrat-4': '10.250.0.40'}[inventory_hostname] }}:16443
+    tcp-request connection reject unless { src {{ {'socrat-5': '10.250.0.41/32'}[private_api_canary_peer] | mandatory }} }
     default_backend socrat_api
 
 backend socrat_api
