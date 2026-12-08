@@ -10,9 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 P = next(
     p
-    for p in json.loads(
-        (ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text()
-    )["panels"]
+    for p in json.loads((ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text())[
+        "panels"
+    ]
     if p["id"] == 9
 )
 
@@ -51,6 +51,11 @@ class CompositeModeTest(unittest.TestCase):
     def test_actual_mode_expression_two_components_partial_total_stale_and_errors(
         self,
     ) -> None:
+        """Verify the actual-mode expression across component variations.
+
+        A per-file check that goes missing must not be
+        silently treated as successful.
+        """
         cases = []
 
         def add(name, data, value) -> None:
@@ -143,9 +148,7 @@ class CompositeModeTest(unittest.TestCase):
             + [
                 {
                     **s,
-                    "series": s["series"].replace(
-                        "10.250.0.2:9100", "10.250.0.99:9100"
-                    ),
+                    "series": s["series"].replace("10.250.0.2:9100", "10.250.0.99:9100"),
                 }
                 for s in component("backend")
             ],
@@ -158,7 +161,6 @@ class CompositeModeTest(unittest.TestCase):
             + component("backend"),
             0,
         )
-        # Per-file check missing must not be silently treated as successful.
         add(
             "missing check metric",
             [s for s in component("relay") if "check_success" not in s["series"]]
@@ -168,9 +170,7 @@ class CompositeModeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "test.json"
             p.write_text(
-                json.dumps(
-                    {"rule_files": [], "evaluation_interval": "15s", "tests": cases}
-                )
+                json.dumps({"rule_files": [], "evaluation_interval": "15s", "tests": cases})
             )
             r = subprocess.run(
                 ["promtool", "test", "rules", str(p)], capture_output=True, text=True
