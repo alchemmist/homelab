@@ -81,12 +81,12 @@ grafana:
         GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email offline_access
         GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 8h
         GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 8h
-    # Per-sidecar probes (fall back to the shared .Values.sidecar.*Probe via the
-    # per-sidecar override in _pod.tpl). Same handler answers both: 503 until the
-    # initial sync finishes, 503 when a watcher thread dies or its K8s contact goes
-    # stale, 200 otherwise. So the same httpGet is a truthful readiness *and*
-    # liveness probe; without it a silently stalled dashboard watch keeps Grafana
-    # "ready" forever while the cluster drifts away from Git.
+      # Per-sidecar probes (fall back to the shared .Values.sidecar.*Probe via the
+      # per-sidecar override in _pod.tpl). Same handler answers both: 503 until the
+      # initial sync finishes, 503 when a watcher thread dies or its K8s contact goes
+      # stale, 200 otherwise. So the same httpGet is a truthful readiness *and*
+      # liveness probe; without it a silently stalled dashboard watch keeps Grafana
+      # "ready" forever while the cluster drifts away from Git.
       livenessProbe:
         httpGet: {path: /healthz, port: 8084}
         initialDelaySeconds: 60
@@ -123,9 +123,9 @@ grafana:
         GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email offline_access
         GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 8h
         GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 8h
-    # Per-sidecar probe for the datasource watcher (per-sidecar override in
-    # _pod.tpl), distinct from the sibling dashboard watcher (8084). See the
-    # dashboards.env comment for why each watcher needs its own listener.
+      # Per-sidecar probe for the datasource watcher (per-sidecar override in
+      # _pod.tpl), distinct from the sibling dashboard watcher (8084). See the
+      # dashboards.env comment for why each watcher needs its own listener.
       livenessProbe:
         httpGet: {path: /healthz, port: 8082}
         initialDelaySeconds: 60
