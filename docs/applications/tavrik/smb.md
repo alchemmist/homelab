@@ -120,15 +120,16 @@ a reviewed access/migration plan if reverting after SMB writes.
 ## Service-name readiness regression
 
 The standalone fixture must accept its Kubernetes Service name within the
-application's five-second process deadline even though server DNS egress is
+original five-second process deadline even though server DNS egress is
 blocked. Samba advertises DFS hosting by default. Resolving a client-facing
 Service name during tree connection added about five seconds before the command
 could run: direct SMB succeeded in 5.1 seconds while application readiness failed.
 Using the server's own name took about 0.1 seconds with the same credentials.
 
 This test share hosts no DFS referrals. Disable `host msdfs` on this server;
-keep SMB3 encryption, denied server egress and the five-second application
-budget. Corporate DFS remains a separate integration acceptance task.
+keep SMB3 encryption and denied server egress. The current twenty-second client
+timeout workaround and readiness budgets remain unchanged by this fix. Corporate
+DFS remains a separate integration acceptance task.
 The disposable smoke uses the Service FQDN with an explicit destination IP and
 unreachable server DNS. It requires connection in under three seconds and also
 checks encrypted upload/readback, rejected credentials and persistence.
