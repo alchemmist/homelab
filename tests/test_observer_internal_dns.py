@@ -28,13 +28,16 @@ def before() -> ZoneConfigMap:
 
 
 def test_exact_scoped_key_and_preservation() -> None:
-    """Require the owned key to be added without replacing preserved data."""
+    """Require the owned key to be added without replacing preserved data.
+
+    Subdomain/TXT resolution is preserved via fallthrough.
+    """
     original = before()
     result = m.desired(original, "10.43.218.222")
     assert result["rancher-private.server"] == "keep exact"
     assert original == before()
     assert "auth.socrat.alchemmist.xyz:53" in result[m.KEY]
-    assert "fallthrough" in result[m.KEY]  # preserve subdomain/TXT resolution
+    assert "fallthrough" in result[m.KEY]
     assert "forward . /etc/resolv.conf" in result[m.KEY]
     assert len(result) == 2
 
