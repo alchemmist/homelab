@@ -428,7 +428,7 @@ above, not Happ on the host; do not change user subscriptions, etcd routes or
 the management relay.
 
 After shipping the periodic diagnostics: the `telegram-path` container in the
-bot pod and a separate `socrat-telegram-path-control` on `socrat-3` every 30 s
+bot pod and a separate `socrat-telegram-path-control` on `socrat-2` (formerly `socrat-3`; a different egress baseline) every 30 s
 collect the same direct measurements. The last 120 cycles (about an hour at
 normal latency; missed intervals are not caught up) are kept only in a
 bounded memory-backed volume; a Pod restart deletes them. Save the window on

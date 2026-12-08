@@ -16,6 +16,16 @@
       ]
     }
   },
+  "resources": {
+    "requests": {
+      "cpu": "50m",
+      "memory": "96Mi"
+    },
+    "limits": {
+      "cpu": "200m",
+      "memory": "256Mi"
+    }
+  },
   "volumeMounts": [
     {
       "name": "bot-base",
