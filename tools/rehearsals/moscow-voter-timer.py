@@ -22,9 +22,7 @@ def answer():
         def handle(self):
             nonce = self.rfile.read(32)
             if len(nonce) == 32:
-                self.wfile.write(
-                    hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256")
-                )
+                self.wfile.write(hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256"))
 
     class Server(socketserver.ThreadingTCPServer):
         daemon_threads = True
@@ -81,14 +79,16 @@ def tick():
                 self.receipt("fixture-tunnels-verified", phase=self.state["mode"])
 
         def _held_replacement(self, old):
+            """Build the held replacement, honouring the interrupt markers.
+
+            In interrupt mode the run pauses after the actual
+            waiter proof, at the selected boundary.
+            """
             record = super()._held_replacement(old)
-            if (
-                self.state["mode"] == "native" and (LAB / "interrupt-held").is_file()
-            ) or (
+            if (self.state["mode"] == "native" and (LAB / "interrupt-held").is_file()) or (
                 self.state["mode"] == "voter-stopping-native"
                 and (LAB / "interrupt-stopped").is_file()
             ):
-                # Pause after the actual waiter proof, at the selected boundary.
                 (LAB / "held-ready").touch(exist_ok=False)
                 deadline = time.monotonic() + 15
                 while not (LAB / "held-release").exists():
