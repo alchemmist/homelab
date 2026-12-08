@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+"""Capture wire-level ping liveness samples from both nl wire protocol peers."""
+
 import pathlib
 import runpy
 import subprocess
@@ -12,20 +14,20 @@ path = pathlib.Path("/run/wire-samples")
 lock = threading.Lock()
 
 
-def observe(client):
+def observe(client: list[str]) -> None:
+    """Sample both peers from inside the probe context until stopped."""
     with path.open("x") as out:
 
-        def traffic(proto, ip):
+        def traffic(proto: str, ip: str) -> None:
             while not stop.exists():
                 p = subprocess.run(
                     [*client, "ping", "-n", "-c", "1", "-W", "1", ip],
                     capture_output=True,
                     timeout=3,
+                    check=False,
                 )
                 with lock:
-                    out.write(
-                        f"{proto} {time.monotonic():.6f} {int(p.returncode == 0)}\n"
-                    )
+                    out.write(f"{proto} {time.monotonic():.6f} {int(p.returncode == 0)}\n")
                     out.flush()
                 time.sleep(0.15)
 
