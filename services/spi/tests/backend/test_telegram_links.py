@@ -1,4 +1,9 @@
-"""Offline contract tests for the SPI triage Telegram link outbox."""
+"""Offline contract tests for the SPI triage Telegram link outbox.
+
+OUTAGE_RECOVERY_AT is when the two-minute outage recovers on
+the fake clock; the promoted publication and the lost-ack
+replay both use PROMOTED_REVISION.
+"""
 
 import importlib.util
 import tempfile
@@ -11,10 +16,8 @@ import pytest
 
 FILES: Path = Path(__file__).resolve().parents[2] / "backend"
 
-# The two-minute outage recovers when the fake clock reaches this time.
 OUTAGE_RECOVERY_AT = 1120
 OUTAGE_RETRY_SPAN = 1300
-# The promoted publication and the lost-ack replay both use this count.
 PROMOTED_REVISION = 2
 RETRY_REQUEST_COUNT = 2
 
