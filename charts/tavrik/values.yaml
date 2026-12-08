@@ -61,4 +61,11 @@ resources:
   migration:
     requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
     limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
+smb:
+  enabled: false
+  secretName: tavrik-smb
+  storage: 20Gi
+  image:
+    repository: ghcr.io/servercontainers/samba
+    digest: sha256:31b90ea7fe3258d30fccd971c85743b92694605f4b43dc8a4df23a202fced06a
 ...
