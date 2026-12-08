@@ -1,0 +1,59 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: kosm-buildkit-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kosm-buildkit-ca
+spec:
+  secretName: kosm-buildkit-ca
+  commonName: kosm-buildkit-ca
+  isCA: true
+  duration: 87600h
+  renewBefore: 2160h
+  privateKey:
+    algorithm: RSA
+    size: 2048
+    rotationPolicy: Never
+  issuerRef:
+    name: kosm-buildkit-bootstrap
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: kosm-buildkit-ca
+spec:
+  ca:
+    secretName: kosm-buildkit-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kosm-buildkit-server
+spec:
+  secretName: kosm-buildkit-server
+  dnsNames: [kosm-buildkit]
+  duration: 8760h
+  renewBefore: 720h
+  usages: [server auth]
+  issuerRef:
+    name: kosm-buildkit-ca
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kosm-buildkit-client
+spec:
+  secretName: kosm-buildkit-client
+  commonName: kosm-api
+  duration: 2160h
+  renewBefore: 720h
+  usages: [client auth]
+  issuerRef:
+    name: kosm-buildkit-ca
+...
