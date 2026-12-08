@@ -340,6 +340,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # (S102). The zone render/jinja shells below deliberately escape text.
 "tests/medium/test_public_dns_zone.py" = ["S102"]
 
+# The watchdog native exec deliberately execv()s one reviewed absolute
+# binary without a shell so the lifetime owner pid is the transit process
+# itself (S606).
+"tools/watchdog/runtime/voter_native_exec.py" = ["S606"]
+
 # The nl-writer-scope-audit rehearsal reads the live cluster through the
 # operator's reviewed kubectl context and prints the folded mount-scope JSON
 # as its whole report - fixed operator tooling, same rationale as the sibling
