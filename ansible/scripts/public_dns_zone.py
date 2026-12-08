@@ -75,7 +75,7 @@ SELF_IP_ONLY = {"sync.socrat"}
 SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
 
-def local_web_answers(cohort, node):
+def local_web_answers(cohort: str, node: str) -> "dict[str, str] | None":
     """Default/unset is the original publisher, including Monori's regional policy."""
     if not cohort:
         return None
@@ -110,7 +110,7 @@ TXT = [
 ]
 
 
-def healthy_addresses(home_up, vps_up):
+def healthy_addresses(*, home_up: bool, vps_up: bool) -> "list[str]":
     """Execute healthy_addresses."""
     chosen = []
     if home_up:
@@ -122,7 +122,7 @@ def healthy_addresses(home_up, vps_up):
     return chosen
 
 
-def monori_addresses(home_ok, moscow_ok):
+def monori_addresses(*, home_ok: bool, moscow_ok: bool) -> "list[str]":
     """Never publish the regionally blocked NL entrance, including on probe failure."""
     return [ip for ip, ok in ((HOME, home_ok), (MOSCOW, moscow_ok)) if ok] or [
         HOME,
@@ -130,7 +130,7 @@ def monori_addresses(home_ok, moscow_ok):
     ]
 
 
-def monori_https(address, port, timeout):
+def monori_https(address: str, port: int, timeout: float) -> bool:
     """Bound the entire verified HTTPS exchange, including slow response headers."""
     host = "monori.alchemmist.xyz"
     try:
@@ -162,21 +162,21 @@ def monori_https(address, port, timeout):
 
 
 def render(
-    serial,
-    home_up,
-    vps_up,
+    serial: int,
     *,
-    monori_health=None,
-    web_answers=None,
-    moscow_canary=False,
-):
+    home_up: bool,
+    vps_up: bool,
+    monori_health: "tuple[bool, bool] | None" = None,
+    web_answers: "dict[str, str] | None" = None,
+    moscow_canary: bool = False,
+) -> str:
     """Execute render.
 
     The existing production LMS/OIDC primary/standby policy is
     preserved. The moscow canary is a disposable HTTP-01 owner, never a
     member of the health-driven set.
     """
-    addresses = healthy_addresses(home_up, vps_up)
+    addresses = healthy_addresses(home_up=home_up, vps_up=vps_up)
     lines = [
         "$ORIGIN alchemmist.xyz.",
         "$TTL %d" % TTL,
@@ -196,9 +196,8 @@ def render(
             continue
         selected = [HOME] if home_up and name in {"lms", "auth.socrat"} else addresses
         if name == "monori":
-            selected = monori_addresses(
-                *(monori_health if monori_health is not None else (home_up, True))
-            )
+            home_ok, moscow_ok = monori_health if monori_health is not None else (home_up, True)
+            selected = monori_addresses(home_ok=home_ok, moscow_ok=moscow_ok)
         for address in selected:
             lines.append(f"{name} IN A {address}")
     for name in sorted(STATIC_A):
@@ -222,7 +221,7 @@ def render(
     return "\n".join(lines)
 
 
-def probe(address, port, timeout) -> bool | None:
+def probe(address: str, port: int, timeout: float) -> bool:
     """Execute probe."""
     sock = socket.socket()
     sock.settimeout(timeout)
@@ -274,17 +273,17 @@ def main() -> None:
         else probe(args.vps_target, args.port, args.timeout)
     )
 
-    def checked(mode, up, target):
+    def checked(*, mode: str, up: bool, target: str) -> bool:
         return up and (mode != "probe" or monori_https(target, args.port, args.timeout))
 
     monori_health = (
-        checked(args.assume_home, home_up, args.home_target),
-        checked(args.assume_moscow, args.assume_moscow != "down", MOSCOW),
+        checked(mode=args.assume_home, up=home_up, target=args.home_target),
+        checked(mode=args.assume_moscow, up=args.assume_moscow != "down", target=MOSCOW),
     )
     text = render(
         args.serial,
-        home_up,
-        vps_up,
+        home_up=home_up,
+        vps_up=vps_up,
         monori_health=monori_health,
         web_answers=overrides,
         moscow_canary=args.moscow_canary,
