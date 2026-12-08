@@ -23,7 +23,7 @@ zero replicas with its public Ingress excluded from the overlay.
 
 The API uses the namespace-scoped `kosm-api` ServiceAccount. Users sign in with
 their personal Authentik accounts. The API and workers use operator-provisioned
-credentials. The [Kosm setup guide](https://github.com/markmelix/kosm/blob/6fc661eecd0fe14eec0619e82e9ddc3d2cc05ba2/install-remote/SETUP.md)
+credentials. The [Kosm setup guide](https://github.com/markmelix/kosm/blob/842ca457b3b6ec1ee87cf554801e69b2e9518a12/install-remote/SETUP.md)
 has the configuration details.
 
 ### Provision with Ansible
