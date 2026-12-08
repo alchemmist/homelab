@@ -13,6 +13,9 @@
 {{- $_ := set $sni (printf "HostSNI(`%s`)" $host) true }}
 {{- $_ := set $http (printf "Host(`%s`)" $host) true }}
 {{- end }}{{- end }}{{- end }}
+{{- if .Values.kosmWildcardSNI }}
+{{- $_ := set $sni "HostSNIRegexp(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?[.]apps[.]socrat[.]alchemmist[.]xyz$`)" true }}
+{{- end }}
 {{- if not $sni }}{{ fail "managed entrance catalog required" }}{{ end }}
 {{- end }}
 {{- if not (kindIs "bool" .Values.publicDataIngress) }}{{ fail "publicDataIngress requires a boolean" }}{{ end }}

@@ -78,3 +78,29 @@ The API image runs as UID/GID 65532, matching the API Pod's `fsGroup`.
 The group can read the mounted registry config with mode 0440. Kubernetes
 uses `imagePullSecrets` for image pulls, so the controller has no mounted
 Harbor credential.
+
+### Commission the shared wildcard
+
+1. Configure the namespaced ACME Issuer `kosm-public-dns01` in `kosm-test`.
+   Use DNS-01 with update authority limited to the validation name
+   `_acme-challenge.apps.socrat.alchemmist.xyz`, or delegate that name to a
+   dedicated validation zone. Keep its credentials outside Git. The existing
+   HTTP-01 issuer cannot issue this wildcard.
+2. After private readiness, point the Kosm Application at
+   [the activation overlay](../kosm-active). It adds the wildcard Certificate
+   and API Ingress, enables the API, and selects the shared certificate for
+   application Ingresses.
+3. Stage the shared-entry Application using
+   [the suffix routing overlay](../public-web/kosm-stage). It sends the
+   one-label SNI suffix from the shared entrance to the existing k3s Traefik
+   through an internal Service. Enable `kosmWildcardSNI: true` in the
+   reviewed production values for the Moscow and NL fronts. Their defaults
+   leave the existing public routes unchanged.
+4. Run the preflight against the fixed IP of each eligible entrance. Both
+   reserved Kosm HTTPS names must return `204`, and the test application must
+   return its own response on its own hostname. Check the wildcard certificate
+   and verify unrelated names stay on their existing routes.
+5. Add `*.apps.socrat` to the managed writer cohort only after the route is
+   accepted. The publisher checks both reserved names before selecting an
+   entrance. The wildcard has no static fallback. Publish through the managed
+   DNS procedure and compare authoritative answers across the fleet.

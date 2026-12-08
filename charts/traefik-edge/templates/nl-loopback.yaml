@@ -4,6 +4,9 @@
 {{- if and (eq $row.dns "managed") (eq (default "web" $row.route) "web") }}
 {{- $_ := set $rules (printf "HostSNI(`%s`)" $h) true }}
 {{- end }}{{- end }}{{- end }}
+{{- if .Values.kosmWildcardSNI }}
+{{- $_ := set $rules "HostSNIRegexp(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?[.]apps[.]socrat[.]alchemmist[.]xyz$`)" true }}
+{{- end }}
 {{- if not $rules }}{{ fail "managed entrance catalog required" }}{{ end }}
 apiVersion: v1
 kind: ConfigMap
