@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, override
@@ -44,6 +45,45 @@ def workflow_style(source: str) -> str:
     return result.replace("and run qg generate.", "and run make graph-generate.", 1)
 
 
+def workflow_shell_policy(source: str) -> str:
+    """Serialize QG recovery and bind its context without changing permissions."""
+    result = source
+    workflow = yaml.safe_load(source)
+    recover = workflow.get("jobs", {}).get("recover", {})
+    if recover.get("needs") == "command" and "concurrency" not in recover:
+        result = result.replace(
+            "  recover:\n",
+            "  recover:\n"
+            "    concurrency:\n"
+            "      group: quality-graph-recover-${{ needs.command.outputs.recovery-run }}\n"
+            "      cancel-in-progress: false\n",
+            1,
+        )
+    source = result
+    required = ("GITHUB_REPOSITORY", "RUN_ID", "GH_TOKEN", "GITHUB_API_URL", "TITLES")
+    local = ("api", "status", "avoided")
+    for token in reversed(list(yaml.scan(source))):
+        if not isinstance(token, ScalarToken) or token.style != "|":
+            continue
+        if 'api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"' not in token.value:
+            continue
+        start, end = token.start_mark.index, token.end_mark.index
+        script = source[start:end]
+        for name in required:
+            script = re.sub(r"\$" + name + r"\b", "${" + name + ":?}", script)
+        for name in local:
+            script = re.sub(r"\$" + name + r"\b", "${" + name + "}", script)
+        marker = '" "${GITHUB_API_URL:?}/${api}"'
+        lines = []
+        for line in script.splitlines(keepends=True):
+            if marker in line:
+                indent = line[: len(line) - len(line.lstrip())]
+                line = line.replace(marker, '" \\\n' + indent + '"${GITHUB_API_URL:?}/${api}"')
+            lines.append(line)
+        result = result[:start] + "".join(lines) + result[end:]
+    return result
+
+
 class RepositoryGraph(Project):
     """Let upstream manage all paths, overwrites, retired files and freshness checks."""
 
@@ -54,7 +94,7 @@ class RepositoryGraph(Project):
         return replace(
             generated,
             files=tuple(
-                replace(item, content=workflow_style(item.content))
+                replace(item, content=workflow_style(workflow_shell_policy(item.content)))
                 if item.path.suffix == ".yml"
                 else item
                 for item in generated.files

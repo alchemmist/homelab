@@ -91,6 +91,7 @@ workflow:
 
 shell:
 	uv run --locked python -m ci.quality.check_shell
+	uv run --locked pytest -q tests/fast/test_quality_graph_shell_policy.py
 
 docker:
 	uv run --locked pytest -q tests/fast/test_quality_source_admission.py -k docker
