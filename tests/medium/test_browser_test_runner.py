@@ -86,25 +86,30 @@ class BrowserTestRunnerTests(unittest.TestCase):
         self.assert_child_gone()
 
     def test_timeout_cleans_child_and_preserves_unrelated_process(self) -> None:
-        """Timeout kills the child but leaves unrelated processes alone."""
+        """Timeout kills the child but leaves unrelated processes alone.
+
+        The runner exits with the 124 timeout status on its own
+        cleanup path.
+        """
         unrelated = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
         self.children.append(unrelated)
         process = self.launch(self.parent_code("time.sleep(60)"), timeout=0.5)
-        # The runner exits with the 124 timeout status on its own cleanup path.
         timeout_exit_code = 124
         assert process.wait(timeout=10) == timeout_exit_code
         self.assert_child_gone()
         assert unrelated.poll() is None
 
     def test_sigterm_cleans_detached_child(self) -> None:
-        """SIGTERM to the runner also cleans the detached child."""
+        """SIGTERM to the runner also cleans the detached child.
+
+        The parent reports the signalled child as 128 + SIGTERM.
+        """
         process = self.launch(self.parent_code("time.sleep(60)"))
         deadline = time.monotonic() + 5
         while not self.pidfile.exists() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert self.pidfile.exists()
         process.terminate()
-        # 128 + SIGTERM(15): the parent reports the signalled child.
         sigterm_exit_code = 143
         assert process.wait(timeout=10) == sigterm_exit_code
         self.assert_child_gone()
