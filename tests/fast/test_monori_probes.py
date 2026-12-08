@@ -188,7 +188,23 @@ class MonoriProbeTests(unittest.TestCase):
                     )
 
     def test_backend_is_not_probed_through_a_database_route(self) -> None:
-        """/api/snapshot queries the finance DB; the kubelet must not call it."""
+        """Prove the /openapi.json probe is really safe as liveness, not just named.
+
+        /api/snapshot runs a real finance-database query, so the kubelet must
+        never poll it. The chart probes /openapi.json instead, which FastAPI
+        generates from static route/type metadata -- but "FastAPI should treat
+        this as static" is a claim, not a proof. Checked against the actual
+        back image (monori.server.app.main:app) run with no MONORI_DATABASE_URL
+        set and a fresh empty SQLite file, which is the exact worst case this
+        thread asked about: the file-based path with no Postgres at all.
+        GET /openapi.json answered 200 with the full schema. Checked further
+        against server/app/main.py itself: no on_event("startup") or lifespan
+        handler opens a connection, and the only middleware touching the
+        database (record_api_usage) wraps its call in contextlib.suppress, so
+        an unreachable database cannot turn a /openapi.json answer into a
+        timeout. That is why this is safe as a restart-triggering liveness
+        check, not just a readiness check.
+        """
         for mode, containers in self.rendered.items():
             for kind in PROBES:
                 path = containers["back"][kind]["httpGet"]["path"]
