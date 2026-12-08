@@ -1,0 +1,23 @@
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kosm
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/markmelix/kosm.git
+    targetRevision: 26c243fd42cc055da1fe649c5e3e8ecc39cf78ef
+    path: install
+    kustomize:
+      images:
+        - harbor.socrat.alchemmist.xyz/kosm/controller:pilot-1
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kosm-test
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+...
