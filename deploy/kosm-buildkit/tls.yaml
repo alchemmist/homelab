@@ -3,6 +3,8 @@ apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
   name: kosm-buildkit-bootstrap
+  annotations:
+    argocd.argoproj.io/sync-wave: "-4"
 spec:
   selfSigned: {}
 ---
@@ -10,6 +12,8 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: kosm-buildkit-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-3"
 spec:
   secretName: kosm-buildkit-ca
   commonName: kosm-buildkit-ca
@@ -27,6 +31,8 @@ apiVersion: cert-manager.io/v1
 kind: Issuer
 metadata:
   name: kosm-buildkit-ca
+  annotations:
+    argocd.argoproj.io/sync-wave: "-2"
 spec:
   ca:
     secretName: kosm-buildkit-ca
@@ -35,6 +41,8 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: kosm-buildkit-server
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   secretName: kosm-buildkit-server
   dnsNames: [kosm-buildkit]
@@ -48,6 +56,8 @@ apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
   name: kosm-buildkit-client
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   secretName: kosm-buildkit-client
   commonName: kosm-api

@@ -11,8 +11,17 @@ CA and the server and client certificates. The API reads its client
 certificate from `kosm-buildkit-client` and the worker address from
 `kosm-builder`. Use the pilot only with trusted Dockerfiles because the
 rootless worker runs without a separate process sandbox for each build.
-After cert-manager renews the server certificate, restart the worker through
-an Argo CD rollout to load the new certificate.
+Argo applies the bootstrap issuer, CA, signing issuer, and leaf certificates
+before the worker. Kubernetes waits for the required server Secret mount.
+A server leaf renewal uses the same CA. Roll the worker through Argo to load
+its new server certificate. The API launches a new BuildKit client for each
+build and reads the mounted client certificate and CA on each invocation.
+
+Treat a root CA change as a coordinated maintenance step. Pause builds,
+replace the CA through the operator's certificate procedure, explicitly
+reissue both leaf certificates, and confirm the two Secrets contain the same
+new CA before restarting the worker. Check a build over mutual TLS before
+resuming the API.
 
 ## Enable the API
 
@@ -23,7 +32,11 @@ an Argo CD rollout to load the new certificate.
    `kubernetes.io/dockerconfigjson` Secrets in `kosm-test`.
 3. Check that the BuildKit certificates are ready and its Service has a ready
    endpoint. The worker must be able to reach Harbor and the public package
-   sources used by application Dockerfiles.
+   sources used by application Dockerfiles. The policy permits public TLS
+   addresses, including Harbor's advertised public entrance. Before enabling
+   the API, verify the registry HTTPS path from the worker on the cluster's
+   DNS view. If it resolves to a private address, add a narrowly scoped
+   TCP/443 rule for the verified registry endpoint.
 4. Remove the zero-replica patch once these prerequisites are ready. Verify
    the API over the private cluster route.
 
