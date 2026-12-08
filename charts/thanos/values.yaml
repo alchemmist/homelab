@@ -2,6 +2,7 @@
 # local, local-hold, cold, shared-hold, shared
 fivePhase: shared
 warmCascade: true
+# Explicitly set true to fence the raw writer without reverting its placement.
 workshopHold: false
 warmWorkshopDeleteDelay: 48h
 images:
@@ -170,7 +171,7 @@ components:
       - name: tmp
         emptyDir: {}
   thanos-compactor:
-    node: socrat-0
+    node: socrat-5
     args:
       - compact
       - --objstore.config-file=/etc/thanos/objstore.yml
@@ -212,9 +213,8 @@ components:
           secretName: thanos-warm-api-tls
           items: [{key: ca.crt, path: ca.crt}]
       - name: work
-        hostPath:
-          path: /var/lib/socrat-thanos-work
-          type: Directory
+        persistentVolumeClaim:
+          claimName: thanos-compactor-s5-work
       - name: tmp
         emptyDir: {}
   thanos-compactor-5m:

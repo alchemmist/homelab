@@ -78,6 +78,9 @@ spec:
               Path("/patch/telegram_delivery.py").write_text(text.replace(old, new, 1))
               {{- end }}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 200m, memory: 256Mi}
           volumeMounts: [{name: bot-base, mountPath: /patch}]
         {{- if .Values.requireExistingData }}
         - name: require-existing-spi
@@ -96,6 +99,9 @@ spec:
               assert p.is_file() and p.open('rb').read(16)==b'SQLite format 3\x00', 'Existing SPI job database required'
               {{ end }}
           securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 200m, memory: 256Mi}
           {{- if .Values.postgresEnabled }}
           envFrom: [{secretRef: {name: spi-triage-postgres}}]
           volumeMounts: [{name: pg-ca, mountPath: /pg-ca, readOnly: true}]
