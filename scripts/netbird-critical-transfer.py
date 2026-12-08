@@ -121,7 +121,11 @@ def _verify_pg_ready(
 def _copy_table(
     name: str, t: str, src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]]
 ) -> int:
-    """Copy one reviewed table and verify the transferred values."""
+    """Copy one reviewed table and verify the transferred values.
+
+    JSON columns are cast to text to distinguish SQL NULL from
+    JSON null.
+    """
     cols = list(
         db.execute(
             "select column_name,udt_name from information_schema.columns "
@@ -166,7 +170,6 @@ def _copy_table(
         except psycopg.Error as ex:
             raise ValueError((name, t, ex.sqlstate, ex.diag.column_name)) from None
         expected.append(tuple(digest))
-    # Cast JSON to text to distinguish SQL NULL and JSON null.
     sel = ",".join(q(n) + ("::text" if k in ("json", "jsonb") else "") for n, k in cols)
     actual = [
         tuple(
