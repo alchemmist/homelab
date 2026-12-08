@@ -137,7 +137,7 @@ def eligible(
             (
                 "Deployment",
                 name,
-            ): "bb0ef4b596a4f0bb90a0fc72a7b87133ae738dababe15b620c653b516ef8e289",
+            ): "318bac4609c6859e35d4761bd62f47682dc6293882041ffbd84797e54a40e2da",
             (
                 "ConfigMap",
                 name + "-nginx",
