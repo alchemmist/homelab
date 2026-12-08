@@ -184,8 +184,11 @@ class OutboxTest(unittest.TestCase):
         assert self.outbox.snapshot("e")["state"] == "applied"
 
     def test_episode_and_stale_revision(self) -> None:
-        # Episode "e" lands on its second revision after re-publication.
-        """Verify episode handling and stale revision rejection."""
+        """Verify episode handling and stale revision rejection.
+
+        Episode "e" lands on its second revision after
+        re-publication.
+        """
         revision_two = 2
         self.enqueue()
         self.outbox.record_card_receipt(
@@ -207,11 +210,14 @@ class OutboxTest(unittest.TestCase):
         assert self.outbox.snapshot("e")["revision"] == revision_two
 
     def test_out_of_order_completion_cannot_ack_new_revision(self) -> None:
-        """Verify out-of-order completions cannot ack newer revisions."""
+        """Verify out-of-order completions cannot ack newer revisions.
+
+        Episode "e" sits on the second revision even after the
+        racing POST.
+        """
         self.enqueue()
         self.receipt()
         original = self.http
-        # Episode "e" sits on its second revision even after the racing POST.
         revision_two = 2
 
         def racing(method: str, path: str, **kwargs: object) -> tuple[int, dict[str, object]]:
