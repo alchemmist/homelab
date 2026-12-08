@@ -86,7 +86,11 @@ class FakeAuthentik:
         self.requests: list[tuple[str, str, object | None, dict[str, list[str]]]] = []
 
     def __call__(self, req: urllib.request.Request, timeout: int = 60) -> io.BytesIO:
-        """Answer one authentik API call from the in-memory state."""
+        """Answer one authentik API call from the in-memory state.
+
+        Group rows use the current 2026.8.6 GroupSerializer
+        defaults, including M2M parents.
+        """
         assert timeout > 0
         uri = urlparse(req.full_url)
         path = uri.path.split("/api/v3/")[1]
@@ -108,7 +112,6 @@ class FakeAuthentik:
                 **cast("dict[str, object]", payload),
             }
             if path == "core/groups/":
-                # Current 2026.8.6 GroupSerializer defaults, including M2M parents.
                 row = {
                     "attributes": {},
                     "is_superuser": False,
@@ -157,7 +160,11 @@ class IdentityTests(unittest.TestCase):
             )
 
     def setup_root(self, root: Path) -> None:
-        """Stage the identity input files for a configuration run."""
+        """Stage the identity input files for a configuration run.
+
+        Most foundation tests represent the post-bootstrap
+        steady state.
+        """
         (root / "credentials.json").write_text(
             json.dumps({"AUTHENTIK_BOOTSTRAP_TOKEN": "fake-test-token"})
         )
@@ -165,7 +172,6 @@ class IdentityTests(unittest.TestCase):
         (root / "observer-profile.json").write_bytes(
             (ROOT / "deploy/identity/observer/profile.json").read_bytes()
         )
-        # Most foundation tests represent the post-bootstrap steady state.
         receipt = root / "observer-ready.json"
         receipt.write_text(
             json.dumps(
@@ -181,8 +187,11 @@ class IdentityTests(unittest.TestCase):
         receipt.chmod(0o600)
 
     def setup_reviewed(self, root: Path, api: FakeAuthentik) -> None:
-        """Add the restored reviewed user on top of a configured root."""
-        # Restored current identities, not speculative/future users.
+        """Add the restored reviewed user on top of a configured root.
+
+        Restored current identities, not speculative/future
+        users.
+        """
         self.configure(root, api)
         accounts = json.loads((ROOT / "deploy/identity/account-mappings.json").read_text())
         observer = next(g for g in api.data["core/groups/"] if g["name"] == "homelab-observer")
