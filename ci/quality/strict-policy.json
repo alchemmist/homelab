@@ -13,6 +13,7 @@
       "charts/spi-triage/files",
       "tests/spi_triage",
       "services/spi/frontend",
+      "services/authwall/src",
       "ci/quality/stubs"
     ],
     "errorCodes": [

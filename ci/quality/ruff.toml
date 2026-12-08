@@ -295,6 +295,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # S608 hits are false positives. The broad conversion except folds every
 # possible cell failure into one operational ValueError diagnostic.
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
+# The authwall wallpaper server is one request-handling scene on purpose: the
+# handler routes answer their whole audited surface in place (C901, PLR0911,
+# PLR0912, PLR0915), every upload-processing failure is folded onto the row's
+# failed status by contract — the deliberate non-local raises reach exactly
+# that recorder and nothing else (TRY301, BLE001) — already-missing store
+# objects are skipped on removal (S112), the audited URL opens are the
+# cluster-local Authentik session probe and the store's media key resolution
+# (S310), and the container binds every interface of its own network namespace
+# (S104).
+"services/authwall/src/authwall/server.py" = ["TRY301", "BLE001", "S112", "S310", "S104", "C901", "PLR0911", "PLR0912", "PLR0915"]
+
 # The moscow-voter-timer rehearsal mounts the staged runtime copies under
 # /tmp/cri-stage (guest-only staging, sys.path precedes those function-local
 # imports, PLC0415/S108) and drives one staged fault-injection VM cycle whose

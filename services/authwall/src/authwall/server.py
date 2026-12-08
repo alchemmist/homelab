@@ -17,13 +17,18 @@ from email import policy
 from email.message import Message
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from PIL import Image
+from typing import TYPE_CHECKING, cast, override
 from urllib.parse import parse_qs, quote, urlparse
+
+from PIL import Image
 
 from authwall import responsive
 from authwall.db import new_id, open_db
 from authwall.optimize import derivatives, full_webp
 from authwall.store import notify_n8n, open_store
+
+if TYPE_CHECKING:
+    from authwall.store import S3Store
 
 UI = Path(__file__).resolve().parents[2] / "ui"
 PREFIX = "/wallpapers"
@@ -87,6 +92,7 @@ class App:
 
     def optimize_remote(self, wallpaper_id: str) -> None:
         """Hand one upload to the n8n workflow and wait for both WebPs."""
+        bucket = cast("S3Store", self.store)
         source, full, thumb = (
             source_key(wallpaper_id),
             full_key(wallpaper_id),
@@ -101,7 +107,7 @@ class App:
                     msg = "Unsupported image"
                     raise ValueError(msg)
                 width, height = image.size
-            reply = notify_n8n(wallpaper_id, self.store.job_urls(source, full, thumb))
+            reply = notify_n8n(wallpaper_id, bucket.job_urls(source, full, thumb))
             url = str(reply.get("executionUrl", ""))
             if not url.startswith("https://"):
                 msg = "Missing workflow execution link"
@@ -109,7 +115,7 @@ class App:
             self.db.set_execution(wallpaper_id, url)
             deadline = time.monotonic() + 300
             while time.monotonic() < deadline:
-                if self.store.has_webp(full) and self.store.has_webp(thumb):
+                if bucket.has_webp(full) and bucket.has_webp(thumb):
                     self.db.set_status(wallpaper_id, "ready", width, height, None)
                     return
                 time.sleep(2)
@@ -126,8 +132,8 @@ class App:
 
     def remove(self, wallpaper_id: str) -> None:
         """Delete every stored object and the row of one wallpaper."""
-        for tag, _, _ in responsive.variants(self.store, wallpaper_id):
-            self.store.delete(responsive.key(wallpaper_id, tag))
+        for entry in responsive.variants(self.store, wallpaper_id):
+            self.store.delete(responsive.key(wallpaper_id, cast("str", entry[0])))
         self.store.delete(f"responsive/{wallpaper_id}/index.json")
         for key in (
             source_key(wallpaper_id),
@@ -245,10 +251,13 @@ def groups_from_authentik(headers: Message, original_url: str) -> set[str] | Non
     return None
 
 
-def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
+def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
+    """Build the request handler class closed over one app."""
+
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, fmt: str, *args: object) -> None:
-            return
+        @override
+        def log_message(self, *args: object) -> None:
+            """Suppress the default request-line logging."""
 
         def _send(
             self,
@@ -293,6 +302,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
             return True
 
         def do_GET(self) -> None:
+            """Answer the read-only surface: session gate, UI, media and CSS."""
             path = urlparse(self.path).path
             if path == "/healthz":
                 self._json(200, {"ok": True})
@@ -425,6 +435,7 @@ def make_handler(app: App) -> type[BaseHTTPRequestHandler]:
 
 
 def serve(app: App | None = None) -> None:
+    """Serve the wallpaper app until the process is stopped."""
     host = os.environ.get("WALLPAPER_HOST", "0.0.0.0")
     port = int(os.environ.get("WALLPAPER_PORT", "8080"))
     ThreadingHTTPServer((host, port), make_handler(app or App())).serve_forever()
