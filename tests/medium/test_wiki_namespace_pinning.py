@@ -7,6 +7,10 @@ actually lands in ``wiki``. ``owner_render`` reads ``destination.namespace`` out
 ``deploy/argocd/apps/wiki-runtime.yaml`` and renders with it, so these assertions bind
 the destination, the rendered namespace, and the FQDN the entry route already
 constructs into one closed loop.
+
+EXPECTED_KINDS lists every object the reviewed release renders,
+by kind. A new object has to be counted there too, so it cannot
+silently dodge the namespace assertion by staying name-only.
 """
 
 from pathlib import Path
@@ -24,8 +28,6 @@ EXPECTED_NAMESPACE = "wiki"
 EXPECTED_NAME = "wiki-runtime-wiki"
 APP_PATH = Path("deploy/argocd/apps/wiki-runtime.yaml")
 
-# Every object the reviewed release renders, by kind. A new object has to be counted
-# here too, so it cannot silently dodge the namespace assertion by staying name-only.
 EXPECTED_KINDS = {
     "ConfigMap": 3,
     "Deployment": 1,
