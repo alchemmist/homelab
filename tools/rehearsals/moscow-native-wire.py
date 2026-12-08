@@ -34,6 +34,11 @@ def running(cfg, name):
 
 
 def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return):
+    """Verify the native wire through the pinned sockets.
+
+    The TLS client is a minimal synthetic Trojan CONNECT with a
+    strict private CA and SAN check.
+    """
     if (
         socket.gethostname() != "lima-ingress-cni-evening"
         or os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
@@ -134,7 +139,6 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
                     raise RuntimeError("native socket identity missing")
                 time.sleep(0.05)
             wg_probe()
-            # Minimal synthetic Trojan CONNECT client, strict private CA + SAN.
             tls = ssl.create_default_context(cafile="/run/tls.crt")
             for i, password in enumerate((key, secrets.token_urlsafe(32))):
                 request = (
