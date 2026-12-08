@@ -20,6 +20,11 @@ def require(expected: object, message: str) -> None:
 
 
 def bind(source, output, proof_path, expected_path, binary) -> None:
+    """Bind the snapshot context: write block metadata and run inventory.
+
+    Inventory recomputes every ordinary-label, timestamp and
+    float-bit sample hash.
+    """
     os.umask(0o077)
     with binary.open("rb") as stream:
         require(
@@ -91,7 +96,6 @@ def bind(source, output, proof_path, expected_path, binary) -> None:
         "segment_files": segments,
     }
     (block / "meta.json").write_text(json.dumps(metadata, separators=(",", ":")))
-    # Inventory recomputes every ordinary-label/timestamp/float-bit sample hash.
     completed = subprocess.run(
         [str(binary), "inventory", "--source", str(block)],
         capture_output=True,
