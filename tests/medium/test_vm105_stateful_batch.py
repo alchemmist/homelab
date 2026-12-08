@@ -210,6 +210,11 @@ def expect_spi_cutover(
         if g["name"] == "require-existing-spi"
     ]
     # #590 adds a reviewed, storage-independent bot patch in both DB modes.
+    # The guard and retarget-bot init containers are bounded in the live chart.
+    guard["resources"] = {
+        "requests": {"cpu": "50m", "memory": "96Mi"},
+        "limits": {"cpu": "200m", "memory": "256Mi"},
+    }
     (worker,) = [w for w in map(_mapping, _sequence(pod["containers"])) if w["name"] == "worker"]
     env = _sequence(worker["env"])
     index = next(
