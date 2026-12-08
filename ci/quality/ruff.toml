@@ -329,6 +329,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The deeperseeker preparation entry point traps every failure into the
+# reviewed VPN_SUBSCRIPTION_PREPARE_FAILED marker with a single exit code so
+# the pod surfaces one operator-readable status (BLE001).
+"charts/deeperseeker/files/prepare-service-vpn.py" = ["BLE001"]
+
 # The nl-writer-scope-audit rehearsal reads the live cluster through the
 # operator's reviewed kubectl context and prints the folded mount-scope JSON
 # as its whole report - fixed operator tooling, same rationale as the sibling
