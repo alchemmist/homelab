@@ -61,12 +61,12 @@
     path: /var/lib/public-authoritative-dns/alchemmist.xyz.zone
   register: initial_zone
 
-- name: Seed the zone before starting an empty writer
+- name: Seed the zone before starting a new or empty writer
   ansible.builtin.systemd_service:
     name: public-dns-refresh.service
     daemon_reload: true
     state: started
-  when: not initial_zone.stat.exists
+  when: not initial_zone.stat.exists or initial_zone.stat.size == 0
 
 - name: Enable the explicit-address authority
   ansible.builtin.systemd_service:
