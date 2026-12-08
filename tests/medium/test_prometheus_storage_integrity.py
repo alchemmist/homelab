@@ -21,8 +21,18 @@ def test_corruption_requires_recent_evidence(tmp_path: Path) -> None:
         ],
         text=True,
     )
-    rules = yaml.safe_load(rendered)["spec"]
-    rule = rules["groups"][0]["rules"][0]
+    (resource,) = (
+        doc
+        for doc in yaml.safe_load_all(rendered)
+        if doc
+        and doc["kind"] == "PrometheusRule"
+        and doc["metadata"]["name"] == "socrat-prometheus-storage-integrity"
+    )
+    rules = resource["spec"]
+    alert = "SocratPrometheusTsdbCorruptionObserved"
+    (rule,) = (
+        r for group in rules["groups"] for r in group["rules"] if r["alert"] == alert
+    )
     (tmp_path / "rules.yaml").write_text(yaml.safe_dump(rules))
     labels = '{job="kube-prometheus-stack-prometheus",instance="primary"}'
     inputs = [
@@ -40,7 +50,7 @@ def test_corruption_requires_recent_evidence(tmp_path: Path) -> None:
         }
     ]
     tests = [
-        {"eval_time": time, "alertname": rule["alert"], "exp_alerts": expected}
+        {"eval_time": time, "alertname": alert, "exp_alerts": expected}
         for time, expected in (
             ("2m", firing),
             ("15m", []),
