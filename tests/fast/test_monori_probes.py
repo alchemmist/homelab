@@ -106,14 +106,19 @@ class MonoriProbeTests(unittest.TestCase):
         mismatch. Beyond that: every workload here declares exactly one port, and
         the Services route to it by the `http` name (front) or by the same
         numeric value the probes use (back/sync), so the probe and the Service
-        must also agree with each other, not merely both resolve. Pin that
-        explicitly instead of leaving the numeric/name choice between them
-        unconstrained.
+        must also agree with each other, not merely both resolve.
+
+        The back/sync comparison must not read the values file, the rendered
+        container's own `ports` entry, or anything else derived from the same
+        knob the probe itself reads -- a change to that knob moves the image
+        listener, the containerPort, the probe and the Service together, and a
+        same-source comparison stays green no matter what the real number is.
+        The value below is checked against the pinned image's own listener
+        (back's uvicorn `--port 8000`, sync's nginx `listen 8010`, verified by
+        reading those images directly), so it only matches as long as the chart
+        is not moved off the port the image actually binds.
         """
-        service_port = {
-            "sync": self.values["syncHealthPort"],
-            "back": self.values["backHealthPort"],
-        }
+        image_bound_port = {"front": 8000, "back": 8000, "sync": 8010}
         for mode, containers in self.rendered.items():
             for name, container in containers.items():
                 port_entries = container.get("ports", [])
@@ -127,14 +132,28 @@ class MonoriProbeTests(unittest.TestCase):
                         f"listens on ports={sorted(numbers)} names={sorted(names)}"
                     )
                     if name == "front":
+                        # front's own target is checked for its numeric value
+                        # (not just that the name resolves) by
+                        # test_front_probe_targets_a_resolvable_port_key, since
+                        # its probe targets the name, not a number.
                         assert isinstance(target, str) and target in names, (
                             f"{mode}/front {kind} targets {target!r} numerically, "
                             "but the front Service routes by port name"
                         )
+                        declared_number = next(
+                            p.get("containerPort")
+                            for p in port_entries
+                            if p.get("name") == target
+                        )
+                        assert declared_number == image_bound_port[name], (
+                            f"{mode}/front {kind} resolves {target!r} to "
+                            f"{declared_number!r}, but the front image listens on "
+                            f"{image_bound_port[name]}"
+                        )
                     else:
-                        assert target == service_port[name], (
+                        assert target == image_bound_port[name], (
                             f"{mode}/{name} {kind} probes {target!r} but the "
-                            f"Service resolves to port {service_port[name]!r}"
+                            f"{name} image binds {image_bound_port[name]}"
                         )
 
     @staticmethod

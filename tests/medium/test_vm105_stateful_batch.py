@@ -684,6 +684,10 @@ class StatefulBoundaries(unittest.TestCase):
                             for _kind in ("readinessProbe", "livenessProbe"):
                                 assert _kind in current_source, f"{_workload} lost {_kind}"
                                 probe = current_source[_kind]
+                                assert _path[0] in probe, (
+                                    f"{_workload} {_kind} has no {_path[0]!r} "
+                                    f"handler; probes: {sorted(probe)}"
+                                )
                                 node = _mapping(probe[_path[0]])
                                 assert node[_path[1]] == _want, (
                                     _workload,
