@@ -5,9 +5,14 @@ the shared sidecar.livenessProbe / sidecar.readinessProbe hooks empty, so both
 long-running watchers ran with no probe at all: a dashboard watch that stalled
 silently left Grafana reporting Ready while the cluster drifted away from Git.
 
-The hooks are shared by every enabled watcher and upstream has no per-sidecar
-probe hook, so the probe port and each watcher's HEALTH_PORT have to agree by
-hand. That is exactly the coupling these tests guard.
+The two watchers share one Pod network namespace, and the k8s-sidecar health
+server is a stdlib ThreadingHTTPServer with no SO_REUSEPORT (verified in
+quay.io/kiwigrid/k8s-sidecar:2.14.1 healthz.py), so a single shared port for
+both listeners would collide on the second bind (EADDRINUSE) and silently lose
+that watcher's /healthz listener. Upstream has no per-sidecar probe hook, so
+the chart's vendored _pod.tpl adds one (falls back to the shared hook), and
+each watcher pins its own HEALTH_PORT: dashboards 8084, datasources 8082. That
+is exactly the coupling these tests guard.
 """
 
 import pathlib
@@ -24,8 +29,13 @@ CHART = "charts/grafana"
 RELEASE = "kube-prometheus-stack"
 NAMESPACE = "grafana"
 HEALTH_PATH = "/healthz"
-HEALTH_PORT = 8085
-WATCHERS = ("grafana-sc-dashboard", "grafana-sc-datasources")
+# Each watcher owns its own listener in the shared Pod network namespace.
+# Distinct ports; the sidecar health server does not set SO_REUSEPORT.
+WATCHER_HEALTH_PORT = {
+    "grafana-sc-dashboard": 8084,
+    "grafana-sc-datasources": 8082,
+}
+WATCHERS = tuple(WATCHER_HEALTH_PORT)
 
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
@@ -91,25 +101,42 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                 assert probe["httpGet"]["path"] == HEALTH_PATH, f"{name} {kind} path"
 
     def test_probe_port_matches_the_listeners_own_health_port(self) -> None:
-        """The shared hook has to dial each watcher's own HEALTH_PORT."""
+        """Each watcher's probe has to dial its own HEALTH_PORT, not a sibling's."""
         for name, container in self.containers().items():
             health = {
                 entry["name"]: entry.get("value")
                 for entry in container.get("env", [])
                 if entry["name"] == "HEALTH_PORT"
             }
-            assert health.get("HEALTH_PORT") == str(HEALTH_PORT), (
-                f"{name} HEALTH_PORT is {health.get('HEALTH_PORT')!r}, the shared "
-                f"probe targets {HEALTH_PORT}"
+            want = WATCHER_HEALTH_PORT[name]
+            assert health.get("HEALTH_PORT") == str(want), (
+                f"{name} HEALTH_PORT is {health.get('HEALTH_PORT')!r}, want {want}"
             )
             for kind in ("readinessProbe", "livenessProbe"):
-                assert container[kind]["httpGet"]["port"] == HEALTH_PORT, (
+                assert container[kind]["httpGet"]["port"] == want, (
                     f"{name} {kind} probes {container[kind]['httpGet']['port']}, "
-                    f"its listener is on {HEALTH_PORT}"
+                    f"its listener is on {want}"
                 )
 
+    def test_watchers_do_not_share_a_health_listener(self) -> None:
+        """One Pod network namespace; a shared port collides on the second bind.
+
+        k8s-sidecar 2.x runs a stdlib ThreadingHTTPServer (no SO_REUSEPORT), so
+        two watchers bound to one port would race and the loser would silently
+        lose its /healthz listener. Each watcher therefore pins its own port.
+        """
+        for name, container in self.containers().items():
+            assert container["name"] == name
+        ports = [
+            container["readinessProbe"]["httpGet"]["port"]
+            for container in self.containers().values()
+        ]
+        assert len(set(ports)) == len(ports), (
+            f"watchers share a readiness listener port: {ports}"
+        )
+
     def test_health_port_does_not_collide_with_the_alert_graphs_gateway(self) -> None:
-        """8080 is already this pod's in-pod gateway, which is why 8085 is pinned."""
+        """8080 is already this pod's in-pod gateway; each watcher uses its own."""
         containers = self.containers()
         grafana = next(
             container
@@ -122,9 +149,8 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             for container in [grafana, *containers.values()]
             for port in container.get("ports", [])
         }
-        assert HEALTH_PORT not in used, (
-            f"{HEALTH_PORT} is already exposed: {sorted(used)}"
-        )
+        for port in WATCHER_HEALTH_PORT.values():
+            assert port not in used, f"{port} is already exposed: {sorted(used)}"
 
     def test_sidecar_values_are_outside_the_config_checksum(self) -> None:
         """Record how this change reaches the pods, so nobody has to re-derive it.
@@ -168,7 +194,9 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                     return str(annotations.get("checksum/config"))
             self.fail("grafana deployment not rendered")
 
-        assert checksum(str(HEALTH_PORT)) == checksum("8086"), (
+        assert checksum(str(WATCHER_HEALTH_PORT["grafana-sc-dashboard"])) == checksum(
+            "8086"
+        ), (
             "checksum/config now follows the sidecar HEALTH_PORT: this change would "
             "roll on its own, so update the comment in charts/grafana/values.yaml"
         )

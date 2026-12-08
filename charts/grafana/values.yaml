@@ -70,11 +70,34 @@ grafana:
         # unset. Upstream's per-sidecar default (8084 here) is derived only from a
         # startupProbe this release does not set, and its readiness/liveness hooks
         # ship empty, so this watcher ran unprobed on a port this pod already binds
-        # for the in-pod alert-graphs gateway. Pin the port the shared probe targets.
-        HEALTH_PORT: "8085"
+        # for the in-pod alert-graphs gateway. Pin the port the per-sidecar probe
+        # below targets, distinct from the sibling datasource watcher (8082): the two
+        # watchers share one Pod network namespace, and the sidecar health server is
+        # a stdlib ThreadingHTTPServer with no SO_REUSEPORT (verified in
+        # quay.io/kiwigrid/k8s-sidecar:2.14.1 healthz.py), so two watchers bound to
+        # one port would collide on the second bind (EADDRINUSE) and silently lose
+        # its /healthz listener.
+        HEALTH_PORT: "8084"
         GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email offline_access
         GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 8h
         GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 8h
+    # Per-sidecar probes (fall back to the shared .Values.sidecar.*Probe via the
+    # per-sidecar override in _pod.tpl). Same handler answers both: 503 until the
+    # initial sync finishes, 503 when a watcher thread dies or its K8s contact goes
+    # stale, 200 otherwise. So the same httpGet is a truthful readiness *and*
+    # liveness probe; without it a silently stalled dashboard watch keeps Grafana
+    # "ready" forever while the cluster drifts away from Git.
+      livenessProbe:
+        httpGet: {path: /healthz, port: 8084}
+        initialDelaySeconds: 60
+        periodSeconds: 20
+        timeoutSeconds: 2
+        failureThreshold: 3
+      readinessProbe:
+        httpGet: {path: /healthz, port: 8084}
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
     datasources:
       enabled: true
       defaultDatasourceEnabled: true
@@ -96,10 +119,24 @@ grafana:
         implementation: prometheus
       url: http://thanos-query.cattle-monitoring-system.svc.cluster.local:9090
       env:
-        HEALTH_PORT: "8085"
+        HEALTH_PORT: "8082"
         GF_AUTH_GENERIC_OAUTH_SCOPES: openid profile email offline_access
         GF_AUTH_LOGIN_MAXIMUM_LIFETIME_DURATION: 8h
         GF_AUTH_LOGIN_MAXIMUM_INACTIVE_LIFETIME_DURATION: 8h
+    # Per-sidecar probe for the datasource watcher (per-sidecar override in
+    # _pod.tpl), distinct from the sibling dashboard watcher (8084). See the
+    # dashboards.env comment for why each watcher needs its own listener.
+      livenessProbe:
+        httpGet: {path: /healthz, port: 8082}
+        initialDelaySeconds: 60
+        periodSeconds: 20
+        timeoutSeconds: 2
+        failureThreshold: 3
+      readinessProbe:
+        httpGet: {path: /healthz, port: 8082}
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
     # k8s-sidecar 2.x serves /healthz from HEALTH_PORT, and one handler answers
     # both questions: 503 until the initial sync finishes, 503 when a watcher
     # thread dies or its K8s contact goes stale, 200 otherwise. So the same
@@ -107,10 +144,12 @@ grafana:
     # silently stalled dashboard watch keeps Grafana "ready" forever while the
     # cluster drifts away from Git.
     #
-    # The hook is shared by every enabled watcher (and ships empty), so both
-    # watchers above pin HEALTH_PORT to the port probed here. A watcher added
-    # later must pin 8085 too, or its probe would read another container's
-    # listener; tests/fast/test_grafana_sidecar_probes.py guards that pairing.
+    # Each watcher sets a *per-sidecar* probe (dashboards 8084, datasources 8082)
+    # via .Values.sidecar.dashboards.*Probe / .datasources.*Probe, patched into
+    # _pod.tpl as a per-sidecar override that falls back to the shared hook.
+    # The shared value below still ships empty for any future watcher that does
+    # not set its own pair; tests/fast/test_grafana_sidecar_probes.py guards that
+    # every enabled watcher pins a distinct HEALTH_PORT and a matching probe.
     #
     # Deliberately an integer port rather than `port: health` with a declared
     # containerPort: upstream's _pod.tpl renders no ports block for sidecars, so
@@ -121,6 +160,10 @@ grafana:
     # HEALTH_PORT leaves that hash untouched), so this lands through a chart bump
     # or a restart, not a values-only change. test_grafana_sidecar_probes.py
     # asserts that gap instead of pretending the rollouts are wired.
+    #
+    # readinessProbe/livenessProbe intentionally omitted here: the two enabled
+    # watchers set their own pair with distinct ports (8084 / 8082) so they do
+    # not collide on one shared listener.
     readinessProbe:
       httpGet: {path: /healthz, port: 8085}
       periodSeconds: 10

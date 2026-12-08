@@ -913,11 +913,13 @@ containers:
       - name: REQ_RETRY_READ
         value: "{{ .Values.sidecar.dashboards.maxReadRetries }}"
       {{- end }}
-    {{- with .Values.sidecar.livenessProbe }}
+    {{- $liveness := default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe }}
+    {{- with $liveness }}
     livenessProbe:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- with .Values.sidecar.readinessProbe }}
+    {{- $readiness := default .Values.sidecar.readinessProbe .Values.sidecar.dashboards.readinessProbe }}
+    {{- with $readiness }}
     readinessProbe:
       {{- toYaml . | nindent 6 }}
     {{- end }}
@@ -1042,11 +1044,13 @@ containers:
       - name: REQ_RETRY_READ
         value: "{{ .Values.sidecar.datasources.maxReadRetries }}"
       {{- end }}
-    {{- with .Values.sidecar.livenessProbe }}
+    {{- $liveness := default .Values.sidecar.livenessProbe .Values.sidecar.datasources.livenessProbe }}
+    {{- with $liveness }}
     livenessProbe:
       {{- toYaml . | nindent 6 }}
     {{- end }}
-    {{- with .Values.sidecar.readinessProbe }}
+    {{- $readiness := default .Values.sidecar.readinessProbe .Values.sidecar.datasources.readinessProbe }}
+    {{- with $readiness }}
     readinessProbe:
       {{- toYaml . | nindent 6 }}
     {{- end }}
