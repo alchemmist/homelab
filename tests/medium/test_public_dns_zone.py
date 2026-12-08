@@ -2,13 +2,19 @@
 
 import importlib.util
 from pathlib import Path
+from types import ModuleType
+from typing import cast
 
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[2] / "ansible/scripts" / "public_dns_zone.py"
 spec = importlib.util.spec_from_file_location("public_dns_zone", SCRIPT)
-zone = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(zone)
+zone = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", spec))
+cast(
+    "importlib.machinery.SourceFileLoader",
+    cast("importlib.machinery.ModuleSpec", spec).loader,
+).exec_module(zone)
+MONORI_RECHECK_SECONDS = 3.5
 
 
 def test_both_entrances_stay_published_while_both_are_healthy() -> None:
@@ -92,13 +98,14 @@ def test_rustfs_names_additive_without_changes_to_existing_records() -> None:
     original = subprocess.check_output(
         ["git", "show", "cde1027:scripts/public_dns_zone.py"], text=True
     )
-    prior = {}
+    prior = ModuleType("prior_public_dns_zone").__dict__
     exec(compile(original, "prior_public_dns_zone.py", "exec"), prior)
     prior["VPS"] = zone.VPS
     prior["STATIC_A"]["netbird-relay-vps.socrat"] = [zone.VPS]
     for numbered in ("0.socrat", "1.socrat"):
         prior["FAILOVER"].remove(numbered)
-        assert numbered not in zone.SELF_IP_OWNERS and numbered not in zone.STATIC_A
+        assert numbered not in zone.SELF_IP_OWNERS
+        assert numbered not in zone.STATIC_A
     prior["FAILOVER"].remove("vpn")
     prior["STATIC_A"]["vpn"] = ["91.189.82.238"]
     for home, vps in [(True, True), (False, True), (True, False), (False, False)]:
@@ -201,7 +208,7 @@ def test_monori_https_requires_verified_exchange(
         assert argv[argv.index("--max-time") + 1] == "3"
         assert "--insecure" not in argv
         assert "-k" not in argv
-        assert kwargs["timeout"] == 3.5
+        assert kwargs["timeout"] == MONORI_RECHECK_SECONDS
         return subprocess.CompletedProcess(argv, rc, stdout=status)
 
     monkeypatch.setattr(zone.subprocess, "run", run)
@@ -270,7 +277,9 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
                     web_answers=zone.local_web_answers(",".join(sorted(owners)), node),
                 )
 
-                def untouched(text: str) -> "list[str]":
+                def untouched(
+                    text: str, *, owners: "frozenset[str]" = frozenset(owners)
+                ) -> "list[str]":
                     return [
                         line
                         for line in text.splitlines()
@@ -289,14 +298,14 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
                     )
                     == baseline
                 )
-    for owners, node in [
+    for owner_names, node in [
         ("vpn", "socrat-4"),
         ("monori,monori", "socrat-0"),
         ("monori", "socrat-3"),
         ("*", "socrat-0"),
     ]:
-        with pytest.raises(ValueError):
-            zone.local_web_answers(owners, node)
+        with pytest.raises(ValueError, match="Invalid authority or unmanaged/duplicate"):
+            zone.local_web_answers(owner_names, node)
 
 
 def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort() -> None:
@@ -307,21 +316,22 @@ def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort() -> N
     template = (
         SCRIPT.parents[1] / "roles/public_authoritative_dns/templates/public-dns-refresh.sh.j2"
     ).read_text()
-    env = Environment(undefined=StrictUndefined, trim_blocks=True)
+    env = Environment(undefined=StrictUndefined, trim_blocks=True, autoescape=True)
     env.filters["quote"] = shlex.quote
-    params = dict(
-        inventory_hostname="socrat-2",
-        public_dns_moscow_canary=False,
-        public_dns_vps_address=zone.VPS,
-        public_dns_home_address=zone.HOME,
-    )
+    params = {
+        "inventory_hostname": "socrat-2",
+        "public_dns_moscow_canary": False,
+        "public_dns_vps_address": zone.VPS,
+        "public_dns_home_address": zone.HOME,
+    }
     render = env.from_string(template).render
     baseline = render(**params)
     assert "PUBLIC_DNS_SELF_IP_OWNERS" not in baseline
     assert baseline == render(**params, public_dns_self_ip_owners=[])
     selected = render(**params, public_dns_self_ip_owners=["www", "@", "monori"])
     assignment = "export PUBLIC_DNS_SELF_IP_OWNERS=@,monori,www\n"
-    assert selected.count(assignment) == 1 and selected.replace(assignment, "") == baseline
+    assert selected.count(assignment) == 1
+    assert selected.replace(assignment, "") == baseline
     for node, ip in zone.SELF_IP_BY_NODE.items():
         assert zone.local_web_answers("@,monori,www", node) == dict.fromkeys(
             ("@", "monori", "www"), ip
@@ -339,7 +349,9 @@ def test_published_inventory_cohort_has_only_the_four_authority_writers() -> Non
 
 
 @pytest.mark.parametrize("node", ["socrat-0", "socrat-1", "socrat-2", "socrat-4"])
-@pytest.mark.parametrize("home,vps", [(False, False), (False, True), (True, False), (True, True)])
+@pytest.mark.parametrize(
+    ("home", "vps"), [(False, False), (False, True), (True, False), (True, True)]
+)
 def test_numbered_owners_and_validation_stay_retired(*, node: str, home: bool, vps: bool) -> None:
     answers = zone.local_web_answers("sync.socrat", node)
     text = zone.render(1, home_up=home, vps_up=vps, web_answers=answers)
