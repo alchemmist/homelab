@@ -329,6 +329,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The voter timer dispatch suite exercises the timer policy by hooking the
+# private _voter_tick seam on purpose - that hook is the reviewed handoff the
+# cipher checks delegate to, same rationale as the sibling voter cycle suite.
+"tests/test_voter_timer_dispatch.py" = ["SLF001", "FBT001"]
+
 # The spi English-UI suite drives the reviewed frontend through the fixed
 # node harness (ui_interactions.js and the inline verification script) — the
 # inline script is executed verbatim as the reviewed regression fixture, so its
