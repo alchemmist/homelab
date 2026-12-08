@@ -41,17 +41,21 @@ spec:
         image: {{ include "monori.image" .Values.images.sync }}
         imagePullPolicy: IfNotPresent
         env: [{ name: MONORI_CONNECTOR_DEBUG, value: "1" }]
+        # syncHealthPort is the single source of truth for the connector listener.
+        # The port is named http so the Service (and MONORI_SYNC_URL) can reference
+        # it by name, and the probe below also uses the container's named port.
+        # The sync image listens on 8010; syncHealthPort is pinned to 8010 in values.yaml.
         ports: [{ name: http, containerPort: {{ $.Values.syncHealthPort }} }]
         # The same check upstream deploy/docker-compose.yml runs for `sync`; it was
         # never ported to Kubernetes, so a sync pod that came back without its
         # restored connector data had no probe to catch it.
         readinessProbe:
-          httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
+          httpGet: {path: {{ $.Values.syncHealthPath }}, port: http}
           initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
+          httpGet: {path: {{ $.Values.syncHealthPath }}, port: http}
           initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3
@@ -156,14 +160,16 @@ spec:
         # /openapi.json is served by FastAPI unconditionally and answers only once the
         # app is really dispatching, unlike a TCP check that passes while the process
         # is still importing. Deliberately not /api/snapshot: that runs a finance
-        # database query on every kubelet poll.
+        # database query on every kubelet poll. backHealthPort is the single source of
+        # truth for the API listener (8000); the port is named http so the probes use
+        # the named port, not a second hand-maintained copy of the number.
         readinessProbe:
-          httpGet: {path: {{ $.Values.backHealthPath }}, port: {{ $.Values.backHealthPort }}}
+          httpGet: {path: {{ $.Values.backHealthPath }}, port: http}
           initialDelaySeconds: {{ $.Values.backInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          httpGet: {path: {{ $.Values.backHealthPath }}, port: {{ $.Values.backHealthPort }}}
+          httpGet: {path: {{ $.Values.backHealthPath }}, port: http}
           initialDelaySeconds: {{ $.Values.backInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3
@@ -200,18 +206,20 @@ spec:
       - name: front
         image: {{ include "monori.image" .Values.images.front }}
         imagePullPolicy: IfNotPresent
-        ports: [{ name: http, containerPort: {{ $.Values.frontProbePort }} }]
+        ports: [{ name: http, containerPort: 8000 }]
         # Unlike back and sync, the front image exposes no health route and answers
         # GET / from a catch-all SPA fallback, so an HTTP probe would report healthy
         # with a broken bundle and would 404 outright whenever STATIC_DIR is absent.
         # TCP is the most truthful check available without an upstream image change.
+        # The port is named http so the probe can reference the container's named port
+        # directly, avoiding a second hand-maintained copy of the number.
         readinessProbe:
-          tcpSocket: {port: {{ $.Values.frontProbePort }}}
+          tcpSocket: {port: http}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
           periodSeconds: 10
           timeoutSeconds: 3
         livenessProbe:
-          tcpSocket: {port: {{ $.Values.frontProbePort }}}
+          tcpSocket: {port: http}
           initialDelaySeconds: {{ $.Values.frontInitialDelaySeconds }}
           periodSeconds: 30
           timeoutSeconds: 3

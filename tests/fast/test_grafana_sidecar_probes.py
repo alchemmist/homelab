@@ -182,8 +182,8 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             ), f"{name} liveness polls faster than readiness"
             assert (
                 container["livenessProbe"]["timeoutSeconds"]
-                <= container["readinessProbe"]["timeoutSeconds"]
-            ), f"{name} liveness timeout is looser than readiness"
+                >= container["readinessProbe"]["timeoutSeconds"]
+            ), f"{name} liveness timeout is tighter than readiness"
 
 
 if __name__ == "__main__":

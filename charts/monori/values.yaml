@@ -14,10 +14,9 @@ backHealthPath: /openapi.json
 backHealthPort: 8000
 backInitialDelaySeconds: 15
 syncHealthPath: /health
-syncHealthPort: 8010
+syncHealthPort: 8010  # must match the connector listener port in the sync image
 syncInitialDelaySeconds: 10
-# front ships no health route at all, so it only gets a TCP probe on this port.
-frontProbePort: 8000
+# front ships no health route at all, so it only gets a TCP probe on the http-named port.
 frontInitialDelaySeconds: 5
 images:
   front:

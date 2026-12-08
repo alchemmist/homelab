@@ -96,16 +96,23 @@ class MonoriProbeTests(unittest.TestCase):
                     assert container.get(kind), f"{mode}/{name} has no {kind}"
 
     def test_probe_ports_match_the_listening_ports(self) -> None:
-        """A probe aimed at a port the container does not listen on never passes."""
+        """A probe aimed at a port the container does not listen on never passes.
+
+        A probe may target either a numeric containerPort or a named port declared
+        in the same container's `ports` list (Kubernetes resolves the name to the
+        container's listener). Both forms are accepted; anything else is a mismatch.
+        """
         for mode, containers in self.rendered.items():
             for name, container in containers.items():
-                ports = {
-                    port.get("containerPort") for port in container.get("ports", [])
-                }
+                port_entries = container.get("ports", [])
+                numbers = {p.get("containerPort") for p in port_entries}
+                names = {p.get("name") for p in port_entries if p.get("name")}
                 for kind in PROBES:
                     target = self.probe_port(container[kind])
-                    assert target in ports, (
-                        f"{mode}/{name} {kind} probes {target}, listens on {ports}"
+                    ok = target in numbers or (isinstance(target, str) and target in names)
+                    assert ok, (
+                        f"{mode}/{name} {kind} probes {target!r}, "
+                        f"listens on ports={sorted(numbers)} names={sorted(names)}"
                     )
 
     @staticmethod
