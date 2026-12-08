@@ -34,8 +34,12 @@ def render(chart, values, namespace):
 
 
 def values(chart):
+    """Merge chart defaults with the production top-level overrides.
+
+    Production overrides here are top-level keys; the queue
+    map stays explicit.
+    """
     v = yaml.safe_load((R / "charts" / chart / "values.yaml").read_text())
-    # Production overrides here are top-level keys; maintain explicit queue map.
     for k, x in yaml.safe_load((R / "deploy" / chart / "values.yaml").read_text()).items():
         if isinstance(x, dict) and isinstance(v.get(k), dict):
             v[k].update(x)
