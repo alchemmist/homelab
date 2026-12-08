@@ -139,6 +139,33 @@ def _mapping(value: object) -> dict[str, object]:
     return value
 
 
+_MONORI_PROBED_CONTAINER = {
+    # The workload name (Deployment metadata.name) is not the container name
+    # (spec.template.spec.containers[].name) for `monori`: the Deployment is
+    # `monori`, the container is `front`. back and sync keep matching names.
+    # Lookup is by name (see _container_by_name), never by index, so this map
+    # must stay accurate if either name is ever renamed.
+    "monori": "front",
+    "monori-back": "back",
+    "monori-sync": "sync",
+}
+
+
+def _container_by_name(pod: dict[str, object], name: str) -> dict[str, object]:
+    """Look up a pod container by its name, not its index.
+
+    Pod container order is not part of the manifest contract, so a positional
+    index-0 read can pick the wrong container for a multi-container pod. This
+    lookup makes the probe check target the container that actually owns the
+    probe, and fails loudly (not vacuously) when that container is absent.
+    """
+    for entry in _sequence(pod["containers"]):
+        mapping = _mapping(entry)
+        if mapping.get("name") == name:
+            return mapping
+    raise AssertionError(f"pod has no container named {name!r}")
+
+
 def _sequence(value: object) -> list[object]:
     """Narrow decoded document fields to sequences for typed test callers."""
     assert isinstance(value, list)
@@ -574,7 +601,13 @@ class StatefulBoundaries(unittest.TestCase):
                             container["image"]
                             == _mapping(_sequence(sync_pod["containers"])[0])["image"]
                         )
-                        assert container["command"] == ["python", "-I", "-S", "-c", "pass"]
+                        assert container["command"] == [
+                            "python",
+                            "-I",
+                            "-S",
+                            "-c",
+                            "pass",
+                        ]
                         # Schema delivery also adds a pre-rollout Job and
                         # advances only the backend init check, not placement.
                         job = current.pop(("Job", "monori-schema"))
@@ -585,7 +618,10 @@ class StatefulBoundaries(unittest.TestCase):
                         pod = _mapping(template["spec"])
                         # The issuer now uses ordinary DNS, not a pinned Service IP.
                         assert pod.pop("hostAliases") == [
-                            {"ip": "10.43.218.222", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+                            {
+                                "ip": "10.43.218.222",
+                                "hostnames": ["auth.socrat.alchemmist.xyz"],
+                            }
                         ]
                         init = _mapping(_sequence(pod["initContainers"])[0])
                         args = _sequence(init["args"])
@@ -604,6 +640,62 @@ class StatefulBoundaries(unittest.TestCase):
                         # are derived from the candidate rather than pinned as literals:
                         # the sealed gate roots, and the release ServiceAccount the three
                         # workloads now bind instead of the namespace default account.
+                        #
+                        # Runtime probe contract added by this PR. The three
+                        # workloads each gained a readiness+liveness pair, so the
+                        # cutover manifest no longer matches the candidate until
+                        # this block runs. The probe dicts come from the candidate
+                        # render (never pinned as literals) and are checked
+                        # structurally, so a probe edit fails this test rather than
+                        # silently rerouting the Service or the listener. Verified:
+                        # this is the only place in this file that touches
+                        # readinessProbe/livenessProbe at all, so `expected_target
+                        # [_kind] = probe` below cannot silently overwrite an
+                        # earlier explicit probe expectation from a previous
+                        # mutation step -- there is none to overwrite.
+                        # front is the exception: it serves an SPA catch-all
+                        # at "/", so no route tells the probe anything the port
+                        # does not already prove, and the chart keeps it on a
+                        # tcpSocket against the named "http" port (chart/values
+                        # own that name; see charts/monori/templates/
+                        # deployment.yaml) instead of an httpGet path the way
+                        # back (which really serves /openapi.json) and sync
+                        # (which really serves /health) do. If front ever gains
+                        # a real health route, switch this tuple entry to an
+                        # httpGet path the same way, not just the port number.
+                        for _workload, _path, _want in (
+                            ("monori", ("tcpSocket", "port"), "http"),
+                            ("monori-back", ("httpGet", "path"), "/openapi.json"),
+                            ("monori-sync", ("httpGet", "path"), "/health"),
+                        ):
+                            expected_pod = _mapping(
+                                _mapping(_mapping(expected[("Deployment", _workload)])["spec"])[
+                                    "template"
+                                ]
+                            )["spec"]
+                            current_pod = _mapping(
+                                _mapping(_mapping(current[("Deployment", _workload)])["spec"])[
+                                    "template"
+                                ]
+                            )["spec"]
+                            _cname = _MONORI_PROBED_CONTAINER[_workload]
+                            expected_target = _container_by_name(expected_pod, _cname)
+                            current_source = _container_by_name(current_pod, _cname)
+                            for _kind in ("readinessProbe", "livenessProbe"):
+                                assert _kind in current_source, f"{_workload} lost {_kind}"
+                                probe = current_source[_kind]
+                                assert _path[0] in probe, (
+                                    f"{_workload} {_kind} has no {_path[0]!r} "
+                                    f"handler; probes: {sorted(probe)}"
+                                )
+                                node = _mapping(probe[_path[0]])
+                                assert node[_path[1]] == _want, (
+                                    _workload,
+                                    _kind,
+                                    probe,
+                                )
+                                expected_target[_kind] = probe
+
                         expect_monori_hardening(
                             expected,
                             _text(values),
@@ -667,9 +759,9 @@ class StatefulBoundaries(unittest.TestCase):
                     )
                     for name in ("monori", "monori-back", "monori-sync"):
                         pod = _mapping(
-                            _mapping(
-                                _mapping(current[("Deployment", name)]["spec"])["template"]
-                            )["spec"]
+                            _mapping(_mapping(current[("Deployment", name)]["spec"])["template"])[
+                                "spec"
+                            ]
                         )
                         assert pod["serviceAccountName"] == "monori", name
                         assert pod["automountServiceAccountToken"] is False, name
@@ -677,7 +769,10 @@ class StatefulBoundaries(unittest.TestCase):
                     {added_identity} if added_identity else set()
                 )
                 for key, old in before.items():
-                    if chart == "charts/format-quorum" and key == ("Ingress", "format-quorum"):
+                    if chart == "charts/format-quorum" and key == (
+                        "Ingress",
+                        "format-quorum",
+                    ):
                         expected_ingress = copy.deepcopy(old)
                         labels = _mapping(expected_ingress["metadata"]).setdefault("labels", {})
                         _mapping(labels)["homelab.alchemmist.xyz/public-web"] = "true"
