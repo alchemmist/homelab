@@ -28,6 +28,9 @@ DESTINATIONS = {
     "n8n": "automation",
 }
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
+CERTIFICATE_ANNOTATION = "homelab.alchemmist.xyz/client-certificate-sha256"
+HTTP2_PREFACE_BYTES = 9
+HTTP2_SETTINGS_FRAME_TYPE = 4
 
 
 def require(expected: object, message: str) -> None:
@@ -36,7 +39,8 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-def validate_destination(entry):
+def validate_destination(entry: "dict[str, object]") -> None:
+    """Reject any leaf whose destination, pairing or reload target is unapproved."""
     app = entry["application"]
     if (
         app not in DESTINATIONS
@@ -54,12 +58,12 @@ def validate_destination(entry):
         "wishlist": {"wishlist"},
         "n8n": {"n8n"},
     }
-    if not set(entry.get("reloadDeployments", [])) <= approved[app]:
+    if not set(cast("list[str]", entry.get("reloadDeployments", []))) <= approved[app]:
         msg = "Unexpected application reload target"
         raise ValueError(msg)
 
 
-def run():
+def run() -> None:
     """Distribute each application client leaf after validation.
 
     The key pair and the actual private native ingress are
@@ -81,7 +85,9 @@ def run():
         "Exactly the registered dedicated application client leaves required",
     )
 
-    def api(namespace, resource, name, patch=None) -> dict[str, object]:
+    def api(
+        namespace: str, resource: str, name: str, patch: "dict[str, object] | None" = None
+    ) -> "dict[str, object]":
         path = "/api/v1/namespaces/" if resource == "secrets" else "/apis/apps/v1/namespaces/"
         path += (
             urllib.parse.quote(namespace, safe="")
@@ -124,22 +130,23 @@ def run():
             native.load_cert_chain(str(root / "tls.crt"), str(root / "tls.key"))
             native.set_alpn_protocols(["h2"])
             OBSERVED_PHASE["stage"] = "native-mtls-http2-handshake"
-            with socket.create_connection(("10.250.0.1", 44317), timeout=10) as connection:
-                with native.wrap_socket(connection, server_hostname="10.250.0.1") as secure:
-                    secure.sendall(
-                        b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"
-                        + b"\x00\x00\x00\x04\x00\x00\x00\x00\x00"
-                    )
-                    header = b""
-                    while len(header) < 9:
-                        chunk = secure.recv(9 - len(header))
-                        if not chunk:
-                            msg = "Native authenticated HTTP2 handshake did not complete"
-                            raise ValueError(msg)
-                        header += chunk
-                    if header[3] != 4:
-                        msg = "Native authenticated HTTP2 SETTINGS were not received"
+            with (
+                socket.create_connection(("10.250.0.1", 44317), timeout=10) as connection,
+                native.wrap_socket(connection, server_hostname="10.250.0.1") as secure,
+            ):
+                secure.sendall(
+                    b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"
+                )
+                header = b""
+                while len(header) < HTTP2_PREFACE_BYTES:
+                    chunk = secure.recv(HTTP2_PREFACE_BYTES - len(header))
+                    if not chunk:
+                        msg = "Native authenticated HTTP2 handshake did not complete"
                         raise ValueError(msg)
+                    header += chunk
+                if header[3] != HTTP2_SETTINGS_FRAME_TYPE:
+                    msg = "Native authenticated HTTP2 SETTINGS were not received"
+                    raise ValueError(msg)
         verified.append(app)
         certificate_hash = hashlib.sha256(base64.b64decode(data["tls.crt"])).hexdigest()
         OBSERVED_PHASE["stage"] = "mirror-named-client-leaf"
@@ -155,11 +162,7 @@ def run():
                 entry["secret"],
                 {
                     "data": data,
-                    "metadata": {
-                        "annotations": {
-                            "homelab.alchemmist.xyz/client-certificate-sha256": certificate_hash
-                        }
-                    },
+                    "metadata": {"annotations": {CERTIFICATE_ANNOTATION: certificate_hash}},
                 },
             )
             updated.append(app)
@@ -169,7 +172,7 @@ def run():
             template = cast("dict[str, object]", spec["template"])
             metadata = cast("dict[str, object]", template.get("metadata", {}))
             annotations = cast("dict[str, object]", metadata.get("annotations", {}))
-            annotation = annotations.get("homelab.alchemmist.xyz/client-certificate-sha256")
+            annotation = annotations.get(CERTIFICATE_ANNOTATION)
             if annotation != certificate_hash:
                 api(
                     entry["namespace"],
@@ -179,9 +182,7 @@ def run():
                         "spec": {
                             "template": {
                                 "metadata": {
-                                    "annotations": {
-                                        "homelab.alchemmist.xyz/client-certificate-sha256": certificate_hash
-                                    }
+                                    "annotations": {CERTIFICATE_ANNOTATION: certificate_hash}
                                 }
                             }
                         }
