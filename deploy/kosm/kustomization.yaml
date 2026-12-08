@@ -2,8 +2,8 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
-  - https://github.com/markmelix/kosm//install?ref=8dd542b4f0e91a4d18faf4dd9e1071b2c73bb568
+  - https://github.com/markmelix/kosm//install?ref=1145d9a8195087c8d625e1c8dc02d7e341f784eb
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
-    newTag: pilot-1
+    digest: sha256:2fe6c89891bd9ec941842bc7eb7b18307a84a0da523c59485f7654a559c1e36b
 ...
