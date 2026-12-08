@@ -1,4 +1,10 @@
-"""Add only the owner UI's read-only ACL and private storage key. No control ACL in the UI."""
+"""Add only the owner UI's read-only ACL and private storage key. No control ACL in the UI.
+
+SCAN reveals key names across the whole instance, while
+value access stays prefix-scoped; the allowed command list
+carries no @read wildcard, EVAL, KEYS, CONFIG, MONITOR,
+writes or Pub/Sub.
+"""
 
 import importlib.util
 import secrets
@@ -18,8 +24,6 @@ if __name__ == "__main__":
         "redisinsight-runtime",
         lambda: {"password": secrets.token_hex(32), "encryption-key": secrets.token_hex(32)},
     )
-    # SCAN reveals key names across the instance; value access is prefix-scoped.
-    # No @read wildcard, EVAL, KEYS, CONFIG, MONITOR, writes or Pub/Sub.
     commands = [
         "ping",
         "hello",
