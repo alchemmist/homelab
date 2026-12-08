@@ -32,19 +32,19 @@ FILES = [
 ]
 
 
-def require(ok, message) -> None:
+def require(ok: object, message: str) -> None:
     """Fail with the given message unless the constraint holds."""
     if not ok:
         raise ValueError(message)
 
 
-def copy_pod(node, image, read_only) -> dict[str, object]:
+def copy_pod(node: str, image: str, *, read_only: bool) -> dict[str, object]:
     """Build the credential-free copy pod manifest pinned to the data node."""
     require(
-        isinstance(node, str) and node and "/" not in node and ".." not in node,
+        node and "/" not in node and ".." not in node,
         "explicit data node required",
     )
-    require(isinstance(image, str) and "@sha256:" in image, "pinned server image required")
+    require("@sha256:" in image, "pinned server image required")
     return {
         "apiVersion": "v1",
         "kind": "Pod",
@@ -73,9 +73,9 @@ def copy_pod(node, image, read_only) -> dict[str, object]:
     }
 
 
-def plan(node, image) -> dict[str, object]:
+def plan(node: str, image: str) -> dict[str, object]:
     """Assemble the quiesced backup plan around the read-only copy pod."""
-    pod = copy_pod(node, image, True)
+    pod = copy_pod(node, image, read_only=True)
     blob = json.dumps(pod)
     require(
         "secret" not in blob and "NB_" not in blob,
@@ -84,7 +84,8 @@ def plan(node, image) -> dict[str, object]:
     return {
         "quiesce_required": True,
         "management_ha": False,
-        "reason": "Stop the single server so SQLite closes its WAL, then copy from a read-only pod. "
+        "reason": "Stop the single server so SQLite closes its WAL, then copy "
+        "from a read-only pod. "
         "Do not copy a live database. Restore needs the same store and cookie keys.",
         "directory": "/var/lib/netbird",
         "files": FILES,
@@ -128,11 +129,11 @@ def plan(node, image) -> dict[str, object]:
     }
 
 
-def outside(path) -> None:
+def outside(path: Path | None) -> None:
     """Require the backup destination to exist outside the Git worktree."""
     require(path is not None, "--out required")
     require(
-        not path.resolve().is_relative_to(ROOT),
+        not cast("Path", path).resolve().is_relative_to(ROOT),
         "--out must be outside the Git worktree",
     )
 
