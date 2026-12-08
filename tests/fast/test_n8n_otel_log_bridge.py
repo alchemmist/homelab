@@ -132,7 +132,12 @@ class N8nOtelLogBridge(unittest.TestCase):
         assert bridge["securityContext"]["allowPrivilegeEscalation"] is False
 
     def test_values_enable_bridge_in_chart_and_deploy(self) -> None:
-        """Chart values (the live ArgoCD source) enable the bridge; deploy values match."""
+        """Chart values (the live ArgoCD source) enable the bridge; deploy values match.
+
+        A bridge-script edit must roll the pod: the configmap
+        is checksummed into the pod template whenever the
+        sidecar is rendered.
+        """
         values = yaml.safe_load(VALUES.read_text())
         assert values["otelLogBridge"]["enabled"] is True
         assert values["otelLogBridge"]["secretName"] == "otel-app-tls-n8n"
@@ -160,8 +165,6 @@ class N8nOtelLogBridge(unittest.TestCase):
             check=True,
         )
         assert "n8n-otel-log-bridge" not in disabled().stdout
-        # A bridge-script edit must roll the pod: the configmap is checksummed
-        # into the pod template whenever the sidecar is rendered.
         assert "checksum/otel-log-bridge:" in enabled.stdout
         assert "checksum/otel-log-bridge:" not in disabled().stdout
         deploy = yaml.safe_load((ROOT / "deploy" / "n8n" / "values.yaml").read_text())
