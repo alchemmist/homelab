@@ -13,7 +13,12 @@ class UpgradeSafety(unittest.TestCase):
     """Tests for safe offline upgrade backups."""
 
     def test_backup_is_separate_retained_readonly_source_and_offline(self) -> None:
-        """Verify the backup job isolates a read-only source and has no network."""
+        """Verify the backup job isolates a read-only source and has no network.
+
+        The completed 2026-11-19 cold backup Job stays retired
+        (immutable spec): only its retained claim and sealed
+        cold-config ConfigMap still render.
+        """
         r = subprocess.check_output(
             [
                 "helm",
@@ -29,8 +34,6 @@ class UpgradeSafety(unittest.TestCase):
         )
 
         objs = [x for x in yaml.safe_load_all(r) if x]
-        # The completed 2026-11-19 cold backup Job stays retired (immutable spec):
-        # only its retained claim and sealed cold-config ConfigMap still render.
         assert not [
             x
             for x in objs
