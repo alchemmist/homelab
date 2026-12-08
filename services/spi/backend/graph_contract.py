@@ -123,7 +123,11 @@ def parse_annotation(raw: object) -> list[dict[str, object]]:
 
 
 def _validate_variables(variables: object) -> dict[str, object]:
-    """Normalize variable bindings; reject Grafana-widening literals."""
+    """Normalize variable bindings; reject Grafana-widening literals.
+
+    An instance is never accidentally widened to Grafana
+    All/regex selectors.
+    """
     if not isinstance(variables, dict) or len(variables) > MAX_VARIABLES:
         raise GraphError
     normalized: dict[str, object] = {}
@@ -136,7 +140,6 @@ def _validate_variables(variables: object) -> dict[str, object]:
         value = _text(binding[kind], MAX_BINDING_CHARS)
         if kind == "label" and not _NAME.fullmatch(value):
             raise GraphError
-        # Never accidentally widen an instance to Grafana All/regex selectors.
         if kind == "literal" and value in ("All", "$__all", ".*"):
             raise GraphError
         normalized[name] = {kind: value}
