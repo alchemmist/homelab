@@ -329,12 +329,6 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
-# The homelab tool guard tolerates any jsonschema validator failure so that a
-# malformed tool schema degrades to an unvalidated call instead of crashing
-# the chat loop (BLE001), and its stop/warn/error strings are reviewed worker
-# copy asserted verbatim by the guard tests (E501).
-"charts/open-webui/files/tool_guard.py" = ["BLE001", "E501"]
-
 # The nl-writer-scope-audit rehearsal reads the live cluster through the
 # operator's reviewed kubectl context and prints the folded mount-scope JSON
 # as its whole report - fixed operator tooling, same rationale as the sibling
