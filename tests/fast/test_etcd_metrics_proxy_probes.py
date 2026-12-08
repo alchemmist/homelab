@@ -183,9 +183,10 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
 
     def test_probe_uses_address_recorded_by_listener(self) -> None:
         container = self.container()
-        assert '"$METRICS_BIND" > /tmp/metrics-bind' in container['args'][0]
+        assert "mv /tmp/metrics-bind.next /tmp/metrics-bind" in container["args"][0]
+        assert '"$METRICS_BIND" > /tmp/metrics-bind.next' in container["args"][0]
         for kind in PROBES:
-            assert 'METRICS_BIND=$(cat /tmp/metrics-bind)' in container[kind]['exec']['command'][-1]
+            assert "METRICS_BIND=$(cat /tmp/metrics-bind)" in container[kind]["exec"]["command"][-1]
 
     def test_config_checksum_annotation_present(self) -> None:
         """The listener config is baked in, so a config edit must roll the pods."""

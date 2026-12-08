@@ -52,7 +52,8 @@ spec:
               METRICS_TOKEN=$(cat /run/metrics-token/token)
               export METRICS_TOKEN
               umask 077
-              printf '%s\n' "$METRICS_BIND" > /tmp/metrics-bind
+              printf '%s\n' "$METRICS_BIND" > /tmp/metrics-bind.next
+              mv /tmp/metrics-bind.next /tmp/metrics-bind
               envsubst '${METRICS_BIND} ${METRICS_TOKEN}' < /etc/metrics-config/nginx.conf.template > /tmp/nginx.conf
               unset METRICS_TOKEN
               exec nginx -c /tmp/nginx.conf -g 'daemon off;'
