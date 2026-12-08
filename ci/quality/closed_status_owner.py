@@ -1,4 +1,9 @@
-"""Recognize the two reviewed status routes and their shared read-only policy proxy."""
+"""Recognize the two reviewed status routes and their shared read-only policy proxy.
+
+POLICY holds the canonical JSON of the reviewed owner render.
+Re-review on any proxy change; do not pin the changing Gatus
+monitor inventory or turn it into a destination.
+"""
 
 import hashlib
 import json
@@ -11,8 +16,6 @@ from ci.quality.public_web import ROOT
 
 NS = "uptime-kuma"
 PROXY = "public-web-kuma-proxy"
-# Canonical JSON of the reviewed owner render. Re-review on any proxy change;
-# do not pin the changing Gatus monitor inventory or turn it into a destination.
 POLICY = {
     (
         "ConfigMap",
