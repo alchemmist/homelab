@@ -30,7 +30,7 @@ async def main() -> None:
 
     async def call(url: str) -> tuple[object, object]:
         return cast(
-            "tuple[object, object]",
+            "tuple[object, dict[str, object]]",
             await execute_tool_call(
                 {},
                 metadata,

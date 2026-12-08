@@ -61,16 +61,13 @@ async def main() -> None:
     dispatches = 0
 
     async def raw(name: str, params: Mapping[str, object]) -> object:
-        return cast(
-            "object",
-            await execute_tool_server(
-                url=server["url"],
-                headers=headers,
-                cookies={},
-                name=name,
-                params=params,
-                server_data=server,
-            ),
+        return await execute_tool_server(
+            url=server["url"],
+            headers=headers,
+            cookies={},
+            name=name,
+            params=params,
+            server_data=server,
         )
 
     async def replace(**params: object) -> object:
