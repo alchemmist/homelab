@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Install pinned upstream MCP clients and reuse existing Viewer credentials, without rotation."""
+"""Install pinned upstream MCP clients and reuse existing Viewer credentials, without rotation.
+
+ARTIFACTS carries the upstream v0.18.0 checksums.txt: no
+latest/main and no prerelease auto-upgrade.
+"""
 
 import argparse
 import base64
@@ -20,7 +24,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.18.0"
-# Upstream v0.18.0 checksums.txt. No latest/main, no prerelease auto-upgrade.
 ARTIFACTS = {
     ("Linux", "x86_64"): (
         "linux_amd64",
@@ -67,7 +70,11 @@ def private_write(path: Path, data: bytes) -> None:
 
 
 def install_runtime(target: Path, *, offline: bool, archive: Path | None) -> None:
-    """Install pinned stdio clients and the checksum-verified MCP server binary."""
+    """Install pinned stdio clients and the checksum-verified MCP server binary.
+
+    The archive extraction accepts a single regular file,
+    never archive paths or symlinks.
+    """
     for name in ("run-official-mcp.py", "mcp-credential.py"):
         private_write(target / "bin" / name, (ROOT / "scripts" / name).read_bytes())
     npm = target / "npm"
@@ -112,7 +119,6 @@ def install_runtime(target: Path, *, offline: bool, archive: Path | None) -> Non
     if hashlib.sha256(data).hexdigest() != digest:
         msg = "Upstream archive checksum mismatch"
         raise ValueError(msg)
-    # Extract a single regular file, never archive paths/symlinks.
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as archive_file:
         try:
             member = archive_file.getmember("prometheus-mcp-server")
@@ -131,7 +137,11 @@ def install_runtime(target: Path, *, offline: bool, archive: Path | None) -> Non
 
 
 def write_viewer_credentials(ssh_host: str, folder: Path) -> None:
-    """Reuse existing Grafana Viewer credentials without rotating them."""
+    """Reuse existing Grafana Viewer credentials without rotating them.
+
+    Only a filename is stored in the HTTP config, never an
+    inline credential.
+    """
     cmd = (
         "K3S_CONFIG_FILE=/dev/null kubectl -n cattle-monitoring-system "
         "get secret grafana-mcp-credentials -o json"
@@ -148,7 +158,6 @@ def write_viewer_credentials(ssh_host: str, folder: Path) -> None:
         ("grafana-token", "grafana-viewer-token"),
     ]:
         private_write(folder / name, base64.b64decode(secret[key]))
-    # Only a filename is stored in the HTTP config, never an inline credential.
     private_write(
         folder / "metrics-http.yaml",
         (
