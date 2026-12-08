@@ -1,4 +1,8 @@
-"""Offline Helm contracts for a private relay beside the fenced public owner."""
+"""Offline Helm contracts for a private relay beside the fenced public owner.
+
+DocKey is the identity every rendered rehearsal resource is
+indexed by.
+"""
 
 import json
 import subprocess
@@ -10,7 +14,6 @@ import yaml
 from ci.quality.closed_root_backend import Obj, entries, plain, view, whole
 
 ROOT = Path(__file__).resolve().parents[2]
-# Identity every rendered rehearsal resource is indexed by.
 DocKey = tuple[object, object]
 
 
@@ -333,7 +336,8 @@ def test_relay_owner_reads_container_status_list_without_weakening_binding(
     }
 
     def command(args: list[str], *, timeout: object) -> SimpleNamespace:
-        del timeout  # fake keeps the reviewed kubectl command signature
+        """Answer kubectl calls while keeping the reviewed command signature."""
+        del timeout
         assert args[:2] == ["kubectl", "--context=Socrat"]
         return SimpleNamespace(stdout=json.dumps({"items": [pod]}))
 
