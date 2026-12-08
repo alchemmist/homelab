@@ -1,4 +1,8 @@
-"""Ownership and privilege contracts for the direct controller's sockets."""
+"""Ownership and privilege contracts for the direct controller's sockets.
+
+Wildcard listen addresses are constructed, not spelled, to
+satisfy S104.
+"""
 
 import ipaddress
 import runpy
@@ -6,7 +10,6 @@ from pathlib import Path
 
 import pytest
 
-# Wildcard listen addresses are constructed, not spelled, to satisfy S104.
 WILDCARD_V4 = str(ipaddress.IPv4Address(0))
 WILDCARD_V6 = str(ipaddress.IPv6Address(0))
 
@@ -109,9 +112,7 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
                 else [
                     {
                         "id": receipt["cid"],
-                        "podSandboxId": "c" * 64
-                        if bad == "recycled"
-                        else receipt["sid"],
+                        "podSandboxId": "c" * 64 if bad == "recycled" else receipt["sid"],
                     }
                 ]
             }
@@ -119,15 +120,11 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
             "status": {
                 "id": receipt["cid"],
                 "imageRef": "other" if bad == "wrong-image" else image,
-                "state": "CONTAINER_RUNNING"
-                if bad == "running"
-                else "CONTAINER_EXITED",
+                "state": "CONTAINER_RUNNING" if bad == "running" else "CONTAINER_EXITED",
                 "metadata": {"name": "primary" if nl else "direct"},
                 "labels": {
                     "io.kubernetes.pod.namespace": "x-ui" if nl else "traefik-moscow",
-                    "io.kubernetes.pod.uid": "other"
-                    if bad == "wrong-pod"
-                    else "pod-id",
+                    "io.kubernetes.pod.uid": "other" if bad == "wrong-pod" else "pod-id",
                 },
                 "startedAt": "2026-12-05T15:00:00.000000002Z",
                 "finishedAt": "2026-12-05T15:00:00.000000001Z"
@@ -158,15 +155,11 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
 def test_verifier_requires_transaction_parent_to_hold_exact_barrier(spec, expected):
     import os
 
-    assert (
-        m["parent_owns_barrier"](["4: " + spec], 87, os.makedev(8, 4), 1234) is expected
-    )
+    assert m["parent_owns_barrier"](["4: " + spec], 87, os.makedev(8, 4), 1234) is expected
 
 
 @pytest.mark.parametrize("lost", [1, 2])
-def test_live_receipt_rejects_lost_lock_on_either_side_of_socket_proof(
-    monkeypatch, lost
-):
+def test_live_receipt_rejects_lost_lock_on_either_side_of_socket_proof(monkeypatch, lost):
     g = m["live_receipt"].__globals__
     seen = []
     proc = Path("/proc/42")
