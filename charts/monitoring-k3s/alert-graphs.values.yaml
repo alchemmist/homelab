@@ -25,6 +25,10 @@ alertGraphAnnotations:
     {"version":1,"graphs":[{"id":"primary","title":"SocratApiScrapeUnavailable","dashboard_uid":"alerts-9b2750a20f4596c3","panel_id":3,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratApiScrapeUnavailable
     / rule
     evaluations","dashboard_uid":"alerts-9b2750a20f4596c3","panel_id":4,"variables":{},"before_seconds":7200,"after_seconds":300}]}
+  SocratAuthentikRedundancyLost: >-
+    {"version":1,"graphs":[{"id":"primary","title":"SocratAuthentikRedundancyLost","dashboard_uid":"alerts-becd675a011e555f","panel_id":1,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratAuthentikRedundancyLost
+    / rule
+    evaluations","dashboard_uid":"alerts-becd675a011e555f","panel_id":2,"variables":{},"before_seconds":7200,"after_seconds":300}]}
   SocratContainerOOMKilled: >-
     {"version":1,"graphs":[{"id":"primary","title":"SocratContainerOOMKilled","dashboard_uid":"alerts-45608093acd53723","panel_id":1,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratContainerOOMKilled
     / rule
