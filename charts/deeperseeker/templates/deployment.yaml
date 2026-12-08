@@ -198,6 +198,24 @@ spec:
               mountPath: /app/data
             - name: shm
               mountPath: /dev/shm
+            # Mounted explicitly rather than left to the image or the runtime.
+            # The pinned digest does ship /tmp itself (mode 1777, owned by root)
+            # and local testing with `docker run --read-only` appears to work
+            # without a chart-level mount, but that test used a crun/podman
+            # backend which mounts a writable tmpfs over /tmp by default; that
+            # default is an engine behavior, not a Kubernetes/CRI one. Under a
+            # read-only root filesystem the directory's own mode is irrelevant
+            # (verified directly: `docker run --read-only --tmpfs /tmp:ro ... touch
+            # /tmp/w` fails with "Read-only file system" even though the image
+            # ships /tmp as 0777), so relying on the shipped directory is only
+            # safe as long as some other layer mounts a writable fs over it.
+            # Nothing in the chart or the pod spec was guaranteeing that before
+            # this line existed. jinja2's bytecode cache (JINJA2's bccache.py in
+            # the pinned .venv) writes under a temp dir by default; the app's own
+            # atomic-write helper (.tmp suffix) writes beside its target file,
+            # under /app/data, not here, so this is a floor, not a hot path.
+            - name: tmp
+              mountPath: /tmp
           securityContext:
             # The pinned image declares this identity itself (`USER appuser`,
             # `appuser:x:10001:10001` in /etc/passwd) and the pod already
@@ -211,14 +229,11 @@ spec:
             # Read-only root is bounded by where the app actually writes, all
             # verified empirically inside the pinned digest as uid 10001 and
             # re-checked by tests/fast/test_deeperseeker_container_identity.py:
-            # /app/data (PVC) and /dev/shm (emptyDir) are the app's write
-            # targets, HOME=/app itself stays read-only (it is not a separate
-            # write target), and /tmp is already a world-writable tmpfs shipped
-            # by the image (mode 1777, confirmed with a real
-            # `docker run --rm --read-only --user 10001:10001 ... touch /tmp/w`)
-            # so Python .pyc caches land there without the chart mounting it.
-            # See docs/quality/deeperseeker-manifest-residuals.md for the full
-            # write-path investigation.
+            # /app/data (PVC), /dev/shm (emptyDir) and /tmp (emptyDir, mounted
+            # above rather than inherited from an engine default) are the write
+            # targets; HOME=/app itself stays read-only (it is not a separate
+            # write target). See docs/quality/deeperseeker-manifest-residuals.md
+            # for the full write-path investigation.
             readOnlyRootFilesystem: true
             capabilities:
               drop: [ALL]
@@ -230,6 +245,10 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 1Gi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
         - name: service-vpn-script
           configMap:
             name: deeperseeker-service-vpn-script

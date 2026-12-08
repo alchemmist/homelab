@@ -24,11 +24,24 @@ re-pinning could move the process back to a root user and kubelet would still
 accept the pod.
 
 Read-only root is bounded by where the app actually writes, verified inside the
-pinned digest as uid 10001: `/app/data` and `/dev/shm` are writable, `/tmp` is
-writable, and `/app` (also `HOME`) is deliberately not. `/dev/shm` was checked both
-with and without the chart's memory-backed `emptyDir`, because `fsGroup` does not
-apply to it and Chromium needs it either way. So no new mount was introduced, and
-the two existing mounts are asserted rather than assumed.
+pinned digest as uid 10001: `/app/data` and `/dev/shm` are writable, and `/tmp`
+is writable only because the chart mounts it, not because of anything the image
+or the container engine guarantees. `/app` (also `HOME`) is deliberately not
+writable. `/dev/shm` was checked both with and without the chart's memory-backed
+`emptyDir`, because `fsGroup` does not apply to it and Chromium needs it either
+way.
+
+An earlier revision of this note claimed `/tmp` needed no mount because the
+pinned image ships it as a world-writable directory (mode 1777). That was wrong,
+and the empirical check that seemed to confirm it was invalid: the local test
+engine (a crun/podman backend) mounts a writable tmpfs over `/tmp` by default,
+while Kubernetes' own CRI (containerd, CRI-O) does not. `readOnlyRootFilesystem:
+true` makes the whole root filesystem read-only at the mount layer, so a
+directory's own POSIX mode stops mattering entirely -- confirmed directly with
+`docker run --read-only --tmpfs /tmp:ro ... touch /tmp/w`, which fails with
+"Read-only file system" even against the image's own 0777 `/tmp`. The chart now
+mounts `/tmp` as its own memory-backed `emptyDir` instead of inheriting an
+engine default the deployment never controlled.
 
 `tests/fast/test_deeperseeker_container_identity.py` pins the numeric UID against
 the pod `fsGroup` and the `/app/data` volume, and requires both writable paths to

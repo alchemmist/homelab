@@ -14,9 +14,11 @@ alone would let a re-pinned root image through, so the test requires the numeric
 UID to be pinned and to agree with the pod `fsGroup` and the writable volume.
 
 `readOnlyRootFilesystem` is only safe because of where the app writes: `/app/data`
-(a PVC) and `/dev/shm` (the `emptyDir`). `/app` itself, which is also `HOME`, is
-not writable as uid 10001, so a future mount change has to keep those two paths
-mounted; the test asserts the mounts exist rather than trusting the image.
+(a PVC), `/dev/shm` and `/tmp` (both `emptyDir`). `/app` itself, which is also
+`HOME`, is not writable as uid 10001, so a future mount change has to keep those
+three paths mounted; the test asserts the mounts exist rather than trusting the
+image or the container engine's own default tmpfs behavior, which differs
+between local testing engines and Kubernetes' own CRI.
 
 `UID` below is the identity declared by the pinned image itself (`USER appuser`,
 `appuser:x:10001:10001`) and is reused as the pod `fsGroup`, so one constant ties
@@ -106,32 +108,33 @@ class DeeperseekerIdentityTests(unittest.TestCase):
         for path, volume in WRITABLE_MOUNTS.items():
             self.assertEqual(mounted.get(path), volume, path)
 
-    def test_tmp_is_writable_without_a_mount(self) -> None:
-        """Read-only root is survivable while /tmp is writable.
+    def test_tmp_is_mounted_writable(self) -> None:
+        """Read-only root needs an explicit writable /tmp, not just the image's own.
 
-        Python writes .pyc caches to /tmp, so that path must stay writable
-        under readOnlyRootFilesystem. The pinned image ships /tmp as a
-        world-writable tmpfs (verified empirically: docker run --rm --read-only
-        --user 10001:10001 ... touch /tmp/w succeeds; ls -ld /tmp shows
-        drwxrwxrwt), so the chart does not mount a /tmp emptyDir. This
-        renders the chart only and cannot detect an image change; the image
-        check stays a manual step recorded in docs/quality/deeperseeker-*.
-
-        This test enforces the reviewed state: no chart-managed /tmp mount,
-        because the image already provides one. If a future image bump ships
-        a read-only /tmp, add an emptyDir /tmp mount to the app container and
-        update this assertion to require that mount.
+        Python's .pyc cache and jinja2's bytecode cache write under a temp dir
+        by default, so /tmp must stay writable under readOnlyRootFilesystem.
+        This used to assert the opposite: the image ships /tmp as a
+        world-writable directory (mode 1777), and `docker run --rm --read-only
+        --user 10001:10001 ... touch /tmp/w` appeared to succeed locally. That
+        local check was invalid: this machine's container engine (crun/podman
+        backend) mounts a writable tmpfs over /tmp by default, and Kubernetes'
+        own CRI (containerd/CRI-O) does not do that. Verified directly: a
+        read-only root filesystem makes /tmp unwritable regardless of the
+        directory's own mode (`docker run --read-only --tmpfs /tmp:ro ... touch
+        /tmp/w` fails with "Read-only file system" even though the image ships
+        /tmp as 0777) -- a directory's POSIX mode has no effect once its whole
+        backing mount is read-only. The mount is now explicit instead of
+        inherited from an engine default the deployment never controlled.
         """
-        mounted_paths = {
-            mount["mountPath"] for mount in self.app().get("volumeMounts", [])
+        mounted = {
+            mount["mountPath"]: mount["name"]
+            for mount in self.app().get("volumeMounts", [])
         }
-        self.assertNotIn(
-            "/tmp",
-            mounted_paths,
-            "/tmp is mounted by the chart, but the image already ships a "
-            "world-writable tmpfs there; drop the mount, or if the image now "
-            "ships a read-only /tmp, update this assertion to require the mount",
-        )
+        self.assertEqual(mounted.get("/tmp"), "tmp")
+        volumes = {volume["name"]: volume for volume in self.pod.get("volumes", [])}
+        tmp_volume = volumes.get("tmp")
+        self.assertIsNotNone(tmp_volume, "the tmp volume is gone")
+        self.assertIn("emptyDir", tmp_volume)
 
     def test_hardening_covers_the_vpn_sidecars_too(self) -> None:
         """The app must not end up weaker than the sidecars it already hardened."""
