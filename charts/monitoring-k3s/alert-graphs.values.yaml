@@ -105,6 +105,10 @@ alertGraphAnnotations:
     {"version":1,"graphs":[{"id":"primary","title":"SocratPgPlatformMetricsMissing","dashboard_uid":"alerts-068de8cd81fbc8d7","panel_id":11,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratPgPlatformMetricsMissing
     / rule
     evaluations","dashboard_uid":"alerts-068de8cd81fbc8d7","panel_id":12,"variables":{},"before_seconds":7200,"after_seconds":300}]}
+  SocratPrometheusTsdbCorruptionObserved: >-
+    {"version":1,"graphs":[{"id":"primary","title":"SocratPrometheusTsdbCorruptionObserved","dashboard_uid":"alerts-05c289c6b2ade038","panel_id":1,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratPrometheusTsdbCorruptionObserved
+    / rule
+    evaluations","dashboard_uid":"alerts-05c289c6b2ade038","panel_id":2,"variables":{},"before_seconds":7200,"after_seconds":300}]}
   SocratRedisCommonRedundancyReduced: >-
     {"version":1,"graphs":[{"id":"primary","title":"SocratRedisCommonRedundancyReduced","dashboard_uid":"alerts-e1ea8bfeb00b8e93","panel_id":1,"variables":{},"before_seconds":1800,"after_seconds":300},{"id":"condition","title":"SocratRedisCommonRedundancyReduced
     / rule
