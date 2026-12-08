@@ -547,7 +547,12 @@ class Smoke:
 
 
 def main() -> None:
-    """Run the opt-in manual smoke against a local Docker engine."""
+    """Run the opt-in manual smoke against a local Docker engine.
+
+    A cleanup failure is only reported when the preceding
+    checks succeeded; their original exception is preserved
+    when cleanup also fails.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--docker-config", required=True, type=Path)
     args = parser.parse_args()
@@ -557,8 +562,6 @@ def main() -> None:
             report = smoke.run()
         finally:
             cleaned = smoke.cleanup()
-        # This is reached only if the checks succeeded; preserve their original
-        # exception when cleanup also reports a failure.
         if not cleaned:
             message = "Tavrik smoke cleanup failed"
             raise RuntimeError(message)
