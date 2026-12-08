@@ -2,6 +2,14 @@
 
 Status: proposed; this document does not change production. Scope: the Socrat cluster. The contract is that losing any one API node must not require changing a client configuration. This is not a claim that every application, VPN path or storage volume tolerates node loss.
 
+## Current decision: private DNS, no client proxy
+
+Pods use the Kubernetes Service. External managed clients, host OTel and K3s registration should use one private FQDN resolved by host-level WG DNS, independent of Kubernetes. Infrastructure selects Home → Moscow → NL. The later historical host-local HAProxy selector experiment is **not the rollout architecture**. No change to public DNS, public web selection, client hosts files or client-side proxies is required.
+
+First implementation: `python -m tools.private_api_dns.shadow` reads local observations on stdin and emits only a candidate dnsmasq snippet on stdout. Pilot assumptions: candidate `api.socrat.alchemmist.xyz`, TTL 15 s, observations no older than 60 s, two of three distinct regional observers reporting an authenticated, CA/name-verified `/readyz` success for the same entry. Writers must eventually compute independently from authenticated witness feeds, not trust self-identified JSON over the network. A lost Moscow observer must not prevent Home and NL from making a fresh decision. No quorum means no output and a nonzero exit; a future publisher must retain the previous answer and alert on its age, not truncate a live file. The shadow tool has no updater, timer or deployment hook.
+
+The shadow addresses are rehearsal inputs, not production-approved endpoints. All regions must first serve the same client port (DNS A records do not encode ports); Home currently differs from the temporary Moscow/NL canaries. Before publication: approve a redundant Home entry, verify each actual region from each required network, install the final TLS SAN, validate independent DNS bootstrap and agree a measured cache/failover budget. Next run the candidate against isolated dnsmasq instances and test positive, negative and cached responses without touching host resolvers.
+
 ## Evidence and failure domains
 
 Read-only audit on 2026-12-07 against Git `57ce453f5` and live context `Socrat`. Treat addresses and placements below as dated evidence, not desired topology. Search covered Git (147 candidate lines in 71 files), workload specs, Jobs, Pods, ConfigMaps, advertised endpoints, node arguments and live serving certificates. Secret contents, offline runners and other operators' kubeconfigs were not inventoried. Do not equate absence in Git with absence in the fleet.
@@ -134,7 +142,7 @@ One unchanged kubectl endpoint (operator loopback, existing CA, verified `kubern
 
 This exercises actual regional network legs and controlled path loss, but the selector and common SSH transport were test fixtures. It does not prove distributed production selection, a redundant Home frontend, site loss, private DNS/bootstrap, or existing watch continuity. Do not deploy the fixture or its operator credentials as a selector. Next specify the permanent selector location, independent discovery/transport and regional health identity before publishing any FQDN.
 
-### Decision: host-local selector pilot, not a central DNS selector
+### Historical experiment (superseded): host-local selector pilot
 
 Pilot on a managed Linux host: one private service identity for clients, resolved locally to loopback before Kubernetes starts (a narrowly scoped static hosts entry for the pilot, no public DNS). A host-level HAProxy selects the first ready region in the fixed priority order. Its upstreams are numeric **infrastructure** addresses, so neither the selector nor WG bootstrap may depend on the API name. This avoids dependence on a single selection service, resolver pod, or DNS cache expiry during failover. Each enrolled host needs the selector, host networking, trust and an independently provisioned probe identity before K3s starts. Do not copy the node-5 ACL or assume it works for a second host. Unmanaged clients and runners remain unaccepted; do not silently map their names to loopback without installing a selector. A regional DNS-based alternative remains available if per-client operation proves impractical. The existing public web publisher measures public HTTPS from Moscow, not each private client's paths; do not reuse its decision.
 
