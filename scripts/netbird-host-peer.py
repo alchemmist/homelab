@@ -55,7 +55,11 @@ def preflight(
     peers: "list[object]",
     mem_available_kib: int,
 ) -> "list[str]":
-    """Validate live reads; never synthesise JWT-issued groups using the API."""
+    """Validate live reads; never synthesise JWT-issued groups using the API.
+
+    The memory budget is the conservative full one, even
+    though Grafana on the VPS is optional.
+    """
     require(policies == [], "policies must be empty before first machine enrollment")
     require(peers == [], "expected no preexisting peers; inspect before any replay")
     result: list[str] = []
@@ -71,7 +75,6 @@ def preflight(
         )
         result.append(cast("str", matches[0]["id"]))
     require(len(set(result)) == SOURCE_GROUP_COUNT, "source groups collide")
-    # Conservative full budget, even though Grafana on the VPS is optional.
     require(
         mem_available_kib >= (256 + 96 + 32 + 32 + 1) * 1024,
         "VPS reserve <256Mi after peer96 + frontend32 + STUN32 + tmp1Mi budget",
@@ -365,8 +368,11 @@ def frontend(host: str, address: object) -> "list[dict[str, object]]":
 
 
 def frontend_guard() -> str:
-    # A DROP only; no global SSH accept/drop, forward hooks, NAT or sysctl changes.
-    """Return the nftables frontend guard that DROPs non-NetBird traffic to 8443."""
+    """Return the nftables frontend guard that DROPs non-NetBird traffic to 8443.
+
+    A DROP only: no global SSH accept/drop, no forward
+    hooks, NAT or sysctl changes.
+    """
     return (
         "table inet netbird_peer_frontend {\n"
         " chain input { type filter hook input priority -10; policy accept;\n"
