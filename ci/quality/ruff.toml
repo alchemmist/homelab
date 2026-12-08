@@ -295,6 +295,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # S608 hits are false positives. The broad conversion except folds every
 # possible cell failure into one operational ValueError diagnostic.
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
+# The moscow-voter-timer rehearsal mounts the staged runtime copies under
+# /tmp/cri-stage (guest-only staging, sys.path precedes those function-local
+# imports, PLC0415/S108) and drives one staged fault-injection VM cycle whose
+# tick stays a single sequential scene (C901).
+"tools/rehearsals/moscow-voter-timer.py" = ["PLC0415", "S108", "C901"]
+
 # The nl-coordinated-handback rehearsal is an operator-run evidence program on
 # the disposable guest: its asserts are the admissibility checkpoints of the
 # reviewed handback sequence (S101, and each multi-part assert is one
