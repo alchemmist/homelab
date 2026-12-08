@@ -128,7 +128,11 @@ def workload_template(
 
 
 def summarize(objects: "list[Mapping[str, object]]") -> "dict[str, object]":
-    """Summarize the metadata-only tracing hints across every workload."""
+    """Summarize the metadata-only tracing hints across every workload.
+
+    Controllers cover managed pod templates; incarnations remain
+    separate.
+    """
     records: list[dict[str, object]] = []
     incarnations: list[dict[str, object]] = []
     for obj in objects:
@@ -147,7 +151,6 @@ def summarize(objects: "list[Mapping[str, object]]") -> "dict[str, object]":
         template = workload_template(kind, metadata_map, spec_map)
         if kind == "Pod":
             incarnations.extend(incarnate_pod(obj, metadata_map))
-        # Controllers cover managed pod templates; incarnations remain separate.
         if kind == "Pod" and metadata_map.get("ownerReferences"):
             continue
         for key in ["containers", "initContainers"]:
