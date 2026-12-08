@@ -77,7 +77,15 @@ class CatsImageTest(unittest.TestCase):
                 "timeoutSeconds": 2,
                 "failureThreshold": 2,
             }
-            assert "livenessProbe" not in c
+            # Liveness restarts the pod when / stops serving; same httpGet
+            # target, looser period to avoid restart storms on transient stalls.
+            assert c["livenessProbe"] == {
+                "httpGet": {"path": "/", "port": port},
+                "initialDelaySeconds": 15,
+                "periodSeconds": 30,
+                "timeoutSeconds": 3,
+                "failureThreshold": 3,
+            }
 
     def test_invalid_application_port_fails_rendering(self) -> None:
         for flag, value in (
