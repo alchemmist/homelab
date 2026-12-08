@@ -23,6 +23,8 @@ trap cleanup EXIT
 cd "${work}"
 vip=192.0.2.53
 ip link set lo up
+printf 'example.test:1053 {\n bind %s\n file %s/example.zone\n}\n' "${vip}" "${work}" > Corefile
+printf "\$ORIGIN example.test.\n\$TTL 60\n@ IN SOA ns hostmaster 1 60 60 3600 60\n@ IN NS ns\nns IN A %s\n" "${vip}" > example.zone
 for node in 1 2; do
     unshare --net sleep 180 &
     pids+=("$!")
@@ -45,8 +47,6 @@ for node in 1 2; do
     nsenter -t "${pid}" -n ip link set lo up
     nsenter -t "${pid}" -n ip link set eth0 up
     nsenter -t "${pid}" -n ip addr add "198.51.100.$((node*4+2))/30" dev eth0
-    printf 'example.test:1053 {\n bind %s\n file %s/example.zone\n}\n' "${vip}" "${work}" > Corefile
-    printf "\$ORIGIN example.test.\n\$TTL 60\n@ IN SOA ns hostmaster 1 60 60 3600 60\n@ IN NS ns\nns IN A %s\n" "${vip}" > example.zone
     nsenter -t "${pid}" -n "${start}" "${vip}" "${bin}" -conf "${work}/Corefile" >"server${node}.log" 2>&1 &
     pids+=("$!")
 done
