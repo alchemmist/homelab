@@ -25,6 +25,12 @@ MAX_REQUEST_BYTES = 32768
 
 
 class Renderer:
+    """Render Grafana PNGs for the bounded caller set.
+
+    The policy is generated from Git-owned graph inventory,
+    not alert input.
+    """
+
     _cache: OrderedDict[str, tuple[float, tuple[bytes, str]]]
     _inflight: dict[str, threading.Event]
 
@@ -37,7 +43,6 @@ class Renderer:
         clock: Callable[[], float] = time.monotonic,
         cache_bytes: int = 16 * 1024 * 1024,
     ) -> None:
-        # Policy is generated from Git-owned graph inventory, not alert input.
         if (
             not isinstance(token, str)
             or not token
@@ -103,6 +108,10 @@ class Renderer:
     def render(
         self, request: Mapping[str, object], *, caller: str, seconds: float
     ) -> tuple[bytes, str]:
+        """Render one PNG, storing immutable serialized metadata.
+
+        Callers receive an independent copy of the result.
+        """
         if (
             caller not in ("telegram", "spi")
             or type(seconds) not in (int, float)
@@ -204,7 +213,6 @@ class Renderer:
                     "mode": request["mode"],
                 }
             )
-            # Store immutable serialized metadata; callers receive an independent copy.
             result = (body, canonical(metadata))
             with self._lock:
                 self._cache[digest] = (self._clock(), result)
