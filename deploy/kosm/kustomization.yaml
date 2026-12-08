@@ -15,4 +15,15 @@ patches:
       - op: replace
         path: /spec/replicas
         value: 0
+  - target:
+      kind: Ingress
+      namespace: kosm-test
+      name: kosm-api
+    patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: kosm-api
+        namespace: kosm-test
+      $patch: delete
 ...

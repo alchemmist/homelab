@@ -83,7 +83,6 @@ def local_web_answers(cohort, node):
 
 # Names that have a single published address and must not move.
 STATIC_A = {
-    "*.apps.socrat": [HOME],
     "pg.socrat": [HOME],
     "mariadb.socrat": [HOME],
     "redis.socrat": [HOME],
