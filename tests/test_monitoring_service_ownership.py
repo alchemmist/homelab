@@ -204,9 +204,14 @@ def test_grafana_native_sso_and_no_anonymous_access_are_declarative() -> None:
 
 
 def test_each_backend_owns_its_config_without_changing_config_bytes() -> None:
+    """Verify each backend owns its config without changing config bytes.
+
+    The payload shape is contract-era: the loki local storage
+    phase used the reviewed host path before the verified
+    NFS/shared-PVC phases took over, and tempo moved to its
+    reviewed shared claim after the split snapshot.
+    """
     for name in ("loki", "tempo"):
-        # Contract-era payload shape: the loki local storage phase used the reviewed
-        # host path before the verified NFS/shared-PVC phases took over.
         docs = render(
             "charts/" + name,
             name,
@@ -231,7 +236,6 @@ def test_each_backend_owns_its_config_without_changing_config_bytes() -> None:
                 == "/var/lib/private/homelab-otel-loki"
             )
         else:
-            # Tempo moved to its reviewed shared claim after the split snapshot.
             assert (
                 _mapping(volumes["data"]["persistentVolumeClaim"])["claimName"]
                 == "tempo-s1-candidate"
