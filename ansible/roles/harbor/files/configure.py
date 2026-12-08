@@ -1,4 +1,8 @@
-"""Configure private deployment project and scoped robots. Credentials stay on disk."""
+"""Configure private deployment project and scoped robots. Credentials stay on disk.
+
+Harbor seeds a public library project; it is not left public as
+a default.
+"""
 
 import base64
 import json
@@ -35,7 +39,6 @@ if not any(p["name"] == "homelab" for p in projects):
         {"project_name": "homelab", "metadata": {"public": "false"}, "storage_limit": 80 * 1024**3},
     )
 api("PUT", "/projects/homelab", {"metadata": {"public": "false"}})
-# Harbor seeds a public library project; do not leave a public default behind.
 if any(p["name"] == "library" for p in api("GET", "/projects?name=library")):
     api("PUT", "/projects/library", {"metadata": {"public": "false"}})
 
