@@ -166,6 +166,31 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
             "the start script no longer assigns METRICS_BIND per node"
         )
 
+    def test_metrics_bind_is_a_container_env_var(self) -> None:
+        """The exec probe inherits the *container* env, not the nginx shell's export.
+
+        A $METRICS_BIND that lived only in the start script would be empty for the
+        probe, which then dials an empty host and restarts a healthy proxy on every
+        node. METRICS_BIND must be a real container env var so the probe resolves the
+        same host the listener bound. status.podIP is the node address under
+        hostNetwork, so the injection is correct per node without a hard-coded value.
+        """
+        container = self.container()
+        entries = {item["name"]: item for item in container.get("env", [])}
+        assert "METRICS_BIND" in entries, (
+            "METRICS_BIND is not a container env var, so the exec probe inherits an "
+            "empty host and dials nothing"
+        )
+        assert "valueFrom" in entries["METRICS_BIND"], (
+            "METRICS_BIND is a literal, but a DaemonSet cannot hard-code one node's "
+            "address; it must come from the downward API"
+        )
+        field = entries["METRICS_BIND"]["valueFrom"]["fieldRef"]["fieldPath"]
+        assert field == "status.podIP", (
+            f"METRICS_BIND uses {field!r}; under hostNetwork the node address is "
+            "status.podIP, which the probe must dial"
+        )
+
     def test_config_checksum_annotation_present(self) -> None:
         """The listener config is baked in, so a config edit must roll the pods."""
         annotations = self.daemonsets[0]["spec"]["template"]["metadata"]["annotations"]

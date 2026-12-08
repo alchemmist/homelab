@@ -55,11 +55,23 @@ spec:
               envsubst '${METRICS_BIND} ${METRICS_TOKEN}' < /etc/metrics-config/nginx.conf.template > /tmp/nginx.conf
               unset METRICS_TOKEN
               exec nginx -c /tmp/nginx.conf -g 'daemon off;'
+          # The exec probes below run as a fresh container process, so the host they
+          # dial must come from METRICS_BIND in the *container* environment, not only
+          # from the start script's shell. On hostNetwork the pod IP is the node's
+          # address, so the downward API injects that address as METRICS_BIND without a
+          # per-node literal -- which a DaemonSet cannot hard-code -- and it matches the
+          # listener's chosen $address. The probe and the listener then share one host
+          # even though nginx runs as a separate process. ${METRICS_BIND:?} makes the
+          # probe fail loudly rather than dialing an empty host if the injection breaks.
           env:
             - name: NODE_NAME
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+            - name: METRICS_BIND
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
           # The listener is all this container does, and nginx exits by itself when the
           # template render or the bind fails, so an unprobed pod can sit Scheduled and
           # permanently unscraped. A TCP connect is both liveness (the process really
@@ -87,13 +99,13 @@ spec:
           # A probe must not be the reason the thing it watches restarts.
           readinessProbe:
             exec:
-              command: [/bin/sh, -ec, 'nc -z -w 2 "$METRICS_BIND" {{ .Values.port }}']
+              command: [/bin/sh, -ec, 'nc -z -w 2 "${METRICS_BIND:?}" {{ .Values.port }}']
             periodSeconds: 10
             timeoutSeconds: 4
             failureThreshold: 3
           livenessProbe:
             exec:
-              command: [/bin/sh, -ec, 'nc -z -w 2 "$METRICS_BIND" {{ .Values.port }}']
+              command: [/bin/sh, -ec, 'nc -z -w 2 "${METRICS_BIND:?}" {{ .Values.port }}']
             initialDelaySeconds: 5
             periodSeconds: 20
             timeoutSeconds: 4
