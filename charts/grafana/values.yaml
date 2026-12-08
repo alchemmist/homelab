@@ -151,10 +151,14 @@ grafana:
     # not set its own pair; tests/fast/test_grafana_sidecar_probes.py guards that
     # every enabled watcher pins a distinct HEALTH_PORT and a matching probe.
     #
-    # Deliberately an integer port rather than `port: health` with a declared
-    # containerPort: upstream's _pod.tpl renders no ports block for sidecars, so
-    # kube-linter reports liveness-port/readiness-port for them either way, and a
-    # named port would only be a second hand-maintained copy of the same number.
+    #
+    # Upstream's _pod.tpl originally rendered no ports block for sidecars, so
+    # kube-linter reported liveness-port/readiness-port for them (an unprobeable
+    # port). This vendored copy now renders a `name: health` containerPort from
+    # HEALTH_PORT for the long-running dashboards/datasources watchers, which
+    # closes that pair. If upstream adds a ports block on its own next release,
+    # drop the patch and tests/fast/test_grafana_sidecar_probes.py will still
+    # catch a port collision.
     #
     # Neither HEALTH_PORT nor these hooks feed checksum/config (verified: changing
     # HEALTH_PORT leaves that hash untouched), so this lands through a chart bump

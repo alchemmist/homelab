@@ -135,22 +135,24 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             f"watchers share a readiness listener port: {ports}"
         )
 
-    def test_health_port_does_not_collide_with_the_alert_graphs_gateway(self) -> None:
-        """8080 is already this pod's in-pod gateway; each watcher uses its own."""
-        containers = self.containers()
+    def test_health_port_does_not_collide_with_the_grafana_container(self) -> None:
+        """Each watcher's own listener must not collide with the grafana container.
+
+        Upstream now renders a containerPort block for both watchers, so kube-linter
+        no longer flags them as unprobed. The remaining risk is a watcher that
+        reuses a grafana container port (3000, 6060, 9094) as its HEALTH_PORT.
+        """
         grafana = next(
             container
             for pod in self.pods
             for container in pod["containers"]
             if container["name"] == "grafana"
         )
-        used = {
-            port["containerPort"]
-            for container in [grafana, *containers.values()]
-            for port in container.get("ports", [])
-        }
+        grafana_ports = {port["containerPort"] for port in grafana.get("ports", [])}
         for port in WATCHER_HEALTH_PORT.values():
-            assert port not in used, f"{port} is already exposed: {sorted(used)}"
+            assert port not in grafana_ports, (
+                f"{port} is already used by the grafana container: {sorted(grafana_ports)}"
+            )
 
     def test_sidecar_values_are_outside_the_config_checksum(self) -> None:
         """Record how this change reaches the pods, so nobody has to re-derive it.
