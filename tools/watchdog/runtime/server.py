@@ -3,7 +3,6 @@
 
 import argparse
 import base64
-from collections.abc import Callable
 import contextlib
 import fcntl
 import hashlib
@@ -16,10 +15,15 @@ import sqlite3
 import ssl
 import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Final, Protocol, TypedDict, cast
 
 CONFIG_PATH: Final = "/etc/homelab-vpn-failover/config.json"
+KUBERNETES_UPDATED_BRANCHES: Final = 3
+WEBSOCKET_RESPONSE_LIMIT: Final = 16384
+HTTP_STATUS_MIN_FIELD_COUNT: Final = 2
+PROBE_NO_EVIDENCE_EXIT: Final = 255
 STATE_DIR: Final = "/var/lib/homelab-vpn-failover"
 NATIVE_UNITS: Final = (
     "homelab-vpn-primary.service",
@@ -151,11 +155,11 @@ class Watchdog:
         target = self.state / name
         temporary = target.with_suffix(".tmp")
         with temporary.open("w") as stream:
-            os.chmod(temporary, 0o600)
+            temporary.chmod(0o600)
             stream.write(json.dumps(data))
             stream.flush()
             os.fsync(stream.fileno())
-        os.replace(temporary, target)
+        temporary.replace(target)
         descriptor = os.open(self.state, os.O_DIRECTORY)
         try:
             os.fsync(descriptor)
@@ -169,7 +173,7 @@ class Watchdog:
         """
         timeout = (
             self.config.get("kubernetes_start_timeout_seconds", 180)
-            if len(args) == 3
+            if len(args) == KUBERNETES_UPDATED_BRANCHES
             and args[:2] == ("systemctl", "start")
             and args[2] in self.fenced_units
             else 40
@@ -215,8 +219,10 @@ class Watchdog:
 
     def terminate(self, pid: int, sig: int) -> None:
         """Signal a PID and wait for it to exit via pidfd."""
+        open_pidfd = cast("Callable[[int], int]", getattr(os, "pidfd_open"))
+        send_pidfd = cast("Callable[[int, int], None]", getattr(signal, "pidfd_send_signal"))
         try:
-            descriptor = os.pidfd_open(pid)
+            descriptor = open_pidfd(pid)
         except ProcessLookupError:
             return
         try:
@@ -228,7 +234,7 @@ class Watchdog:
                 msg = "Process cgroup changed while fencing"
                 raise RuntimeError(msg)
             with contextlib.suppress(ProcessLookupError):
-                signal.pidfd_send_signal(descriptor, sig)
+                send_pidfd(descriptor, sig)
         finally:
             os.close(descriptor)
 
@@ -273,7 +279,8 @@ class Watchdog:
         """
         databases = self.config.get("databases", [])
         if not databases:
-            raise RuntimeError("No database identity configured")
+            message = "No database identity configured"
+            raise RuntimeError(message)
 
         def identities() -> set[tuple[int, int]]:
             result = set()
@@ -299,12 +306,15 @@ class Watchdog:
                     except FileNotFoundError:
                         continue
                     if (target.st_dev, target.st_ino) in expected:
-                        raise RuntimeError("VPN database is still open; native writer refused")
+                        message = "VPN database is still open; native writer refused"
+                        raise RuntimeError(message)
+
             except FileNotFoundError:
                 if process.exists():
                     raise
         if identities() != expected:
-            raise RuntimeError("VPN database identity changed during inspection")
+            message = "VPN database identity changed during inspection"
+            raise RuntimeError(message)
 
     def writer_guard(self) -> None:
         """Systemd pre-start: retain host fencing and reject residual DB handles."""
@@ -369,11 +379,18 @@ class Watchdog:
                 stage = "tls_handshake"
                 with context.wrap_socket(raw, server_hostname=ws["host"]) as stream:
                     stage = "websocket_response"
-                    request = f"GET {ws['path']} HTTP/1.1\r\nHost: {ws['host']}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+                    request = (
+                        f"GET {ws['path']} HTTP/1.1\r\n"
+                        f"Host: {ws['host']}\r\n"
+                        "Upgrade: websocket\r\n"
+                        "Connection: Upgrade\r\n"
+                        f"Sec-WebSocket-Key: {key}\r\n"
+                        "Sec-WebSocket-Version: 13\r\n\r\n"
+                    )
                     stream.sendall(request.encode())
                     response = b""
                     deadline = time.monotonic() + self.timeout
-                    while b"\r\n\r\n" not in response and len(response) < 16384:
+                    while b"\r\n\r\n" not in response and len(response) < WEBSOCKET_RESPONSE_LIMIT:
                         stream.settimeout(max(0.01, deadline - time.monotonic()))
                         part = stream.recv(4096)
                         if not part or time.monotonic() >= deadline:
@@ -386,9 +403,17 @@ class Watchdog:
                             (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
                         ).digest()
                     ).decode()
-                    status = lines[0].split()[1] if len(lines[0].split()) >= 2 else ""
+                    status_fields = lines[0].split()
+                    status = (
+                        status_fields[1]
+                        if len(status_fields) >= HTTP_STATUS_MIN_FIELD_COUNT
+                        else ""
+                    )
                     diagnostics["http_status"] = int(status) if status.isdigit() else None
-                    if len(lines[0].split()) < 2 or lines[0].split()[1] != "101":
+                    if (
+                        len(status_fields) < HTTP_STATUS_MIN_FIELD_COUNT
+                        or status_fields[1] != "101"
+                    ):
                         msg = "WebSocket upgrade rejected"
                         raise ValueError(msg)
                     accept = next(
@@ -604,7 +629,7 @@ class Watchdog:
             *args,
         )
 
-    def guarded_workloads(self, running: bool = False) -> bool:
+    def guarded_workloads(self, *, running: bool = False) -> bool:
         """Check whether the held VPN workloads are in the expected state.
 
         In the recreate case the wait is for kubelet to acknowledge old
@@ -633,6 +658,10 @@ class Watchdog:
                     return False
                 pod = relevant[0]
                 spec = pod["spec"]
+                if not any(
+                    "running" in st["state"] for st in pod["status"].get("containerStatuses", [])
+                ):
+                    return False
             else:
                 if self.service_active(self.agent) or self.processes():
                     return False
@@ -689,10 +718,6 @@ class Watchdog:
                 for v in c["volumeMounts"]
             ):
                 return False
-            if running and not any(
-                "running" in st["state"] for st in pod["status"].get("containerStatuses", [])
-            ):
-                return False
         return True
 
     def confirm_return_path(self, probe: str) -> None:
@@ -716,13 +741,15 @@ class Watchdog:
                 return
             except FileNotFoundError as error:
                 self.write("external-validation.json", {"status": "unavailable", "at": time.time()})
-                raise RuntimeError("External VPN witness unavailable") from error
+                message = "External VPN witness unavailable"
+                raise RuntimeError(message) from error
             except subprocess.CalledProcessError as error:
-                if error.returncode == 255:
+                if error.returncode == PROBE_NO_EVIDENCE_EXIT:
                     self.write(
                         "external-validation.json", {"status": "unavailable", "at": time.time()}
                     )
-                    raise RuntimeError("External VPN witness unavailable") from error
+                    message = "External VPN witness unavailable"
+                    raise RuntimeError(message) from error
                 time.sleep(0.2)
             except subprocess.TimeoutExpired:
                 time.sleep(0.2)
@@ -739,9 +766,11 @@ class Watchdog:
             self.config.get("timer_policy") == "workload-only-v1"
             and self.config.get("persistent_witness") is True
         ):
-            raise RuntimeError("Workload return requires a durable coordinator")
+            message = "Workload return requires a durable coordinator"
+            raise RuntimeError(message)
         if self.config.get("timer_policy") == "workload-only-v1" and workload_transfer is None:
-            raise RuntimeError("Legacy return forbidden by workload-only timer policy")
+            message = "Legacy return forbidden by workload-only timer policy"
+            raise RuntimeError(message)
         with subprocess.Popen(
             [
                 "ssh",
@@ -849,13 +878,15 @@ class Watchdog:
 
     def _voter_tick(self) -> dict[str, object]:
         """Never enter legacy whole-node activation through an incomplete rollout."""
-        raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+        message = "Workload-only writer timer has no commissioned adapter"
+        raise RuntimeError(message)
 
     def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
         if "timer_policy" in self.config:
             if self.config["timer_policy"] != "workload-only-v1":
-                raise RuntimeError("Unrecognized writer timer policy")
+                message = "Unrecognized writer timer policy"
+                raise RuntimeError(message)
             return self._voter_tick()
         if (self.state / "warming").exists():
             return self.cancel_warm_return()

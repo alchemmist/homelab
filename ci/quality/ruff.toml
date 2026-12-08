@@ -240,10 +240,19 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # relay.py, and the dynamic CRI JSON surface is validated field by field before
 # every use, so the narrow per-file rules stay ignored like relay above.
 "tools/watchdog/runtime/direct_sockets.py" = ["ANN401", "C901", "PLR2004", "S603", "S607", "S104", "T201"]
-# The watchdog runtime keeps guarded_workloads(running) positional with a boolean
-# default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
-# FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
-"tools/watchdog/runtime/server.py" = ["FBT001"]
+# The failover server is the same cohesive node-local state machine relay is:
+# in-flight probes raise where the evidence was collected (TRY301), confirmed
+# outcomes return before deadline checks (TRY300), and the tick and
+# guarded-workload procedures stay single reviewable flows (C901, PLR0911,
+# PLR0912). The single blind catch-all is the CLI's one-line sanitizer whose
+# json error line is the operator contract (BLE001), the two prints are the CLI
+# boundary itself (T201), the ssh/probe subprocesses run root-owned fixed
+# binaries (S603/S607), and the SHA-1 use is the RFC 6455 Sec-WebSocket-Accept
+# computation the protocol prescribes, not a password hash (S324). The two
+# pidfd syscalls predate this typeshed build, so they resolve via getattr
+# casts instead of attribute access (B009) - the failover host kernel is
+# verified at deploy time.
+"tools/watchdog/runtime/server.py" = ["TRY300", "TRY301", "C901", "PLR0911", "PLR0912", "BLE001", "T201", "S603", "S607", "S324", "B009"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
