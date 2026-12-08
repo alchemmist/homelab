@@ -55,9 +55,12 @@ class HarborHAPreflightTests(unittest.TestCase):
 
     @override
     def setUp(self) -> None:
-        """Load the committed policy and build a healthy shared observation."""
+        """Load the committed policy and build a healthy shared observation.
+
+        The nodes floor works without in-progress OTel files.
+        """
         self.policy = json.loads((ROOT / "deploy/harbor/ha-policy.json").read_text())
-        self.otel: dict[str, object] = {"nodes": {}}  # floor works without in-progress OTel files
+        self.otel: dict[str, object] = {"nodes": {}}
         self.now = datetime.now(UTC)
         self.observation: Observation = {
             "collectedAt": self.now.isoformat(),
