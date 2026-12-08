@@ -29,8 +29,7 @@ CHART = "charts/grafana"
 RELEASE = "kube-prometheus-stack"
 NAMESPACE = "grafana"
 HEALTH_PATH = "/healthz"
-# Each watcher owns its own listener in the shared Pod network namespace.
-# Distinct ports; the sidecar health server does not set SO_REUSEPORT.
+
 WATCHER_HEALTH_PORT = {
     "grafana-sc-dashboard": 8084,
     "grafana-sc-datasources": 8082,
@@ -48,11 +47,11 @@ def _probe_port(value: object) -> int:
     """
     if isinstance(value, bool):
         msg = f"probe port rendered a bool: {value!r}"
-        raise AssertionError(msg)
+        raise TypeError(msg)
     if isinstance(value, int):
         return value
     msg = f"probe port rendered {value!r} ({type(value).__name__}), want an int"
-    raise AssertionError(msg)
+    raise TypeError(msg)
 
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
@@ -108,11 +107,18 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         for name, container in self.containers().items():
             for kind in ("readinessProbe", "livenessProbe"):
                 probe = container[kind]
-                assert list(probe) and "httpGet" in probe, f"{name} {kind} is not an httpGet"
+                assert list(probe), f"{name} {kind} is empty"
+                assert "httpGet" in probe, f"{name} {kind} is not an httpGet"
                 assert probe["httpGet"]["path"] == HEALTH_PATH, f"{name} {kind} path"
 
     def test_probe_port_matches_the_listeners_own_health_port(self) -> None:
-        """Each watcher's probe has to dial its own HEALTH_PORT, not a sibling's."""
+        """Each watcher's probe has to dial its own HEALTH_PORT, not a sibling's.
+
+        The port is rendered as a YAML integer today, but the chart reaches it
+        through Helm's `default` fallback chain, not a literal that can never
+        change type; `_probe_port` pins the comparison to a numeric port rather
+        than letting "8084" == 8084 decide.
+        """
         for name, container in self.containers().items():
             health = {
                 entry["name"]: entry.get("value")
@@ -125,11 +131,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             )
             for kind in ("readinessProbe", "livenessProbe"):
                 got = container[kind]["httpGet"]["port"]
-                # Rendered as a YAML integer today, but the chart reaches it
-                # through Helm's `default` fallback chain, not a literal that
-                # can never change type; an int() cast pins the comparison to
-                # a numeric port rather than letting "8084" == 8084 decide.
-                self.assertEqual(_probe_port(got), want, f"{name} {kind}")
+                assert _probe_port(got) == want, f"{name} {kind}"
 
     def test_watchers_do_not_share_a_health_listener(self) -> None:
         """One Pod network namespace; a shared port collides on the second bind.
@@ -203,7 +205,8 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                 ):
                     annotations = document["spec"]["template"]["metadata"]["annotations"]
                     return str(annotations.get("checksum/config"))
-            self.fail("grafana deployment not rendered")
+            msg = "grafana deployment not rendered"
+            raise AssertionError(msg)
 
         expected_port = WATCHER_HEALTH_PORT["grafana-sc-dashboard"]
         other_watcher_ports = {
@@ -221,16 +224,42 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         )
 
     def test_liveness_is_not_tighter_than_readiness(self) -> None:
-        """A liveness period below readiness would restart on a transient stall."""
+        """Every restart-triggering knob must stay looser than readiness's.
+
+        Checking only periodSeconds and timeoutSeconds leaves two other ways to
+        make liveness react faster than readiness: a lower failureThreshold
+        tolerates fewer consecutive failures before a restart, and a lower
+        initialDelaySeconds starts the restart-triggering clock sooner. Either
+        one alone would restart on a transient stall -- the exact failure this
+        test is meant to catch -- while period/timeout stay green. Kubernetes
+        defaults failureThreshold/initialDelaySeconds to 1/0 when the field is
+        omitted, so a missing field has to be read as that default, not skipped.
+        """
+        defaults = {
+            "periodSeconds": 10,
+            "timeoutSeconds": 1,
+            "failureThreshold": 1,
+            "initialDelaySeconds": 0,
+        }
+
+        def field(probe: dict[str, Any], key: str) -> int:
+            value = probe.get(key)
+            return defaults[key] if value is None else value
+
         for name, container in self.containers().items():
-            assert (
-                container["livenessProbe"]["periodSeconds"]
-                >= container["readinessProbe"]["periodSeconds"]
-            ), f"{name} liveness polls faster than readiness"
-            assert (
-                container["livenessProbe"]["timeoutSeconds"]
-                >= container["readinessProbe"]["timeoutSeconds"]
-            ), f"{name} liveness timeout is tighter than readiness"
+            live = container["livenessProbe"]
+            ready = container["readinessProbe"]
+            for key in ("periodSeconds", "timeoutSeconds", "failureThreshold"):
+                assert field(live, key) >= field(ready, key), (
+                    f"{name} liveness {key} is {field(live, key)}, "
+                    f"readiness is {field(ready, key)}: liveness reacts faster "
+                    "than readiness and restarts on a transient stall"
+                )
+            assert field(live, "initialDelaySeconds") >= field(ready, "initialDelaySeconds"), (
+                f"{name} liveness starts checking after {field(live, 'initialDelaySeconds')}s, "
+                f"readiness after {field(ready, 'initialDelaySeconds')}s: liveness can restart "
+                "the container before readiness ever had a chance to pull it from rotation"
+            )
 
     def test_shared_sidecar_probes_stay_empty(self) -> None:
         """Guard the CodeRabbit init-mode finding: no shared probe pair in values.
@@ -261,23 +290,19 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         an upstream version that drops the per-sidecar probe fallback, the
         watchers' per-sidecar livenessProbe/readinessProbe (set in values.yaml)
         will not be rendered into the containers at all. This test asserts the
-        override is still present in the vendored file.
+        override is still present in the vendored file, then cross-checks the
+        live render: a bump that reverts the patch would also drop the rendered
+        probes, so asserting the watchers still get their per-sidecar pair
+        end-to-end covers both directions of drift.
         """
         pod_tpl = ROOT / "charts" / "grafana" / "charts" / "grafana" / "templates" / "_pod.tpl"
         text = pod_tpl.read_text()
-        # The patch uses `default .Values.sidecar.livenessProbe
-        # .Values.sidecar.dashboards.livenessProbe` to prefer the per-sidecar
-        # probe and fall back to the shared hook when the per-sidecar block is
-        # absent.
         assert (
             "default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe" in text
         ), (
             "vendored _pod.tpl no longer contains the per-sidecar probe fallback; "
             "the watcher probes defined in values.yaml will silently disappear"
         )
-        # Cross-check against the live render: a bump that reverts the patch
-        # would also drop the rendered probes, so assert the watchers still get
-        # their per-sidecar pair end-to-end (covers both directions of drift).
         for name, container in self.containers().items():
             assert container.get("readinessProbe"), (
                 f"{name} lost its readiness probe; the vendored override is gone"
@@ -287,9 +312,9 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             )
 
     def test_declared_container_port_requires_a_probe(self) -> None:
-        """The declared `health` containerPort and the watcher\'s probe must agree.
+        """The declared `health` containerPort and the watcher's probe must agree.
 
-        Upstream\'s vendored _pod.tpl originally added `ports: [containerPort:
+        Upstream's vendored _pod.tpl originally added `ports: [containerPort:
         HEALTH_PORT]` gated only on `HEALTH_PORT` being set, while the probe
         pair next to it kept falling back to the shared
         `.Values.sidecar.*Probe` hook (empty in this release, see
