@@ -1,4 +1,8 @@
-"""Public exposure contract: aggregate labels only and honest activity semantics."""
+"""Public exposure contract: aggregate labels only and honest activity semantics.
+
+Grafana dashboard coordinates use a 24-column grid; this
+panel spans it.
+"""
 
 import ast
 import json
@@ -7,7 +11,6 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-# Grafana dashboard coordinates use a 24-column grid. This panel spans it.
 PUBLIC_PANEL_GRID_WIDTH = 24
 
 
@@ -42,17 +45,20 @@ def _same_statement(body: list[ast.stmt], expected: str) -> ast.stmt:
 
 
 def _sharing_contract(source: str) -> None:
-    """Require all five original security contracts and refusal-before-publication."""
+    """Require all five original security contracts and refusal-before-publication.
+
+    A docstring is inert, so only an actual leading function
+    docstring is discarded; simple type names/literals are
+    ignored, never executable annotation expressions.
+    """
     module = ast.parse(source)
     mains = [n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
     assert len(mains) == 1
-    # A docstring is inert; only discard an actual leading function docstring.
     guards = [n for n in module.body if isinstance(n, ast.FunctionDef) and n.name == "need"]
     assert len(guards) == 1
     guard = guards[0]
     if ast.get_docstring(guard) is not None:
         guard.body.pop(0)
-    # Ignore simple type names/literals, never executable annotation expressions.
     for arg in guard.args.args:
         assert arg.annotation is None or isinstance(arg.annotation, (ast.Name, ast.Constant))
         arg.annotation = None
