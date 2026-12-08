@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Lab-only injector: delay replacement startup, stop exact container, observe timer.
 
 Mode scope notes. --coordinator-loss simulates an absent HOME site by
