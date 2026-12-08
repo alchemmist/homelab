@@ -15,6 +15,7 @@ class PostgresQueueReads(unittest.TestCase):
         from unittest.mock import patch
 
         import psycopg
+        from pg_store import SqlTransactionError
 
         url = "host=" + os.environ["SPI_TEST_PG_SOCKET"] + " dbname=spi_queue_test"
         with patch.dict(os.environ, SPI_POSTGRES_URL=url):
@@ -24,10 +25,11 @@ class PostgresQueueReads(unittest.TestCase):
                 assert store.health()["counts"] == {}
                 assert store.dispatch_status()["attempts"] == 0
                 with (
-                    pytest.raises(psycopg.errors.ReadOnlySqlTransaction),
+                    pytest.raises(SqlTransactionError) as failure,
                     store.read_db() as reader,
                 ):
                     reader.execute("DELETE FROM dispatch")
+                assert isinstance(failure.value.__cause__, psycopg.errors.ReadOnlySqlTransaction)
             assert store.dispatch_status()["attempts"] == 1
 
 
