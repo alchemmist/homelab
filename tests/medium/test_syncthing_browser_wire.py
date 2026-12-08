@@ -20,8 +20,11 @@ def captured_run(data: bytes) -> RecordedRun:
     """Stub subprocess.run with one recorded witness frame for a probe."""
 
     def fake(*args: object, **kwargs: object) -> CompletedProcess[bytes]:
-        """Discard the audited argv/frame arguments and return the fixture."""
-        del args, kwargs  # only the captured frame affects the witness verdict
+        """Discard the audited argv/frame arguments and return the fixture.
+
+        Only the captured frame affects the witness verdict.
+        """
+        del args, kwargs
         return CompletedProcess([], 0, data, b"")
 
     return fake
