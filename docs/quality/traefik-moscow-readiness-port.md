@@ -122,7 +122,7 @@ root) instead of reasoning about them. All three are net-zero or worse.
 
 | liveness shape | measured result |
 | --- | --- |
-| `httpGet /ping` on the already-bound loopback entrypoint `websecure` (`127.0.0.1:49544`) | `wget 127.0.0.1:49544/ping` returns `OK` in a live container, so the probe is *correct* — but it clears `no-liveness-probe` and adds one `liveness-port`: 752 → **752**, and declaring `containerPort: 49544` is barred by the same `test_moscow_direct_pair.py` invariant quoted above |
+| `httpGet /ping` on the already-bound loopback entrypoint `websecure` (`127.0.0.1:49544`) | `wget 127.0.0.1:49544/ping` returns `OK` only when Traefik runs with `--ping` pointed at `websecure`, which the deployed gate does **not** pass: `tools/watchdog/direct-gate/main.c` builds a fixed argument list (line 83), rejects any extra argument (lines 98-106) and clears the environment before `execv` (lines 139, 162), so the ping handler is never enabled and `httpGet /ping` fails every check and restarts the single-replica container. Net-zero even at the linter level: it clears `no-liveness-probe` and adds one `liveness-port`: 752 → **752**, and declaring `containerPort: 49544` is barred by the same `test_moscow_direct_pair.py` invariant quoted above |
 | native exec probe `traefik healthcheck` | exits 1 unless `--ping` is enabled; enabling `--ping` on `websecure` does **not** green the exec probe, because it dials the `traefik` entrypoint, not the one you pointed `--ping.entrypoint` at |
 | `--ping=true` alone (default `traefik` entrypoint) | greens the exec probe but opens an extra `:8080` **host** listener (`wget 127.0.0.1:8080/ping` → `OK`) — a new attack surface on a public ingress node the chart deliberately does not open |
 
@@ -130,16 +130,21 @@ So the finding cannot be closed without either swapping one kube-linter finding
 for another (and breaking the `ports`-absent invariant), or adding a host listener
 the chart intentionally keeps shut.
 
-The liveness question is also already answered outside the pod by a stronger
-signal than an in-process `/ping`. `tools/watchdog/runtime/direct_sockets.py`
-grants ownership only when it sees **exactly one** `SANDBOX_READY`
-`moscow-direct-owner` pod, and `tools/watchdog/runtime/relay.py` refuses to release
-the CNI permit while any direct sandbox "remains eligible to bind". Those compare
-the same socket readiness dials, but against the pair contract and the owner
-permit, so a half-live Traefik that answers `/ping` while its routed backends are
-down cannot fool them. That is the acceptance test. A liveness probe would only add
-restart pressure to a single-replica `hostNetwork` Deployment that owns public
-ports on `socrat-4`, where one needless restart drops every socket on the node.
+The liveness question is also already answered outside the pod, by checks
+stronger than an in-process `/ping` — but they answer a *different* question.
+`tools/watchdog/runtime/direct_sockets.py` grants ownership only when it sees
+**exactly one** `SANDBOX_READY` `moscow-direct-owner` pod, and
+`tools/watchdog/runtime/relay.py` refuses to release the CNI permit while any
+direct sandbox "remains eligible to bind". Both look only at pod state, label
+and namespace, never at Traefik's own health or at its routed backends: they
+verify owner identity and exclusivity (the pair contract and the owner permit),
+not data-path liveness. No inspected check gates ownership or permit release on
+routed-backend health, so neither catches a half-live Traefik that answers
+`/ping` while its backends are down. That is a gap the chart leaves open, not a
+signal the liveness probe would add: an in-process probe would only restart the
+container, not restore a backend. A liveness probe would only add restart
+pressure to a single-replica `hostNetwork` Deployment that owns public ports on
+`socrat-4`, where one needless restart drops every socket on the node.
 
 Disposition, same as readiness: **accept, do not edit, do not suppress.**
 Reproduce the net-zero claim offline: add `livenessProbe.httpGet` `/ping` on
