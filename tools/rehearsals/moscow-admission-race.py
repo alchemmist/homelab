@@ -25,9 +25,7 @@ NONCE_LEN = 16
 class AdmissionModule(Protocol):
     """Typed surface of the staged voter admission gate module."""
 
-    def exclusive(
-        self, path: Path, expected: tuple[object, ...]
-    ) -> AbstractContextManager[None]:
+    def exclusive(self, path: Path, expected: tuple[object, ...]) -> AbstractContextManager[None]:
         """Open the commissioned admission barrier exclusively."""
         ...
 
@@ -122,12 +120,8 @@ def load_staged_modules() -> tuple[AdmissionModule, WireModule, PeerModule]:
     barrier_module = cast(
         "AdmissionModule", load_module("barrier", Path("/run/voter_admission.py"))
     )
-    wire = cast(
-        "WireModule", load_module("wire", Path("/", "tmp", "moscow-native-wire.py"))
-    )
-    peer = cast(
-        "PeerModule", load_module("peer", Path("/", "tmp", "moscow-wireguard-peer.py"))
-    )
+    wire = cast("WireModule", load_module("wire", Path("/", "tmp", "moscow-native-wire.py")))
+    peer = cast("PeerModule", load_module("peer", Path("/", "tmp", "moscow-wireguard-peer.py")))
     return barrier_module, wire, peer
 
 
@@ -200,8 +194,7 @@ def contend_gate(
         transaction.close()
         _, err = contender.communicate(timeout=3)
         require(
-            contender.returncode == GATE_EXIT_REVOKED
-            and b"admission revoked before bind" in err,
+            contender.returncode == GATE_EXIT_REVOKED and b"admission revoked before bind" in err,
             "revoked permit must abort the launcher with the witness message",
         )
 
@@ -216,7 +209,12 @@ def bind_free_entries(fixture: GateFixture) -> None:
 
 
 def direct_pass(fixture: GateFixture, probe: Callable[[], None]) -> None:
-    """Admit one direct launch, prove forwarded UDP, then revoke the permit."""
+    """Admit one direct launch, prove forwarded UDP, then revoke the permit.
+
+    The same provider snapshot must forward a datagram before
+    the single acceptance handshake; open sockets alone do
+    not suffice.
+    """
     fixture.permit.touch(mode=0o644)
     proc = subprocess.Popen(
         fixture.argv,
@@ -226,8 +224,6 @@ def direct_pass(fixture: GateFixture, probe: Callable[[], None]) -> None:
     )
     try:
         deadline = time.monotonic() + DIRECT_PASS_SECONDS
-        # Observe the same provider snapshot forwarding a datagram before
-        # the single acceptance handshake; open sockets alone do not suffice.
         with (
             socket.socket(type=socket.SOCK_DGRAM) as witness,
             socket.socket(type=socket.SOCK_DGRAM) as sender,
