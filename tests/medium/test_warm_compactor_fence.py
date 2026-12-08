@@ -1,4 +1,4 @@
-"""The prepared raw compactor cannot start as part of the placement change."""
+"""Exactly one warm writer may use the clean retained workspace."""
 
 import subprocess
 from pathlib import Path
@@ -9,8 +9,8 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_fence_preserves_bucket_and_uses_dedicated_workspace() -> None:
-    """Only an explicit activation may open this single-writer gate."""
-    for overrides, replicas in (([], 0), (["--set", "workshopHold=false"], 1)):
+    """Retain the explicit fence for future recovery without moving the writer."""
+    for overrides, replicas in (([], 1), (["--set", "workshopHold=true"], 0)):
         raw = subprocess.check_output(
             [
                 "helm",

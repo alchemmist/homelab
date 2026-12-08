@@ -2,8 +2,8 @@
 # local, local-hold, cold, shared-hold, shared
 fivePhase: shared
 warmCascade: true
-# Fence the raw writer before activation on the clean retained workspace.
-workshopHold: true
+# Explicitly set true to fence the raw writer without reverting its placement.
+workshopHold: false
 warmWorkshopDeleteDelay: 48h
 images:
   thanos:
