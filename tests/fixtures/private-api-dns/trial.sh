@@ -70,3 +70,36 @@ for pair in 'moscow 10.250.0.40' 'nl 10.250.0.2' 'home 10.250.0.1'; do
 done
 wait "$sampler"
 printf 'Same resolver PID; 60 valid sampled answers; no-quorum retained each last record\n'
+
+cat >/tmp/default-upstream.conf <<DEFAULT
+host-record=$name,192.0.2.99
+host-record=wiki.socrat.alchemmist.xyz,192.0.2.10
+host-record=child.$name,192.0.2.11
+DEFAULT
+start 15356 /tmp/default-upstream.conf
+cat >/tmp/native-forwarder.conf <<FORWARD
+cache-size=0
+server=127.0.0.1#15356
+server=/$name/127.0.0.1#15355
+server=/*.$name/#
+FORWARD
+start 53 /tmp/native-forwarder.conf
+printf 'nameserver 127.0.0.1\noptions timeout:1 attempts:1\n' >/etc/resolv.conf
+native_check() {
+  python3 - "$1" "$2" <<'PY'
+import socket, sys
+name, expected = sys.argv[1:]
+try:
+    answers = {r[4][0] for r in socket.getaddrinfo(name, 16443, socket.AF_INET, socket.SOCK_STREAM)}
+except socket.gaierror:
+    answers = set()
+assert answers == ({expected} if expected else set()), (name, answers)
+PY
+}
+native_check "$name" 10.250.0.1
+native_check "child.$name" 192.0.2.11
+native_check wiki.socrat.alchemmist.xyz 192.0.2.10
+kill "$reload_pid"; wait "$reload_pid" || :
+native_check "$name" ''
+native_check wiki.socrat.alchemmist.xyz 192.0.2.10
+printf 'Native lookup: exact API private; sibling and child unchanged; no public fallback on loss\n'
