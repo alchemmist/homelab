@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Private namespace fixture: exercise the native eight-socket owner and tunnel."""
 
 import contextlib

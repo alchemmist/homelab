@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Read two local etcd metric samples; no benchmark writes, raw peer IDs or credentials."""
 
 import json

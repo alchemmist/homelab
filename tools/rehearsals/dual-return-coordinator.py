@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Disposable protocol-only exercise with actual NL/Moscow clients and forced SSH roles."""
 
 import contextlib

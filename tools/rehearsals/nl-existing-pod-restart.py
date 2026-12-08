@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Prove why Pod CREATE admission alone cannot fence a previously admitted writer.
 
 Stop exactly the sampled synthetic container, never the

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Read-only mount scope inventory. Never persist or print whole workload specifications."""
 
 import collections

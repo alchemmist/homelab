@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Disposable Linux mount+network namespace test of the actual C admission gate."""
 
 import contextlib
