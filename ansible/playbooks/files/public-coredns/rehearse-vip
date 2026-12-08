@@ -28,12 +28,17 @@ for node in 1 2; do
     pids+=("$!")
     declare "ns${node}=$!"
     pid=$!
+    child_ns=
     for _ in {1..50}; do
-        child_ns=$(readlink "/proc/${pid}/ns/net")
+        child_ns=$(readlink "/proc/${pid}/ns/net") || {
+            printf 'namespace helper %s vanished before setup\n' "${pid}" >&2
+            exit 1
+        }
         [[ ${child_ns} != "${parent_ns}" ]] && break
         sleep 0.1
     done
-    [[ ${child_ns} != "${parent_ns}" ]]
+    [[ -n ${child_ns} && ${child_ns} != "${parent_ns}" ]]
+    kill -0 "${pid}"
     ip link add "obs${node}" type veth peer name eth0 netns "${pid}"
     ip addr add "198.51.100.$((node*4+1))/30" dev "obs${node}"
     ip link set "obs${node}" up
