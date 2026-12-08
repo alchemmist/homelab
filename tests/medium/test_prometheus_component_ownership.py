@@ -461,6 +461,9 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
     """Test behavior for test_disjoint_complete_payload_identical_handoff."""
     fixture = json.loads((ROOT / "tests/fixtures/prometheus-service-handoff.json").read_text())
     rescue = json.loads((ROOT / "tests/fixtures/metrics-rescue-extension.json").read_text())
+    assert set(rescue).isdisjoint(fixture)
+    assert JOB_FAILURES_KEY not in rescue
+    assert "ConfigMap/cattle-monitoring-system/software-update-otel" not in rescue
     actual = {}
     all_owners = {}
     for name in COMPONENTS:
