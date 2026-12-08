@@ -16,14 +16,17 @@ class N8nS3BinaryData(unittest.TestCase):
     """Prove the reconciler and chart wiring stay within the runbook shape."""
 
     def test_script_compiles_and_is_offline_shaped(self) -> None:
-        """The reconciler parses, never prints secrets and stays explicit-apply."""
+        """The reconciler parses, never prints secrets and stays explicit-apply.
+
+        CLI args come from argparse only; credentials reach mc
+        through stdin.
+        """
         tree = ast.parse(SCRIPT.read_text())
         funcs = {n.name for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef,))}
         assert {"main", "run", "render_secret", "require_private_bucket"} <= funcs
         source = SCRIPT.read_text()
         assert "--apply" in source
         assert "print" in source
-        # CLI args come from argparse only; credentials reach mc through stdin.
         assert "sys.argv" not in source
         assert "stdin=(access + " in source
         subprocess.run(
@@ -31,7 +34,11 @@ class N8nS3BinaryData(unittest.TestCase):
         )
 
     def test_policy_is_readonly_bucket_scoped(self) -> None:
-        """The pinned policy only reads and writes objects inside the bucket."""
+        """The pinned policy only reads and writes objects inside the bucket.
+
+        n8n's startup checkConnection needs HeadBucket/
+        ListBucket on the bucket.
+        """
         import importlib.util
 
         spec = importlib.util.spec_from_file_location("n8n_objectstore", SCRIPT)
@@ -40,7 +47,6 @@ class N8nS3BinaryData(unittest.TestCase):
         policy = module.IDENTITY_POLICY
         assert policy["Statement"][0]["Action"] == ["s3:GetObject", "s3:PutObject"]
         assert policy["Statement"][0]["Resource"] == ["arn:aws:s3:::n8n-binary/*"]
-        # n8n's startup checkConnection needs HeadBucket/ListBucket on the bucket.
         assert policy["Statement"][1]["Action"] == ["s3:ListBucket"]
         assert policy["Statement"][1]["Resource"] == ["arn:aws:s3:::n8n-binary"]
         assert len(policy["Statement"]) == 2
