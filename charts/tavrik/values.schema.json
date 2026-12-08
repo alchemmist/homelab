@@ -419,7 +419,8 @@
         "enabled",
         "secretName",
         "storage",
-        "image"
+        "image",
+        "clientEnabled"
       ],
       "additionalProperties": false,
       "properties": {
@@ -450,6 +451,9 @@
               "pattern": "^sha256:[a-f0-9]{64}$"
             }
           }
+        },
+        "clientEnabled": {
+          "type": "boolean"
         }
       }
     }
@@ -529,6 +533,36 @@
             "properties": {
               "allowPlainLdapOverVpn": {
                 "const": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "smb": {
+            "properties": {
+              "clientEnabled": {
+                "const": true
+              }
+            },
+            "required": [
+              "clientEnabled"
+            ]
+          }
+        },
+        "required": [
+          "smb"
+        ]
+      },
+      "then": {
+        "properties": {
+          "smb": {
+            "properties": {
+              "enabled": {
+                "const": true
               }
             }
           }

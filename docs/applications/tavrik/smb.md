@@ -30,8 +30,8 @@ No cluster writes or application storage migration are part of this PR.
 
 Endpoint: `//tavrik-smb.tavrik.svc.cluster.local/photos`, TCP 445, user `tavrik`.
 The password must be a nonempty single-line random value, delivered privately.
-Only the Samba pod mounts it. The web application is not yet an SMB client;
-adding its adapter and credentials is a separate application change.
+With `smb.clientEnabled: false`, only the Samba pod mounts it. Enabling the
+reviewed application adapter also mounts it in the backend, as described below.
 
 For an operator-authorized client pod use both labels
 `app.kubernetes.io/instance=tavrik` and
@@ -91,3 +91,25 @@ After reconciliation, verify the mounted claim, authenticated write/read and
 replacement persistence from an allowed test pod; repeat access from an unrelated
 namespace and an unlabelled Tavrik pod and require denial. Inspect capacity and
 permissions. A Healthy Deployment alone is not storage acceptance.
+
+## Application client activation
+
+After the application release containing the synchronous SMB adapter passes CI
+and review, `smb.clientEnabled` connects the backend to this share. The default
+is false. Activation keeps the existing local photo/runtime PVCs and mounts only
+the password key of the existing SMB Secret into the backend, read-only, with
+mode 0440 and the web pod's fsGroup 10001. Frontend, VPN and migration containers
+must not receive this credential.
+
+Acceptance: the rendered backend selects SMB, reaches the internal Service on
+TCP 445, reads the password by file path and keeps the existing local photo root.
+The client timeout is five seconds and backend and frontend readiness allow ten seconds for the
+probe; liveness remains independent of SMB. Enabling the client requires the
+SMB service to be enabled. Do not merge activation until the reviewed application
+image has been published and its migration has reconciled.
+
+The application stores the destination identity with each photo set. Retain the
+SMB configuration and volume after writing real sets. Switching the backend back
+to the old local-only image or disabling client selection makes those sets
+unavailable; it is not a data-preserving rollback. Preserve both archives and use
+a reviewed access/migration plan if reverting after SMB writes.
