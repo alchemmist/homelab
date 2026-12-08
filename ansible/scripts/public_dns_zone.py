@@ -66,19 +66,26 @@ SELF_IP_BY_NODE = {
 SELF_IP_ONLY = {"sync.socrat"}
 SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
+KOSM_WILDCARD = "*.apps.socrat"
+
+
+def managed_web_owners(cohort):
+    """Validate managed owner names without introducing self-IP fallbacks."""
+    owners = cohort.split(",") if cohort else []
+    allowed = SELF_IP_OWNERS | {KOSM_WILDCARD}
+    if len(set(owners)) != len(owners) or not set(owners) <= allowed:
+        raise ValueError("Invalid unmanaged/duplicate public web owner")
+    return owners
+
 
 def local_web_answers(cohort, node):
     """Default/unset is the original publisher, including Monori's regional policy."""
-    if not cohort:
+    owners = managed_web_owners(cohort)
+    if not owners:
         return None
-    owners = cohort.split(",")
-    if (
-        node not in SELF_IP_BY_NODE
-        or len(set(owners)) != len(owners)
-        or not set(owners) <= SELF_IP_OWNERS
-    ):
-        raise ValueError("Invalid authority or unmanaged/duplicate self-IP owner")
-    return dict.fromkeys(owners, SELF_IP_BY_NODE[node])
+    if node not in SELF_IP_BY_NODE:
+        raise ValueError("Invalid public web authority")
+    return dict.fromkeys((owner for owner in owners if owner != KOSM_WILDCARD), SELF_IP_BY_NODE[node])
 
 
 # Names that have a single published address and must not move.
@@ -259,18 +266,18 @@ def main() -> None:
     )
     parser.add_argument("--private-gui-dns01", action="store_true")
     args = parser.parse_args()
-    overrides = local_web_answers(
-        os.environ.get("PUBLIC_DNS_SELF_IP_OWNERS", ""), socket.gethostname()
-    )
+    cohort = os.environ.get("PUBLIC_DNS_SELF_IP_OWNERS", "")
+    owners = managed_web_owners(cohort)
+    overrides = local_web_answers(cohort, socket.gethostname())
     selection = os.environ.get("PUBLIC_DNS_WISHLIST_SITE")
     if selection is not None:
         if not overrides or "wishlist" not in overrides:
             raise ValueError("Wishlist must belong to the managed cohort")
         overrides["wishlist"] = {"home": HOME, "moscow": MOSCOW, "nl": VPS}[selection]
-    if overrides and Path("/var/lib/public-web-priority/enabled").is_file():
+    if owners and Path("/var/lib/public-web-priority/enabled").is_file():
         from public_web_priority_fetch import answers
 
-        overrides = answers(overrides, overrides)
+        overrides = answers(overrides or {}, owners)
     home_up = (
         True
         if args.assume_home == "up"

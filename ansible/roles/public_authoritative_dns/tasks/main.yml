@@ -6,7 +6,8 @@
       - (public_dns_self_ip_owners | type_debug) == 'list'
       - public_dns_self_ip_owners | unique | length == public_dns_self_ip_owners | length
       - >-
-        public_dns_self_ip_owners | select('match', '^(?:@|[a-z0-9-]+(?:[.][a-z0-9-]+)*)$') |
+        public_dns_self_ip_owners |
+        select('match', '^(?:@|[*][.]apps[.]socrat|[a-z0-9-]+(?:[.][a-z0-9-]+)*)$') |
         list | length == public_dns_self_ip_owners | length
       - inventory_hostname in public_dns_listen
       - inventory_hostname in public_dns_local_probe or inventory_hostname == 'socrat-2'

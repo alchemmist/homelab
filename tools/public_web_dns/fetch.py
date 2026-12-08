@@ -9,6 +9,13 @@ def answers(local, owners):
     base = Path("/var/lib/public-web-priority")
     cache = base / "sites.json"
     ips = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
+    def validate(raw):
+        """Keep unknown owners and unknown site values out of the zone."""
+        data = json.loads(raw)
+        if not isinstance(data, dict) or set(data) != set(owners) or not all(v in ips for v in data.values()):
+            raise ValueError("Invalid owner or site")
+        return data
+
     try:
         raw = subprocess.check_output(
             [
@@ -34,14 +41,13 @@ def answers(local, owners):
             ],
             timeout=4,
         )
-        sites = json.loads(raw)
-        if set(sites) != set(owners) or not all(v in ips for v in sites.values()):
-            raise ValueError("Invalid owner or site")
+        sites = validate(raw)
         tmp = cache.with_suffix(".tmp")
         tmp.write_bytes(raw)
         tmp.replace(cache)
     except (subprocess.SubprocessError, ValueError, OSError, TypeError):
-        if not cache.exists():
+        try:
+            sites = validate(cache.read_bytes())
+        except (ValueError, OSError, TypeError):
             return local
-        sites = json.loads(cache.read_text())
     return {name: ips[sites[name]] for name in owners}

@@ -23,3 +23,26 @@ ansible-playbook playbooks/public-web-priority.yml --ask-become-pass
 For a single non-Moscow replacement use `--tags writers --limit socrat-1` (substitute the actual writer). The writer play still delegates its read-only grant to Moscow. After a Moscow rebuild, run the **full** play: restoring the selector alone neither repins its host key nor restores all four reader grants. Reader private keys never leave their writer; existing identities, caches and original backups are retained. The grant permits only reading `sites.json`, not a shell or forwarding. When retiring a disk/host, revoke that retired reader's exact public key on Moscow; do not clear `authorized_keys` or revoke other writers.
 
 The play refuses an unexpected renderer or cohort, fetches and validates the whole decision before activation, and applies writers one at a time. If a node fails, stop and inspect its refresh service before retrying. No Knot or network restart is required. After applying, compare all authority answers with the selector snapshot using `verify.py`; a successful systemd job alone does not prove DNS convergence.
+
+## Stage the Kosm sandbox wildcard
+
+`*.apps.socrat` is an optional managed owner. The publisher probes the
+reserved Kosm API hostname `kosm.apps.socrat.alchemmist.xyz` on each entrance
+in the usual order and records the winner. The wildcard has no static or
+self-IP fallback. A writer can emit it only from a valid current or cached
+managed decision for the configured cohort.
+
+Before adding `*.apps.socrat` to the managed inventory, configure one-label
+SNI routing for the suffix on the eligible entrances. Forward it to the same
+sandbox ingress, with a trusted DNS-01 wildcard certificate covering the
+suffix. Confirm the API canary gives the expected HTTPS response and a second
+hostname, such as the test app, goes to its own route with valid TLS on every
+eligible entrance. Test an unrelated hostname as well to confirm the routing
+rule is scoped to the sandbox.
+
+Activate the cohort change only after these checks pass. Roll out the
+publisher and writer configuration together using the managed DNS procedure.
+Verify the wildcard record, a synthesized service name, and a pre-existing
+exact name at all authorities. The wildcard must retain its last decision
+when every probe fails, and must stay absent if no decision has ever passed.
+Existing exact records take precedence over a wildcard answer.

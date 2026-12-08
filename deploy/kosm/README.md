@@ -68,6 +68,8 @@ managed wildcard `*.apps.socrat.alchemmist.xyz` only after a common sandbox
 route and canary pass TLS and backend checks on each eligible entrance.
 Provision the wildcard certificate with DNS-01 for the shared ingress.
 Kosm already derives each host from `service.name` in the repo manifest.
-New services use the managed wildcard and do not require individual DNS
+The DNS selector supports this opt-in owner and probes the reserved Kosm API
+hostname. Keep the owner out of the production cohort until the shared
+entrance passes admission. New services then require no individual DNS
 records or Homelab pull requests. Keep exact-name overrides available for
 infrastructure hosts.
