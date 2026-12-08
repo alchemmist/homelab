@@ -69,7 +69,11 @@ class WaitCodeContract(unittest.TestCase):
     def test_real_javascript_retains_fences_deadlines_and_unsafe_failure_rejection(
         self,
     ) -> None:
-        """Verify the real consumer runtime rejects drifted contracts."""
+        """Verify the real consumer runtime rejects drifted contracts.
+
+        The route node goes through the reviewed subprocess
+        dispatcher on a resolved path.
+        """
         workflow = json.loads((ROOT / "integrations/n8n/triage-workflow.json").read_text())
         code = next(
             n["parameters"]["jsCode"]
@@ -111,7 +115,6 @@ assert.throws(()=>run({...base,status:'complete',stage:'match',
  outcome:'complete'}),/INVALID_SPI_TERMINAL_OUTCOME/);
 console.log('all producer codes and negative contract guards verified');
 """
-        # Route node through the reviewed subprocess dispatcher on a resolved path.
         node = shutil.which("node")
         assert node is not None
         runner.command(
