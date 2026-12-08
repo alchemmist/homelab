@@ -3,53 +3,60 @@ set -euo pipefail
 bin=$(realpath "${1:?pass the verified CoreDNS executable}")
 start=$(realpath "$(dirname "$0")/start-on-address")
 if [[ ${2:-} != isolated ]]; then
-    exec unshare --user --map-root-user --net "$0" "$bin" isolated
+    exec unshare --user --map-root-user --net "$0" "${bin}" isolated
 fi
-[[ $(ip -o link show | wc -l) -eq 1 && -e /sys/class/net/lo ]]
+link_count=$(ip -o link show | wc -l)
+[[ ${link_count} -eq 1 && -e /sys/class/net/lo ]]
 work=$(mktemp -d)
 pids=()
 cleanup() {
-    for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+    for pid in "${pids[@]}"; do kill "${pid}" 2>/dev/null || true; done
     wait || true
-    rm -rf "$work"
+    rm -rf "${work}"
 }
 trap cleanup EXIT
-cd "$work"
+cd "${work}"
 vip=192.0.2.53
 ip link set lo up
 for node in 1 2; do
     unshare --net sleep 180 &
     pids+=("$!")
-    declare "ns$node=$!"
+    declare "ns${node}=$!"
     pid=$!
+    parent_ns=$(readlink /proc/self/ns/net)
     for _ in {1..50}; do
-        [[ $(readlink "/proc/$pid/ns/net") != "$(readlink /proc/self/ns/net)" ]] && break
+        child_ns=$(readlink "/proc/${pid}/ns/net")
+        [[ ${child_ns} != "${parent_ns}" ]] && break
         sleep 0.1
     done
-    [[ $(readlink "/proc/$pid/ns/net") != "$(readlink /proc/self/ns/net)" ]]
-    ip link add "obs$node" type veth peer name eth0 netns "$pid"
-    ip addr add "198.51.100.$((node*4+1))/30" dev "obs$node"
-    ip link set "obs$node" up
-    nsenter -t "$pid" -n ip link set lo up
-    nsenter -t "$pid" -n ip link set eth0 up
-    nsenter -t "$pid" -n ip addr add "198.51.100.$((node*4+2))/30" dev eth0
-    printf 'example.test:1053 {\n bind %s\n file %s/example.zone\n}\n' "$vip" "$work" > Corefile
-    printf '$ORIGIN example.test.\n$TTL 60\n@ IN SOA ns hostmaster 1 60 60 3600 60\n@ IN NS ns\nns IN A %s\n' "$vip" > example.zone
-    nsenter -t "$pid" -n "$start" "$vip" "$bin" -conf "$work/Corefile" >"server$node.log" 2>&1 &
+    [[ ${child_ns} != "${parent_ns}" ]]
+    ip link add "obs${node}" type veth peer name eth0 netns "${pid}"
+    ip addr add "198.51.100.$((node*4+1))/30" dev "obs${node}"
+    ip link set "obs${node}" up
+    nsenter -t "${pid}" -n ip link set lo up
+    nsenter -t "${pid}" -n ip link set eth0 up
+    nsenter -t "${pid}" -n ip addr add "198.51.100.$((node*4+2))/30" dev eth0
+    printf 'example.test:1053 {\n bind %s\n file %s/example.zone\n}\n' "${vip}" "${work}" > Corefile
+    printf "\$ORIGIN example.test.\n\$TTL 60\n@ IN SOA ns hostmaster 1 60 60 3600 60\n@ IN NS ns\nns IN A %s\n" "${vip}" > example.zone
+    nsenter -t "${pid}" -n "${start}" "${vip}" "${bin}" -conf "${work}/Corefile" >"server${node}.log" 2>&1 &
     pids+=("$!")
 done
-answer() {
-    dig +tries=1 +time=1 +norecurse +short "$1" @"$vip" -p 1053 ns.example.test A
-}
 for node in 1 2 1; do
-    ns=ns$node
-    ip route replace "$vip/32" via "198.51.100.$((node*4+2))" dev "obs$node"
-    nsenter -t "${!ns}" -n ip address add "$vip/32" dev eth0
+    dig_args=( +tries=1 +time=1 +norecurse +short @"${vip}" -p 1053 ns.example.test A)
+    ns=ns${node}
+    ip route replace "${vip}/32" via "198.51.100.$((node*4+2))" dev "obs${node}"
+    nsenter -t "${!ns}" -n ip address add "${vip}/32" dev eth0
     for proto in +tcp +notcp; do
-        for _ in {1..5}; do [[ $(answer "$proto") == "$vip" ]] && break; sleep 0.3; done
-        [[ $(answer "$proto") == "$vip" ]]
+        for _ in {1..5}; do
+            reply=$(dig "${proto}" "${dig_args[@]}") || reply=
+            [[ ${reply} == "${vip}" ]] && break
+            sleep 0.3
+        done
+        reply=$(dig "${proto}" "${dig_args[@]}")
+        [[ ${reply} == "${vip}" ]]
     done
-    nsenter -t "${!ns}" -n ip address del "$vip/32" dev eth0
-    if [[ $(answer +notcp) == "$vip" ]]; then exit 1; fi
-    printf 'owner %s: TCP and UDP answered while owning VIP, no answer after loss\n' "$node"
+    nsenter -t "${!ns}" -n ip address del "${vip}/32" dev eth0
+    reply=$(dig +notcp "${dig_args[@]}") || reply=
+    if [[ ${reply} == "${vip}" ]]; then exit 1; fi
+    printf 'owner %s: TCP and UDP answered while owning VIP, no answer after loss\n' "${node}"
 done

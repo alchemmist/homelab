@@ -19,9 +19,12 @@
           - ansible_limit is defined
           - ansible_play_hosts_all | length == 1
           - ansible_facts.architecture in artifacts
+    - name: Gather service state
+      ansible.builtin.service_facts: {}
     - name: Require an active authoritative server before staging
-      ansible.builtin.command: systemctl is-active knot.service
-      changed_when: false
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services.get('knot.service', {}).get('state') == 'running'
     - name: Inspect the existing published zone
       ansible.builtin.stat:
         path: /var/lib/knot/alchemmist.xyz.zone
@@ -51,7 +54,7 @@
       notify: Restart shadow authority
     - name: Install the loopback-only zone configuration
       ansible.builtin.copy:
-        src: ../files/public-coredns/Corefile
+        src: "{{ playbook_dir | dirname }}/files/public-coredns/Corefile"
         dest: "{{ install_dir }}/Corefile"
         mode: "0644"
       notify: Restart shadow authority
