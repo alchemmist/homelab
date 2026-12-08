@@ -329,6 +329,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The etcd-wal-window rehearsal reads one member's local WAL fsync metrics on
+# the operator's own staging nodes and prints the folded window as JSON; the
+# host assert and the print are the extent of the operator-run evidence report,
+# exactly like the nl rehearsal reports.
+"tools/rehearsals/etcd-wal-window.py" = ["S101", "T201"]
+
 # The nl-fixture-prestart rehearsal replays the writer-retirement window proof
 # against one disposable fixture unit on the operator's staging node: its fixed
 # systemctl/nsenter/kubectl snapshot commands are the reviewed staging tooling
