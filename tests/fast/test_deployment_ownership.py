@@ -12,7 +12,11 @@ class DeploymentOwnership(unittest.TestCase):
     """Retired installers refuse before effects while Git-owned protections remain intact."""
 
     def test_retired_entrypoints_have_no_side_effect_or_followup_play(self) -> None:
-        """Verify retired entrypoints have no side effect or followup play."""
+        """Verify retired entrypoints have no side effect or followup play.
+
+        Playbooks stay single-document: no imports after a
+        failed play.
+        """
         for name in [
             "rancher",
             "litellm",
@@ -29,7 +33,7 @@ class DeploymentOwnership(unittest.TestCase):
         ]:
             with self.subTest(name=name):
                 plays = yaml.safe_load((ROOT / f"ansible/playbooks/{name}.yml").read_text())
-                assert len(plays) == 1  # No imports after a failed play.
+                assert len(plays) == 1
                 play = plays[0]
                 assert not play["gather_facts"]
                 assert not play["become"]
