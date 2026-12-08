@@ -54,3 +54,16 @@ def test_generated_recovery_shell_fails_before_network_without_run_identity() ->
     assert result.returncode != 0
     assert "GITHUB_REPOSITORY" in result.stderr
     assert "command not found" not in result.stderr
+
+
+def test_recovery_serializes_only_the_same_target_run() -> None:
+    """Duplicate commands cannot race recovery or cancel an active recovery job."""
+    generated = RepositoryGraph.open(ROOT).render()
+    publisher = next(
+        item for item in generated.files if item.path.name == "quality-graph-publish.yml"
+    )
+    job = yaml.safe_load(publisher.content)["jobs"]["recover"]
+    assert job["concurrency"] == {
+        "group": "quality-graph-recover-${{ needs.command.outputs.recovery-run }}",
+        "cancel-in-progress": False,
+    }

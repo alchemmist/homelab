@@ -54,6 +54,9 @@ jobs:
         with:
           operation: command
   recover:
+    concurrency:
+      group: quality-graph-recover-${{ needs.command.outputs.recovery-run }}
+      cancel-in-progress: false
     name: Recover removed node approval
     needs: command
     if: needs.command.outputs.recovery-run != ''

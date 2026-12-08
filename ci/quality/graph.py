@@ -46,8 +46,20 @@ def workflow_style(source: str) -> str:
 
 
 def workflow_shell_policy(source: str) -> str:
-    """Bind QG 0.2.7 recovery context explicitly without changing permissions or flow."""
+    """Serialize QG recovery and bind its context without changing permissions."""
     result = source
+    workflow = yaml.safe_load(source)
+    recover = workflow.get("jobs", {}).get("recover", {})
+    if recover.get("needs") == "command" and "concurrency" not in recover:
+        result = result.replace(
+            "  recover:\n",
+            "  recover:\n"
+            "    concurrency:\n"
+            "      group: quality-graph-recover-${{ needs.command.outputs.recovery-run }}\n"
+            "      cancel-in-progress: false\n",
+            1,
+        )
+    source = result
     required = ("GITHUB_REPOSITORY", "RUN_ID", "GH_TOKEN", "GITHUB_API_URL", "TITLES")
     local = ("api", "status", "avoided")
     for token in reversed(list(yaml.scan(source))):
