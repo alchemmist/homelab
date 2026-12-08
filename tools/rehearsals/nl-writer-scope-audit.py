@@ -3,19 +3,22 @@
 
 import collections
 import json
-from pathlib import PurePosixPath
 import subprocess
+from pathlib import PurePosixPath
+from typing import cast
 
 DB = PurePosixPath("/srv/x-ui-lab/db")
 
 
-def paths(spec):
-    volumes = {}
-    for vol in spec.get("volumes", []):
+def paths(spec: "dict[str, object]") -> "tuple[set[str], set[str]]":
+    """Collect the writable and read-only DB host path mounts of one pod spec."""
+    volumes: dict[str, str] = {}
+    for vol in cast("list[dict[str, object]]", spec.get("volumes", [])):
         if "hostPath" not in vol:
             continue
-        raw = vol["hostPath"]["path"]
+        raw = cast("str", cast("dict[str, object]", vol["hostPath"])["path"])
         path = PurePosixPath(raw)
+        volume = cast("str", vol["name"])
         if (
             path == DB
             or path in DB.parents
@@ -24,42 +27,51 @@ def paths(spec):
             or "//" in raw
             or any(x in (".", "..") for x in raw.split("/"))
         ):
-            volumes[vol["name"]] = raw
-    writable = set()
-    readonly = set()
+            volumes[volume] = raw
+    writable: set[str] = set()
+    readonly: set[str] = set()
     for key in ("containers", "initContainers", "ephemeralContainers"):
-        for c in spec.get(key, []):
-            for m in c.get("volumeMounts", []):
-                if m["name"] in volumes:
-                    (readonly if m.get("readOnly", False) else writable).add(
-                        volumes[m["name"]]
-                    )
+        for c in cast("list[dict[str, object]]", spec.get(key, [])):
+            for m in cast("list[dict[str, object]]", c.get("volumeMounts", [])):
+                mount = cast("str", m["name"])
+                if mount in volumes:
+                    (readonly if m.get("readOnly", False) else writable).add(volumes[mount])
     return writable, readonly
 
 
-def audit(resources):
-    counts = collections.Counter()
-    sites = collections.Counter()
-    writes = []
+def audit(resources: "list[dict[str, object]]") -> "dict[str, object]":
+    """Fold every workload spec into one mount-scope report."""
+    counts: collections.Counter[str] = collections.Counter()
+    sites: collections.Counter[str] = collections.Counter()
+    writes: list[tuple[str, str, str, str, list[str]]] = []
     for obj in resources:
-        kind = obj["kind"]
-        spec = obj["spec"]
-        meta = obj["metadata"]
+        kind = cast("str", obj["kind"])
+        spec = cast("dict[str, object]", obj["spec"])
+        meta = cast("dict[str, object]", obj["metadata"])
         if kind == "CronJob":
-            spec = spec["jobTemplate"]["spec"]
+            spec = cast("dict[str, object]", cast("dict[str, object]", spec["jobTemplate"])["spec"])
         if kind != "Pod":
-            spec = spec["template"]["spec"]
+            spec = cast("dict[str, object]", cast("dict[str, object]", spec["template"])["spec"])
         w, r = paths(spec)
         counts[kind] += 1
-        site = (
+        site = cast(
+            "str",
             spec.get("nodeName")
-            or spec.get("nodeSelector", {}).get("kubernetes.io/hostname")
-            or "(not pinned by name)"
+            or cast("dict[str, object]", spec.get("nodeSelector", {})).get("kubernetes.io/hostname")
+            or "(not pinned by name)",
         )
         if kind == "Pod":
             sites[site] += 1
         if w:
-            writes.append((kind, meta["namespace"], meta["name"], site, sorted(w)))
+            writes.append(
+                (
+                    kind,
+                    cast("str", meta["namespace"]),
+                    cast("str", meta["name"]),
+                    site,
+                    sorted(w),
+                )
+            )
         elif r:
             counts["readonly-only"] += 1
     return {

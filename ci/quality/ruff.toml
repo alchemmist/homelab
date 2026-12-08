@@ -329,6 +329,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The nl-writer-scope-audit rehearsal reads the live cluster through the
+# operator's reviewed kubectl context and prints the folded mount-scope JSON
+# as its whole report - fixed operator tooling, same rationale as the sibling
+# nl rehearsal programs.
+"tools/rehearsals/nl-writer-scope-audit.py" = ["S603", "S607", "T201"]
+
 # The socrat topology atlas is one reviewed offline render scene: a single
 # main() lays the whole atlas out in place with nested SVG helper closures
 # whose signatures spell the drawing facts (C901, PLR0912, PLR0913, PLR0915),
