@@ -46,9 +46,12 @@ spec:
         # it by name, and the probe below also uses the container's named port.
         # The sync image listens on 8010; syncHealthPort is pinned to 8010 in values.yaml.
         ports: [{ name: http, containerPort: {{ $.Values.syncHealthPort }} }]
-        # The same check upstream deploy/docker-compose.yml runs for `sync`; it was
-        # never ported to Kubernetes, so a sync pod that came back without its
-        # restored connector data had no probe to catch it.
+        # The same process-response check upstream deploy/docker-compose.yml runs
+        # for `sync`; it was never ported to Kubernetes, so a sync pod whose HTTP
+        # task stopped answering had no probe to catch it. This is not a restore
+        # check: the pinned image's /health returns {"ok": true} without looking at
+        # connector state, so it proves the listener answers, not that the restored
+        # data is intact.
         readinessProbe:
           httpGet: {path: {{ $.Values.syncHealthPath }}, port: {{ $.Values.syncHealthPort }}}
           initialDelaySeconds: {{ $.Values.syncInitialDelaySeconds }}

@@ -604,6 +604,38 @@ class StatefulBoundaries(unittest.TestCase):
                         # are derived from the candidate rather than pinned as literals:
                         # the sealed gate roots, and the release ServiceAccount the three
                         # workloads now bind instead of the namespace default account.
+                        #
+                        # Runtime probe contract added by this PR. The three
+                        # workloads each gained a readiness+liveness pair, so the
+                        # cutover manifest no longer matches the candidate until
+                        # this block runs. The probe dicts come from the candidate
+                        # render (never pinned as literals) and are checked
+                        # structurally, so a probe edit fails this test rather than
+                        # silently rerouting the Service or the listener.
+                        for _workload, _path, _want in (
+                            ("monori", ("tcpSocket", "port"), "http"),
+                            ("monori-back", ("httpGet", "path"), "/openapi.json"),
+                            ("monori-sync", ("httpGet", "path"), "/health"),
+                        ):
+                            expected_pod = _mapping(
+                                _mapping(
+                                    _mapping(expected[("Deployment", _workload)])["spec"]
+                                )["template"]
+                            )["spec"]
+                            current_pod = _mapping(
+                                _mapping(
+                                    _mapping(current[("Deployment", _workload)])["spec"]
+                                )["template"]
+                            )["spec"]
+                            expected_target = _mapping(_sequence(expected_pod["containers"])[0])
+                            current_source = _mapping(_sequence(current_pod["containers"])[0])
+                            for _kind in ("readinessProbe", "livenessProbe"):
+                                assert _kind in current_source, f"{_workload} lost {_kind}"
+                                probe = current_source[_kind]
+                                node = _mapping(probe[_path[0]])
+                                assert node[_path[1]] == _want, (_workload, _kind, probe)
+                                expected_target[_kind] = probe
+
                         expect_monori_hardening(
                             expected,
                             _text(values),
