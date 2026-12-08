@@ -79,7 +79,7 @@ The five transitional production witnesses (route matrix, client isolation,
 issued leaves, renewal and Syncthing browser) are inventoried by `graph`.
 They are **not PR checks**. Keep the 105-route and three 35-route receipts
 separate from candidate parity. A main push is not Argo rollout completion.
-The pinned provider (0.2.5) has no general post-deployment or cron check
+The pinned provider (0.2.7) has no general post-deployment or cron check
 projection. Its scheduled publisher processes publication commands, not
 production tests. Migrate those triggers before removing the witnesses;
 never dispatch them with production authority from untrusted PR code.
@@ -111,3 +111,21 @@ operational jobs in the root graph, generate the projection, verify an actual
 post-reconciliation revision and scheduled receipt, and only then retire the
 five trigger adapters and their inventory exceptions. Do not overload the
 release flow, weaken the renewal gate or label a push as a deployment receipt.
+
+
+### QG 0.2.7 recovery shell and reviewed bot render
+
+The repository renderer binds the recovery job's required GitHub environment
+with explicit parameter guards and braces its local shell variables before
+formatting. The generated job keeps the upstream permissions, trigger,
+conditional recovery and API calls. The shell gate also executes renderer
+regressions; generated workflows must still be produced with `make graph-generate`.
+This compatibility transformation is limited to the upstream 0.2.7 recovery block
+and becomes unnecessary when upstream emits a policy-compliant script.
+
+The native bot fixture's complete-render pin includes the reviewed main change
+`aca8dc54b`: the standalone Telegram path witness moved from socrat-3 to socrat-2
+and changed from Recreate to RollingUpdate with maxSurge 1/maxUnavailable 0.
+Ingress paths, Service routing and application containers were unchanged relative
+to the previously pinned source `32127f7c4`. The exact render pin was refreshed;
+a negative fixture still rejects unreviewed witness placement drift.

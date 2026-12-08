@@ -812,6 +812,13 @@ containers:
     image: "{{ $registry }}/{{ .Values.sidecar.image.repository }}:{{ .Values.sidecar.image.tag }}"
     {{- end }}
     imagePullPolicy: {{ .Values.sidecar.imagePullPolicy }}
+    {{- $dashProbe := default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe }}
+    {{- if and (hasKey .Values.sidecar.dashboards.env "HEALTH_PORT") .Values.sidecar.dashboards.env.HEALTH_PORT $dashProbe }}
+    ports:
+      - name: health
+        containerPort: {{ int .Values.sidecar.dashboards.env.HEALTH_PORT }}
+        protocol: TCP
+    {{- end }}
     env:
       {{- range $key, $value := .Values.sidecar.dashboards.env }}
       - name: "{{ $key }}"
@@ -913,13 +920,16 @@ containers:
       - name: REQ_RETRY_READ
         value: "{{ .Values.sidecar.dashboards.maxReadRetries }}"
       {{- end }}
-    {{- with .Values.sidecar.livenessProbe }}
+    {{- $dashHasHealthPort := and (hasKey .Values.sidecar.dashboards.env "HEALTH_PORT") .Values.sidecar.dashboards.env.HEALTH_PORT }}
+    {{- $liveness := default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe }}
+    {{- if and $dashHasHealthPort $liveness }}
     livenessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $liveness | nindent 6 }}
     {{- end }}
-    {{- with .Values.sidecar.readinessProbe }}
+    {{- $readiness := default .Values.sidecar.readinessProbe .Values.sidecar.dashboards.readinessProbe }}
+    {{- if and $dashHasHealthPort $readiness }}
     readinessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $readiness | nindent 6 }}
     {{- end }}
     {{- with .Values.sidecar.resources }}
     resources:
@@ -945,6 +955,13 @@ containers:
     image: "{{ $registry }}/{{ .Values.sidecar.image.repository }}:{{ .Values.sidecar.image.tag }}"
     {{- end }}
     imagePullPolicy: {{ .Values.sidecar.imagePullPolicy }}
+    {{- $dsProbe := default .Values.sidecar.livenessProbe .Values.sidecar.datasources.livenessProbe }}
+    {{- if and (hasKey .Values.sidecar.datasources.env "HEALTH_PORT") .Values.sidecar.datasources.env.HEALTH_PORT $dsProbe }}
+    ports:
+      - name: health
+        containerPort: {{ int .Values.sidecar.datasources.env.HEALTH_PORT }}
+        protocol: TCP
+    {{- end }}
     env:
       {{- range $key, $value := .Values.sidecar.datasources.env }}
       - name: "{{ $key }}"
@@ -1042,13 +1059,16 @@ containers:
       - name: REQ_RETRY_READ
         value: "{{ .Values.sidecar.datasources.maxReadRetries }}"
       {{- end }}
-    {{- with .Values.sidecar.livenessProbe }}
+    {{- $dsHasHealthPort := and (hasKey .Values.sidecar.datasources.env "HEALTH_PORT") .Values.sidecar.datasources.env.HEALTH_PORT }}
+    {{- $liveness := default .Values.sidecar.livenessProbe .Values.sidecar.datasources.livenessProbe }}
+    {{- if and $dsHasHealthPort $liveness }}
     livenessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $liveness | nindent 6 }}
     {{- end }}
-    {{- with .Values.sidecar.readinessProbe }}
+    {{- $readiness := default .Values.sidecar.readinessProbe .Values.sidecar.datasources.readinessProbe }}
+    {{- if and $dsHasHealthPort $readiness }}
     readinessProbe:
-      {{- toYaml . | nindent 6 }}
+      {{- toYaml $readiness | nindent 6 }}
     {{- end }}
     {{- with .Values.sidecar.resources }}
     resources:

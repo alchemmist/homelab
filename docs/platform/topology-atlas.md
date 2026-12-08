@@ -1,6 +1,6 @@
 # Maintaining the Socrat topology atlas
 
-The [atlas](socrat-topology.svg) shows the intended topology in Git, not a live health check. The root README embeds the same file. Edit the [Python renderer](../../tools/docs/render_topology.py) or the owning manifest, not the generated SVG. No cluster access, credentials, browser or Graphviz installation is required to build it.
+The [atlas](socrat-topology.svg) shows the intended topology in Git, not a live health check. Edit the [Python renderer](../../scripts/render_topology.py) or the owning manifest, not the generated SVG. No cluster access, credentials, browser or Graphviz installation is required to build it.
 
 ## Rebuild and check
 
@@ -8,7 +8,7 @@ From the repository root, using the project's locked Python environment:
 
 ```sh
 uv sync --locked --group dev  # first-time setup; installs PyYAML
-.venv/bin/python tools/docs/render_topology.py
+.venv/bin/python scripts/render_topology.py
 ```
 
 The renderer validates XML before writing `docs/platform/socrat-topology.svg`. Open that file in a browser. Check both the full poster and individual panels at 100%: wires should end at their ports, labels must fit, and the final namespace row should remain above the footer. Stage the generated file, then rerun the renderer and use `git diff --exit-code -- docs/platform/socrat-topology.svg` to check reproducibility against the index.

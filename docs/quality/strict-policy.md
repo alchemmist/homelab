@@ -87,3 +87,10 @@ Secret matches still pass only on an exact id, path, and rule in `ci/quality/sec
 ## What this commit does not do
 
 Source cleanup is not done. Downstream partitions still own `scripts`, `tests`, `ansible`, `manifests`/`services`, and `tools`/`workflows`. Kind acceptance, native reports, and the curated pytest suites stay in place. A strict lint or schema result is not production acceptance.
+
+The QG 0.2.7 recovery job is serialized by its authorized target run ID without
+cancelling active recovery. The repository renderer adds that job-local bound and
+explicit required shell variables. Independent review verified the pinned action's
+role authorization, API-bound current PR/run identity, trusted declarations and
+artifact provenance before refreshing the exact publisher hash. The existing
+single-finding identity/path/rule restriction and byte-change rejection remain.

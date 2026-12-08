@@ -8,21 +8,32 @@ hostPath: /srv/monori
 secretName: monori-env
 oidc:
   enabled: false
+# Health wiring, matching upstream deploy/docker-compose.yml wherever the image
+# actually exposes a health route. See charts/monori/templates/deployment.yaml.
+backHealthPath: /openapi.json
+backHealthPort: 8000
+backInitialDelaySeconds: 15
+syncHealthPath: /health
+# syncHealthPort is the connector listener port, must match the sync image.
+syncHealthPort: 8010
+syncInitialDelaySeconds: 10
+# front ships no health route at all, so it only gets a TCP probe on the http-named port.
+frontInitialDelaySeconds: 5
 images:
   front:
     repository: harbor.socrat.alchemmist.xyz/homelab/monori
-    tag: 488a419fe01797baa4e66b38b37157ae5bc3144d
-    digest: sha256:a4b221602cb02f0750da35c2c2aff35e976a2ff11311cc3858ff1e6a5dcd91c5
+    tag: 7b2c131036888232cdd014229402616abef2df9b
+    digest: sha256:f84c00a6b726817e7018ed4159e56f3a6a87d3cf845b14faaf3313c71af344ad
     fallback: ghcr.io/alchemmist/homelab-monori-front:latest
   back:
     repository: harbor.socrat.alchemmist.xyz/homelab/monori
-    tag: 488a419fe01797baa4e66b38b37157ae5bc3144d
-    digest: sha256:9cea0d991428e9bdbdfc27dd88da311b94a245bbf6734aee0755893e10c3197b
+    tag: 7b2c131036888232cdd014229402616abef2df9b
+    digest: sha256:04550b70144e64190d48696fe1a40e6a60c2513800051365fd02c7ddb725db8b
     fallback: ghcr.io/alchemmist/homelab-monori-back:latest
   sync:
     repository: harbor.socrat.alchemmist.xyz/homelab/monori
-    tag: 488a419fe01797baa4e66b38b37157ae5bc3144d
-    digest: sha256:b0fe09b019614f8e37b7bb9dc154a2b3ca27a859e0bc3c0a6287cf98e309ad63
+    tag: 7b2c131036888232cdd014229402616abef2df9b
+    digest: sha256:e197f352f3df16ea84d601b6d1447d88d5ec3cdfb81019cdbcd930e6bdef6e37
     fallback: ghcr.io/alchemmist/homelab-monori-sync:latest
 
 imagePullSecrets:
