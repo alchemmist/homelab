@@ -55,10 +55,10 @@ def test_invalid_identities(owner: object) -> None:
 
 @pytest.mark.parametrize("key", [("TCP", 80), ("tcp", 80.0), ("udp", True), ("tcp", 0)])
 def test_invalid_extra_tuple(key: object) -> None:
+    """Reject an invalid extra socket tuple even on otherwise-good rows."""
     evidence: dict[object, object] = dict(snapshot(None))
     evidence.pop(key, None)
     evidence[key] = frozenset()
-    # An invalid extra socket tuple must be rejected even on otherwise-good rows.
     with pytest.raises(ValueError, match="Invalid socket tuple"):
         require_owner(cast("dict[tuple[str, int], frozenset[str]]", evidence), None)
 
