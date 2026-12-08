@@ -64,5 +64,7 @@ def answers(local, owners):
             except (ValueError, OSError):
                 continue
         else:
+            if "*.apps.socrat" in owners and (cache.exists() or verified.exists()):
+                raise ValueError("Both managed DNS snapshots are invalid; retaining the existing zone") from None
             return local
     return {name: ips[sites[name]] for name in owners}

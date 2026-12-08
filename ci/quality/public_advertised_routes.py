@@ -121,10 +121,14 @@ JSON_FIELDS = {
 }
 KOSM_PILOT = {
     "kosm.apps.socrat.alchemmist.xyz": "/healthz",
+    "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz": "/healthz",
     "hello.apps.socrat.alchemmist.xyz": "/",
 }
 KOSM_RESPONSES = {
     ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz", "/healthz"): (
+        b"204", b"", b""
+    ),
     ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
 }
 
