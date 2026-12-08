@@ -91,7 +91,11 @@ def make_audit(audit: "dict[str, object]") -> "type":
 
 
 def run() -> None:
-    """Prove the same native SDK instance reloads a rotated client leaf."""
+    """Prove the same native SDK instance reloads a rotated client leaf.
+
+    The provider, exporter and session are not recreated between
+    batches.
+    """
     logging.disable(logging.CRITICAL)
     require(
         os.environ.get("OTEL_EXPORTER_OTLP_HEADERS", "").lower() == "connection=close",
@@ -182,7 +186,6 @@ def run() -> None:
             }
         )
         new = await_projected_leaf(previous=old)
-        # The provider/exporter/session was not recreated between batches.
         completion()
         require(
             new in loaded
