@@ -153,3 +153,8 @@ pins, database credentials, storage and public hostname unchanged in this
 activation change. Automatic reconciliation does not establish VPN/LDAP/BI or
 backup/restore acceptance. Schema changes must still follow the migration
 compatibility and coordinated rollback rules above.
+
+## Test SMB storage
+
+The optional [test SMB share](smb.md) runs inside this Application with its own
+retained volume. It does not switch the existing photo-storage backend.

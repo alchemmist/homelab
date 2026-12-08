@@ -15,6 +15,7 @@ rancherPolicyProxy:
 # Observer RBAC enabled; admission opens only through guarded native bootstrap.
 observerAccess:
   enabled: true
+  privateEntranceServiceIP: 10.43.25.232
   group: homelab-observer
   cluster: local
 ...
