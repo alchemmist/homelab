@@ -19,6 +19,7 @@ MAX_IDENTICAL_FAILURES = 3
 REPEAT_PERIODS = (1, 2, 3)
 REPEAT_CYCLES = 3
 REPEAT_HISTORY = 64
+MAX_TRACKED_FAILURES = 128
 REPEAT_WARN_MESSAGE = "This exact terminal call sequence was already executed {cycles} times in a row with identical arguments, so this call was not run again. Repeating it further will stop the response. Verify the current state with a different command, or summarize your findings and finish."
 REPEAT_STOP_MESSAGE = "Stopped repeated identical terminal calls. Your conversation and files are preserved. The identical call is repeated without progress; describe the current state and finish, or continue with a genuinely different action."
 NO_PROGRESS_HISTORY = 9
@@ -58,6 +59,7 @@ Executor = Callable[[object, Metadata, object, dict[str, object]], Awaitable[obj
 
 
 async def bounded_fetch(params: dict[str, str]) -> str | dict[str, str]:
+    """Fetch one URL through the isolated worker with the reviewed timeout."""
     try:
         process = await asyncio.create_subprocess_exec(
             sys.executable,
@@ -81,7 +83,6 @@ async def bounded_fetch(params: dict[str, str]) -> str | dict[str, str]:
             return {
                 "error": "fetch_url could not load the page (network error, timeout, or empty response). Try another source."
             }
-        return result
     except TimeoutError:
         return {
             "error": f"fetch_url exceeded its {FETCH_TIMEOUT_SECONDS}-second deadline. Try another source; do not repeatedly retry this URL."
@@ -93,9 +94,11 @@ async def bounded_fetch(params: dict[str, str]) -> str | dict[str, str]:
             with contextlib.suppress(ProcessLookupError):
                 process.kill()
         await process.wait()
+    return result
 
 
 def validation_problem(params: object, schema: Schema) -> str | None:
+    """Summarize the first schema violations of a tool call, if any."""
     try:
         errors = list(islice(Draft202012Validator(schema).iter_errors(params), 4))
     except Exception:
@@ -106,7 +109,9 @@ def validation_problem(params: object, schema: Schema) -> str | None:
     for error in errors[:4]:
         path = ".".join(str(part) for part in error.absolute_path) or "arguments"
         if error.validator == "required":
-            missing = [key for key in error.validator_value if key not in error.instance]
+            required = cast("list[object]", error.validator_value)
+            instance = cast("dict[object, object]", error.instance)
+            missing = [str(key) for key in required if key not in instance]
             detail = "missing required fields: " + ", ".join(missing)
         elif error.validator == "type":
             detail = "expected type " + str(error.validator_value)
@@ -119,6 +124,7 @@ def validation_problem(params: object, schema: Schema) -> str | None:
 def repeated_period(
     fingerprints: list[str], periods: Iterable[int] = REPEAT_PERIODS, cycles: int = REPEAT_CYCLES
 ) -> int | None:
+    """Detect the repeating period of recent identical fingerprints, if any."""
     for period in periods:
         need = period * cycles
         if len(fingerprints) >= need and fingerprints[-need:] == fingerprints[-period:] * cycles:
@@ -127,10 +133,11 @@ def repeated_period(
 
 
 def record_failure(metadata: Metadata, name: str, arguments: str, problem: str) -> dict[str, str]:
+    """Record one invalid call and return the guard response for it."""
     state = guard_state(metadata)
     fingerprint = hashlib.sha256((name + "\n" + arguments).encode()).hexdigest()
     failures = state["failures"]
-    if len(failures) >= 128 and fingerprint not in failures:
+    if len(failures) >= MAX_TRACKED_FAILURES and fingerprint not in failures:
         failures.pop(next(iter(failures)))
     count = failures.get(fingerprint, 0) + 1
     failures[fingerprint] = count
@@ -149,6 +156,7 @@ def record_failure(metadata: Metadata, name: str, arguments: str, problem: str) 
 
 
 def guard_state(metadata: Metadata) -> GuardState:
+    """Return the guard state record of one response, clearing it per generation."""
     generation = metadata.get("message_id") or metadata.get("assistant_message_id")
     state = metadata.get(STATE_KEY)
     if not isinstance(state, dict) or state.get("generation") != generation:
@@ -166,10 +174,12 @@ def guard_state(metadata: Metadata) -> GuardState:
 
 
 def guard_stopped(metadata: Metadata) -> bool:
+    """Report whether the guard already stopped this response."""
     return guard_state(metadata)["stopped"]
 
 
 def guard_stop_message(metadata: Metadata) -> str:
+    """Return the reviewed stop message recorded for this response."""
     return guard_state(metadata).get("stop_message") or STOP_MESSAGE
 
 
@@ -182,14 +192,14 @@ def record_no_progress_round(metadata: Metadata, output: object) -> None:
     Repeating the same all-failed round 1-3 times over in a fixed pattern
     means the model cannot make progress; the response is stopped with a
     message explaining what to fix. Any round with a resolving call resets
-    the pattern, so honest work is unaffected.
+    the pattern, so honest work is unaffected; a rebound output list marks a
+    fresh response and resets the same way.
     """
     state = guard_state(metadata)
     if not isinstance(output, list):
         return
     seen = state.get("no_progress_seen") or 0
     if id(output) != state.get("no_progress_output_id"):
-        # The loop rebinds output to a fresh list for every generated response.
         seen = 0
         state["no_progress_output_id"] = id(output)
     if seen > len(output):
@@ -224,6 +234,7 @@ def record_no_progress_round(metadata: Metadata, output: object) -> None:
 
 
 def backend_validation_problem(result: object) -> str | None:
+    """Detect the terminal backend's HTTP 422 rejection of the arguments."""
     value = result
     if isinstance(value, tuple) and value:
         value = value[0]
@@ -336,7 +347,6 @@ async def execute_guarded(
     blocked = repeat_guard_response(state, fingerprint, params, tool, direct)
     if blocked is not None:
         return blocked
-    # Terminal middleware returns (params, result, tool, type, direct).
     response = cast(
         "tuple[object, ...]", await function(form_data, metadata, event_caller, tool_call)
     )
@@ -352,6 +362,8 @@ async def execute_guarded(
 
 
 def guarded_execute(function: Executor) -> Executor:
+    """Wrap one terminal tool executor with the validation and repeat guards."""
+
     @functools.wraps(function)
     async def wrapped(
         form_data: object, metadata: Metadata, event_caller: object, tool_call: dict[str, object]
