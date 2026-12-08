@@ -329,6 +329,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The spi English-UI suite drives the reviewed frontend through the fixed
+# node harness (ui_interactions.js and the inline verification script) — the
+# inline script is executed verbatim as the reviewed regression fixture, so its
+# long fixed lines stay spelled exactly as the harness consumes them.
+"services/spi/tests/test_english_ui.py" = ["E501", "S603", "S607"]
+
 # The production witness dispatches the fixed, allowlisted hosted-runner
 # commands (the runner's bash and curl, word-built argv, no shell): that is the
 # credential-free witness surface this module exists to pin down.
