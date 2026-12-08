@@ -111,7 +111,7 @@ def test_periodic_chart_isolated_and_bounded() -> None:
     assert "env" not in stream and "envFrom" not in stream
     assert (
         specs["socrat-telegram-path-control"]["nodeSelector"]["kubernetes.io/hostname"]
-        == "socrat-3"
+        == "socrat-2"
     )
 
 
