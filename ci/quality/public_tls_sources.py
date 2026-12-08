@@ -133,7 +133,12 @@ def _named_get_rules(
 
 
 def inventory(catalog: dict[str, object], objects: list[dict[str, object]]) -> dict[str, object]:
-    """Reject ambiguous/missing host bindings and missing or unready certificate writers."""
+    """Reject ambiguous/missing host bindings and missing or unready certificate writers.
+
+    A terminating object can remain visible while its
+    replacement is pending; a stale snapshot is never treated
+    as authority for named reads.
+    """
     bindings = _owners(catalog)
     writers: defaultdict[tuple[str, str], list[dict[str, object]]] = defaultdict(list)
     by_namespace: defaultdict[str, set[str]] = defaultdict(set)
@@ -145,8 +150,6 @@ def inventory(catalog: dict[str, object], objects: list[dict[str, object]]) -> d
             raise ValueError(reason)
         meta, spec = view(obj["metadata"]), view(obj["spec"])
         ns = plain(meta["namespace"])
-        # A terminating object can remain visible while its replacement is pending.
-        # Do not silently treat this stale snapshot as authority for named reads.
         if meta.get("deletionTimestamp") is not None:
             errors.add(f"{ns}/{meta.get('name', '<unnamed>')}: terminating TLS source object")
         if kind == "Certificate":
