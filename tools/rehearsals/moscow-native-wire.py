@@ -2,21 +2,28 @@
 
 import contextlib
 import hashlib
-import ssl
-import struct
 import http.server
 import json
-import os
 import secrets
 import socket
+import ssl
+import struct
 import subprocess
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, override
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator
+    from contextlib import AbstractContextManager
+
+RESPONSE_LIMIT = 8192
 
 
 @contextlib.contextmanager
-def running(cfg, name):
+def running(cfg: "dict[str, object]", name: str) -> "Iterator[subprocess.Popen[bytes]]":
+    """Run lab-xray with the staged JSON config file until the block exits."""
     p = Path("/run") / (name + ".json")
     p.write_text(json.dumps(cfg))
     p.chmod(0o600)
@@ -33,7 +40,15 @@ def running(cfg, name):
         p.unlink()
 
 
-def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return):
+def verify(
+    public: str,
+    entries: "list[tuple[str, int, str]]",
+    exclusive: "Callable[[Path, tuple[object, ...]], AbstractContextManager[None]]",
+    lock: Path,
+    identity: "tuple[object, ...]",
+    wg_probe: "Callable[[], object]",
+    acquire_return: "Callable[[], object]",
+) -> None:
     """Verify the native wire through the pinned sockets.
 
     The TLS client is a minimal synthetic Trojan CONNECT with a
@@ -41,12 +56,14 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
     """
     if (
         socket.gethostname() != "lima-ingress-cni-evening"
-        or os.path.samefile("/proc/self/ns/net", "/proc/1/ns/net")
-        or os.path.samefile("/proc/self/ns/mnt", "/proc/1/ns/mnt")
+        or Path("/proc/self/ns/net").samefile("/proc/1/ns/net")
+        or Path("/proc/self/ns/mnt").samefile("/proc/1/ns/mnt")
     ):
-        raise RuntimeError("private disposable namespaces required")
+        msg = "private disposable namespaces required"
+        raise RuntimeError(msg)
     if (lock.parent / "direct").exists():
-        raise RuntimeError("direct admission not fenced")
+        msg = "direct admission not fenced"
+        raise RuntimeError(msg)
     key = secrets.token_urlsafe(32)
     marker = secrets.token_hex(16).encode()
     subprocess.run(
@@ -72,7 +89,8 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
     )
-    server = {"inbounds": [], "outbounds": [{"protocol": "freedom"}]}
+    inbounds: list[object] = []
+    server: dict[str, object] = {"inbounds": inbounds, "outbounds": [{"protocol": "freedom"}]}
     for name, port, proto in entries:
         if name == "websecure":
             continue
@@ -102,13 +120,14 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
                     "network": proto,
                 },
             )
-        server["inbounds"].append(inbound)
+        inbounds.append(inbound)
 
     class Handler(http.server.BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        @override
+        def log_message(self, format: str, *args: object) -> None:
             pass
 
-        def do_GET(self):
+        def do_GET(self) -> None:
             self.send_response(200)
             self.end_headers()
             self.wfile.write(marker)
@@ -117,7 +136,7 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         with exclusive(lock, identity), running(server, "native") as proc:
 
-            def sockets_ok():
+            def sockets_ok() -> bool:
                 for name, port, proto in entries:
                     if name == "websecure":
                         continue
@@ -136,7 +155,8 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
             deadline = time.monotonic() + 8
             while not sockets_ok():
                 if proc.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError("native socket identity missing")
+                    msg = "native socket identity missing"
+                    raise RuntimeError(msg)
                 time.sleep(0.05)
             wg_probe()
             tls = ssl.create_default_context(cafile="/run/tls.crt")
@@ -155,7 +175,7 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
                     conn.sendall(request)
                     response = bytearray()
                     try:
-                        while len(response) < 8192:
+                        while len(response) < RESPONSE_LIMIT:
                             chunk = conn.recv(1024)
                             if not chunk:
                                 break
@@ -166,13 +186,14 @@ def verify(public, entries, exclusive, lock, identity, wg_probe, acquire_return)
                         if not i:
                             raise
                 if i == 0:
-                    assert response.startswith(b"HTTP/1.0 200") and response.endswith(
-                        marker
-                    )
+                    assert response.startswith(b"HTTP/1.0 200")
+                    assert response.endswith(marker)
                 else:
-                    assert marker not in response and b"200 OK" not in response
+                    assert marker not in response
+                    assert b"200 OK" not in response
             acquire_return()
             print(
-                "Native Xray owns all eight public sockets; TLS/Trojan client passed; wrong credential rejected"
+                "Native Xray owns all eight public sockets; "
+                "TLS/Trojan client passed; wrong credential rejected"
             )
         httpd.shutdown()

@@ -278,6 +278,22 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the failure report by design, and /var/tmp/real-writer.snNve0nj is the reviewed
 # fixed kubeconfig/lock workspace literal shared with the K prefix above.
 "tools/rehearsals/nl-existing-pod-restart.py" = ["S101", "S603", "T201", "S108"]
+# The native-wire rehearsal is one cohesive end-to-end verification sequence:
+# the staged private-namespace survey runs over the reviewed fixed wire
+# entries/ports in a single procedure, its openssl/ss operand lists and partial
+# executable paths are the fixed reviewed host commands being exercised, the
+# inline asserts are the pass/fail scaffolding whose AssertionError traceback
+# is the failure report by design, and the print is the recorded verdict.
+"tools/rehearsals/moscow-native-wire.py" = [
+    "S101",
+    "S603",
+    "S607",
+    "T201",
+    "C901",
+    "PLR0913",
+    "PLR0912",
+    "PLR0915",
+]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
 "deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
