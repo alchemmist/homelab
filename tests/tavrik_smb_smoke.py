@@ -1,5 +1,6 @@
 """Manually exercise rendered Samba in disposable Docker resources."""
 
+import ipaddress
 import secrets
 import subprocess
 import tempfile
@@ -119,6 +120,7 @@ def main() -> None:
                     "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
                     name,
                 ).stdout.strip()
+                address = str(ipaddress.IPv4Address(address))
                 args = [
                     "run",
                     "--rm",
