@@ -110,6 +110,12 @@ class Deadlines(unittest.TestCase):
                     t.join(2)
 
     def test_connection_close_body_deadline_and_worker_recovery(self) -> None:
+        """Verify connection close, body deadline and worker recovery.
+
+        A second connection proves the bounded slot was
+        returned, not merely that a client-side watchdog
+        closed a socket.
+        """
         for version in ("HTTP/1.1", "HTTP/1.0"):
             with (
                 self.subTest(version=version),
@@ -165,8 +171,6 @@ class Deadlines(unittest.TestCase):
                         )
                         assert b"502" in c.recv(4096)
                     assert time.monotonic() - start < ELAPSED_UPPER_BOUND
-                    # A second connection proves the bounded slot was returned,
-                    # not merely that a client-side watchdog closed a socket.
                     _await_slot(server.slots)
                     with socket.create_connection(server.server_address) as c:
                         c.settimeout(1)
