@@ -70,7 +70,7 @@ def advance(
     c: "r.Controller",
     barrier: "Callable[[], AbstractContextManager[None]]",
     authenticate: "Callable[[], None]",
-    native_pid: "Callable[[], int]",
+    native_pid: "Callable[[], str]",
     *,
     cooldown: int = 1800,
 ) -> None:
