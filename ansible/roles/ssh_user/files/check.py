@@ -80,10 +80,13 @@ def fingerprint(line: str) -> str:
 
 
 def validate(name: str, text: str) -> "dict[str, str]":
-    """Execute the validate operation."""
+    """Execute the validate operation.
+
+    Only a normal public-file line ending is stripped, never
+    arbitrary embedded control characters.
+    """
     username(name)
     require(len(text) <= MAX_KEY_LENGTH, "Supply one OpenSSH public key")
-    # Strip a normal public-file line ending, not arbitrary embedded controls.
     text = text.rstrip("\r\n")
     require(
         not any(ord(c) < CONTROL_CHAR_LIMIT or ord(c) == DELETE_ORDINAL for c in text),
