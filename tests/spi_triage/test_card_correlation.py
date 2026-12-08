@@ -1,4 +1,8 @@
-"""Tests for SPI triage card correlation logic."""
+"""Tests for SPI triage card correlation logic.
+
+The handoff node sends two copies per receipt and waits 5s
+for the API answer.
+"""
 
 import json
 import subprocess
@@ -24,7 +28,6 @@ def view(payload: object) -> dict[str, object]:
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# The handoff node sends two copies per receipt and waits 5s for the API answer.
 COPIES_PER_RECEIPT = 2
 HANDOFF_TIMEOUT_MS = 5000
 
