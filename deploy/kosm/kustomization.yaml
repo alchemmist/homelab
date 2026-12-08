@@ -3,6 +3,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - https://github.com/markmelix/kosm//install-remote?ref=842ca457b3b6ec1ee87cf554801e69b2e9518a12
+  - builder.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
     digest: sha256:d273b176198b3a44a55eba60ff166ecf0c1e09fa0a409e2a47a6575250144cb6

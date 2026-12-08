@@ -1,0 +1,15 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: kosm-test
+resources:
+  - tls.yaml
+  - worker.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: kosm-buildkit-config
+    literals:
+      - |-
+        buildkitd.toml=[worker.oci]
+          max-parallelism = 2
+...
