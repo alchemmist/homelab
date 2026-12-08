@@ -50,7 +50,7 @@ def _render() -> list[Obj]:
     below is guarded by skipUnless on every caller.
     """
     helm = shutil.which("helm")
-    if helm is None:  # pragma: no cover
+    if helm is None:
         msg = "helm is required to render the chart"
         raise RuntimeError(msg)
     result = command([helm, "template", RELEASE, str(CHART), "--namespace", NAMESPACE])
