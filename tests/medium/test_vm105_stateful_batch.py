@@ -620,6 +620,21 @@ class StatefulBoundaries(unittest.TestCase):
                             ("PersistentVolumeClaim", "litellm-postgres"),
                         ):
                             expected.pop(key, None)
+                        # The require-existing-branding init container ran without a
+                        # resource bound, so kube-linter read its effective request as
+                        # zero and the Pod's real request was whatever the kubelet
+                        # admitted for it. The bound below is the nginx container from
+                        # this same Pod, byte for byte, so the Pod's effective request
+                        # is unchanged; the initContainer only gains the field it lacked.
+                        branding_deployment = expected[("Deployment", "litellm-branding")]
+                        branding_pod = _mapping(
+                            _mapping(_mapping(branding_deployment["spec"])["template"])["spec"]
+                        )
+                        branding_init = _mapping(_sequence(branding_pod["initContainers"])[0])
+                        assert branding_init["name"] == "require-existing-branding"
+                        assert "resources" not in branding_init
+                        nginx_container = _mapping(_sequence(branding_pod["containers"])[0])
+                        branding_init["resources"] = copy.deepcopy(nginx_container["resources"])
                     if chart == "deploy/wiki-runtime/chart":
                         wiki_deployment = expected["Deployment", "wiki-runtime-wiki"]
                         wiki_pod = _mapping(
