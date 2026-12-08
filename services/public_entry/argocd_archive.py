@@ -17,9 +17,12 @@ LIMIT = 8 * 1024 * 1024
 
 
 def render(archive: Path) -> dict[str, Sections]:
-    """Verify a bounded archive snapshot before compiling the native HTTPS route."""
-    # Helm and every owner check must see the same bytes, even if the caller's
-    # input path changes. Do not fetch a chart or let Helm resolve dependencies.
+    """Verify a bounded archive snapshot before compiling the native HTTPS route.
+
+    Helm and every owner check see the same bytes, even if the
+    caller's input path changes. No chart is fetched and Helm
+    never resolves dependencies.
+    """
     with archive.open("rb") as source:
         data = source.read(LIMIT + 1)
     if len(data) > LIMIT or hashlib.sha256(data).hexdigest() != ARCHIVE_SHA256:
