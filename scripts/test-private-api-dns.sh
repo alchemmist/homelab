@@ -12,4 +12,4 @@ print(json.dumps({w: {'at': int(time.time()), 'ready': ready} for w in ('home', 
 PY
 done
 docker build -q -t socrat-private-dns-test:local tests/fixtures/private-api-dns >/dev/null
-docker run --rm --network none -v "$t:/records:ro" -v "$PWD/tests/fixtures/private-api-dns/trial.sh:/trial.sh:ro" socrat-private-dns-test:local sh /trial.sh
+docker run --rm --network none -v "$t:/records:ro" -v "$PWD/tools/private_api_dns:/app/tools/private_api_dns:ro" -e PYTHONPATH=/app -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD/tests/fixtures/private-api-dns/trial.sh:/trial.sh:ro" socrat-private-dns-test:local sh /trial.sh

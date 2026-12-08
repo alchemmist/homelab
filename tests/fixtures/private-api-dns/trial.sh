@@ -27,3 +27,46 @@ dig +tcp +short @127.0.0.1 -p 15353 "$name" A | grep -Fx 10.250.0.2
 [ -z "$(dig +short @127.0.0.1 -p 15353 "$name" AAAA)" ]
 dig +comments @127.0.0.1 -p 15353 "missing.$name" A | grep -q 'status: NXDOMAIN'
 switch_to home; [ "$(answer 15353)" = 10.250.0.1 ]; echo 'NL and Home answers verified; missing child NXDOMAIN'
+
+publish_trial() {
+  python3 - "$1" <<'PY' || return $?
+import os, sys, time
+from pathlib import Path
+from tools.private_api_dns.shadow import NAME, SITES, select
+
+case = sys.argv[1]
+now = int(time.time())
+report = {'at': now, 'ready': {site: site == ('moscow' if case == 'no-quorum' else case) for site in SITES}}
+reports = {'home': report, 'nl': report} if case in SITES else {'home': report}
+site = select(reports, now)
+if site is None:
+    sys.exit(2)
+p = Path('/tmp/reload.hosts.new')
+p.write_text(f'{SITES[site]} {NAME}\n')
+os.replace(p, '/tmp/reload.hosts')
+PY
+  kill -HUP "$reload_pid"
+}
+
+printf '10.250.0.1 %s\n' "$name" >/tmp/reload.hosts
+printf 'local=/%s/\nlocal-ttl=15\naddn-hosts=/tmp/reload.hosts\n' "$name" >/tmp/reload.conf
+start 15355 /tmp/reload.conf; reload_pid=$pid
+[ "$(answer 15355)" = 10.250.0.1 ]
+(
+  for _ in $(seq 1 60); do
+    case $(answer 15355) in 10.250.0.1|10.250.0.40|10.250.0.2) : ;; *) exit 1 ;; esac
+    sleep .05
+  done
+) & sampler=$!
+for pair in 'moscow 10.250.0.40' 'nl 10.250.0.2' 'home 10.250.0.1'; do
+  set -- $pair
+  publish_trial "$1"
+  i=0
+  until [ "$(answer 15355)" = "$2" ]; do i=$((i+1)); [ "$i" -le 10 ]; sleep .1; done
+  inode=$(ls -i /tmp/reload.hosts); sum=$(cksum /tmp/reload.hosts)
+  rc=0; publish_trial no-quorum || rc=$?; [ "$rc" = 2 ]
+  [ "$(ls -i /tmp/reload.hosts)" = "$inode" ]; [ "$(cksum /tmp/reload.hosts)" = "$sum" ]
+  [ "$(answer 15355)" = "$2" ]; kill -0 "$reload_pid"
+done
+wait "$sampler"
+printf 'Same resolver PID; 60 valid sampled answers; no-quorum retained each last record\n'
