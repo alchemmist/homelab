@@ -35,7 +35,7 @@ class Fake(GitHub):
     @override
     def read_updates(self, _ref: str) -> tuple[str, str]:
         """Return the scripted updates file for any ref."""
-        del _ref  # one snapshot is scripted for every ref
+        del _ref
         return "original", "file-sha"
 
 
