@@ -211,7 +211,13 @@ def build(state: "MigrationState", policy: "MigrationPolicy") -> "list[dict[str,
 
 
 def apply(client: "Client", operation: "dict[str, object]", state: "MigrationState") -> None:
-    """Apply one migration step, rechecking preservation before removing legacy admission."""
+    """Apply one migration step, rechecking preservation before removing legacy admission.
+
+    Generated group UUIDs are resolved from the native API,
+    never guessed or substituted from an arbitrary operation
+    path supplied by a user. The preservation state is always
+    read back BEFORE removing legacy admission.
+    """
     action = operation["action"]
     if action == "create-chat-group":
         client.call(
@@ -227,8 +233,6 @@ def apply(client: "Client", operation: "dict[str, object]", state: "MigrationSta
             },
         )
         return
-    # Generated group UUIDs are resolved from the native API, never guessed or
-    # substituted from an arbitrary operation path supplied by a user.
     group = bootstrap.planner.exact(client.rows("core/groups/"), "name", CHAT)
     require(
         group.get("is_superuser") is False
@@ -275,7 +279,6 @@ def apply(client: "Client", operation: "dict[str, object]", state: "MigrationSta
             and current.get("user") is None,
             "Binding changed; stop",
         )
-        # Read back the preservation state BEFORE removing legacy admission.
         policy = _preservation_policy(state)
         ready = snapshot(client, policy)
         pending = build(ready, policy)
