@@ -29,7 +29,11 @@ def dashboard() -> dict[str, object]:
 
 
 def test_native_panels_and_existing_datasource_only() -> None:
-    """Require unique native panels and the existing Prometheus datasource."""
+    """Require unique native panels and the existing Prometheus datasource.
+
+    Fabricated discovery or healthy fallback expressions are
+    forbidden.
+    """
     d = dashboard()
     panels = [_mapping(p) for p in _list(d["panels"])]
     assert d["uid"] == "socrat-network"
@@ -42,7 +46,7 @@ def test_native_panels_and_existing_datasource_only() -> None:
             assert t["datasource"] == {"type": "prometheus", "uid": "prometheus"}
             expr = t["expr"]
             assert isinstance(expr, str)
-            assert "vector(" not in expr  # No fabricated discovery or healthy fallback.
+            assert "vector(" not in expr
 
 
 def test_graphs_have_native_edge_schema_and_instant_tables() -> None:
