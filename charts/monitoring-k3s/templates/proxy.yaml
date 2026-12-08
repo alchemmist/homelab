@@ -26,6 +26,11 @@ spec:
                     operator: In
                     values:
 {{ keys .Values.nodes | sortAlpha | toYaml | indent 22 }}
+      tolerations:
+        - key: homelab.io/bootstrap
+          operator: Equal
+          value: "true"
+          effect: NoSchedule
       securityContext:
         runAsNonRoot: true
         runAsUser: 101
@@ -47,6 +52,8 @@ spec:
               METRICS_TOKEN=$(cat /run/metrics-token/token)
               export METRICS_TOKEN
               umask 077
+              printf '%s\n' "$METRICS_BIND" > /tmp/metrics-bind.next
+              mv /tmp/metrics-bind.next /tmp/metrics-bind
               envsubst '${METRICS_BIND} ${METRICS_TOKEN}' < /etc/metrics-config/nginx.conf.template > /tmp/nginx.conf
               unset METRICS_TOKEN
               exec nginx -c /tmp/nginx.conf -g 'daemon off;'
@@ -55,6 +62,21 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: spec.nodeName
+          # Host-network podIP can be the LAN IP rather than nginx's WG listener.
+          # Read only the non-secret bind address recorded by the startup script.
+          readinessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'METRICS_BIND=$(cat /tmp/metrics-bind); nc -z -w 2 "${METRICS_BIND:?}" {{ .Values.port }}']
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: [/bin/sh, -ec, 'METRICS_BIND=$(cat /tmp/metrics-bind); nc -z -w 2 "${METRICS_BIND:?}" {{ .Values.port }}']
+            initialDelaySeconds: 5
+            periodSeconds: 20
+            timeoutSeconds: 4
+            failureThreshold: 3
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

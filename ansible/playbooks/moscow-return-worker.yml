@@ -14,6 +14,13 @@
     recovery_root: /var/lib/homelab-recovery/20261113-moscow-return-worker
     tool: /usr/local/libexec/vpn-transit-failover.py
   tasks:
+    - name: Inspect Moscow voting server unit before legacy worker operations
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s.service
+      register: moscow_voting_server
+    - name: Refuse worker-only operations on the Moscow server
+      ansible.builtin.assert:
+        that: not moscow_voting_server.stat.exists
     - name: Require the intended return phase and apply confirmation
       ansible.builtin.assert:
         that:

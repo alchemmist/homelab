@@ -19,6 +19,13 @@
       {{ lookup("file", playbook_dir + "/../scripts/vpn-transit-failover.py", rstrip=false) |
       hash("sha256") }}
   tasks:
+    - name: Inspect Moscow voting server unit before legacy worker operations
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s.service
+      register: moscow_voting_server
+    - name: Refuse worker-only operations on the Moscow server
+      ansible.builtin.assert:
+        that: not moscow_voting_server.stat.exists
     - name: Require the intended node, phase and promotion approval
       ansible.builtin.assert:
         that:

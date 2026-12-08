@@ -83,6 +83,9 @@ spec:
           image: nginx:1.28-alpine@sha256:a8b39bd9cf0f83869a2162827a0caf6137ddf759d50a171451b335cecc87d236
           command: [/bin/sh, -ec]
           args: ['for f in socrat-logo-light-v1.svg socrat-logo-dark-v1.svg socrat-icon-v1.png; do test -s "/assets/$f" || exit 1; done']
+          resources:
+            requests: {cpu: 10m, memory: 16Mi}
+            limits: {cpu: 100m, memory: 64Mi}
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

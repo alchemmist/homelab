@@ -28,6 +28,7 @@ resources:
     cpu: 20m
     memory: 64Mi
   limits:
+    cpu: 500m
     memory: 256Mi
 
 # Preserve original claim by default; stateful handoffs opt in explicitly.

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/tavrik"
 RELEASE = ROOT / "deploy/tavrik/values.yaml"
-NETWORK_POLICY_COUNT = 2
+NETWORK_POLICY_COUNT = 3
 PROJECTED_SECRET_MODE = 0o440
 PRIVATE_FILE_MODE = 0o600
 PRIVATE_DIRECTORY_MODE = 0o700
@@ -53,7 +53,9 @@ def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
         for obj in objects
         if obj["kind"] == "PersistentVolumeClaim"
     }
-    assert set(claims) == {"tavrik-photos", "tavrik-runtime"}
+    assert set(claims) == {"tavrik-photos", "tavrik-runtime"} | (
+        {"tavrik-smb"} if release else set()
+    )
     for name, size in [("photos", "20Gi"), ("runtime", "1Gi")]:
         claim = claims["tavrik-" + name]
         assert claim["spec"]["storageClassName"] == "local-hdd"
@@ -226,17 +228,18 @@ def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
     assert not any(obj["kind"] in {"MariaDB", "StatefulSet"} for obj in objects)
     assert {
         obj["metadata"]["name"] for obj in objects if obj["kind"] == "Deployment"
-    } == {"tavrik"}
+    } == {"tavrik", "tavrik-smb"}
     for owner in [web, pod]:
         for container in owner["containers"]:
             assert not container.get("envFrom")
 
 
-def test_workloads_are_nonroot_and_keep_failures_observable() -> None:
+def test_application_workloads_are_nonroot_and_keep_failures_observable() -> None:
     for deployment in (
         obj
         for obj in render("vpn.enabled=false", "app.allowPlainLdapOverVpn=false")
         if obj["kind"] in {"Deployment", "Job"}
+        and obj["metadata"]["name"] != "tavrik-smb"
     ):
         pod = deployment["spec"]["template"]["spec"]
         assert pod["automountServiceAccountToken"] is False
@@ -276,6 +279,7 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     services = [item for item in objects if item["kind"] == "Service"]
     assert {item["metadata"]["name"] for item in services} == {
         "tavrik",
+        "tavrik-smb",
     }
     for service in services:
         assert not service["spec"].get("externalIPs")
@@ -295,6 +299,7 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     assert {obj["metadata"]["name"] for obj in policies} == {
         "tavrik-web",
         "tavrik-migration-egress",
+        "tavrik-smb",
     }
     policy = object_named(objects, "NetworkPolicy", "tavrik-web")
     web_labels = object_named(objects, "Deployment", "tavrik")["spec"]["template"][
@@ -304,9 +309,9 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8080}]
     # The PreSync migration Job is egress-only: it must reach the shared MariaDB
     # primary on 3306 and cluster DNS, and it selects the migration pod, not web.
-    migration_labels = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"][
-        "metadata"
-    ]["labels"]
+    migration_labels = object_named(objects, "Job", "tavrik-migrate")["spec"][
+        "template"
+    ]["metadata"]["labels"]
     egress = object_named(objects, "NetworkPolicy", "tavrik-migration-egress")["spec"]
     assert egress["podSelector"]["matchLabels"].items() <= migration_labels.items()
     assert egress["policyTypes"] == ["Egress"]
@@ -314,11 +319,17 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     # Assert each peer together with the ports attached to its own rule, so a
     # port moved onto the wrong destination fails instead of passing silently.
     db_peer = {
-        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "mariadb"}},
-        "podSelector": {"matchLabels": {"app.kubernetes.io/instance": "mariadb-common"}},
+        "namespaceSelector": {
+            "matchLabels": {"kubernetes.io/metadata.name": "mariadb"}
+        },
+        "podSelector": {
+            "matchLabels": {"app.kubernetes.io/instance": "mariadb-common"}
+        },
     }
     dns_peer = {
-        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
+        "namespaceSelector": {
+            "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
+        },
         "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
     }
 
@@ -363,10 +374,8 @@ def test_web_ingress_allows_only_cluster_traefik(*, public_ingress: bool) -> Non
         "publicWebHost=tavrik.antropophag.ru",
     )
     assert {
-        obj["metadata"]["name"]
-        for obj in objects
-        if obj["kind"] == "NetworkPolicy"
-    } == {"tavrik-web", "tavrik-migration-egress"}
+        obj["metadata"]["name"] for obj in objects if obj["kind"] == "NetworkPolicy"
+    } == {"tavrik-web", "tavrik-migration-egress", "tavrik-smb"}
     policy = object_named(objects, "NetworkPolicy", "tavrik-web")["spec"]
     assert policy["policyTypes"] == ["Ingress"]
     # Both selectors in one peer are ANDed; two separate peers would admit
