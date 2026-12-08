@@ -79,7 +79,7 @@ The five transitional production witnesses (route matrix, client isolation,
 issued leaves, renewal and Syncthing browser) are inventoried by `graph`.
 They are **not PR checks**. Keep the 105-route and three 35-route receipts
 separate from candidate parity. A main push is not Argo rollout completion.
-The pinned provider (0.2.5) has no general post-deployment or cron check
+The pinned provider (0.2.7) has no general post-deployment or cron check
 projection. Its scheduled publisher processes publication commands, not
 production tests. Migrate those triggers before removing the witnesses;
 never dispatch them with production authority from untrusted PR code.
