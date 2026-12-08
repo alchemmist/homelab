@@ -9,12 +9,24 @@ def answers(local, owners):
     base = Path("/var/lib/public-web-priority")
     cache = base / "sites.json"
     ips = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
+    verified = base / "last-verified-sites.json"
+
     def validate(raw):
         """Keep unknown owners and unknown site values out of the zone."""
         data = json.loads(raw)
-        if not isinstance(data, dict) or set(data) != set(owners) or not all(v in ips for v in data.values()):
+        if (
+            not isinstance(data, dict)
+            or set(data) != set(owners)
+            or not all(isinstance(v, str) and v in ips for v in data.values())
+        ):
             raise ValueError("Invalid owner or site")
         return data
+
+    def write_snapshot(path, raw):
+        """Replace a complete verified snapshot atomically."""
+        tmp = path.with_suffix(".tmp")
+        tmp.write_bytes(raw)
+        tmp.replace(path)
 
     try:
         raw = subprocess.check_output(
@@ -42,12 +54,15 @@ def answers(local, owners):
             timeout=4,
         )
         sites = validate(raw)
-        tmp = cache.with_suffix(".tmp")
-        tmp.write_bytes(raw)
-        tmp.replace(cache)
-    except (subprocess.SubprocessError, ValueError, OSError, TypeError):
-        try:
-            sites = validate(cache.read_bytes())
-        except (ValueError, OSError, TypeError):
+        write_snapshot(verified, raw)
+        write_snapshot(cache, raw)
+    except (subprocess.SubprocessError, ValueError, OSError):
+        for snapshot in (cache, verified):
+            try:
+                sites = validate(snapshot.read_bytes())
+                break
+            except (ValueError, OSError):
+                continue
+        else:
             return local
     return {name: ips[sites[name]] for name in owners}

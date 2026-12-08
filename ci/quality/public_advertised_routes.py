@@ -423,8 +423,8 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
-    if (host, path) in KOSM_RESPONSES:
-        expected = KOSM_RESPONSES[host, path]
+    if host in KOSM_PILOT:
+        expected = KOSM_RESPONSES.get((host, path))
         return "matched" if (code, mime, body) == expected else "unexpected-application-response"
     if host in PUBLIC_READERS:
         if (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
