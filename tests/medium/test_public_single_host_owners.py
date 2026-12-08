@@ -77,7 +77,11 @@ def test_owner_opt_in_changes_only_one_ingress_label(
 
 
 def test_openhands_selects_the_oidc_proxy_not_the_native_ingress() -> None:
-    """Check the protected OIDC frontdoor stays the only reachable ingress."""
+    """Check the protected OIDC frontdoor stays the only reachable ingress.
+
+    With prune disabled, even turning off OIDC must overwrite
+    the previous grant.
+    """
     app_doc = cast(
         "dict[str, object]",
         yaml.safe_load((ROOT / "deploy/argocd/apps/openhands.yaml").read_text()),
@@ -158,7 +162,6 @@ def test_openhands_selects_the_oidc_proxy_not_the_native_ingress() -> None:
     }
     _child(policy, "spec")["ingress"] = []
     assert permitted == render()
-    # With prune disabled, even turning off OIDC must overwrite the previous grant.
     rejects(
         [*list(peer_opts), "--set", "oidc.enabled=false"],
         "requires the protected OIDC frontdoor",
