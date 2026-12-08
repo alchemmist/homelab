@@ -54,6 +54,8 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     )
     proxy = resources["ConfigMap", "metrics-shadow-query-v1"]["data"]["nginx.conf"]
     assert "location / { return 403; }" in proxy and "otlp" not in proxy
+    locations = re.findall(r"\blocation\s+([^{};]+?)\s*\{", proxy)
+    assert len(locations) == 3 and "= /health" in locations and "/" in locations, locations
     (allowed,) = re.findall(r"location ~\s+(\S+)\s*\{", proxy)
     # nginx uses POSIX character classes; translate the label-name class for Python.
     route = re.compile(allowed.replace("[[:alnum:]_]", "[A-Za-z0-9_]"))
