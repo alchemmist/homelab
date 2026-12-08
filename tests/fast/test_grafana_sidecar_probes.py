@@ -215,6 +215,62 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                 >= container["readinessProbe"]["timeoutSeconds"]
             ), f"{name} liveness timeout is tighter than readiness"
 
+    def test_shared_sidecar_probes_stay_empty(self) -> None:
+        """Guard the CodeRabbit init-mode finding: no shared probe pair in values.
+
+        The vendored _pod.tpl copies .Values.sidecar.livenessProbe /
+        .Values.sidecar.readinessProbe into the init-sc-dashboard and
+        init-sc-datasources containers when initDashboards / initDatasources
+        is true. Kubernetes rejects livenessProbe or readinessProbe on a regular
+        init container that does not set restartPolicy: Always (not set by
+        default in this chart), so a shared pair would make the Pod
+        uncreatable in init mode. The enabled watchers keep their own
+        per-sidecar pair; the shared hooks must stay empty.
+        """
+        values = yaml.safe_load(
+            (ROOT / "charts" / "grafana" / "values.yaml").read_text()
+        )
+        sidecar = values["grafana"]["sidecar"]
+        assert "livenessProbe" not in sidecar, (
+            "grafana.sidecar.livenessProbe re-added: it will be copied into init "
+            "containers when init mode is enabled and the API will reject the Pod"
+        )
+        assert "readinessProbe" not in sidecar, (
+            "grafana.sidecar.readinessProbe re-added: same init-container risk as "
+            "livenessProbe"
+        )
+
+    def test_per_sidecar_probe_override_survives_chart_bump(self) -> None:
+        """The vendored _pod.tpl must keep the per-sidecar probe override.
+
+        If a future grafana subchart bump replaces the vendored _pod.tpl with
+        an upstream version that drops the per-sidecar probe fallback, the
+        watchers' per-sidecar livenessProbe/readinessProbe (set in values.yaml)
+        will not be rendered into the containers at all. This test asserts the
+        override is still present in the vendored file.
+        """
+        pod_tpl = (
+            ROOT
+            / "charts"
+            / "grafana"
+            / "charts"
+            / "grafana"
+            / "templates"
+            / "_pod.tpl"
+        )
+        text = pod_tpl.read_text()
+        # The patch uses `default .Values.sidecar.livenessProbe
+        # .Values.sidecar.dashboards.livenessProbe` to prefer the per-sidecar
+        # probe and fall back to the shared hook when the per-sidecar block is
+        # absent.
+        assert (
+            "default .Values.sidecar.livenessProbe .Values.sidecar.dashboards.livenessProbe"
+            in text
+        ), (
+            "vendored _pod.tpl no longer contains the per-sidecar probe fallback; "
+            "the watcher probes defined in values.yaml will silently disappear"
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

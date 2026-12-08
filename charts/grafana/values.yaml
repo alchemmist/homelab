@@ -48,7 +48,10 @@ grafana:
     # that variable for the *init* sidecars only and ships the probe hooks
     # empty, so the two long-running watchers below run unprobed and on the 8080
     # default - a port this pod already binds for the in-pod alert-graphs
-    # gateway. They pin HEALTH_PORT explicitly and the shared probe below.
+    # gateway. They pin HEALTH_PORT explicitly and their own per-sidecar probe
+    # pair below; the shared .Values.sidecar probes stay empty (see the note
+    # near the resources block: a shared pair would be copied into init
+    # containers when init mode is enabled and rejected by the API).
     dashboards:
       enabled: true
       label: grafana_dashboard
@@ -165,20 +168,12 @@ grafana:
     # or a restart, not a values-only change. test_grafana_sidecar_probes.py
     # asserts that gap instead of pretending the rollouts are wired.
     #
-    # readinessProbe/livenessProbe intentionally omitted here: the two enabled
+    # readinessProbe/livenessProbe intentionally omitted: the two enabled
     # watchers set their own pair with distinct ports (8084 / 8082) so they do
-    # not collide on one shared listener.
-    readinessProbe:
-      httpGet: {path: /healthz, port: 8085}
-      periodSeconds: 10
-      timeoutSeconds: 2
-      failureThreshold: 3
-    livenessProbe:
-      httpGet: {path: /healthz, port: 8085}
-      initialDelaySeconds: 60
-      periodSeconds: 20
-      timeoutSeconds: 2
-      failureThreshold: 3
+    # not collide on one shared listener. Do not add a shared pair here: when
+    # initDashboards/initDatasources is true the chart copies these maps into
+    # the corresponding init container, and Kubernetes rejects probes on a
+    # regular init container that does not set restartPolicy: Always.
     resources:
       limits:
         memory: 256Mi
