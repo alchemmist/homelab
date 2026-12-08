@@ -42,7 +42,7 @@ class AlertGraphInventoryTests(unittest.TestCase):
             ).read_text()
         )
         # Includes Service-path divergence and distinct absent/down API scrapes.
-        expected_source_rule_count = 225
+        expected_source_rule_count = 226
         assert {r["alert"] for r in rows if r["group"] == "socrat.worker.power"} == {
             "Socrat3OnBattery",
             "Socrat3BatteryLow",
