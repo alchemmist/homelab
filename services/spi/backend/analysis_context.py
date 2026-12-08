@@ -68,6 +68,10 @@ def project_metric_series(data: dict[str, object], limit: int) -> dict[str, obje
 def compact_metric_table(result: object, dictionary: bool = False) -> object:
     """Lossless second-stage compaction of already aggregated metric samples.
 
+    Values shared by subsets of rows are deduplicated as well
+    as all-row labels: dictionary coding only when smaller,
+    and indices never rank relevance.
+
     Factor repeated label keys/values and shared first/last timestamps, rather
     than discard series. Unknown structures are never silently normalized.
     """
@@ -127,8 +131,6 @@ def compact_metric_table(result: object, dictionary: bool = False) -> object:
             t = rows[0][k]["time"]
             if all(r[k]["time"] == t for r in rows):
                 times[k] = t
-    # Deduplicate values shared by subsets of rows as well as all-row labels.
-    # Only use dictionary coding when smaller; indices never rank relevance.
     import json
 
     raw_labels = [[r["labels"].get(k) for k in label_columns] for r in rows]
