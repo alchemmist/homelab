@@ -1,4 +1,9 @@
-"""Catalog-size regressions: mock HTTP/model, no production inference."""
+"""Catalog-size regressions: mock HTTP/model, no production inference.
+
+Catalog-size and per-request bounds are pinned by these
+regressions; in the admission-resume fixture the third batch
+defers on purpose.
+"""
 
 import copy
 import time
@@ -17,13 +22,11 @@ GOOD: dict[str, object] = {
     "confidence": "low",
 }
 
-# Catalog-size and per-request bounds pinned by these regressions.
 FINGERPRINTED_ISSUES = 121
 REVIEWED_ISSUES = 241
 BATCH_SIZE_LIMIT = 12
 RESERVATION_LIMIT = 30000
 DEADLINE_WINDOW_SECONDS = 1800
-# Admission-resume fixture: the third batch defers on purpose.
 DEFERRED_BATCH = 3
 RECEIPT_VERSION = 3
 REVIEWED_BATCHES = 2
@@ -65,7 +68,11 @@ class LargeCatalogTests(unittest.TestCase):
 
     @staticmethod
     def issues(n: int) -> list[dict[str, object]]:
-        """Build n synthetic open issues."""
+        """Build n synthetic open issues, and page them as one fixture page.
+
+        The paging method is monkeypatched at runtime with a
+        single fixture page.
+        """
         return [
             {
                 "number": i + 1,
@@ -81,7 +88,6 @@ class LargeCatalogTests(unittest.TestCase):
         http = Mock()
         g = cast("InstrumentedModel", GitHub(http, "unused"))
         rows = self.issues(FINGERPRINTED_ISSUES)
-        # Runtime monkeypatch of the paging method with a single fixture page.
         g.pages = Mock(side_effect=lambda _path: iter(copy.deepcopy(rows)))
         actual = g.issues()
         assert len(actual) == FINGERPRINTED_ISSUES
