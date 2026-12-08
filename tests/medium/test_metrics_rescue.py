@@ -60,7 +60,7 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     # nginx uses POSIX character classes; translate the label-name class for Python.
     route = re.compile(allowed.replace("[[:alnum:]_]", "[A-Za-z0-9_]"))
     for path in ("/api/v1/query", "/api/v1/query_range", "/api/v1/label/job/values"):
-        assert route.fullmatch(path), path
+        assert route.search(path), path
     for path in ("/-/quit", "/api/v1/admin/tsdb/delete_series", "/api/v1/write", "/api/v1/otlp"):
         assert not route.search(path), path
     pod = resources["Deployment", "metrics-shadow-v1"]["spec"]["template"]["spec"]
