@@ -17,6 +17,7 @@ import tempfile
 import time
 from pathlib import Path
 
+MOSCOW_PUBLIC_LISTENER = "91.189.82.238"
 OUTPUT = Path("/var/lib/node_exporter/textfile_collector/vpn-runtime.prom")
 METRICS_MODE = 0o644
 SOCKET_TABLE_MIN_FIELDS = 4
@@ -46,7 +47,9 @@ PROFILES: dict[str, dict[str, object]] = {
 
 def command(args: list[str], timeout: int = 30) -> subprocess.CompletedProcess[str]:
     """Run one read-only command and capture its streams."""
-    return subprocess.run(args, capture_output=True, text=True, timeout=timeout, check=False)
+    return subprocess.run(
+        args, capture_output=True, text=True, timeout=timeout, check=False
+    )
 
 
 def active(unit: str) -> bool:
@@ -86,6 +89,56 @@ def listening(proc: Path, protocol: str) -> set[int]:
     return ports
 
 
+def direct_relay_healthy() -> bool:
+    """Use the controller's strict transport probe at the verified direct listener."""
+    controller = runpy.run_path("/usr/local/libexec/vpn-transit-failover.py")
+    config = json.loads(controller["CONFIG"].read_text())
+    try:
+        return controller["probe"](config, host=MOSCOW_PUBLIC_LISTENER) is True
+    except (OSError, AssertionError):
+        return False
+
+
+def direct_relay_owner(proc: Path, profile: dict[str, object]) -> bool:
+    """Require one Kubernetes Traefik process holding all seven public sockets."""
+    address = socket.inet_aton(MOSCOW_PUBLIC_LISTENER)[::-1].hex().upper()
+    sockets: set[str] = set()
+    for proto, state in (("tcp", "0A"), ("udp", "07")):
+        wanted = _port_set(profile[proto])
+        found: set[int] = set()
+        for row in (proc / "net" / proto).read_text().splitlines()[1:]:
+            fields = row.split()
+            host, port_hex = fields[1].split(":")
+            port = int(port_hex, 16)
+            if host == address and port in wanted and fields[3] == state:
+                found.add(port)
+                sockets.add(f"socket:[{fields[9]}]")
+        if found != wanted or not wanted:
+            return False
+    for pid in proc.glob("[0-9]*"):
+        try:
+            if (pid / "comm").read_text().strip() != "traefik":
+                continue
+            group = (pid / "cgroup").read_text()
+            if "0::/kubepods.slice/" not in group or "/cri-containerd-" not in group:
+                continue
+            held: set[str] = set()
+            for fd in (pid / "fd").iterdir():
+                try:
+                    held.add(os.readlink(fd))
+                except FileNotFoundError:
+                    # Short-lived client connections may close during enumeration.
+                    # A missing listener still fails the full inode subset check.
+                    continue
+                if sockets <= held:
+                    break
+            if sockets <= held and group == (pid / "cgroup").read_text():
+                return True
+        except (FileNotFoundError, ProcessLookupError, PermissionError):
+            continue
+    return False
+
+
 def classify(
     profile: dict[str, object],
     status: dict[str, object],
@@ -96,9 +149,9 @@ def classify(
 ) -> int:
     """Latch alone is insufficient: actual unit ownership must agree."""
     if profile["component"] == "relay":
-        if status.get("agent_active") is not agent or status.get("native_active") is not all(
-            native
-        ):
+        if status.get("agent_active") is not agent or status.get(
+            "native_active"
+        ) is not all(native):
             return -1
         if status.get("fallback_marker") is not marker:
             return -1
@@ -155,6 +208,10 @@ def observe(
         # handshake/CLI lock to the constrained Moscow relay every30seconds.
         path = Path(str(profile["marker"])).parent / "state.json"
         stamp = path.stat()
+        # A deliberately paused watchdog no longer refreshes its health cache.
+        # Observe via the existing read-only status path; never start the watchdog.
+        if time.time() - stamp.st_mtime >= 90 and not active(str(profile["timer"])):
+            return observe(profile, proc, live_check=True)
         status = json.loads(path.read_text())
         after = path.stat()
         if (stamp.st_ino, stamp.st_mtime_ns) != (after.st_ino, after.st_mtime_ns):
@@ -190,8 +247,22 @@ def observe(
         msg = "Concurrent runtime transition"
         raise ValueError(msg)
     if cached:
-        status.update(agent_active=agent, native_active=all(native), fallback_marker=marker)
+        status.update(
+            agent_active=agent, native_active=all(native), fallback_marker=marker
+        )
     runtime = classify(profile, status, agent=agent, native=native, marker=marker)
+    if (
+        runtime == -1
+        and profile["component"] == "relay"
+        and not marker
+        and not any(native)
+        and not agent
+        and direct_relay_owner(proc, profile)
+        and active("k3s.service")
+    ):
+        runtime = 0
+        status[key] = direct_relay_healthy()
+        observed = time.time()
     tcp = listening(proc, "tcp")
     udp = listening(proc, "udp")
     off = not (tcp & _port_set(profile["tcp"]) or udp & _port_set(profile["udp"]))
@@ -235,13 +306,17 @@ def audit(
     """Deep read-only audit of one VPN host's runtime shape."""
     observation = observe(profile, live_check=True)
     native_units = [
-        command(["systemctl", "cat", unit], 5).stdout for unit in _unit_list(profile["native"])
+        command(["systemctl", "cat", unit], 5).stdout
+        for unit in _unit_list(profile["native"])
     ]
     agent = command(["systemctl", "cat", str(profile["agent"])], 5).stdout
     if host == "socrat-4":
-        boot_fence = "ExecCondition=/usr/bin/test ! -e " + str(profile["marker"]) in agent
+        boot_fence = (
+            "ExecCondition=/usr/bin/test ! -e " + str(profile["marker"]) in agent
+        )
         native_fences = all(
-            "ExecCondition=+/usr/bin/test -e " + str(profile["marker"]) in t for t in native_units
+            "ExecCondition=+/usr/bin/test -e " + str(profile["marker"]) in t
+            for t in native_units
         )
         validation = (
             command(
@@ -258,7 +333,8 @@ def audit(
         route = command(["ip", "-4", "route", "get", "10.250.0.2"], 5).stdout
         extra = {
             "relay_config_valid": validation,
-            "mesh_route_expected": "dev wg-socrat" in route and "src 10.250.0.40" in route,
+            "mesh_route_expected": "dev wg-socrat" in route
+            and "src 10.250.0.40" in route,
             "relay_binary_sha256": hashlib.sha256(
                 Path("/usr/local/libexec/xray-transit").read_bytes()
             ).hexdigest(),
@@ -287,21 +363,29 @@ def audit(
             ).returncode
             == 0
         )
-        actual = Path("/opt/homelab-vpn-failover/primary/.homelab-image").read_text().strip()
+        actual = (
+            Path("/opt/homelab-vpn-failover/primary/.homelab-image").read_text().strip()
+        )
         extra = {
             "native_files_and_live_db_valid": True,
             "native_caddy_config_valid": validation,
-            "native_image_matches_expected": bool(expected_image) and actual == expected_image,
+            "native_image_matches_expected": bool(expected_image)
+            and actual == expected_image,
             "configured_agent_is_server": config.get("agent_unit") == "k3s.service",
             "both_k3s_units_fenced": set(config.get("fenced_units", []))
             == {"k3s.service", "k3s-agent.service"},
-            "obsolete_agent_boot_fenced": "ConditionPathExists=!" + str(profile["marker"])
+            "obsolete_agent_boot_fenced": "ConditionPathExists=!"
+            + str(profile["marker"])
             in obsolete,
-            "watchdog_inhibited": Path("/var/lib/homelab-vpn-failover/inhibit").exists(),
+            "watchdog_inhibited": Path(
+                "/var/lib/homelab-vpn-failover/inhibit"
+            ).exists(),
         }
     nameservers = [
         fields[1]
-        for fields in (line.split() for line in Path("/etc/resolv.conf").read_text().splitlines())
+        for fields in (
+            line.split() for line in Path("/etc/resolv.conf").read_text().splitlines()
+        )
         if fields[:1] == ["nameserver"]
     ]
     return {

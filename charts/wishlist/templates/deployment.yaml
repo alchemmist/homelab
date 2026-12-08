@@ -72,6 +72,16 @@ spec:
             - name: metrics
               containerPort: {{ .Values.observability.metricsPort }}
           {{- end }}
+          # Uvicorn initializes SQLite during application startup and only then
+          # starts its listener. A TCP probe verifies the real service port without
+          # inventing a /health endpoint the image does not expose.
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
           env:
           {{- if .Values.postgresEnabled }}
             - name: WISHLIST_DATABASE_URL

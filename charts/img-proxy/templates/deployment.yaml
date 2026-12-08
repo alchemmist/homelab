@@ -53,6 +53,12 @@ spec:
           image: {{ .Values.serviceVpn.image | quote }}
           command: [/app/bin/xray-linux-amd64]
           args: [run, -c, /vpn-runtime/client.json]
+          livenessProbe:
+            exec: {command: [python3, -c, "import socket; socket.create_connection(('127.0.0.1',18443),2).close()"]}
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
           readinessProbe:
             exec: {command: [python3, -c, "import socket; socket.create_connection(('127.0.0.1',18443),2).close()"]}
             initialDelaySeconds: 2

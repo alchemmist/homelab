@@ -1,0 +1,58 @@
+{{- if .Values.smb.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-smb
+  namespace: {{ .Release.Namespace }}
+data:
+  start.sh: |
+    set -eu
+    umask 077
+    password=$(cat /credentials/password)
+    test -n "$password"
+    test "$(printf '%s' "$password" | wc -l)" -eq 0
+    mkdir -p /state/private /state/lock /state/cache /state/run
+    printf '%s\n%s\n' "$password" "$password" | pdbedit -t -a -u tavrik --configfile=/config/smb.conf
+    unset password
+    testparm -s /config/smb.conf >/dev/null
+    exec smbd --foreground --no-process-group --debug-stdout --configfile=/config/smb.conf
+  passwd: |
+    root:x:0:0:root:/root:/sbin/nologin
+    nobody:x:65534:65534:nobody:/:/sbin/nologin
+    tavrik:x:10002:10002:Tavrik SMB:/share:/sbin/nologin
+  group: |
+    root:x:0:
+    nobody:x:65534:
+    tavrik:x:10002:
+  smb.conf: |
+    [global]
+    server role = standalone server
+    security = user
+    map to guest = Never
+    server min protocol = SMB3_00
+    server smb encrypt = required
+    smb ports = 1445
+    private dir = /state/private
+    state directory = /state
+    lock directory = /state/lock
+    cache directory = /state/cache
+    pid directory = /state/run
+    ncalrpc dir = /state/run/ncalrpc
+    passdb backend = smbpasswd:/state/private/smbpasswd
+    disable netbios = yes
+    load printers = no
+    printing = bsd
+    printcap name = /dev/null
+    log level = 0
+    logging = stdout
+    [photos]
+    path = /share
+    valid users = tavrik
+    guest ok = no
+    read only = no
+    browseable = no
+    follow symlinks = no
+    wide links = no
+    create mask = 0600
+    directory mask = 0700
+{{- end }}

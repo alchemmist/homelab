@@ -39,7 +39,7 @@ def sibling_client() -> "Etcd":
     return Etcd()
 
 
-VOTERS = {"socrat-0", "socrat-1", "socrat-2"}
+VOTERS = {"socrat-0", "socrat-2", "socrat-4"}
 
 
 class EtcdClient(Protocol):

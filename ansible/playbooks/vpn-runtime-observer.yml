@@ -106,6 +106,9 @@
               ProtectControlGroups=yes
               RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
               ReadWritePaths=/var/lib/node_exporter/textfile_collector
+              {% if inventory_hostname == 'socrat-4' %}
+              ReadWritePaths=-/var/lib/homelab-vpn-transit/relay-failover/lock
+              {% endif %}
         - name: Install the observer timer
           ansible.builtin.copy:
             dest: /etc/systemd/system/homelab-vpn-runtime-observer.timer
