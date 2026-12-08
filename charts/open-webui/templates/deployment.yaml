@@ -44,6 +44,9 @@ spec:
               url = pathlib.Path('/run/migration-db/url').read_bytes().decode('utf-8')
               with psycopg.connect(url, connect_timeout=8) as db:
                   assert db.execute('SELECT EXISTS (SELECT FROM "user"), EXISTS (SELECT FROM alembic_version)').fetchone() == (True, True)
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
           volumeMounts:
             - {name: migration-db, mountPath: /run/migration-db, readOnly: true}
             - {name: data, mountPath: /data, readOnly: true}
@@ -54,6 +57,9 @@ spec:
           image: {{ .Values.image | quote }}
           command: [python, /guard/patch_tool_guard.py]
           args: [/app/backend/open_webui/utils/middleware.py, /patched/middleware.py]
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
           volumeMounts:
             - name: tool-guard
               mountPath: /guard

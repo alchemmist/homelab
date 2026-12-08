@@ -37,7 +37,15 @@ MULTI = {
 }
 PINS = {
     "openhands": "e23fc87599cfcddf6cf621dcb1209ce2ad0b028b4b44b07296e3d7feca317401",
-    "spi-triage": "e073ecff868b0dc9a3efddd76c2447c9e720e917e39894fa0a09a91f7faab779",
+    # Both charts/spi-triage/templates/worker.yaml init containers ("patch-telegram"
+    # and "require-existing-spi") ran without a resources block, so kube-linter read
+    # their effective request as zero and reported unset-cpu-requirements /
+    # unset-memory-requirements. Each is now bounded at 50m/96Mi requests and
+    # 200m/256Mi caps, matching what a one-shot sqlite/psycopg check needs. No image,
+    # command, arg, securityContext, mount, env or selector changed; the resources map
+    # is the only delta, so the render digest moves on nothing else.
+    # See docs/quality/init-container-resource-bounds.md.
+    "spi-triage": "86d0ec815aa0e9a11adcebeefecbd8fe9b35c4925e19900fd048abedb7a57c02",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
     "rancher": "3f6c1e85fba7a24dc7ec9918de85b23a353143263be306471e10d0e9316198bc",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
@@ -81,7 +89,14 @@ PINS = {
     # seal shipped on static analysis of its python -c alone, with no disposable test.
     # It is the same category as the three reverted unset-*-requirements fixes.
     # See docs/quality/open-webui-manifest-findings.md.
-    "open-webui": "5b558620f7e8d566c6c91676fa26091a3d3acb21d3b6302c0a7c107689e65e9d",
+    # Both init containers ("require-migration-marker" and "prepare-tool-guard") ran
+    # without a resources block, so kube-linter read their effective request as zero.
+    # Each is now bounded at 25m/64Mi requests and 200m/256Mi caps -- a trivial
+    # single-query or single-file-check workload. No image, command, arg,
+    # securityContext, mount or volume changed; the resources map is the only delta,
+    # so the render digest moves on nothing else. See
+    # docs/quality/init-container-resource-bounds.md.
+    "open-webui": "abd5f657ff8f53c4350b609cc3ede70e8e807190b4bc75cc5226484950339fac",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
     # Moved onto a dedicated zero-RBAC ServiceAccount: the render gains the bare
     # "schoolbot" ServiceAccount (automountServiceAccountToken: false), the Pod's
