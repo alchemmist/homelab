@@ -8,7 +8,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/markmelix/kosm.git
-    targetRevision: 26c243fd42cc055da1fe649c5e3e8ecc39cf78ef
+    targetRevision: 8dd542b4f0e91a4d18faf4dd9e1071b2c73bb568
     path: install
     kustomize:
       images:
