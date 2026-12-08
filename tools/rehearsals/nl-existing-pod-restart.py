@@ -1,4 +1,9 @@
-"""Prove why Pod CREATE admission alone cannot fence a previously admitted writer."""
+"""Prove why Pod CREATE admission alone cannot fence a previously admitted writer.
+
+Stop exactly the sampled synthetic container, never the
+sandbox or node; retire the Pod itself, because container
+exit alone was explicitly insufficient.
+"""
 
 import json
 import runpy
@@ -16,8 +21,7 @@ K = [
 ]
 NS = "writer-restart-proof"
 POLICY = (
-    Path(__file__).resolve().parents[2]
-    / "tools/rehearsals/fixtures/nl-rendered-writer-policy.yaml"
+    Path(__file__).resolve().parents[2] / "tools/rehearsals/fixtures/nl-rendered-writer-policy.yaml"
 )
 
 
@@ -67,9 +71,7 @@ if __name__ == "__main__":
         },
     }
     assert (
-        subprocess.run(
-            [*REMOTE, "test", "!", "-e", "/srv/x-ui-lab/db/restart-proof"]
-        ).returncode
+        subprocess.run([*REMOTE, "test", "!", "-e", "/srv/x-ui-lab/db/restart-proof"]).returncode
         == 0
     )
     call("create", "ns", NS)
@@ -91,15 +93,11 @@ if __name__ == "__main__":
                 capture_output=True,
                 timeout=12,
             )
-            if (
-                result.returncode
-                and "nl-writer-mount-requires-reviewed-gate" in result.stderr
-            ):
+            if result.returncode and "nl-writer-mount-requires-reviewed-gate" in result.stderr:
                 break
             time.sleep(0.25)
         else:
             raise RuntimeError("replacement did not receive expected admission refusal")
-        # Stop exactly the sampled synthetic container, not the sandbox or node.
         assert pod()["metadata"]["uid"] == uid and old.startswith("containerd://")
         subprocess.run(
             [*REMOTE, "k3s", "crictl", "stop", old.split("://", 1)[1]],
@@ -111,11 +109,7 @@ if __name__ == "__main__":
             after = pod()
             status = after["status"]["containerStatuses"][0]
             assert after["metadata"]["uid"] == uid
-            if (
-                status.get("ready")
-                and status["containerID"] != old
-                and status["restartCount"] > 0
-            ):
+            if status.get("ready") and status["containerID"] != old and status["restartCount"] > 0:
                 break
             time.sleep(0.5)
         else:
@@ -133,7 +127,6 @@ if __name__ == "__main__":
         print(
             "New Pod denied; same Pod UID restarted real ungated x-ui with a different container ID and the synthetic database."
         )
-        # Retire the Pod itself; container exit alone was explicitly insufficient.
         call("-n", NS, "delete", "pod", "legacy", "--wait=true")
         verify = runpy.run_path(
             str(POLICY.parents[3] / "tools/watchdog/runtime/writer_retirement.py")
@@ -196,6 +189,4 @@ if __name__ == "__main__":
         call("delete", "ns", NS, "--wait=true")
         if policy_created:
             call("delete", "-f", "-", body=POLICY.read_text())
-        subprocess.run(
-            [*REMOTE, "rm", "-rf", "--", "/srv/x-ui-lab/db/restart-proof"], check=True
-        )
+        subprocess.run([*REMOTE, "rm", "-rf", "--", "/srv/x-ui-lab/db/restart-proof"], check=True)
