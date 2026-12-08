@@ -51,6 +51,7 @@ class MonoriProbeTests(unittest.TestCase):
         helm = shutil.which("helm")
         assert helm is not None
         cls.rendered: dict[str, dict[str, dict[str, Any]]] = {}
+        cls.mode_args: dict[str, list[str]] = {}
         cls.values: dict[str, Any] = {}
         with (ROOT / CHART / "values.yaml").open(encoding="utf-8") as handle:
             cls.values = yaml.safe_load(handle)
@@ -58,6 +59,7 @@ class MonoriProbeTests(unittest.TestCase):
             ("postgres", ["--set", "postgresEnabled=true"]),
             ("sqlite", ["--set", "postgresEnabled=false"]),
         ):
+            cls.mode_args[mode] = overrides
             result = command(
                 [
                     helm,
@@ -218,49 +220,62 @@ class MonoriProbeTests(unittest.TestCase):
         target the `http` port name, which only resolves against a named
         containerPort. Renaming either breaks routing while every probe keeps
         passing. The Service names are also not the Deployment names, so the
-        mapping is pinned rather than derived.
+        mapping is spelled out instead of derived. Checked in both render modes,
+        not just one, so a containerPort rename that only lands in one mode still
+        fails the test for the mode it would otherwise skip.
         """
         helm = shutil.which("helm")
         assert helm is not None
-        result = command(
-            [helm, "template", RELEASE, CHART, "--namespace", NAMESPACE], timeout=180
-        )
-        documents = [
-            document
-            for document in yaml.safe_load_all(result.stdout)
-            if isinstance(document, dict)
-        ]
-        services: dict[str, Any] = {}
-        deployments: dict[str, Any] = {}
-        for document in documents:
-            if document["kind"] == "Service":
-                services[document["metadata"]["name"]] = document
-            elif document["kind"] == "Deployment":
-                deployments[document["metadata"]["name"]] = document
-
-        containers = self.rendered["postgres"]
-        for service_name, deployment_name, container_name in SERVICE_OWNERS:
-            service = services[service_name]
-            deployment = deployments[deployment_name]
-            assert containers[container_name]["name"] == container_name
-
-            selector = service["spec"]["selector"]
-            labels = deployment["spec"]["template"]["metadata"]["labels"]
-            assert selector.items() <= labels.items(), (
-                f"Service {service_name} selects {selector}, but {deployment_name} "
-                f"pods carry {labels}"
+        for mode in self.rendered:
+            result = command(
+                [
+                    helm,
+                    "template",
+                    RELEASE,
+                    CHART,
+                    "--namespace",
+                    NAMESPACE,
+                    *self.mode_args[mode],
+                ],
+                timeout=180,
             )
+            documents = [
+                document
+                for document in yaml.safe_load_all(result.stdout)
+                if isinstance(document, dict)
+            ]
+            services: dict[str, Any] = {}
+            deployments: dict[str, Any] = {}
+            for document in documents:
+                if document["kind"] == "Service":
+                    services[document["metadata"]["name"]] = document
+                elif document["kind"] == "Deployment":
+                    deployments[document["metadata"]["name"]] = document
 
-            named = {
-                port_entry["name"]
-                for port_entry in containers[container_name].get("ports", [])
-                if "name" in port_entry
-            }
-            for port in service["spec"]["ports"]:
-                assert port["targetPort"] in named, (
-                    f"Service {service_name} targets {port['targetPort']!r}, container "
-                    f"{container_name} names {sorted(named)}"
+            containers = self.rendered[mode]
+            for service_name, deployment_name, container_name in SERVICE_OWNERS:
+                service = services[service_name]
+                deployment = deployments[deployment_name]
+                assert containers[container_name]["name"] == container_name
+
+                selector = service["spec"]["selector"]
+                labels = deployment["spec"]["template"]["metadata"]["labels"]
+                assert selector.items() <= labels.items(), (
+                    f"{mode}: Service {service_name} selects {selector}, but "
+                    f"{deployment_name} pods carry {labels}"
                 )
+
+                named = {
+                    port_entry["name"]
+                    for port_entry in containers[container_name].get("ports", [])
+                    if "name" in port_entry
+                }
+                for port in service["spec"]["ports"]:
+                    assert port["targetPort"] in named, (
+                        f"{mode}: Service {service_name} targets "
+                        f"{port['targetPort']!r}, container {container_name} "
+                        f"names {sorted(named)}"
+                    )
 
     def test_sync_service_port_follows_the_values_knob(self) -> None:
         """syncHealthPort is the single knob; the Service and MONORI_SYNC_URL obey it.

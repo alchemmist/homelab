@@ -17,6 +17,10 @@ UID to be pinned and to agree with the pod `fsGroup` and the writable volume.
 (a PVC) and `/dev/shm` (the `emptyDir`). `/app` itself, which is also `HOME`, is
 not writable as uid 10001, so a future mount change has to keep those two paths
 mounted; the test asserts the mounts exist rather than trusting the image.
+
+`UID` below is the identity declared by the pinned image itself (`USER appuser`,
+`appuser:x:10001:10001`) and is reused as the pod `fsGroup`, so one constant ties
+the image, the container securityContext and the pod together.
 """
 
 import pathlib
@@ -33,8 +37,6 @@ CHART = "charts/deeperseeker"
 RELEASE = "deeperseeker"
 NAMESPACE = "deeperseeker"
 APP_CONTAINER = "deeperseeker"
-# Declared by the pinned image (USER appuser / appuser:x:10001:10001) and reused
-# by the pod fsGroup, so a single constant ties the three together.
 UID = 10001
 WRITABLE_MOUNTS = {"/app/data": "data", "/dev/shm": "shm"}
 

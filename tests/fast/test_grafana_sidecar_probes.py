@@ -196,9 +196,12 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                     return str(annotations.get("checksum/config"))
             self.fail("grafana deployment not rendered")
 
-        assert checksum(str(WATCHER_HEALTH_PORT["grafana-sc-dashboard"])) == checksum(
-            "8086"
-        ), (
+        expected_port = WATCHER_HEALTH_PORT["grafana-sc-dashboard"]
+        assert str(expected_port) != "8086", (
+            "the probe's own port and the comparison port must differ, or this "
+            "test compares a render against itself and passes vacuously"
+        )
+        assert checksum(str(expected_port)) == checksum("8086"), (
             "checksum/config now follows the sidecar HEALTH_PORT: this change would "
             "roll on its own, so update the comment in charts/grafana/values.yaml"
         )
