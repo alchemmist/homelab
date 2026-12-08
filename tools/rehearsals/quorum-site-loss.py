@@ -48,9 +48,7 @@ def row_list(value: object) -> list[dict[str, object]]:
 
 def run(*cmd: str) -> str:
     """Run one fixture command and return its stripped stdout."""
-    return subprocess.check_output(
-        cmd, stderr=subprocess.PIPE, timeout=40, text=True
-    ).strip()
+    return subprocess.check_output(cmd, stderr=subprocess.PIPE, timeout=40, text=True).strip()
 
 
 class EtcdLab:
@@ -76,9 +74,7 @@ class EtcdLab:
     def start(self, key: object, *cmd: str) -> None:
         """Start one fixture process with its own session and log file."""
         log = self.stack.enter_context((self.directory / (str(key) + ".log")).open("a"))
-        self.procs[key] = subprocess.Popen(
-            cmd, stdout=log, stderr=log, start_new_session=True
-        )
+        self.procs[key] = subprocess.Popen(cmd, stdout=log, stderr=log, start_new_session=True)
         self.stack.callback(self.stop, key)
 
     def url(self, i: int, port: int) -> str:
@@ -177,9 +173,7 @@ class EtcdLab:
         for _ in range(VOTER_ROUNDS):
             statuses = []
             for n in nodes:
-                rows = row_list(
-                    json.loads(self.ctl(n, "endpoint", "status", "-w", "json"))
-                )
+                rows = row_list(json.loads(self.ctl(n, "endpoint", "status", "-w", "json")))
                 statuses.append(field_map(rows[0]["Status"]))
             require(
                 len({row["leader"] for row in statuses}) == UNIQUE_LEADERS
@@ -226,20 +220,22 @@ def stage_initial_cluster(lab: EtcdLab) -> None:
 
 
 def stage_learner_promotion(lab: EtcdLab) -> None:
-    """Add node n4 as a learner, let it catch up, then promote it to a voter."""
+    """Add node n4 as a learner, let it catch up, then promote it to a voter.
+
+    Catch-up is observed before promotion; no modifying
+    command is looped.
+    """
     lab.stable_voters(MEMBER_IDS)
     lab.ctl(2, "member", "add", "n4", "--peer-urls=" + lab.url(4, 2380), "--learner")
     lab.server(4, (*MEMBER_IDS, 4), "existing")
 
     def has_learner() -> bool:
-        return any(
-            m.get("name") == "n4" and m.get("isLearner") for m in lab.membership()
-        )
+        """Report whether learner n4 joined the membership yet."""
+        return any(m.get("name") == "n4" and m.get("isLearner") for m in lab.membership())
 
     wait(has_learner, "learner n4 must appear in the member list")
     learner = lab.member_id("n4")
 
-    # Observe catch-up before promotion; do not loop a modifying command.
     floor = lab.index(2)
     wait(lambda: lab.index(4) >= floor, "learner n4 must catch up to node 2")
     time.sleep(2)
@@ -275,7 +271,11 @@ def stage_after_loss(lab: EtcdLab) -> None:
 
 
 def stage_restore(lab: EtcdLab) -> None:
-    """Restore the snapshot into node n7 and prove the API writes against it."""
+    """Restore the snapshot into node n7 and prove the API writes against it.
+
+    The restore reuses the synthetic server identity/token;
+    never import a production token.
+    """
     snap = str(lab.directory / "snapshot.db")
     run(
         "etcdutl",
@@ -296,7 +296,6 @@ def stage_restore(lab: EtcdLab) -> None:
         lambda: "is healthy" in lab.ctl(7, "endpoint", "health"),
         "restored node n7 should report healthy",
     )
-    # Reuse the synthetic server identity/token; do not import a production token.
     lab.api((7,))
     wait(lambda: lab.k("get", "--raw=/readyz") == "ok", "restored API readiness")
     require(
@@ -311,9 +310,7 @@ def prepare_isolated_root() -> None:
     if socket.gethostname() != "lima-ingress-cni-evening" or os.geteuid() != 0:
         failure = "disposable root required"
         raise RuntimeError(failure)
-    if any(
-        Path(f"/proc/1/ns/{n}").samefile(f"/proc/self/ns/{n}") for n in ("net", "mnt")
-    ):
+    if any(Path(f"/proc/1/ns/{n}").samefile(f"/proc/self/ns/{n}") for n in ("net", "mnt")):
         failure = "isolated namespaces required"
         raise RuntimeError(failure)
     os.umask(0o077)
