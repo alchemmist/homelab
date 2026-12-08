@@ -67,7 +67,7 @@ PINS = {
     # single-release linter. Each of the six gains exactly one namespace line and
     # nothing else; the digested object set, names, and every spec field are unchanged.
     "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
-    "cats": "f908771a1236132654fa9fd74137a728ec333db46b8b106378ff73c8a72a5fee",
+    "cats": "d186471096f17ed57e9c5b656c26a9659c1e1cc24f3d59619f3e607f6ae5659c",
     # Reverted the require-verified-migration root-filesystem seal (39c27ad35), so the
     # render loses exactly one field -- the init container's
     # securityContext.readOnlyRootFilesystem: true -- and nothing else. Measured: the
