@@ -1,0 +1,5 @@
+# Authentik availability, December 7
+
+Deployment availability fluctuated from 1/3 to 3/3. In three rounds from each web pod, eight sequential read-only SELECT 1 operations on one verified application connection took 3 ms on `socrat-5` (the node hosting the database primary), 167–675 ms on `socrat-0` and 192–516 ms on `socrat-1`. Anonymous local executor GETs succeeded in 205–368 ms on `socrat-5`, timed out once in three rounds on `socrat-0` and exceeded six seconds in all three rounds on `socrat-1`. The primary showed no ungranted locks at the sampled instant. These samples do not establish link-level cause or successful interactive login.
+
+Both replicas were streaming in quorum with zero replay byte gap at the sampled instant. Continuous archiving was healthy, but no pg-critical CNPG Backup object, last successful backup or first recoverability point was observed. This is not proof that external backups do not exist. Do not switch primary on these observations alone. Verify an independent restore and apply the maintenance and rollback gates in the [November incident](authentik-latency-20261122.md).

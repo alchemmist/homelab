@@ -221,6 +221,9 @@
       "SocratEtcdQuorumHealthUnproven": 5,
       "SocratEtcdVoterHealthUnavailable": 7
     },
+    "alerts-becd675a011e555f": {
+      "SocratAuthentikRedundancyLost": 1
+    },
     "alerts-c5f085c6ec7f515d": {
       "SocratNodeCertificateExpiration": 1
     },
