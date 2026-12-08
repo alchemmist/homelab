@@ -48,3 +48,23 @@ hostname `kosm.apps.socrat.alchemmist.xyz` through the
 Verify the expected backend response and hostname/TLS on every eligible
 entrance before publishing the name. Admit app names explicitly during the
 pilot, starting with `hello.apps.socrat.alchemmist.xyz`.
+
+Run the read-only admission probe from the repository root after installing
+the candidate routes and trusted certificates on the entrances. It connects
+to the fixed entrance IPs and checks the requested hostname against TLS,
+the API's `204` readiness response, and the test app's `Hello world` body.
+
+```sh
+uv run --locked python -m tools.public_web_dns.kosm_preflight
+```
+
+The probe does not turn on the public Ingress or write the DNS zone. When
+admission is reviewed, add the two exact names to the managed selector
+cohort and regenerate the private DNS fleet bundle as part of publication.
+
+For automatic names after the pilot, a platform-level admission policy should
+cover one dedicated suffix. A managed wildcard would require the same
+sandbox router and a verified shared canary on every eligible entrance,
+plus DNS-01 for the wildcard certificate. Per-name admission could instead
+use a DNS publisher scoped to that suffix, driven by ready KosmService
+resources. Either approach keeps application releases out of Homelab Git.
