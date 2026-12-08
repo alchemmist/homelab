@@ -218,11 +218,14 @@ def _check_routed_sockets(
 
 
 def test_moscow_private_rehearsal() -> None:
-    """Check the effective opt-ins, fallback defaults, isolation and the entire VPN path."""
+    """Check the effective opt-ins, fallback defaults, isolation and the entire VPN path.
+
+    No values files, valuesObject or --set parameters are used:
+    bare chart defaults are exercised.
+    """
     targets, _ = argocd_targets()
     (moscow,) = [t for t in targets if t["release"] == "traefik-moscow"]
     (relay,) = [t for t in targets if t["release"] == "vpn-transit"]
-    # No values files, valuesObject or --set parameters: exercise bare chart defaults.
     assert render(merge(moscow, **BARE_OVERRIDES)) == []
     docs = rendered(merge(moscow, inline_values={**_inline(moscow), "directOwner": "disabled"}))
     backend = rendered(merge(relay, inline_values={**_inline(relay), "legacyPortOwner": "serving"}))
