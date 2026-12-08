@@ -120,8 +120,12 @@ JSON_FIELDS = {
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
 KOSM_PILOT = {
-    "kosm.apps.socrat.alchemmist.xyz": ("/healthz", b"204", b"", b""),
-    "hello.apps.socrat.alchemmist.xyz": ("/", b"200", b"text/html", b"Hello world"),
+    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
+    "hello.apps.socrat.alchemmist.xyz": "/",
+}
+KOSM_RESPONSES = {
+    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
 }
 
 PATHS = {
@@ -220,7 +224,7 @@ def check(host: str, ip: str) -> Verdict:
     """
     if host == openhands_public_auth.HOST:
         return openhands_public_auth.check(ip)
-    primary = KOSM_PILOT[host][0] if host in KOSM_PILOT else PATHS[host]
+    primary = KOSM_PILOT[host] if host in KOSM_PILOT else PATHS[host]
     for path in (primary, *ADDITIONAL.get(host, ())):
         outcome = probe_path(host, ip, path)
         if outcome != "matched":
@@ -419,11 +423,9 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
-    if host in KOSM_PILOT:
-        expected_path, expected_code, expected_mime, expected_body = KOSM_PILOT[host]
-        actual = (path, code, mime, body)
-        expected = (expected_path, expected_code, expected_mime, expected_body)
-        return "matched" if actual == expected else "unexpected-application-response"
+    if (host, path) in KOSM_RESPONSES:
+        expected = KOSM_RESPONSES[host, path]
+        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
     if host in PUBLIC_READERS:
         if (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
             b"206",
