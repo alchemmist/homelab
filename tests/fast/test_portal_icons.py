@@ -116,9 +116,11 @@ class FakeAPI:
             self.content[url] = (ASSETS / filename).read_bytes()
 
     def __call__(self, request, timeout=None) -> Response:
-        """Serve fixture media without API credentials."""
+        """Serve fixture media without API credentials.
+
+        No API bearer token is sent when reading media.
+        """
         if isinstance(request, str):
-            # No API bearer token is sent when reading media.
             return Response(self.content[request])
         url = request.full_url
         path = urlsplit(url).path.split("/api/v3/", 1)[1]
