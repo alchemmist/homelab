@@ -345,6 +345,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # itself (S606).
 "tools/watchdog/runtime/voter_native_exec.py" = ["S606"]
 
+# The nl wire samples rehearsal pings the live peer interfaces it created
+# from a reviewed nl script; its asserts are the operator-run sampling
+# contract and the ping subprocess results are recorded, not trusted
+# (S101, S603).
+"tools/rehearsals/nl-wire-samples.py" = ["S101", "S603"]
+
 # The nl-writer-scope-audit rehearsal reads the live cluster through the
 # operator's reviewed kubectl context and prints the folded mount-scope JSON
 # as its whole report - fixed operator tooling, same rationale as the sibling
