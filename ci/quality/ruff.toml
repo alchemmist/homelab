@@ -329,6 +329,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # admission dry-runs and the fixture apply (S603) — closing with one printed
 # evidence summary line (T201).
 "tools/rehearsals/nl-rendered-writer-policy.py" = ["S101", "S603", "T201"]
+# The socrat topology atlas is one reviewed offline render scene: a single
+# main() lays the whole atlas out in place with nested SVG helper closures
+# whose signatures spell the drawing facts (C901, PLR0912, PLR0913, PLR0915),
+# the fixed SVG template lines stay spelled exactly as the atlas ships them
+# (E501), and the final ElementTree parse validates this script's own freshly
+# rendered output, never external input (S314).
+"tools/docs/render_topology.py" = ["C901", "PLR0912", "PLR0913", "PLR0915", "E501", "S314"]
+
 # The voter timer dispatch suite exercises the timer policy by hooking the
 # private _voter_tick seam on purpose - that hook is the reviewed handoff the
 # cipher checks delegate to, same rationale as the sibling voter cycle suite.

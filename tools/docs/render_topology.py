@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Render the repository topology atlas offline, from the repository root."""
 
 import base64
@@ -17,6 +18,8 @@ def main() -> None:
     w = s.append
     ice = "#77c8fc"
     mint = "#68e1be"
+    wide_panel_min_width = 500
+    source_row_max_chars = 42
     gold = "#f5b76d"
     pink = "#bca2fd"
     white = "#edf4f6"
@@ -250,7 +253,7 @@ def main() -> None:
         rect(x, y, width, 240, stroke=pink)
         label(x + 18, y + 28, k, pink)
         text(x + 18, y + 60, title, size=26, color=white, weight=690)
-        cols = 1 if width < 500 else 3
+        cols = 1 if width < wide_panel_min_width else 3
         for j, (icon, name, detail) in enumerate(items):
             a = x + 16 + j % cols * ((width - 28) // cols)
             b = y + 78 + j // cols * 51
@@ -385,11 +388,12 @@ def main() -> None:
         text(x + 170, y + 25, path, size=17)
     label(x + 22, 1123, "STATIC PV   /   SOCrat-5".upper(), ice)
     label(x + 492, 1123, "CAPACITY", ice)
-    pv = []
-    for f in sorted(Path("deploy/storage").glob("*socrat5.yaml")):
-        for d in yaml.safe_load_all(f.read_text()):
-            if d and d.get("kind") == "PersistentVolume":
-                pv.append((d["metadata"]["name"], d["spec"]["capacity"]["storage"]))
+    pv = [
+        (d["metadata"]["name"], d["spec"]["capacity"]["storage"])
+        for f in sorted(Path("deploy/storage").glob("*socrat5.yaml"))
+        for d in yaml.safe_load_all(f.read_text())
+        if d and d.get("kind") == "PersistentVolume"
+    ]
     for j, (k, v) in enumerate(pv):
         y = 1148 + j * 28
         bar(x + 23, y - 10, 4, 12, ice)
@@ -423,7 +427,7 @@ def main() -> None:
         i = height.index(min(height))
         rows = []
         for application in sorted(applications):
-            if rows and len(rows[-1]) + len(application) < 42:
+            if rows and len(rows[-1]) + len(application) < source_row_max_chars:
                 rows[-1] += " · " + application
             else:
                 rows.append(application)
@@ -441,15 +445,15 @@ def main() -> None:
             for j, row in enumerate(rows):
                 text(x + 14, y + 54 + 23 * j, row, size=15)
             y += h + 9
-    H = 1585 + max(height) + 80
+    atlas_height = 1585 + max(height) + 80
     s[0] = (
         s[0]
-        .replace("2240 2120", f"2240 {H}")
-        .replace('width="2240" height="2120"', f'width="2240" height="{H}"')
+        .replace("2240 2120", f"2240 {atlas_height}")
+        .replace('width="2240" height="2120"', f'width="2240" height="{atlas_height}"')
     )
     label(
         42,
-        H - 30,
+        atlas_height - 30,
         "SOURCE INDEX   /   ansible/vars/router-static-mappings.yml     •     deploy/vllm/profiles     •     deploy/storage     •     deploy/argocd/apps",
     )
     w(
