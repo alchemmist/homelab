@@ -34,6 +34,12 @@ raise TimeoutError('no new journaled block verified during observation')
 
 
 def main() -> None:
+    """Bind only the production TSDB PVC, read-only.
+
+    No host root, no API token. The bootstrap Pod matches the
+    Prometheus disk reader uid/gid without changing PVC
+    ownership.
+    """
     """Launch the one-shot verifier Job against the production TSDB PVC."""
     baseline = json.loads(Path(sys.argv[1]).read_bytes())["uploaded"]
     if not baseline:
@@ -53,7 +59,6 @@ def main() -> None:
     if not claim.startswith("prometheus-kube-prometheus-stack-prometheus-db-"):
         msg = "Pod does not mount the reviewed production TSDB claim"
         raise RuntimeError(msg)
-    # Bind only the production TSDB PVC, read-only; no host root, no API token.
     path = Path(__file__).resolve().parents[3] / "charts/thanos/files/hour_copy.py"
     src = path.read_text().split('if __name__ == "__main__":')[0] + VERIFY
     vol = [
@@ -93,7 +98,6 @@ def main() -> None:
             *({"name": k, "mountPath": "/" + k, "readOnly": True} for k in ["s3", "trust"]),
         ],
     }
-    # Match the Prometheus disk reader uid/gid without changing PVC ownership.
     base = {
         **BASE,
         "securityContext": {
