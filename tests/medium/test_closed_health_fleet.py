@@ -53,7 +53,13 @@ def _container(doc: Doc) -> Doc:
 
 
 def test_effective_health_fleet() -> None:
-    """The full enabled/withdrawn matrix keeps one root policy per entrance."""
+    """The full enabled/withdrawn matrix keeps one root policy per entrance.
+
+    Enabled and withdrawn shapes stay exercised even after an
+    owner opt-out; verified HTTPS has its own policy/file and
+    an independent transition test; the actual owner's release
+    is compared, not merely our own duplicate rule.
+    """
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/closed-health.yaml").read_text())["spec"]
     chart = ROOT / app["source"]["path"]
     blog, fq, values = app["source"]["helm"]["valueFiles"]
@@ -70,14 +76,12 @@ def test_effective_health_fleet() -> None:
         "-f",
         str(chart / values),
         "--set",
-        # exercise enabled and withdrawn shapes even after an owner opt-out
         "closedFormatQuorum=true,closedWiki=true,closedMonori=true,"
         "closedLms=true,closedWishlist=true,closedStatus=true,"
         "closedStatusRedirect=true",
     ]
 
     def other_objects(raw: bytes) -> Docs:
-        # Verified HTTPS has its own policy/file and independent transition test.
         return [
             d
             for d in yaml.safe_load_all(raw)
@@ -212,7 +216,6 @@ def test_effective_health_fleet() -> None:
     assert http["services"]["www-blog"]["loadBalancer"]["servers"] == [
         {"url": "http://blog.blog.svc.cluster.local:80"}
     ]
-    # Compare the actual owner's release, not merely our own duplicate rule.
     source = yaml.safe_load((ROOT / "deploy/argocd/apps/blog.yaml").read_text())["spec"]
     chart_path = ROOT / source["source"]["path"]
     helm = source["source"]["helm"]
