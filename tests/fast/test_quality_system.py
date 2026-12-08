@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DISTINCT_ID_COUNT = 2
 CHART_TARGET_MINIMUM = 58
+MISSING_BINARY_EXIT = 2
 # 17 pinned compatibility inputs minus the locally patched Homelab-owned
 # modules (telegram_delivery, telegram_links, core, durable_wait, service,
 # s3_evidence, dispatcher, integrations, telemetry, local_token_counter,
@@ -1401,3 +1402,93 @@ def test_publisher_trigger_review_expires_on_change(
     assert not common.classify("workflow", [item])[0]
     target.write_bytes(target.read_bytes() + b"\n")
     assert common.classify("workflow", [item])[0]
+
+
+@pytest.mark.parametrize(
+    ("drop", "expected_missing"),
+    [("kube-linter", ["kube-linter"]), ("kubeconform", ["kubeconform"])],
+    ids=["kube-linter-missing", "kubeconform-missing"],
+)
+def test_missing_required_binary_is_named_not_anonymous(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, drop: str, expected_missing: list[str]
+) -> None:
+    """A missing manifest-gate binary must fail closed while naming the tool.
+
+    The gate resolves helm, kube-linter, kubeconform and git by bare name
+    through PATH and never reaches the network or a cluster. Before the fix an
+    absent binary raised FileNotFoundError deep in the first subprocess call and
+    the top-level handler printed only the exception class name, so the
+    operator was told nothing about which tool was missing. The gate now
+    enumerates its own binaries and names the missing one before any subprocess
+    runs, still exiting nonzero with no fallback and no live access. The fixture
+    exposes only the harness binaries plus a git shim, so PATH resolution
+    matches a real host; shutil.which never executes a binary, so the check is
+    offline. The same test fails on the base because the base prints only
+    FileNotFoundError for the identical missing-binary environment.
+    """
+    tool_dir = tmp_path / "bin"
+    tool_dir.mkdir()
+    for name in ("helm", "kube-linter", "kubeconform"):
+        origin = shutil.which(name)
+        if origin is None or name == drop:
+            continue
+        (tool_dir / name).symlink_to(origin)
+    git_shim = tool_dir / "git"
+    git_shim.write_text("#!/bin/sh\nexit 0\n")
+    git_shim.chmod(0o755)
+    child_path = str(tool_dir)
+    monkeypatch.setenv("PATH", child_path)
+    combined = observed_missing_binary_diagnostics(child_path, tmp_path)
+    assert "no fallback or live access" in combined
+    for name in expected_missing:
+        assert name in combined
+
+
+def test_missing_required_binary_names_every_absent_tool_at_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Report the complete missing set in one diagnostic, not only the first.
+
+    The operator has to learn every absent harness binary in a single run
+    instead of fixing one and re-running, so a PATH with only the git shim
+    present must list helm, kube-linter and kubeconform together.
+    """
+    tool_dir = tmp_path / "bin"
+    tool_dir.mkdir()
+    git_shim = tool_dir / "git"
+    git_shim.write_text("#!/bin/sh\nexit 0\n")
+    git_shim.chmod(0o755)
+    child_path = str(tool_dir)
+    monkeypatch.setenv("PATH", child_path)
+    combined = observed_missing_binary_diagnostics(child_path, tmp_path)
+    assert "no fallback or live access" in combined
+    for name in ("helm", "kube-linter", "kubeconform"):
+        assert name in combined
+
+
+def observed_missing_binary_diagnostics(child_path: str, tmp_path: Path) -> str:
+    """Return every diagnostic channel the manifest gate exposes for a missing tool.
+
+    The offline gate fails closed when one of its bare-name binaries is absent
+    from PATH, and an operator learns of that failure through three channels:
+    stdout and stderr (which must name the tool, not the exception class) and
+    the report it writes. This helper runs the real module for an isolated PATH
+    that omits required binaries, fails closed if the gate did not take the
+    fail-closed route, and returns the joined channels so a caller can require
+    the missing binary to be named. It is written so it fails on the base for
+    the same behavioural reason it is meant to catch: the base reaches the fail
+    closed route but its channels name only FileNotFoundError, never the tool.
+    """
+    result = subprocess.run(
+        [sys.executable, "-m", "ci.quality.charts"],
+        env={"PATH": child_path, "HOME": str(tmp_path)},
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == MISSING_BINARY_EXIT, f"{result.stdout}\n{result.stderr}"
+    report = json.loads((ROOT / "reports/manifests.json").read_text())
+    assert report.get("failureKind") == "command", report.get("failureKind")
+    diagnostics = "\n".join(str(item.get("message", "")) for item in report.get("diagnostics", []))
+    return f"{result.stdout}\n{result.stderr}\n{diagnostics}"
