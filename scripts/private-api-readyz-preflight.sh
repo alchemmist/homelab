@@ -6,11 +6,11 @@ case "${1:-}" in
   *) printf 'Usage: %s nl|moscow\n' "$0" >&2; exit 2 ;;
 esac
 
-client=(kubectl --context Socrat --request-timeout=5s "--as=socrat-api-readyz-$region" --as-group=system:authenticated)
+client=(kubectl --context Socrat --request-timeout=5s "--as=socrat-api-readyz-${region}" --as-group=system:authenticated)
 expect_denied() {
   local answer rc=0
   answer=$("${client[@]}" auth can-i "$@") || rc=$?
-  if [[ $rc != 1 || $answer != no ]]; then
+  if [[ ${rc} != 1 || ${answer} != no ]]; then
     printf 'Expected explicit denial: %s\n' "$*" >&2
     return 1
   fi
@@ -21,7 +21,7 @@ expect_denied list pods --all-namespaces
 expect_denied get secrets --all-namespaces
 expect_denied create certificatesigningrequests.certificates.k8s.io
 for address in 10.250.0.1 10.250.0.3 10.250.0.41; do
-  result=$("${client[@]}" --server="https://$address:6443" get --raw=/readyz)
-  [[ $result == ok ]] || { printf 'Readiness failed: %s\n' "$address" >&2; exit 1; }
-  printf '%s: impersonated GET /readyz succeeded at %s\n' "$region" "$address"
+  result=$("${client[@]}" --server="https://${address}:6443" get --raw=/readyz)
+  [[ ${result} == ok ]] || { printf 'Readiness failed: %s\n' "${address}" >&2; exit 1; }
+  printf '%s: impersonated GET /readyz succeeded at %s\n' "${region}" "${address}"
 done
