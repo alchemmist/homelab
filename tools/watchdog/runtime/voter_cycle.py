@@ -135,6 +135,24 @@ def _start_held_replacement(
         c.save(mode="voter-checking-native")
 
 
+def _transaction_marker(c: "r.Controller", boot: str) -> "dict[str, object]":
+    """Reject a stale generation, lost marker or reopened admission before handoff."""
+    if not c.marker.is_file() or c.marker.is_symlink():
+        msg = "lost marker"
+        raise RuntimeError(msg)
+    marker = json.loads(c.marker.read_text())
+    if (
+        marker.get("boot") != boot
+        or not c.state.get("voter_generation")
+        or marker.get("generation") != c.state["voter_generation"]
+        or os.path.lexists(c.permit)
+        or os.path.lexists(c.direct_permit)
+    ):
+        msg = "native transaction identity or admission changed"
+        raise RuntimeError(msg)
+    return cast("dict[str, object]", marker)
+
+
 def advance(
     c: "r.Controller",
     barrier: "Callable[[], AbstractContextManager[None]]",
@@ -166,19 +184,7 @@ def advance(
     if mode == "voter-waiting-for-held-replacement" and not c.marker.exists():
         _start_held_replacement(c, barrier, native_pid, old, boot)
         return
-    if not c.marker.is_file() or c.marker.is_symlink():
-        msg = "lost marker"
-        raise RuntimeError(msg)
-    marker = json.loads(c.marker.read_text())
-    if (
-        marker.get("boot") != boot
-        or not c.state.get("voter_generation")
-        or marker.get("generation") != c.state["voter_generation"]
-        or os.path.lexists(c.permit)
-        or os.path.lexists(c.direct_permit)
-    ):
-        msg = "native transaction identity or admission changed"
-        raise RuntimeError(msg)
+    marker = _transaction_marker(c, boot)
     if mode == "voter-checking-native":
         pid = native_pid()
         authenticate()
