@@ -11,7 +11,7 @@ Use **`ansible/playbooks/vps-ip-migration.yml`**, not a sequence of unrecorded `
 
 Automation: [`ansible/scripts/vps-ip-migration.py`](../../../ansible/scripts/vps-ip-migration.py). Unless noted otherwise, paths are relative to the repository root. For the previous migration's inventory, owners and observed failures, see `docs/records/handoffs/vps-ip-migration-20261105.md`.
 
-- **Playbook:** requires explicit OLD and NEW IPv4 addresses and preflight on all four nodes. It manages allowlisted source files, private preimages, targeted host files, WireGuard endpoints without an interface restart, and native Knot, TCP transport and guard configuration. SQLite operations are limited to read-only audit and online backup. Updating `hosts.address` is a separate native API phase.
+- **Playbook:** requires explicit OLD and NEW IPv4 addresses and preflight on all four nodes. It manages allowlisted source files, private preimages, targeted host files, WireGuard endpoints without an interface restart, and native CoreDNS, TCP transport and guard configuration. SQLite operations are limited to read-only audit and online backup. Updating `hosts.address` is a separate native API phase.
 - **Operator:** choose the access path, investigate failures and ownership changes, agree downtime, handle the registrar, GitOps, Kubernetes, Secrets and Collector, and verify external VPN delivery, subscriptions and client profiles.
 - This checklist is a minimum, not permission to ignore a new dependency. Stop and investigate if schema, identity or ownership has changed.
 
@@ -70,10 +70,10 @@ Order: preflight all nodes, update source, update the VPS, then process `socrat-
 
 ### Host phase boundaries
 
-- Updates the installed DNS renderer/refresh configuration and, on the VPS, the Knot listener, `/etc/hosts`, WireGuard installer parameters and retained installer metadata.
+- Updates the installed DNS renderer/refresh configuration and, on the VPS, the CoreDNS listener, `/etc/hosts`, WireGuard installer parameters and retained installer metadata.
 - Updates persistent `wg-socrat.conf`. At runtime, changes **only the relevant peer endpoint**: no `wg-quick down/up`, key changes, AllowedIPs changes or mesh replacement.
 - Updates TCP transport server/client configuration. The guard adds its narrowly scoped new rule before removing the exact old rule. **Never flush the firewall.**
-- Acts only on affected, already active native Knot, TCP transport and guard units. It does not start dormant native fallback or legacy VPN services.
+- Acts only on affected, already active native CoreDNS, TCP transport and guard units. It does not start dormant native fallback or legacy VPN services.
 - Audits VPS SQLite schema and integrity read-only and takes consistent online preimages. No production SQL writes. `native_api_address_migration_pending` requires a separate native API change with a fresh preimage and compare-and-swap (CAS), limited to `hosts.address`. Preserve IDs, keys, clients, limits and every other field. Do not automatically rewrite the historical legacy database.
 - Leave an inactive guard inactive only after explicit per-host review in `vps_ip_migration_reviewed_service_states`. A known transport in activating/auto-restart may receive a targeted restart after review of its current state. Drift or unknown states stop audit/apply. This playbook does not start k3s.
 - JSON receipts omit sensitive strings. `native_api_address_migration_pending` identifies outstanding API work; it does **not** mean a Kubernetes reload or restart occurred.
@@ -122,7 +122,7 @@ A ServiceMonitor or Helm change does not reconfigure the saved `otel-cluster-con
 
 ## 4. Registrar: a child A record is not parent glue
 
-The recorded `.xyz` delegation uses `ns1.alchemmist.xyz` (home) and `ns2.alchemmist.xyz` (VPS). A new record inside Knot does not update parent glue.
+The recorded `.xyz` delegation uses `ns1.alchemmist.xyz` (home) and `ns2.alchemmist.xyz` (VPS). A new record inside CoreDNS does not update parent glue.
 
 1. Verify the current registrar and delegation rather than assuming the historical setup still applies.
 2. In the existing authorized REG.RU session, open `alchemmist.xyz`, DNS servers, custom list. Preserve both NS names and the ns1 IP. Change **only** the ns2 IP. Do not switch to registrar DNS or remove the delegation.

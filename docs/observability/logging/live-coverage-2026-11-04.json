@@ -7434,7 +7434,7 @@
     },
     {
       "host": "socrat-0",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -11152,7 +11152,7 @@
     },
     {
       "host": "socrat-1",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -15819,7 +15819,7 @@
     },
     {
       "host": "socrat-2",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -22045,7 +22045,7 @@
           "audit_pod": "",
           "audit_unit": "",
           "host_name": "socrat-2",
-          "service_name": "knot.service"
+          "service_name": "[former-authority-unit]"
         },
         "count": 40.0
       },
@@ -24171,7 +24171,7 @@
           "audit_pod": "",
           "audit_unit": "",
           "host_name": "socrat-1",
-          "service_name": "knot.service"
+          "service_name": "[former-authority-unit]"
         },
         "count": 48.0
       },
@@ -24281,7 +24281,7 @@
           "audit_pod": "",
           "audit_unit": "",
           "host_name": "socrat-2",
-          "service_name": "knot.service"
+          "service_name": "[former-authority-unit]"
         },
         "count": 202.0
       },

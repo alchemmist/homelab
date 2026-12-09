@@ -280,7 +280,7 @@ host	socrat-0	keepalived.service		unknown
 host	socrat-0	keyboard-setup.service		unknown
 host	socrat-0	kmod-static-nodes.service		unknown
 host	socrat-0	kmod.service		unknown
-host	socrat-0	knot.service		unknown
+host	socrat-0	[former-authority-unit]		unknown
 host	socrat-0	ldconfig.service		unknown
 host	socrat-0	logrotate.service		unknown
 host	socrat-0	low-memory-monitor.service		unknown
@@ -498,7 +498,7 @@ host	socrat-0	kbd.service		unknown
 host	socrat-0	keepalived.service		unknown
 host	socrat-0	keyboard-setup.service		unknown
 host	socrat-0	kmod-static-nodes.service		unknown
-host	socrat-0	knot.service		unknown
+host	socrat-0	[former-authority-unit]		unknown
 host	socrat-0	ldconfig.service		unknown
 host	socrat-0	logrotate.service		unknown
 host	socrat-0	low-memory-monitor.service		unknown
@@ -700,7 +700,7 @@ host	socrat-1	iwd.service		unknown
 host	socrat-1	k3s-agent.service		unknown
 host	socrat-1	keyboxd@.service		unknown
 host	socrat-1	kmod-static-nodes.service		unknown
-host	socrat-1	knot.service		unknown
+host	socrat-1	[former-authority-unit]		unknown
 host	socrat-1	krb5-kadmind.service		unknown
 host	socrat-1	krb5-kdc.service		unknown
 host	socrat-1	krb5-kpropd.service		unknown
@@ -1009,7 +1009,7 @@ host	socrat-1	initrd-udevadm-cleanup-db.service		unknown
 host	socrat-1	iwd.service		unknown
 host	socrat-1	keyboxd@etc-pacman.d-gnupg.service		unknown
 host	socrat-1	kmod-static-nodes.service		unknown
-host	socrat-1	knot.service		unknown
+host	socrat-1	[former-authority-unit]		unknown
 host	socrat-1	ldconfig.service		unknown
 host	socrat-1	man-db.service		unknown
 host	socrat-1	modprobe@configfs.service		unknown

@@ -6,41 +6,30 @@ For each of the [managed owners](../../../ansible/inventory/group_vars/public_zo
 
 See the [runtime and rollback guide](../../../tools/public_web_dns/README.md) and [production timing observations](../../records/handoffs/public-web-priority-20261206.md). The November notes below are historical, not the current managed-web selection policy.
 
-## CoreDNS migration: parallel validation only
+## Serving and restoring the authority
 
-Knot still owns public port 53. The [optional staging playbook](../../../ansible/playbooks/public-coredns-shadow.yml)
-runs a separate authoritative CoreDNS instance on one writer at `127.0.0.1:1053`.
-It reads that writer's existing zone and reloads on SOA serial changes. There is no
-forwarder, Kubernetes plugin, second zone writer, delegation change or boot enablement.
-Do not change the in-cluster CoreDNS deployment. Stage only with a reviewed single-host
-limit; do not download packages onto an unapproved production host.
+The public authority is **CoreDNS 1.14.7 on the hosts**, not the Kubernetes DNS deployment.
+`public-coredns.service` reads `/var/lib/public-authoritative-dns/alchemmist.xyz.zone` and
+reloads the zone on SOA serial changes. `public-dns-refresh.timer` still runs the original
+selector-backed renderer. The delegation, TTLs and address selection did not change.
 
-Before switching any listener, compare direct non-recursive UDP **and** TCP responses
-against Knot on the same writer at matching serials: SOA, NS/glue, MX, TXT, managed
-and fixed A records, ACME CNAMEs and child referrals, NXDOMAIN and NODATA. Compare
-response codes, authority flags, TTLs and record sets, not just IPs. Repeat across a
-normal zone refresh. Check any separately served child zones and DNSSEC requirements
-before cutover; the shadow Corefile serves the parent zone only. If parity fails,
-stop `public-coredns-shadow.service`; the live listener and selector remain unchanged.
-A port-53 cutover and its rollback are separate changes, one authority at a time.
+| Host | Exact listener | Notes |
+| --- | --- | --- |
+| socrat-0 / socrat-1 | `192.168.0.250:53` | HOME floating address; on cold standby the entrypoint waits for ownership. |
+| socrat-2 | `109.120.141.60:53`, `10.250.0.2:5354` | Public NL authority and existing private transit upstream. |
+| socrat-4 | `91.189.82.238:53` | Moscow public authority, separate from the private relay. |
 
-### Cutover blockers verified on 6 December 2026
+Use `dig +nsid +norecurse @ADDRESS alchemmist.xyz SOA` and repeat with `+tcp` from an
+independent observer. Check the AA flag, answering node, and an advancing serial across
+an ordinary refresh. Test managed A records against the Moscow decision, not a hardcoded
+expected IP. NL public reachability has varied by source since before the migration;
+local success is not a nationwide availability measurement.
 
-- **NL is path-dependent, not globally offline.** `socrat-3` received direct UDP and TCP SOA
-  replies from the public NS2 address. The workstation did not. Simultaneous captures of
-  the Moscow-to-NL test saw packets leave Moscow and none arrive on NL `eth0`. Preserve
-  both a working independent observer and the failing-path baseline during migration.
-- **HOME standby cannot start the proposed listener.** `socrat-0` held `192.168.0.250`;
-  `socrat-1` did not, and its `net.ipv4.ip_nonlocal_bind` was zero. CoreDNS 1.14.7 loaded
-  the actual zone on `127.0.0.1:15053` but failed with `cannot assign requested address`
-  on `192.168.0.250:15053` on that same standby. Knot retained its VIP listener. Starting
-  CoreDNS only on the current owner is not a failover solution. Before port 53 changes,
-  exercise VIP acquisition, loss, return, and a cold standby start in isolation. Do not
-  widen the listener to every interface or change host-wide bind policy as a shortcut.
-- **Removing the package is not the final step of a simple service rename.** The active
-  refresh wrapper still calls `chown knot:knot` and `knotc`; some rollout tools verify
-  answers using `knotc zone-read`. Migrate those consumers and verify a scheduled refresh
-  and an authoritative wire read before retiring the Knot account, files, or tools.
+For **one commissioned writer**, from `ansible/` use
+`ansible-playbook playbooks/public-authoritative-dns.yml --limit socrat-N --ask-become-pass`.
+The restore expects the existing priority state, SSH identity and validated fetch helper;
+it does not claim to provision a bare host. For the selector and writer credentials see
+[public web priority](../../../tools/public_web_dns/README.md). Restore from the pinned CoreDNS release, current zone renderer and tested listener configuration; never publish an old zone snapshot over current DNS data. Before advancing to another writer, verify authoritative SOA, managed and static answers on UDP and TCP across a normal refresh.
 
 ## Historical state on 12 November
 
@@ -63,7 +52,7 @@ NL→Moscow UDP53 previously timed out while TCP worked; the cause is not establ
 
 1. The resolver asks `.xyz` about the NS of `alchemmist.xyz`.
 2. The parent returns `ns1`/`ns2`/`ns3` and the registrar glue to HOME/NL/Moscow; in the observed delegation the glue TTL is 3600s.
-3. Via the glue, the authoritative Knot is queried. In-zone NS/A use a TTL of 60s. This is not a replacement for the parent glue: the bootstrap must not depend on a query to the very NS not yet found.
+3. Via the glue, the authoritative CoreDNS is queried. In-zone NS/A use a TTL of 60s. This is not a replacement for the parent glue: the bootstrap must not depend on a query to the very NS not yet found.
 
 ## VPN — a separate static Moscow entry
 
@@ -71,19 +60,19 @@ NL→Moscow UDP53 previously timed out while TCP worked; the cause is not establ
 FAILOVER, placed in STATIC_A: on a Moscow failure, do not publish NL/HOME as a
 hidden fallback. The other records were verified across all four health-combinations;
 NS1 HOME and the accepted NS2/glue NL were not changed, the registrar was not resent.
-The NL authoritative Knot additionally listens on private10.250.0.2:5354; the Moscow
-private relay10.250.0.40:53 forwards TCP/UDP over the existing wg-socrat (the separate wg-vpn-transit retired). Scoped NL Knot
+The NL authoritative CoreDNS additionally listens on private10.250.0.2:5354; the Moscow
+private relay10.250.0.40:53 forwards TCP/UDP over the existing wg-socrat (the separate wg-vpn-transit retired). Scoped NL CoreDNS
 restarts were required when changing the listener; the old dnsmasq mesh:53 is kept, the public listener is kept; a startup dependency on WG.
 No Mac resolver override. This is not an HA/partition-consistency guarantee of three writers.
 [Production evidence/incident](../../records/handoffs/vpn-production-cutover-20261109.md).
 
 ## What runs on the nodes
 
-Knot runs on the OS of socrat-0/1/2/4, not in a pod. The source for the former nodes: `ansible/playbooks/public-authoritative-dns.yml`; the initial Moscow install: `ansible/playbooks/moscow-authoritative-dns-stage.yml`; the renderer `ansible/scripts/public_dns_zone.py`. An NS3-only refresh: `ansible/playbooks/ns3-public-dns.yml`. Do not replay the initial install on an already-configured server.
+CoreDNS runs on the OS of socrat-0/1/2/4, not in a pod. The source for the former nodes: `ansible/playbooks/public-authoritative-dns.yml`; the initial Moscow install: `ansible/playbooks/moscow-authoritative-dns-stage.yml`; the renderer `ansible/scripts/public_dns_zone.py`. An NS3-only refresh: `ansible/playbooks/ns3-public-dns.yml`. Do not replay the initial install on an already-configured server.
 
 - The home DNS listens on the VIP `192.168.0.250:53`; the router forwards TCP/UDP 53 to it. The HOME HTTPS 80/443 is also served through the existing VIP scheme.
 - The VPS authoritative DNS listens on the new public address.
-- The Moscow Knot listens only on `91.189.82.238:53` TCP/UDP and answers from a local zone, independently of the old private DNS-relay in NL.
+- The Moscow CoreDNS listens only on `91.189.82.238:53` TCP/UDP and answers from a local zone, independently of the old private DNS-relay in NL.
 - Every 30s TCP 443 is checked; for failover names the entries that answered are published. If none answered, both addresses are kept, so the zone does not empty out.
 - The record TTL is 60s; the servers refresh the zone independently, the SOA serial may differ slightly.
 - `mail`, `sync`, `rooms`, `devsyringe` stay HOME-only per the renderer, rather than automatically getting two IPs.
@@ -201,3 +190,9 @@ AAAA on both transports matched only Authentik and LMS at HOME, none at NL or
 Moscow. No reload, timer execution, zone write or canary publication was requested.
 
 For priority selector or writer replacement, follow the [Ansible restore procedure](../../../tools/public_web_dns/README.md#restore-the-automation-with-ansible), not the historical migration playbooks.
+
+## Serving-engine verification, 9 December 2026
+
+All four public writers use the host CoreDNS unit; HOME, NL and Moscow returned authoritative SOA over both UDP and TCP from node 3 after final retirement cleanup. Old engine state, package configuration, compatibility libraries, service identities and migration rollback bundles were removed on the commissioned writers. Use the pinned CoreDNS runtime and current zone source for recovery, not a historical snapshot.
+
+The three existing WG DNS endpoints on nodes 0, 1 and 2 now also run host CoreDNS under the separate `homelab-private-dns.service`. A unit override compiles the existing mesh record inputs on startup; they are not public-zone inputs. Each node was first exercised on loopback, then switched individually with a scoped rollback guard. Verified UDP and TCP private records, both Wiki addresses and upstream MX resolution. Existing input syntax is retained for compatibility with record publishers. The private Kubernetes API name is not published by this migration. In-cluster CoreDNS, the Moscow DNS relay and host resolver clients are separate roles and were not repurposed.

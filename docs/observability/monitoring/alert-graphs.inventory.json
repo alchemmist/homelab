@@ -1644,6 +1644,37 @@
   },
   {
     "owner": "monitoring-k3s",
+    "resource": "socrat-prometheus-storage-integrity",
+    "group": "socrat.prometheus.storage.integrity",
+    "alert": "SocratPrometheusTsdbCorruptionObserved",
+    "expr": "max by (instance) (\n  increase(prometheus_tsdb_mmap_chunk_corruptions_total{job=\"kube-prometheus-stack-prometheus\"}[10m]) > 0\n  or increase(prometheus_tsdb_wal_corruptions_total{job=\"kube-prometheus-stack-prometheus\"}[10m]) > 0\n) or max by (instance) (\n  ({job=\"kube-prometheus-stack-prometheus\",\n    __name__=~\"prometheus_tsdb_(mmap_chunk|wal)_corruptions_total\"} > 0)\n  and on (job, instance)\n    (time() - process_start_time_seconds{job=\"kube-prometheus-stack-prometheus\"} < 600)\n)\n",
+    "uid": null,
+    "graphs": {
+      "version": 1,
+      "graphs": [
+        {
+          "id": "primary",
+          "title": "SocratPrometheusTsdbCorruptionObserved",
+          "dashboard_uid": "alerts-05c289c6b2ade038",
+          "panel_id": 1,
+          "variables": {},
+          "before_seconds": 1800,
+          "after_seconds": 300
+        },
+        {
+          "id": "condition",
+          "title": "SocratPrometheusTsdbCorruptionObserved / rule evaluations",
+          "dashboard_uid": "alerts-05c289c6b2ade038",
+          "panel_id": 2,
+          "variables": {},
+          "before_seconds": 7200,
+          "after_seconds": 300
+        }
+      ]
+    }
+  },
+  {
+    "owner": "monitoring-k3s",
     "resource": "socrat-redis-common",
     "group": "redis-common",
     "alert": "SocratRedisCommonRedundancyReduced",
