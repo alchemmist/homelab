@@ -39,6 +39,12 @@ ROOT = Path(__file__).resolve().parents[2]
 
 DISTINCT_ID_COUNT = 2
 CHART_TARGET_MINIMUM = 58
+MISSING_BINARY_EXIT = 2
+# 17 pinned compatibility inputs minus the locally patched Homelab-owned
+# modules (telegram_delivery, telegram_links, core, durable_wait, service,
+# s3_evidence, dispatcher, integrations, telemetry, local_token_counter,
+# card_correlation, grafana_links, storage_runtime, github_broker,
+# queue_admin, evidence_bundle, provenance).
 FROZEN_FILE_COUNT = 0
 EXPECTED_LANGUAGE_FINDINGS = 5
 
@@ -77,8 +83,20 @@ def test_rendered_budget_and_limit_schemas_are_strict_offline(
 
 
 def test_semantic_ids_survive_line_movement_and_do_not_store_source() -> None:
-    a = finding("RULE", "tests/fast/test_quality_system.py", 1, "message", "same semantic context")
-    b = finding("RULE", "tests/fast/test_quality_system.py", 2, "message", "same semantic context")
+    a = finding(
+        "RULE",
+        "tests/fast/test_quality_system.py",
+        1,
+        "message",
+        "same semantic context",
+    )
+    b = finding(
+        "RULE",
+        "tests/fast/test_quality_system.py",
+        2,
+        "message",
+        "same semantic context",
+    )
     assert a["id"] == b["id"]
     assert "same semantic context" not in json.dumps(a)
     assert len({f["id"] for f in unique([a, b])}) == DISTINCT_ID_COUNT
@@ -168,7 +186,9 @@ def test_native_command_preserves_checked_capture_and_explicit_test_directory(
     }
 
 
-def test_native_command_test_directory_does_not_accept_failed_processes(tmp_path: Path) -> None:
+def test_native_command_test_directory_does_not_accept_failed_processes(
+    tmp_path: Path,
+) -> None:
     """Nonzero native exits still fail without disclosing captured source output."""
     payload = "private-native-fixture-payload"
     result = subprocess.CompletedProcess(["native-fixture"], 1, stdout=payload, stderr=payload)
@@ -347,7 +367,9 @@ def test_installer_rejects_escaping_binary_name(tmp_path: Path) -> None:
         install_tools.install({"name": "../escape"}, tmp_path)
 
 
-def test_native_producer_payload_matches_released_quality_graph_schema(tmp_path: Path) -> None:
+def test_native_producer_payload_matches_released_quality_graph_schema(
+    tmp_path: Path,
+) -> None:
     from ci.quality.common import command
 
     output = tmp_path / "producer.json"
@@ -392,7 +414,9 @@ def _system_test_runner() -> ModuleType:
 
 
 def _record_subprocess(
-    calls: list[tuple[list[str], dict[str, object]]], argv: list[str], kw: dict[str, object]
+    calls: list[tuple[list[str], dict[str, object]]],
+    argv: list[str],
+    kw: dict[str, object],
 ) -> SimpleNamespace:
     calls.append((argv, kw))
     return SimpleNamespace(returncode=0)
@@ -1037,7 +1061,11 @@ def _frozen_fixture(root: Path) -> Path:
     policy = json.loads((ROOT / "ci/quality/strict-policy.json").read_text())
     record = policy["frozenCompatibility"]
     manifest = json.loads((ROOT / record["manifest"]).read_text())
-    names = ["ci/quality/strict-policy.json", "deploy/contracts/vendors.json", record["manifest"]]
+    names = [
+        "ci/quality/strict-policy.json",
+        "deploy/contracts/vendors.json",
+        record["manifest"],
+    ]
     names.extend(record["directory"] + "/" + name for name in manifest["backend_sha256"])
     for name in names:
         path = root / name
@@ -1046,7 +1074,9 @@ def _frozen_fixture(root: Path) -> Path:
     return root
 
 
-def test_frozen_scope_excludes_exact_existing_files_not_new_neighbours(tmp_path: Path) -> None:
+def test_frozen_scope_excludes_exact_existing_files_not_new_neighbours(
+    tmp_path: Path,
+) -> None:
     """A new neighbouring file remains owned; no whole-directory exemption exists."""
     from ci.quality import common
 
@@ -1089,11 +1119,16 @@ def test_frozen_provenance_mutations_fail_before_ownership_exclusion(
     elif mutation == "new-entry":
         manifest["backend_sha256"]["new_owned.py"] = "a" * 64
         manifest_path.write_text(json.dumps(manifest))
-    with patch.object(common, "ROOT", root), pytest.raises(ValueError, match=r"[Ff]rozen"):
+    with (
+        patch.object(common, "ROOT", root),
+        pytest.raises(ValueError, match=r"[Ff]rozen"),
+    ):
         common.owned([record["directory"] + "/" + name])
 
 
-def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(tmp_path: Path) -> None:
+def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(
+    tmp_path: Path,
+) -> None:
     """A reviewed manifest digest is not permission to escape the owned tree."""
     from ci.quality import common
 
@@ -1108,7 +1143,10 @@ def test_frozen_path_escape_rejected_even_with_updated_fixture_digest(tmp_path: 
     manifest_path.write_text(json.dumps(manifest))
     record["sha256"] = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
     policy_path.write_text(json.dumps(policy))
-    with patch.object(common, "ROOT", root), pytest.raises(ValueError, match="Unsafe frozen"):
+    with (
+        patch.object(common, "ROOT", root),
+        pytest.raises(ValueError, match="Unsafe frozen"),
+    ):
         common.owned(["charts/spi-triage/files/anything.py"])
 
 
@@ -1223,7 +1261,14 @@ def _audit_fake_collectors(
             raise ValueError(message)
         return names
 
-    return snapshots, fake_tool, fake_manifests, fake_failure, fake_configuration, fake_owned
+    return (
+        snapshots,
+        fake_tool,
+        fake_manifests,
+        fake_failure,
+        fake_configuration,
+        fake_owned,
+    )
 
 
 def _assert_interrupted_audit(module: "ModuleType", base: Path, head: str) -> None:
@@ -1237,10 +1282,14 @@ def _assert_interrupted_audit(module: "ModuleType", base: Path, head: str) -> No
 
 
 @pytest.mark.parametrize(
-    "fault", ["none", "suppressions", "configuration", "dirty", "head-change", "interrupt"]
+    "fault",
+    ["none", "suppressions", "configuration", "dirty", "head-change", "interrupt"],
 )
 def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fault: str, caplog: pytest.LogCaptureFixture
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     """Use isolated fake collectors, never actual hosts, credentials or lint runs."""
     module = sys.modules["ci.quality.strict_report"]
@@ -1258,7 +1307,9 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
         module, "source_snapshot", lambda: next(cast("Iterator[object]", snapshots))
     )
     monkeypatch.setattr(
-        module, "command", lambda argv: subprocess.CompletedProcess(argv, 0, "test\n", "")
+        module,
+        "command",
+        lambda argv: subprocess.CompletedProcess(argv, 0, "test\n", ""),
     )
     monkeypatch.setattr(module, "tracked", list)
     monkeypatch.setattr(module, "owned", owned)
@@ -1294,7 +1345,14 @@ def test_full_audit_preserves_tool_failures_and_unstable_snapshot_as_incomplete(
 
 def test_yaml_empty_and_quote_rules_do_not_confuse_maps_or_typed_values() -> None:
     """Check the real pinned tool, not the previous incorrect disable rationale."""
-    argv = ["yamllint", "--format", "parsable", "--config-file", "ci/quality/yamllint.yaml", "-"]
+    argv = [
+        "yamllint",
+        "--format",
+        "parsable",
+        "--config-file",
+        "ci/quality/yamllint.yaml",
+        "-",
+    ]
     valid = (
         "---\npermissions: {}\nflag: true\ncount: 1\n"
         'intentionalNull: null\nstringBoolean: "yes"\n...\n'
@@ -1415,3 +1473,63 @@ def test_publisher_trigger_review_expires_on_change(
     assert not common.classify("workflow", [item])[0]
     target.write_bytes(target.read_bytes() + b"\n")
     assert common.classify("workflow", [item])[0]
+
+
+@pytest.mark.parametrize(
+    "missing",
+    [("helm",), ("kube-linter",), ("kubeconform",), ("git",), charts.REQUIRED_TOOLS],
+)
+def test_missing_required_binary_is_named_not_anonymous(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    missing: tuple[str, ...],
+) -> None:
+    """Diagnose the exact absent binaries without overwriting the checkout's report."""
+    for name in set(charts.REQUIRED_TOOLS) - set(missing):
+        executable = tmp_path / name
+        executable.write_text("#!/bin/sh\nexit 99\n")
+        executable.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(charts, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["charts"])
+    assert charts.main() == MISSING_BINARY_EXIT
+    assert capsys.readouterr().err.strip() == (
+        f"charts: missing required binary: {', '.join(missing)}; no fallback or live access"
+    )
+    report_data = json.loads((tmp_path / "reports/manifests.json").read_text())
+    assert report_data["failureKind"] == "command"
+    assert (
+        report_data["diagnostics"][0]["message"] == f"missing required binary: {', '.join(missing)}"
+    )
+
+
+def test_schema_inventory_does_not_require_kubeconform(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Inventory only enumerates rendered schemas; strict validation needs kubeconform."""
+    monkeypatch.setattr(shutil, "which", lambda name: None if name == "kubeconform" else name)
+    monkeypatch.setattr(sys, "argv", ["charts", "--schema-inventory"])
+
+    def inventory(*, validate: bool) -> tuple[list[common.Finding], int, list[str]]:
+        assert not validate
+        return [], 1, ["schema.json"]
+
+    monkeypatch.setattr(charts, "ROOT", tmp_path)
+    monkeypatch.setattr(charts, "check", inventory)
+    assert charts.main() == 0
+    assert json.loads(capsys.readouterr().out) == ["schema.json"]
+    assert not (tmp_path / "reports/manifests.json").exists()
+
+
+def test_unwritable_report_preserves_missing_tool_diagnostic(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A blocked report directory must not hide the missing tools on stderr."""
+    (tmp_path / "reports").write_text("not a directory")
+    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setattr(charts, "ROOT", tmp_path)
+    monkeypatch.setattr(sys, "argv", ["charts"])
+    assert charts.main() == MISSING_BINARY_EXIT
+    diagnostic = capsys.readouterr().err
+    assert "missing required binary: helm" in diagnostic and "report not written" in diagnostic
