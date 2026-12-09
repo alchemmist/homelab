@@ -1,6 +1,5 @@
 """One controller-local challenge round for signed regional observations (offline pilot)."""
 
-import json
 import secrets
 import time
 
@@ -8,32 +7,8 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
 from .lease import Lease
-from .shadow import NAME, SITES
-
-
-def statement(witness, generation, nonce, ready):
-    if (
-        witness not in SITES
-        or type(ready) is not dict
-        or set(ready) != set(SITES)
-        or not all(type(v) is bool for v in ready.values())
-    ):
-        raise ValueError("INVALID_WITNESS_REPORT")
-    return json.dumps(
-        {
-            "purpose": "socrat-private-api-witness/v1",
-            "authority": NAME,
-            "port": 16443,
-            "candidates": SITES,
-            "witness": witness,
-            "generation": generation,
-            "nonce": nonce,
-            "ready": ready,
-        },
-        sort_keys=True,
-        separators=(",", ":"),
-        allow_nan=False,
-    ).encode()
+from .shadow import SITES
+from .witness_statement import statement
 
 
 class WitnessRound:
