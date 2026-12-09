@@ -3,7 +3,7 @@
 fivePhase: shared
 warmCascade: true
 # Explicitly set true to fence the raw writer without reverting its placement.
-workshopHold: false
+workshopHold: true
 warmWorkshopDeleteDelay: 48h
 images:
   thanos:
