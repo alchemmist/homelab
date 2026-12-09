@@ -1,6 +1,8 @@
 """Local restart fence: persist a generation floor, never a DNS serving grant."""
 
 import fcntl
+import hashlib
+import re
 import os
 from pathlib import Path
 import stat
@@ -10,12 +12,29 @@ from .renewal_owner import RenewalOwner
 from .leased_source import readback
 
 
+def _encode_floor(floor):
+    body = f"socrat-private-api-floor-v1:{floor}".encode("ascii")
+    return body + b":" + hashlib.sha256(body).hexdigest().encode("ascii") + b"\n"
+
+
+def _decode_floor(raw):
+    match = re.fullmatch(
+        rb"socrat-private-api-floor-v1:(0|[1-9][0-9]{0,18}):[a-f0-9]{64}\n", raw
+    )
+    if match is None:
+        raise ValueError("INVALID_GENERATION_FLOOR")
+    floor = int(match[1])
+    if floor >= 2**63 or raw != _encode_floor(floor):
+        raise ValueError("INVALID_GENERATION_FLOOR")
+    return floor
+
+
 def initialize(root):
     """Explicit first commissioning only; never recreate a missing floor on startup."""
     root.mkdir(mode=0o700, exist_ok=False)
-    with (root / "floor").open("x") as out:
+    with (root / "floor").open("xb") as out:
         os.fchmod(out.fileno(), 0o600)
-        out.write("0\n")
+        out.write(_encode_floor(0))
         out.flush()
         os.fsync(out.fileno())
     for directory in (root, root.parent):
@@ -40,7 +59,8 @@ class FencedOwner:
                     "floor",
                     os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK,
                     dir_fd=self._fd,
-                )
+                ),
+                "rb",
             ) as inp:
                 info = os.fstat(inp.fileno())
                 if (
@@ -49,10 +69,7 @@ class FencedOwner:
                     or info.st_mode & 0o077
                 ):
                     raise ValueError("INVALID_FLOOR_FILE")
-                raw = inp.read(32)
-                floor = int(raw)
-                if floor < 0 or floor >= 2**63 or raw != f"{floor}\n":
-                    raise ValueError("INVALID_GENERATION_FLOOR")
+                floor = _decode_floor(inp.read(129))
             self._boot_floor = self._floor = floor
             self._owner = RenewalOwner(pins)
         except BaseException:
@@ -80,8 +97,8 @@ class FencedOwner:
             with tempfile.TemporaryDirectory(dir=self._root) as d:
                 tmp = Path(d) / "next"
                 fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                with os.fdopen(fd, "w") as f:
-                    f.write(f"{generation}\n")
+                with os.fdopen(fd, "wb") as f:
+                    f.write(_encode_floor(generation))
                     f.flush()
                     os.fsync(f.fileno())
                 os.replace(tmp, self._root / "floor")
