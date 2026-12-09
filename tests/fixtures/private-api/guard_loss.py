@@ -2,6 +2,7 @@
 
 import multiprocessing as mp
 import os
+from pathlib import Path
 import signal
 import subprocess
 import time
@@ -44,6 +45,7 @@ def run(fault, port):
     p = ctx.Process(target=owner, args=(child, port))
     p.start()
     child.close()
+    stopped_fd = None
     try:
         assert parent.poll(4)
         g, deadline = parent.recv()
@@ -55,6 +57,26 @@ def run(fault, port):
             os.kill(p.pid, signal.SIGSTOP)
             os.waitpid(p.pid, os.WUNTRACED)
             time.sleep(max(0, deadline - boot_elapsed()))
+        elif fault in ("outer-stop", "inner-stop"):
+            children = Path(f"/proc/{g}/task/{g}/children").read_text().split()
+            assert len(children) == 1
+            victim = g if fault == "outer-stop" else int(children[0])
+            stopped_fd = os.pidfd_open(victim)
+            signal.pidfd_send_signal(stopped_fd, signal.SIGSTOP)
+            end = boot_elapsed() + 1
+            while (
+                Path(f"/proc/{victim}/status")
+                .read_text()
+                .split("State:", 1)[1]
+                .strip()[0]
+                != "T"
+            ):
+                assert boot_elapsed() < end
+                time.sleep(0.01)
+            assert dig(port) and dig(port, True)
+            time.sleep(max(0, deadline - boot_elapsed()))
+            # Never resume the stopped guard to make the test pass.
+            assert not dig(port) and not dig(port, True)
         elif fault == "controller-kill":
             p.kill()
             p.join(2)
@@ -64,10 +86,16 @@ def run(fault, port):
         while dig(port) and boot_elapsed() < limit:
             time.sleep(0.02)
         assert not dig(port) and not dig(port, True)
-        if fault != "controller-stop":
+        if fault in ("controller-kill", "guard-kill"):
             assert boot_elapsed() < deadline
         print(fault + ": no old A over UDP/TCP", flush=True)
     finally:
+        if stopped_fd is not None:
+            try:
+                signal.pidfd_send_signal(stopped_fd, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            os.close(stopped_fd)
         if p.is_alive():
             p.kill()
         p.join(3)
@@ -75,5 +103,7 @@ def run(fault, port):
 
 
 if __name__ == "__main__":
-    for i, fault in enumerate(("controller-stop", "controller-kill", "guard-kill")):
+    for i, fault in enumerate(
+        ("controller-stop", "controller-kill", "guard-kill", "outer-stop", "inner-stop")
+    ):
         run(fault, 25451 + i)
