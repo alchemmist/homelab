@@ -699,3 +699,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "S310",
     "S104",
 ]
+
+# The repository-sync sidecar script: its FOLDER default
+# /tmp/repositories is the reviewed k8s-sidecar contract - the sidecar
+# mounts its watch directory exactly there and hands the path to this
+# script, so the S108 shape is the interface, not a scratch risk; its
+# locked_sync boundary turns ANY failure into one logged ERROR line and
+# exit code 1 so the sidecar never sees a half-run reconcile (BLE001).
+"charts/grafana/charts/grafana/files/repository-sync.py" = ["BLE001", "S108"]
