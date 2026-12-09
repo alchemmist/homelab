@@ -77,6 +77,15 @@ class DeeperseekerIdentityTests(unittest.TestCase):
                 return container
         self.fail(f"container {APP_CONTAINER} dropped out of the render")
 
+    def test_vpn_liveness_checks_its_own_loopback_listener(self) -> None:
+        vpn = next(item for item in self.pod["containers"] if item["name"] == "service-vpn")
+        probe = vpn.get("livenessProbe", {})
+        assert probe.get("exec", {}).get("command") == [
+            "python3",
+            "-c",
+            "import socket; socket.create_connection(('127.0.0.1',1080),2).close()",
+        ]
+
     def test_identity_is_pinned_and_non_root(self) -> None:
         context = self.app().get("securityContext") or {}
         self.assertTrue(context.get("runAsNonRoot"), "runAsNonRoot missing")
