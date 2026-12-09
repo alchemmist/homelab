@@ -66,6 +66,75 @@ def native_owner(policy: "dict[str, object]", executable: str, address: str) -> 
     return str(before[0])
 
 
+def _close_admission(
+    c: "r.Controller", barrier: "Callable[[], AbstractContextManager[None]]", boot: str
+) -> None:
+    """Require the exit receipt, then recheck exclusivity under the recovery barrier."""
+    c._supervise_cluster(preserve_worker=True)
+    old = cast("dict[str, object]", c.state.get("serving_identity"))
+    if (
+        not old
+        or c.state.get("previous_owner_exit") != "confirmed-exited"
+        or c.state.get("direct_refusals") != DIRECT_REFUSAL_COUNT
+    ):
+        return
+    with barrier():
+        if not c.recovery_scope()["recover_local"]:
+            return
+        if (
+            c._previous_owner_exit() != "confirmed-exited"
+            or r.active(r.NATIVE)
+            or os.path.lexists(c.permit)
+        ):
+            return
+        c.released()
+        c.save(
+            mode="voter-closing-admission",
+            voter_boot=boot,
+            voter_generation=secrets.token_hex(16),
+        )
+        c.revoke_direct()
+        c.save(mode="voter-waiting-for-held-replacement", voter_boot=boot)
+
+
+def _start_held_replacement(
+    c: "r.Controller",
+    barrier: "Callable[[], AbstractContextManager[None]]",
+    native_pid: "Callable[[], str]",
+    old: "dict[str, object]",
+    boot: str,
+) -> None:
+    """Keep the held-owner proof and native startup confirmation inside one barrier."""
+    with barrier():
+        if not c.recovery_scope()["recover_local"]:
+            return
+        c._held_replacement(cast("str", old["sid"]))
+        c.released()
+        if r.active(r.NATIVE):
+            msg = "native already active"
+            raise RuntimeError(msg)
+        c.save(mode="voter-starting-native", voter_start_pid=os.getpid())
+        r.atomic(
+            c.marker,
+            {
+                "at": time.time(),
+                "boot": boot,
+                "generation": c.state["voter_generation"],
+            },
+        )
+        r.run(["systemctl", "start", r.NATIVE])
+        deadline = time.monotonic() + 15
+        while True:
+            try:
+                native_pid()
+                break
+            except (RuntimeError, OSError):
+                if not r.active(r.NATIVE) or time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        c.save(mode="voter-checking-native")
+
+
 def advance(
     c: "r.Controller",
     barrier: "Callable[[], AbstractContextManager[None]]",
@@ -89,64 +158,13 @@ def advance(
     old = cast("dict[str, object]", c.state.get("serving_identity", {}))
     boot = r.boot_id()
     if mode == "kubernetes" and not c.marker.exists():
-        c._supervise_cluster(preserve_worker=True)
-        old = cast("dict[str, object]", c.state.get("serving_identity"))
-        if (
-            not old
-            or c.state.get("previous_owner_exit") != "confirmed-exited"
-            or c.state.get("direct_refusals") != DIRECT_REFUSAL_COUNT
-        ):
-            return
-        with barrier():
-            if not c.recovery_scope()["recover_local"]:
-                return
-            if (
-                c._previous_owner_exit() != "confirmed-exited"
-                or r.active(r.NATIVE)
-                or os.path.lexists(c.permit)
-            ):
-                return
-            c.released()
-            c.save(
-                mode="voter-closing-admission",
-                voter_boot=boot,
-                voter_generation=secrets.token_hex(16),
-            )
-            c.revoke_direct()
-            c.save(mode="voter-waiting-for-held-replacement", voter_boot=boot)
+        _close_admission(c, barrier, boot)
         return
     if c.state.get("voter_boot") != boot or not old:
         msg = "reboot or missing receipt: inspect"
         raise RuntimeError(msg)
     if mode == "voter-waiting-for-held-replacement" and not c.marker.exists():
-        with barrier():
-            if not c.recovery_scope()["recover_local"]:
-                return
-            c._held_replacement(cast("str", old["sid"]))
-            c.released()
-            if r.active(r.NATIVE):
-                msg = "native already active"
-                raise RuntimeError(msg)
-            c.save(mode="voter-starting-native", voter_start_pid=os.getpid())
-            r.atomic(
-                c.marker,
-                {
-                    "at": time.time(),
-                    "boot": boot,
-                    "generation": c.state["voter_generation"],
-                },
-            )
-            r.run(["systemctl", "start", r.NATIVE])
-            deadline = time.monotonic() + 15
-            while True:
-                try:
-                    native_pid()
-                    break
-                except (RuntimeError, OSError):
-                    if not r.active(r.NATIVE) or time.monotonic() >= deadline:
-                        raise
-                    time.sleep(0.1)
-            c.save(mode="voter-checking-native")
+        _start_held_replacement(c, barrier, native_pid, old, boot)
         return
     if not c.marker.is_file() or c.marker.is_symlink():
         msg = "lost marker"
