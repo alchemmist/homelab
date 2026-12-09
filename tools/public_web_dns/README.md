@@ -35,7 +35,7 @@ managed decision for the configured cohort. A separate verified snapshot
 protects against primary cache corruption. If both snapshots exist but
 neither validates, the renderer fails and leaves the previous zone in place.
 
-Before adding `*.apps.socrat` to the managed inventory, configure one-label
+Before applying the managed inventory with `*.apps.socrat`, configure one-label
 SNI routing for the suffix on the eligible entrances. Forward it to the same
 sandbox ingress, with a trusted DNS-01 wildcard certificate covering the
 suffix. Confirm the API canary gives the expected HTTPS response and a second
@@ -43,8 +43,13 @@ hostname, such as the test app, goes to its own route with valid TLS on every
 eligible entrance. Test an unrelated hostname as well to confirm the routing
 rule is scoped to the sandbox.
 
-Activate the cohort change only after these checks pass. Roll out the
-publisher and writer configuration together using the managed DNS procedure.
+Activate the cohort change only after these checks pass. Run the selector
+play with `--tags selector` to publish a decision for the new cohort first.
+Apply the writer refresh configuration through
+[`public-authoritative-dns.yml`](../../ansible/playbooks/public-authoritative-dns.yml),
+then run the writer phase of `public-web-priority.yml` to verify the new
+cohort and refresh each authority. Use the same reviewed checkout for both
+phases.
 Verify the wildcard record, a synthesized service name, and a pre-existing
 exact name at all authorities. The wildcard must retain its last decision
 when every probe fails, and must stay absent if no decision has ever passed.

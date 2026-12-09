@@ -12,7 +12,7 @@ CATALOG = ROOT / "deploy/public-web/entrances.yaml"
 
 
 def frontend(
-    name: str, key: str, router: str, entry: str, *, kosm_wildcard: bool = False
+    name: str, key: str, router: str, entry: str, *, kosm_wildcard: bool | None = None
 ) -> str:
     """Render one frontend chart and return the SNI router rule it produces."""
     app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
@@ -21,7 +21,9 @@ def frontend(
     chart = ROOT / source["path"]
     assert helm["parameters"] == []
     assert [(chart / f).resolve() for f in helm["valueFiles"]] == [CATALOG]
-    values = {**helm["valuesObject"], "kosmWildcardSNI": True} if kosm_wildcard else helm["valuesObject"]
+    values = dict(helm["valuesObject"])
+    if kosm_wildcard is not None:
+        values["kosmWildcardSNI"] = kosm_wildcard
     result = subprocess.run(
         [
             "helm",
@@ -86,11 +88,11 @@ def test_rendered_entrance_parity() -> None:
         {"name": "local-entrance", "port": 443, "nativeLB": True}
     ]
     check("HOME", home["routes"][0]["match"], names)
-    nl = frontend("traefik-edge", "routes.yaml", "nl-managed", "nl-public")
+    nl = frontend("traefik-edge", "routes.yaml", "nl-managed", "nl-public", kosm_wildcard=False)
     check("NL", nl, names)
     check(
         "Moscow",
-        frontend("traefik-moscow", "monori.yaml", "managed-web", "sharedweb"),
+        frontend("traefik-moscow", "monori.yaml", "managed-web", "sharedweb", kosm_wildcard=False),
         names,
     )
     lost = "sync.socrat.alchemmist.xyz"
@@ -119,8 +121,8 @@ def test_kosm_wildcard_staging_routes_match():
         ("traefik-edge", "routes.yaml", "nl-managed", "nl-public"),
         ("traefik-moscow", "monori.yaml", "managed-web", "sharedweb"),
     ]:
-        baseline = frontend(name, key, router, entry)
-        staged = frontend(name, key, router, entry, kosm_wildcard=True)
+        baseline = frontend(name, key, router, entry, kosm_wildcard=False)
+        staged = frontend(name, key, router, entry)
         assert set(staged.split(" || ")) - set(baseline.split(" || ")) == {rule}
         assert set(baseline.split(" || ")) <= set(staged.split(" || "))
 

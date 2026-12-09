@@ -411,7 +411,7 @@ def test_published_inventory_cohort_has_only_the_four_authority_writers() -> Non
     groups = yaml.safe_load((inventory / "hosts.yml").read_text())["all"]["children"]
     assert set(groups["public_zone_writers"]["hosts"]) == set(zone.SELF_IP_BY_NODE)
     variables = yaml.safe_load((inventory / "group_vars/public_zone_writers.yml").read_text())
-    assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS)
+    assert variables["public_dns_self_ip_owners"] == sorted(zone.SELF_IP_OWNERS | {zone.KOSM_WILDCARD})
 
 
 @pytest.mark.parametrize("node", ["socrat-0", "socrat-1", "socrat-2", "socrat-4"])
