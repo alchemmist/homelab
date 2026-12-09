@@ -346,4 +346,5 @@ updateWatch:
       namespace: pr-agent
       deployment: pr-agent
       container: pr-agent
+otelApplicationIngressIP: 10.250.0.3
 ...
