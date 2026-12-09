@@ -116,6 +116,7 @@ components:
         mountPath: /var/thanos/store
       - name: shelf
         mountPath: /var/lib/socrat-thanos-5m
+        readOnly: true
       - name: tmp
         mountPath: /tmp
     volumes:
@@ -156,6 +157,7 @@ components:
         mountPath: /var/thanos/store
       - name: shelf
         mountPath: /var/lib/socrat-thanos-1h
+        readOnly: true
       - name: tmp
         mountPath: /tmp
     volumes:
