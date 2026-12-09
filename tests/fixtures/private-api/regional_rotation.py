@@ -12,6 +12,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -297,22 +298,49 @@ def trial(template, gate, survivor):
                 "all three backends saw both leaves; established client survived reload",
                 flush=True,
             )
-            time.sleep(max(0, expiry - time.time() + 1))
-            await_state("second", "DOWN")
-            ping(held)
-            try:
-                with ctx.wrap_socket(
-                    socket.create_connection(("127.0.0.1", front), 2),
-                    server_hostname=NAME,
-                ) as fresh:
-                    ping(fresh)
-            except OSError:
-                pass
-            else:
-                raise RuntimeError("expired probe still admitted a new connection")
-            print(
-                "expired probe: all three DOWN; new client denied; original stream still usable"
-            )
+            active_pem = Path("client.pem").read_bytes()
+            warning, critical, stop = (threading.Event() for _ in range(3))
+            Path("ca.key").rename("offline-ca.key")
+
+            def renew():
+                failures = 0
+                while not stop.is_set():
+                    remaining = expiry - time.time()
+                    if remaining <= 6:
+                        if remaining <= 0:
+                            critical.set()
+                        else:
+                            warning.set()
+                        try:
+                            issue("replacement", 120)
+                        except subprocess.CalledProcessError:
+                            failures += 1
+                        else:
+                            start("replacement")
+                            return failures
+                    stop.wait(1)
+                return failures
+
+            with ThreadPoolExecutor(max_workers=1) as supervisor:
+                renewal = supervisor.submit(renew)
+                try:
+                    assert warning.wait(12) and time.time() < expiry
+                    assert fresh_backend() in ports
+                    assert critical.wait(12)
+                    await_state("second", "DOWN")
+                    assert Path("client.pem").read_bytes() == active_pem
+                    expect_cold_rejection()
+                    ping(held)
+                    os.replace("offline-ca.key", "ca.key")
+                    assert renewal.result(timeout=8) >= 1
+                    await_state("replacement", "UP")
+                    assert {fresh_backend() for _ in range(9)} == set(ports)
+                    ping(held)
+                    print(
+                        "signer outage: pre-expiry warning, expired clients denied; automatic renewal and all three backends recovered"
+                    )
+                finally:
+                    stop.set()
     finally:
         for proc in procs:
             proc.kill()
