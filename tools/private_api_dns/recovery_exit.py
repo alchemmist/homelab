@@ -9,7 +9,10 @@ import ssl
 import tempfile
 from pathlib import Path
 
-from .recovery_selection import check, private
+if __package__:
+    from .recovery_selection import check, private
+else:
+    from recovery_selection import check, private
 
 
 def promote(root, region, expected_pin, candidate_digest, observe):
