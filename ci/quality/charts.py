@@ -672,8 +672,11 @@ def main() -> int:
     missing = missing_required_tools(validate=not args.schema_inventory)
     if missing:
         reason = f"missing required binary: {', '.join(missing)}; no fallback or live access"
-        failure(output, FileNotFoundError(reason))
         print(f"charts: {reason}", file=sys.stderr)
+        try:
+            failure(output, FileNotFoundError(reason))
+        except OSError as error:
+            print(f"charts: report not written ({type(error).__name__})", file=sys.stderr)
         return 2
     try:
         findings, count, inventory = check(validate=not args.schema_inventory)
