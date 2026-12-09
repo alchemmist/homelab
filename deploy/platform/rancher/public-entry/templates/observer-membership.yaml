@@ -67,7 +67,17 @@ spec:
         spec:
           restartPolicy: Never
           serviceAccountName: observer-membership
-          nodeSelector: {kubernetes.io/hostname: socrat-0}
+          hostAliases:
+            - ip: {{ .Values.observerAccess.privateEntranceServiceIP | quote }}
+              hostnames: [auth.socrat.alchemmist.xyz]
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: In
+                        values: [socrat-0, socrat-1]
           securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, fsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
           containers:
             - name: reconcile

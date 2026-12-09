@@ -292,6 +292,19 @@ def check_issuer_dns(doc: Doc, namespace: str) -> None:
     spec = _g(doc["spec"])
     for key in POD_SPEC_PATH[kind]:
         spec = _g(spec[key])
+    # The observer's verified private IdP route is independent of its native API path.
+    # See the observer canary in docs/plans/private-kubernetes-api-ha.md.
+    if (
+        namespace == "cattle-system"
+        and kind == "CronJob"
+        and _g(doc["metadata"]).get("name") == "observer-membership"
+        and _g(doc["metadata"]).get("namespace", namespace) == namespace
+        and spec.get("serviceAccountName") == "observer-membership"
+    ):
+        assert spec.get("hostAliases") == [
+            {"ip": "10.43.25.232", "hostnames": ["auth.socrat.alchemmist.xyz"]}
+        ], "observer private issuer route drift"
+        return
     for alias in _l(spec.get("hostAliases", [])):
         for name in _l(_g(alias)["hostnames"]):
             assert str(name).lower().rstrip(".") != "auth.socrat.alchemmist.xyz", (

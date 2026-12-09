@@ -76,6 +76,18 @@ spec:
             - {name: TRUSTED_PROXY_IPS, value: '127.0.0.1'}
             - {name: LDAP_ALLOW_PLAIN_VPN, value: {{ ternary "1" "0" .Values.app.allowPlainLdapOverVpn | quote }}}
             - {name: PHOTO_STORAGE_ROOT, value: /app/storage/photos}
+            {{- if .Values.smb.clientEnabled }}
+            - {name: PHOTO_STORAGE_BACKEND, value: smb}
+            - name: PHOTO_SMB_SERVER
+              value: {{ printf "%s-smb.%s.svc.cluster.local" .Release.Name .Release.Namespace | quote }}
+            - {name: PHOTO_SMB_PORT, value: "445"}
+            - {name: PHOTO_SMB_SHARE, value: photos}
+            - {name: PHOTO_SMB_USERNAME, value: tavrik}
+            - {name: PHOTO_SMB_DOMAIN, value: WORKGROUP}
+            - {name: PHOTO_SMB_PASSWORD_FILE, value: /etc/tavrik-smb/password}
+            - {name: PHOTO_SMB_TEMP_ROOT, value: /tmp/tavrik-smb}
+            - {name: PHOTO_SMB_TIMEOUT_SECONDS, value: "20"}
+            {{- end }}
             - {name: PHOTO_STORAGE_MIN_FREE_BYTES, value: {{ .Values.app.minimumFreePhotoBytes | quote }}}
             - {name: ORDER_HISTORY_PATH, value: /app/runtime/order-history.json}
           securityContext:
@@ -84,7 +96,7 @@ spec:
             {{- toYaml .Values.resources.backend | nindent 12 }}
           readinessProbe:
             exec: {command: [php, yii, health/ready]}
-            timeoutSeconds: 5
+            timeoutSeconds: {{ ternary 25 5 .Values.smb.clientEnabled }}
             periodSeconds: 10
           livenessProbe:
             exec:
@@ -100,6 +112,9 @@ spec:
           volumeMounts:
             - {name: database-ca, mountPath: /etc/tavrik-db-ca, readOnly: true}
             - {name: photos, mountPath: /app/storage/photos}
+            {{- if .Values.smb.clientEnabled }}
+            - {name: smb-credentials, mountPath: /etc/tavrik-smb, readOnly: true}
+            {{- end }}
             - {name: runtime, mountPath: /app/runtime}
             - {name: backend-tmp, mountPath: /tmp}
             - {name: configuration, mountPath: /usr/local/etc/php-fpm.d/zzzz-tavrik.conf, subPath: fpm.conf, readOnly: true}
@@ -115,7 +130,7 @@ spec:
             {{- toYaml .Values.resources.frontend | nindent 12 }}
           readinessProbe:
             httpGet: {path: /health/ready, port: http}
-            timeoutSeconds: 5
+            timeoutSeconds: {{ ternary 25 5 .Values.smb.clientEnabled }}
             periodSeconds: 10
           livenessProbe:
             httpGet: {path: /health/live, port: http}
@@ -149,6 +164,13 @@ spec:
             - {name: vpn-tmp, mountPath: /tmp}
         {{- end }}
       volumes:
+        {{- if .Values.smb.clientEnabled }}
+        - name: smb-credentials
+          secret:
+            secretName: {{ .Values.smb.secretName }}
+            defaultMode: 0440
+            items: [{key: password, path: password}]
+        {{- end }}
         - {name: database-ca, configMap: {name: {{ .Values.database.caConfigMapName }}}}
         - {name: photos, persistentVolumeClaim: {claimName: {{ .Release.Name }}-photos}}
         - {name: runtime, persistentVolumeClaim: {claimName: {{ .Release.Name }}-runtime}}

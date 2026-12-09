@@ -1,0 +1,24 @@
+global
+    maxconn 256
+
+defaults
+    mode tcp
+    timeout connect 3s
+    timeout client 1h
+    timeout server 1h
+    timeout check 3s
+
+frontend private_api
+    bind {{ {'socrat-2': '10.250.0.2', 'socrat-4': '10.250.0.40'}[inventory_hostname] }}:16443
+    tcp-request connection reject unless { src {{ {'socrat-5': '10.250.0.41/32'}[private_api_canary_peer] | mandatory }} }
+    default_backend socrat_api
+
+backend socrat_api
+    balance roundrobin
+    option httpchk
+    http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host kubernetes.default.svc
+    http-check expect status 200
+    default-server inter 3s fall 2 rise 2 check check-ssl check-sni kubernetes.default.svc verify required verifyhost kubernetes.default.svc ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem
+    server socrat-0 10.250.0.1:6443
+    server socrat-1 10.250.0.3:6443
+    server socrat-5 10.250.0.41:6443

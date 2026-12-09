@@ -1,6 +1,6 @@
 # Socrat control plane and home ingress HA
 
-## Current production topology (2026-12-06)
+## Current production topology (2026-12-07)
 
 | Node | Kubernetes role | Embedded etcd |
 | --- | --- | --- |
@@ -8,16 +8,50 @@
 | `socrat-1` | Control plane | None |
 | `socrat-2` | Etcd-only server with workload agent | Voter |
 | `socrat-3` | Worker | None |
-| `socrat-4` | Control plane with workload agent | Voter |
+| `socrat-4` | Etcd-only server with workload agent; cordoned | Voter |
 | `socrat-5` | Control plane | None |
 
-Quorum is two of **0/2/4**. NL and Moscow now hold two votes between them;
-continued production service during complete HOME isolation has not been tested.
-All six nodes were Ready after the transfer. The Moscow API passed `/readyz`,
-all ten Moscow Pods were ready, and fresh WG and AWG clients each completed an
-HTTPS request. This verifies the serving path, not automatic VPN failover.
-See the [production transfer record](#production-voter-transfer-2026-12-06)
-for the snapshot, API write check and disabled legacy watchdog.
+API servers run on **0/1/5**; embedded etcd needs two communicating voters
+out of **0/2/4**. A surviving API must be able to reach quorum, and clients
+must be able to reach that API. If 2 and 4 are isolated together they can
+keep quorum but neither provides a local API. If 4 fails, 0 and 2 must
+communicate; peer interruptions on that link have been observed. This is
+not a guarantee of application, VPN or site-level failover. Client endpoint
+resilience is tracked in [issue #900](https://github.com/alchemmist/homelab/issues/900).
+
+On December 7, after verifying an off-node snapshot and transferring leadership
+to 0, only `k3s.service` on 4 was restarted with `disable-apiserver`,
+`disable-controller-manager` and `disable-scheduler`. The voter kept its member
+ID; no member or data directory was removed. All 16 API write canaries during
+the change passed. The agent and VPN remained in place, the stale control-plane
+label was removed, and the cordon was retained. At 67 minutes the K3s RSS was
+632 MiB (previously 2.49 GiB), with 2260 MiB available. The WG/AWG and external
+path checks passed; no physical node-loss or automatic VPN cutover was tested.
+Leadership can move back to 4: etcd leadership does not require an API server.
+
+### Verifying voter coverage
+
+[Monitoring change #894](https://github.com/alchemmist/homelab/pull/894)
+tracks voters, not API nodes. `monitoring-etcd-metrics` in
+`cattle-monitoring-system` should expose `10.250.0.1`, `.2` and `.40` on TCP
+9238. Verify the actual addresses after Argo recreation: this Endpoints object
+has previously disappeared while the Application reported Healthy. The
+`socrat-[024]` safety rule counts distinct voters reporting
+`etcd_server_has_leader == 1` with samples less than 90 seconds old.
+`SocratEtcdVoterHealthUnavailable` and `SocratEtcdQuorumHealthUnproven`
+indicate missing evidence, not proof that members have left the cluster.
+
+```sh
+kubectl --context Socrat get nodes
+kubectl --context Socrat -n cattle-monitoring-system get endpoints monitoring-etcd-metrics -o wide
+kubectl --context Socrat -n default get endpointslice -l kubernetes.io/service-name=kubernetes -o wide
+```
+
+Compare telemetry with direct member observations, applied-index progress and
+an authenticated API write/read check. A successful scrape or a `Ready` node
+alone is not a quorum test. For the preceding voter transfer see the
+[December 6 record](#production-voter-transfer-2026-12-06); earlier topologies
+below are historical, not instructions for restoring current membership.
 
 ## Historical topology after retiring the socrat-3 voter (2026-11-01)
 

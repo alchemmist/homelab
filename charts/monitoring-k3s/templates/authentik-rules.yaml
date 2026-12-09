@@ -1,0 +1,18 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: socrat-authentik-redundancy
+  labels: {release: {{ .Values.prometheusRelease }}}
+spec:
+  groups:
+    - name: authentik-redundancy
+      rules:
+        - alert: SocratAuthentikRedundancyLost
+          expr: (max(kube_deployment_status_replicas_available{namespace="identity",deployment="authentik-server"}) or vector(0)) < 2
+          for: 2m
+          labels: {severity: critical}
+          annotations:
+            {{- with index (.Values.alertGraphAnnotations | default dict) "SocratAuthentikRedundancyLost" }}
+            spi_graphs: {{ . | quote }}
+            {{- end }}
+            summary: 'Fewer than two available Authentik servers, or no deployment observations. Check per-node login latency and pg-critical before restarting.'
