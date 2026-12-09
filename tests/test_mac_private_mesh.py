@@ -10,7 +10,7 @@ from jinja2 import Environment
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load(path) -> dict[str, object]:
+def load(path: str) -> dict[str, object]:
     """Load a YAML inventory or role defaults mapping from the repository."""
     values: dict[str, object] = yaml.safe_load((ROOT / path).read_text())
     return values
@@ -59,8 +59,11 @@ def test_four_nodes_have_unique_exact_client_host_routes() -> None:
         for p in peers
         for route in _sequence(p.get("allowed_ips", [_text(p["address"]) + "/32"]))
     ]
-    assert len(peers) == 3
-    assert len(routes) == len(set(routes)) == 4
+    minimal_peers = 3
+    distinct_routes = 4
+    assert len(peers) == minimal_peers
+    assert len(routes) == distinct_routes
+    assert len(set(routes)) == distinct_routes
     assert set(routes) == {
         "10.250.0.1/32",
         "10.250.0.2/32",
@@ -80,9 +83,9 @@ def test_worker_routes_mac_back_to_same_gateway_without_duplicate_peer() -> None
     assert worker["wg_socrat_admin_clients"] == {}
 
 
-def render_firewall(rules) -> str:
+def render_firewall(rules: object) -> str:
     """Render the administered-mesh firewall profile from the chart defaults."""
-    env = Environment()
+    env = Environment(autoescape=True)
     env.filters["quote"] = shlex.quote
     env.filters["bool"] = bool
     env.filters["dict2items"] = lambda d: [{"key": k, "value": v} for k, v in d.items()]
@@ -126,7 +129,7 @@ def test_other_forwarding_rules_keep_legacy_snat_default() -> None:
 
 
 def test_rendered_profile_is_split_and_carries_worker_route() -> None:
-    env = Environment()
+    env = Environment(autoescape=True)
     defaults = load("ansible/roles/wireguard_admin_client/defaults/main.yml")
     defaults.update(wireguard_admin_private_key="offline-private-placeholder")
     peers = _documents(defaults["wireguard_admin_peers"])

@@ -7,6 +7,7 @@ import json
 import types
 import unittest
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -19,6 +20,8 @@ def load(name: str) -> types.ModuleType:
     spec = importlib.util.spec_from_file_location(
         name.replace("-", "_"), ROOT / "scripts" / (name + ".py")
     )
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -42,13 +45,13 @@ class ApplicationCredentialTests(unittest.TestCase):
             ("application", "unknown"),
         ]:
             bad = {**good, field: value}
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Unexpected application leaf destination"):
                 module.validate_destination(bad)
 
     def test_unrelated_workload_cannot_be_reloaded(self) -> None:
         """Unrelated workloads cannot trigger a reload."""
         module = load("otel-application-credentials")
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unexpected application reload target"):
             module.validate_destination(
                 {
                     "application": "litellm",
@@ -126,7 +129,7 @@ class ApplicationCredentialTests(unittest.TestCase):
         module = load("otel-application-trace-verify")
         trace_id = "ab" * 16
         parent_id = "cd" * 8
-        document = {
+        document: dict[str, object] = {
             "resourceSpans": [
                 {
                     "resource": {
@@ -157,19 +160,24 @@ class ApplicationCredentialTests(unittest.TestCase):
                 }
             ]
         }
+
+        def document_spans(source: dict[str, object]) -> list[dict[str, object]]:
+            resource_spans = cast("list[dict[str, object]]", source["resourceSpans"])
+            scope_spans = cast("list[dict[str, object]]", resource_spans[0]["scopeSpans"])
+            return cast("list[dict[str, object]]", scope_spans[0]["spans"])
+
         proof = module.summarize(document, trace_id, parent_id)
-        assert proof["success"]
-        assert not proof["productionApplicationSdkCoverageVerified"]
+        assert cast("dict[str, object]", proof)["success"]
+        assert not cast("dict[str, object]", proof)["productionApplicationSdkCoverageVerified"]
         bad = copy.deepcopy(document)
-        bad["resourceSpans"][0]["scopeSpans"][0]["spans"][1]["prompt"] = (
-            "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED"
-        )
+        document_spans(bad)[1]["prompt"] = "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED"
         assert not module.summarize(bad, trace_id, parent_id)["success"]
         no_child = copy.deepcopy(document)
-        no_child["resourceSpans"][0]["scopeSpans"][0]["spans"].pop()
+        document_spans(no_child).pop()
         assert not module.summarize(no_child, trace_id, parent_id)["success"]
-        for span in document["resourceSpans"][0]["scopeSpans"][0]["spans"]:
+        for span in document_spans(document):
             for key in ["traceId", "spanId", "parentSpanId"]:
                 if key in span:
-                    span[key] = base64.b64encode(bytes.fromhex(span[key])).decode()
-        assert module.summarize(document, trace_id, parent_id)["success"]
+                    encoded = base64.b64encode(bytes.fromhex(cast("str", span[key])))
+                    span[key] = encoded.decode()
+        assert cast("dict[str, object]", module.summarize(document, trace_id, parent_id))["success"]
