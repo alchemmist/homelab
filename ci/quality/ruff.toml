@@ -121,6 +121,13 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and ET.fromstring only re-parses this freshly generated output to assert
 # wellformedness before writing it, never third-party input.
 "scripts/render_topology.py" = ["C901", "PLR0912", "E501", "S314"]
+# The mesh-records compiler parses one reviewed directive chain whose later
+# admission gates depend on the exact earlier collected records, so main keeps
+# its single cohesive procedure (same mutation-chain rationale as vm105).
+"ansible/roles/homelab_private_dns/files/render-private-corefile.py" = [
+    "C901",
+    "PLR0912",
+]
 # The remote inventory payload is a byte-pinned single-line Python program
 # executed on the source host; its long ULID/fullmatch line must not be folded.
 "deploy/storage/thanos-warm-seed/start.py" = ["E501"]
