@@ -31,6 +31,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # ordered fixture span, so the mutation chain stays cohesive (same
 # rationale as the vm105 batch tests).
 "tests/test_nl_once_dispatch.py" = ["PLR0915"]
+
+# The writer-first-grant acceptance tests keep their boolean pairs
+# positional because pytest.mark.parametrize feeds the ids positionally
+# (same reviewed FBT contract as the spi-triage pairs).
+"tests/test_nl_first_grant.py" = ["FBT001"]
 # tests/medium/test_closed_health_fleet.py and tests/tavrik_smb_smoke.py drive one long,
 # deliberately linear operator scenario against real rendered objects; extracting
 # helpers would only scatter the reviewed narrative. The SMB smoke is a manual
