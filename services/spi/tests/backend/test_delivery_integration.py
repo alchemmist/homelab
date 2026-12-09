@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from typing import cast, override
-from unittest.mock import Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import pytest
 import test_triage as fixture
@@ -76,6 +76,23 @@ class DeliveryIntegrationTests(unittest.TestCase):
     def process(self, e: dict[str, object] | None = None, through: int = 4) -> str:
         """Record a processed job key and return it unchanged."""
         return fixture.EngineTests.process(cast("fixture.EngineTests", self), e, through)
+
+    def test_private_request_uses_bot_service_without_proxy_or_redirect(self) -> None:
+        """Keep the internal credential on the native Service transport."""
+        client = object.__new__(Delivery)
+        client.token = "fixture-token"
+        response = MagicMock()
+        response.__enter__.return_value.status = 200
+        response.__enter__.return_value.read.return_value = b"{}"
+        with patch("telegram_delivery.urllib.request.build_opener") as build:
+            build.return_value.open.return_value = response
+            assert client.request("GET", "/v1/cards") == (200, {})
+        proxy, redirects = build.call_args.args
+        assert proxy.proxies == {}
+        assert redirects.redirect_request(None, None, 302, "", {}, "https://example.test") is None
+        request = build.return_value.open.call_args.args[0]
+        assert request.full_url == "http://socrat-bot.socrat-bot.svc:8080/v1/cards"
+        assert request.get_header("X-internal-token") == "fixture-token"
 
     def test_new_issue_is_durably_linked_before_artifacts(self) -> None:
         """A new issue persists its primary link before artifacts are sent."""
