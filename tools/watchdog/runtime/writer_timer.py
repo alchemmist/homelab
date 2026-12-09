@@ -40,7 +40,7 @@ def tick(watchdog: "Watchdog") -> "dict[str, object]":
     if os.path.lexists(journal):
         from writer_timer_return import resume
 
-        return cast("dict[str, object]", resume(watchdog, journal, boot))
+        return resume(watchdog, journal, boot)
     native_fenced()
     require_denial()
     k = ["kubectl", "--kubeconfig=" + KUBECONFIG, "--request-timeout=4s"]
@@ -83,27 +83,24 @@ def tick(watchdog: "Watchdog") -> "dict[str, object]":
         journal.mkdir(mode=0o700)
         sync(JOURNAL)
         log("coordinator-locked")
-        return cast(
-            "dict[str, object]",
-            recover(
-                session,
-                ["/usr/local/bin/k3s", *k],
-                name,
-                owner[:4],
-                LOCK_PIN,
-                PERMIT_PIN,
-                log,
-                time.monotonic() + 50,
-                accepted_owner=lambda queued: receipt(
-                    journal,
-                    "accepted-owner",
-                    {
-                        "owner": queued,
-                        "boot": boot,
-                        "retired_uid": uid,
-                        "accepted": time.monotonic(),
-                    },
-                ),
+        return recover(
+            session,
+            ["/usr/local/bin/k3s", *k],
+            name,
+            owner[:4],
+            LOCK_PIN,
+            PERMIT_PIN,
+            log,
+            time.monotonic() + 50,
+            accepted_owner=lambda queued: receipt(
+                journal,
+                "accepted-owner",
+                {
+                    "owner": queued,
+                    "boot": boot,
+                    "retired_uid": uid,
+                    "accepted": time.monotonic(),
+                },
             ),
         )
 

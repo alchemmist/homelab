@@ -151,6 +151,7 @@ def first_cycle(
     submit(k, "replace", session, replace_allowed)
     log("replace-submitted")
     meta: dict[str, object] = {}
+    pinned: tuple[str, str, int, str] | None = None
     while time.monotonic() < decision:
         held()
         rows = cast(
@@ -200,18 +201,15 @@ def first_cycle(
         accept(session, cast("str", meta["name"]), pinned, lock_pin, decision_deadline=decision)
     except TunnelRejectedError:
         log("wire-not-accepted")
-        return cast(
-            "dict[str, object]",
-            recover(
-                session,
-                k,
-                cast("str", meta["name"]),
-                pinned,
-                lock_pin,
-                permit_pin,
-                log,
-                start + 55,
-            ),
+        return recover(
+            session,
+            k,
+            cast("str", meta["name"]),
+            pinned,
+            lock_pin,
+            permit_pin,
+            log,
+            start + 55,
         )
     held()
     log("workload-accepted")
