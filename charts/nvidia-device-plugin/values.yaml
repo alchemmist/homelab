@@ -1,7 +1,7 @@
 ---
 image:
   repository: nvcr.io/nvidia/k8s-device-plugin
-  tag: sha256:9e9a486aedcfb3a119194a38b3c9bf7075fd82ce7415b806dff9639f8fe64135
+  tag: sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463
   pullPolicy: IfNotPresent
 
 runtimeClassName: nvidia
