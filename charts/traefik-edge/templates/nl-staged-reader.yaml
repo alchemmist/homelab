@@ -36,7 +36,7 @@ spec:
             - --global.sendanonymoususage=false
           readinessProbe:
             exec:
-              command: [/bin/sh, -ec, 'test -f /run/vpn-owner/cluster && wget -q -T 1 -O /dev/null http://127.0.0.1:19090/ping && wget -q -T 1 -O /dev/null http://127.0.0.1:19447/ping']
+              command: [/bin/sh, -ec, 'test -f /run/vpn-owner/cluster && wget -q -T 1 -O /dev/null http://127.0.0.1:{{ .Values.healthPort | int }}/ping && wget -q -T 1 -O /dev/null http://127.0.0.1:19447/ping']
             periodSeconds: 5
             timeoutSeconds: 3
           resources: {requests: {cpu: 10m, memory: 32Mi}, limits: {cpu: 300m, memory: 128Mi}}
