@@ -9,9 +9,8 @@ SITES = {'home': '10.250.0.1', 'moscow': '10.250.0.40', 'nl': '10.250.0.2'}
 NAME = 'api.socrat.alchemmist.xyz'
 
 
-def select(reports: Mapping, now: int) -> str | None:
-    """Require two distinct regional witnesses with complete, fresh observations."""
-    votes = dict.fromkeys(SITES, 0)
+def fresh_reports(reports: Mapping, now: int):
+    """Yield at most one complete timely observation per known witness."""
     for witness in SITES:
         report = reports.get(witness)
         if not isinstance(report, dict):
@@ -23,8 +22,15 @@ def select(reports: Mapping, now: int) -> str | None:
             continue
         if any(type(value) is not bool for value in ready.values()):
             continue
+        yield report
+
+
+def select(reports: Mapping, now: int) -> str | None:
+    """Require two distinct regional witnesses with complete, fresh observations."""
+    votes = dict.fromkeys(SITES, 0)
+    for report in fresh_reports(reports, now):
         for site in SITES:
-            votes[site] += ready[site]
+            votes[site] += report['ready'][site]
     return next((site for site in SITES if votes[site] >= 2), None)
 
 
