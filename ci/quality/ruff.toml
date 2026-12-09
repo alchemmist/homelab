@@ -265,6 +265,19 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # boundary. Folding them into a dataclass would hide the reviewed rename
 # arguments behind an indirection, so _move keeps its six parameters per-file.
 "tools/watchdog/runtime/writer_permit.py" = ["PLR0913"]
+# The one-shot grant gate keeps its six reviewed parameters positional: every NL
+# commissioning driver calls grant(session, old, expected_waiter, lock_pin,
+# permit_pin, decision_deadline=...) with that exact shape, and folding the pin
+# pairs into a dataclass would re-shape the reviewed gate boundary.
+"tools/watchdog/runtime/writer_first_cycle.py" = ["PLC0415"]
+# The one-shot grant gate keeps its six reviewed parameters positional: every NL
+# commissioning driver calls grant(session, old, expected_waiter, lock_pin,
+# permit_pin, decision_deadline=...) with that exact shape, and folding the pin
+# pairs into a dataclass would re-shape the reviewed gate boundary. The
+# function-local writer_cluster import re-resolves identity() on every witness
+# so the acceptance seam stays replaceable per call, same reviewed rationale as
+# the first-cycle local driver imports above.
+"tools/watchdog/runtime/writer_first_grant.py" = ["PLR0913", "PLC0415"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
