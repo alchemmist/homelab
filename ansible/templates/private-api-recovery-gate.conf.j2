@@ -1,0 +1,3 @@
+# Recovery-mode drop-in only. A missing pin is not permission to bootstrap.
+[Service]
+ExecStartPre=/usr/bin/python3 -I /usr/local/lib/private-api/recovery_start.py /etc/private-api {{ private_api_region | mandatory }}
