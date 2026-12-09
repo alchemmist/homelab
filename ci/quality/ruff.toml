@@ -678,3 +678,24 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # (BLE001), and the 0.0.0.0 bind is the pod-internal publisher listener
 # behind the bearer-gated scoped-publisher Service (S104).
 "charts/openhands/files/steward/publisher.py" = ["BLE001", "S104"]
+
+# The wallpaper gallery server: its three status-recording boundaries turn
+# ANY optimization or removal failure into a recorded "failed" row (or a
+# plain 404 for missing media) instead of crashing the request thread
+# (BLE001); do_GET/do_POST are the reviewed routing tables for the read and
+# write surface, so their branch/return budgets stay per-file
+# (C901/PLR0911/PLR0912/PLR0915); groups_from_authentik's seven returns are
+# one reviewed outcome table (PLR0911); the two urlopen calls go through
+# urllib.request.Request objects the operator configures via
+# WALLPAPER_AUTH_URL, audited as http(s)-only (S310); and the WALLPAPER_HOST
+# default 0.0.0.0 is the pod listener behind the scene-CSS gateway gate
+# (S104).
+"services/authwall/src/authwall/server.py" = [
+    "BLE001",
+    "C901",
+    "PLR0911",
+    "PLR0912",
+    "PLR0915",
+    "S310",
+    "S104",
+]
