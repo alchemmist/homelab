@@ -37,6 +37,11 @@ def test_source_restricted_passthrough(host, address, peer, source):
             inventory_hostname=host, private_api_canary_peer=peer
         ).splitlines()
     ]
+    assert "lua-load /etc/private-api/first-ready.lua" in lines
+    assert (
+        "tcp-request content reject unless { lua.regional_first_ready -m int 1 }"
+        in lines
+    )
     assert [line for line in lines if line.startswith("bind ")] == [
         f"bind {address}:16443"
     ]
