@@ -301,11 +301,77 @@ def test_site_cohort_matches_managed_catalog_and_reverses_without_neighbor_chang
     for owner_names, node in [
         ("vpn", "socrat-4"),
         ("monori,monori", "socrat-0"),
-        ("monori", "socrat-3"),
         ("*", "socrat-0"),
     ]:
-        with pytest.raises(ValueError, match="Invalid authority or unmanaged/duplicate"):
+        with pytest.raises(ValueError, match="Invalid unmanaged/duplicate public web owner"):
             zone.local_web_answers(owner_names, node)
+    with pytest.raises(ValueError, match="Invalid public web authority"):
+        zone.local_web_answers("monori", "socrat-3")
+
+
+def test_kosm_wildcard_requires_managed_decision():
+    """Only a successful or retained managed decision can publish the wildcard."""
+    wildcard = "*.apps.socrat"
+    cohort = f"www,{wildcard}"
+    assert zone.managed_web_owners(cohort) == ["www", wildcard]
+    local = zone.local_web_answers(cohort, "socrat-0")
+    assert local == {"www": zone.HOME}
+    fallback = zone.render(123, True, True, web_answers=local)
+    assert f"{wildcard} IN A" not in fallback
+
+    managed = {**local, wildcard: zone.MOSCOW}
+    rendered = zone.render(123, True, True, web_answers=managed)
+    assert rendered.replace(f"{wildcard} IN A {zone.MOSCOW}\n", "") == fallback
+    assert rendered.count(f"{wildcard} IN A ") == 1
+
+
+def test_kosm_wildcard_probes_api_canary(monkeypatch):
+    """The selector tests a real TLS/HTTP hostname before publishing the wildcard."""
+    from tools.public_web_dns import round as priority
+
+    attempted = []
+
+    def probe(host, ip):
+        attempted.append((host, ip))
+        return "matched" if ip == priority.SITES["moscow"] else "tls-verification-failed"
+
+    monkeypatch.setattr(priority, "check", probe)
+    assert priority.choose("*.apps.socrat") == ("*.apps.socrat", "moscow")
+    assert attempted == [
+        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["home"]),
+        ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
+        (priority.KOSM_SUFFIX_CANARY, priority.SITES["moscow"]),
+    ]
+
+
+def test_kosm_wildcard_retains_verified_cache(tmp_path, monkeypatch):
+    """Cold start stays unpublished and corrupt caches cannot remove an active record."""
+    import subprocess
+
+    from tools.public_web_dns import fetch
+
+    monkeypatch.setattr(fetch, "Path", lambda _: tmp_path)
+    wildcard = "*.apps.socrat"
+    owners = ["www", wildcard]
+    local = {"www": zone.HOME}
+
+    def unavailable(*_args, **_kwargs):
+        raise subprocess.TimeoutExpired("ssh", 4)
+
+    monkeypatch.setattr(fetch.subprocess, "check_output", unavailable)
+    assert fetch.answers(local, owners) == local
+
+    raw = b'{"www":"home","*.apps.socrat":"moscow"}'
+    monkeypatch.setattr(fetch.subprocess, "check_output", lambda *_args, **_kwargs: raw)
+    expected = {"www": zone.HOME, wildcard: zone.MOSCOW}
+    assert fetch.answers(local, owners) == expected
+
+    monkeypatch.setattr(fetch.subprocess, "check_output", unavailable)
+    (tmp_path / "sites.json").write_text("corrupt")
+    assert fetch.answers(local, owners) == expected
+    (tmp_path / "last-verified-sites.json").write_text("corrupt")
+    with pytest.raises(ValueError, match="retaining the existing zone"):
+        fetch.answers(local, owners)
 
 
 def test_refresh_timer_and_manual_invocation_use_the_same_reviewed_cohort() -> None:

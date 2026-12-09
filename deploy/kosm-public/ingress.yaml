@@ -1,0 +1,30 @@
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: kosm-public-api
+spec:
+  ingressClassName: traefik
+  tls:
+    - secretName: kosm-wildcard-tls
+      hosts: ["*.apps.socrat.alchemmist.xyz"]
+  rules:
+    - host: kosm.apps.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: kosm-api
+                port: {number: 80}
+    - host: kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz
+      http:
+        paths:
+          - path: /healthz
+            pathType: Exact
+            backend:
+              service:
+                name: kosm-api
+                port: {number: 80}
+...

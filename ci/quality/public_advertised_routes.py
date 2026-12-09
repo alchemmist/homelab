@@ -115,6 +115,19 @@ JSON_FIELDS = {
     (WEBUI, "/health"): (b"200", {"status": True}),
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
+KOSM_PILOT = {
+    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
+    "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz": "/healthz",
+    "hello.apps.socrat.alchemmist.xyz": "/",
+}
+KOSM_RESPONSES = {
+    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz", "/healthz"): (
+        b"204", b"", b""
+    ),
+    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
+}
+
 PATHS = {
     syncthing_browser_wire.HOST: "/",
     SPI: "/",
@@ -204,7 +217,8 @@ def check(host: str, ip: str) -> Verdict:
     """
     if host == openhands_public_auth.HOST:
         return openhands_public_auth.check(ip)
-    for path in (PATHS[host], *ADDITIONAL.get(host, ())):
+    primary = KOSM_PILOT[host] if host in KOSM_PILOT else PATHS[host]
+    for path in (primary, *ADDITIONAL.get(host, ())):
         outcome = probe_path(host, ip, path)
         if outcome != "matched":
             return outcome
@@ -435,6 +449,9 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     mime = ct.partition(b";")[0].lower().strip()
     if not marker or len(body) > LIMIT:
         return "invalid-response"
+    if host in KOSM_PILOT:
+        expected = KOSM_RESPONSES.get((host, path))
+        return "matched" if (code, mime, body) == expected else "unexpected-application-response"
     if host in PUBLIC_READERS:
         if (code, mime, len(body), hashlib.sha256(body).hexdigest()) == (
             b"206",
