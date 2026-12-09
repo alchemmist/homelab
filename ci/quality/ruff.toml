@@ -271,6 +271,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # subcommands are its whole tool surface, and the socket/TLS/Trojan walk is
 # one cohesive documented procedure (same family as the nl-wire-samples and
 # nl-writer-scope-audit rehearsals).
+# The historical first-activation gate deliberately reports every failure mode as
+# its BLOCKED line (value errors verbatim, anything else by type name) and exits 2
+# without retries; the blind catch is the reviewed terminal handler of a one-shot
+# operator script, mirroring netbird-critical-transfer.py.
+"scripts/netbird-internal-activate.py" = ["BLE001"]
 "tools/rehearsals/moscow-native-wire.py" = [
     "S101",
     "S603",
