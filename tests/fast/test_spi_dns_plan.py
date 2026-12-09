@@ -57,6 +57,23 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
         activeVersionId="new",
     )
     after["activeVersion"].update(versionId="new", nodes=deepcopy(after["nodes"]))
+    requests = runpy.run_path(str(folder / "dns_save_request.py"))
+    assert requests["forward"](w, svc) == {
+        "active": True,
+        "versionId": "rev",
+        "nodes": after["nodes"],
+    }
+    assert requests["reverse"](w, after, svc, published_version="new") == {
+        "active": True,
+        "versionId": "new",
+        "nodes": w["nodes"],
+    }
+    with pytest.raises(ValueError, match="ROLLBACK_REVISION_DRIFT"):
+        requests["reverse"](w, after, svc, published_version="stale")
+    changed = deepcopy(after)
+    changed["settings"]["executionTimeout"] = -123
+    with pytest.raises(ValueError, match="STATE_DRIFT"):
+        requests["reverse"](w, changed, svc, published_version="new")
     assert verify_mod["verify"](w, after, svc)["verifiedChanges"] == len(mod["PATHS"])
     after["activeVersion"]["nodes"][0]["credentials"] = {
         "unexpected": {"id": "fixture"}
