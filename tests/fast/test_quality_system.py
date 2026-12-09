@@ -1483,6 +1483,9 @@ def test_missing_required_binary_is_named_not_anonymous(
     )
     report_data = json.loads((tmp_path / "reports/manifests.json").read_text())
     assert report_data["failureKind"] == "command"
+    assert (
+        report_data["diagnostics"][0]["message"] == f"missing required binary: {', '.join(missing)}"
+    )
 
 
 def test_schema_inventory_does_not_require_kubeconform(

@@ -18,12 +18,14 @@ import yaml
 
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.common import (
+    MANIFEST_BINARIES,
     ROOT,
     Finding,
     command,
     digest,
     failure,
     finding,
+    missing_manifest_binaries,
     report,
     tracked,
 )
@@ -61,7 +63,7 @@ yaml.SafeLoader.add_constructor("tag:yaml.org,2002:value", _construct_value_scal
 
 KUBE_VERSION = "1.36.0"
 
-REQUIRED_TOOLS = ("helm", "kube-linter", "kubeconform", "git")
+REQUIRED_TOOLS = MANIFEST_BINARIES
 
 
 def missing_required_tools(*, validate: bool) -> tuple[str, ...]:
@@ -674,7 +676,7 @@ def main() -> int:
         reason = f"missing required binary: {', '.join(missing)}; no fallback or live access"
         print(f"charts: {reason}", file=sys.stderr)
         try:
-            failure(output, FileNotFoundError(reason))
+            missing_manifest_binaries(output, missing)
         except OSError as error:
             print(f"charts: report not written ({type(error).__name__})", file=sys.stderr)
         return 2
