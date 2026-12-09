@@ -235,6 +235,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The watchdog runtime keeps guarded_workloads(running) positional with a boolean
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
+# The watchdog runtime modules import each other through the operator syspath
+# seam (tests syspath_prepend tools/watchdog/runtime and the deployed copies land
+# flat in /run); they are a deliberate module collection, not a package.
+"tools/watchdog/runtime/*" = ["INP001"]
 # The watchdog server keeps guarded_workloads(running) positional with a boolean
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
