@@ -2,6 +2,7 @@
 
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import override
 from urllib.parse import unquote, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,12 +13,16 @@ class Links(HTMLParser):
     """HTML parser collecting href links from the onboarding page."""
 
     def __init__(self) -> None:
+        """Collect anchors through the shared HTMLParser hooks."""
         super().__init__()
         self.urls: list[str] = []
 
-    def handle_starttag(self, tag, attrs) -> None:
+    @override
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if tag == "a":
-            self.urls.append(dict(attrs)["href"])
+            href = dict(attrs)["href"]
+            assert href is not None
+            self.urls.append(href)
 
 
 def test_onboarding_is_under_title_with_one_final_wiki_sentence() -> None:
@@ -36,7 +41,8 @@ def test_onboarding_is_under_title_with_one_final_wiki_sentence() -> None:
 def test_onboarding_links_use_canonical_hosts_and_netbird_heading() -> None:
     parser = Links()
     parser.feed(HTML)
-    assert len(parser.urls) == 3
+    onboarding_link_count = 3
+    assert len(parser.urls) == onboarding_link_count
     assert parser.urls[0] == "https://auth.socrat.alchemmist.xyz/"
     netbird = urlsplit(parser.urls[1])
     assert netbird.scheme == "https"

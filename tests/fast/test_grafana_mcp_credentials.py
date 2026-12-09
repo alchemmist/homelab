@@ -12,8 +12,12 @@ MODULE_PATH = (
     Path(__file__).resolve().parents[2] / "ansible/roles/grafana_mcp/files/bootstrap_credentials.py"
 )
 SPEC = importlib.util.spec_from_file_location("bootstrap_credentials", MODULE_PATH)
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+
+CLIENT_TOKEN_MIN_LENGTH = 64
 
 
 def secret(**values: str) -> dict[str, dict[str, str]]:
@@ -84,7 +88,7 @@ class CredentialsTests(unittest.TestCase):
         data = persist.call_args.args[0]["stringData"]
         assert data["grafana-token"] == "grafana-secret"
         assert data["client-token"] != data["grafana-token"]
-        assert len(data["client-token"]) >= 64
+        assert len(data["client-token"]) >= CLIENT_TOKEN_MIN_LENGTH
 
     def test_failed_persistence_revokes_only_new_token(self) -> None:
         """Revoke the freshly created token when persistence fails."""

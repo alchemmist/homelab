@@ -4,13 +4,18 @@ import copy
 import importlib.util
 import unittest
 from pathlib import Path
-from typing import TypedDict
+from typing import TYPE_CHECKING, TypedDict, cast
 
 import pytest
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 spec = importlib.util.spec_from_file_location(
     "otel_capacity", Path(__file__).parents[2] / "ansible/scripts/otel-capacity-placement.py"
 )
+assert spec is not None
+assert spec.loader is not None
 capacity = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(capacity)
 
@@ -114,29 +119,34 @@ class CapacityPlacementTests(unittest.TestCase):
         for key in ("persistentVolumeClaim", "hostPath", "nfs"):
             doc = deployment()
             doc["spec"]["template"]["spec"]["volumes"] = [{"name": "data", key: {}}]
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="persistent/local data"):
                 capacity.placement(doc)
 
     def test_unhealthy_unapproved_paused_and_conflicting_placements_refused(
         self,
     ) -> None:
         """Unhealthy, unapproved, paused or conflicting placements are refused."""
-        for change in (
+        changes: list[Callable[[Deployment], None]] = [
             lambda d: d["metadata"].update(name="prometheus"),
             lambda d: d["status"].update(readyReplicas=0),
-            lambda d: d["spec"].update(paused=True),
+            lambda d: cast("dict[str, object]", d["spec"]).update(paused=True),
             lambda d: d["spec"]["strategy"].update(type="Recreate"),
-            lambda d: d["spec"]["template"]["spec"].update(
+            lambda d: cast("dict[str, object]", d["spec"]["template"]["spec"]).update(
                 nodeSelector={"kubernetes.io/hostname": "socrat-2"}
             ),
-            lambda d: d["spec"]["template"]["spec"].update(
+            lambda d: cast("dict[str, object]", d["spec"]["template"]["spec"]).update(
                 affinity={"nodeAffinity": {"other": True}}
             ),
             lambda d: d["spec"]["template"]["spec"]["containers"][0].update(
                 imagePullPolicy="Always"
             ),
-        ):
+        ]
+        for change in changes:
             doc = deployment()
             change(doc)
-            with pytest.raises(ValueError):
+            with pytest.raises(
+                ValueError,
+                match=r"allowlist|healthy|Paused|conflicts with the large-node"
+                r"|node affinity|IfNotPresent",
+            ):
                 capacity.placement(doc)

@@ -21,7 +21,11 @@ class ReconciliationTests(unittest.TestCase):
     """Snapshot reconciliation stays local to fixture files and fails closed."""
 
     def run_case(
-        self, names, counts, aligned=True
+        self,
+        names: list[tuple[str, str]],
+        counts: list[int],
+        *,
+        aligned: bool = True,
     ) -> tuple[subprocess.CompletedProcess[str], _Report | None]:
         """Run the snapshot reconciliation case."""
         with tempfile.TemporaryDirectory() as d:
@@ -83,6 +87,7 @@ class ReconciliationTests(unittest.TestCase):
                 ],
                 capture_output=True,
                 text=True,
+                check=False,
             )
             return result, json.loads(
                 (p / "out.json").read_text()
