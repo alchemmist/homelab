@@ -33,10 +33,13 @@ resuming the API.
 3. Check that the BuildKit certificates are ready and its Service has a ready
    endpoint. The worker must be able to reach Harbor and the public package
    sources used by application Dockerfiles. The policy permits public TLS
-   addresses, including Harbor's advertised public entrance. Before enabling
+   addresses, including all three entrances in the managed Harbor DNS
+   record. This repository declares no private Harbor alias. Before enabling
    the API, verify the registry HTTPS path from the worker on the cluster's
-   DNS view. If it resolves to a private address, add a narrowly scoped
-   TCP/443 rule for the verified registry endpoint.
+   DNS view. An anonymous `/v2/` request should receive the Harbor
+   authentication challenge over trusted TLS. If the name resolves to a
+   private address, add a narrowly scoped TCP/443 rule for the verified
+   registry endpoint.
 4. Remove the zero-replica patch once these prerequisites are ready. Verify
    the API over the private cluster route.
 
