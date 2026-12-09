@@ -23,9 +23,68 @@ from proxy_leaf_attestation import checks
 SLOTS = ("socrat-0", "socrat-1", "socrat-5")
 
 
+class UnitProcess:
+    """Transient user unit, bounded even if the SSH observer disappears."""
+
+    def __init__(self, root, cfg, challenge):
+        self.unit = "private-api-home-trial-" + challenge + ".service"
+        self.ctl = ["systemctl", "--user"]
+        subprocess.run(
+            [
+                "systemd-run",
+                "--user",
+                "--quiet",
+                "--collect",
+                "--unit",
+                self.unit,
+                "--property=Type=exec",
+                "--property=RuntimeMaxSec=45",
+                "--property=TimeoutStopSec=3",
+                "--property=Restart=no",
+                f"--property=ExecStartPre=/usr/bin/python3 -I {root}/recovery_start.py {root} home",
+                f"--setenv=LD_LIBRARY_PATH={root}/pkg/usr/lib/x86_64-linux-gnu",
+                root / "pkg/usr/sbin/haproxy",
+                "-db",
+                "-f",
+                cfg,
+            ],
+            check=True,
+            timeout=35,
+        )
+        try:
+            self.pid = self.main_pid()
+            if self.pid <= 1:
+                raise ValueError("NO_UNIT_MAIN_PID")
+        except BaseException:
+            self.kill()
+            raise
+
+    def main_pid(self):
+        return int(
+            subprocess.check_output(
+                self.ctl + ["show", "-p", "MainPID", "--value", self.unit], timeout=4
+            ).strip()
+        )
+
+    def poll(self):
+        return None if self.main_pid() == self.pid else 1
+
+    def kill(self):
+        subprocess.run(self.ctl + ["stop", self.unit], check=True, timeout=10)
+
+    def wait(self):
+        pass  # systemctl stop above is synchronous.
+
+
 @contextmanager
 def generation(
-    root, leaf, challenge, predecessor=None, bundle="readyz-client.pem", shadow=False
+    root,
+    leaf,
+    challenge,
+    predecessor=None,
+    bundle="readyz-client.pem",
+    shadow=False,
+    systemd=False,
 ):
     port = 26444 if shadow else 26443
     if not re.fullmatch("[a-f0-9]{32}", challenge):
@@ -67,11 +126,19 @@ def generation(
         cfg.write_text(content)
         if predecessor is not None and predecessor.poll() is not None:
             raise ValueError("TRIAL_PREDECESSOR_EXITED")
-        proc = subprocess.Popen(
-            ["haproxy", "-db", "-f", cfg]
-            + (["-sf", str(predecessor.pid)] if predecessor is not None else []),
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+        if systemd and (
+            predecessor is not None or shadow or bundle != "readyz-client.pem"
+        ):
+            raise ValueError("EXPECTED_CANONICAL_UNIT_TRIAL")
+        proc = (
+            UnitProcess(root, cfg, challenge)
+            if systemd
+            else subprocess.Popen(
+                ["haproxy", "-db", "-f", cfg]
+                + (["-sf", str(predecessor.pid)] if predecessor is not None else []),
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
         )
         try:
             end = time.monotonic() + 14
@@ -261,7 +328,17 @@ if __name__ == "__main__":
     parser.add_argument("--reload-trial", action="store_true")
     parser.add_argument("--reject-shadow", action="store_true")
     parser.add_argument("--crash-successor", action="store_true")
+    parser.add_argument("--systemd-start", action="store_true")
     args = parser.parse_args()
+    if args.systemd_start:
+        if args.reload_trial or args.reject_shadow or args.crash_successor:
+            parser.error("unit startup trial cannot be combined with fault modes")
+        with generation(args.root, args.leaf, args.challenge, systemd=True) as (
+            _,
+            proof,
+        ):
+            print(json.dumps(proof))
+        raise SystemExit(0)
     print(
         json.dumps(
             observe(
