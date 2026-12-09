@@ -30,6 +30,9 @@ class ApplicationCredentialTests(unittest.TestCase):
     def test_cross_namespace_or_ca_key_mirror_is_rejected(self) -> None:
         """Cross-namespace or CA-key mirrors are rejected."""
         module = load("otel-application-credentials")
+        assert module.TRACE_GATEWAY_HOST == (
+            "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local"
+        )
         good = {
             "application": "litellm",
             "namespace": "llm",
