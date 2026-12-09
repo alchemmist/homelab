@@ -55,13 +55,22 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
     proxy = resources["ConfigMap", "metrics-shadow-query-v1"]["data"]["nginx.conf"]
     assert "location / { return 403; }" in proxy and "otlp" not in proxy
     locations = re.findall(r"\blocation\s+([^{};]+?)\s*\{", proxy)
-    assert len(locations) == 3 and "= /health" in locations and "/" in locations, locations
+    assert len(locations) == 3 and "= /health" in locations and "/" in locations, (
+        locations
+    )
     (allowed,) = re.findall(r"location ~\s+(\S+)\s*\{", proxy)
     # nginx uses POSIX character classes; translate the label-name class for Python.
     route = re.compile(allowed.replace("[[:alnum:]_]", "[A-Za-z0-9_]"))
     for path in ("/api/v1/query", "/api/v1/query_range", "/api/v1/label/job/values"):
         assert route.search(path), path
-    for path in ("/-/quit", "/api/v1/admin/tsdb/delete_series", "/api/v1/write", "/api/v1/otlp"):
+    for path in (
+        "/-/quit",
+        "/api/v1/admin/tsdb/delete_series",
+        "/api/v1/write",
+        "/api/v1/otlp",
+        "/prefix/api/v1/query",
+        "/api/v1/query/extra",
+    ):
         assert not route.search(path), path
     pod = resources["Deployment", "metrics-shadow-v1"]["spec"]["template"]["spec"]
     assert pod["nodeSelector"]["kubernetes.io/hostname"] == "socrat-5"
