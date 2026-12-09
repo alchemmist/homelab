@@ -1,22 +1,40 @@
 """One-shot exec admission on an already exclusively bound transaction socket."""
 
+import os
 import socket
+import stat
 import struct
 import subprocess
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from direct_sockets import parent_owns_barrier, verify_nl_writer_exit
+from writer_acceptance import native_identity
+from writer_first_grant import native_fenced
 from writer_prestart import verify
 
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
-def admit(listener, coordinator, old, lock_pin, executable, deadline):
+SO_PEERCRED = cast("int", getattr(socket, "SO_PEERCRED", 17))
+
+
+def admit(
+    listener: "socket.socket",
+    coordinator: "subprocess.Popen[bytes]",
+    old: "dict[str, object]",
+    lock_pin: "tuple[int, int]",
+    executable: Path,
+    deadline: float,
+) -> "tuple[int, str]":
     """Require exact unit MainPID holding the lifetime flock through the last veto."""
 
-    def remaining():
+    def remaining() -> float:
         left = deadline - time.monotonic()
         if left <= 0 or coordinator.poll() is not None:
-            raise RuntimeError("No valid writer transaction")
+            refusal = "No valid writer transaction"
+            raise RuntimeError(refusal)
         return left
 
     listener.settimeout(min(remaining(), 4))
@@ -24,18 +42,17 @@ def admit(listener, coordinator, old, lock_pin, executable, deadline):
         peer.settimeout(min(remaining(), 2))
         pid, uid, _ = struct.unpack(
             "3i",
-            peer.getsockopt(
-                socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i")
-            ),
+            peer.getsockopt(socket.SOL_SOCKET, SO_PEERCRED, struct.calcsize("3i")),
         )
         if uid != 0 or pid <= 1 or peer.recv(32) != b"LOCKED\n":
-            raise RuntimeError("Unexpected native admission request")
+            refusal = "Unexpected native admission request"
+            raise RuntimeError(refusal)
         proc = Path("/proc", str(pid))
 
-        def identity():
+        def identity() -> str:
             value = subprocess.check_output(
                 [
-                    "systemctl",
+                    "/usr/bin/systemctl",
                     "show",
                     "homelab-vpn-workload-primary.service",
                     "--value",
@@ -53,10 +70,9 @@ def admit(listener, coordinator, old, lock_pin, executable, deadline):
                     Path("/proc/locks").read_text().splitlines(), pid, *lock_pin
                 )
             ):
-                raise RuntimeError("Native launcher identity or lock mismatch")
+                refusal = "Native launcher identity or lock mismatch"
+                raise RuntimeError(refusal)
             return st
-
-        from writer_first_grant import native_fenced
 
         first = identity()
         native_fenced()
@@ -64,20 +80,22 @@ def admit(listener, coordinator, old, lock_pin, executable, deadline):
         verify(old["uid"], *lock_pin)
         native_fenced()
         if first != identity():
-            raise RuntimeError("Native launcher changed during retirement checks")
+            refusal = "Native launcher changed during retirement checks"
+            raise RuntimeError(refusal)
         remaining()
         peer.sendall(b"EXEC\n")
         return pid, first
 
 
-def commissioned(remaining):
+def commissioned(remaining: "Callable[[], float]") -> None:
+    """Reject any legacy ExecStart, stale unit state, or non-pinned read-only mounts."""
     executable = Path("/usr/local/libexec/vpn-writer-native-gate")
     address = Path("/var/lib/homelab-vpn-owner/native-admission.sock")
     unit = "homelab-vpn-workload-primary.service"
     remaining()
     data = subprocess.check_output(
         [
-            "systemctl",
+            "/usr/bin/systemctl",
             "show",
             unit,
             "-p",
@@ -98,17 +116,13 @@ def commissioned(remaining):
     )
     fields = dict(line.split("=", 1) for line in data.splitlines())
     cmd = fields["ExecStart"]
-    mounts = {
-        entry.removesuffix(":rbind") for entry in fields["BindReadOnlyPaths"].split()
-    }
+    mounts = {entry.removesuffix(":rbind") for entry in fields["BindReadOnlyPaths"].split()}
     if (
         fields["ActiveState"] != "inactive"
         or fields["MainPID"] != "0"
         or fields["Job"]
         or fields["Restart"] != "no"
-        or not cmd.startswith(
-            "{ path=/writer-native-gate ; argv[]=/writer-native-gate ;"
-        )
+        or not cmd.startswith("{ path=/writer-native-gate ; argv[]=/writer-native-gate ;")
         or cmd.count("path=") != 1
         or not {
             str(executable) + ":/writer-native-gate",
@@ -117,27 +131,27 @@ def commissioned(remaining):
         }
         <= mounts
     ):
-        raise RuntimeError("Exec-time native admission not commissioned")
+        refusal = "Exec-time native admission not commissioned"
+        raise RuntimeError(refusal)
 
 
-def start_retired(coordinator, old, lock_pin, deadline):
+def start_retired(
+    coordinator: "subprocess.Popen[bytes]",
+    old: "dict[str, object]",
+    lock_pin: "tuple[int, int]",
+    deadline: float,
+) -> "tuple[object, ...]":
     """Start the commissioned native unit once, under the enclosing durable transaction."""
-    import os
-    import stat
-
-    from writer_acceptance import native_identity
-
     executable = Path("/usr/local/libexec/vpn-writer-native-gate")
     address = Path("/var/lib/homelab-vpn-owner/native-admission.sock")
     unit = "homelab-vpn-workload-primary.service"
 
-    def remaining():
+    def remaining() -> float:
         left = deadline - time.monotonic()
         if left <= 0 or coordinator.poll() is not None:
-            raise RuntimeError("No valid writer transaction")
+            refusal = "No valid writer transaction"
+            raise RuntimeError(refusal)
         return left
-
-    from writer_first_grant import native_fenced
 
     commissioned(remaining)
     native_fenced()
@@ -146,35 +160,37 @@ def start_retired(coordinator, old, lock_pin, deadline):
     commissioned(remaining)
     parent = address.parent.lstat()
     if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:
-        raise RuntimeError("Unsafe admission directory")
+        refusal = "Unsafe admission directory"
+        raise RuntimeError(refusal)
     with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as listener:
         listener.bind(str(address))
         bound = address.lstat()
-        os.chmod(address, 0o600)
+        address.chmod(0o600)
         listener.listen(1)
         try:
             subprocess.run(
-                ["systemctl", "start", "--no-block", unit],
+                ["/usr/bin/systemctl", "start", "--no-block", unit],
                 check=True,
                 timeout=min(3, remaining()),
             )
-            pid, start = admit(
-                listener, coordinator, old, lock_pin, executable, deadline
-            )
-            while remaining() > 0:
+            pid, start = admit(listener, coordinator, old, lock_pin, executable, deadline)
+            while True:
                 proc = Path("/proc", str(pid))
                 if (proc / "stat").read_text().rsplit(")", 1)[1].split()[19] != start:
-                    raise RuntimeError("Granted process changed")
+                    refusal = "Granted process changed"
+                    raise RuntimeError(refusal)
                 try:
-                    owner = native_identity(*lock_pin)
+                    owner: tuple[object, ...] = native_identity(*lock_pin)
                 except (RuntimeError, FileNotFoundError):
                     time.sleep(min(0.1, remaining()))
                     continue
                 if owner[:2] != (pid, start):
-                    raise RuntimeError("Different native owner after grant")
+                    refusal = "Different native owner after grant"
+                    raise RuntimeError(refusal)
                 remaining()
                 return owner
         finally:
             if not os.path.samestat(bound, address.lstat()):
-                raise RuntimeError("Admission socket identity changed")
+                refusal = "Admission socket identity changed"
+                raise RuntimeError(refusal)
             address.unlink()
