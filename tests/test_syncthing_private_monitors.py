@@ -6,11 +6,14 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "monitor_migration", ROOT / "ansible/files/migrate_syncthing_health_monitors.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 MIGRATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MIGRATION)
 
@@ -20,13 +23,17 @@ MIGRATED_DB_MODE = 0o600
 class SyncthingMonitorMigrationTests(unittest.TestCase):
     """Migrate one named monitor and leave every other stored row unchanged."""
 
+    @override
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.database = Path(self.directory.name) / "kuma.db"
         connection = sqlite3.connect(self.database)
         connection.execute(
-            "CREATE TABLE monitor (id INTEGER PRIMARY KEY, name TEXT, url TEXT, method TEXT, accepted_statuscodes_json TEXT, description TEXT, active INTEGER, interval INTEGER)"
+            "CREATE TABLE monitor ("
+            "id INTEGER PRIMARY KEY, name TEXT, url TEXT, method TEXT, "
+            "accepted_statuscodes_json TEXT, description TEXT, active INTEGER, "
+            "interval INTEGER)"
         )
         connection.executemany(
             "INSERT INTO monitor VALUES (?,?,?,?,?,?,?,?)",
@@ -57,7 +64,10 @@ class SyncthingMonitorMigrationTests(unittest.TestCase):
         connection.close()
         self.plan = [{"name": "Syncthing sync-0", "url": "http://10.250.0.1:18444/healthz"}]
 
-    def read_rows(self, database=None) -> list[tuple[int, str, str, str, str, str, int, int]]:
+    def read_rows(
+        self, database: Path | None = None
+    ) -> list[tuple[int, str, str, str, str, str, int, int]]:
+        """Read every stored monitor row ordered by id."""
         connection = sqlite3.connect(database or self.database)
         rows = connection.execute("SELECT * FROM monitor ORDER BY id").fetchall()
         connection.close()

@@ -7,10 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 
-def test_legacy_unit_rejected_before_start(monkeypatch):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+def test_legacy_unit_rejected_before_start(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_native_admission")
     s = Mock()
     s.poll.return_value = None
@@ -19,8 +17,10 @@ def test_legacy_unit_rejected_before_start(monkeypatch):
     monkeypatch.setattr(
         m.subprocess,
         "check_output",
-        lambda *a, **kw: (
-            "ActiveState=inactive\nMainPID=0\nJob=\nRestart=no\nExecStart={ path=/writer-gate ; argv[]=/writer-gate native ; }\nBindReadOnlyPaths="
+        lambda *_a, **_kw: (
+            "ActiveState=inactive\nMainPID=0\nJob=\nRestart=no\n"
+            "ExecStart={ path=/writer-gate ; argv[]=/writer-gate native ; }\n"
+            "BindReadOnlyPaths="
         ),
     )
     monkeypatch.setattr(

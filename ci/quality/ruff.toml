@@ -75,6 +75,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the feature, not a debug leftover.
 "tests/test_node_throttling_tile.py" = ["T201"]
 
+# The Rancher renderer pins its grafana_folder annotation to the literal
+# "/tmp/dashboards/Rancher"; the test asserts that shipped data value instead
+# of ever creating or writing a temporary path.
+"tests/test_rancher_home_removal.py" = ["S108"]
+
 # The NL writer timer test asserts that the workload's _coordinated_writer
 # dispatch is never reached on incomplete evidence; the private attribute is
 # the whole point of the assertion, so the access stays explicit here.

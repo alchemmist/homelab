@@ -55,7 +55,10 @@ def test_transport_never_advertises_a_default_route_or_mutates_old_interface() -
         {
             "name": "Refuse retired duplicate-channel provisioning",
             "ansible.builtin.fail": {
-                "msg": "Dedicated wg-vpn-transit retired; use existing wg-socrat and mesh runtime playbook."
+                "msg": (
+                    "Dedicated wg-vpn-transit retired; use existing wg-socrat "
+                    "and mesh runtime playbook."
+                )
             },
         }
     ]
@@ -74,13 +77,16 @@ def test_small_worker_keeps_admission_and_has_no_control_plane_role() -> None:
 def test_public_key_inventory_has_no_private_material() -> None:
     """Test behavior for test_public_key_inventory_has_no_private_material."""
     values = yaml.safe_load((ROOT / "ansible/vars/vpn-transit.yml").read_text())
-    assert len(values["vpn_transit_public_keys"]) == 5
+    transit_key_count = 5
+    assert len(values["vpn_transit_public_keys"]) == transit_key_count
     assert all(
         set(keys) <= {"wg-vpn-transit", "wg-vps-gateway"}
         for keys in values["vpn_transit_public_keys"].values()
     )
-    assert values["vpn_transit_port"] == 51841
-    assert len(values["vpn_transit_xray_sha256"]) == 64
+    transit_listen_port = 51841
+    assert values["vpn_transit_port"] == transit_listen_port
+    sha256_hex_length = 64
+    assert len(values["vpn_transit_xray_sha256"]) == sha256_hex_length
 
 
 def test_home_egress_has_only_known_exact_destination_and_no_default_route() -> None:
@@ -96,7 +102,8 @@ def test_home_egress_has_only_known_exact_destination_and_no_default_route() -> 
     rules = mod.rules()
     assert "0.0.0.0/0" not in rules
     assert "flush" not in rules
-    assert rules.count("ip daddr 109.120.141.60") == 10
+    dnat_destination_count = 10
+    assert rules.count("ip daddr 109.120.141.60") == dnat_destination_count
     assert "dnat ip to 10.250.0.40:53" in rules
     assert "dnat ip to 91.189.82.238:51832" in rules
     assert "masquerade" in rules
@@ -148,7 +155,7 @@ def test_native_recovery_gate_keeps_real_loopback_health_and_subscription_routes
 
     edge = yaml.safe_load((ROOT / "charts/traefik-edge/values.yaml").read_text())
     rendered = (
-        Environment()
+        Environment(autoescape=True)
         .from_string((ROOT / "ansible/roles/vpn_failover/templates/Caddyfile.j2").read_text())
         .render(vpn_failover_edge=edge)
     )
@@ -158,7 +165,7 @@ def test_native_recovery_gate_keeps_real_loopback_health_and_subscription_routes
     assert "reverse_proxy @subscriptions 127.0.0.1:12096" in rendered
     edge.pop("vpnTransit")
     legacy = (
-        Environment()
+        Environment(autoescape=True)
         .from_string((ROOT / "ansible/roles/vpn_failover/templates/Caddyfile.j2").read_text())
         .render(vpn_failover_edge=edge)
     )
