@@ -1,0 +1,74 @@
+import json, os, subprocess, sys
+from pathlib import Path
+import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from tools.private_api_dns.fenced_owner import FencedOwner, initialize
+from tools.private_api_dns.shadow import SITES
+from tools.private_api_dns.witness_statement import statement
+
+
+def test_killed_writer_leaves_only_floor(tmp_path):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: k.public_key().public_bytes_raw() for w, k in keys.items()}
+    child = """import json,sys,time
+from tools.private_api_dns.fenced_owner import FencedOwner
+from tools.private_api_dns.shadow import SITES
+x=FencedOwner(sys.argv[1],{w:bytes.fromhex(k) for w,k in json.loads(sys.argv[2]).items()})
+for g,s in [(83,'home'),(84,'moscow')]:
+ n=x.begin(g);print(n,flush=True)
+ for w,h in json.loads(input()).items():x.record(n,w,{z:z==s for z in SITES},bytes.fromhex(h))
+ assert x.commit(n,0,lambda _,t:(f'"{g}"',) if t=='TXT' else (SITES[s],));print(x.current().site,flush=True)
+time.sleep(30)"""
+    with subprocess.Popen(
+        [
+            sys.executable,
+            "-c",
+            child,
+            str(root),
+            json.dumps({w: k.hex() for w, k in pins.items()}),
+        ],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        text=True,
+        cwd=Path(__file__).resolve().parents[2],
+    ) as p:
+        try:
+            for g, s in [(83, "home"), (84, "moscow")]:
+                n = p.stdout.readline().strip()
+                ready = {z: z == s for z in SITES}
+                proof = {
+                    w: keys[w].sign(statement(w, g, n, ready)).hex()
+                    for w in ("home", "moscow")
+                }
+                p.stdin.write(json.dumps(proof) + "\n")
+                p.stdin.flush()
+                assert p.stdout.readline().strip() == s
+            with pytest.raises(BlockingIOError):
+                FencedOwner(root, pins)
+        finally:
+            p.kill()
+            p.wait(timeout=4)
+    x = FencedOwner(root, pins)
+    try:
+        assert x.current() is None
+        for g in (83, 84):
+            with pytest.raises(ValueError, match="STALE"):
+                x.begin(g)
+        new = x.begin(85)
+        with pytest.raises(ValueError, match="UNAUTHENTICATED"):
+            x.record(new, "home", ready, bytes.fromhex(proof["home"]))
+        assert x.current() is None
+        for w in ("home", "moscow"):
+            x.record(new, w, ready, keys[w].sign(statement(w, 85, new, ready)))
+        assert x.commit(
+            new, 0, lambda _, t: ('"85"',) if t == "TXT" else (SITES["moscow"],)
+        )
+    finally:
+        x.close()
+    with pytest.raises(ValueError, match="CLOSED"):
+        x.current()
+    (root / "floor").unlink()
+    with pytest.raises(FileNotFoundError):
+        FencedOwner(root, pins)
