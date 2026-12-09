@@ -14,9 +14,7 @@ DRIFT = "unreviewed NetBird ingress or upstream"
 
 def render() -> "dict[str, object]":
     """Use the pinned owner, preserving exact relay precedence and gRPC h2c."""
-    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/netbird.yaml").read_text())[
-        "spec"
-    ]
+    spec = yaml.safe_load((ROOT / "deploy/argocd/apps/netbird.yaml").read_text())["spec"]
     if (
         spec.get("source")
         != {
@@ -56,9 +54,7 @@ def render() -> "dict[str, object]":
         )
     )
     if (
-        hashlib.sha256(
-            json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         != "3e7a5cddffaff877176cdaf635e46a122672434cb1c017723e01bab83b8954e7"
     ):
         raise ValueError(DRIFT)
@@ -91,9 +87,7 @@ def render() -> "dict[str, object]":
                 services[s] = {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [
-                            {"url": f"{scheme}://{s}.identity.svc.cluster.local:{port}"}
-                        ],
+                        "servers": [{"url": f"{scheme}://{s}.identity.svc.cluster.local:{port}"}],
                     }
                 }
     return {"http": {"routers": routers, "services": services}}
