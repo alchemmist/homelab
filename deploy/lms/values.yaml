@@ -7,7 +7,8 @@ image:
 tracing:
   enabled: true
   sampleRatio: "1"
-  endpoint: https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces
+  endpoint: >-
+    https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces
   secretName: otel-app-tls-lms
   grafanaDashboard: true
 profiling:
