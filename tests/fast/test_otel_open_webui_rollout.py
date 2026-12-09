@@ -98,7 +98,7 @@ class OpenWebuiRolloutTests(unittest.TestCase):
         """Sdk environment trace only private mtls and long request drain."""
         env = module().sdk_environment()
         assert env["OTEL_OTLP_SPAN_EXPORTER"] == "http"
-        assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://10.250.0.3:44318/v1/traces"
+        assert env["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
         assert env["OTEL_EXPORTER_OTLP_INSECURE"] == "false"
         assert env["ENABLE_OTEL_METRICS"] == "false"
         assert env["OTEL_METRICS_EXPORTER"] == "none"
