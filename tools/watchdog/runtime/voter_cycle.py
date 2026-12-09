@@ -191,6 +191,18 @@ def _coordinated_return(
     c._coordinated_return(handoff)
 
 
+def _authenticated_owner(
+    native_pid: "Callable[[], str]", authenticate: "Callable[[], None]"
+) -> str:
+    """Accept the authenticated probe only if the serving process remained unchanged."""
+    pid = native_pid()
+    authenticate()
+    if native_pid() != pid:
+        msg = "native changed"
+        raise RuntimeError(msg)
+    return pid
+
+
 def advance(
     c: "r.Controller",
     barrier: "Callable[[], AbstractContextManager[None]]",
@@ -224,11 +236,7 @@ def advance(
         return
     marker = _transaction_marker(c, boot)
     if mode == "voter-checking-native":
-        pid = native_pid()
-        authenticate()
-        if native_pid() != pid:
-            msg = "native changed"
-            raise RuntimeError(msg)
+        pid = _authenticated_owner(native_pid, authenticate)
         c.save(mode="native", native_pid=pid, return_after=time.monotonic() + cooldown)
         c.receipt("voter-native-accepted")
         return
