@@ -715,3 +715,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # secret *path*, not a password (S105).
 "tests/medium/test_tavrik_smb.py" = ["S108"]
 "tests/medium/test_tavrik_smb_client.py" = ["S105", "S108"]
+
+# These queue-concurrency contract tests load their Postgres backend seams
+# (psycopg and pg_store) inside the test methods on purpose: the module is
+# imported by suites that never run the disposable-PostgreSQL paths, so a
+# top-level psycopg import would break their collection (PLC0415); the
+# method scope IS the reviewed load gate. The backend-side twin reaches
+# Store._enqueue/Store._schedule directly because that is exactly the
+# seam-under-test: the private scheduling SQL it traces line by line
+# (SLF001).
+"services/spi/tests/postgres/queue_read_concurrency.py" = ["PLC0415"]
+"services/spi/tests/backend/test_queue_read_concurrency.py" = ["SLF001"]
