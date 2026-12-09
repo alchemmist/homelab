@@ -245,8 +245,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
 # The watchdog runtime modules import each other through the operator syspath
 # seam (tests syspath_prepend tools/watchdog/runtime and the deployed copies land
-# flat in /run); they are a deliberate module collection, not a package.
-"tools/watchdog/runtime/*" = ["INP001"]
+# flat in /run); they are a deliberate module collection, not a package. They
+# also call only the site-local fixed binaries (/usr/local/bin/k3s, crictl,
+# /usr/bin/systemctl, /usr/bin/ss) with literal reviewed argv and no shell, so
+# the subprocess-audit reminder stays per-directory ignored.
+"tools/watchdog/runtime/*" = ["INP001", "S603"]
 # The watchdog server keeps guarded_workloads(running) positional with a boolean
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
@@ -256,6 +259,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # reviewed ValueError refusals stay (TRY004), and its k3s inventory reads run the
 # pinned /usr/local/bin/k3s node binary with literal argv (S603).
 "tools/watchdog/runtime/writer_retirement.py" = ["TRY004", "S603"]
+# The writer-permit move mirrors the renameat2(2) syscall it guards: source and
+# target names, the expected inode identity, the live coordinator, the shielded
+# authorize callback and the parent directory fd each appear once at the syscall
+# boundary. Folding them into a dataclass would hide the reviewed rename
+# arguments behind an indirection, so _move keeps its six parameters per-file.
+"tools/watchdog/runtime/writer_permit.py" = ["PLR0913"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
