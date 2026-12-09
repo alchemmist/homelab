@@ -120,7 +120,13 @@ def main() -> None:
                     "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
                     name,
                 ).stdout.strip()
-                address = str(ipaddress.IPv4Address(address))
+                try:
+                    address = str(ipaddress.IPv4Address(address))
+                except ipaddress.AddressValueError as exc:
+                    raise RuntimeError(
+                        "Disposable SMB server has no valid IPv4 address; "
+                        "cannot run the DNS-isolated client"
+                    ) from exc
                 args = [
                     "run",
                     "--rm",
