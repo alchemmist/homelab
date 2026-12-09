@@ -612,3 +612,11 @@ saves a root-only backup and resets the DNS cache. Do not remove the general res
 Verified with ordinary DNS/TLS from the Mac: public A-records, HTTPS302 to Authentik,
 the chain up to HTTP200 of the login page. This is not proof of passing the user's
 personal login. Do not restart n8n or change PVC/credentials for DNS.
+
+### Webhook memory and the public-entry render pin
+
+After both main replicas reported OOM kills at their 1 GiB limit, the main
+container request was raised from 256 MiB to 512 MiB and its limit to 2 GiB.
+Worker and sidecar settings did not change. The previous render pin (`b48d2162`)
+included the backup CronJob image-helper repair (`ab3701b8d`); that image is
+unchanged. The new pin (`5e1f726a`) accounts only for the two memory fields.

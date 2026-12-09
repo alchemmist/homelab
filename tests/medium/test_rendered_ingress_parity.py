@@ -72,7 +72,9 @@ def test_rendered_entrance_parity() -> None:
     assert names, "Public entrance catalog has no managed web hosts"
 
     home = next(
-        yaml.safe_load_all((CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text())
+        yaml.safe_load_all(
+            (CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text()
+        )
     )["spec"]
     assert home["tls"] == {"passthrough": True}
     assert home["entryPoints"] == ["sharedweb"]
@@ -94,3 +96,40 @@ def test_rendered_entrance_parity() -> None:
             " || ".join(term for term in nl.split(" || ") if lost not in term),
             names,
         )
+
+
+def test_observer_idp_alias_targets_the_private_entrance_service() -> None:
+    """The observer keeps its TLS hostname but routes to the pinned Service IP."""
+    chart = ROOT / "deploy/platform/rancher/public-entry"
+    output = subprocess.check_output(
+        [
+            "helm",
+            "template",
+            "rancher-public-entry",
+            str(chart),
+            "-n",
+            "cattle-system",
+            "-f",
+            str(chart / "alert-graphs.values.yaml"),
+        ],
+        text=True,
+    )
+    cron = next(
+        doc
+        for doc in yaml.safe_load_all(output)
+        if doc
+        and doc["kind"] == "CronJob"
+        and doc["metadata"]["name"] == "observer-membership"
+    )
+    pod = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    service = next(
+        doc
+        for doc in yaml.safe_load_all(
+            (ROOT / "deploy/public-web/shared-candidate/local-client.yaml").read_text()
+        )
+        if doc["kind"] == "Service" and doc["metadata"]["name"] == "local-entrance"
+    )
+    assert {
+        "ip": service["spec"]["clusterIP"],
+        "hostnames": ["auth.socrat.alchemmist.xyz"],
+    } in pod["hostAliases"]

@@ -81,7 +81,8 @@ COMMON_FILES = (
 )
 VPS_FILES = (
     "/etc/hosts",
-    "/etc/knot/knot.conf",
+    "/etc/public-coredns/Corefile",
+    "/etc/public-coredns/listener.env",
     "/etc/wireguard/params",
     "/etc/x-ui/install-result.env",
 )
@@ -430,7 +431,7 @@ def wg_endpoint_changes(text: str, old: str, new: str) -> list[tuple[str, str]]:
 def required_services(changes: Sequence[Change]) -> list[str]:
     """Return the systemd units affected by the planned configuration changes."""
     paths = {str(p) for p, _, _ in changes}
-    return [
+    return list(dict.fromkeys(
         unit
         for path, unit in (
             (
@@ -441,10 +442,11 @@ def required_services(changes: Sequence[Change]) -> list[str]:
                 "/etc/wireguard-tcp-transport/config.yaml",
                 "wireguard-tcp-transport.service",
             ),
-            ("/etc/knot/knot.conf", "knot.service"),
+            ("/etc/public-coredns/Corefile", "public-coredns.service"),
+            ("/etc/public-coredns/listener.env", "public-coredns.service"),
         )
         if path in paths
-    ]
+    ))
 
 
 def refresh_guard(old_text: str, new: str) -> None:
