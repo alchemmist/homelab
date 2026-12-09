@@ -40,6 +40,9 @@ spec:
               import os, psycopg
               with psycopg.connect(os.environ['WISHLIST_DATABASE_URL'], connect_timeout=5) as c:
                   assert c.execute('SELECT EXISTS(SELECT FROM users)').fetchone()[0]
+          resources:
+            requests: {cpu: 50m, memory: 96Mi}
+            limits: {cpu: 200m, memory: 256Mi}
           env:
             - name: WISHLIST_DATABASE_URL
               valueFrom: {secretKeyRef: {name: wishlist-postgres, key: url}}
@@ -56,6 +59,9 @@ spec:
               p='/data/wishlist.sqlite';
               assert os.path.isfile(p) and not os.path.islink(p) and os.path.getsize(p)>16, 'Existing Wishlist database required';
               assert open(p,'rb').read(16)==b'SQLite format 3\x00', 'Invalid Wishlist database header'
+          resources:
+            requests: {cpu: 25m, memory: 64Mi}
+            limits: {cpu: 200m, memory: 256Mi}
           volumeMounts:
             - name: data
               mountPath: /data
