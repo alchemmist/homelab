@@ -9,6 +9,7 @@ import stat
 import tempfile
 import time
 
+from .lease_clock import boot_elapsed
 from .renewal_owner import RenewalOwner
 from .leased_source import readback
 
@@ -47,7 +48,10 @@ def initialize(root):
 
 
 class FencedOwner:
-    def __init__(self, root, pins, *, anchor=None, clock=time.monotonic):
+    def __init__(self, root, pins, *, anchor=None, clock=None):
+        if clock is None:
+            clock = boot_elapsed if anchor is not None else time.monotonic
+        clock()  # Fail before touching either store if this platform lacks the clock.
         self._clock = clock
         self._not_before = None
         self._eligible_nonce = None
