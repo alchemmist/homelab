@@ -69,6 +69,7 @@ class Node(TypedDict, total=False):
     configMap: Node
     secret: Node
     secretName: str
+    items: list[Node]
     defaultMode: int
     medium: str
     emptyDir: Node
@@ -100,6 +101,12 @@ class Node(TypedDict, total=False):
     readinessProbe: Node
     livenessProbe: Node
     exec: Node
+    http: Node
+    paths: list[Node]
+    backend: Node
+    service: Node
+    timeoutSeconds: int
+    startupProbe: Node
     httpGet: Node
     scheme: str
     httpHeaders: list[dict[str, str]]

@@ -4,12 +4,13 @@ from configparser import ConfigParser
 
 from tests.medium.test_tavrik_chart import object_named, render
 
+SMB_INTERNAL_PORT = 1445
+SMB_UID = 10002
+
 
 def test_smb_is_opt_in_and_does_not_change_web_storage() -> None:
     """Default installations preserve their existing photo storage."""
-    assert not any(
-        obj["metadata"]["name"] == "tavrik-smb" for obj in render(release=False)
-    )
+    assert not any(obj["metadata"]["name"] == "tavrik-smb" for obj in render(release=False))
     objects = render("smb.enabled=true")
     deployment = object_named(objects, "Deployment", "tavrik-smb")
     assert deployment["spec"]["replicas"] == 1
@@ -45,7 +46,7 @@ def test_smb_is_private_and_uses_external_credentials() -> None:
     assert policy["spec"]["egress"] == []
     ingress = policy["spec"]["ingress"]
     assert len(ingress) == 1
-    assert ingress[0]["ports"] == [{"protocol": "TCP", "port": 1445}]
+    assert ingress[0]["ports"] == [{"protocol": "TCP", "port": SMB_INTERNAL_PORT}]
     assert ingress[0]["from"] == [
         {
             "podSelector": {
@@ -61,9 +62,7 @@ def test_smb_is_private_and_uses_external_credentials() -> None:
         }
     ]
     pod = object_named(objects, "Deployment", "tavrik-smb")["spec"]["template"]["spec"]
-    assert any(
-        v.get("secret", {}).get("secretName") == "tavrik-smb" for v in pod["volumes"]
-    )
+    assert any(v.get("secret", {}).get("secretName") == "tavrik-smb" for v in pod["volumes"])
     assert not any(obj["kind"] == "Secret" for obj in objects)
 
 
@@ -71,9 +70,7 @@ def test_disabling_smb_removes_only_its_resources() -> None:
     """The feature switch leaves the existing application render unchanged."""
     disabled = render("smb.enabled=false", "smb.clientEnabled=false")
     enabled = render("smb.enabled=true", "smb.clientEnabled=false")
-    assert disabled == [
-        obj for obj in enabled if obj["metadata"]["name"] != "tavrik-smb"
-    ]
+    assert disabled == [obj for obj in enabled if obj["metadata"]["name"] != "tavrik-smb"]
 
 
 def test_smb_runtime_wiring_matches_its_service_and_storage() -> None:
@@ -95,21 +92,16 @@ def test_smb_runtime_wiring_matches_its_service_and_storage() -> None:
     container = pod["containers"][0]
     assert container["command"] == ["sh", "/config/start.sh"]
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
-    mounts = {
-        mount["mountPath"]: volumes[mount["name"]]
-        for mount in container["volumeMounts"]
-    }
+    mounts = {mount["mountPath"]: volumes[mount["name"]] for mount in container["volumeMounts"]}
     assert mounts["/share"]["persistentVolumeClaim"]["claimName"] == "tavrik-smb"
     assert mounts["/config"]["configMap"]["name"] == "tavrik-smb"
     assert mounts["/credentials"]["secret"]["secretName"] == "tavrik-smb"
-    assert mounts["/credentials"]["secret"]["items"] == [
-        {"key": "password", "path": "password"}
-    ]
+    assert mounts["/credentials"]["secret"]["items"] == [{"key": "password", "path": "password"}]
     assert all("hostPort" not in port for port in container["ports"])
     assert all(port.get("protocol", "TCP") == "TCP" for port in container["ports"])
     assert {port["name"]: port["containerPort"] for port in container["ports"]}[
         "smb"
-    ] == 1445
+    ] == SMB_INTERNAL_PORT
     for obj in objects:
         if obj["kind"] == "Ingress":
             for rule in obj["spec"]["rules"]:
@@ -121,12 +113,12 @@ def test_smb_runtime_wiring_matches_its_service_and_storage() -> None:
 
 def test_smb_satisfies_restricted_namespace_security() -> None:
     """The share must be admitted without weakening Tavrik namespace policy."""
-    pod = object_named(render("smb.enabled=true"), "Deployment", "tavrik-smb")["spec"][
-        "template"
-    ]["spec"]
+    pod = object_named(render("smb.enabled=true"), "Deployment", "tavrik-smb")["spec"]["template"][
+        "spec"
+    ]
     assert pod["securityContext"]["runAsNonRoot"] is True
-    assert pod["securityContext"]["runAsUser"] == 10002
-    assert pod["securityContext"]["fsGroup"] == 10002
+    assert pod["securityContext"]["runAsUser"] == SMB_UID
+    assert pod["securityContext"]["fsGroup"] == SMB_UID
     assert pod["securityContext"]["seccompProfile"] == {"type": "RuntimeDefault"}
     for container in pod["containers"]:
         assert container["securityContext"]["capabilities"] == {"drop": ["ALL"]}
@@ -136,13 +128,11 @@ def test_smb_satisfies_restricted_namespace_security() -> None:
 
 def test_rootless_runtime_mounts_are_writable_and_accounts_are_projected() -> None:
     """Kubernetes supplies the same rootless runtime boundary as the smoke."""
-    pod = object_named(render("smb.enabled=true"), "Deployment", "tavrik-smb")["spec"][
-        "template"
-    ]["spec"]
+    pod = object_named(render("smb.enabled=true"), "Deployment", "tavrik-smb")["spec"]["template"][
+        "spec"
+    ]
     volumes = {volume["name"]: volume for volume in pod["volumes"]}
-    mounts = {
-        mount["mountPath"]: mount for mount in pod["containers"][0]["volumeMounts"]
-    }
+    mounts = {mount["mountPath"]: mount for mount in pod["containers"][0]["volumeMounts"]}
     for path, key in [("/etc/passwd", "passwd"), ("/etc/group", "group")]:
         mount = mounts[path]
         assert mount["subPath"] == key
@@ -163,7 +153,5 @@ def test_standalone_share_does_not_advertise_dfs_referrals() -> None:
     assert parsed.defaults() == {}
     assert parsed["global"]["host msdfs"] == "no"
     assert all(
-        "host msdfs" not in parsed[section]
-        for section in parsed.sections()
-        if section != "global"
+        "host msdfs" not in parsed[section] for section in parsed.sections() if section != "global"
     )
