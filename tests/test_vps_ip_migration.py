@@ -264,9 +264,9 @@ class RuntimeTests(unittest.TestCase):
         changes = [
             (Path("/etc/hosts"), "", ""),
             (Path("/etc/wireguard/wg-socrat.conf"), "", ""),
-            (Path("/etc/knot/knot.conf"), "", ""),
+            (Path("/etc/public-coredns/Corefile"), "", ""),
         ]
-        assert M.required_services(changes) == ["knot.service"]
+        assert M.required_services(changes) == ["public-coredns.service"]
         assert "k3s.service" not in M.required_services(changes)
 
     def test_reviewed_restarting_transport_and_dormant_guard(self) -> None:
@@ -297,7 +297,7 @@ class RuntimeTests(unittest.TestCase):
             patch.object(M, "run", return_value="active"),
             pytest.raises(M.MigrationError, match="drifted"),
         ):
-            M.service_plan(["knot.service"], {"knot.service": "inactive"})
+            M.service_plan(["public-coredns.service"], {"public-coredns.service": "inactive"})
 
     def test_wrong_host_and_unassigned_address_fail_before_files(self) -> None:
         with (

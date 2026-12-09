@@ -94,15 +94,24 @@ SCALAR_REWRITES: Final = (
     ("max(available,lease)", "greatest(available,lease)"),
 )
 
-ALERTNAME_PREFIX = "coalesce(substr(json_extract(j.event,'$.labels.alertname'),1,200),'')"
+# The keyset cursor orders by an ASCII-folded alertname prefix. SQLite folds it
+# with COLLATE NOCASE; PostgreSQL needs the fold written out so both engines
+# return the same rows in the same order for the same cursor.
+ALERTNAME_PREFIX = (
+    "coalesce(substr(json_extract(j.event,'$.labels.alertname'),1,200),'')"
+)
 
 ASCII_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 ASCII_LOWER = "abcdefghijklmnopqrstuvwxyz"
-ALERTNAME_FOLD = f"translate({ALERTNAME_PREFIX},'{ASCII_UPPER}','{ASCII_LOWER}') COLLATE \"C\""
+ALERTNAME_FOLD = (
+    f"translate({ALERTNAME_PREFIX},'{ASCII_UPPER}','{ASCII_LOWER}') COLLATE \"C\""
+)
 NOCASE_SUFFIX = " COLLATE NOCASE"
 
 ARRAY_LENGTH_PATH = re.compile(r"json_array_length\(([\w.]+),'\$\.([\w.]+)'\)")
-ARRAY_LENGTH_INNER = re.compile(r"json_array_length\(json_extract\(([\w.]+),'\$\.([\w.]+)'\)\)")
+ARRAY_LENGTH_INNER = re.compile(
+    r"json_array_length\(json_extract\(([\w.]+),'\$\.([\w.]+)'\)\)"
+)
 EXTRACT_PATH = re.compile(r"json_extract\(([\w.]+),'\$\.([\w.]+)'\)")
 PLACEHOLDER = "?"
 DRIVER_PARAM = "%s"
@@ -225,7 +234,9 @@ READ_ONLY_TRANSACTION = "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ O
 
 
 @contextmanager
-def connection(url: str, *, read_only: bool = False) -> Iterator[Conn]:
+def connection(
+    url: str, *, read_only: bool = False, intake: bool = False
+) -> Iterator[Conn]:
     """Yield one advisory-locked transaction against the queue database.
 
     The commit and the rollback are driven here rather than left to the driver context
@@ -237,14 +248,17 @@ def connection(url: str, *, read_only: bool = False) -> Iterator[Conn]:
     failed caller sees the same abandoned transaction on either backend before the
     error propagates.
     """
-    with psycopg.connect(url, connect_timeout=CONNECT_TIMEOUT, row_factory=factory) as db:
+    with psycopg.connect(
+        url, connect_timeout=CONNECT_TIMEOUT, row_factory=factory
+    ) as db:
         conn = Conn(db)
         try:
             if read_only:
                 conn.execute(READ_ONLY_TRANSACTION)
             conn.execute(f"SET LOCAL lock_timeout='{LOCK_TIMEOUT}'")
             if not read_only:
-                conn.execute(f"SELECT pg_advisory_xact_lock({ADVISORY_LOCK})")
+                lock = ADVISORY_LOCK + 1 if intake else ADVISORY_LOCK
+                conn.execute(f"SELECT pg_advisory_xact_lock({lock})")
             yield conn
             driver_call(db.commit)
         except BaseException as failure:

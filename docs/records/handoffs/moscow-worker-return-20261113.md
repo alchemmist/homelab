@@ -37,7 +37,7 @@ At06:41–06:42UTC:
   Running1/1 on4, zero restarts in the acceptance sample. No other pods assigned.
 - k3s-agent active AND enabled; native user relay inactive; fallback marker absent;
   controller mode=kubernetes, healthy=true, failures0. Inverse boot fences retained.
-- Native management relay, private DNS transit, Knot, OTel and independent host
+- Native management relay, private DNS transit, former DNS authority, OTel and independent host
   exporter remain running. Shared relay config SHA unchanged.
 - Argo vpn-transit AND monitoring-k3s Synced/Healthy at467c7e95. Provisioned Grafana
   API matches panel926 readiness and panel9 mode queries. Both actual queries

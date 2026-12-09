@@ -50,7 +50,31 @@ data:
                 - targets: [mariadb-common-metrics.mariadb.svc:9104]
               metric_relabel_configs:
                 - {source_labels: [__name__], action: keep, regex: 'mysql_(up|global_variables_read_only|global_status_(questions|slow_queries|innodb_buffer_pool_read_requests|innodb_buffer_pool_reads)|slave_status_(seconds_behind_master|slave_io_running|slave_sql_running))'}
+    # Fork the existing receivers: do not scrape the targets a second time.
+    processors:
+      filter/shadow_canary:
+        error_mode: propagate
+        metric_conditions:
+        - 'not IsMatch(metric.name, "^(up|socrat_vpn_active_clients|socrat_vpn_collection_success|socrat_vpn_collection_timestamp_seconds|cnpg_n8n_activity_starts)$")'
+    exporters:
+      otlp_http/shadow_canary:
+        endpoint: http://metrics-shadow-v1:9090/api/v1/otlp
+        compression: gzip
+        timeout: 3s
+        sending_queue:
+          enabled: true
+          block_on_overflow: false
+          sizer: bytes
+          queue_size: 8388608
+          num_consumers: 1
+        retry_on_failure:
+          enabled: true
+          max_elapsed_time: 30s
     service:
       pipelines:
         metrics:
           receivers: [prometheus, otlp, prometheus/software_updates]
+        metrics/shadow_canary:
+          receivers: [prometheus, otlp, prometheus/software_updates]
+          processors: [filter/shadow_canary, batch/metrics]
+          exporters: [otlp_http/shadow_canary]

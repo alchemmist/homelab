@@ -7,7 +7,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -97,6 +96,8 @@ def main() -> None:
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
+    if a.apply:
+        raise SystemExit("Retired writer: use the commissioned CoreDNS role")
     os.umask(0o077)
     require(
         ROOT.is_dir()
@@ -130,37 +131,6 @@ def main() -> None:
             "name": NAME,
         }
         digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
-        if a.apply and changed:
-            require(a.approve_plan_hash == digest, "Fresh hash approval required")
-            (ROOT / "before.py").write_bytes(old)
-            (ROOT / "uncertain.json").write_text(json.dumps(context))
-            temp = CURRENT.with_name(f"public_dns_zone.py.{PROFILE}-public.tmp")
-            stage_renderer(temp, new)
-            require(CURRENT.read_bytes() == old, "Concurrent renderer change; stop")
-            temp.replace(CURRENT)
-            subprocess.run(
-                ["systemctl", "start", "public-dns-refresh.service"],
-                check=True,
-                capture_output=True,
-            )
-            result = subprocess.check_output(
-                [
-                    "knotc",
-                    "zone-read",
-                    "alchemmist.xyz",
-                    NAME + ".alchemmist.xyz.",
-                    "A",
-                ],
-                text=True,
-            )
-            require(
-                "A" in result.split() and newmod.HOME in result.split(),
-                "New authoritative record not confirmed",
-            )
-            (ROOT / "after.json").write_text(
-                json.dumps({"renderer_sha256": context["after"], "zone_read_confirmed": True})
-            )
-            (ROOT / "uncertain.json").unlink()
         print(
             json.dumps(
                 {

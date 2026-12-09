@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -euo pipefail
+bin=$(realpath "${1:?pass the verified CoreDNS executable}")
+start=$(realpath "$(dirname "$0")/start-on-address")
+if [[ ${2:-} != isolated ]]; then
+    original_ns=$(readlink /proc/self/ns/net)
+    exec unshare --user --map-root-user --net "$0" "${bin}" isolated "${original_ns}"
+fi
+parent_ns=$(readlink /proc/self/ns/net)
+read -r inside outside count < /proc/self/uid_map
+[[ ${inside} == 0 && ${outside} != 0 && ${count} == 1 ]]
+[[ ${parent_ns} != "${3:?expected the original network namespace}" ]]
+links=$(ip -o link show | wc -l)
+[[ ${links} -eq 1 && -e /sys/class/net/lo ]]
+work=$(mktemp -d)
+pids=()
+cleanup() {
+    for pid in "${pids[@]}"; do kill "${pid}" 2>/dev/null || true; done
+    wait || true
+    rm -rf "${work}"
+}
+trap cleanup EXIT
+cd "${work}"
+vip=192.0.2.53
+ip link set lo up
+printf 'example.test:1053 {\n bind %s\n file %s/example.zone\n}\n' "${vip}" "${work}" > Corefile
+printf "\$ORIGIN example.test.\n\$TTL 60\n@ IN SOA ns hostmaster 1 60 60 3600 60\n@ IN NS ns\nns IN A %s\n" "${vip}" > example.zone
+for node in 1 2; do
+    unshare --net sleep 180 &
+    pids+=("$!")
+    declare "ns${node}=$!"
+    pid=$!
+    child_ns=
+    for _ in {1..50}; do
+        child_ns=$(readlink "/proc/${pid}/ns/net") || {
+            printf 'namespace helper %s vanished before setup\n' "${pid}" >&2
+            exit 1
+        }
+        [[ ${child_ns} != "${parent_ns}" ]] && break
+        sleep 0.1
+    done
+    [[ -n ${child_ns} && ${child_ns} != "${parent_ns}" ]]
+    kill -0 "${pid}"
+    ip link add "obs${node}" type veth peer name eth0 netns "${pid}"
+    ip addr add "198.51.100.$((node*4+1))/30" dev "obs${node}"
+    ip link set "obs${node}" up
+    nsenter -t "${pid}" -n ip link set lo up
+    nsenter -t "${pid}" -n ip link set eth0 up
+    nsenter -t "${pid}" -n ip addr add "198.51.100.$((node*4+2))/30" dev eth0
+    nsenter -t "${pid}" -n "${start}" "${vip}" "${bin}" -conf "${work}/Corefile" >"server${node}.log" 2>&1 &
+    pids+=("$!")
+done
+query=(dig +tries=1 +time=1 +norecurse +short @"${vip}" -p 1053 ns.example.test A)
+for node in 1 2 1; do
+    ns=ns${node}
+    ip route replace "${vip}/32" via "198.51.100.$((node*4+2))" dev "obs${node}"
+    nsenter -t "${!ns}" -n ip address add "${vip}/32" dev eth0
+    for proto in +tcp +notcp; do
+        for _ in {1..5}; do
+            response=$("${query[@]}" "${proto}") || response=
+            [[ ${response} == "${vip}" ]] && break
+            sleep 0.3
+        done
+        [[ ${response} == "${vip}" ]]
+    done
+    nsenter -t "${!ns}" -n ip address del "${vip}/32" dev eth0
+    response=$("${query[@]}" +notcp) || response=
+    [[ ${response} != "${vip}" ]]
+    printf 'owner %s: TCP and UDP answered while owning VIP, no answer after loss\n' "${node}"
+done

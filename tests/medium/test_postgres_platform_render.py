@@ -110,6 +110,7 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
         "pg-internal-ingress",
         "pg-common-writer-service-probes",
         "pg-common-n8n-activity-metrics",
+        "pg-common-metrics-rescue-reader",
         "pgadmin-database-access",
         "pgadmin-web",
     }
@@ -129,6 +130,21 @@ def test_rendered_cnpg_services_and_policies_follow_operator_role_labels() -> No
                         "matchLabels": {"kubernetes.io/metadata.name": "cattle-monitoring-system"}
                     },
                     "podSelector": {"matchLabels": {"app": "socrat-n8n-activity"}},
+                }
+            ],
+            "ports": [{"port": 9187, "protocol": "TCP"}],
+        }
+    ]
+    rescue = view(policies["pg-common-metrics-rescue-reader"]["spec"])
+    assert rescue["podSelector"] == activity["podSelector"]
+    assert rescue["ingress"] == [
+        {
+            "from": [
+                {
+                    "namespaceSelector": {
+                        "matchLabels": {"kubernetes.io/metadata.name": "cattle-monitoring-system"}
+                    },
+                    "podSelector": {"matchLabels": {"app": "metrics-shadow-v1"}},
                 }
             ],
             "ports": [{"port": 9187, "protocol": "TCP"}],

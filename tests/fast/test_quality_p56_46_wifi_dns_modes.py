@@ -83,8 +83,6 @@ _MODE_FILES: dict[str, tuple[str, ...]] = {
         "0755",
         "0755",
         "0644",
-        "0640",
-        "0644",
     ),
     "ansible/roles/ssh_gateway/tasks/main.yml": (
         "0700",

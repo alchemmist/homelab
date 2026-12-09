@@ -78,7 +78,7 @@ in the diagnostic browser; do not assume that proves all SDK telemetry is disabl
 Canonical URL: **https://openhands.socrat.alchemmist.xyz/canvas/**.
 
 **Current acceptance,18November after authorized DNS repair:** all four existing
-Knot nodes received only the exact `openhands.socrat` failover name. Whole-fleet
+former DNS authority nodes received only the exact `openhands.socrat` failover name. Whole-fleet
 preflight matched; all four health-state deltas preserve unrelated records; serial
 refresh completed with private receipts and no daemon/node/VPN restart. REG.RU
 nameservers/glue and other records were not changed. All three authoritative NS,

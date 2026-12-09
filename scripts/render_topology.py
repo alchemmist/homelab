@@ -111,7 +111,7 @@ def main() -> None:
     for x, v in [(407, "socrat-0  •  .23"), (602, "socrat-1  •  .24")]:
         rect(x, 441, 184, 39, ice)
         text(x + 12, 466, v, 17)
-    label(819, 421, "PUBLICATION   /   KNOT WRITERS ON SOCRAT-0, 1, 2, 4", gold)
+    label(819, 421, "PUBLICATION   /   COREDNS WRITERS ON SOCRAT-0, 1, 2, 4", gold)
     text(819, 451, "All three authorities serve the selected A after refresh.", 20)
     text(819, 479, "TTL 60 s; resolver caches may lag. NS, mail and VPN stay fixed.", 17, grey)
     section(42, 550, "02   COMPUTE FABRIC", mint)

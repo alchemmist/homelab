@@ -17,6 +17,7 @@ LEGACY = {
     "public-route-witness.yml",
     "runner-entrance-loss.yml",
     "syncthing-browser-wire.yml",
+    "spi-release.yml",
 }
 
 

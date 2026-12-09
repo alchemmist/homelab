@@ -31,4 +31,18 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cattle-monitoring-system}}
           podSelector: {matchLabels: {app: socrat-n8n-activity}}
       ports: [{port: 9187, protocol: TCP}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: pg-common-metrics-rescue-reader
+spec:
+  podSelector:
+    matchLabels: {cnpg.io/cluster: pg-common, cnpg.io/instanceRole: primary}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cattle-monitoring-system}}
+          podSelector: {matchLabels: {app: metrics-shadow-v1}}
+      ports: [{port: 9187, protocol: TCP}]
 {{- end }}

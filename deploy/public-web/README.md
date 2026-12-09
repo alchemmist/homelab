@@ -11,7 +11,7 @@ The Local Service `public-entry-private/local-entrance` selects
 retained blue rollback deployment, not a second catalog to edit. The NL public
 443 Service uses the `nl-staged-reader` listener on port 19445; do not remove
 it as staging debris. The previous NL listener is a rollback path. Public DNS
-is served by the four Knot writers (three entrance IPs); `private-dns-fleet`
+is served by the four CoreDNS writers (three entrance IPs); `private-dns-fleet`
 is not the public authority. `closed-health` and `private-dns-fleet` have Argo
 owners. The shared graph, application-owned access rules and ingress parity
 contract are validated by Quality Graph; live acceptance is distinct.
@@ -67,7 +67,7 @@ site-specific web inclusion. Monori is ordinary web in the target; verify the
 known regional constraint before promoting a replica, not by hiding its route.
 
 **Migration boundary:** no Application installs the new chart. No host bindings,
-Service publication, new live Secret grants, Knot/registrar changes or VPN port
+Service publication, new live Secret grants, CoreDNS/registrar changes or VPN port
 handoff in this change. The older NL release and the blog-only Moscow probe keep
 their frozen runtime configurations until replacement; do not extend them to
 roll out sites. The HOME VIP is not a Pod address: `socrat-0` is an inventory
@@ -457,7 +457,7 @@ Git wholesale. A name pin is not proof of the key bytes, the authority of a
 namespace writer or successful TLS delivery; validate leaf material and test
 the listener independently. The private DNS stage needs neither pins nor keys.
 
-The Knot refresh role supports a dedicated first HTTP-01 test owner,
+The CoreDNS refresh role supports a dedicated first HTTP-01 test owner,
 `ingress-canary-moscow.alchemmist.xyz`. `public_dns_moscow_canary` is a strict
 boolean, defaults to false, and is not enabled in inventory. If explicitly
 approved on the authority fleet, every refresh includes exactly one A pointing
@@ -483,7 +483,7 @@ UID. Restored peer replicas before testing the next survivor. Total 432/432.
 The initial observer did not become Ready and yielded no results. A replacement
 fixture used dig in a disposable Pod. Removed the namespace and stopped the VM.
 These are queries to private ClusterIPs on one test node, not a recursive cache,
-parent delegation, public Knot change, geographic outage, or HTTPS/VPN acceptance.
+parent delegation, public CoreDNS change, geographic outage, or HTTPS/VPN acceptance.
 
 ### Recursive cache across private authority loss and return
 
@@ -505,7 +505,7 @@ delegation, a production outage, a client reconnection, or an upper bound on
 public recovery. In a real survivor exercise record warm and cold names through
 the **same** external resolver; a cold success alone does not clear a warm name.
 
-The Knot refresh role supports a dedicated first HTTP-01 test owner,
+The CoreDNS refresh role supports a dedicated first HTTP-01 test owner,
 `ingress-canary-moscow.alchemmist.xyz`. `public_dns_moscow_canary` is a strict
 boolean, defaults to false, and is not enabled in inventory. If explicitly
 approved on the authority fleet, every refresh includes exactly one A pointing

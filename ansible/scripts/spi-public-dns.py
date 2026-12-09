@@ -7,7 +7,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import subprocess
 import types
 from pathlib import Path
 from typing import cast
@@ -81,6 +80,8 @@ def main() -> None:
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
+    if a.apply:
+        raise SystemExit("Retired writer: use the commissioned CoreDNS role")
     os.umask(0o077)
     require(
         message="Unsafe state directory",
@@ -117,40 +118,6 @@ def main() -> None:
             "name": "spi.socrat",
         }
         digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
-        if a.apply and changed:
-            require(message="Fresh hash approval required", ok=a.approve_plan_hash == digest)
-            (ROOT / "before.py").write_bytes(old)
-            (ROOT / "uncertain.json").write_text(json.dumps(context))
-            temp = CURRENT.with_name("public_dns_zone.py.spi-public.tmp")
-            stage_renderer(temp, new)
-            temp.replace(CURRENT)
-            subprocess.run(
-                ["systemctl", "start", "public-dns-refresh.service"],
-                check=True,
-                capture_output=True,
-            )
-            result = subprocess.check_output(
-                [
-                    "knotc",
-                    "zone-read",
-                    "alchemmist.xyz",
-                    "spi.socrat.alchemmist.xyz.",
-                    "A",
-                ],
-                text=True,
-            )
-            require(
-                message="New authoritative record not confirmed",
-                ok="A" in result.split()
-                and any(
-                    ip in result.split()
-                    for ip in newmod.healthy_addresses(home_up=True, vps_up=True)
-                ),
-            )
-            (ROOT / "after.json").write_text(
-                json.dumps({"renderer_sha256": context["after"], "zone_read_confirmed": True})
-            )
-            (ROOT / "uncertain.json").unlink()
         print(
             json.dumps(
                 {

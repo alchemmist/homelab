@@ -22,7 +22,7 @@ This supersedes the Pod-primary arrangement in
 Public client → Moscow native Xray relay → wg-socrat → existing NL VPN / ingress
                                (fixed targets)           → NL internet exit
 HOME0/1/3 ↔ Moscow native management relay ↔ existing NL transport
-Public DNS → Moscow local authoritative Knot (independent of NL / Kubernetes)
+Public DNS → Moscow local authoritative former DNS authority (independent of NL / Kubernetes)
 Moscow private DNS relay → existing NL private authority (still depends on NL)
 Moscow native node-exporter → native OTel → existing cluster monitoring
 ```
@@ -82,7 +82,7 @@ Other unreviewed local recovery commits were not bulk-pushed.
   diagnostic connection to the existing strictly pinned SSH alias through Moscow.
 - Five cluster nodes Ready, no pod objects left assigned to4, desired relay0;
   no k3s-agent/containerd/shim processes left on Moscow.
-- Native user relay, management relay, DNS relay, Knot, OTel and exporter active;
+- Native user relay, management relay, DNS relay, former DNS authority, OTel and exporter active;
   native relay and Collector restart counters0 since their activation.
 - Moscow public authority SOA over UDP AND TCP passed from Mac. HOME/Moscow
   authorities returned the expected Moscow VPN A. **Public NL UDP53 timed out

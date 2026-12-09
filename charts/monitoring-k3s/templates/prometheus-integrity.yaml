@@ -1,0 +1,29 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: socrat-prometheus-storage-integrity
+  labels:
+    release: {{ .Values.prometheusRelease }}
+spec:
+  groups:
+    - name: socrat.prometheus.storage.integrity
+      rules:
+        - alert: SocratPrometheusTsdbCorruptionObserved
+          expr: |
+            max by (instance) (
+              increase(prometheus_tsdb_mmap_chunk_corruptions_total{job="kube-prometheus-stack-prometheus"}[10m]) > 0
+              or increase(prometheus_tsdb_wal_corruptions_total{job="kube-prometheus-stack-prometheus"}[10m]) > 0
+            ) or max by (instance) (
+              ({job="kube-prometheus-stack-prometheus",
+                __name__=~"prometheus_tsdb_(mmap_chunk|wal)_corruptions_total"} > 0)
+              and on (job, instance)
+                (time() - process_start_time_seconds{job="kube-prometheus-stack-prometheus"} < 600)
+            )
+          labels:
+            severity: critical
+          annotations:
+            {{- with index (.Values.alertGraphAnnotations | default dict) "SocratPrometheusTsdbCorruptionObserved" }}
+            spi_graphs: {{ . | quote }}
+            {{- end }}
+            summary: Prometheus observed corruption in its writable TSDB head or WAL.
+            description: Preserve logs and surviving samples. Compare fixed windows against the independent rescue receiver. Do not restart the primary or delete WAL/chunks as an alert remedy. This signal is not proof of disk failure.
