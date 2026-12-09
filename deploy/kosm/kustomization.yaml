@@ -5,6 +5,7 @@ resources:
   - upstream/install-remote
   - ../kosm-buildkit
   - builder.yaml
+  - secret-creators.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
     digest: sha256:881643f4db72a9f39ca654cd648cf7110e4d55edd7f4e4b4ad8f3c54c8f3337d
