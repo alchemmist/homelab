@@ -113,6 +113,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The SPI import copies each reviewed table by its sqlite_master name;
 # the table set is verified against the applied schema beforehand.
 "scripts/spi-pg/transfer.py" = ["S608"]
+# The offline atlas renderer draws one ordered sequence of reviewed SVG calls
+# against shared drawing-closure state: every later panel reads the cursors,
+# palettes and sections defined above it, so main stays one cohesive procedure
+# (same mutation-chain rationale as the vm105 batch). The long lines are
+# hand-authored single-line SVG art whose authored layout is the atlas itself,
+# and ET.fromstring only re-parses this freshly generated output to assert
+# wellformedness before writing it, never third-party input.
+"scripts/render_topology.py" = ["C901", "PLR0912", "E501", "S314"]
 # The remote inventory payload is a byte-pinned single-line Python program
 # executed on the source host; its long ULID/fullmatch line must not be folded.
 "deploy/storage/thanos-warm-seed/start.py" = ["E501"]
