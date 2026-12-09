@@ -12,16 +12,25 @@ import http.client
 import json
 import tempfile
 import threading
+import time
 import unittest
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Protocol, cast, override
+from typing import TYPE_CHECKING, cast, override
 
 import pytest
-from graph_contract import GraphError, canonical, resolve
-from graph_gateway import Server, secret
-from graph_renderer import Renderer
-from test_graph_contract import graph, png
+
+if TYPE_CHECKING:
+    from services.spi.backend.graph_contract import GraphError, canonical, resolve
+    from services.spi.backend.graph_gateway import Server, secret
+    from services.spi.backend.graph_renderer import Renderer
+    from services.spi.tests.backend.test_graph_contract import graph, png
+else:
+    from graph_contract import GraphError, canonical, resolve
+    from graph_gateway import Server, secret
+    from graph_renderer import Renderer
+    from test_graph_contract import graph, png
 
 
 class RecordingTransport:
@@ -36,14 +45,6 @@ class RecordingTransport:
         """Record one upstream call and replay the pinned response."""
         self.calls += 1
         return self.response
-
-
-class Transport(Protocol):
-    """Wire contract the renderer invokes per render."""
-
-    def __call__(self, *args: object) -> tuple[int, str, bytes]:
-        """Return one upstream response."""
-        ...
 
 
 AUTH_FAILURE_STATUS = 401
@@ -79,18 +80,23 @@ class RendererTests(unittest.TestCase):
         )
         self.calls: list[str] = []
 
-    def wire(self, path: object, _seconds: object) -> tuple[int, str, bytes]:
+    def wire(self, path: str, _seconds: float) -> tuple[int, str, bytes]:
         """Record one wire call and return the fixture PNG."""
-        self.calls.append(cast("str", path))
+        self.calls.append(path)
         return 200, "image/png", self.raw
 
-    def renderer(self, **kw: object) -> Renderer:
+    def renderer(
+        self,
+        *,
+        transport: Callable[[str, float], tuple[int, str, bytes]] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> Renderer:
         """Build a renderer over the fixture wire, honouring transport/clock overrides."""
         return Renderer(
             "private-test-token",
             {"service-health:12": ["service"]},
-            transport=cast("Transport", kw.pop("transport", self.wire)),
-            **kw,
+            transport=transport if transport is not None else self.wire,
+            clock=clock,
         )
 
     def test_render_and_cache(self) -> None:
@@ -216,16 +222,16 @@ class RendererTests(unittest.TestCase):
         thread.start()
 
         def post(
-            auth: str, raw: bytes | None = None, path: str = "/v1/render"
+            auth: str, payload: str | bytes | None = None, path: str = "/v1/render"
         ) -> tuple[int, dict[str, str], bytes]:
             connection = http.client.HTTPConnection(
-                server.server_address[0], server.server_address[1], timeout=3
+                cast("str", server.server_address[0]), server.server_address[1], timeout=3
             )
             try:
                 connection.request(
                     "POST",
                     path,
-                    body=raw or canonical(self.request),
+                    body=payload if payload is not None else canonical(self.request),
                     headers={"Authorization": auth, "Content-Type": "application/json"},
                 )
                 r = connection.getresponse()
@@ -280,7 +286,7 @@ class RendererTests(unittest.TestCase):
         now = [0.0]
         budgets: list[float] = []
 
-        def slow(_path: object, seconds: float) -> tuple[int, str, bytes]:
+        def slow(_path: str, seconds: float) -> tuple[int, str, bytes]:
             budgets.append(seconds)
             now[0] += 4.5
             return 200, "image/png", self.raw
@@ -290,7 +296,7 @@ class RendererTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         connection = http.client.HTTPConnection(
-            server.server_address[0], server.server_address[1], timeout=3
+            cast("str", server.server_address[0]), server.server_address[1], timeout=3
         )
         payload = {
             "annotation": canonical({"version": 1, "graphs": [graph()]}),
@@ -323,10 +329,10 @@ class RendererTests(unittest.TestCase):
             path = Path(directory) / "token"
             path.write_text("synthetic-token-only")
             path.chmod(0o600)
-            assert secret(path) == "synthetic-token-only"
+            assert secret(str(path)) == "synthetic-token-only"
             path.chmod(0o644)
             with pytest.raises(ValueError, match="GRAPH_CONFIGURATION_INVALID"):
-                secret(path)
+                secret(str(path))
 
 
 if __name__ == "__main__":
