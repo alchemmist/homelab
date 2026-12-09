@@ -22,6 +22,7 @@ orig: Callable[[Store, object, int], None] = Store.__init__
 
 
 def init(self: Store, path: object, minute_token_limit: int = LLM_MINUTE_TOKEN_LIMIT) -> None:
+    """Point each test Store at its own temporary Postgres schema."""
     schema = "test_" + hashlib.sha256(str(path).encode()).hexdigest()[:24]
     if schema not in schemas:
         with psycopg.connect(url) as db:
