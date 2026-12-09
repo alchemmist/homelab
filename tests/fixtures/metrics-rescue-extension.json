@@ -1,0 +1,13 @@
+{
+  "ConfigMap/cattle-monitoring-system/metrics-shadow-query-datasource-v1": "391cb4ffc5d49afa76b8a07d19396075f9990bd9b232c97539577c4bfb30101d",
+  "ConfigMap/cattle-monitoring-system/metrics-shadow-query-v1": "51158713ad1666a15a7437748539bb6bcdd7bff97c7333c16a999dedf4e969b3",
+  "ConfigMap/cattle-monitoring-system/metrics-shadow-v1": "9eaa7113856f76f47576c86754076cfce2dc6a906d1255abe9540799fe9b1a04",
+  "Deployment/cattle-monitoring-system/metrics-shadow-query-v1": "2c233f5effcbd842db270a354a9c955edca3ef13dae9377bc3adc47446243518",
+  "Deployment/cattle-monitoring-system/metrics-shadow-v1": "9ed82458dcc7e683a3f7b0f84c1d73d9e037900c67997702101acb95b1d366fe",
+  "NetworkPolicy/cattle-monitoring-system/metrics-shadow-query-to-tsdb-v1": "cbfb010d70caad29cfaea2e8c103244de082b0e6e3e17e8f989bafcbeabfc106",
+  "NetworkPolicy/cattle-monitoring-system/metrics-shadow-query-v1": "54508fcd43c5cd4f53fe7181dd1b9cc973d2f073549a8dc6588ca0be95438da5",
+  "NetworkPolicy/cattle-monitoring-system/metrics-shadow-v1": "2ea82fa039051e10e5a0f26d07c2bfe2e2bb32303a3cd19396c3ecf775d504e1",
+  "PersistentVolumeClaim/cattle-monitoring-system/metrics-shadow-v1": "819b860e2b7561ae6c0b7746b6ff90405967b70ee2ac8c445208597e4d940850",
+  "Service/cattle-monitoring-system/metrics-shadow-query-v1": "398a57bb70db19ec5cb06b0f54bcbb4e8ec3352b4807ccedbe1c38fce28559b1",
+  "Service/cattle-monitoring-system/metrics-shadow-v1": "42ca05211b36a4bda133057c633d026393a9a855213b80f98332ecbab3e88820"
+}

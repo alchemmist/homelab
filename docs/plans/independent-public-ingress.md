@@ -7,7 +7,7 @@
 HTTPS на этом IP → Traefik реплики i → тот же Ingress / TLS Secret → Service приложения
 ```
 
-Все реплики знают одну зону: NS, glue, MX, TXT и статические инфраструктурные записи сохраняются. Различается ответ A для обычного веба, а не набор имён. Внешней зоной школы распоряжается её владелец; это не меняет маршруты Traefik. Публичный CoreDNS авторитетный, не рекурсивный; внутренний кластерный DNS — другой сервис. Цель — не менять production Knot или работающий VPN вместе с рефакторингом.
+Все реплики знают одну зону: NS, glue, MX, TXT и статические инфраструктурные записи сохраняются. Различается ответ A для обычного веба, а не набор имён. Внешней зоной школы распоряжается её владелец; это не меняет маршруты Traefik. Публичный CoreDNS авторитетный, не рекурсивный; внутренний кластерный DNS — другой сервис. Цель — не менять production former DNS authority или работающий VPN вместе с рефакторингом.
 
 ### Monori: public SSO status
 
@@ -71,7 +71,7 @@ PR Agent: прямой HTTPS проверяет только два аноним
 
 Monori: отрепетирован переход только одного имени и его откат на каждой
 площадке. Для каждого текущего публичного файла зоны SHA-256 и serial взяты
-из одного чтения, без публикации и перезагрузки Knot. Все три совпали с
+из одного чтения, без публикации и перезагрузки former DNS authority. Все три совпали с
 legacy-рендером, в котором Monori объявлял HOME+Москва. Кандидат отличается
 только RRset Monori: остальные 97/97/61 строк HOME/NL/Москвы соответственно
 не изменены при сравнении с тем же serial. В изолированных CoreDNS на
@@ -658,7 +658,7 @@ NL не завершил TLS. Поэтому ни один из 12 случае�
 `/usr/local/libexec/public_dns_zone.py` на всех четырёх совпал байт-в-байт с
 версией `da4c38e35c` в Git (не с текущим `main`). Обёртки совпали с шаблоном
 для соответствующих целей HOME/NL, файлы service и timer — с шаблонами в Git.
-Knot и таймеры были активны, последний запуск обновления завершился с кодом 0.
+former DNS authority и таймеры были активны, последний запуск обновления завершился с кодом 0.
 Для обычных имён эта версия проверяет TCP/443; проверка TLS Monori отдельная.
 Успех TCP при отказе TLS не означает доступность блога или Venice.
 
@@ -1424,7 +1424,7 @@ and anonymous native response checks passed on hosted runners:
 [NL](https://github.com/alchemmist/homelab/actions/runs/47308633510),
 [Moscow](https://github.com/alchemmist/homelab/actions/runs/47308638460).
 
-Only then were all four Knot writers switched, one at a time, to the 36 exact
+Only then were all four former DNS authority writers switched, one at a time, to the 36 exact
 relative owners. Each verified its prior renderer digest, saved its zone and
 refresh files in `/var/lib/homelab-public-self-ip-20261204`, and resumed its
 timer. At each writer all 36 local A RRsets matched exactly; every non-target
@@ -1682,7 +1682,7 @@ SOA passed. This is not a full-payload comparison and does not localize loss
 beyond the measured interfaces. In two further tagged AWG trials all 12 UDP
 transactions appeared as matching questions and answers on NL and ns3; the
 one failing WG transaction per trial was *not* tagged. An independent NL→ns3
-fixed-tuple UDP control passed 24/24. No conclusion that Knot, Xray or the
+fixed-tuple UDP control passed 24/24. No conclusion that former DNS authority, Xray or the
 provider dropped the earlier query. External run 47323942881: authoritative
 432/432 and system-first TLS passed; the separate complete TLS step failed.
 
@@ -2475,7 +2475,7 @@ DNS snapshot passed. The HOME VIP was observed on socrat-1 wlan0. A bounded
 non-promiscuous capture filtered to both the runner's HTTP-discovered egress
 IP and the VIP observed zero packets, including positive controls. It cannot
 establish where the missing UDP reply was lost. Establish the post-NAT tuple
-using a known successful question before attributing failure to Knot or Wi-Fi.
+using a known successful question before attributing failure to former DNS authority or Wi-Fi.
 
 Owner confirmed the canonical MFA-to-GUI browser session after the loopback
 GUI bridge rollout. First withdrawal stage: keep public DNS and the separate

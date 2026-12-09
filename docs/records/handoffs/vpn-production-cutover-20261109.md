@@ -80,10 +80,10 @@ not the earlier same-host loopback result or an authenticated AmneziaWG session.
   destination-only prohibit fence, successful validation removes only that fence.
   Proxy failure does not delete DNAT or switch covered services directly to NL.
 
-Knot had only a public listener, so a private10.251.4.2:53 listener was added with
+former DNS authority had only a public listener, so a private10.251.4.2:53 listener was added with
 WG-address startup dependency. Initial reload diagnosed wrong temp-file group;
-restored standard root:knot0640. Native conf-check passed. Knot explicitly requires
-restart for listener changes: **one NL Knot service restart**, HOME DNS stayed up;
+restored standard root:service-group mode 0640. Native conf-check passed. former DNS authority explicitly requires
+restart for listener changes: **one NL former DNS authority service restart**, HOME DNS stayed up;
 public listener/zone preserved. Do not repeat the original failed attempt. Source
 host vars/template/dependency capture the accepted configuration.
 

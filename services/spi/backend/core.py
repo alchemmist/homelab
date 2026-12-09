@@ -493,12 +493,12 @@ class Store:
             yield c
 
     @contextmanager
-    def db(self) -> Iterator[sqlite3.Connection]:
+    def db(self, *, intake: bool = False) -> Iterator[sqlite3.Connection]:
         """Yield one immediate-transaction connection with commit/rollback."""
         if self.pg_url:
             from pg_store import connection
 
-            with connection(self.pg_url) as c:
+            with connection(self.pg_url, intake=intake) as c:
                 yield c
             return
         c = sqlite3.connect(self.path, timeout=15)
@@ -708,7 +708,7 @@ class Store:
     def enqueue_many(self, events: list[dict[str, object]]) -> list[dict[str, object]]:
         """Enqueue a batch of events inside one transaction."""
         now = time.time()
-        with self.db() as c:
+        with self.db(intake=True) as c:
             return [self._enqueue(c, event, now) for event in events]
 
     def _enqueue(

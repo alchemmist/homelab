@@ -127,7 +127,19 @@ def software_update_extension(document: _RenderedDoc) -> None:
         "metadata": {"name": "software-update-otel", "namespace": "cattle-monitoring-system"},
         "data": {"collector.yaml": document["data"]["collector.yaml"]},
     }
-    assert yaml.safe_load(document["data"]["collector.yaml"]) == {
+    overlay = yaml.safe_load(document["data"]["collector.yaml"])
+    branch = {
+        "exporters": overlay.pop("exporters"),
+        "processors": overlay.pop("processors"),
+        "pipeline": overlay["service"]["pipelines"].pop("metrics/shadow_canary"),
+    }
+    assert (
+        hashlib.sha256(
+            json.dumps(branch, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        == "6aed55a93ca47a2b30d68dd482a6dccb989e874b052114881e66362ad9b54217"
+    )
+    assert overlay == {
         "receivers": {
             "prometheus/software_updates": {
                 "config": {
@@ -448,6 +460,10 @@ def migration_payload(document: _RenderedDoc) -> dict[str, object]:
 def test_disjoint_complete_payload_identical_handoff() -> None:
     """Test behavior for test_disjoint_complete_payload_identical_handoff."""
     fixture = json.loads((ROOT / "tests/fixtures/prometheus-service-handoff.json").read_text())
+    rescue = json.loads((ROOT / "tests/fixtures/metrics-rescue-extension.json").read_text())
+    assert set(rescue).isdisjoint(fixture)
+    assert JOB_FAILURES_KEY not in rescue
+    assert "ConfigMap/cattle-monitoring-system/software-update-otel" not in rescue
     actual = {}
     all_owners = {}
     for name in COMPONENTS:
@@ -470,6 +486,15 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
             if k == "ConfigMap/cattle-monitoring-system/software-update-otel":
                 assert name == "prometheus"
                 software_update_extension(d)
+                continue
+            if k in rescue:
+                assert name == "prometheus"
+                assert (
+                    hashlib.sha256(
+                        json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
+                    ).hexdigest()
+                    == rescue[k]
+                )
                 continue
             if k == JOB_FAILURES_KEY:
                 assert name == "prometheus"
@@ -496,7 +521,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                     json.dumps(migration_payload(d), sort_keys=True, separators=(",", ":")).encode()
                 ).hexdigest(),
             }
-    assert set(all_owners) == set(fixture) | {
+    assert set(all_owners) == set(fixture) | set(rescue) | {
         "PrometheusRule/cattle-monitoring-system/kube-prometheus-stack-node-saturation",
         "ConfigMap/cattle-monitoring-system/software-update-otel",
         JOB_FAILURES_KEY,
@@ -518,7 +543,13 @@ def test_each_application_has_only_its_own_runtime() -> None:
         for kind, owner in runtime.items():
             assert (kind in kinds) == (name == owner)
         deps = [d for d in docs if d["kind"] == "Deployment"]
-        assert len(deps) == int(name in ("prometheus-operator", "kube-state-metrics"))
+        if name == "prometheus":
+            assert {d["metadata"]["name"] for d in deps} == {
+                "metrics-shadow-v1",
+                "metrics-shadow-query-v1",
+            }
+        else:
+            assert len(deps) == int(name in ("prometheus-operator", "kube-state-metrics"))
         assert ("CustomResourceDefinition" in kinds) == (name == "prometheus-operator")
         if name != "prometheus-operator":
             assert not kinds & {"MutatingWebhookConfiguration", "ValidatingWebhookConfiguration"}

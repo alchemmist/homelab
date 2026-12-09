@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+address=${1:?expected a local IPv4 listener address}
+shift
+until ip -4 -o address show to "${address}/32" | grep -q ' inet '; do
+    sleep 1
+done
+exec "$@"

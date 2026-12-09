@@ -368,7 +368,7 @@ host	socrat-0	keepalived.service		unknown	False
 host	socrat-0	keyboard-setup.service		unknown	False
 host	socrat-0	kmod-static-nodes.service		unknown	False
 host	socrat-0	kmod.service		unknown	False
-host	socrat-0	knot.service		unknown	False
+host	socrat-0	[former-authority-unit]		unknown	False
 host	socrat-0	ldconfig.service		unknown	False
 host	socrat-0	logrotate.service		unknown	False
 host	socrat-0	low-memory-monitor.service		unknown	False
@@ -654,7 +654,7 @@ host	socrat-1	keepalived.service		emits	True
 host	socrat-1	keyboxd@.service		unknown	False
 host	socrat-1	keyboxd@etc-pacman.d-gnupg.service		unknown	False
 host	socrat-1	kmod-static-nodes.service		unknown	False
-host	socrat-1	knot.service		unknown	True
+host	socrat-1	[former-authority-unit]		unknown	True
 host	socrat-1	krb5-kadmind.service		unknown	False
 host	socrat-1	krb5-kdc.service		unknown	False
 host	socrat-1	krb5-kpropd.service		unknown	False
@@ -1013,7 +1013,7 @@ host	socrat-2	kbd.service		unknown	False
 host	socrat-2	keyboard-setup.service		unknown	False
 host	socrat-2	kmod-static-nodes.service		unknown	False
 host	socrat-2	kmod.service		unknown	False
-host	socrat-2	knot.service		emits	True
+host	socrat-2	[former-authority-unit]		emits	True
 host	socrat-2	laba-update-notifier.service		unknown	False
 host	socrat-2	logrotate.service		unknown	False
 host	socrat-2	man-db.service		unknown	False

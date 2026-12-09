@@ -1,0 +1,118 @@
+---
+- name: Prepare CoreDNS without changing a serving listener
+  hosts: public_zone_writers
+  become: true
+  serial: 1
+  any_errors_fatal: true
+  vars:
+    release: 1.14.7
+    install_dir: /opt/public-coredns
+    upstream: https://github.com/coredns/coredns/releases/download
+    addresses:
+      socrat-0: 192.168.0.250
+      socrat-1: 192.168.0.250
+      socrat-2: 109.120.141.60
+      socrat-4: 91.189.82.238
+    archive_digest: 9a09356438c6d9591cb80011a2a7a52f87fc3a113f6690e41f243f98b98faac9
+  tasks:
+    - name: Require one known writer and the reviewed executable architecture
+      ansible.builtin.assert:
+        that:
+          - ansible_limit is defined
+          - ansible_play_hosts_all | length == 1
+          - ansible_facts.hostname == inventory_hostname
+          - ansible_facts.architecture == 'x86_64'
+          - inventory_hostname in addresses
+    - name: Create root-owned installation directories
+      ansible.builtin.file:
+        path: "{{ item }}"
+        owner: root
+        group: root
+        mode: "0755"
+        state: directory
+      loop:
+        - "{{ install_dir }}/{{ release }}"
+        - /etc/public-coredns
+    - name: Fetch pinned upstream binary archive
+      ansible.builtin.get_url:
+        url: "{{ upstream }}/v{{ release }}/coredns_{{ release }}_linux_amd64.tgz"
+        checksum: sha256:{{ archive_digest }}
+        dest: "{{ install_dir }}/{{ release }}/release.tgz"
+        mode: "0644"
+      when: public_coredns_archive is not defined
+    - name: Copy controller-cached archive when configured
+      ansible.builtin.copy:
+        src: "{{ public_coredns_archive }}"
+        dest: "{{ install_dir }}/{{ release }}/release.tgz"
+        mode: "0644"
+      when: public_coredns_archive is defined
+    - name: Measure archive before extraction
+      ansible.builtin.stat:
+        path: "{{ install_dir }}/{{ release }}/release.tgz"
+        checksum_algorithm: sha256
+      register: downloaded
+    - name: Require reviewed digest even for cached archives
+      ansible.builtin.assert:
+        that: downloaded.stat.checksum == archive_digest
+    - name: Install only the verified executable
+      ansible.builtin.unarchive:
+        src: "{{ install_dir }}/{{ release }}/release.tgz"
+        dest: "{{ install_dir }}/{{ release }}"
+        remote_src: true
+        include: [coredns]
+        owner: root
+        group: root
+    - name: Install address gate
+      ansible.builtin.copy:
+        src: public-coredns/start-on-address
+        dest: "{{ install_dir }}/start-on-address"
+        mode: "0755"
+    - name: Configure exact public listener and existing NL transit socket
+      ansible.builtin.copy:
+        dest: /etc/public-coredns/Corefile
+        mode: "0644"
+        content: |
+          alchemmist.xyz:53 {
+              bind {{ addresses[inventory_hostname] }}
+              errors
+              nsid {{ inventory_hostname }}
+              file /var/lib/public-authoritative-dns/alchemmist.xyz.zone {
+                  reload 3s
+              }
+          }
+          {% if inventory_hostname == 'socrat-2' %}
+          alchemmist.xyz:5354 {
+              bind 10.250.0.2
+              errors
+              nsid {{ inventory_hostname }}
+              file /var/lib/public-authoritative-dns/alchemmist.xyz.zone {
+                  reload 3s
+              }
+          }
+          {% endif %}
+    - name: Supply the required startup address
+      ansible.builtin.copy:
+        dest: /etc/public-coredns/listener.env
+        mode: "0644"
+        content: "PUBLIC_DNS_ADDRESS={{ addresses[inventory_hostname] }}\n"
+    - name: Install unit without activating it
+      ansible.builtin.copy:
+        src: public-coredns/public-coredns.service
+        dest: /etc/systemd/system/public-coredns.service
+        mode: "0644"
+    - name: Preserve the NL mesh startup dependency
+      when: inventory_hostname == 'socrat-2'
+      block:
+        - name: Create NL unit drop-in directory
+          ansible.builtin.file:
+            path: /etc/systemd/system/public-coredns.service.d
+            state: directory
+            mode: "0755"
+        - name: Order the authority after the transit address exists
+          ansible.builtin.copy:
+            dest: /etc/systemd/system/public-coredns.service.d/30-transit.conf
+            mode: "0644"
+            content: |
+              [Unit]
+              After=wg-quick@wg-socrat.service
+              Requires=wg-quick@wg-socrat.service
