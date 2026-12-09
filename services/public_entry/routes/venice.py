@@ -1,15 +1,16 @@
 """Translate only the reviewed Venice HTTP bridge, never its browser control port."""
 
+from ci.quality.closed_root_backend import Obj, view
 from ci.quality.closed_root_owners import eligible
 
 DRIFT = "unreviewed Venice HTTP bridge"
 
 
-def compile_route(objects: list[dict], catalog: dict) -> dict:
+def compile_route(objects: "list[Obj]", catalog: "Obj") -> "Obj":
     """Require both pinned workloads, policy, selector, Service and exact Ingress."""
     try:
         if not eligible(objects, catalog, owner="venice-api") or any(
-            "deletionTimestamp" in obj["metadata"] for obj in objects
+            "deletionTimestamp" in view(obj["metadata"]) for obj in objects
         ):
             raise ValueError(DRIFT)
     except (AttributeError, KeyError, TypeError) as exc:
@@ -30,11 +31,7 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
                 "venice-bridge": {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [
-                            {
-                                "url": "http://venice-api.venice-api.svc.cluster.local:8080"
-                            }
-                        ],
+                        "servers": [{"url": "http://venice-api.venice-api.svc.cluster.local:8080"}],
                     }
                 }
             },

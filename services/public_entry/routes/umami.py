@@ -3,6 +3,7 @@
 import hashlib
 import json
 
+from ci.quality.closed_root_backend import Obj, view
 from ci.quality.closed_root_owners import eligible
 
 DEPLOYMENT_SHA256 = "ab294888671edc8f6b6c4594bfd93cac3f79262ed3f67f595715ee31adce5911"
@@ -12,9 +13,7 @@ UNSUPPORTED = "unsupported Umami owner render"
 WORKLOAD_DRIFT = "unreviewed Umami workload"
 
 
-def compile_route(
-    objects: "list[dict[str, object]]", catalog: "dict[str, object]"
-) -> "dict[str, object]":
+def compile_route(objects: "list[Obj]", catalog: "Obj") -> "Obj":
     """Preserve the reviewed native HTTPS rule, priority and Service backend.
 
     DEPLOYMENT_SHA256 above is the SHA-256 of the entire reviewed Helm
@@ -37,7 +36,7 @@ def compile_route(
         admitted = eligible(objects, catalog, owner="umami")
     except (AttributeError, KeyError, TypeError) as exc:
         raise ValueError(UNSUPPORTED) from exc
-    if not admitted or any("deletionTimestamp" in obj["metadata"] for obj in objects):
+    if not admitted or any("deletionTimestamp" in view(obj["metadata"]) for obj in objects):
         raise ValueError(UNSUPPORTED)
     (workload,) = [obj for obj in objects if obj["kind"] == "Deployment"]
     encoded = json.dumps(workload, sort_keys=True, separators=(",", ":")).encode()
