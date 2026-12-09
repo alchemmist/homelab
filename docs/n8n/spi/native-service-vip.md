@@ -24,3 +24,5 @@ no occupied worker/n8n Pod replacement is required. Native enrollment changes on
 five URL parameters through the authenticated API, retaining credentials, graph,
 settings, static/pin data and immutable execution snapshots. No historical replay
 or paid probe. Later worker image rollout still requires NEW natural drain proof.
+
+Enrollment preflight subsequently reached the n8n main container directly using the existing management key in memory. `/healthz` returned 200, but an authenticated GET to `/api/v1/workflows?limit=1` returned 404 even on loopback. This is not evidence that the five SPI endpoints failed or that the key needs rotation. No mutation, replay, database edit or workflow activation was attempted. Verify the supported management route and its availability on the installed instance before updating the published workflow.

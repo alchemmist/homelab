@@ -19,8 +19,8 @@ HOST: Final = "auth.socrat.alchemmist.xyz"
 ISSUER: Final = "https://" + HOST + "/application/o/monori/"
 BASE: Final = "/application/o/monori/"
 LIMIT: Final = 131072
-HOME: Final = "10.43.218.222"
-BACK: Final = "10.43.154.155"
+HOME: Final = "traefik.kube-system.svc.cluster.local"
+BACK: Final = "authentik-server.identity.svc.cluster.local"
 
 HTTPS_PORT: Final = 443
 HTTP_PORT: Final = 80
