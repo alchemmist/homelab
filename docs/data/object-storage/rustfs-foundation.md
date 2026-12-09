@@ -27,7 +27,7 @@ egress and unrelatedSPIworker->RustFS blocked. Local27RustFS+33Authentik tests
 separate from live acceptance. No human login/cookie/token/STS acceptance claim.
 
 Pending REAL prerequisites (not another source-scaffold/reapproval loop): DNS two
-records source-only pending secure existing sudo mechanism for Knot authorities;
+records source-only pending secure existing sudo mechanism for CoreDNS authorities;
 edge watches main automatically but Recreate1hostNetwork would briefly drop VPS
 entrance if namespace delta pushed. That delta NOT committed; exactdiff
 /tmp/rustfs-edge-namespace-handoff.diff for parent cutover/maintenance review.

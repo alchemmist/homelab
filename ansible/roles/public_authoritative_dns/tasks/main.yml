@@ -17,14 +17,12 @@
         priority_inputs.results | map(attribute='stat.isreg', default=false)
         | select('equalto', true) | list | length == 3
 
-- name: Detect a legacy listener before changing its writer
+- name: Inspect commissioned CoreDNS service
   ansible.builtin.service_facts: {}
 
 - name: Refuse implicit live migration
   ansible.builtin.assert:
-    that: >-
-      'knot.service' not in ansible_facts.services or
-      ansible_facts.services['knot.service'].state == 'stopped'
+    that: "'public-coredns.service' in ansible_facts.services"
 
 - name: Create the engine-independent zone directory
   ansible.builtin.file:

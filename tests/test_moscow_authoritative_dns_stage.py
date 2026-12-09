@@ -10,7 +10,7 @@ PLAY = ROOT / "ansible/playbooks/moscow-authoritative-dns-stage.yml"
 
 
 def test_retired_stage_cannot_replace_the_live_authority() -> None:
-    """The former pre-delegation operation must not reinstall Knot."""
+    """The former pre-delegation operation must not replace the commissioned authority."""
     [play] = yaml.safe_load(PLAY.read_text())
     assert play["hosts"] == "socrat-4"
     [task] = play["tasks"]

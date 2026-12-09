@@ -10,7 +10,7 @@ Rollback: remove `/var/lib/public-web-priority/enabled` on each writer, start `p
 
 ## Restore the automation with Ansible
 
-Use [`public-web-priority.yml`](../../ansible/playbooks/public-web-priority.yml) on an already provisioned Socrat node. This restores the priority layer, not a bare OS, mesh, SSH access, Knot zone or ingress. The writer needs the normal refresh timer and managed-cohort wrapper first. Moscow needs the existing `alchemmist` account and its SSH authorized-keys file, Python 3.11+ and mesh service on port 2222. Verify a replacement node's host identity out of band and update the trusted operator inventory before connecting. Never disable host key checking.
+Use [`public-web-priority.yml`](../../ansible/playbooks/public-web-priority.yml) on an already provisioned Socrat node. This restores the priority layer, not a bare OS, mesh, SSH access, CoreDNS zone or ingress. The writer needs the normal refresh timer and managed-cohort wrapper first. Moscow needs the existing `alchemmist` account and its SSH authorized-keys file, Python 3.11+ and mesh service on port 2222. Verify a replacement node's host identity out of band and update the trusted operator inventory before connecting. Never disable host key checking.
 
 From `ansible/`, using the project Ansible environment and authenticated inventory:
 
@@ -22,4 +22,4 @@ ansible-playbook playbooks/public-web-priority.yml --ask-become-pass
 
 For a single non-Moscow replacement use `--tags writers --limit socrat-1` (substitute the actual writer). The writer play still delegates its read-only grant to Moscow. After a Moscow rebuild, run the **full** play: restoring the selector alone neither repins its host key nor restores all four reader grants. Reader private keys never leave their writer; existing identities, caches and original backups are retained. The grant permits only reading `sites.json`, not a shell or forwarding. When retiring a disk/host, revoke that retired reader's exact public key on Moscow; do not clear `authorized_keys` or revoke other writers.
 
-The play refuses an unexpected renderer or cohort, fetches and validates the whole decision before activation, and applies writers one at a time. If a node fails, stop and inspect its refresh service before retrying. No Knot or network restart is required. After applying, compare all authority answers with the selector snapshot using `verify.py`; a successful systemd job alone does not prove DNS convergence.
+The play refuses an unexpected renderer or cohort, fetches and validates the whole decision before activation, and applies writers one at a time. If a node fails, stop and inspect its refresh service before retrying. No CoreDNS or network restart is required. After applying, compare all authority answers with the selector snapshot using `verify.py`; a successful systemd job alone does not prove DNS convergence.

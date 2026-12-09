@@ -1,6 +1,6 @@
 # Managed web DNS cutover and timing — 6 December 2026
 
-After cutover, all 35 managed names selected HOME; all 105 authoritative A answers matched the decision. An isolated Wishlist HTTPS fault selected Moscow and recovery restored HOME, including wire reads from a disposable loopback Knot instance. This was not an outage of the production HOME site.
+After cutover, all 35 managed names selected HOME; all 105 authoritative A answers matched the decision. An isolated Wishlist HTTPS fault selected Moscow and recovery restored HOME, including wire reads from a disposable loopback former DNS authority instance. This was not an outage of the production HOME site.
 
 A separate public A record, `dns-timing-canary.alchemmist.xyz`, exercised the writer and cache path. Approximate seconds from the **scheduled selection change**, as sampled from HOME:
 

@@ -7,7 +7,6 @@ import hashlib
 import importlib.util
 import json
 import os
-import subprocess
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -97,8 +96,8 @@ def main() -> None:
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
-    if a.apply and Path("/etc/public-coredns/Corefile").exists():
-        raise SystemExit("Historical Knot renderer mutation is retired on CoreDNS writers")
+    if a.apply:
+        raise SystemExit("Retired writer: use the commissioned CoreDNS role")
     os.umask(0o077)
     require(
         ROOT.is_dir()
@@ -134,30 +133,6 @@ def main() -> None:
             "name": "ns3.alchemmist.xyz",
         }
         digest = hashlib.sha256(json.dumps(context, sort_keys=True).encode()).hexdigest()
-        if a.apply and changed:
-            require(a.approve_plan_hash == digest, "Fresh hash approval required")
-            (ROOT / "before.py").write_bytes(old)
-            (ROOT / "uncertain.json").write_text(json.dumps(context))
-            temp = CURRENT.with_name("public_dns_zone.py.ns3-public.tmp")
-            stage_renderer(temp, new)
-            temp.replace(CURRENT)
-            subprocess.run(
-                ["systemctl", "start", "public-dns-refresh.service"],
-                check=True,
-                capture_output=True,
-            )
-            for owner, rrtype, expected in [
-                ("alchemmist.xyz.", "NS", "ns3.alchemmist.xyz."),
-                ("ns3.alchemmist.xyz.", "A", "91.189.82.238"),
-            ]:
-                result = subprocess.check_output(
-                    ["knotc", "zone-read", "alchemmist.xyz", owner, rrtype], text=True
-                )
-                require(expected in result.split(), "New authoritative record not confirmed")
-            (ROOT / "after.json").write_text(
-                json.dumps({"renderer_sha256": context["after"], "zone_read_confirmed": True})
-            )
-            (ROOT / "uncertain.json").unlink()
         print(
             json.dumps(
                 {

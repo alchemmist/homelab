@@ -625,7 +625,7 @@ This avoids an unhealthy DNS path; underlying UDP loss is not root-cause closed.
 
 All6Ready at15:08UTC. Moscow watchdog late-native transition repaired and explicit
 failback accepted; Pod relay1/1, nativeoff/markerabsent, actual data-path healthy.
-NS3 local host Knot and all4writer records live; .xyz parent NS/glue verified.
+NS3 local host former DNS authority and all4writer records live; .xyz parent NS/glue verified.
 No third general web A added; Moscow80/443 still forwards to NL. Mesh audit from
 all6hosts passed30directed inter-node ICMP/SSH paths but0/1/3↔NL still depends on
 Moscow;5↔NL direct WG observed. Native NB5 intermittent, viaMoscowSSH works.
@@ -1225,7 +1225,7 @@ HTTP200/65536B/hash and exitNL109.120.141.60. Actual protected cross-host UDP
 32/1200/1420/1472/8192B round trips passed default settings; temporary fixtures gone.
 HOME0/3 WG and HOME1 pinned-TLS/GOST management now transit Moscow. Known public
 NL HTTPS/DNS/VPN flows also use scoped persistent HOME DNAT (not default routes).
-DNS uses private Moscow→private NL Knot listener; one scoped NL Knot restart,
+DNS uses private Moscow→private NL former DNS authority listener; one scoped NL former DNS authority restart,
 public listener preserved. Raw NL WAN VPN ports fenced;12096/32087 still closed.
 Final shared443 Trojan-path allowlist **accepted**: public403/private101 with
 spoofedXFF rejected; exact loopback127.0.0.1/32 retains real watchdog WS health.

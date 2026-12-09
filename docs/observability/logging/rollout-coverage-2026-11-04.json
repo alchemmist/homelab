@@ -7248,7 +7248,7 @@
     },
     {
       "host": "socrat-0",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -10160,7 +10160,7 @@
     },
     {
       "host": "socrat-0",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -12864,7 +12864,7 @@
     },
     {
       "host": "socrat-1",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -16933,7 +16933,7 @@
     },
     {
       "host": "socrat-1",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -19078,7 +19078,7 @@
     },
     {
       "host": "socrat-2",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",
@@ -21067,7 +21067,7 @@
     },
     {
       "host": "socrat-2",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "exists": true,
       "emission": "unknown",
       "kind": "host",

@@ -62,12 +62,11 @@
         include: [coredns]
         owner: root
         group: root
-    - name: Install address gate and rollback command
+    - name: Install address gate
       ansible.builtin.copy:
-        src: public-coredns/{{ item }}
-        dest: "{{ install_dir }}/{{ item }}"
-        mode: "{{ '0755' if item == 'start-on-address' else '0700' }}"
-      loop: [start-on-address, rollback]
+        src: public-coredns/start-on-address
+        dest: "{{ install_dir }}/start-on-address"
+        mode: "0755"
     - name: Configure exact public listener and existing NL transit socket
       ansible.builtin.copy:
         dest: /etc/public-coredns/Corefile
