@@ -66,7 +66,7 @@ adoption of foreign objects, or restoration of old passwords.
 | Open WebUI | `app-open-webui-user` | OIDC admission + user | Admin only `homelab-owner`; email merge off; old user IDs/chats preserved |
 | Wiki | `app-wiki-reader`, `app-wiki-editor` | OIDC admission + reader / editor | The exact subject overrides take precedence over groups: Tim **remains editor**, the owner admin; public reading and MCP are separate |
 | Harbor | `app-harbor-user` | OIDC admission, not system administrator | Projects/repositories/robots are native Harbor RBAC, a separate agreement; the admin group does not change |
-| n8n | `app-n8n-user` | Only the Authentik MFA-gate of the browser UI | **Not native SSO and not an n8n role**; the native account/role are needed separately; machine routes are unchanged |
+| n8n | `app-n8n-user` | Native OIDC admission | **Not an n8n role**; the native account/role are needed separately; machine routes are unchanged |
 | Rancher | `app-rancher-user` | Only app admission prepared | `assignable: false`: the restricted principal allowlist and native grants stay exactly for the reviewed UUIDs. New people need separate scoped bindings, without copying the owner |
 | LMS | `app-lms-student` | Only app admission prepared | `assignable: false`: the deployed image accepts a single `LMS_OIDC_ALLOWED_GROUP=lms-students`; one cannot promise that the new group grants access |
 | LiteLLM | No new groups | The former owner-only native OIDC + the exact UUID → `socrat-admin` | We do not widen the reviewed identity expression and do not grant proxy_admin |

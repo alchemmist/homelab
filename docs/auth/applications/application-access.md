@@ -89,12 +89,12 @@ unlimited B2C provisioning.
 
 ## What not to present as ready B2C access yet
 
-The reserved `app-n8n-user`, `app-harbor-user`, `app-rancher-user`,
+The reserved `app-harbor-user`, `app-rancher-user`,
 `app-argocd-viewer` and the discovered NetBird/SPI/RustFS groups were not
 granted new access. Their presence in the list does not mean a working native
 account/role.
 
-- n8n: no accepted native OIDC/JIT scheme; the IdP gate does not create an
+- n8n: `app-n8n-user` admits native OIDC sign-in but does not create an
   n8n account.
 - Harbor: needs project grants and a separate check of CLI/session revocation (#134).
 - Rancher/Argo CD: staff infrastructure and separate native RBAC/cache adapters,
