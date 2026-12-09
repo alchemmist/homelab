@@ -13,7 +13,7 @@ open-terminal/open-webui, so both template branches stay bounded.
 """
 
 import pathlib
-from typing import Any
+from typing import cast
 
 import yaml
 
@@ -23,39 +23,53 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "wishlist"
 
 
-def _pod(*extra: str) -> dict[str, Any]:
+def _pod(*extra: str) -> dict[str, object]:
+    """Render the wishlist Deployment pod spec once."""
     args = ["helm", "template", "wishlist", str(CHART), "--namespace", "wishlist"]
     args += list(extra)
     output = command(args, timeout=180)
     for doc in yaml.safe_load_all(output.stdout):
+        entry = cast("dict[str, object]", doc)
         if (
             doc
-            and doc.get("kind") == "Deployment"
-            and doc["metadata"]["name"] == "wishlist"
+            and entry.get("kind") == "Deployment"
+            and cast("dict[str, object]", entry["metadata"])["name"] == "wishlist"
         ):
-            return doc["spec"]["template"]["spec"]
-    raise AssertionError("wishlist Deployment not found")
+            spec = cast("dict[str, object]", entry["spec"])
+            template = cast("dict[str, object]", spec["template"])
+            return cast("dict[str, object]", template["spec"])
+    not_found = "wishlist Deployment not found"
+    raise AssertionError(not_found)
 
 
-def _bounded(init: dict[str, Any]) -> None:
-    resources = init["resources"]
-    assert "cpu" in resources["requests"], init["name"]
-    assert "memory" in resources["requests"], init["name"]
-    assert "cpu" in resources["limits"], init["name"]
-    assert "memory" in resources["limits"], init["name"]
+def _bounded(init: dict[str, object]) -> None:
+    """Require both a CPU and a memory entry on either side of the budget."""
+    resources = cast("dict[str, object]", init["resources"])
+    requests = cast("dict[str, object]", resources["requests"])
+    limits = cast("dict[str, object]", resources["limits"])
+    assert "cpu" in requests, init["name"]
+    assert "memory" in requests, init["name"]
+    assert "cpu" in limits, init["name"]
+    assert "memory" in limits, init["name"]
 
 
-def test_deployed_handoff_gate_is_bounded():
+def test_deployed_handoff_gate_is_bounded() -> None:
+    """The deployed Postgres handoff gate carries a resource budget."""
     pod = _pod("--values", str(ROOT / "deploy" / "wishlist" / "values.yaml"))
     init = next(
-        c for c in pod["initContainers"] if c["name"] == "require-imported-wishlist"
+        c
+        for c in cast("list[dict[str, object]]", pod["initContainers"])
+        if c["name"] == "require-imported-wishlist"
     )
     _bounded(init)
 
 
-def test_sqlite_handoff_gate_is_bounded():
+def test_sqlite_handoff_gate_is_bounded() -> None:
+    """The SQLite handoff gate carries a resource budget too."""
     pod = _pod("--set", "postgresEnabled=false,persistence.requireExistingData=true")
     init = next(
-        c for c in pod["initContainers"] if c["name"] == "require-existing-wishlist"
+        c
+        for c in cast("list[dict[str, object]]", pod["initContainers"])
+        if c["name"] == "require-existing-wishlist"
     )
     _bounded(init)

@@ -18,7 +18,7 @@ is exactly the coupling these tests guard.
 import pathlib
 import shutil
 import unittest
-from typing import Any
+from typing import ClassVar, cast, override
 
 import yaml
 
@@ -35,6 +35,13 @@ WATCHER_HEALTH_PORT = {
     "grafana-sc-datasources": 8082,
 }
 WATCHERS = tuple(WATCHER_HEALTH_PORT)
+
+
+def _deployment_pod_spec(document: dict[str, object]) -> dict[str, object]:
+    """Return the pod spec block of one rendered Deployment document."""
+    spec = cast("dict[str, object]", document["spec"])
+    template = cast("dict[str, object]", spec["template"])
+    return cast("dict[str, object]", template["spec"])
 
 
 def _probe_port(value: object) -> int:
@@ -58,7 +65,11 @@ def _probe_port(value: object) -> int:
 class GrafanaSidecarProbeTests(unittest.TestCase):
     """The enabled watchers must be probed, and probed on their own listener."""
 
+    documents: ClassVar[list[dict[str, object]]] = []
+    pods: ClassVar[list[dict[str, object]]] = []
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         """Render the release once; every assertion reads the same documents."""
         helm = shutil.which("helm")
@@ -80,17 +91,33 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             document for document in yaml.safe_load_all(result.stdout) if isinstance(document, dict)
         ]
         cls.pods = [
-            document["spec"]["template"]["spec"]
+            _deployment_pod_spec(document)
             for document in cls.documents
             if document.get("kind") == "Deployment"
-            and document["metadata"]["name"] == f"{RELEASE}-grafana"
+            and cast("dict[str, object]", document["metadata"])["name"] == f"{RELEASE}-grafana"
         ]
 
-    def containers(self) -> dict[str, dict[str, Any]]:
+    def containers(self) -> dict[str, dict[str, object]]:
         """Map container name to spec for the enabled watchers."""
         assert len(self.pods) == 1, "expected exactly one grafana pod template"
-        containers = {container["name"]: container for container in self.pods[0]["containers"]}
+        pod = self.pods[0]
+        containers = {
+            container["name"]: container
+            for container in cast("list[dict[str, object]]", pod["containers"])
+        }
         return {name: containers[name] for name in WATCHERS if name in containers}
+
+    def probe(self, container: dict[str, object], kind: str) -> dict[str, object]:
+        """Return one rendered probe block of a container."""
+        return cast("dict[str, object]", container[kind])
+
+    def probe_http_get(self, container: dict[str, object], kind: str) -> dict[str, object]:
+        """Return the httpGet dial block of one rendered probe."""
+        return cast("dict[str, object]", self.probe(container, kind)["httpGet"])
+
+    def env_entries(self, container: dict[str, object]) -> list[dict[str, object]]:
+        """Return the rendered env entries (empty when absent)."""
+        return cast("list[dict[str, object]]", container.get("env", []))
 
     def test_both_watchers_are_rendered(self) -> None:
         """Guard the names, so a renamed watcher cannot silently drop the probe."""
@@ -106,10 +133,11 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         """Probe the endpoint k8s-sidecar 2.x actually serves, not a guessed path."""
         for name, container in self.containers().items():
             for kind in ("readinessProbe", "livenessProbe"):
-                probe = container[kind]
+                probe = self.probe(container, kind)
                 assert list(probe), f"{name} {kind} is empty"
                 assert "httpGet" in probe, f"{name} {kind} is not an httpGet"
-                assert probe["httpGet"]["path"] == HEALTH_PATH, f"{name} {kind} path"
+                http = self.probe_http_get(container, kind)
+                assert http["path"] == HEALTH_PATH, f"{name} {kind} path"
 
     def test_probe_port_matches_the_listeners_own_health_port(self) -> None:
         """Each watcher's probe has to dial its own HEALTH_PORT, not a sibling's.
@@ -122,7 +150,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         for name, container in self.containers().items():
             health = {
                 entry["name"]: entry.get("value")
-                for entry in container.get("env", [])
+                for entry in self.env_entries(container)
                 if entry["name"] == "HEALTH_PORT"
             }
             want = WATCHER_HEALTH_PORT[name]
@@ -130,7 +158,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
                 f"{name} HEALTH_PORT is {health.get('HEALTH_PORT')!r}, want {want}"
             )
             for kind in ("readinessProbe", "livenessProbe"):
-                got = container[kind]["httpGet"]["port"]
+                got = self.probe_http_get(container, kind)["port"]
                 assert _probe_port(got) == want, f"{name} {kind}"
 
     def test_watchers_do_not_share_a_health_listener(self) -> None:
@@ -143,7 +171,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         for name, container in self.containers().items():
             assert container["name"] == name
         ports = [
-            container["readinessProbe"]["httpGet"]["port"]
+            self.probe_http_get(container, "readinessProbe")["port"]
             for container in self.containers().values()
         ]
         assert len(set(ports)) == len(ports), f"watchers share a readiness listener port: {ports}"
@@ -158,10 +186,13 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
         grafana = next(
             container
             for pod in self.pods
-            for container in pod["containers"]
+            for container in cast("list[dict[str, object]]", pod["containers"])
             if container["name"] == "grafana"
         )
-        grafana_ports = {port["containerPort"] for port in grafana.get("ports", [])}
+        grafana_ports = {
+            cast("int", port["containerPort"])
+            for port in cast("list[dict[str, object]]", grafana.get("ports", []))
+        }
         for port in WATCHER_HEALTH_PORT.values():
             assert port not in grafana_ports, (
                 f"{port} is already used by the grafana container: {sorted(grafana_ports)}"
@@ -210,8 +241,7 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
 
         expected_port = WATCHER_HEALTH_PORT["grafana-sc-dashboard"]
         other_watcher_ports = {
-            port for name, port in WATCHER_HEALTH_PORT.items()
-            if name != "grafana-sc-dashboard"
+            port for name, port in WATCHER_HEALTH_PORT.items() if name != "grafana-sc-dashboard"
         }
         assert expected_port not in other_watcher_ports, (
             f"grafana-sc-dashboard HEALTH_PORT={expected_port} collides with "
@@ -242,13 +272,13 @@ class GrafanaSidecarProbeTests(unittest.TestCase):
             "initialDelaySeconds": 0,
         }
 
-        def field(probe: dict[str, Any], key: str) -> int:
+        def field(probe: dict[str, object], key: str) -> int:
             value = probe.get(key)
-            return defaults[key] if value is None else value
+            return defaults[key] if value is None else cast("int", value)
 
         for name, container in self.containers().items():
-            live = container["livenessProbe"]
-            ready = container["readinessProbe"]
+            live = self.probe(container, "livenessProbe")
+            ready = self.probe(container, "readinessProbe")
             for key in ("periodSeconds", "timeoutSeconds", "failureThreshold"):
                 assert field(live, key) >= field(ready, key), (
                     f"{name} liveness {key} is {field(live, key)}, "
