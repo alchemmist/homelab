@@ -48,6 +48,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # container paths, not local temporary file usage, so S108 stays per-file.
 "tests/fast/test_deeperseeker_container_identity.py" = ["S108"]
 
+# The private-api selector trial's stdout line is the receipt the driving
+# test parses (recorded in tests/fixtures/private-api/selector_trial.py's
+# sibling trial drivers), so T201 stays per-file.
+"tests/fixtures/private-api/selector_trial.py" = ["T201"]
+
 # The three byte-identical charts/*/service-vpn/prepare.py copies are one
 # reviewed container-init contract. prepare() walks one subscription in a
 # single reviewed sequence (C901); the fixed diagnostic codes it raises
