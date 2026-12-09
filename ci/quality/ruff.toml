@@ -260,6 +260,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the identifier regex in q() and psycopg placeholders (%s), so the four
 # S608 hits are false positives. The broad conversion except folds every
 # possible cell failure into one operational ValueError diagnostic.
+# The live DNS convergence probe is an操作性 operational single-file CLI the operator runs
+# by hand with a snapshot on stdin (tools/public_web_dns/README): stdout is its
+# report contract and the reviewed fixed dig subcommand on the three pinned
+# authority addresses is its whole network surface.
+"tools/public_web_dns/verify.py" = ["INP001", "T201", "S603", "S607"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
