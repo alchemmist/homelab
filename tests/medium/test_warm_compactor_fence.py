@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def test_fence_preserves_bucket_and_uses_dedicated_workspace() -> None:
     """Retain the explicit fence for future recovery without moving the writer."""
-    for overrides, replicas in (([], 1), (["--set", "workshopHold=true"], 0)):
+    for hold, replicas in (("false", 1), ("true", 0)):
         raw = subprocess.check_output(
             [
                 "helm",
@@ -19,7 +19,8 @@ def test_fence_preserves_bucket_and_uses_dedicated_workspace() -> None:
                 str(ROOT / "charts/thanos"),
                 "-n",
                 "cattle-monitoring-system",
-                *overrides,
+                "--set",
+                f"workshopHold={hold}",
             ],
             text=True,
         )
