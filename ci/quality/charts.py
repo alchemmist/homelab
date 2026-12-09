@@ -6,6 +6,7 @@ import argparse
 import itertools
 import json
 import re
+import shutil
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast, override
@@ -17,12 +18,14 @@ import yaml
 
 from ci.quality.closed_root_backend import Obj, entries, plain, view
 from ci.quality.common import (
+    MANIFEST_BINARIES,
     ROOT,
     Finding,
     command,
     digest,
     failure,
     finding,
+    missing_manifest_binaries,
     report,
     tracked,
 )
@@ -59,6 +62,30 @@ def _construct_value_scalar(loader: yaml.SafeLoader, node: yaml.ScalarNode) -> o
 yaml.SafeLoader.add_constructor("tag:yaml.org,2002:value", _construct_value_scalar)
 
 KUBE_VERSION = "1.36.0"
+
+REQUIRED_TOOLS = MANIFEST_BINARIES
+
+
+def missing_required_tools(*, validate: bool) -> tuple[str, ...]:
+    """Return this harness's bare-name binaries that are absent from PATH.
+
+    The manifest gate shells out to helm, kube-linter, kubeconform and git by
+    bare name and never reaches the network or a cluster. When one of them is
+    not installed, subprocess used to raise an OSError deep inside the first
+    subprocess call, and the top-level handler reported only the exception
+    class name (FileNotFoundError) instead of the missing binary, so the
+    operator saw a diagnostic that named nothing. Enumerating the binaries here
+    lets the gate fail closed and name the offending tool before any subprocess
+    runs. It resolves each name with shutil.which against the current PATH and
+    adds no fallback, no default tool location and no live access; a binary is
+    reported missing exactly when a real subprocess call would fail to resolve
+    it, so the rendered findings and their count stay unchanged whenever every
+    binary is pinned.
+    """
+    required = (name for name in REQUIRED_TOOLS if validate or name != "kubeconform")
+    return tuple(name for name in required if shutil.which(name) is None)
+
+
 API_VERSIONS = [
     "monitoring.coreos.com/v1",
     "cert-manager.io/v1",
@@ -644,6 +671,15 @@ def main() -> int:
     parser.add_argument("--schema-inventory", action="store_true")
     args = parser.parse_args()
     output = ROOT / "reports/manifests.json"
+    missing = missing_required_tools(validate=not args.schema_inventory)
+    if missing:
+        reason = f"missing required binary: {', '.join(missing)}; no fallback or live access"
+        print(f"charts: {reason}", file=sys.stderr)
+        try:
+            missing_manifest_binaries(output, missing)
+        except OSError as error:
+            print(f"charts: report not written ({type(error).__name__})", file=sys.stderr)
+        return 2
     try:
         findings, count, inventory = check(validate=not args.schema_inventory)
         if args.schema_inventory:
