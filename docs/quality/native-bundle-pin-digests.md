@@ -1,0 +1,83 @@
+# Native bundle pin digests
+
+Per-pin render-digest history for the MULTI/PINS maps in
+`services/public_entry/native_bundle.py`. Every entry below records the
+measured delta its render digest moved on and the reviewed reason; no
+image, port, probe, arg, env, mount, volume, selector, credential
+reference or object set changed unless the text says otherwise.
+
+## spi-triage
+
+Both charts/spi-triage/templates/worker.yaml init containers ("patch-telegram"
+and "require-existing-spi") ran without a resources block, so kube-linter read
+their effective request as zero and reported unset-cpu-requirements /
+unset-memory-requirements. Each is now bounded at 50m/96Mi requests and
+200m/256Mi caps, matching what a one-shot sqlite/psycopg check needs. No image,
+command, arg, securityContext, mount, env or selector changed; the resources map
+is the only delta, so the render digest moves on nothing else.
+See docs/quality/init-container-resource-bounds.md.
+
+## syncthing
+
+Both containers in syncthing-browser-oidc ran with no resources block, so
+kube-linter read their effective request as zero and reported
+unset-cpu-requirements / unset-memory-requirements. oauth2-proxy is now bounded
+exactly as charts/openhands/templates/socrat-oidc.yaml bounds the byte-identical
+image (v7.15.6@sha256:01da265f): 50m/64Mi/16Mi requests, 500m/256Mi/128Mi caps.
+gui-bridge reuses the 10m/16Mi requests and 500m/64Mi caps that
+public-entry-syncthing-policy.yaml already applies to this same stock nginx
+image in this same release. No image, port, probe, arg, env, mount, selector,
+replica, securityContext or object-set change: the resources map is the only
+delta, so the render digest moves on nothing else.
+
+Second delta, metadata.namespace only. Six of the fourteen rendered objects
+carried no metadata.namespace while eight did, so kube-linter's resolver could
+not always link them: it reported use-namespace x2 on the unpinned
+syncthing-browser-oidc Deployment/Service, plus dangling-ingress for the Ingress
+whose backend Service it could not resolve. Pinning only templates/oidc.yaml was
+net zero - use-namespace closed and dangling-service appeared, the half-pinned
+resolver breakage seen on wiki-runtime. Pinning all objects the chart renders
+(oidc.yaml x3, the selector-less Endpoints in service.yaml, the basicAuth Secret)
+closes use-namespace x2 and dangling-ingress with no new finding; the 2 residual
+dangling-service findings predate this change and are the selector-less
+syncthing-sync Services, which are correct by design (each Service is pinned to
+one node-local instance via its matching Endpoints object) and unresolvable by a
+single-release linter. Each of the six gains exactly one namespace line and
+nothing else; the digested object set, names, and every spec field are unchanged.
+
+## open-webui
+
+Reverted the require-verified-migration root-filesystem seal (39c27ad35), so the
+render loses exactly one field -- the init container's
+securityContext.readOnlyRootFilesystem: true -- and nothing else. Measured: the
+11-object render differs from the previous pin at that single path only; image,
+replicas, ports, probes, resources, mounts, the main/nginx/prepare-tool-guard
+containers and every selector are unchanged.
+The seal was removed because docs/quality/open-webui-manifest-findings.md defers
+read-only-root-fs until there is "writable-path evidence for the app, both
+init-container roles, and nginx, plus disposable startup/restart/rollback tests
+preserving the data volume". That gate covers this init container by name, and the
+seal shipped on static analysis of its python -c alone, with no disposable test.
+It is the same category as the three reverted unset-*-requirements fixes.
+See docs/quality/open-webui-manifest-findings.md.
+Both init containers ("require-migration-marker" and "prepare-tool-guard") ran
+without a resources block, so kube-linter read their effective request as zero.
+Each is now bounded at 25m/64Mi requests and 200m/256Mi caps -- a trivial
+single-query or single-file-check workload. No image, command, arg,
+securityContext, mount or volume changed; the resources map is the only delta,
+so the render digest moves on nothing else. See
+docs/quality/init-container-resource-bounds.md.
+
+## schoolbot
+
+Moved onto a dedicated zero-RBAC ServiceAccount: the render gains the bare
+"schoolbot" ServiceAccount (automountServiceAccountToken: false), the Pod's
+serviceAccountName/automount pair, and explicit metadata.namespace on the
+Deployment, Service, Ingress and PVC. No image, replica, port, probe, resource,
+credential reference, mount or selector changed. See
+docs/quality/schoolbot-manifest-residuals.md.
+
+The blog-apex rationale (www adapter validates both exact source Ingress
+paths; only the combined private graph opts into apex, the standalone
+adapter stays narrow) is part of the render() docstring in the module.
+
