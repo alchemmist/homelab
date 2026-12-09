@@ -1,5 +1,7 @@
 """Acceptance contracts for the isolated Tavrik SMB test service."""
 
+from configparser import ConfigParser
+
 from tests.medium.test_tavrik_chart import object_named, render
 
 
@@ -151,3 +153,17 @@ def test_rootless_runtime_mounts_are_writable_and_accounts_are_projected() -> No
         assert not mount.get("readOnly", False)
         assert volumes[mount["name"]]["emptyDir"]["sizeLimit"]
     assert volumes[mounts["/state"]["name"]]["emptyDir"]["medium"] == "Memory"
+
+
+def test_standalone_share_does_not_advertise_dfs_referrals() -> None:
+    """The DNS-isolated file server must not resolve client-facing DFS names."""
+    config = object_named(render("smb.enabled=true"), "ConfigMap", "tavrik-smb")["data"]
+    parsed = ConfigParser(interpolation=None)
+    parsed.read_string(config["smb.conf"])
+    assert parsed.defaults() == {}
+    assert parsed["global"]["host msdfs"] == "no"
+    assert all(
+        "host msdfs" not in parsed[section]
+        for section in parsed.sections()
+        if section != "global"
+    )
