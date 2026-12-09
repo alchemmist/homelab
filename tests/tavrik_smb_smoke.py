@@ -9,14 +9,17 @@ from pathlib import Path
 
 from tests.medium.test_tavrik_chart import object_named, render
 
+SERVICE_CONNECT_BUDGET_SECONDS = 3
+
 
 def docker(*args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
     """Run Docker without exposing captured credentials or command diagnostics."""
     result = subprocess.run(
-        ["docker", *args], capture_output=True, text=True, timeout=90
+        ["docker", *args], capture_output=True, text=True, timeout=90, check=False
     )
     if check and result.returncode:
-        raise RuntimeError("Disposable SMB check failed")
+        msg = "Disposable SMB check failed"
+        raise RuntimeError(msg)
     return result
 
 
@@ -99,11 +102,13 @@ def main() -> None:
                         "inspect", "--format", "{{.State.Running}}", name
                     ).stdout.strip()
                     if running != "true":
-                        raise RuntimeError("SMB server exited during startup")
+                        msg = "SMB server exited during startup"
+                        raise RuntimeError(msg)
                     if client("ls", check=False).returncode == 0:
                         return
                     time.sleep(1)
-                raise RuntimeError("SMB server did not become ready")
+                msg = "SMB server did not become ready"
+                raise RuntimeError(msg)
 
             def client(
                 command: str,
@@ -123,10 +128,11 @@ def main() -> None:
                 try:
                     address = str(ipaddress.IPv4Address(address))
                 except ipaddress.AddressValueError as exc:
-                    raise RuntimeError(
+                    msg = (
                         "Disposable SMB server has no valid IPv4 address; "
                         "cannot run the DNS-isolated client"
-                    ) from exc
+                    )
+                    raise RuntimeError(msg) from exc
                 args = [
                     "run",
                     "--rm",
@@ -144,8 +150,7 @@ def main() -> None:
                     "-p",
                     "1445",
                     "--client-protection=" + protection,
-                    "--option=client smb encrypt="
-                    + ("off" if protection == "off" else "required"),
+                    "--option=client smb encrypt=" + ("off" if protection == "off" else "required"),
                     "-m",
                     protocol,
                     "--option=client min protocol=NT1",
@@ -157,7 +162,7 @@ def main() -> None:
             started = time.monotonic()
             client("cd .")
             elapsed = time.monotonic() - started
-            assert elapsed < 3, (
+            assert elapsed < SERVICE_CONNECT_BUDGET_SECONDS, (
                 f"Service-name connection took {elapsed:.3f}s with DNS blocked"
             )
             encryption = docker(
@@ -169,21 +174,15 @@ def main() -> None:
                 "/config/smb.conf",
             ).stdout.strip()
             assert encryption == "required"
-            assert (
-                client(
-                    "ls", protocol="SMB2_10", protection="off", check=False
-                ).returncode
-                != 0
-            )
-            assert (
-                client("ls", protocol="NT1", protection="off", check=False).returncode
-                != 0
-            )
+            assert client("ls", protocol="SMB2_10", protection="off", check=False).returncode != 0
+            assert client("ls", protocol="NT1", protection="off", check=False).returncode != 0
             assert client("ls", auth="guest", check=False).returncode != 0
             assert client("ls", auth="wrong", check=False).returncode != 0
-            client(
-                "put /test/original upload.tmp; rename upload.tmp photo.jpg; get photo.jpg /test/readback"
+            transfer = (
+                "put /test/original upload.tmp; "
+                "rename upload.tmp photo.jpg; get photo.jpg /test/readback"
             )
+            client(transfer)
             assert (root / "readback").read_bytes() == payload
             docker("rm", "-f", name)
             start()
@@ -198,10 +197,9 @@ def main() -> None:
                 if docker(*args, check=False).returncode:
                     cleanup_failed = True
         if cleanup_failed:
-            raise RuntimeError("Disposable SMB cleanup failed")
-    print(
-        "SMB authentication, rename, byte integrity and replacement persistence passed"
-    )
+            cleanup_msg = "Disposable SMB cleanup failed"
+            raise RuntimeError(cleanup_msg)
+    print("SMB authentication, rename, byte integrity and replacement persistence passed")
 
 
 if __name__ == "__main__":
