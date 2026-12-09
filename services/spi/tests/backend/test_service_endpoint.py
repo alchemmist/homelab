@@ -40,7 +40,7 @@ class ServiceEndpointTests(unittest.TestCase):
     def test_native_service_identity_and_source_workflow(self) -> None:
         """The pinned identity passes and the source workflow validates."""
         base = module.validate_service(self.s)
-        assert base == "http://10.43.194.185:8080"
+        assert base == "http://spi-triage.automation.svc.cluster.local:8080"
         assert module.validate_workflow(
             json.loads((ROOT / "integrations/n8n/triage-workflow.json").read_text()), base
         )
@@ -72,4 +72,4 @@ class ServiceEndpointTests(unittest.TestCase):
         n = next(n for n in w["nodes"] if n["name"] == "Analyze Incident")
         n["retryOnFail"] = True
         with pytest.raises(ValueError, match="SPI_ENDPOINT_CONTRACT_MISMATCH"):
-            module.validate_workflow(w, "http://10.43.194.185:8080")
+            module.validate_workflow(w, "http://spi-triage.automation.svc.cluster.local:8080")
