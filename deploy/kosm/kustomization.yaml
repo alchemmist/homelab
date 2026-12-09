@@ -6,6 +6,7 @@ resources:
   - ../kosm-buildkit
   - builder.yaml
   - secret-creators.yaml
+  - secret-reader.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
     digest: sha256:3f97b53a9a859469118ae036ca3990373e192c4b5f85d2623c661cfa89b0fc38
