@@ -32,9 +32,9 @@ def render(region, props, observed):
     )
 
 
-def collect(directory, region):
+def collect(directory, region, *, systemctl=("systemctl",), unit=UNIT):
     raw = subprocess.check_output(
-        ["systemctl", "show", "--property=LoadState,ActiveState", UNIT],
+        [*systemctl, "show", "--property=LoadState,ActiveState", unit],
         text=True,
         timeout=4,
     )
