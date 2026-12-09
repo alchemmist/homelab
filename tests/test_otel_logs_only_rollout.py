@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import unittest
 from pathlib import Path
+from typing import override
 
 import pytest
 import yaml
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location(
     "merge", ROOT / "ansible/scripts/otel-logs-only-config.py"
 )
+assert spec is not None
+assert spec.loader is not None
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
@@ -19,6 +22,7 @@ spec.loader.exec_module(m)
 class ScopedRolloutTests(unittest.TestCase):
     """Owned log exporters change without rewriting metrics, cursors, or endpoints."""
 
+    @override
     def setUp(self) -> None:
         """Load the desired agent config and a live variant."""
         self.desired = yaml.safe_load((ROOT / "deploy/monitoring/otel/agent.yaml").read_text())
@@ -56,7 +60,7 @@ class ScopedRolloutTests(unittest.TestCase):
     def test_shared_mutation_refused(self) -> None:
         """Verify a shared memory limiter edit fails before the merge is accepted."""
         self.live["processors"]["memory_limiter"]["limit_mib"] = 987
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Shared component differs"):
             m.merge(self.live, self.desired)
 
     def test_existing_log_endpoint_is_authoritative(self) -> None:
@@ -73,6 +77,8 @@ class ScopedRolloutTests(unittest.TestCase):
         spec = importlib.util.spec_from_file_location(
             "gate", ROOT / "ansible/scripts/otel-logs-rollout-gate.py"
         )
+        assert spec is not None
+        assert spec.loader is not None
         gate = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(gate)
         record_gauge = {'otelcol_exporter_sent_log_records{exporter="otlp/logs"}': 12}
@@ -91,7 +97,7 @@ class ScopedRolloutTests(unittest.TestCase):
             )
             == expected_records
         )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Ambiguous counter metric suffix"):
             gate.total(
                 {
                     "otelcol_exporter_sent_log_records": 12,
