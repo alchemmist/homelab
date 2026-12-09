@@ -11,6 +11,8 @@ import json
 import math
 import re
 import ssl
+import tempfile
+import tomllib
 import zlib
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -819,6 +821,86 @@ def _unimplemented_lock_finding(rule: str, name: str) -> Finding:
     return result
 
 
+_AUTHWALL_LOCK = "services/authwall/uv.lock"
+_AUTHWALL_PUBLIC_DISTRIBUTIONS = {
+    "pillow",
+    "psycopg",
+    "psycopg-binary",
+    "typing-extensions",
+    "tzdata",
+}
+_UV_COVERAGE_ERROR = "Incomplete or unsupported Authwall lockfile advisory coverage"
+
+
+def audit_authwall_lock(path: Path) -> tuple[list[Finding], int]:
+    """Export offline, then audit every public locked version, including non-host markers."""
+    if path.stat().st_size > _MAX_REQUIREMENT_LOCK_BYTES:
+        raise ValueError(_UV_COVERAGE_ERROR)
+    locked = tomllib.loads(path.read_text())["package"]
+    expected: list[tuple[str, str]] = []
+    roots = 0
+    for package in locked:
+        if package["name"] == "authwall" and package["source"] == {"virtual": "."}:
+            roots += 1
+            continue
+        if (
+            package["source"] != {"registry": "https://pypi.org/simple"}
+            or package["name"] not in _AUTHWALL_PUBLIC_DISTRIBUTIONS
+            or not re.fullmatch(r"[0-9][A-Za-z0-9.+!-]*", package["version"])
+        ):
+            raise ValueError(_UV_COVERAGE_ERROR)
+        expected.append((package["name"], package["version"]))
+    if roots != 1 or not expected or len(expected) != len(set(expected)):
+        raise ValueError(_UV_COVERAGE_ERROR)
+    export = command(
+        [
+            "uv",
+            "export",
+            "--locked",
+            "--offline",
+            "--no-build",
+            "--no-config",
+            "--project",
+            str(path.parent),
+            "--format",
+            "pylock.toml",
+            "--no-emit-project",
+            "--all-extras",
+            "--all-groups",
+        ]
+    )
+    packages = tomllib.loads(export.stdout)["packages"]
+    if sorted((p["name"], p["version"]) for p in packages) != sorted(expected):
+        raise ValueError(_UV_COVERAGE_ERROR)
+    with tempfile.TemporaryDirectory() as directory:
+        (Path(directory) / "pylock.toml").write_text(export.stdout)
+        result = command(
+            ["pip-audit", "--strict", "--locked", "--format", "json", directory],
+            allowed=(0, 1),
+            timeout=300,
+        )
+    payload = _python_audit_payload(result.stdout)
+    findings, count = dependency_report(payload, _AUTHWALL_LOCK)
+    if not isinstance(payload, dict) or sorted(
+        _distribution_fields(row)[:2] for row in payload["dependencies"]
+    ) != sorted(expected):
+        raise ValueError(_UV_COVERAGE_ERROR)
+    if (result.returncode == 0) != (not findings):
+        raise ValueError(_DEPENDENCY_PROTOCOL_FAILURE)
+    return findings, count
+
+
+def _audit_owned_lock(
+    path: Path, source: str, *, npm_lock: bool
+) -> tuple[list[Finding], int] | None:
+    """Leave unknown lock formats explicitly unaudited rather than silently skipping them."""
+    if source == _AUTHWALL_LOCK:
+        return audit_authwall_lock(path)
+    if npm_lock:
+        return _npm_lock_audit(path, source)
+    return None
+
+
 def check_dependencies(names: Sequence[str]) -> tuple[list[Finding], int]:
     """Audit Python locks and npm lockfileVersion 3 graphs without installing them.
 
@@ -901,17 +983,15 @@ def check_dependencies(names: Sequence[str]) -> tuple[list[Finding], int]:
             )
             findings.extend(rows)
             count += scanned
-        elif npm_lock:
-            audited = _npm_lock_audit(actual, name)
+        else:
+            audited = _audit_owned_lock(actual, name, npm_lock=npm_lock)
             if audited is None:
-                findings.append(_unimplemented_lock_finding("DEPENDENCY_LOCK_UNAUDITED", name))
+                rule = "DEPENDENCY_LOCK_MISSING" if missing_lock else "DEPENDENCY_LOCK_UNAUDITED"
+                findings.append(_unimplemented_lock_finding(rule, name))
             else:
                 rows, scanned = audited
                 findings.extend(rows)
                 count += scanned
-        else:
-            rule = "DEPENDENCY_LOCK_MISSING" if missing_lock else "DEPENDENCY_LOCK_UNAUDITED"
-            findings.append(_unimplemented_lock_finding(rule, name))
     return findings, count
 
 
