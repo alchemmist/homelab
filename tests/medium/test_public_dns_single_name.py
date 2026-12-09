@@ -120,10 +120,11 @@ def test_same_summary_but_different_candidate_bytes_is_ambiguous(
     digest = hashlib.sha256(old.encode()).hexdigest()
 
     def render(
-        serial: int,
+        _serial: int,
+        _home_up: bool,
+        _vps_up: bool,
+        /,
         *,
-        home_up: bool,
-        vps_up: bool,
         monori_health: "tuple[bool, bool]",
         web_answers: "dict[str, str] | None" = None,
     ) -> str:
