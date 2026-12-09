@@ -6,3 +6,8 @@ def parent_owns_barrier(
 ) -> bool:
     """Report whether the pid owns the barrier advisory lock."""
     ...
+
+
+def verify_nl_writer_exit(receipt: dict[str, object]) -> None:
+    """Verify the NL writer container actually exited, not a projection."""
+    ...
