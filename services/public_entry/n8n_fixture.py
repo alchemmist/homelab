@@ -64,9 +64,7 @@ def render() -> "dict[str, object]":
         )
     )
     if (
-        hashlib.sha256(
-            json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
-        ).hexdigest()
+        hashlib.sha256(json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
         != "5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6"
     ):
         raise ValueError(DRIFT)
