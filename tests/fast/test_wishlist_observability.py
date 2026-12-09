@@ -19,7 +19,7 @@ class WishlistObservabilityTests(unittest.TestCase):
         values = yaml.safe_load((ROOT / "charts/wishlist/values.yaml").read_text())["observability"]
         assert values["metricsPort"] == METRICS_PORT
         assert values["clientSecret"] == "otel-app-tls-wishlist"
-        assert values["tracesEndpoint"] == "https://10.250.0.3:44318/v1/traces"
+        assert values["tracesEndpoint"] == "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces"
         deployment = (ROOT / "charts/wishlist/templates/deployment.yaml").read_text()
         for name in [
             "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
