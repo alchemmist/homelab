@@ -49,7 +49,7 @@ def issue(label, lifetime):
     )
     end = datetime.now(UTC) + timedelta(seconds=lifetime)
     Path("ext").write_text(
-        "basicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage="
+        "[leaf]\nbasicConstraints=CA:FALSE\nkeyUsage=digitalSignature\nextendedKeyUsage="
         + (
             "serverAuth\nsubjectAltName=DNS:" + NAME
             if label == "server"
@@ -58,18 +58,18 @@ def issue(label, lifetime):
         + "\n"
     )
     openssl(
-        "x509",
-        "-req",
+        "ca",
+        "-batch",
+        "-notext",
+        "-config",
+        "fixture-ca.cnf",
         "-in",
         label + ".csr",
-        "-CA",
-        "ca",
-        "-CAkey",
-        "ca.key",
-        "-CAcreateserial",
         "-extfile",
         "ext",
-        "-not_after",
+        "-extensions",
+        "leaf",
+        "-enddate",
         end.strftime("%Y%m%d%H%M%SZ"),
         "-out",
         label + ".crt",
@@ -131,6 +131,13 @@ def trial(template, gate, survivor):
         "-out",
         "ca",
     )
+    Path("fixture-ca.cnf").write_text(
+        "[ca]\ndefault_ca=issuer\n[issuer]\ndatabase=index\nserial=serial\n"
+        "new_certs_dir=.\ncertificate=ca\nprivate_key=ca.key\ndefault_md=sha256\n"
+        "policy=subject\n[subject]\ncommonName=supplied\n"
+    )
+    Path("index").touch()
+    Path("serial").write_text("01\n")
     for label in ("server", "user", "first"):
         issue(label, 120)
     srv = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -169,7 +176,7 @@ def trial(template, gate, survivor):
         Path("cfg").write_text(
             "\n".join(lines).replace(
                 "maxconn 256",
-                f"maxconn 256\n    stats socket {os.getcwd()}/stats-{label} level user",
+                f"maxconn 256\n    nbthread 1\n    stats socket {os.getcwd()}/stats-{label} level user",
             )
             + "\n"
         )
@@ -235,7 +242,7 @@ def trial(template, gate, survivor):
                     server_hostname=NAME,
                 ) as early:
                     ping(early)
-            except (ssl.SSLEOFError, ConnectionResetError):
+            except (ssl.SSLEOFError, ssl.SSLZeroReturnError, ConnectionResetError):
                 return
             raise RuntimeError("routed client before first readiness proof")
 
