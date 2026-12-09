@@ -325,6 +325,16 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the timer module must import timer_return lazily to avoid the module cycle
 # timer_return -> timer -> timer_return).
 "tools/watchdog/runtime/writer_timer.py" = ["C901", "PLC0415", "SLF001"]
+
+# The fresh-tunnel witness is the dual-protocol SSH forced command. The
+# single userspace AWG procedure is one sealed netns/UAPI sequence whose
+# steps all gate on the previous one (C901/PLR0915, same rationale as the
+# writer family); the main-loop except Exception deliberately folds every
+# probe failure into one syslog frame line so tool output never reaches
+# the receipt (BLE001); the function-local syslog/traceback imports keep
+# the deployed single-file seam import-light (PLC0415); the final
+# fresh-wg-awg-ok print is the reviewed ssh forced-command contract (T201).
+"tools/watchdog/runtime/fresh_tunnels.py" = ["C901", "PLR0915", "BLE001", "PLC0415", "T201"]
 "tools/watchdog/runtime/writer_once.py" = ["C901", "PLC0415"]
 # The return transfer keeps one ordered fail-stop procedure for the same
 # mutation-chain reason as the first-cycle driver; complexity mirrors the
