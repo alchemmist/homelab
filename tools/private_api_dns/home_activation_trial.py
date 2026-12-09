@@ -1,0 +1,243 @@
+"""One disposable Home loopback activation witness; no persistent proxy changes."""
+
+import argparse
+from contextlib import contextmanager
+import hashlib
+import http.client
+import secrets
+import ssl
+import csv
+import io
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import struct
+import subprocess
+import tempfile
+import time
+
+from proxy_leaf_attestation import checks
+
+SLOTS = ("socrat-0", "socrat-1", "socrat-5")
+
+
+@contextmanager
+def generation(
+    root, leaf, challenge, predecessor=None, bundle="readyz-client.pem", shadow=False
+):
+    port = 26444 if shadow else 26443
+    if not re.fullmatch("[a-f0-9]{32}", challenge):
+        raise ValueError("INVALID_CHALLENGE")
+    fragment = checks(leaf)
+    root = root.resolve(strict=True)
+    if root.stat().st_uid != os.getuid() or root.stat().st_mode & 0o077:
+        raise ValueError("PRIVATE_ROOT_REQUIRED")
+    with tempfile.TemporaryDirectory(dir=root) as work:
+        w = Path(work)
+        sock = w / ("s-" + challenge)
+        cfg = w / "cfg"
+        template = (root / "template").read_text()
+        lines = []
+        for line in template.splitlines():
+            if "bind {{" in line:
+                line = f"    bind 127.0.0.1:{port}"
+            if "unless { src {{" in line:
+                line = "    tcp-request connection reject unless { src 127.0.0.1/32 }"
+            if "    http-check send meth GET" in line:
+                lines.append(fragment)
+            lines.append(line)
+        content = (
+            "\n".join(lines)
+            .replace("/etc/private-api/readyz-client.pem", str(root / bundle))
+            .replace("/etc/private-api/", str(root) + "/")
+            .replace(
+                "maxconn 256",
+                f"maxconn 16\n    nbthread 1\n    stats socket {sock} level user",
+            )
+            + "\n"
+        )
+        if (
+            content.count(fragment) != 1
+            or content.count("    bind ") != 1
+            or f"    bind 127.0.0.1:{port}\n" not in content
+        ):
+            raise ValueError("UNEXPECTED_TRIAL_TEMPLATE")
+        cfg.write_text(content)
+        if predecessor is not None and predecessor.poll() is not None:
+            raise ValueError("TRIAL_PREDECESSOR_EXITED")
+        proc = subprocess.Popen(
+            ["haproxy", "-db", "-f", cfg]
+            + (["-sf", str(predecessor.pid)] if predecessor is not None else []),
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            end = time.monotonic() + 14
+            while time.monotonic() < end:
+                if proc.poll() is not None:
+                    raise ValueError("TRIAL_PROXY_EXITED")
+                try:
+                    with socket.socket(socket.AF_UNIX) as s:
+                        s.settimeout(2)
+                        s.connect(str(sock))
+                        pid, uid, _ = struct.unpack(
+                            "3i",
+                            s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12),
+                        )
+                        if (pid, uid) != (proc.pid, os.getuid()):
+                            raise ValueError("UNEXPECTED_SOCKET_OWNER")
+                        s.sendall(b"show stat\n")
+                        s.shutdown(socket.SHUT_WR)
+                        rows = [
+                            r
+                            for r in csv.DictReader(
+                                io.StringIO(s.makefile("r").read().removeprefix("# "))
+                            )
+                            if r["pxname"] == "socrat_api" and r["svname"] != "BACKEND"
+                        ]
+                        if (
+                            shadow
+                            and sorted(r["svname"] for r in rows) == sorted(SLOTS)
+                            and all(
+                                r["status"] == "DOWN" and r["check_status"] == "L7RSP"
+                                for r in rows
+                            )
+                        ):
+                            raise ValueError("SHADOW_RESPONSE_REJECTED")
+                        if sorted(r["svname"] for r in rows) == sorted(SLOTS) and all(
+                            (r["status"], r["check_status"], r["check_code"])
+                            == ("UP", "L7OK", "200")
+                            for r in rows
+                        ):
+                            break
+                except FileNotFoundError:
+                    pass
+                time.sleep(0.15)
+            else:
+                raise ValueError("FRESH_ATTESTED_CHECKS_NOT_READY")
+            pem = root / "readyz-client.pem"
+            host = "api.socrat.alchemmist.xyz"
+            out = subprocess.check_output(
+                [
+                    "curl",
+                    "-q",
+                    "--noproxy",
+                    "*",
+                    "-fsS",
+                    "--max-time",
+                    "4",
+                    "--cacert",
+                    root / "cluster-ca.pem",
+                    "--cert",
+                    pem,
+                    "--key",
+                    pem,
+                    "--resolve",
+                    f"{host}:{port}:127.0.0.1",
+                    f"https://{host}:{port}/readyz",
+                ]
+            )
+            if out != b"ok" or proc.poll() is not None:
+                raise ValueError("TRIAL_FRONTEND_NOT_READY")
+            yield (
+                proc,
+                {
+                    "generation": f"home-loopback:{challenge}:{proc.pid}",
+                    "challenge": challenge,
+                    "slots": {s: leaf for s in SLOTS},
+                },
+            )
+        finally:
+            proc.kill()
+            proc.wait()
+
+
+def observe(root, leaf, challenge, reload_trial=False, reject_shadow=False):
+    if reject_shadow and not reload_trial:
+        raise ValueError("REQUIRES_PREDECESSOR")
+    if not reload_trial:
+        with generation(root, leaf, challenge) as (_, proof):
+            return proof
+    # The predecessor must be our own child, never a caller-provided PID.
+    old = root / "trial-previous.pem"
+    old_leaf = hashlib.sha256(
+        ssl.PEM_cert_to_DER_cert(
+            old.read_text().split("-----END CERTIFICATE-----")[0]
+            + "-----END CERTIFICATE-----"
+        )
+    ).hexdigest()
+    if old_leaf == leaf:
+        raise ValueError("DISTINCT_LEAVES_REQUIRED")
+    with generation(root, old_leaf, secrets.token_hex(16), bundle=old.name) as (
+        first,
+        _,
+    ):
+        ctx = ssl.create_default_context(cafile=root / "cluster-ca.pem")
+        ctx.load_cert_chain(old)
+        with (
+            socket.create_connection(("127.0.0.1", 26443), timeout=4) as raw,
+            ctx.wrap_socket(raw, server_hostname="api.socrat.alchemmist.xyz") as held,
+        ):
+
+            def ping(stream=held):
+                stream.sendall(
+                    b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n"
+                )
+                reply = http.client.HTTPResponse(stream)
+                reply.begin()
+                if reply.status != 200 or reply.read() != b"ok":
+                    raise ValueError("HELD_STREAM_FAILED")
+
+            ping()
+            try:
+                with generation(
+                    root,
+                    leaf,
+                    secrets.token_hex(16),
+                    bundle=old.name if reject_shadow else "readyz-client.pem",
+                    shadow=True,
+                ):
+                    if reject_shadow:
+                        raise RuntimeError("WRONG_LEAF_UNEXPECTEDLY_ACCEPTED")
+            except ValueError as exc:
+                if not reject_shadow or str(exc) != "SHADOW_RESPONSE_REJECTED":
+                    raise
+                ping()
+                with (
+                    socket.create_connection(("127.0.0.1", 26443), timeout=4) as fresh,
+                    ctx.wrap_socket(
+                        fresh, server_hostname="api.socrat.alchemmist.xyz"
+                    ) as new,
+                ):
+                    ping(new)
+                if first.poll() is not None:
+                    raise ValueError("PREDECESSOR_EXITED")
+                return None
+            with generation(root, leaf, challenge, predecessor=first) as (_, proof):
+                ping()
+                held.close()
+                first.wait(timeout=8)
+                return proof
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("leaf")
+    parser.add_argument("challenge")
+    parser.add_argument("--reload-trial", action="store_true")
+    parser.add_argument("--reject-shadow", action="store_true")
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            observe(
+                args.root,
+                args.leaf,
+                args.challenge,
+                args.reload_trial,
+                args.reject_shadow,
+            )
+        )
+    )
