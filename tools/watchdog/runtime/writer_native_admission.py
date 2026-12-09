@@ -77,7 +77,7 @@ def admit(
         first = identity()
         native_fenced()
         verify_nl_writer_exit(old)
-        verify(old["uid"], *lock_pin)
+        verify(cast("str", old["uid"]), *lock_pin)
         native_fenced()
         if first != identity():
             refusal = "Native launcher changed during retirement checks"
@@ -156,7 +156,7 @@ def start_retired(
     commissioned(remaining)
     native_fenced()
     verify_nl_writer_exit(old)
-    verify(old["uid"], *lock_pin)
+    verify(cast("str", old["uid"]), *lock_pin)
     commissioned(remaining)
     parent = address.parent.lstat()
     if not stat.S_ISDIR(parent.st_mode) or parent.st_uid != 0 or parent.st_mode & 0o022:

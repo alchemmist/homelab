@@ -51,7 +51,7 @@ def resume(watchdog: "Watchdog", journal: Path, boot: str) -> "dict[str, object]
         raise RuntimeError(refusal)
     saved = cast("dict[str, object]", json.loads((journal / "accepted-owner").read_bytes()))
     owner: tuple[object, ...] = tuple(cast("list[object]", saved["owner"]))
-    old = saved["retired_uid"]
+    old = cast("str", saved["retired_uid"])
     accepted = cast(
         "dict[str, object]", json.loads((journal / "native-recovery-accepted").read_bytes())
     )

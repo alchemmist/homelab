@@ -1,0 +1,9 @@
+# Type stub for the watchdog runtime writer_cluster sibling.
+#
+# The watchdog runtime scripts import each other as flat top-level modules
+# (Python puts the script directory on sys.path); the mypy pass resolves the
+# same names from this stub directory. Signatures mirror the implementation.
+
+def query(*args: str) -> dict[str, object]: ...
+def container(pod: dict[str, object], uid: str, ready: bool = True) -> str: ...
+def identity(name: str, uid: str, pin: tuple[int, int]) -> tuple[str, str, int, str, int, int]: ...
