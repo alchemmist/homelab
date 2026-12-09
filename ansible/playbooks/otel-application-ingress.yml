@@ -45,7 +45,7 @@
         mode: "0700"
     - name: Verify the gateway Service address resolves through cluster DNS from the host
       ansible.builtin.command:
-        argv: [dig, '+time=2', '+tries=1', '+short', '@10.43.0.10',
+        argv: [dig, +time=2, +tries=1, +short, "@10.43.0.10",
                otel-trace-gateway.cattle-monitoring-system.svc.cluster.local, A]
       register: application_gateway_dns
       changed_when: false
