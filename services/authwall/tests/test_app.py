@@ -22,7 +22,6 @@ import threading
 import unittest
 import uuid
 from http import HTTPStatus
-from http.client import HTTPMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast, override
@@ -32,6 +31,7 @@ from PIL import Image
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from http.client import HTTPMessage
 
     class DbLike(Protocol):
         """Store surface the assertions read."""
