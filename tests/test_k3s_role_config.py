@@ -15,8 +15,13 @@ MODULE_PATH = (
     Path(__file__).resolve().parents[1] / "ansible/roles/k3s_role_rebalance/files/configure_role.py"
 )
 SPEC = importlib.util.spec_from_file_location("configure_role", MODULE_PATH)
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
+
+PRIVATE_FILE_MODE = 0o600
+AUTHENTICATION_FILE = "/etc/rancher/k3s/token"
 
 
 class RoleConfigTests(unittest.TestCase):
@@ -35,7 +40,7 @@ class RoleConfigTests(unittest.TestCase):
             node_ip="10.250.0.5",
             advertise_ip="10.250.0.5",
             server="https://10.250.0.1:6443",
-            token_file="/etc/rancher/k3s/token",
+            token_file=AUTHENTICATION_FILE,
             check=False,
         )
 
@@ -128,8 +133,8 @@ class RoleConfigTests(unittest.TestCase):
         first = MODULE.configure(self.args)
         backup = self.path.parent / first["backup"]
         assert backup.read_bytes() == original
-        assert stat.S_IMODE(backup.stat().st_mode) == 384
-        assert stat.S_IMODE(self.path.stat().st_mode) == 384
+        assert stat.S_IMODE(backup.stat().st_mode) == PRIVATE_FILE_MODE
+        assert stat.S_IMODE(self.path.stat().st_mode) == PRIVATE_FILE_MODE
         inode = self.path.stat().st_ino
         assert MODULE.configure(self.args) == {"changed": False, "backup": None}
         assert self.path.stat().st_ino == inode
@@ -160,7 +165,7 @@ class RoleConfigTests(unittest.TestCase):
         target = self.path.with_name("target.yaml")
         self.path.rename(target)
         self.path.symlink_to(target)
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="config must not be a symlink"):
             MODULE.configure(self.args)
 
 

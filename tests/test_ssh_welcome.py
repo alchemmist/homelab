@@ -5,12 +5,15 @@ import json
 import re
 import unittest
 from pathlib import Path
+from typing import override
 from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "welcome", ROOT / "ansible/roles/ssh_welcome/files/welcome.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 WELCOME = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(WELCOME)
 
@@ -18,6 +21,7 @@ SPEC.loader.exec_module(WELCOME)
 class WelcomeTests(unittest.TestCase):
     """Role labels, node links, and rendered text stay bounded and injectable-safe."""
 
+    @override
     def setUp(self) -> None:
         self.config = {
             "node": "socrat-3",
@@ -73,7 +77,10 @@ class WelcomeTests(unittest.TestCase):
         assert "This node is managed by the root user alchemmist." in " ".join(result.split())
         assert "anton.ingrish@gmail.com" in result
         assert "@alchemmist" in result
-        assert all(len(line) <= 50 for line in result.splitlines() if "\x1b" not in line)
+        terminal_line_limit = 50
+        assert all(
+            len(line) <= terminal_line_limit for line in result.splitlines() if "\x1b" not in line
+        )
 
     def test_default_terminal_output_has_visible_urls_without_osc8(self) -> None:
         """Verify default color output shows both URLs without OSC 8 links."""
@@ -90,7 +97,8 @@ class WelcomeTests(unittest.TestCase):
         assert plain.index("Description:") < plain.index("Monitoring:")
         assert plain.index("Monitoring:") < plain.index("Rancher:")
         assert plain.index("Rancher:") < plain.index("This node is managed")
-        assert all(len(line) <= 100 for line in plain.splitlines())
+        visible_line_limit = 100
+        assert all(len(line) <= visible_line_limit for line in plain.splitlines())
         assert "\x1b]8;" not in result
         assert "Admin:" not in result
         assert "see link below" not in result
@@ -101,7 +109,8 @@ class WelcomeTests(unittest.TestCase):
             self.config, self.portraits, [], width=180, color=False, hyperlinks=False
         )
         note = result[result.index("This node is managed") :].strip()
-        assert all(len(line) <= 76 for line in note.splitlines())
+        admin_note_line_limit = 76
+        assert all(len(line) <= admin_note_line_limit for line in note.splitlines())
         assert "More info about cluster on https://wiki.socrat.alchemmist.xyz/" in " ".join(
             note.split()
         )

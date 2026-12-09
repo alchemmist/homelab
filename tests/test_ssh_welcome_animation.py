@@ -7,6 +7,7 @@ import os
 import re
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -15,6 +16,8 @@ INFO_LINE_COUNT = 16
 SPEC = importlib.util.spec_from_file_location(
     "portrait_animation", ROOT / "ansible/roles/ssh_welcome/files/portrait_animation.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 ANIMATION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(ANIMATION)
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
@@ -23,6 +26,7 @@ ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 class AnimationTests(unittest.TestCase):
     """Check the SSH welcome animation rendering expectations."""
 
+    @override
     def setUp(self) -> None:
         self.sample = next(
             v
