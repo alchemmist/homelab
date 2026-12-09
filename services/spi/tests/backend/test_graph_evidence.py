@@ -127,7 +127,7 @@ class GraphEvidenceTests(unittest.TestCase):
         annotations["spi_graphs"] = annotation([graph(), graph(id="context", panel_id=13)])
         now = [0]
 
-        def render(*_args: object, **_kwargs: object) -> tuple[bytes, str]:
+        def render(*_args: object, **_kwargs: object) -> tuple[bytes, dict[str, object]]:
             """Advance the fake clock once per paid render call."""
             now[0] += 10
             return self.raw, validate_png(self.raw)
@@ -150,7 +150,7 @@ class GraphEvidenceTests(unittest.TestCase):
             with pytest.raises(GraphError):
                 graphs.read_artifact(ref)
         captured, _ = graphs.collect(self.event, self.client)
-        ref = captured[0]["reference"]
+        ref = cast("dict[str, str]", captured[0]["reference"])
         path = graphs.ARTIFACT_ROOT / ref["event_key"] / (ref["render_digest"] + ".png")
         path.unlink()
         path.symlink_to("/etc/passwd")
@@ -161,7 +161,7 @@ class GraphEvidenceTests(unittest.TestCase):
         """A tampered PNG fails the integrity check before any upload."""
         captured, missing = graphs.collect(self.event, self.client)
         bundle = graphs.attach(prepare_bundle(self.event, {}, []), captured, missing)
-        ref = captured[0]["reference"]
+        ref = cast("dict[str, str]", captured[0]["reference"])
         path = graphs.ARTIFACT_ROOT / ref["event_key"] / (ref["render_digest"] + ".png")
         path.write_bytes(b"not a png")
         with pytest.raises(Failure, match="STORAGE_INTEGRITY"):

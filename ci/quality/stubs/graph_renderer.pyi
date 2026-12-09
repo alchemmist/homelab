@@ -4,7 +4,6 @@ from collections.abc import Callable, Mapping
 
 MAX_REQUEST_BYTES: int
 
-
 class Renderer:
     def __init__(
         self,
@@ -14,7 +13,6 @@ class Renderer:
         clock: Callable[[], float] = ...,
         cache_bytes: int = ...,
     ) -> None: ...
-
     def render(
         self, request: Mapping[str, object], *, caller: str, seconds: float
     ) -> tuple[bytes, str]: ...
