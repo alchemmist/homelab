@@ -88,12 +88,12 @@ group; there is no guessed admin role or fake account provisioning.
 
 ## Reserved groups are not working B2C grants
 
-The current reserved groups include `app-n8n-user`,
+The current reserved groups include
 `app-rancher-user`, `app-argocd-viewer` and discovered NetBird/SPI/RustFS groups.
 They were created empty without new admission. Existing native staff permissions
 were not changed. Their contracts remain blocked:
 
-- n8n: no reviewed native OIDC/JIT integration. An IdP gate is not an n8n account.
+- n8n: `app-n8n-user` admits native OIDC sign-in. A native invitation is still required.
 - Harbor observer access remains gated (#134). The separate `app-harbor-user`
   group admits personal OIDC login only. On offboarding remove any native Harbor
   project grants separately; IdP removal alone does not revoke cached CLI access.

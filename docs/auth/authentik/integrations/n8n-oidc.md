@@ -1,6 +1,6 @@
 # n8n native OIDC (Authentik)
 
-Owner-scoped native OIDC login for [n8n](https://n8n.socrat.alchemmist.xyz/).
+Group-scoped native OIDC login for [n8n](https://n8n.socrat.alchemmist.xyz/).
 Identity is owned by `scripts/provision-n8n-oidc.py` — a scoped twin of
 `provision-openhands-oidc.py`; the iam rails, plan-hash approval and fresh
 encrypted identity backup receipt are shared with `spi-queue-oidc.py`.
@@ -11,7 +11,7 @@ encrypted identity backup receipt are shared with `spi-queue-oidc.py`.
   per-provider issuer `https://auth.socrat.alchemmist.xyz/application/o/n8n/`.
 - Redirect: `https://n8n.socrat.alchemmist.xyz/rest/sso/oidc/callback`. Strict match.
 - Scopes: `openid profile email`. No `groups` scope; n8n has no group roles here.
-- Admission: single owner-only binding to `homelab-owner`.
+- Admission: either `homelab-owner` or `app-n8n-user`.
 - **No JIT.** n8n accounts must already exist (created by native invitation in
   n8n itself); OIDC only replaces the password form for those accounts. This
   preserves the reviewed decision that the app group does not create accounts.
