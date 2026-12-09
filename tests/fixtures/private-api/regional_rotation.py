@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import hashlib
 import http.client
 import http.server
 import io
@@ -18,7 +19,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 NAME = "api.socrat.alchemmist.xyz"
-seen = set()
+observations = {}
+observation_lock = threading.Lock()
 health_allowed = {}
 unready = set()
 
@@ -42,7 +44,7 @@ def issue(label, lifetime):
         "ec_paramgen_curve:prime256v1",
         "-nodes",
         "-subj",
-        f"/CN={label}",
+        f"/CN={label if label in ('server', 'user') else 'socrat-api-readyz-fixture'}",
         "-keyout",
         label + ".key",
         "-out",
@@ -85,14 +87,13 @@ class Backend(http.server.BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
-        cn = dict(
-            entry
-            for group in self.connection.getpeercert()["subject"]
-            for entry in group
-        )["commonName"]
         if self.path == "/readyz":
             health_allowed[self.server.server_port].wait(8)
-        seen.add((self.server.server_port, cn))
+            fingerprint = hashlib.sha256(
+                self.connection.getpeercert(binary_form=True)
+            ).digest()
+            with observation_lock:
+                observations[(self.server.server_port, fingerprint)] = time.monotonic()
         self.send_response(
             503
             if self.path == "/readyz" and self.server.server_port in unready
@@ -133,7 +134,7 @@ def trial(template, gate, survivor):
         "ca",
     )
     Path("fixture-ca.cnf").write_text(
-        "[ca]\ndefault_ca=issuer\n[issuer]\ndatabase=index\nserial=serial\n"
+        "[ca]\ndefault_ca=issuer\n[issuer]\nunique_subject=no\ndatabase=index\nserial=serial\n"
         "new_certs_dir=.\ncertificate=ca\nprivate_key=ca.key\ndefault_md=sha256\n"
         "policy=subject\n[subject]\ncommonName=supplied\n"
     )
@@ -169,11 +170,27 @@ def trial(template, gate, survivor):
         )
     procs = []
 
-    def start(label):
+    started = {}
+
+    def fingerprint(label):
+        return hashlib.sha256(
+            ssl.PEM_cert_to_DER_cert(Path(label + ".crt").read_text())
+        ).digest()
+
+    def wire_reads(label, since):
+        leaf = fingerprint(label)
+        with observation_lock:
+            return all(observations.get((p, leaf), -1) >= since for p in ports)
+
+    def write_bundle(label):
         Path("next.pem").write_bytes(
             Path(label + ".crt").read_bytes() + Path(label + ".key").read_bytes()
         )
         os.replace("next.pem", "client.pem")
+
+    def start(label):
+        write_bundle(label)
+        started[label] = time.monotonic()
         Path("cfg").write_text(
             "\n".join(lines).replace(
                 "maxconn 256",
@@ -209,9 +226,7 @@ def trial(template, gate, survivor):
         end = time.monotonic() + 8
         while time.monotonic() < end:
             try:
-                if states(label) == [state] * 3 and all(
-                    (p, label) in seen for p in ports
-                ):
+                if states(label) == [state] * 3 and wire_reads(label, started[label]):
                     return
             except OSError:
                 pass
@@ -290,7 +305,21 @@ def trial(template, gate, survivor):
             socket.create_connection(("127.0.0.1", front), 2), server_hostname=NAME
         ) as held:
             ping(held)
-            expiry = issue("second", 12)
+            expiry = issue("second", 16)
+            assert fingerprint("first") != fingerprint("second")
+            write_bundle("second")
+            staged_at = time.monotonic()
+            deadline = staged_at + 4
+            while not wire_reads("first", staged_at) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            assert wire_reads("first", staged_at)
+            with observation_lock:
+                assert not any(
+                    (p, fingerprint("second")) in observations for p in ports
+                )
+            print(
+                "PEM replaced without reload: fresh checks on all slots still presented the old leaf"
+            )
             start("second")
             await_state("second", "UP")
             ping(held)
@@ -324,7 +353,7 @@ def trial(template, gate, survivor):
             with ThreadPoolExecutor(max_workers=1) as supervisor:
                 renewal = supervisor.submit(renew)
                 try:
-                    assert warning.wait(12) and time.time() < expiry
+                    assert warning.wait(16) and time.time() < expiry
                     assert fresh_backend() in ports
                     assert critical.wait(12)
                     await_state("second", "DOWN")
