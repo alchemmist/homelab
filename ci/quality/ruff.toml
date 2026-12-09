@@ -32,6 +32,31 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # rationale as the vm105 batch tests).
 "tests/test_nl_once_dispatch.py" = ["PLR0915"]
 
+# The English-UI micro-harness invokes the pinned repo-owned node scripts
+# (frontend/app.js, tests/ui_interactions.js) with the fixed "node"
+# interpreter; both argv vectors are Git-controlled test fixtures, so the
+# subprocess-bandit pair stays reviewed here instead of being re-audited
+# per call.
+"services/spi/tests/test_english_ui.py" = ["S603", "S607"]
+
+# The n8n sync tool IS the operator CLI for the reviewed localhost transport
+# (see the n8n_api module contract: explicit activation only); its single
+# print records the synced workflow id/name for the operator's shell log.
+"services/spi/integrations/n8n/sync_spi.py" = ["T201"]
+
+# Operator CLIs: the printed lines are the tool's shell output (scope grant,
+# preflight/diagnostic JSON), and the failure handler intentionally reports
+# any exception kind without echoing bodies or credential material.
+"services/spi/scripts/harbor_ci_auth.py" = ["BLE001", "T201", "TRY004"]
+# TLS routing probe: the private-socket hook pins each probe to one reviewed
+# address, and every failure kind is reported as diagnostic JSON on purpose.
+"services/spi/scripts/registry_tls_check.py" = ["BLE001", "T201"]
+# The suite runner prints its own native-image skip verdict to stderr.
+"services/spi/scripts/test_all.py" = ["T201"]
+# The PG runner seeds sys.path before importing the backend package, mirroring
+# the interpreter layout of the shipped native test suite.
+"services/spi/scripts/test_pg_store.py" = ["E402"]
+
 # The managed-catalog route() is the sealed reviewed workstream matcher: every
 # branch pins one bounded operational identity (label/scope substring sets),
 # and collapsing them behind a table would move the reviewed routing out of

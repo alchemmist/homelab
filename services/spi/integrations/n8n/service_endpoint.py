@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import cast
 
 CONTRACT = Path(__file__).with_name("worker-service.json")
+SERVICE_PORT = 8080
 PATHS = {
     "Claim Triage Job": "claim",
     "Match Open SPI": "match",
@@ -23,17 +24,18 @@ PATHS = {
 
 
 def validate_service(service: dict[str, object], contract: dict[str, object] | None = None) -> str:
+    """Fail unless the Service matches the pinned Git-owned VIP contract exactly."""
     c = contract or json.loads(CONTRACT.read_text())
     m = cast("dict[str, object]", service.get("metadata", {}))
     s = cast("dict[str, object]", service.get("spec", {}))
     ip = ipaddress.ip_address(cast("str", c["cluster_ip"]))
-    expected = [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": "http"}]
+    expected = [{"name": "http", "port": SERVICE_PORT, "protocol": "TCP", "targetPort": "http"}]
     if (
         c.get("contract") != 1
         or ip not in ipaddress.ip_network("10.43.0.0/16")
         or c.get("name") != "spi-triage"
         or c.get("namespace") != "automation"
-        or c.get("port") != 8080
+        or c.get("port") != SERVICE_PORT
         or any(m.get(k) != c[k] for k in ("namespace", "name", "uid"))
         or s.get("clusterIP") != str(ip)
         or s.get("type") != "ClusterIP"
@@ -46,6 +48,7 @@ def validate_service(service: dict[str, object], contract: dict[str, object] | N
 
 
 def validate_workflow(workflow: dict[str, object], base: str) -> bool:
+    """Fail unless each reviewed node posts to the pinned service URL."""
     nodes = {n["name"]: n for n in cast("list[dict[str, object]]", workflow["nodes"])}
     for name, path in PATHS.items():
         n = nodes[name]
