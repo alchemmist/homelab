@@ -574,3 +574,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # strict_guard forbids. The repository's own code has no A001 violation, so the
 # exception cannot mask a first-party builtin shadow.
 "ci/quality/stubs/PIL/Image/__init__.pyi" = ["A001", "A002"]
+# The leased-source responder is the operator-reviewed half of the private-API
+# DNS trial: both its subprocess surfaces are the fixed pinned seam of the
+# module. readback() runs the reviewed dig query against 127.0.0.1 only
+# (recorded in tests/fixtures/private-api-dns/trial.sh), and serve() replaces
+# the process via timeout+dnsmasq with the literal reviewed flag list, so
+# S603/S606/S607 stay per-file. The file lives in the tools/private_api_dns
+# namespace package on purpose (INP001), same as lease.py and shadow.py.
+"tools/private_api_dns/leased_source.py" = ["INP001", "S603", "S606", "S607"]
