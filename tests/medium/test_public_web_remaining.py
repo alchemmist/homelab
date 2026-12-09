@@ -6,7 +6,7 @@ import importlib.util
 import subprocess
 from pathlib import Path
 from types import ModuleType
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
 import pytest
 import yaml
@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def module(name: str, directory: str = "ansible/scripts") -> ModuleType:
     s = importlib.util.spec_from_file_location(name, ROOT / directory / f"{name}.py")
     assert s is not None
+    assert s.loader is not None
     m = importlib.util.module_from_spec(s)
     s.loader.exec_module(m)
     return m
@@ -49,7 +50,7 @@ def test_scoped_web_groups_create_no_users() -> None:
         ("children", ["inheritor"]),
     ],
 )
-def test_reject_foreign_or_privileged_web_group(field, value) -> None:
+def test_reject_foreign_or_privileged_web_group(field: str, value: object) -> None:
     m = module("public-web-role-groups")
     ops = m.plan([])
     ops[0][field] = value
@@ -103,8 +104,12 @@ def grafana() -> _Deployment:
         "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT": "true",
         "GF_AUTH_OAUTH_ALLOW_INSECURE_EMAIL_LOOKUP": "false",
         "GF_AUTH_GENERIC_OAUTH_AUTO_LOGIN": "false",
-        "GF_AUTH_GENERIC_OAUTH_ALLOWED_GROUPS": "homelab-owner homelab-observer homelab-platform-operator homelab-project-maintainer",
-        "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH": "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' || 'Viewer'",
+        "GF_AUTH_GENERIC_OAUTH_ALLOWED_GROUPS": (
+            "homelab-owner homelab-observer homelab-platform-operator homelab-project-maintainer"
+        ),
+        "GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH": (
+            "contains(groups[*], 'homelab-owner') && 'GrafanaAdmin' || 'Viewer'"
+        ),
         "GOMEMLIMIT": "1GiB",
     }
     env: list[_EnvVar] = [{"name": k, "value": v} for k, v in e.items()]
@@ -203,15 +208,22 @@ def render_status(*args: str) -> list[dict[str, object]]:
 def test_kuma_no_gitops_random_secret_by_default() -> None:
     docs = render_status()
     assert not any(x["kind"] == "Secret" for x in docs)
-    assert (
-        next(x for x in docs if x["kind"] == "Ingress")["spec"]["rules"][0]["http"]["paths"][0][
-            "backend"
-        ]["service"]["name"]
-        == "public-web-kuma-proxy"
-    )
+    ingress = next(x for x in docs if x["kind"] == "Ingress")
+    rules = cast("list[dict[str, object]]", cast("dict[str, object]", ingress["spec"])["rules"])
+    paths = cast("list[dict[str, object]]", cast("dict[str, object]", rules[0]["http"])["paths"])
+    backend = cast("dict[str, object]", paths[0]["backend"])
+    kuma_proxy = cast("str", cast("dict[str, object]", backend["service"])["name"])
+    assert kuma_proxy == "public-web-kuma-proxy"
     deployments = [x for x in docs if x["kind"] == "Deployment"]
-    assert len(deployments) == 2
-    assert {x["metadata"]["name"]: x["spec"]["replicas"] for x in deployments} == {
+    status_deployments = 2
+    assert len(deployments) == status_deployments
+    replicas: dict[str, object] = {
+        cast("str", cast("dict[str, object]", x["metadata"])["name"]): cast(
+            "dict[str, object]", x["spec"]
+        )["replicas"]
+        for x in deployments
+    }
+    assert replicas == {
         "gatus": 1,
         "public-web-kuma-proxy": 1,
     }
@@ -250,7 +262,8 @@ def test_retired_bootstrap_cannot_provision_a_database_or_account() -> None:
 def test_dns_cleanup_only_owned_files_and_no_global_flush_or_vpn_commands() -> None:
     text = (ROOT / "scripts/macos-public-dns-cleanup.py").read_text()
     m = module("macos-public-dns-cleanup", "scripts")
-    assert len(m.DOMAINS) == 12
+    domains_count = 12
+    assert len(m.DOMAINS) == domains_count
     assert all(x.endswith(".alchemmist.xyz") for x in m.DOMAINS)
     for forbidden in [
         "dscacheutil",
