@@ -96,7 +96,10 @@ Harbor credential.
 2. After private readiness, point the Kosm Application at
    [the activation overlay](../kosm-active). It adds the wildcard Certificate
    and API Ingress, enables the API, and selects the shared certificate for
-   application Ingresses.
+   application Ingresses. Use this same overlay switch to reactivate after
+   deactivation. Argo CD recreates `Ingress/kosm-public-api` from the
+   activation overlay when it syncs. Wait for the activation revision to
+   sync and confirm the Ingress exists in `kosm-test` before proceeding.
 3. Stage the shared-entry Application using
    [the suffix routing overlay](../public-web/kosm-stage). It sends the
    one-label SNI suffix from the shared entrance to the existing k3s Traefik
