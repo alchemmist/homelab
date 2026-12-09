@@ -17,16 +17,29 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Protocol, cast, override
 
 from card_correlation import record_receipt
-from core import (
-    MODEL_RETRY,
-    OWNER_CONTEXT,
-    PATIENT_TRANSIENT,
-    Failure,
-    Store,
-    digest,
-    normalize,
-    render,
-)
+
+if TYPE_CHECKING:
+    from services.spi.backend.core import (
+        MODEL_RETRY,
+        OWNER_CONTEXT,
+        PATIENT_TRANSIENT,
+        Failure,
+        Store,
+        digest,
+        normalize,
+        render,
+    )
+else:
+    from core import (
+        MODEL_RETRY,
+        OWNER_CONTEXT,
+        PATIENT_TRANSIENT,
+        Failure,
+        Store,
+        digest,
+        normalize,
+        render,
+    )
 from dispatcher import Dispatcher
 from evidence_bundle import (
     index_markdown,
@@ -35,7 +48,17 @@ from evidence_bundle import (
     storage_objects,
 )
 from grafana_links import repair_markdown_links
-from integrations import HTTP, REQUEST_DEADLINE, Evidence, GitHub, Model
+
+if TYPE_CHECKING:
+    from services.spi.backend.integrations import (
+        HTTP,
+        REQUEST_DEADLINE,
+        Evidence,
+        GitHub,
+        Model,
+    )
+else:
+    from integrations import HTTP, REQUEST_DEADLINE, Evidence, GitHub, Model
 from s3_evidence import StorageConflict, StoragePermanent, StorageTransient
 from storage_runtime import load_storage
 from telegram_delivery import Delivery
@@ -47,7 +70,9 @@ if TYPE_CHECKING:
     from io import BufferedReader
     from socket import socket
 
-    from managed_catalog import ManagedCatalog
+    from core import Store as ChartStore
+
+    from services.spi.backend.managed_catalog import ManagedCatalog
 
 RUN_DEADLINE_SECONDS = 1800.0
 MAX_BODY_BYTES = 512_000
@@ -591,9 +616,13 @@ class Engine:
         if not intent:
             self.store.snapshot_guard(key)
         if self.catalog and name != "match" and not record.get("catalog_route") and not intent:
-            previous = (record.get("report") or {}).get("issue_number", 0)
+            previous = cast(
+                "int", cast("dict[str, object]", record.get("report") or {}).get("issue_number", 0)
+            )
             record["catalog_route"] = self.catalog.route(event, previous=previous)
-            self.catalog.issue(self.github, record["catalog_route"])
+            self.catalog.issue(
+                cast("GitHubApi", self.github), cast("dict[str, object]", record["catalog_route"])
+            )
         if name == "match":
             self._run_match(key, record, event, resolved=resolved)
         elif name == "collect":
@@ -620,7 +649,7 @@ class Engine:
         """
         if resolved:
             record["resolved_issue"] = self.store.episode_issue(str(event["episode"]))
-            catalog = cast("ManagedCatalog | None", self.catalog)
+            catalog = self.catalog
             if catalog and record["resolved_issue"] in catalog.aliases:
                 record["catalog_route"] = catalog.route(event, previous=record["resolved_issue"])
                 record["resolved_issue"] = cast("dict[str, object]", record["catalog_route"])[
@@ -629,10 +658,10 @@ class Engine:
             if self.delivery is not None and not bool(record["resolved_issue"]):
                 record["analyze_recovery"] = True
         if not resolved or bool(record.get("analyze_recovery")):
-            catalog = cast("ManagedCatalog | None", self.catalog)
+            catalog = self.catalog
             if catalog:
                 route = catalog.route(event)
-                candidate = catalog.issue(self.github, route)
+                candidate = catalog.issue(cast("GitHubApi", self.github), route)
                 record["catalog_route"] = route
                 record["match"] = {
                     "decision": {
@@ -720,9 +749,9 @@ class Engine:
         """
         github = cast("GitHubApi", self.github)
         if not resolved or bool(record.get("analyze_recovery")):
-            catalog = cast("ManagedCatalog | None", self.catalog)
+            catalog = self.catalog
             if catalog and record.get("catalog_route"):
-                catalog.issue(self.github, record["catalog_route"])
+                catalog.issue(github, cast("dict[str, object]", record["catalog_route"]))
             elif not intent and github.open_signature() != record["open_signature"]:
                 self.invalidate_snapshot(key, record, self.store.get(key))
             record["report"] = cast("ModelApi", self.model).analyze(
@@ -738,7 +767,7 @@ class Engine:
             ):
                 record["catalog_original_route"] = record["catalog_route"]
                 record["catalog_route"] = catalog.route(
-                    event, previous=catalog.topics["review"]["issue"]
+                    event, previous=cast("int", catalog.topics["review"]["issue"])
                 )
 
     def _publish_targets(
@@ -757,9 +786,9 @@ class Engine:
             if not bool(number):
                 self.store.save(key, 4, record, state="complete", issue=0)
                 return {"job_id": key, "status": "resolved_without_open_spi"}
-            catalog = cast("ManagedCatalog | None", self.catalog)
+            catalog = self.catalog
             if catalog and record.get("catalog_route"):
-                catalog.issue(self.github, record["catalog_route"])
+                catalog.issue(github, cast("dict[str, object]", record["catalog_route"]))
             existing = github.request("GET", "/issues/" + str(number))
             if existing.get("state") != "open":
                 self.store.save(key, 4, record, state="complete", issue=number or 0)
@@ -775,12 +804,13 @@ class Engine:
             )
             return title, body, number
         github = cast("GitHubApi", self.github)
-        catalog = cast("ManagedCatalog | None", self.catalog)
+        catalog = self.catalog
         if catalog and record.get("catalog_route"):
-            catalog.issue(self.github, record["catalog_route"])
+            route = cast("dict[str, object]", record["catalog_route"])
+            catalog.issue(github, route)
             title, body = render(cast("dict[str, object]", record["report"]), event)
             report = cast("dict[str, object]", record["report"])
-            body = catalog.banner(record["catalog_route"], report["issue_number"]) + body
+            body = catalog.banner(route, cast("int", report["issue_number"])) + body
             number = cast("dict[str, object]", record["catalog_route"])["issue"]
             return title, body, number
         issues = github.snapshot()
@@ -885,9 +915,12 @@ class Engine:
         if record["publication_backend"] == "s3":
             objects = self.upload_evidence(key, record)
             if not resolved or bool(record.get("analyze_recovery")):
-                catalog = cast("ManagedCatalog | None", self.catalog)
+                catalog = self.catalog
                 if catalog and record.get("catalog_route"):
-                    catalog.issue(self.github, record["catalog_route"])
+                    catalog.issue(
+                        cast("GitHubApi", self.github),
+                        cast("dict[str, object]", record["catalog_route"]),
+                    )
                 else:
                     github = cast("GitHubApi", self.github)
                     issues = github.snapshot()
@@ -1186,7 +1219,9 @@ class Worker(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     """Authenticated worker request handler."""
 
-    server: Worker
+    def context_of(self) -> WorkerContext:
+        """Return the shared worker context of the bound server."""
+        return cast("Worker", self.server).context
 
     @override
     def log_message(self, format: str, *args: object) -> None:
@@ -1214,7 +1249,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_metrics(self) -> None:
         """Render the reviewed queue and dispatch gauges."""
-        context = self.server.context
+        context = self.context_of()
         healthy = context.store.health()
         lines = ["# TYPE socrat_spi_jobs gauge"]
         lines.extend(
@@ -1252,7 +1287,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             self.post_queue_admin()
             return
-        headers = cast("Message", self.headers)
+        headers = self.headers
         if not hmac.compare_digest(headers.get("X-Worker-Token", ""), os.environ["WORKER_TOKEN"]):
             self.send(403, {"code": "FORBIDDEN"})
             return
@@ -1277,7 +1312,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {"code": "INTERNAL_ERROR"})
             return
         finally:
-            self.server.context.dispatcher.signal()
+            self.context_of().dispatcher.signal()
         if result is None:
             self.send(404, {"code": "NOT_FOUND"})
             return
@@ -1298,13 +1333,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_queue_admin(self) -> None:
         """Serve the token-gated queue administration endpoints."""
-        context = self.server.context
+        context = self.context_of()
         authorized_call = context.authorized_call
         panel = context.admin
         if (
             panel is None
             or authorized_call is None
-            or not authorized_call(cast("Message", self.headers), context.queue_token)
+            or not authorized_call(self.headers, context.queue_token)
         ):
             self.send(403, {"code": "FORBIDDEN"})
             return
@@ -1334,7 +1369,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_route(self, data: dict[str, object], *, opted: bool) -> dict[str, object] | None:
         """Route one authenticated stage request; None selects the 404."""
-        context = self.server.context
+        context = self.context_of()
         if self.path == "/enqueue":
             return context.store.enqueue(normalize(data))
         if self.path == "/enqueue-group":
@@ -1349,7 +1384,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_enqueue_group(self, data: dict[str, object]) -> dict[str, object]:
         """Enqueue one bounded alert group as separate events."""
-        context = self.server.context
+        context = self.context_of()
         alerts = data.get("alerts")
         if not isinstance(alerts, list) or not 0 < len(alerts) <= MAX_ALERT_GROUP:
             msg = "INVALID_ALERT_GROUP"
@@ -1366,8 +1401,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_telegram_receipt(self, data: dict[str, object]) -> dict[str, object]:
         """Record one reviewed external card receipt."""
-        context = self.server.context
-        result = record_receipt(context.store, data)
+        context = self.context_of()
+        result = record_receipt(cast("ChartStore", context.store), data)
         receipt = data.get("receipt")
         if isinstance(receipt, dict) and not bool(receipt.get("error")):
             context.delivery.receipt({"episode": result["episode"]}, receipt)
@@ -1375,7 +1410,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_claim(self, data: dict[str, object], *, opted: bool) -> dict[str, object]:
         """Claim one durable wait replay or the next queue item."""
-        context = self.server.context
+        context = self.context_of()
         claimed = context.engine.claim(data if opted else None)
         healthy = context.store.health()
         log_event(
@@ -1395,7 +1430,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             msg = "INVALID_JOB_ID"
             raise Failure(msg)
-        engine = self.server.context.engine
+        engine = self.context_of().engine
         if opted:
             return engine.run_v1(self.path[1:], data)
         return engine.run(self.path[1:], key)
@@ -1435,7 +1470,7 @@ def serve() -> None:
         os.environ.get("SPI_DATABASE", "/data/spi.sqlite"),
         minute_token_limit=int(os.environ.get("SPI_LLM_MINUTE_TOKENS", "30000")),
     )
-    model.store = store
+    model.store = cast("ChartStore", store)
     admin: QueueAdminApi | None = None
     queue_token = ""
     authorized_call: Callable[[Message, str], bool] | None = None
@@ -1449,7 +1484,7 @@ def serve() -> None:
         if len(queue_token) < MIN_QUEUE_TOKEN_CHARS:
             msg = "QUEUE_ADMIN_TOKEN_REQUIRED"
             raise RuntimeError(msg)
-        admin_factory: QueueAdminFactory = QueueAdmin
+        admin_factory = cast("QueueAdminFactory", QueueAdmin)
         admin = admin_factory(store)
         authorized_call = queue_authorized
     recovered = store.recover_on_start()
@@ -1461,7 +1496,7 @@ def serve() -> None:
     )
     delivery_factory = cast("DeliveryApi", delivery)
     token_file = os.environ.get("GITHUB_TOKEN_FILE", "/github/token")
-    from managed_catalog import ManagedCatalog
+    from services.spi.backend.managed_catalog import ManagedCatalog
 
     engine = Engine(
         store,
