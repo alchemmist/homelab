@@ -183,7 +183,7 @@
     "clientCertificateRequired": true,
     "tlsMinimumVersion": "1.3",
     "newMetricOrLogOwnership": false,
-    "singleGlobalSamplerEndpoint": "10.250.0.1:44317",
+    "singleGlobalSamplerEndpoint": "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317",
     "privacyBeforePersistentQueue": true,
     "persistentQueueBudgetBytes": 67108864,
     "serviceMemoryMaxBytes": 201326592,
