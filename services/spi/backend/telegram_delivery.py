@@ -1,8 +1,8 @@
 """Independent durable-link retry loop; only the native internal bot API is called.
 
-Constant semantics: ``BASE`` targets the exact mesh endpoint the worker
-NetworkPolicy allows — the bot runs on hostNetwork pinned to socrat-2, so no
-redirect may ever be followed with the token attached. ``BACKOFF_MAX_WAIT`` /
+Constant semantics: ``BASE`` targets the private Kubernetes Service. Its backing node
+is not part of the client contract. Neither environment proxies nor redirects
+may receive the internal token. ``BACKOFF_MAX_WAIT`` /
 ``BACKOFF_BASE`` / ``BACKOFF_SHIFT_CAP`` form the per-episode persisted backoff
 shared by card discovery and primary backfill. ``DISCOVERY_BUSY_WAIT`` /
 ``DISCOVERY_IDLE_WAIT`` / ``LOOP_*`` / ``RETRY_WAIT`` pace the worker loops:
@@ -22,7 +22,7 @@ from typing import IO, Protocol, cast
 
 from telegram_links import Links
 
-BASE = "http://10.250.0.2:8082"
+BASE = "http://socrat-bot.socrat-bot.svc:8080"
 CARDS_PATH_PREFIX = "/v1/cards"
 CARDS_LINKS_PATH = "/v1/cards/links"
 DEFAULT_TIMEOUT = 30
@@ -135,7 +135,8 @@ class Delivery:
             headers={HEADER_X_INTERNAL: self.token, CONTENT_TYPE_HEADER: CONTENT_TYPE_JSON},
         )
         try:
-            with urllib.request.build_opener(NoRedirect()).open(req, timeout=DEFAULT_TIMEOUT) as r:
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+            with opener.open(req, timeout=DEFAULT_TIMEOUT) as r:
                 raw = r.read(BODY_READ_LIMIT)
                 if len(raw) > BODY_SIZE_LIMIT:
                     msg = MSG_BOT_RESPONSE_LIMIT
