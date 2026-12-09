@@ -109,7 +109,10 @@ additional.extend(
     [
         "--tracing.serviceName=traefik",
         "--tracing.sampleRate=1.0",
-        "--tracing.otlp.grpc.endpoint=10.250.0.1:44317",
+        (
+            "--tracing.otlp.grpc.endpoint="
+            "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317"
+        ),
         "--tracing.otlp.grpc.tls.ca=/etc/otel-traces/ca.crt",
         "--tracing.otlp.grpc.tls.cert=/etc/otel-traces/tls.crt",
         "--tracing.otlp.grpc.tls.key=/etc/otel-traces/tls.key",
