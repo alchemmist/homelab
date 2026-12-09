@@ -154,8 +154,17 @@ def generation(
             proc.wait()
 
 
-def observe(root, leaf, challenge, reload_trial=False, reject_shadow=False):
-    if reject_shadow and not reload_trial:
+def observe(
+    root,
+    leaf,
+    challenge,
+    reload_trial=False,
+    reject_shadow=False,
+    crash_successor=False,
+):
+    if reject_shadow and crash_successor:
+        raise ValueError("ONE_FAULT_PER_TRIAL")
+    if (reject_shadow or crash_successor) and not reload_trial:
         raise ValueError("REQUIRES_PREDECESSOR")
     if not reload_trial:
         with generation(root, leaf, challenge) as (_, proof):
@@ -215,8 +224,30 @@ def observe(root, leaf, challenge, reload_trial=False, reject_shadow=False):
                 if first.poll() is not None:
                     raise ValueError("PREDECESSOR_EXITED")
                 return None
-            with generation(root, leaf, challenge, predecessor=first) as (_, proof):
+            with generation(root, leaf, challenge, predecessor=first) as (
+                successor,
+                proof,
+            ):
                 ping()
+                if crash_successor:
+                    # Only this disposable child, after its first successful serving read.
+                    successor.kill()
+                    successor.wait(timeout=4)
+                    ping()
+                    try:
+                        with socket.create_connection(("127.0.0.1", 26443), timeout=2):
+                            raise RuntimeError("EXPECTED_NO_NEW_LISTENER")
+                    except ConnectionRefusedError:
+                        pass
+                    # The draining predecessor is not a listener. Rebind the same port
+                    # with the prior leaf, requiring fresh attestation before recovery.
+                    with generation(
+                        root, old_leaf, secrets.token_hex(16), bundle=old.name
+                    ):
+                        ping()
+                        held.close()
+                        first.wait(timeout=8)
+                        return None
                 held.close()
                 first.wait(timeout=8)
                 return proof
@@ -229,6 +260,7 @@ if __name__ == "__main__":
     parser.add_argument("challenge")
     parser.add_argument("--reload-trial", action="store_true")
     parser.add_argument("--reject-shadow", action="store_true")
+    parser.add_argument("--crash-successor", action="store_true")
     args = parser.parse_args()
     print(
         json.dumps(
@@ -238,6 +270,7 @@ if __name__ == "__main__":
                 args.challenge,
                 args.reload_trial,
                 args.reject_shadow,
+                args.crash_successor,
             )
         )
     )
