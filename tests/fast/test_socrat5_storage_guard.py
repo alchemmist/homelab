@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import unittest
 from pathlib import Path
+from typing import override
 
 import pytest
 import yaml
@@ -12,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location(
     "guard", ROOT / "ansible/scripts/socrat5-storage-guard.py"
 )
+assert spec is not None
+assert spec.loader is not None
 g = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(g)
 
@@ -19,6 +22,7 @@ spec.loader.exec_module(g)
 class StorageGuardTests(unittest.TestCase):
     """Check the owned admission documents and worker bootstrap stay fail-closed."""
 
+    @override
     def setUp(self) -> None:
         self.docs = list(
             yaml.safe_load_all((ROOT / "deploy/admission/socrat5-local-storage.yaml").read_text())
@@ -43,21 +47,21 @@ class StorageGuardTests(unittest.TestCase):
         """Refuse a document whose owner label was removed."""
         p = copy.deepcopy(self.docs[0])
         p["metadata"]["labels"].clear()
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Foreign ownership"):
             g.validate_existing(self.docs[0], p)
 
     def test_narrowing_selector_drift_is_not_ignored(self) -> None:
         """Refuse a namespace selector that drops existing objects."""
         p = copy.deepcopy(self.docs[0])
         p["spec"]["matchConstraints"]["namespaceSelector"] = {"matchLabels": {"skip": "most"}}
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Admission guard drift"):
             g.validate_existing(self.docs[0], p)
 
     def test_weakened_binding_refused(self) -> None:
         """Refuse a binding that warns instead of denying."""
         p = copy.deepcopy(self.docs[1])
         p["spec"]["validationActions"] = ["Warn"]
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Admission guard drift"):
             g.validate_existing(self.docs[1], p)
 
     def test_existing_workers_keep_default_taint_template(self) -> None:
