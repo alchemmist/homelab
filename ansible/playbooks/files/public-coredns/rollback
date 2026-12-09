@@ -1,0 +1,19 @@
+#!/bin/sh
+set -eu
+state=/var/lib/public-dns-cutover
+cd "${state}"
+test -f prepared
+if ! command -v knotd >/dev/null; then
+    printf '%s\n' 'Restore the reviewed offline Knot package and configuration before rollback.' >&2
+    exit 1
+fi
+systemctl stop public-dns-refresh.timer
+systemctl start --wait public-dns-refresh.service || true
+systemctl disable --now public-coredns.service
+install -o root -g root -m 0755 refresh.before /usr/local/libexec/public-dns-refresh
+install -o root -g root -m 0644 refresh-unit.before /etc/systemd/system/public-dns-refresh.service
+systemctl daemon-reload
+systemctl start public-dns-refresh.service
+systemctl enable --now knot.service
+systemctl start public-dns-refresh.timer
+systemctl is-active --quiet knot.service

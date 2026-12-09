@@ -76,6 +76,8 @@ def main() -> None:
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
+    if a.apply and Path("/etc/public-coredns/Corefile").exists():
+        raise SystemExit("Historical Knot renderer mutation is retired on CoreDNS writers")
     os.umask(0o077)
     require(
         message="Unsafe state directory",

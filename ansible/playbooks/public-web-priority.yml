@@ -59,7 +59,7 @@
         enabled: true
         state: started
 
-- name: Restore read-only priority consumers on existing Knot writers
+- name: Restore read-only priority consumers on existing authoritative DNS writers
   hosts: public_zone_writers
   tags: [writers]
   serial: 1
