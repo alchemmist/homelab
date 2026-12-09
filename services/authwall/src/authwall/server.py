@@ -356,15 +356,6 @@ def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
                 return
             self._json(404, {"error": "not found"})
 
-        def _upload(self, body: bytes) -> None:
-            """Accept multipart files and return their IDs before optimization completes."""
-            files = _files(body, self.headers.get("Content-Type", ""))
-            if not files:
-                self._json(400, {"error": "empty"})
-                return
-            ids = [app.accept_upload(name, raw) for name, raw in files]
-            self._json(202, {"ids": ids})
-
         def do_POST(self) -> None:
             """Handle uploads, with one stable internal callback for the active n8n workflow."""
             path = urlparse(self.path).path
@@ -413,7 +404,12 @@ def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
                 self._json(200, app.db.get(wallpaper_id))
                 return
             if path == PREFIX + "/api/upload":
-                self._upload(body)
+                files = _files(body, self.headers.get("Content-Type", ""))
+                if not files:
+                    self._json(400, {"error": "empty"})
+                    return
+                ids = [app.accept_upload(name, raw) for name, raw in files]
+                self._json(202, {"ids": ids})
                 return
             marker = PREFIX + "/api/items/"
             if path.startswith(marker) and path.endswith("/delete"):
