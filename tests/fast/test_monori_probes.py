@@ -23,7 +23,7 @@ probes by port name, not number.
 import pathlib
 import shutil
 import unittest
-from typing import Any
+from typing import ClassVar, cast, override
 
 import yaml
 
@@ -47,20 +47,34 @@ SERVICE_OWNERS = (
 )
 
 
+def _g(value: object) -> "dict[str, object]":
+    """Narrow one rendered manifest node to a mapping."""
+    return cast("dict[str, object]", value)
+
+
+def _l(value: object) -> "list[object]":
+    """Narrow one rendered manifest node to a list."""
+    return cast("list[object]", value)
+
+
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 class MonoriProbeTests(unittest.TestCase):
     """Every monori workload is probed, on a route its image really serves."""
 
+    rendered: ClassVar["dict[str, dict[str, dict[str, object]]]"]
+    mode_args: ClassVar["dict[str, list[str]]"]
+    values: ClassVar["dict[str, object]"]
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         """Render both deployment modes; the probe set must not depend on either."""
         helm = shutil.which("helm")
         assert helm is not None
-        cls.rendered: dict[str, dict[str, dict[str, Any]]] = {}
-        cls.mode_args: dict[str, list[str]] = {}
-        cls.values: dict[str, Any] = {}
+        cls.rendered = {}
+        cls.mode_args = {}
         with (ROOT / CHART / "values.yaml").open(encoding="utf-8") as handle:
-            cls.values = yaml.safe_load(handle)
+            cls.values = _g(yaml.safe_load(handle))
         for mode, overrides in (
             ("postgres", ["--set", "postgresEnabled=true"]),
             ("sqlite", ["--set", "postgresEnabled=false"]),
@@ -78,17 +92,20 @@ class MonoriProbeTests(unittest.TestCase):
                 ],
                 timeout=180,
             )
-            containers: dict[str, dict[str, Any]] = {}
+            containers: dict[str, dict[str, object]] = {}
             for document in yaml.safe_load_all(result.stdout):
                 if not isinstance(document, dict):
                     continue
                 if document.get("kind") != "Deployment":
                     continue
-                name = document["metadata"]["name"]
+                name = _g(document["metadata"])["name"]
                 if name not in WORKLOADS:
                     continue
-                for container in document["spec"]["template"]["spec"]["containers"]:
-                    containers[container["name"]] = container
+                spec = _g(document["spec"])
+                pod = _g(_g(spec["template"])["spec"])
+                for container in _l(pod["containers"]):
+                    node = _g(container)
+                    containers[str(node["name"])] = node
             cls.rendered[mode] = containers
 
     def test_all_three_workloads_render(self) -> None:
@@ -127,11 +144,11 @@ class MonoriProbeTests(unittest.TestCase):
         image_bound_port = {"front": 8000, "back": 8000, "sync": 8010}
         for mode, containers in self.rendered.items():
             for name, container in containers.items():
-                port_entries = container.get("ports", [])
-                numbers = {p.get("containerPort") for p in port_entries}
-                names = {p.get("name") for p in port_entries if p.get("name")}
+                port_entries = _l(container.get("ports") or [])
+                numbers = {cast("int", _g(entry).get("containerPort")) for entry in port_entries}
+                names = {str(_g(entry)["name"]) for entry in port_entries if _g(entry).get("name")}
                 for kind in PROBES:
-                    target = self.probe_port(container[kind])
+                    target = self.probe_port(_g(container[kind]))
                     ok = target in numbers or (isinstance(target, str) and target in names)
                     assert ok, (
                         f"{mode}/{name} {kind} probes {target!r}, "
@@ -147,9 +164,9 @@ class MonoriProbeTests(unittest.TestCase):
                             f"not declared as a port name in {sorted(names)}"
                         )
                         declared_number = next(
-                            p.get("containerPort")
-                            for p in port_entries
-                            if p.get("name") == target
+                            _g(entry).get("containerPort")
+                            for entry in port_entries
+                            if _g(entry).get("name") == target
                         )
                         assert declared_number == image_bound_port[name], (
                             f"{mode}/front {kind} resolves {target!r} to "
@@ -163,11 +180,11 @@ class MonoriProbeTests(unittest.TestCase):
                         )
 
     @staticmethod
-    def probe_port(probe: dict[str, Any]) -> int | str | None:
+    def probe_port(probe: "dict[str, object]") -> "int | str | None":
         """Read the port a probe targets, for either probe style."""
         for handler in ("httpGet", "tcpSocket"):
             if handler in probe:
-                port = probe[handler]["port"]
+                port = _g(probe[handler])["port"]
                 assert isinstance(port, (int, str))
                 return port
         return None
@@ -180,8 +197,8 @@ class MonoriProbeTests(unittest.TestCase):
         also be non-empty, not merely equal to themselves.
         """
         expected = {
-            "sync": self.values["syncHealthPath"],
-            "back": self.values["backHealthPath"],
+            "sync": cast("str", self.values["syncHealthPath"]),
+            "back": cast("str", self.values["backHealthPath"]),
         }
         for name, path in expected.items():
             assert path, f"{name}HealthPath is empty"
@@ -189,11 +206,11 @@ class MonoriProbeTests(unittest.TestCase):
         for mode, containers in self.rendered.items():
             for name, path in expected.items():
                 for kind in PROBES:
-                    probe = containers[name][kind]
+                    probe = _g(containers[name][kind])
                     assert "httpGet" in probe, f"{mode}/{name} {kind} is not HTTP"
-                    assert probe["httpGet"]["path"] == path, (
-                        f"{mode}/{name} {kind} probes {probe['httpGet']['path']!r}, "
-                        f"values say {path!r}"
+                    handler = _g(probe["httpGet"])
+                    assert handler["path"] == path, (
+                        f"{mode}/{name} {kind} probes {handler['path']!r}, values say {path!r}"
                     )
 
     def test_backend_is_not_probed_through_a_database_route(self) -> None:
@@ -216,7 +233,8 @@ class MonoriProbeTests(unittest.TestCase):
         """
         for mode, containers in self.rendered.items():
             for kind in PROBES:
-                path = containers["back"][kind]["httpGet"]["path"]
+                probe = _g(containers["back"][kind])
+                path = cast("str", _g(probe["httpGet"])["path"])
                 assert not path.startswith("/api/"), (
                     f"{mode}/back {kind} probes {path}, which hits the database"
                 )
@@ -225,7 +243,7 @@ class MonoriProbeTests(unittest.TestCase):
         """Front answers GET / from a catch-all SPA fallback, so HTTP lies there."""
         for mode, containers in self.rendered.items():
             for kind in PROBES:
-                probe = containers["front"][kind]
+                probe = _g(containers["front"][kind])
                 assert "tcpSocket" in probe, (
                     f"{mode}/front {kind} became an HTTP probe; the front image "
                     "serves no health route and the SPA fallback would mask a "
@@ -244,12 +262,11 @@ class MonoriProbeTests(unittest.TestCase):
         """
         for mode, containers in self.rendered.items():
             for kind in PROBES:
-                probe = containers["front"][kind]
-                target = probe["tcpSocket"]["port"]
+                probe = _g(containers["front"][kind])
+                target = _g(probe["tcpSocket"])["port"]
                 declared = {
-                    p.get("name"): p.get("containerPort")
-                    for p in containers["front"].get("ports", [])
-                    if p.get("name")
+                    cast("str", _g(entry).get("name")): _g(entry).get("containerPort")
+                    for entry in _l(containers["front"].get("ports") or [])
                 }
                 assert target in declared, (
                     f"{mode}/front {kind} targets {target!r}, not declared as a "
@@ -271,9 +288,8 @@ class MonoriProbeTests(unittest.TestCase):
         """Faster liveness than readiness restarts on a transient stall."""
         for mode, containers in self.rendered.items():
             for name, container in containers.items():
-                assert (
-                    container["livenessProbe"]["periodSeconds"]
-                    >= container["readinessProbe"]["periodSeconds"]
+                assert cast("int", _g(container["livenessProbe"])["periodSeconds"]) >= cast(
+                    "int", _g(container["readinessProbe"])["periodSeconds"]
                 ), f"{mode}/{name} liveness polls faster than readiness"
 
     def test_service_wiring_still_resolves(self) -> None:
@@ -308,36 +324,36 @@ class MonoriProbeTests(unittest.TestCase):
                 for document in yaml.safe_load_all(result.stdout)
                 if isinstance(document, dict)
             ]
-            services: dict[str, Any] = {}
-            deployments: dict[str, Any] = {}
+            services: dict[str, object] = {}
+            deployments: dict[str, object] = {}
             for document in documents:
                 if document["kind"] == "Service":
-                    services[document["metadata"]["name"]] = document
+                    services[str(_g(document["metadata"])["name"])] = document
                 elif document["kind"] == "Deployment":
-                    deployments[document["metadata"]["name"]] = document
+                    deployments[str(_g(document["metadata"])["name"])] = document
 
             containers = self.rendered[mode]
             for service_name, deployment_name, container_name in SERVICE_OWNERS:
-                service = services[service_name]
-                deployment = deployments[deployment_name]
+                service = _g(services[service_name])
+                deployment = _g(deployments[deployment_name])
                 assert containers[container_name]["name"] == container_name
 
-                selector = service["spec"]["selector"]
-                labels = deployment["spec"]["template"]["metadata"]["labels"]
+                selector = _g(_g(service["spec"])["selector"])
+                labels = _g(_g(_g(_g(deployment["spec"])["template"])["metadata"])["labels"])
                 assert selector.items() <= labels.items(), (
                     f"{mode}: Service {service_name} selects {selector}, but "
                     f"{deployment_name} pods carry {labels}"
                 )
 
                 named = {
-                    port_entry["name"]
-                    for port_entry in containers[container_name].get("ports", [])
-                    if "name" in port_entry
+                    str(_g(entry)["name"])
+                    for entry in _l(containers[container_name].get("ports") or [])
+                    if "name" in _g(entry)
                 }
-                for port in service["spec"]["ports"]:
-                    assert port["targetPort"] in named, (
+                for port in _l(_g(service["spec"])["ports"]):
+                    assert _g(port)["targetPort"] in named, (
                         f"{mode}: Service {service_name} targets "
-                        f"{port['targetPort']!r}, container {container_name} "
+                        f"{_g(port)['targetPort']!r}, container {container_name} "
                         f"names {sorted(named)}"
                     )
 
@@ -369,24 +385,29 @@ class MonoriProbeTests(unittest.TestCase):
                 ],
                 timeout=180,
             )
-            services: dict[str, Any] = {}
-            containers: dict[str, Any] = {}
+            services: dict[str, object] = {}
+            containers: dict[str, object] = {}
             for document in yaml.safe_load_all(result.stdout):
                 if isinstance(document, dict) and document.get("kind") == "Service":
-                    services[document["metadata"]["name"]] = document
+                    services[str(_g(document["metadata"])["name"])] = document
                 elif isinstance(document, dict) and document.get("kind") == "Deployment":
-                    for c in document["spec"]["template"]["spec"]["containers"]:
-                        if c["name"] == "back":
-                            containers["back"] = c
+                    pod = _g(_g(_g(document["spec"])["template"])["spec"])
+                    for container in _l(pod["containers"]):
+                        node = _g(container)
+                        if node["name"] == "back":
+                            containers["back"] = node
             assert "back" in containers, (
                 f"{mode}: the render has no 'back' container, so this test "
                 "cannot check MONORI_SYNC_URL"
             )
-            assert services["monori-sync"]["spec"]["ports"][0]["port"] == port, (
+            sync_service = _g(services["monori-sync"])
+            sync_ports = _l(_g(sync_service["spec"])["ports"])
+            assert _g(sync_ports[0])["port"] == port, (
                 f"{mode}: monori-sync Service port does not follow syncHealthPort={port}"
             )
+            env = _l(_g(containers["back"])["env"])
             url = next(
-                e["value"] for e in containers["back"]["env"] if e["name"] == "MONORI_SYNC_URL"
+                _g(entry)["value"] for entry in env if _g(entry)["name"] == "MONORI_SYNC_URL"
             )
             assert url == f"http://monori-sync:{port}", (
                 f"{mode}: MONORI_SYNC_URL {url!r} does not follow syncHealthPort={port}"
