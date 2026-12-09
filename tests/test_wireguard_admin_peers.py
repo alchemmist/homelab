@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 TEMPLATE_DIR = Path(__file__).resolve().parents[1] / "ansible/roles/wireguard_socrat/templates"
 TASKS = TEMPLATE_DIR.parent / "tasks/main.yml"
@@ -14,6 +15,7 @@ TASKS = TEMPLATE_DIR.parent / "tasks/main.yml"
 class WireGuardTemplateTests(unittest.TestCase):
     """Tests for WireGuardTemplateTests."""
 
+    @override
     def setUp(self) -> None:
         if shutil.which("ansible-playbook") is None:
             self.skipTest("ansible-playbook is unavailable")
@@ -31,7 +33,13 @@ class WireGuardTemplateTests(unittest.TestCase):
             },
         }
 
-    def render(self, host, clients=None, nodes=None, peer_endpoints=None) -> str:
+    def render(
+        self,
+        host: str,
+        clients: "dict[str, dict[str, str]] | None" = None,
+        nodes: "dict[str, dict[str, str]] | None" = None,
+        peer_endpoints: "dict[str, dict[str, str]] | None" = None,
+    ) -> str:
         variables = {
             "inventory_hostname": host,
             "wg_socrat_nodes": nodes or self.nodes,
@@ -43,8 +51,8 @@ class WireGuardTemplateTests(unittest.TestCase):
             "wg_socrat_keepalive": 25,
             "wg_socrat_private_key": "private",
         }
-        with tempfile.TemporaryDirectory() as directory:
-            directory = Path(directory)
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
             playbook = directory / "render.yml"
             variables_file = directory / "vars.json"
             output = directory / "wg-socrat.conf"
@@ -102,10 +110,11 @@ class WireGuardTemplateTests(unittest.TestCase):
         assert tasks.index(
             "Verify selected wg-socrat public key before applying changes"
         ) < tasks.index("Render wg-socrat config")
-        assert (
-            "wg_socrat_derived_public_key.stdout | trim == wg_socrat_nodes[inventory_hostname].public_key"
-            in tasks
+        selected_key_check = (
+            "wg_socrat_derived_public_key.stdout | trim"
+            " == wg_socrat_nodes[inventory_hostname].public_key"
         )
+        assert selected_key_check in tasks
         generation = tasks[
             tasks.index("Generate wg-socrat private key if missing") : tasks.index(
                 "Store wg-socrat private key fact"
