@@ -72,12 +72,7 @@
     {
       "application": "kosm",
       "decision": "own-app-no-new-wrapper",
-      "reason": "The sandbox has a native authenticated CLI and API. Argo CD covers installation state; no separate agent connector is needed."
-    },
-    {
-      "application": "kosm-buildkit",
-      "decision": "infrastructure-covered",
-      "reason": "Private image-building infrastructure for Kosm. Use read-only Argo CD state and existing cluster telemetry."
+      "reason": "The sandbox has a native authenticated CLI and API. The kosm Argo CD Application covers the API, controller and private BuildKit worker; no separate agent connector is needed."
     },
     {
       "application": "img-proxy",

@@ -1,8 +1,8 @@
 # Kosm sandbox
 
-Argo CD manages the controller and API in `kosm-test`. The separate
-`kosm-buildkit` Argo CD Application manages a rootless BuildKit Deployment in
-the same namespace. Kubernetes schedules the worker on an amd64 node.
+The `kosm` Argo CD Application manages the controller, API and rootless
+BuildKit worker in `kosm-test`. The worker manifests live in
+[`deploy/kosm-buildkit`](../kosm-buildkit) and are included in both overlays. Kubernetes schedules the worker on an amd64 node.
 The worker uses bounded resources and an ephemeral build cache.
 
 BuildKit uses an internal ClusterIP Service. The network policy allows
