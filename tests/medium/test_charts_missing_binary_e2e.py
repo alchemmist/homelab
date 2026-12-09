@@ -21,6 +21,13 @@ def test_manifest_preflight_preserves_full_report(tmp_path: Path) -> None:
         pytest.skip("manifest tools unavailable")
     checkout = tmp_path / "checkout"
     subprocess.run(["git", "clone", "--quiet", "--local", str(ROOT), str(checkout)], check=True)
+    changes = subprocess.check_output(
+        ["git", "diff", "--binary", "--no-ext-diff", "HEAD", "--"], cwd=ROOT
+    )
+    if changes:
+        subprocess.run(
+            ["git", "apply", "--index", "--binary", "-"], cwd=checkout, input=changes, check=True
+        )
     env = {"PATH": search, "HOME": str(tmp_path)}
     reference = tmp_path / "reference.json"
     direct = subprocess.run(
