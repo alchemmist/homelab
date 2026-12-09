@@ -26,7 +26,7 @@ SLOTS = ("socrat-0", "socrat-1", "socrat-5")
 class UnitProcess:
     """Transient user unit, bounded even if the SSH observer disappears."""
 
-    def __init__(self, root, cfg, challenge):
+    def __init__(self, root, cfg, challenge, restart=False):
         self.unit = "private-api-home-trial-" + challenge + ".service"
         self.ctl = ["systemctl", "--user"]
         subprocess.run(
@@ -40,7 +40,10 @@ class UnitProcess:
                 "--property=Type=exec",
                 "--property=RuntimeMaxSec=45",
                 "--property=TimeoutStopSec=3",
-                "--property=Restart=no",
+                "--property=Restart=" + ("on-failure" if restart else "no"),
+                "--property=RestartSec=1",
+                "--property=StartLimitIntervalSec=5min",
+                "--property=StartLimitBurst=2",
                 f"--property=ExecStartPre=/usr/bin/python3 -I {root}/recovery_start.py {root} home",
                 f"--setenv=LD_LIBRARY_PATH={root}/pkg/usr/lib/x86_64-linux-gnu",
                 root / "pkg/usr/sbin/haproxy",
@@ -58,6 +61,30 @@ class UnitProcess:
         except BaseException:
             self.kill()
             raise
+
+    def crash_and_wait(self):
+        old = self.pid
+        if self.main_pid() != old:
+            raise ValueError("UNIT_PID_DRIFT")
+        subprocess.run(
+            self.ctl + ["kill", "--kill-whom=main", "--signal=SIGKILL", self.unit],
+            check=True,
+            timeout=4,
+        )
+        until = time.monotonic() + 15
+        while time.monotonic() < until:
+            new = self.main_pid()
+            if new > 1 and new != old:
+                count = subprocess.check_output(
+                    self.ctl + ["show", "-p", "NRestarts", "--value", self.unit],
+                    timeout=4,
+                ).strip()
+                if count != b"1":
+                    raise ValueError("UNEXPECTED_RESTART_COUNT")
+                self.pid = new
+                return
+            time.sleep(0.15)
+        raise ValueError("AUTOMATIC_RESTART_MISSING")
 
     def main_pid(self):
         return int(
@@ -85,6 +112,7 @@ def generation(
     bundle="readyz-client.pem",
     shadow=False,
     systemd=False,
+    restart=False,
 ):
     port = 26444 if shadow else 26443
     if not re.fullmatch("[a-f0-9]{32}", challenge):
@@ -131,7 +159,7 @@ def generation(
         ):
             raise ValueError("EXPECTED_CANONICAL_UNIT_TRIAL")
         proc = (
-            UnitProcess(root, cfg, challenge)
+            UnitProcess(root, cfg, challenge, restart)
             if systemd
             else subprocess.Popen(
                 ["haproxy", "-db", "-f", cfg]
@@ -141,73 +169,103 @@ def generation(
             )
         )
         try:
-            end = time.monotonic() + 14
-            while time.monotonic() < end:
-                if proc.poll() is not None:
-                    raise ValueError("TRIAL_PROXY_EXITED")
-                try:
-                    with socket.socket(socket.AF_UNIX) as s:
-                        s.settimeout(2)
-                        s.connect(str(sock))
-                        pid, uid, _ = struct.unpack(
-                            "3i",
-                            s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12),
-                        )
-                        if (pid, uid) != (proc.pid, os.getuid()):
-                            raise ValueError("UNEXPECTED_SOCKET_OWNER")
-                        s.sendall(b"show stat\n")
-                        s.shutdown(socket.SHUT_WR)
-                        rows = [
-                            r
-                            for r in csv.DictReader(
-                                io.StringIO(s.makefile("r").read().removeprefix("# "))
+
+            def verify():
+                end = time.monotonic() + 14
+                while time.monotonic() < end:
+                    if proc.poll() is not None:
+                        raise ValueError("TRIAL_PROXY_EXITED")
+                    try:
+                        with socket.socket(socket.AF_UNIX) as s:
+                            s.settimeout(2)
+                            s.connect(str(sock))
+                            pid, uid, _ = struct.unpack(
+                                "3i",
+                                s.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12),
                             )
-                            if r["pxname"] == "socrat_api" and r["svname"] != "BACKEND"
-                        ]
-                        if (
-                            shadow
-                            and sorted(r["svname"] for r in rows) == sorted(SLOTS)
-                            and all(
-                                r["status"] == "DOWN" and r["check_status"] == "L7RSP"
+                            if (pid, uid) != (proc.pid, os.getuid()):
+                                raise ValueError("UNEXPECTED_SOCKET_OWNER")
+                            s.sendall(b"show stat\n")
+                            s.shutdown(socket.SHUT_WR)
+                            rows = [
+                                r
+                                for r in csv.DictReader(
+                                    io.StringIO(
+                                        s.makefile("r").read().removeprefix("# ")
+                                    )
+                                )
+                                if r["pxname"] == "socrat_api"
+                                and r["svname"] != "BACKEND"
+                            ]
+                            if (
+                                shadow
+                                and sorted(r["svname"] for r in rows) == sorted(SLOTS)
+                                and all(
+                                    r["status"] == "DOWN"
+                                    and r["check_status"] == "L7RSP"
+                                    for r in rows
+                                )
+                            ):
+                                raise ValueError("SHADOW_RESPONSE_REJECTED")
+                            if sorted(r["svname"] for r in rows) == sorted(
+                                SLOTS
+                            ) and all(
+                                (r["status"], r["check_status"], r["check_code"])
+                                == ("UP", "L7OK", "200")
                                 for r in rows
-                            )
-                        ):
-                            raise ValueError("SHADOW_RESPONSE_REJECTED")
-                        if sorted(r["svname"] for r in rows) == sorted(SLOTS) and all(
-                            (r["status"], r["check_status"], r["check_code"])
-                            == ("UP", "L7OK", "200")
-                            for r in rows
-                        ):
-                            break
-                except FileNotFoundError:
-                    pass
-                time.sleep(0.15)
-            else:
-                raise ValueError("FRESH_ATTESTED_CHECKS_NOT_READY")
-            pem = root / "readyz-client.pem"
-            host = "api.socrat.alchemmist.xyz"
-            out = subprocess.check_output(
-                [
-                    "curl",
-                    "-q",
-                    "--noproxy",
-                    "*",
-                    "-fsS",
-                    "--max-time",
-                    "4",
-                    "--cacert",
-                    root / "cluster-ca.pem",
-                    "--cert",
-                    pem,
-                    "--key",
-                    pem,
-                    "--resolve",
-                    f"{host}:{port}:127.0.0.1",
-                    f"https://{host}:{port}/readyz",
-                ]
-            )
-            if out != b"ok" or proc.poll() is not None:
-                raise ValueError("TRIAL_FRONTEND_NOT_READY")
+                            ):
+                                break
+                    except FileNotFoundError:
+                        pass
+                    time.sleep(0.15)
+                else:
+                    raise ValueError("FRESH_ATTESTED_CHECKS_NOT_READY")
+                pem = root / "readyz-client.pem"
+                host = "api.socrat.alchemmist.xyz"
+                out = subprocess.check_output(
+                    [
+                        "curl",
+                        "-q",
+                        "--noproxy",
+                        "*",
+                        "-fsS",
+                        "--max-time",
+                        "4",
+                        "--cacert",
+                        root / "cluster-ca.pem",
+                        "--cert",
+                        pem,
+                        "--key",
+                        pem,
+                        "--resolve",
+                        f"{host}:{port}:127.0.0.1",
+                        f"https://{host}:{port}/readyz",
+                    ]
+                )
+                if out != b"ok" or proc.poll() is not None:
+                    raise ValueError("TRIAL_FRONTEND_NOT_READY")
+
+            verify()
+            if restart:
+                # Simulate the documented crash boundary: known previous bytes still
+                # canonical despite the newer durable decision. Never edit linked keys.
+                decision = json.loads((root / "recovery-selection.json").read_bytes())
+                old = root / "trial-previous.pem"
+                active = root / "readyz-client.pem"
+                digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+                if (
+                    decision.get("mode") != "accepted"
+                    or digest(old) != decision["rejected"]
+                    or digest(active) != decision["selected"]
+                ):
+                    raise ValueError("UNEXPECTED_TRIAL_SELECTION")
+                swap = w / "previous"
+                os.link(old, swap)
+                os.replace(swap, active)
+                proc.crash_and_wait()
+                if digest(active) != decision["selected"]:
+                    raise ValueError("RESTART_BYPASSED_SELECTION")
+                verify()
             yield (
                 proc,
                 {
@@ -329,11 +387,20 @@ if __name__ == "__main__":
     parser.add_argument("--reject-shadow", action="store_true")
     parser.add_argument("--crash-successor", action="store_true")
     parser.add_argument("--systemd-start", action="store_true")
+    parser.add_argument("--auto-restart", action="store_true")
     args = parser.parse_args()
+    if args.auto_restart and not args.systemd_start:
+        parser.error("requires --systemd-start")
     if args.systemd_start:
         if args.reload_trial or args.reject_shadow or args.crash_successor:
             parser.error("unit startup trial cannot be combined with fault modes")
-        with generation(args.root, args.leaf, args.challenge, systemd=True) as (
+        with generation(
+            args.root,
+            args.leaf,
+            args.challenge,
+            systemd=True,
+            restart=args.auto_restart,
+        ) as (
             _,
             proof,
         ):
