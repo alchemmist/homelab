@@ -14,7 +14,7 @@
 {{- $_ := set $http (printf "Host(`%s`)" $host) true }}
 {{- end }}{{- end }}{{- end }}
 {{- if .Values.kosmWildcardSNI }}
-{{- $_ := set $sni "HostSNIRegexp(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?[.]apps[.]socrat[.]alchemmist[.]xyz$`)" true }}
+{{- $_ := set $sni (required "kosmWildcardSNIRule is required" .Values.kosmWildcardSNIRule) true }}
 {{- end }}
 {{- if not $sni }}{{ fail "managed entrance catalog required" }}{{ end }}
 {{- end }}
