@@ -24,7 +24,10 @@ SLOTS = ("socrat-0", "socrat-1", "socrat-5")
 
 
 @contextmanager
-def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pem"):
+def generation(
+    root, leaf, challenge, predecessor=None, bundle="readyz-client.pem", shadow=False
+):
+    port = 26444 if shadow else 26443
     if not re.fullmatch("[a-f0-9]{32}", challenge):
         raise ValueError("INVALID_CHALLENGE")
     fragment = checks(leaf)
@@ -39,7 +42,7 @@ def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pe
         lines = []
         for line in template.splitlines():
             if "bind {{" in line:
-                line = "    bind 127.0.0.1:26443"
+                line = f"    bind 127.0.0.1:{port}"
             if "unless { src {{" in line:
                 line = "    tcp-request connection reject unless { src 127.0.0.1/32 }"
             if "    http-check send meth GET" in line:
@@ -58,7 +61,7 @@ def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pe
         if (
             content.count(fragment) != 1
             or content.count("    bind ") != 1
-            or "    bind 127.0.0.1:26443\n" not in content
+            or f"    bind 127.0.0.1:{port}\n" not in content
         ):
             raise ValueError("UNEXPECTED_TRIAL_TEMPLATE")
         cfg.write_text(content)
@@ -94,6 +97,15 @@ def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pe
                             )
                             if r["pxname"] == "socrat_api" and r["svname"] != "BACKEND"
                         ]
+                        if (
+                            shadow
+                            and sorted(r["svname"] for r in rows) == sorted(SLOTS)
+                            and all(
+                                r["status"] == "DOWN" and r["check_status"] == "L7RSP"
+                                for r in rows
+                            )
+                        ):
+                            raise ValueError("SHADOW_RESPONSE_REJECTED")
                         if sorted(r["svname"] for r in rows) == sorted(SLOTS) and all(
                             (r["status"], r["check_status"], r["check_code"])
                             == ("UP", "L7OK", "200")
@@ -123,8 +135,8 @@ def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pe
                     "--key",
                     pem,
                     "--resolve",
-                    f"{host}:26443:127.0.0.1",
-                    f"https://{host}:26443/readyz",
+                    f"{host}:{port}:127.0.0.1",
+                    f"https://{host}:{port}/readyz",
                 ]
             )
             if out != b"ok" or proc.poll() is not None:
@@ -142,7 +154,9 @@ def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pe
             proc.wait()
 
 
-def observe(root, leaf, challenge, reload_trial=False):
+def observe(root, leaf, challenge, reload_trial=False, reject_shadow=False):
+    if reject_shadow and not reload_trial:
+        raise ValueError("REQUIRES_PREDECESSOR")
     if not reload_trial:
         with generation(root, leaf, challenge) as (_, proof):
             return proof
@@ -167,16 +181,40 @@ def observe(root, leaf, challenge, reload_trial=False):
             ctx.wrap_socket(raw, server_hostname="api.socrat.alchemmist.xyz") as held,
         ):
 
-            def ping():
-                held.sendall(
+            def ping(stream=held):
+                stream.sendall(
                     b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n"
                 )
-                reply = http.client.HTTPResponse(held)
+                reply = http.client.HTTPResponse(stream)
                 reply.begin()
                 if reply.status != 200 or reply.read() != b"ok":
                     raise ValueError("HELD_STREAM_FAILED")
 
             ping()
+            try:
+                with generation(
+                    root,
+                    leaf,
+                    secrets.token_hex(16),
+                    bundle=old.name if reject_shadow else "readyz-client.pem",
+                    shadow=True,
+                ):
+                    if reject_shadow:
+                        raise RuntimeError("WRONG_LEAF_UNEXPECTEDLY_ACCEPTED")
+            except ValueError as exc:
+                if not reject_shadow or str(exc) != "SHADOW_RESPONSE_REJECTED":
+                    raise
+                ping()
+                with (
+                    socket.create_connection(("127.0.0.1", 26443), timeout=4) as fresh,
+                    ctx.wrap_socket(
+                        fresh, server_hostname="api.socrat.alchemmist.xyz"
+                    ) as new,
+                ):
+                    ping(new)
+                if first.poll() is not None:
+                    raise ValueError("PREDECESSOR_EXITED")
+                return None
             with generation(root, leaf, challenge, predecessor=first) as (_, proof):
                 ping()
                 held.close()
@@ -190,5 +228,16 @@ if __name__ == "__main__":
     parser.add_argument("leaf")
     parser.add_argument("challenge")
     parser.add_argument("--reload-trial", action="store_true")
+    parser.add_argument("--reject-shadow", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(observe(args.root, args.leaf, args.challenge, args.reload_trial)))
+    print(
+        json.dumps(
+            observe(
+                args.root,
+                args.leaf,
+                args.challenge,
+                args.reload_trial,
+                args.reject_shadow,
+            )
+        )
+    )
