@@ -13,19 +13,18 @@ IMAGES = {
     "tempo": ("grafana/tempo", "2.10.10"),
     "validationPrometheus": ("prom/prometheus", "v3.15.0-distroless"),
 }
-ACCEPT = ", ".join(
-    [
-        "application/vnd.oci.image.index.v1+json",
-        "application/vnd.docker.distribution.manifest.list.v2+json",
-        "application/vnd.oci.image.manifest.v1+json",
-        "application/vnd.docker.distribution.manifest.v2+json",
-    ]
+ACCEPT = (
+    "application/vnd.oci.image.index.v1+json, "
+    "application/vnd.docker.distribution.manifest.list.v2+json, "
+    "application/vnd.oci.image.manifest.v1+json, "
+    "application/vnd.docker.distribution.manifest.v2+json"
 )
 
 
-def resolve(repository, version):
+def resolve(repository: str, version: str) -> dict[str, object]:
+    """Resolve the pinned linux/amd64 manifest digest for one upstream image."""
     query = urllib.parse.urlencode(
-        {"service": "registry.docker.io", "scope": "repository:" + repository + ":pull"}
+        {"service": "registry.docker.io", "scope": f"repository:{repository}:pull"}
     )
     with urllib.request.urlopen("https://auth.docker.io/token?" + query, timeout=30) as response:
         token = json.load(response)["token"]
@@ -40,6 +39,9 @@ def resolve(repository, version):
         msg = "Registry manifest digest mismatch"
         raise ValueError(msg)
     manifest = json.loads(body)
+    if not isinstance(manifest, dict):
+        msg = "Registry returned a non-object manifest"
+        raise TypeError(msg)
     platform = [
         entry
         for entry in manifest.get("manifests", [])
@@ -50,15 +52,16 @@ def resolve(repository, version):
         msg = "Expected one linux/amd64 manifest"
         raise ValueError(msg)
     return {
-        "repository": "docker.io/" + repository,
+        "repository": f"docker.io/{repository}",
         "version": version,
         "indexDigest": digest,
         "linuxAMD64Digest": platform[0]["digest"],
-        "image": "docker.io/" + repository + "@" + digest,
+        "image": f"docker.io/{repository}@{digest}",
     }
 
 
 def main() -> None:
+    """Write the reviewed lock document for the pinned OTEL images."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
