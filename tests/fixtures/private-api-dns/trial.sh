@@ -21,9 +21,9 @@ wait_answer() {
     if actual=$(dig +tries=1 +time=1 +short @127.0.0.1 -p "$1" "${name}" A); then
       if [ "${actual}" = "$2" ]; then return; fi
     fi
-    poll_count=$((poll_count+1))
-    [ "${poll_count}" -le "$3" ]
+    if [ "${poll_count}" -ge "$3" ]; then return 1; fi
     sleep "$4"
+    poll_count=$((poll_count+1))
   done
 }
 
