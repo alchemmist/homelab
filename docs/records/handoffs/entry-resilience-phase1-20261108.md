@@ -59,7 +59,7 @@ was modified on VPS in this phase. Cause/provider/IP replacement status unknown.
 ##3. Shared failover decision prototype — OFFLINE ONLY
 
 `scripts/public-entry-failover-plan.py` is pure/bounded JSON in→stdout, never
-publishes/writes DNS or invokes renderer/Knot/systemd. Same state+shared round+
+publishes/writes DNS or invokes renderer/former DNS authority/systemd. Same state+shared round+
 policy gives byte-equivalent decisions for authorities. It is NOT an implemented
 consensus protocol or live central publisher.
 

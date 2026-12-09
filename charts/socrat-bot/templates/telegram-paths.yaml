@@ -35,7 +35,7 @@ kind: Deployment
 metadata: {namespace: {{ $.Release.Namespace | quote }}, name: socrat-telegram-path-control}
 spec:
   replicas: 1
-  strategy: {type: Recreate}
+  strategy: {type: RollingUpdate, rollingUpdate: {maxSurge: 1, maxUnavailable: 0}}
   selector: {matchLabels: {app: socrat-telegram-path-control}}
   template:
     metadata:
@@ -43,7 +43,7 @@ spec:
       annotations: {checksum/telegram-path: {{ .Files.Get "files/telegram-egress-probe.py" | sha256sum }}}
     spec:
       automountServiceAccountToken: false
-      nodeSelector: {kubernetes.io/hostname: socrat-3}
+      nodeSelector: {kubernetes.io/hostname: socrat-2}
       securityContext: {fsGroup: 65532}
       containers:
         {{- include "socrat-bot.pathProbeContainer" . | nindent 8 }}

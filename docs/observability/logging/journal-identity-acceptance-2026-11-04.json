@@ -24,7 +24,7 @@
           "loki": 141.0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 40,
           "loki": 40.0
         },
@@ -51,7 +51,7 @@
           "loki": 0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 40,
           "loki": 40.0
         },
@@ -105,7 +105,7 @@
           "loki": 0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 0,
           "loki": 0
         },
@@ -152,7 +152,7 @@
           "loki": 468.0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 40,
           "loki": 40.0
         },
@@ -174,7 +174,7 @@
           "loki": 2.0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 40,
           "loki": 40.0
         },
@@ -211,7 +211,7 @@
           "loki": 24.0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 40,
           "loki": 40.0
         },
@@ -228,7 +228,7 @@
           "loki": 0
         },
         {
-          "unit": "knot.service",
+          "unit": "[former-authority-unit]",
           "source": 40,
           "loki": 40.0
         },

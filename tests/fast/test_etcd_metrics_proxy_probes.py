@@ -181,30 +181,12 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
             "correct case block still cannot keep probe and listener in sync"
         )
 
-    def test_metrics_bind_is_a_container_env_var(self) -> None:
-        """The exec probe inherits the *container* env, not the nginx shell's export.
-
-        A $METRICS_BIND that lived only in the start script would be empty for the
-        probe, which then dials an empty host and restarts a healthy proxy on every
-        node. METRICS_BIND must be a real container env var so the probe resolves the
-        same host the listener bound. status.podIP is the node address under
-        hostNetwork, so the injection is correct per node without a hard-coded value.
-        """
+    def test_probe_uses_address_recorded_by_listener(self) -> None:
         container = self.container()
-        entries = {item["name"]: item for item in container.get("env", [])}
-        assert "METRICS_BIND" in entries, (
-            "METRICS_BIND is not a container env var, so the exec probe inherits an "
-            "empty host and dials nothing"
-        )
-        assert "valueFrom" in entries["METRICS_BIND"], (
-            "METRICS_BIND is a literal, but a DaemonSet cannot hard-code one node's "
-            "address; it must come from the downward API"
-        )
-        field = entries["METRICS_BIND"]["valueFrom"]["fieldRef"]["fieldPath"]
-        assert field == "status.podIP", (
-            f"METRICS_BIND uses {field!r}; under hostNetwork the node address is "
-            "status.podIP, which the probe must dial"
-        )
+        assert "mv /tmp/metrics-bind.next /tmp/metrics-bind" in container["args"][0]
+        assert '"$METRICS_BIND" > /tmp/metrics-bind.next' in container["args"][0]
+        for kind in PROBES:
+            assert "METRICS_BIND=$(cat /tmp/metrics-bind)" in container[kind]["exec"]["command"][-1]
 
     def test_config_checksum_annotation_present(self) -> None:
         """The listener config is baked in, so a config edit must roll the pods."""
@@ -214,28 +196,7 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         )
 
     def test_script_case_map_matches_the_nodes_values_map(self) -> None:
-        """Close two of the three legs of the probe/listener host agreement.
-
-        The start-script case block and .Values.nodes must assign the same
-        address per node. The downward-API METRICS_BIND (status.podIP) and the
-        case-assigned value are two independent sources for the same host; if
-        the case block drifts from nodes, nginx binds an address the probe
-        (which reads status.podIP) will not reach. This test parses the rendered
-        args script and asserts every "NODE) METRICS_BIND=<addr>" line agrees
-        with .Values.nodes.
-
-        The third leg -- "status.podIP as reported by the kubelet actually
-        equals .Values.nodes[node] on a real node" -- is a live-cluster fact,
-        not a source/render fact, and no offline render test can prove it. It
-        stays an accepted risk bounded by what is checkable here: the case
-        block and the values map (this test), the listener binding the same
-        $METRICS_BIND the probe dials (test_listener_binds_the_variable_the_probe_reads),
-        and the env injection itself (test_metrics_bind_is_a_container_env_var).
-        A node whose real pod IP diverges from its recorded value would need a
-        live probe to catch; that observation belongs to the same class as any
-        other "is this node's address actually what the repo says it is" check,
-        not to manifest review.
-        """
+        """Require the listener map to agree with the inventory."""
         script = "\n".join(self.container()["args"])
         import re
 

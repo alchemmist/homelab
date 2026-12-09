@@ -8,7 +8,7 @@ For each row, record **passed / failed / unknown / not applicable (reason)**, th
 | Management | Private access remains available; direct SSH to NEW was verified using the existing pinned host key. |
 | Repository | Allowlisted diff reviewed, targeted tests run, normal commit and push completed, remote revision verified. |
 | Host phase | All four nodes audited; apply reviewed; private preimages and receipt retained; no partial failure. |
-| Native services | Knot, TCP transport and guard in their expected active states; new binding; expected restarts only. |
+| Native services | CoreDNS, TCP transport and guard in their expected active states; new binding; expected restarts only. |
 | Mesh | Persistent and runtime endpoints point to NEW; required peers have fresh handshakes; no interface or key replacement. |
 | Control plane and storage | Nodes Ready; identities and volumes preserved; neither etcd nor databases recreated. |
 | Primary 3x-ui | Only intended `hosts.address` changes; consistent private backup; `quick_check` passes; credentials and IDs unchanged. |

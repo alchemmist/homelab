@@ -42,7 +42,7 @@ A listening TCP port is not authenticated API or data-plane health proof.
 |1|10.250.0.3|HOME Wi-Fi,192.168.0.24; control-plane/etcd; shared HOME WAN/router|
 |2|10.250.0.2|NL109.120.141.60; etcd/server; public authority and application/VPN services|
 |3|10.250.0.5|Worker, public-facing NAT endpoint46.8.146.172:46559 observed from peers|
-|4|10.250.0.40|Moscow91.189.82.238; transit worker, local Knot and native management relay|
+|4|10.250.0.40|Moscow91.189.82.238; transit worker, local former DNS authority and native management relay|
 |5|10.250.0.41|NATed restricted LXC worker; learned public NAT endpoint; local n8n storage|
 
 Do not equate identical RFC1918 subnet notation at different sites with one LAN.
@@ -104,10 +104,10 @@ highest-priority management gap; operator portal URL/session is required.
 
 ## 5. DNS and external entrypoints
 
-Authoritative host Knot:0/1 via HOME VIP192.168.0.250,2 via NL publicIP,4 via
+Authoritative host former DNS authority:0/1 via HOME VIP192.168.0.250,2 via NL publicIP,4 via
 Moscow publicIP. Four writers, **three public addresses/failure domains**, not four
 independent public authorities. Parent .xyz NS/glue for ns1/ns2/ns3 verified.
-Moscow Knot serves a local disk zone without query-time NL/WG/Kubernetes
+Moscow former DNS authority serves a local disk zone without query-time NL/WG/Kubernetes
 requirement. Its old private10.250.0.40:53→NL5354 relay is separate and retained.
 
 All four deployed renderer hashes match source:
