@@ -12,12 +12,13 @@ import pytest
 import yaml
 
 if TYPE_CHECKING:
-    from tests.tavrik_contract import Node
+    from tests.tavrik_contract import EgressRule, Node
 
 ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts/tavrik"
 RELEASE = ROOT / "deploy/tavrik/values.yaml"
 NETWORK_POLICY_COUNT = 3
+EGRESS_RULE_COUNT = 2
 PROJECTED_SECRET_MODE = 0o440
 PRIVATE_FILE_MODE = 0o600
 PRIVATE_DIRECTORY_MODE = 0o700
@@ -30,28 +31,20 @@ def render(*overrides: str, release: bool = True) -> list["Node"]:
         command += ["-f", str(RELEASE)]
     for override in overrides:
         command += ["--set", override]
-    result = subprocess.run(
-        command, capture_output=True, text=True, timeout=30, check=True
-    )
+    result = subprocess.run(command, capture_output=True, text=True, timeout=30, check=True)
     return [cast("Node", item) for item in yaml.safe_load_all(result.stdout) if item]
 
 
 def object_named(objects: list["Node"], kind: str, name: str) -> "Node":
     """Find one Kubernetes object by its externally visible identity."""
-    return next(
-        obj
-        for obj in objects
-        if obj["kind"] == kind and obj["metadata"]["name"] == name
-    )
+    return next(obj for obj in objects if obj["kind"] == kind and obj["metadata"]["name"] == name)
 
 
 @pytest.mark.parametrize("release", [False, True])
 def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
     objects = render(release=release)
     claims = {
-        obj["metadata"]["name"]: obj
-        for obj in objects
-        if obj["kind"] == "PersistentVolumeClaim"
+        obj["metadata"]["name"]: obj for obj in objects if obj["kind"] == "PersistentVolumeClaim"
     }
     assert set(claims) == {"tavrik-photos", "tavrik-runtime"} | (
         {"tavrik-smb"} if release else set()
@@ -83,23 +76,21 @@ def test_persistent_data_is_explicit_retained_hdd(*, release: bool) -> None:
         volumes = {volume["name"]: volume for volume in pod["volumes"]}
         mounts = {mount["mountPath"]: mount for mount in container["volumeMounts"]}
         for path, claim_name in expected.items():
-            assert (
-                volumes[mounts[path]["name"]]["persistentVolumeClaim"]["claimName"]
-                == claim_name
-            )
+            assert volumes[mounts[path]["name"]]["persistentVolumeClaim"]["claimName"] == claim_name
             assert not mounts[path].get("readOnly", False)
     backend = next(item for item in web["containers"] if item["name"] == "backend")
     assert (
-        next(
-            item["value"]
-            for item in backend["env"]
-            if item["name"] == "PHOTO_STORAGE_ROOT"
-        )
+        next(item["value"] for item in backend["env"] if item["name"] == "PHOTO_STORAGE_ROOT")
         == "/app/storage/photos"
     )
 
 
 def test_paired_immutable_images_and_digest_precedence() -> None:
+    """Distinct fixture digests prove component mapping.
+
+    Distinct digests keep the mapping evidence without pinning CI to the
+    bootstrap release forever; image existence is checked by publishing.
+    """
     defaults = yaml.safe_load((CHART / "values.yaml").read_text())
     release = yaml.safe_load(RELEASE.read_text())
     for component, path in [
@@ -114,8 +105,6 @@ def test_paired_immutable_images_and_digest_precedence() -> None:
         assert re.fullmatch(r"[a-f0-9]{40}", right["tag"])
         assert re.fullmatch(r"sha256:[a-f0-9]{64}", right["digest"])
     assert release["image"]["tag"] == release["frontend"]["image"]["tag"]
-    # Distinct fixture digests prove component mapping without pinning CI to
-    # the bootstrap release forever. Image existence is checked by publishing.
     objects = render(
         "vpn.enabled=false",
         "app.allowPlainLdapOverVpn=false",
@@ -125,18 +114,10 @@ def test_paired_immutable_images_and_digest_precedence() -> None:
     web = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
     images = {container["name"]: container["image"] for container in web["containers"]}
     assert set(images) == {"backend", "frontend"}
-    assert (
-        images["backend"]
-        == "harbor.socrat.alchemmist.xyz/tavrik/backend@sha256:" + "1" * 64
-    )
-    assert (
-        images["frontend"]
-        == "harbor.socrat.alchemmist.xyz/tavrik/frontend@sha256:" + "2" * 64
-    )
+    assert images["backend"] == "harbor.socrat.alchemmist.xyz/tavrik/backend@sha256:" + "1" * 64
+    assert images["frontend"] == "harbor.socrat.alchemmist.xyz/tavrik/frontend@sha256:" + "2" * 64
     assert web["imagePullSecrets"] == [{"name": "tavrik-harbor-pull"}]
-    migration = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"][
-        "spec"
-    ]
+    migration = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"]["spec"]
     assert migration["containers"][0]["image"] == images["backend"]
     fallback = object_named(
         render(
@@ -151,15 +132,10 @@ def test_paired_immutable_images_and_digest_precedence() -> None:
         "tavrik",
     )
     tagged = {
-        item["name"]: item["image"]
-        for item in fallback["spec"]["template"]["spec"]["containers"]
+        item["name"]: item["image"] for item in fallback["spec"]["template"]["spec"]["containers"]
     }
-    assert (
-        tagged["backend"] == "harbor.socrat.alchemmist.xyz/tavrik/backend:" + "a" * 40
-    )
-    assert (
-        tagged["frontend"] == "harbor.socrat.alchemmist.xyz/tavrik/frontend:" + "b" * 40
-    )
+    assert tagged["backend"] == "harbor.socrat.alchemmist.xyz/tavrik/backend:" + "a" * 40
+    assert tagged["frontend"] == "harbor.socrat.alchemmist.xyz/tavrik/frontend:" + "b" * 40
 
 
 def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
@@ -168,8 +144,7 @@ def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
         "app.allowPlainLdapOverVpn=false",
     )
     assert not any(
-        obj["kind"] in {"Secret", "ClusterRole", "ClusterRoleBinding"}
-        for obj in objects
+        obj["kind"] in {"Secret", "ClusterRole", "ClusterRoleBinding"} for obj in objects
     )
     web = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["spec"]
     assert not web.get("initContainers")
@@ -178,17 +153,12 @@ def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
     pod = job["spec"]["template"]["spec"]
     assert pod["restartPolicy"] == "Never"
     assert pod["imagePullSecrets"] == [{"name": "tavrik-harbor-pull"}]
-    hook_policy = job["metadata"]["annotations"][
-        "argocd.argoproj.io/hook-delete-policy"
-    ]
+    hook_policy = job["metadata"]["annotations"]["argocd.argoproj.io/hook-delete-policy"]
     assert "BeforeHookCreation" in hook_policy
     assert "HookFailed" not in hook_policy
-    rendered_configmaps = {
-        obj["metadata"]["name"] for obj in objects if obj["kind"] == "ConfigMap"
-    }
+    rendered_configmaps = {obj["metadata"]["name"] for obj in objects if obj["kind"] == "ConfigMap"}
     assert not any(
-        volume.get("configMap", {}).get("name") in rendered_configmaps
-        for volume in pod["volumes"]
+        volume.get("configMap", {}).get("name") in rendered_configmaps for volume in pod["volumes"]
     )
     assert job["spec"]["activeDeadlineSeconds"] > 0
     assert job["spec"]["backoffLimit"] > 0
@@ -212,23 +182,20 @@ def test_migration_gates_web_and_secrets_do_not_cross_boundaries() -> None:
         )
         assert env["DB_SSL_CA"]["value"] == "/etc/tavrik-db-ca/ca.crt"
         mount = next(
-            item
-            for item in client["volumeMounts"]
-            if item["mountPath"] == "/etc/tavrik-db-ca"
+            item for item in client["volumeMounts"] if item["mountPath"] == "/etc/tavrik-db-ca"
         )
         assert mount["readOnly"] is True
-        volume = next(
-            item for item in owner["volumes"] if item["name"] == mount["name"]
-        )
+        volume = next(item for item in owner["volumes"] if item["name"] == mount["name"])
         assert volume["configMap"]["name"] == "tavrik-db-ca"
     assert "tavrik-db-migration" not in json.dumps(web)
     assert "tavrik-app" not in json.dumps(pod)
     assert "persistentVolumeClaim" not in json.dumps(pod)
     assert "root-password" not in json.dumps(objects)
     assert not any(obj["kind"] in {"MariaDB", "StatefulSet"} for obj in objects)
-    assert {
-        obj["metadata"]["name"] for obj in objects if obj["kind"] == "Deployment"
-    } == {"tavrik", "tavrik-smb"}
+    assert {obj["metadata"]["name"] for obj in objects if obj["kind"] == "Deployment"} == {
+        "tavrik",
+        "tavrik-smb",
+    }
     for owner in [web, pod]:
         for container in owner["containers"]:
             assert not container.get("envFrom")
@@ -238,8 +205,7 @@ def test_application_workloads_are_nonroot_and_keep_failures_observable() -> Non
     for deployment in (
         obj
         for obj in render("vpn.enabled=false", "app.allowPlainLdapOverVpn=false")
-        if obj["kind"] in {"Deployment", "Job"}
-        and obj["metadata"]["name"] != "tavrik-smb"
+        if obj["kind"] in {"Deployment", "Job"} and obj["metadata"]["name"] != "tavrik-smb"
     ):
         pod = deployment["spec"]["template"]["spec"]
         assert pod["automountServiceAccountToken"] is False
@@ -263,9 +229,7 @@ def test_application_workloads_are_nonroot_and_keep_failures_observable() -> Non
             assert container["resources"]["limits"]["cpu"]
             assert container["resources"]["requests"]["memory"]
             assert container["resources"]["limits"]["memory"]
-        for container in (
-            pod["containers"] if deployment["kind"] == "Deployment" else []
-        ):
+        for container in pod["containers"] if deployment["kind"] == "Deployment" else []:
             assert container["readinessProbe"]
             assert container["livenessProbe"]
             assert "health/ready" not in json.dumps(container["livenessProbe"])
@@ -275,6 +239,14 @@ def test_application_workloads_are_nonroot_and_keep_failures_observable() -> Non
 
 
 def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
+    """Pin the internal Service surface and the egress-only migration policy.
+
+    The PreSync migration Job must reach the shared MariaDB primary on
+    3306 and cluster DNS, selecting the migration pod rather than web; and
+    each egress peer is asserted together with the ports attached to its
+    own rule, so a port moved onto the wrong destination fails instead of
+    passing silently.
+    """
     objects = render("ingress.enabled=false")
     services = [item for item in objects if item["kind"] == "Service"]
     assert {item["metadata"]["name"] for item in services} == {
@@ -284,12 +256,10 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
     for service in services:
         assert not service["spec"].get("externalIPs")
         assert not service["spec"].get("loadBalancerIP")
-        target = object_named(objects, "Deployment", service["metadata"]["name"])[
-            "spec"
-        ]["template"]
-        assert (
-            service["spec"]["selector"].items() <= target["metadata"]["labels"].items()
-        )
+        target = object_named(objects, "Deployment", service["metadata"]["name"])["spec"][
+            "template"
+        ]
+        assert service["spec"]["selector"].items() <= target["metadata"]["labels"].items()
     assert not any(obj["kind"] == "Ingress" for obj in objects)
     web_service = object_named(objects, "Service", "tavrik")
     assert web_service["spec"].get("type", "ClusterIP") == "ClusterIP"
@@ -302,38 +272,28 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
         "tavrik-smb",
     }
     policy = object_named(objects, "NetworkPolicy", "tavrik-web")
-    web_labels = object_named(objects, "Deployment", "tavrik")["spec"]["template"][
-        "metadata"
-    ]["labels"]
+    web_labels = object_named(objects, "Deployment", "tavrik")["spec"]["template"]["metadata"][
+        "labels"
+    ]
     assert policy["spec"]["podSelector"]["matchLabels"].items() <= web_labels.items()
     assert policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8080}]
-    # The PreSync migration Job is egress-only: it must reach the shared MariaDB
-    # primary on 3306 and cluster DNS, and it selects the migration pod, not web.
-    migration_labels = object_named(objects, "Job", "tavrik-migrate")["spec"][
-        "template"
-    ]["metadata"]["labels"]
+    migration_labels = object_named(objects, "Job", "tavrik-migrate")["spec"]["template"][
+        "metadata"
+    ]["labels"]
     egress = object_named(objects, "NetworkPolicy", "tavrik-migration-egress")["spec"]
     assert egress["podSelector"]["matchLabels"].items() <= migration_labels.items()
     assert egress["policyTypes"] == ["Egress"]
     assert not egress.get("ingress")
-    # Assert each peer together with the ports attached to its own rule, so a
-    # port moved onto the wrong destination fails instead of passing silently.
-    db_peer = {
-        "namespaceSelector": {
-            "matchLabels": {"kubernetes.io/metadata.name": "mariadb"}
-        },
-        "podSelector": {
-            "matchLabels": {"app.kubernetes.io/instance": "mariadb-common"}
-        },
+    db_peer: dict[str, object] = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "mariadb"}},
+        "podSelector": {"matchLabels": {"app.kubernetes.io/instance": "mariadb-common"}},
     }
-    dns_peer = {
-        "namespaceSelector": {
-            "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
-        },
+    dns_peer: dict[str, object] = {
+        "namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "kube-system"}},
         "podSelector": {"matchLabels": {"k8s-app": "kube-dns"}},
     }
 
-    def rule_for(peer: dict) -> dict:
+    def rule_for(peer: dict[str, object]) -> "EgressRule":
         matches = [
             rule
             for rule in egress["egress"]
@@ -347,7 +307,7 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
         {"protocol": "TCP", "port": 53},
         {"protocol": "UDP", "port": 53},
     ]
-    assert len(egress["egress"]) == 2
+    assert len(egress["egress"]) == EGRESS_RULE_COUNT
     config = object_named(objects, "ConfigMap", "tavrik-runtime")["data"]
     assert "listen = 127.0.0.1:9000" in config["fpm.conf"]
     nginx = config["nginx.conf"]
@@ -369,17 +329,22 @@ def test_internal_services_and_nginx_preserve_runtime_contract() -> None:
 
 @pytest.mark.parametrize("public_ingress", [False, True])
 def test_web_ingress_allows_only_cluster_traefik(*, public_ingress: bool) -> None:
+    """Allow only cluster Traefik, with both selectors ANDed in one peer.
+
+    Two separate peer entries would admit arbitrary kube-system pods or
+    matching pods in unrelated namespaces.
+    """
     objects = render(
         f"ingress.enabled={str(public_ingress).lower()}",
         "publicWebHost=tavrik.antropophag.ru",
     )
-    assert {
-        obj["metadata"]["name"] for obj in objects if obj["kind"] == "NetworkPolicy"
-    } == {"tavrik-web", "tavrik-migration-egress", "tavrik-smb"}
+    assert {obj["metadata"]["name"] for obj in objects if obj["kind"] == "NetworkPolicy"} == {
+        "tavrik-web",
+        "tavrik-migration-egress",
+        "tavrik-smb",
+    }
     policy = object_named(objects, "NetworkPolicy", "tavrik-web")["spec"]
     assert policy["policyTypes"] == ["Ingress"]
-    # Both selectors in one peer are ANDed; two separate peers would admit
-    # arbitrary kube-system pods or matching pods in unrelated namespaces.
     assert policy["ingress"] == [
         {
             "from": [
@@ -387,9 +352,7 @@ def test_web_ingress_allows_only_cluster_traefik(*, public_ingress: bool) -> Non
                     "namespaceSelector": {
                         "matchLabels": {"kubernetes.io/metadata.name": "kube-system"}
                     },
-                    "podSelector": {
-                        "matchLabels": {"app.kubernetes.io/name": "traefik"}
-                    },
+                    "podSelector": {"matchLabels": {"app.kubernetes.io/name": "traefik"}},
                 }
             ],
             "ports": [{"protocol": "TCP", "port": 8080}],
@@ -452,9 +415,7 @@ def test_application_auto_syncs_git_without_pruning() -> None:
     }
     assert app["spec"]["destination"]["namespace"] == "tavrik"
     audit = json.loads((ROOT / "deploy/mcp/service-audit.json").read_text())
-    record = next(
-        entry for entry in audit["applications"] if entry["application"] == "tavrik"
-    )
+    record = next(entry for entry in audit["applications"] if entry["application"] == "tavrik")
     assert record["decision"] == "own-app-no-new-wrapper"
     assert record["reason"]
 
@@ -494,11 +455,7 @@ def test_common_database_has_scoped_tls_users_and_retained_tenant_resources() ->
             "name": secret,
             "key": "password",
         }
-    grants = {
-        item["spec"]["username"]: item["spec"]
-        for item in sql
-        if item["kind"] == "Grant"
-    }
+    grants = {item["spec"]["username"]: item["spec"] for item in sql if item["kind"] == "Grant"}
     for grant in grants.values():
         assert grant["database"] == "tavrik"
         assert grant["table"] == "*"
@@ -521,8 +478,7 @@ def test_common_database_has_scoped_tls_users_and_retained_tenant_resources() ->
         "REFERENCES",
     }
     assert not any(
-        item["kind"] in {"Secret", "MariaDB", "Service", "StatefulSet"}
-        for item in documents
+        item["kind"] in {"Secret", "MariaDB", "Service", "StatefulSet"} for item in documents
     )
 
 
@@ -541,12 +497,8 @@ def test_common_database_access_requires_tavrik_namespace_and_client_labels() ->
     (rule,) = policy["spec"]["ingress"]
     assert rule["ports"] == [{"protocol": "TCP", "port": 3306}]
     (peer,) = rule["from"]
-    assert peer["namespaceSelector"] == {
-        "matchLabels": {"kubernetes.io/metadata.name": "tavrik"}
-    }
-    assert peer["podSelector"]["matchLabels"] == {
-        "app.kubernetes.io/instance": "tavrik"
-    }
+    assert peer["namespaceSelector"] == {"matchLabels": {"kubernetes.io/metadata.name": "tavrik"}}
+    assert peer["podSelector"]["matchLabels"] == {"app.kubernetes.io/instance": "tavrik"}
     assert peer["podSelector"]["matchExpressions"] == [
         {
             "key": "app.kubernetes.io/component",
@@ -559,9 +511,7 @@ def test_common_database_access_requires_tavrik_namespace_and_client_labels() ->
         ("Deployment", "tavrik", "web"),
         ("Job", "tavrik-migrate", "migration"),
     ]:
-        labels = object_named(objects, kind, name)["spec"]["template"]["metadata"][
-            "labels"
-        ]
+        labels = object_named(objects, kind, name)["spec"]["template"]["metadata"]["labels"]
         assert labels["app.kubernetes.io/instance"] == "tavrik"
         assert labels["app.kubernetes.io/component"] == component
 
@@ -610,19 +560,11 @@ def test_vpn_is_a_restricted_pod_local_sidecar() -> None:
     identity = 10001
     for container in [*pod["initContainers"], vpn]:
         security = container["securityContext"]
+        assert security.get("runAsUser", pod["securityContext"]["runAsUser"]) == identity
+        assert security.get("runAsGroup", pod["securityContext"]["runAsGroup"]) == identity
+        assert security.get("runAsNonRoot", pod["securityContext"]["runAsNonRoot"]) is True
         assert (
-            security.get("runAsUser", pod["securityContext"]["runAsUser"]) == identity
-        )
-        assert (
-            security.get("runAsGroup", pod["securityContext"]["runAsGroup"]) == identity
-        )
-        assert (
-            security.get("runAsNonRoot", pod["securityContext"]["runAsNonRoot"]) is True
-        )
-        assert (
-            security.get("seccompProfile", pod["securityContext"]["seccompProfile"])[
-                "type"
-            ]
+            security.get("seccompProfile", pod["securityContext"]["seccompProfile"])["type"]
             == "RuntimeDefault"
         )
         assert security["readOnlyRootFilesystem"] is True
@@ -633,9 +575,7 @@ def test_vpn_is_a_restricted_pod_local_sidecar() -> None:
             assert container["resources"][boundary]["memory"]
     assert {m["name"] for m in vpn["volumeMounts"]} == {"vpn-runtime", "vpn-tmp"}
     service = object_named(objects, "Service", "tavrik")
-    assert service["spec"]["ports"] == [
-        {"name": "http", "port": 80, "targetPort": "http"}
-    ]
+    assert service["spec"]["ports"] == [{"name": "http", "port": 80, "targetPort": "http"}]
 
 
 def test_vpn_identity_is_confined_to_init_and_private_memory() -> None:
@@ -674,9 +614,7 @@ def test_vpn_identity_is_confined_to_init_and_private_memory() -> None:
     ]:
         assert env[key]["valueFrom"]["secretKeyRef"]["name"] == "tavrik-app-vpn"
     assert env["LDAP_ALLOW_PLAIN_VPN"]["value"] == "1"
-    assert "tavrik-vpn" not in json.dumps(
-        object_named(objects, "Job", "tavrik-migrate")
-    )
+    assert "tavrik-vpn" not in json.dumps(object_named(objects, "Job", "tavrik-migrate"))
 
 
 def test_disabling_vpn_removes_its_containers_and_volumes() -> None:
@@ -708,15 +646,13 @@ def test_incomplete_enabled_vpn_configuration_is_rejected(override: str) -> None
 def test_vpn_init_copies_private_files_idempotently_without_resetting_attempt(
     tmp_path: Path,
 ) -> None:
+    """Model the setgid parent created by kubelet for an fsGroup emptyDir."""
     pod = object_named(vpn_render(), "Deployment", "tavrik")["spec"]["template"]["spec"]
     (init,) = pod["initContainers"]
     assert init["command"] == ["sh", "-ec"]
-    source, runtime, binaries = (
-        tmp_path / name for name in ("source", "runtime", "bin")
-    )
+    source, runtime, binaries = (tmp_path / name for name in ("source", "runtime", "bin"))
     for directory in (source, runtime, binaries):
         directory.mkdir()
-    # Model the setgid parent created by kubelet for an fsGroup emptyDir.
     runtime.chmod(stat.S_ISGID | PRIVATE_DIRECTORY_MODE)
     names = [
         "config.json",
@@ -736,9 +672,7 @@ def test_vpn_init_copies_private_files_idempotently_without_resetting_attempt(
     )
     python.chmod(0o755)
     script = (
-        init["args"][0]
-        .replace("/vpn-source", str(source))
-        .replace("/vpn-runtime", str(runtime))
+        init["args"][0].replace("/vpn-source", str(source)).replace("/vpn-runtime", str(runtime))
     )
     calls = tmp_path / "check-calls"
     environment = {
@@ -760,16 +694,11 @@ def test_vpn_init_copies_private_files_idempotently_without_resetting_attempt(
         )
         assert result.returncode == 0
         for name in names:
-            copied = (
-                session / name if name == "config.json" else session / "identity" / name
-            )
+            copied = session / name if name == "config.json" else session / "identity" / name
             assert copied.read_bytes() == (source / name).read_bytes()
             assert stat.S_IMODE(copied.stat().st_mode) == PRIVATE_FILE_MODE
         assert stat.S_IMODE(session.stat().st_mode) == PRIVATE_DIRECTORY_MODE
-        assert (
-            stat.S_IMODE((session / "identity").stat().st_mode)
-            == PRIVATE_DIRECTORY_MODE
-        )
+        assert stat.S_IMODE((session / "identity").stat().st_mode) == PRIVATE_DIRECTORY_MODE
         assert not (session / "identity" / "unrelated").exists()
     expected_check = [
         "/opt/tavrik-vpn/client.py",

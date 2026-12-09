@@ -11,6 +11,13 @@ from typing import TypedDict
 IngressRule = TypedDict("IngressRule", {"from": list["Node"], "ports": list["Node"]})
 
 
+class EgressRule(TypedDict):
+    """One egress rule read by the tavrik migration policy contract."""
+
+    to: list[Node]
+    ports: list[Node]
+
+
 class Node(TypedDict, total=False):
     """Fields read by the offline renderer and disposable runtime smoke."""
 
@@ -24,6 +31,8 @@ class Node(TypedDict, total=False):
     strategy: Node
     selector: Node
     podSelector: Node
+    namespaceSelector: Node
+    egress: list[EgressRule]
     labels: dict[str, str]
     annotations: dict[str, str]
     matchLabels: dict[str, str]
