@@ -27,6 +27,7 @@ data:
   smb.conf: |
     [global]
     server role = standalone server
+    host msdfs = no
     security = user
     map to guest = Never
     server min protocol = SMB3_00
