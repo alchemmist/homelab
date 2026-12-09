@@ -1,4 +1,10 @@
-"""Durable dispatch reservation, lease safety and bounded body parsing."""
+"""Durable dispatch reservation, lease safety and bounded body parsing.
+
+Reviewed clock anchors for the reservation and backoff arithmetic: a
+claim at t=100 owes the first wake at +30, the retry backstop at +90
+and the failure retry at +60. An expired processing lease is due again
+one full backoff cycle later.
+"""
 
 import http.client
 import pathlib
@@ -17,14 +23,10 @@ from core import Failure, Store
 from dispatcher import Dispatcher
 from service import BodyReaderApi, Engine, read_request_body
 
-# Reviewed clock anchors for the reservation and backoff arithmetic: a claim
-# at t=100 owes the first wake at +30, the retry backstop at +90 and the
-# failure retry at +60.
 CLAIM_NOW = 100
 FIRST_WAKE_AT = 130
 RETRY_BACKSTOP_AT = 160
 SECOND_CYCLE_WAKE_AT = 190
-# An expired processing lease is due again one full backoff cycle later.
 EXPIRED_NOW = 2079
 EXPIRED_WAKE_AT = 2080
 
@@ -188,7 +190,12 @@ class DispatchTransportTests(unittest.TestCase):
     """Cover the bounded transport watch against a silent header trickle."""
 
     def test_trickling_headers_are_interrupted_without_body_read(self) -> None:
-        """The inactivity watchdog interrupts header waits and closes the socket."""
+        """The inactivity watchdog interrupts header waits and closes the socket.
+
+        The default Dispatcher binds its post seam straight to the
+        private transport, so the public seam exercises the same
+        bounded POST.
+        """
 
         class Connection:
             """Stub transport whose header read blocks forever, then drops."""
@@ -220,8 +227,6 @@ class DispatchTransportTests(unittest.TestCase):
 
         connection = Connection()
         real_timer = threading.Timer
-        # The default Dispatcher binds its post seam straight to the private
-        # transport, so the public seam exercises the same bounded POST.
         dispatcher = Dispatcher(None, "unused")
         with (
             patch("dispatcher.http.client.HTTPConnection", return_value=connection),

@@ -12,13 +12,14 @@ def compile_route(objects: list[dict], catalog: dict) -> dict:
 
     The admission helper also pins the Deployment and excludes the redelivery
     CronJob from the Service selector. TLS material remains externally owned.
+    Only the redelivery ConfigMap inherits the verified release
+    destination; a moved job is not the reviewed job excluded
+    from the Service selector.
     """
     try:
         accepted = eligible(objects, catalog, owner="pr-agent")
         if not accepted:
             raise ValueError(OWNER_DRIFT)
-        # Only the redelivery ConfigMap inherits the verified release destination.
-        # A moved job is not the reviewed job excluded from the Service selector.
         for obj in objects:
             meta = obj["metadata"]
             if (

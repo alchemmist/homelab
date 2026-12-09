@@ -1,4 +1,12 @@
-"""Offline correlation and shipped-splitter contract tests."""
+"""Offline correlation and shipped-splitter contract tests.
+
+The webhook handoff timeout stays at the shipped
+RECEIPT_HANDOFF_TIMEOUT_MS, the duplicated raw receipt is
+stored exactly DUPLICATE_RECEIPT_ROWS times, and the shipped
+splitter fans each alert out into exactly
+SPLIT_ITEMS_PER_ALERT items. The node route runs through the
+reviewed subprocess dispatcher on a resolved path.
+"""
 
 import importlib
 import importlib.util
@@ -16,11 +24,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 REPO = ROOT.parent.parent
 
-# The webhook handoff timeout stays at this shipped value.
 RECEIPT_HANDOFF_TIMEOUT_MS = 5000
-# The duplicated raw receipt is stored exactly this many times.
 DUPLICATE_RECEIPT_ROWS = 2
-# The shipped splitter fans each alert out into exactly one item.
 SPLIT_ITEMS_PER_ALERT = 2
 
 
@@ -161,7 +166,6 @@ class CorrelationTests(unittest.TestCase):
             + script
             + "})()));"
         )
-        # Route node through the reviewed subprocess dispatcher on a resolved path.
         node = shutil.which("node")
         assert node is not None
         stdout = runner.command([node, "-e", js]).stdout

@@ -1,12 +1,16 @@
-"""Ownership and privilege contracts for the direct controller's sockets."""
+"""Ownership and privilege contracts for the direct controller's sockets.
+
+Wildcard listen addresses are constructed, not spelled, to
+satisfy S104.
+"""
 
 import ipaddress
 import runpy
 from pathlib import Path
+from typing import cast
 
 import pytest
 
-# Wildcard listen addresses are constructed, not spelled, to satisfy S104.
 WILDCARD_V4 = str(ipaddress.IPv4Address(0))
 WILDCARD_V6 = str(ipaddress.IPv6Address(0))
 
@@ -76,7 +80,9 @@ def test_public_controller_must_have_dropped_bootstrap_privileges(bad: "str | No
     ],
 )
 @pytest.mark.parametrize("nl", [False, True])
-def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path, nl):
+def test_exit_requires_positive_exact_terminal_owner(
+    bad: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, nl: bool
+) -> None:
     verify = m["verify_nl_writer_exit" if nl else "verify_exit"]
     image = m["NL_WRITER_IMAGE" if nl else "IMAGE"]
     g = m["verify_exit"].__globals__
@@ -94,14 +100,14 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
     proc.mkdir()
     child = proc / "43"
     child.mkdir()
-    (child / "cgroup").write_text(receipt["cid"] if bad == "survivor" else "kernel")
+    (child / "cgroup").write_text(cast("str", receipt["cid"]) if bad == "survivor" else "kernel")
 
-    def path(name):
+    def path(name: str) -> Path:
         return tmp_path / "boot" if name == str(boot) else proc
 
     monkeypatch.setitem(g, "Path", path)
 
-    def cri(*cmd):
+    def cri(*cmd: str) -> "dict[str, object]":
         if cmd[0] == "ps":
             return {
                 "containers": []
@@ -109,9 +115,7 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
                 else [
                     {
                         "id": receipt["cid"],
-                        "podSandboxId": "c" * 64
-                        if bad == "recycled"
-                        else receipt["sid"],
+                        "podSandboxId": "c" * 64 if bad == "recycled" else receipt["sid"],
                     }
                 ]
             }
@@ -119,15 +123,11 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
             "status": {
                 "id": receipt["cid"],
                 "imageRef": "other" if bad == "wrong-image" else image,
-                "state": "CONTAINER_RUNNING"
-                if bad == "running"
-                else "CONTAINER_EXITED",
+                "state": "CONTAINER_RUNNING" if bad == "running" else "CONTAINER_EXITED",
                 "metadata": {"name": "primary" if nl else "direct"},
                 "labels": {
                     "io.kubernetes.pod.namespace": "x-ui" if nl else "traefik-moscow",
-                    "io.kubernetes.pod.uid": "other"
-                    if bad == "wrong-pod"
-                    else "pod-id",
+                    "io.kubernetes.pod.uid": "other" if bad == "wrong-pod" else "pod-id",
                 },
                 "startedAt": "2026-12-05T15:00:00.000000002Z",
                 "finishedAt": "2026-12-05T15:00:00.000000001Z"
@@ -140,12 +140,12 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
     if bad == "none":
         verify(receipt)
     else:
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match=r"receipt|association|survives|terminal"):
             verify(receipt)
 
 
 @pytest.mark.parametrize(
-    "spec,expected",
+    ("spec", "expected"),
     [
         ("FLOCK ADVISORY WRITE 87 08:04:1234 0 EOF", True),
         ("FLOCK ADVISORY READ 87 08:04:1234 0 EOF", False),
@@ -155,18 +155,18 @@ def test_exit_requires_positive_exact_terminal_owner(bad, monkeypatch, tmp_path,
         ("FLOCK ADVISORY WRITE 87 08:04:1235 0 EOF", False),
     ],
 )
-def test_verifier_requires_transaction_parent_to_hold_exact_barrier(spec, expected):
+def test_verifier_requires_transaction_parent_to_hold_exact_barrier(
+    spec: str, *, expected: bool
+) -> None:
     import os
 
-    assert (
-        m["parent_owns_barrier"](["4: " + spec], 87, os.makedev(8, 4), 1234) is expected
-    )
+    assert m["parent_owns_barrier"](["4: " + spec], 87, os.makedev(8, 4), 1234) is expected
 
 
 @pytest.mark.parametrize("lost", [1, 2])
 def test_live_receipt_rejects_lost_lock_on_either_side_of_socket_proof(
-    monkeypatch, lost
-):
+    monkeypatch: pytest.MonkeyPatch, lost: int
+) -> None:
     g = m["live_receipt"].__globals__
     seen = []
     proc = Path("/proc/42")
@@ -175,11 +175,13 @@ def test_live_receipt_rejects_lost_lock_on_either_side_of_socket_proof(
     monkeypatch.setitem(g, "identity", lambda _: ("container", proc, "32"))
     monkeypatch.setitem(g, "inspect", lambda *_: seen.append("sockets"))
 
-    def lock(actual, commissioned):
-        assert actual == proc and commissioned == policy
+    def lock(actual: Path, commissioned: dict[str, int]) -> None:
+        assert actual == proc
+        assert commissioned == policy
         seen.append("lock")
         if seen.count("lock") == lost:
-            raise ValueError("owner lost")
+            reason = "owner lost"
+            raise ValueError(reason)
 
     monkeypatch.setitem(g, "require_serving_lock", lock)
     with pytest.raises(ValueError, match="owner lost"):

@@ -126,7 +126,14 @@ def resources(
 
 
 def main() -> None:
-    """Run one fresh network-denied independent validation of the demo snapshot."""
+    """Run one fresh network-denied independent validation of the demo snapshot.
+
+    NetworkPolicies are additive, so an overlapping allow
+    policy defeats deny-all: inspect the live policy set too.
+    On deletion failure, retain the isolation policy and
+    snapshot, and fail visibly — never remove the isolation
+    policy while any candidate process can run.
+    """
     base = "/home/openhands/workspace/the-loop-demo/"
     candidate = kubectl(
         "-n", "openhands", "exec", "openhands-0", "--", "cat", base + "intervals.py"
@@ -148,7 +155,6 @@ def main() -> None:
         raise SystemExit(msg)
     name = "openhands-demo-validation-" + secrets.token_hex(4)
     cm, np, job = resources(name, candidate, original)
-    # NetworkPolicies are additive: an overlapping allow policy defeats deny-all.
     policies = json.loads(kubectl("-n", "identity", "get", "networkpolicy", "-o", "json"))
     job_spec = cast("dict[str, object]", job["spec"])
     job_template = cast("dict[str, object]", job_spec["template"])
@@ -194,8 +200,6 @@ def main() -> None:
             msg = "Independent validation failed"
             raise SystemExit(msg)
     finally:
-        # Do not remove the isolation policy while any candidate process can run.
-        # On deletion failure, retain the policy/snapshot and fail visibly.
         for kind in reversed(created):
             subprocess.run(
                 [

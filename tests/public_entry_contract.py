@@ -20,9 +20,12 @@ CHARTS = {
 
 
 def assert_status_upstream(conf: str) -> None:
-    """Check the named HTTP upstream, not just the presence of a Gatus server line."""
-    # Tokenize the checked-in policy subset, keeping quoted log formats opaque.
-    # Braces and semicolons delimit directives even when several share a line.
+    """Check the named HTTP upstream, not just the presence of a Gatus server line.
+
+    The checked-in policy subset is tokenized, keeping quoted
+    log formats opaque; braces and semicolons delimit
+    directives even when several share a line.
+    """
     tokens = re.findall(
         r""""(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\#[^\n]*|[^\s{};"'\#]+|[{};]""", conf
     )

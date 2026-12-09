@@ -1,4 +1,8 @@
-"""One closed, in-memory TLS refresh. No Kubernetes transport, cache or publisher."""
+"""One closed, in-memory TLS refresh. No Kubernetes transport, cache or publisher.
+
+The transport must apply its own byte and time limits before
+parsing JSON.
+"""
 
 import base64
 from collections import Counter
@@ -11,7 +15,6 @@ from types import MappingProxyType
 
 from services.public_entry.tls_selection import Source, SourceMaterial, select_sources
 
-# The transport must apply its own byte and time limits before parsing JSON.
 HTTP_STATUS_MIN = 100
 HTTP_STATUS_MAX = 599
 HTTP_STATUS_OK = 200

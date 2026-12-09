@@ -316,8 +316,12 @@ class NativeSession:
             raise RuntimeError(msg)
 
     def _create(self, kind: str, scope: str, minutes: int, actor: str) -> None:
+        """Create one token, writing its intent file before remote creation.
+
+        The intent is written BEFORE remote creation, so an ambiguous
+        result stays uncertain instead of being replayed blindly.
+        """
         expires = int(time.time() * 1000) + minutes * 60000
-        # Write intent BEFORE remote creation. An ambiguous result stays uncertain.
         h.save(
             self.state / (kind + "-intent.json"),
             {"name": self.names[kind], "scope": scope, "expiresAt": expires},
@@ -355,7 +359,12 @@ class NativeSession:
             raise RuntimeError(msg)
 
     def open(self, approval: str) -> "NativeSession":
-        """Create the session tokens once, after explicit root approval."""
+        """Create the session tokens once, after explicit root approval.
+
+        Native CLI stdout contains a credential, so it is directed to
+        a private file, never a terminal, environment, shell argument
+        or exception message.
+        """
         if socket.gethostname() != "socrat-2" or os.geteuid() != 0:
             msg = "Explicit session creation requires root on socrat-2"
             raise ValueError(msg)
@@ -379,8 +388,6 @@ class NativeSession:
         h.save(self.state / "before-tokens.json", self.original)
         h.save(self.state / "uncertain.json", {"approval": approval, "names": self.names})
         p = cast("dict[str, str]", plan["pod"])
-        # Native CLI stdout contains a credential. Direct it to a private file,
-        # not a terminal, environment, shell argument or exception message.
         fd = os.open(
             self.state / "bootstrap.stdout",
             os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW,
@@ -475,12 +482,15 @@ class NativeSession:
             self.lock = None
 
     def cleanup(self) -> None:
-        """Drop generated tokens and log out created sessions."""
+        """Drop generated tokens and log out created sessions.
+
+        Untouched tokens must remain byte-identical, not just still
+        enabled.
+        """
         errors = self._delete_generated_tokens()
         rows = token_rows(self.database)
         if any(r["name"] in self.names.values() for r in rows):
             errors.append("temporary-row-remains")
-        # Untouched tokens must remain byte-identical, not just still enabled.
         original_ids = {r["id"] for r in self.original}
         if self.original and [r for r in rows if r["id"] in original_ids] != self.original:
             errors.append("original-token-drift")

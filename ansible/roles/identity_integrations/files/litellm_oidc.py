@@ -27,8 +27,11 @@ def identity_expression(
     user_uuids: Sequence[str] = (),
     user_group: str | None = None,
 ) -> str:
-    # Identities/roles are selected by reviewed immutable subject, never email.
-    """Document the identity expression operation."""
+    """Document the identity expression operation.
+
+    Identities and roles are selected by the reviewed immutable
+    subject, never by email.
+    """
     return (
         "uid = str(request.user.uuid)\n"
         'owner = uid.replace("-", "") == ' + repr(owner_uid.replace("-", "")) + "\n"
@@ -255,11 +258,14 @@ def _require_access_group(access_group: object) -> None:
 
 
 def _sync_owner_binding(binding_path: Path, private: "Private", owner: dict[str, object]) -> None:
-    """Journal the owner binding, upgrading the initial hashed-UID record."""
+    """Journal the owner binding, upgrading the initial hashed-UID record.
+
+    The upgrade from the initial same-owner hashed UID journal is
+    one-time only.
+    """
     expected_binding = {"authentik_uuid": owner["uuid"], "litellm_user_id": OWNER_ID}
     if binding_path.exists():
         binding = json.loads(binding_path.read_text())
-        # One-time upgrade from the initial same-owner hashed UID journal.
         if binding == {"authentik_uid": owner["uid"], "litellm_user_id": OWNER_ID}:
             private(binding_path.parent / "litellm-owner-hashed-uid-original.json", binding)
             private(binding_path, expected_binding, overwrite=True)

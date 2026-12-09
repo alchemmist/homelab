@@ -26,7 +26,10 @@ if TYPE_CHECKING:
         """Typed view of the collector module loaded from disk.
 
         The tests patch the module's own `subprocess` and `urllib.request` handles,
-        so those namespaces are part of the declared shape as well.
+        so those namespaces are part of the declared shape as well. The
+        `write_metrics` and `collect` signatures mirror
+        ansible/roles/monitoring_vpn/files/collect_vpn.py, and the call sites in
+        this module call the collector with keyword arguments.
         """
 
         subprocess: ModuleType
@@ -50,10 +53,8 @@ if TYPE_CHECKING:
             window: float,
         ) -> list[str]: ...
 
-        # Signature mirrors ansible/roles/monitoring_vpn/files/collect_vpn.py.
         def write_metrics(self, *args: object, **kwargs: object) -> None: ...
 
-        # Signature mirrors the collector; call sites in this module use keywords.
         def collect(self, **kwargs: object) -> int: ...
 
 
@@ -66,21 +67,13 @@ SPEC.loader.exec_module(LOADED)
 MODULE = cast("CollectVpnModule", LOADED)
 
 HTTP_TIMEOUT = 5.0
-# Clock reading the activity-window tests pin the collector to.
 ACTIVITY_NOW = 1000.0
-# Streams the four fixture ss lines describe.
 ESTABLISHED_STREAMS = 5
-# Registered client accounts the fixture database defines.
 REGISTERED_CLIENTS = 3
-# World-readable file mode, as decimal, for the published metric file.
 PUBLIC_READABLE_MODE = 0o644
-# VPN entrypoint ports the fixture collector is configured with.
 VPN_ENTRYPOINT_PORTS = [32087, 32053, 32083, 32063]
-# xray expvar endpoint the fixture collector reads.
 XRAY_METRICS_URL = "http://127.0.0.1:11112/debug/vars"
-# Seconds the fixture collector waits for xray before failing the collection.
 COLLECTION_TIMEOUT = 5.0
-# Silence seconds after which a client stops counting as active.
 ACTIVITY_WINDOW = 60.0
 
 
@@ -130,10 +123,19 @@ class PeerParsingTests(unittest.TestCase):
 
 
 class StreamCountTests(unittest.TestCase):
-    """Count active streams from mixed monitoring output."""
+    """Count active streams from mixed monitoring output.
+
+    The four fixture `ss` lines describe ESTABLISHED_STREAMS (5) established
+    streams, split across the VPN entrypoint ports the fixture collector is
+    configured with.
+    """
 
     def test_streams_from_mixed_output(self) -> None:
-        """Streams from mixed ss output are counted correctly."""
+        """Streams from mixed ss output are counted correctly.
+
+        The fixture lines are built so the mixed output exposes exactly
+        ESTABLISHED_STREAMS established sessions.
+        """
         stdout = (
             "0 0 [::ffff:109.120.141.60]:32063 [::ffff:91.78.10.210]:51414\n"
             "0 0 [::ffff:109.120.141.60]:32063 [::ffff:91.78.10.210]:51415\n"
@@ -199,7 +201,11 @@ class XrayCountersTests(unittest.TestCase):
 
 
 class ActiveUsersTests(unittest.TestCase):
-    """Track per-account activity from xray counter growth."""
+    """Track per-account activity from xray counter growth.
+
+    Every test pins the collector to the clock reading ACTIVITY_NOW and the
+    ACTIVITY_WINDOW of silence after which a client stops counting as active.
+    """
 
     def test_growth_marks_user_active_within_window(self) -> None:
         """Counter growth marks a user active within the window."""
@@ -238,7 +244,12 @@ class ActiveUsersTests(unittest.TestCase):
 
 
 class CollectorTests(unittest.TestCase):
-    """Exercise the monitoring collector across configured ports."""
+    """Exercise the monitoring collector across configured ports.
+
+    `collect_run` runs the fixture collector against the VPN entrypoint ports,
+    the local xray expvar endpoint and the seconds it may wait for xray before
+    failing the collection.
+    """
 
     def collect_run(self) -> int:
         """Run the collector once against the per-test output paths."""
@@ -264,7 +275,11 @@ class CollectorTests(unittest.TestCase):
         self.directory.cleanup()
 
     def test_registered_clients_read_from_xui_db(self) -> None:
-        """Registered client emails are deduplicated from the x-ui DB."""
+        """Registered client emails are deduplicated from the x-ui DB.
+
+        The fixture database defines REGISTERED_CLIENTS (3) distinct enabled
+        accounts across its inbound documents.
+        """
         path = Path(self.directory.name) / "x-ui.db"
         connection = sqlite3.connect(path)
         connection.execute("create table inbounds (settings text)")
@@ -303,7 +318,14 @@ class CollectorTests(unittest.TestCase):
         assert "socrat_vpn_registered_clients 7" in text
 
     def test_full_success_cycle_across_runs(self) -> None:
-        """A full success cycle baselines counters before reporting activity."""
+        """A full success cycle baselines counters before reporting activity.
+
+        A first sample only records a baseline, so nobody is proven active yet.
+        Counter growth keeps the transferring account counting while a new
+        account only gets its counters baselined on the sample it appears in;
+        on the third run the new account also transfers, and an account that
+        never transfers stays unreported across all runs.
+        """
         ss = subprocess.CompletedProcess([], 0, stdout="line1\nline2\n")
         payload = counters_payload({"mom": {"downlink": 100, "uplink": 5}})
         with (
@@ -313,12 +335,10 @@ class CollectorTests(unittest.TestCase):
             assert self.collect_run() == 0
         text = self.output.read_text()
         assert "socrat_vpn_trojan_connections 2" in text
-        # the first sample only records a baseline; nobody is proven active yet
         assert "socrat_vpn_active_clients 0" in text
         assert "socrat_vpn_collection_success 1" in text
         assert self.state.exists()
 
-        # counters grow: mom transfers traffic; two more accounts appear active
         payload2 = counters_payload(
             {
                 "mom": {"downlink": 220, "uplink": 5},
@@ -332,14 +352,11 @@ class CollectorTests(unittest.TestCase):
         ):
             assert self.collect_run() == 0
         text = self.output.read_text()
-        # mom keeps transferring and keeps counting; tim is a new account so
-        # this sample only baselines his counters
         assert "socrat_vpn_active_clients 1" in text
         assert 'socrat_vpn_client_active{email="mom"} 1' in text
         assert 'email="tim"' not in text
         assert 'email="tv"' not in text
 
-        # on the third run tim also transfers traffic; tv stays totally idle
         payload3 = counters_payload(
             {
                 "mom": {"downlink": 220, "uplink": 5},
@@ -367,7 +384,11 @@ class CollectorTests(unittest.TestCase):
         assert 'email="tv' not in text
 
     def test_failure_replaces_previous_values_with_failed_collection(self) -> None:
-        """Failures replace previous values atomically with no leftovers."""
+        """Failures replace previous values atomically with no leftovers.
+
+        The published metric file keeps the world-readable PUBLIC_READABLE_MODE
+        even after a failed collection.
+        """
         with patch.object(
             MODULE.subprocess, "run", side_effect=subprocess.TimeoutExpired("ss", 10)
         ):
@@ -392,7 +413,11 @@ class CollectorTests(unittest.TestCase):
         assert "socrat_vpn_collection_success 0" in self.output.read_text()
 
     def test_state_corruption_recovered_from_clean_slate(self) -> None:
-        """Corrupt state is recovered from a clean slate."""
+        """Corrupt state is recovered from a clean slate.
+
+        Fresh state only baselines the counters: the run succeeds, but no
+        activity is reported yet.
+        """
         self.state.write_text("{ not json")
         ss = subprocess.CompletedProcess([], 0, stdout="")
         payload = counters_payload({"mom": {"downlink": 100, "uplink": 0}})
@@ -401,7 +426,6 @@ class CollectorTests(unittest.TestCase):
             patch.object(MODULE.urllib.request, "urlopen", return_value=payload),
         ):
             assert self.collect_run() == 0
-        # fresh state only baselines the counters: success, but no activity yet
         assert "socrat_vpn_active_clients 0" in self.output.read_text()
         assert "socrat_vpn_collection_success 1" in self.output.read_text()
         assert json.loads(self.state.read_text())["counters"] == {"mom": 100}

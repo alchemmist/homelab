@@ -7,6 +7,19 @@ import os
 import socket
 import urllib.request
 from pathlib import Path
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+
+    class FlowApi(Protocol):
+        """The Authentik REST call the title reconciliation drives."""
+
+        def __call__(
+            self, method: str, path: str, value: "dict[str, object] | None" = None
+        ) -> "dict[str, object]":
+            """Issue one versioned API request and return its decoded document."""
+            ...
+
 
 TITLES = {
     "default-provider-authorization-explicit-consent": "Redirecting",
@@ -14,7 +27,12 @@ TITLES = {
 }
 
 
-def reconcile(api, root, rollback=False):
+def reconcile(
+    api: "FlowApi",
+    root: Path,
+    *,
+    rollback: bool = False,
+) -> bool:
     """Reconcile."""
     backup = root / "authorization-flow-titles-original.json"
     current = {slug: api("GET", "flows/instances/" + slug + "/") for slug in TITLES}
@@ -62,7 +80,9 @@ def main() -> None:
     )
     credential = json.loads((args.root / "credentials.json").read_text())
 
-    def api(method, path, value=None) -> dict[str, object]:
+    def api(
+        method: str, path: str, value: "dict[str, object] | None" = None
+    ) -> "dict[str, object]":
         req = urllib.request.Request(
             "https://auth.socrat.alchemmist.xyz/api/v3/" + path,
             method=method,
@@ -79,7 +99,7 @@ def main() -> None:
     if not args.rollback and api("GET", "admin/version/")["version_current"] != "2026.8.6":
         message = "Unreviewed Authentik version"
         raise RuntimeError(message)
-    changed = reconcile(api, args.root, args.rollback)
+    changed = reconcile(api, args.root, rollback=args.rollback)
     print(
         "Authorization flow titles updated"
         if changed

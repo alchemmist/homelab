@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Disposable systemd timer evidence: no HOME witness, mixed failures, no CRI owner."""
 
 import contextlib

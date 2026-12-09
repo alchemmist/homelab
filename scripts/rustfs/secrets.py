@@ -19,7 +19,11 @@ EXPECTED_IDENTITIES = 3
 
 
 def main() -> None:
-    """Execute main."""
+    """Execute main.
+
+    The writer Secret is held separately for later SPI activation
+    and is never mounted now.
+    """
     p = argparse.ArgumentParser()
     p.add_argument("--private-dir", type=Path, required=True)
     a = p.parse_args()
@@ -48,7 +52,6 @@ def main() -> None:
         raise ValueError(msg)
     objects = []
     for role in IDENTITY_ROLES:
-        # Writer is held separately for later SPI activation; never mount now.
         values = {
             "access-key": storage[role]["access"],
             "secret-key": storage[role]["secret"],

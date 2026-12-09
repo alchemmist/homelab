@@ -26,12 +26,15 @@ created: list[str] = []
 
 
 def docker(*args: str, data: bytes | None = None, timeout: float = 30) -> bytes:
-    """Run one docker CLI command and return its captured stdout."""
+    """Run one docker CLI command and return its captured stdout.
+
+    Failure messages never include environment, server tokens,
+    kubeconfig or raw journals.
+    """
     result = subprocess.run(
         ["docker", *args], input=data, capture_output=True, timeout=timeout, check=False
     )
     if result.returncode:
-        # Never include environment, server tokens, kubeconfig or raw journals.
         msg = f"docker {args[0]} failed ({result.returncode})"
         raise RuntimeError(msg)
     return result.stdout
@@ -68,7 +71,11 @@ def ready(node: str) -> bool:
 
 
 def start(name: str, flags: Sequence[str]) -> None:
-    """Launch one k3s server node container into the lab network."""
+    """Launch one k3s server node container into the lab network.
+
+    Only an ephemeral private lab token is passed to these new
+    containers.
+    """
     ident = PREFIX + "-" + name
     args = [
         "run",
@@ -96,7 +103,6 @@ def start(name: str, flags: Sequence[str]) -> None:
         "traefik,servicelb,metrics-server,local-storage",
         *flags,
     ]
-    # Only an ephemeral private lab token is passed to these new containers.
     docker(*args, timeout=60)
     created.append(ident)
 
@@ -147,8 +153,11 @@ def targets() -> set[str]:
 
 
 def choose_peer() -> str:
-    """Return the datastore peer the api node is actually connected to."""
-    # Test the actually connected datastore member, not merely a configured one.
+    """Return the datastore peer the api node is actually connected to.
+
+    The actually connected datastore member is tested, not merely a
+    configured one.
+    """
     peers = {
         docker(
             "inspect",
@@ -175,7 +184,11 @@ def choose_peer() -> str:
 
 
 def trial(mode: str) -> None:
-    """Run one fault-mode trial and report convergence and watch latency."""
+    """Run one fault-mode trial and report convergence and watch latency.
+
+    The watch subprocess is opened with stdout=PIPE in binary mode,
+    so the reader iterates raw bytes.
+    """
     kube(
         "v0",
         "patch",
@@ -240,7 +253,6 @@ def trial(mode: str) -> None:
         from concurrent.futures import ThreadPoolExecutor
 
         def see_watch() -> float:
-            # Popen uses stdout=PIPE in binary mode above.
             for line in cast("Iterable[bytes]", watch.stdout):
                 obj = json.loads(line).get("object", {})
                 if obj.get("spec", {}).get("selector", {}).get("backend") == "b":
@@ -305,7 +317,11 @@ def trial(mode: str) -> None:
 
 
 def main() -> None:
-    """Launch the disposable lab and run both failover trials."""
+    """Launch the disposable lab and run both failover trials.
+
+    Context variables must not override the verified socket on
+    subsequent commands.
+    """
     if sys.argv[1:] != ["--local-disposable"]:
         msg = (
             "Requires --local-disposable; launches privileged containers "
@@ -319,7 +335,6 @@ def main() -> None:
     if not endpoint.startswith("unix://"):
         msg = "local Unix Docker socket required"
         raise SystemExit(msg)
-    # Context variables must not override the verified socket on subsequent commands.
     os.environ.pop("DOCKER_CONTEXT", None)
     os.environ["DOCKER_HOST"] = endpoint
     for image in (VERSION, WORKLOAD):

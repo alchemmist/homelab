@@ -2,6 +2,8 @@
 
 All cross-host OTLP uses cert-manager mTLS. Native Prometheus HTTP remains
 loopback-only after cutover; no protocol translation proxy or custom gateway.
+The collector intentionally receives cross-host OTLP on the wildcard IPv4
+address, and every listener is guarded by cert-manager mTLS in cluster.yaml.
 """
 
 import argparse
@@ -31,8 +33,6 @@ kube = bootstrap.kube
 NS = bootstrap.NS
 PROM = "kube-prometheus-stack-prometheus"
 
-# The collector intentionally receives cross-host OTLP on the wildcard IPv4
-# address; every listener is guarded by cert-manager mTLS in cluster.yaml.
 WILDCARD_INTERFACE = str(ipaddress.IPv4Address(0))
 
 
@@ -58,7 +58,12 @@ def state() -> "dict[str, object]":
 
 
 def configure(bundle: Path, *, cutover: bool) -> "dict[str, object]":
-    """Rewrite bundle config onto the native receiver and apply its ConfigMaps."""
+    """Rewrite bundle config onto the native receiver and apply its ConfigMaps.
+
+    The native HTTP receiver will bind only loopback, so original
+    self-target labels are preserved, and old captured bundles also
+    retain the declarative logging monitor.
+    """
     config = yaml.safe_load((ROOT / "deploy/monitoring/otel/cluster.yaml").read_text())
     config["exporters"]["otlp_http/metrics"]["endpoint"] = "http://127.0.0.1:9090/api/v1/otlp"
     config["exporters"]["otlp_http/metrics"]["tls"] = {"insecure": True}
@@ -82,7 +87,6 @@ def configure(bundle: Path, *, cutover: bool) -> "dict[str, object]":
         return result
 
     scrape = cast("dict[str, object]", rewrite(scrape))
-    # The native HTTP receiver will bind only loopback; preserve original self-target labels.
     targets = json.loads((bundle / "original-targets.json").read_text())["activeTargets"]
     scrape_configs = cast("list[dict[str, object]]", scrape["scrape_configs"])
     for index, job in enumerate(scrape_configs):
@@ -112,7 +116,6 @@ def configure(bundle: Path, *, cutover: bool) -> "dict[str, object]":
                 "honor_labels": job.get("honor_labels", False),
                 "metric_relabel_configs": job.get("metric_relabel_configs", []),
             }
-    # Old captured bundles must also retain the declarative logging monitor.
     scrape_spec = importlib.util.spec_from_file_location(
         "native_scrape", ROOT / "scripts/otel-scrape-config.py"
     )
@@ -135,7 +138,11 @@ def configure(bundle: Path, *, cutover: bool) -> "dict[str, object]":
 
 
 def run(bundle: Path, output: Path, *, cutover: bool) -> None:
-    """Prepare or cut over the production collector sidecar as one reviewed patch."""
+    """Prepare or cut over the production collector sidecar as one reviewed patch.
+
+    Other volume entries are preserved, even if a malformed name is
+    not hashable.
+    """
     os.umask(0o077)
     output.mkdir(mode=0o700, exist_ok=True)
     current = kube("-n", NS, "get", "prometheus", PROM, "-o", "json")
@@ -215,7 +222,6 @@ def run(bundle: Path, output: Path, *, cutover: bool) -> None:
             "initialDelaySeconds": 20,
         },
     }
-    # Preserve other volume entries, even if a malformed name is not hashable.
     replaced_volume_names = ("otel-config", "otel-tls", "otel-source-auth", "otel-source-tls")
     volumes = [
         value

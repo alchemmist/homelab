@@ -149,7 +149,11 @@ def owned_by_current_revision(
 
 
 def main() -> None:
-    """Run the command-line entry point."""
+    """Run the command-line entry point.
+
+    Ownership is validated as well as labels: a manually labelled
+    Pod is not proof.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--namespace", required=True)
     p.add_argument("--deployment", required=True)
@@ -219,7 +223,6 @@ def main() -> None:
         labels = ",".join(k + "=" + v for k, v in sorted(match_labels.items()))
         pods = cast("list[_Pod]", _g(get("pods", "-l", labels))["items"])
         if converged(d, pods, args.node):
-            # Validate ownership as well as labels. A manually labelled Pod is not proof.
             sets = cast("list[_Workload]", _g(get("replicasets", "-l", labels))["items"])
             if not owned_by_current_revision(d, sets, pods):
                 msg = "Ready Pod not owned by target Deployment"

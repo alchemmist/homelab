@@ -104,7 +104,11 @@ def inventory(pvs: "list[object]", pods: "list[object]") -> "list[dict[str, obje
 
 
 def main() -> None:
-    """Print the read-only PV/claim/consumer and mount inventory for one node."""
+    """Print the read-only PV/claim/consumer and mount inventory for one node.
+
+    The remote program is fixed; paths travel as JSON on stdin,
+    never interpolated into shell.
+    """
     parser = argparse.ArgumentParser(__doc__)
     node_choices = [f"socrat-{i}" for i in range(NODE_CHOICE_COUNT)]
     parser.add_argument("--node", default="socrat-5", choices=node_choices)
@@ -129,7 +133,6 @@ def main() -> None:
         "/var/log",
         "/home",
     ]
-    # Fixed remote program; paths travel as JSON on stdin, never interpolated into shell.
     remote = """import json,sys,subprocess,os
 paths=json.load(sys.stdin)
 cols=['TARGET','SOURCE','FSTYPE']

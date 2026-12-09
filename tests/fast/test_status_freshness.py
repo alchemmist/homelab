@@ -38,10 +38,10 @@ class StatusFreshnessTests(unittest.TestCase):
         second = sample(110, [result(40), result(20), result(30)])
         assert freshness.accepts_advancing_history([first, second])
         rejected = (
-            sample(110, [result(20), result(30)]),  # reordered cached history
-            sample(110, [result(30), result(30)]),  # repeated cached history
+            sample(110, [result(20), result(30)]),
+            sample(110, [result(30), result(30)]),
             sample(110, [result(40)], key="other"),
-            sample(110, [result(51)]),  # future
+            sample(110, [result(51)]),
             sample(110, [result(40), result(40, success=False)]),
             sample(110, [result(40, success=False), result(30)]),
         )

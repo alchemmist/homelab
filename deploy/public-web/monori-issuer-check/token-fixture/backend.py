@@ -1,4 +1,9 @@
-"""Loopback TLS-only sink: accepts one synthetic Monori-shaped request, never issues tokens."""
+"""Loopback TLS-only sink: accepts one synthetic Monori-shaped request, never issues tokens.
+
+TCPServer binds the literal loopback address so that
+HTTPServer.server_bind never attempts a reverse DNS lookup
+in the intentionally egress-denied Pod.
+"""
 
 import base64
 import http.server
@@ -13,9 +18,7 @@ class Sink(http.server.BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = int(self.headers.get("Content-Length", 0))
-        expected = (
-            "Basic " + base64.b64encode(b"fixture-client:fixture-secret").decode()
-        )
+        expected = "Basic " + base64.b64encode(b"fixture-client:fixture-secret").decode()
         accepted = (
             self.path == "/application/o/token/"
             and self.headers.get("Host") == "auth.socrat.alchemmist.xyz"
@@ -34,13 +37,9 @@ class Sink(http.server.BaseHTTPRequestHandler):
         )
         self.send_response(400 if accepted else 403)
         self.end_headers()
-        self.wfile.write(
-            b'{"error":"fixture_invalid_grant"}' if accepted else b"fixture-rejected"
-        )
+        self.wfile.write(b'{"error":"fixture_invalid_grant"}' if accepted else b"fixture-rejected")
 
 
-# TCPServer binds the literal loopback address without HTTPServer.server_bind
-# attempting a reverse DNS lookup in the intentionally egress-denied Pod.
 with socketserver.TCPServer(("127.0.0.1", 9443), Sink) as server:
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain("/upstream/tls.crt", "/upstream/tls.key")

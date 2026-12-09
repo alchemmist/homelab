@@ -1,10 +1,20 @@
+"""Prepare the deeperseeker service VPN client config from its subscription.
+
+The pinned subscription is fetched over TLS, validated against the fixed
+endpoint, Reality and TLS policies, and written as a single readiness-swapped
+client config; no unsafe TLS setting survives.
+"""
+
 import json
 import os
 import urllib.request
+from pathlib import Path
 from urllib.parse import urlparse
 
 ENDPOINT = os.environ["VPN_ENDPOINT"]
 PORT = int(os.environ["VPN_PORT"])
+HTTP_OK = 200
+SUBSCRIPTION_MAX_BYTES = 262144
 
 
 def vless_outbounds(profiles: list[object]) -> list[dict[str, object]]:
@@ -51,7 +61,8 @@ def validate_profile(outbound: dict[str, object]) -> None:
         raise SystemExit(msg)
 
 
-def prepare(value):
+def prepare(value: object) -> dict[str, object]:
+    """Build the client config from the single reviewed VLESS outbound."""
     profiles = value if isinstance(value, list) else [value]
     outbounds = vless_outbounds(profiles)
     if len(outbounds) != 1:
@@ -76,7 +87,9 @@ def prepare(value):
 
 
 def main() -> None:
-    raw = open("/vpn-identity/subscription-url", encoding="utf8").read().strip()
+    """Fetch, validate and install the service VPN client config once."""
+    with Path("/vpn-identity/subscription-url").open(encoding="utf8") as identity:
+        raw = identity.read().strip()
     url = urlparse(raw)
     if (
         url.scheme != "https"
@@ -91,11 +104,11 @@ def main() -> None:
         raise SystemExit(msg)
     req = urllib.request.Request(raw, method="GET")
     with urllib.request.urlopen(req, timeout=8) as response:
-        if response.status != 200:
+        if response.status != HTTP_OK:
             msg = "SUBSCRIPTION_HTTP"
             raise SystemExit(msg)
-        body = response.read(262145)
-    if len(body) > 262144:
+        body = response.read(SUBSCRIPTION_MAX_BYTES + 1)
+    if len(body) > SUBSCRIPTION_MAX_BYTES:
         msg = "SUBSCRIPTION_SIZE"
         raise SystemExit(msg)
     config = prepare(json.loads(body.decode()))
@@ -103,7 +116,7 @@ def main() -> None:
     fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w") as handle:
         json.dump(config, handle)
-    os.rename(tmp, "/vpn-runtime/client.json")
+    Path(tmp).rename("/vpn-runtime/client.json")
     print("VPN_SUBSCRIPTION_PREPARED")
 
 
@@ -113,6 +126,6 @@ if __name__ == "__main__":
     except SystemExit:
         print("VPN_SUBSCRIPTION_PREPARE_FAILED")
         raise
-    except Exception:
+    except Exception as failure:
         print("VPN_SUBSCRIPTION_PREPARE_FAILED")
-        raise SystemExit(1)
+        raise SystemExit(1) from failure

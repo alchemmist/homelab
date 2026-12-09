@@ -1,4 +1,9 @@
-"""Regression: octal Ansible file modes stay strings after quote normalization."""
+"""Regression: octal Ansible file modes stay strings after quote normalization.
+
+Caffeine unit mode is now enforced by homelab_user_unit
+(test_user_unit.py), and desktop_environment's trailing 0644 is
+the Hyprland Lua entry point for socrat-1 (topic d5bf9de7).
+"""
 
 from __future__ import annotations
 
@@ -28,11 +33,10 @@ _MODE_FILES: dict[str, tuple[str, ...]] = {
         "0755",
         "0644",
         "0755",
-        # Caffeine unit mode is now enforced by homelab_user_unit (test_user_unit.py).
         "0755",
         "0644",
         "0644",
-        "0644",  # Hyprland Lua entry point for socrat-1 (d5bf9de7)
+        "0644",
     ),
     "ansible/roles/desktop_panel/tasks/main.yml": (
         "0755",

@@ -13,7 +13,11 @@ MCP = ROOT / "deploy/mcp/clients"
 
 
 def smoke(group: str, directory: Path) -> None:
-    """Install exactly what the consumer installs, without any real credentials."""
+    """Install exactly what the consumer installs, without any real credentials.
+
+    A fresh destination needs only the warmed npm cache, not a
+    previous patch tar.
+    """
     source = MCP
     env = {"HOME": str(directory), "PATH": os.environ["PATH"], "PI_OFFLINE": "1"}
 
@@ -38,7 +42,6 @@ def smoke(group: str, directory: Path) -> None:
     if group == "argo":
         shutil.copy(ROOT / "tests/fixtures/npm/mcp-smoke.mjs", directory)
         run("node", "mcp-smoke.mjs")
-        # A fresh destination needs only the warmed npm cache, not a previous patch tar.
         offline = directory / "offline"
         offline.mkdir()
         for filename in ("package.json", "package-lock.json"):

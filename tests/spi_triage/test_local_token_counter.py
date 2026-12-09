@@ -114,7 +114,11 @@ class ProxyFloor(unittest.TestCase):
                 assert actual == max(268, (len(text) + 4) // 4 + 256) + maximum
 
     def test_oversize_no_bpe_and_contract_not_masked(self) -> None:
-        """Verify oversized inputs skip BPE and surface contract errors."""
+        """Verify oversized inputs skip BPE and surface contract errors.
+
+        An oversize body claims the whole 30k-token budget
+        plus one.
+        """
         from unittest.mock import Mock
 
         counter = self.counter()
@@ -122,7 +126,6 @@ class ProxyFloor(unittest.TestCase):
         tokenizer_attr = "_tokenizer"
         setattr(counter, tokenizer_attr, tokenizer)
         body = self.body(" " * 600000)
-        # An oversize body claims the whole 30k-token budget plus one.
         full_reservation = 30001
         assert counter.reservation(body) == full_reservation
         tokenizer.encode.assert_not_called()

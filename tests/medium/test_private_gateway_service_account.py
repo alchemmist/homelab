@@ -35,14 +35,19 @@ def _pod(demon_set: dict[str, object]) -> dict[str, object]:
 
 
 def test_private_gateway_pods_use_dedicated_non_automounting_service_account() -> None:
-    """No RBAC exists anywhere in the release and no token is mounted."""
+    """No RBAC exists anywhere in the release and no token is mounted.
+
+    The account itself must not self-mount, even for consumers that read
+    the SA. Nothing in the release grants rights: the account is
+    intentionally bare. The change is identity plumbing only: host
+    networking, probes, pull behaviour and mounts are unchanged.
+    """
     objects = _objects()
     service_account = next(item for item in objects if item["kind"] == "ServiceAccount")
     assert service_account["metadata"] == {
         "namespace": "syncthing",
         "name": "private-gateway",
     }
-    # The account itself must not self-mount, even for consumers that read the SA.
     assert service_account["automountServiceAccountToken"] is False
 
     daemon_set = next(item for item in objects if item["kind"] == "DaemonSet")
@@ -50,11 +55,8 @@ def test_private_gateway_pods_use_dedicated_non_automounting_service_account() -
     assert pod["serviceAccountName"] == "private-gateway"
     assert pod["automountServiceAccountToken"] is False
 
-    # Nothing in the release grants rights: the account is intentionally bare.
     assert not [item for item in objects if item["kind"] in {"Role", "RoleBinding"}]
 
-    # Identity plumbing only: host networking, probes, pull behaviour and mounts
-    # are unchanged by this switch.
     assert pod["hostNetwork"] is True
     assert pod["dnsPolicy"] == "Default"
     container = pod["containers"][0]
@@ -72,7 +74,14 @@ def _containers(pod: dict[str, object]) -> list[dict[str, object]]:
 
 
 def test_probe_targets_the_pods_own_nginx_on_every_gateway_node() -> None:
-    """Each gateway pod watches its own nginx, not one hardcoded node."""
+    """Each gateway pod watches its own nginx, not one hardcoded node.
+
+    A second gateway node is what makes a shared probe address a defect;
+    if the fleet ever shrinks to one node this test must be re-read, not
+    deleted. A peer's WireGuard address would make one node's outage
+    restart the healthy pod on the other node and never probe this pod's
+    own nginx.
+    """
     daemon_set = next(item for item in _objects() if item["kind"] == "DaemonSet")
     [container] = _containers(_pod(daemon_set))
     values = _values()
@@ -80,8 +89,6 @@ def test_probe_targets_the_pods_own_nginx_on_every_gateway_node() -> None:
     assert isinstance(nodes, list)
     node_ips = {str(item["wgIP"]) for item in nodes if isinstance(item, dict)}
     health_port = values["healthPort"]
-    # A second gateway node is what makes a shared probe address a defect; if
-    # the fleet ever shrinks to one node this test must be re-read, not deleted.
     assert len(node_ips) > 1, "expected more than one gateway node to probe"
     for probe_name in ("readinessProbe", "livenessProbe"):
         probe = container[probe_name]
@@ -91,8 +98,6 @@ def test_probe_targets_the_pods_own_nginx_on_every_gateway_node() -> None:
         url = " ".join(str(item) for item in command if "healthz" in str(item))
         url = url.removeprefix("wget -qO- ")
         assert f"http://127.0.0.1:{health_port}/healthz" == url, probe_name
-        # A peer's WireGuard address would make one node's outage restart the
-        # healthy pod on the other node and never probe this pod's own nginx.
         assert not [ip for ip in node_ips if ip in url], probe_name
 
 

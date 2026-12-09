@@ -104,8 +104,11 @@ class OwnerAdmissionTests(unittest.TestCase):
             assert waiting_rows[0] == 1
 
     def test_existing_older_match_owner_wins_even_just_before_wake(self) -> None:
-        # Seed a valid pre-upgrade cohort, not a new claim permitted by policy.
-        """Verify the older match owner wins even right before wake."""
+        """Verify the older match owner wins even right before wake.
+
+        A valid pre-upgrade cohort is seeded, not a new claim
+        permitted by policy.
+        """
         older = self.waiting()
         key = self.queued()
         self.now += 1

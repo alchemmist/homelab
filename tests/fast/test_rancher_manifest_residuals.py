@@ -68,7 +68,9 @@ def test_server_binding_is_still_cluster_admin_and_hooks_are_narrow() -> None:
     """Pin the exact residual the analysis in docs/quality/rancher-server-rbac.md is about.
 
     If the vendored chart ever narrows the server binding, this fails and the
-    analysis must be redone rather than left standing.
+    analysis must be redone rather than left standing. The hook jobs are
+    the counter-example: the same release already grants narrower,
+    purpose-built rules when the need is specific.
     """
     target = next(item for item in targets() if item["id"] == "rancher-0")
     documents = render(target)
@@ -87,8 +89,6 @@ def test_server_binding_is_still_cluster_admin_and_hooks_are_narrow() -> None:
     assert subject["name"] == "rancher"
     assert subject["namespace"] == "cattle-system"
 
-    # The hook jobs are the counter-example: the same release already grants
-    # narrower, purpose-built rules when the need is specific.
     for name in ("rancher-post-delete", "rancher-pre-upgrade"):
         narrowed = mapping(by_name[name]["roleRef"])["name"]
         assert narrowed == name, name
@@ -109,6 +109,11 @@ def test_rancher_residual_doc_exists() -> None:
 
 
 def test_server_rbac_doc_records_the_current_analysis() -> None:
+    """The residual doc keeps stale citations out of the live analysis.
+
+    The v2.15.2 citations that do not exist in v2.15.3 may only appear
+    inside the paragraph that corrects them, never as live evidence.
+    """
     doc = ROOT / "docs/quality/rancher-server-rbac.md"
     text = doc.read_text()
     for needle in [
@@ -118,13 +123,11 @@ def test_server_rbac_doc_records_the_current_analysis() -> None:
         "cattle-globalrole",
     ]:
         assert needle in text, needle
-    # The v2.15.2 citations that do not exist in v2.15.3 may only appear inside
-    # the paragraph that corrects them, never as live evidence.
     correction = "## Correction to the previous version of this document"
     evidence = "## Scope of this analysis"
     assert correction in text
     assert evidence in text
     correction_body, evidence_body = text.split(evidence, 1)
     for stale in ["escalation.go", "GetEscalatedRole", "UnstructuredObjectFeature"]:
-        assert stale in correction_body, stale  # named only where corrected
-        assert stale not in evidence_body, stale  # never used as live evidence
+        assert stale in correction_body, stale
+        assert stale not in evidence_body, stale

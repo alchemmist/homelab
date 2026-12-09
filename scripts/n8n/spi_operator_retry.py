@@ -65,6 +65,10 @@ def ordered_table_scan(c: sqlite3.Connection, name: str) -> sqlite3.Cursor:
 
     Never sort complete rows: require the native rowid/primary btree order and
     check the actual planner before streaming. Unsupported schemas fail closed.
+    A WITHOUT ROWID table uses its declared primary key as the table
+    btree; otherwise the native rowid (or its unshadowed alias) is the
+    scan key, refusing rather than risk an index sort or a
+    nullable/nonunique key.
     """
     tables = list(c.execute("PRAGMA main.table_list"))
     matches = [r for r in tables if r[1] == name]
@@ -76,7 +80,7 @@ def ordered_table_scan(c: sqlite3.Connection, name: str) -> sqlite3.Cursor:
     if not info:
         msg = "unsupported table columns"
         raise ValueError(msg)
-    if matches[0][4]:  # WITHOUT ROWID: declared primary key is the table btree.
+    if matches[0][4]:
         keys = sorted((r for r in info if r[5]), key=lambda r: r[5])
         if not keys:
             msg = "missing WITHOUT ROWID primary key"
@@ -86,7 +90,6 @@ def ordered_table_scan(c: sqlite3.Connection, name: str) -> sqlite3.Cursor:
         names = {r[1].lower() for r in info}
         alias = next((a for a in ("rowid", "_rowid_", "oid") if a not in names), None)
         if alias is None:
-            # Refuse rather than risk an index sort or a nullable/nonunique key.
             msg = "all rowid aliases shadowed: unsupported schema"
             raise ValueError(msg)
         order = quoted(alias)
@@ -101,13 +104,16 @@ def ordered_table_scan(c: sqlite3.Connection, name: str) -> sqlite3.Cursor:
 def table_hashes(
     c: sqlite3.Connection, original_jobs: dict[str, _Job] | None = None
 ) -> dict[str, str]:
-    """Hash every non-audit table row-by-row in stable btree order."""
+    """Hash every non-audit table row-by-row in stable btree order.
+
+    Whole rows are streamed in stable btree order within BEGIN
+    IMMEDIATE; memory is bounded by a row and its serialized
+    representation.
+    """
     result = {}
     for (name,) in c.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"):
         if name == AUDIT:
             continue
-        # Whole rows, streamed in stable btree order within BEGIN IMMEDIATE.
-        # Memory is bounded by a row and its serialized representation.
         h = hashlib.sha256()
         for scanned in ordered_table_scan(c, name):
             if name == "jobs" and original_jobs and scanned["id"] in original_jobs:
@@ -336,7 +342,11 @@ def retry(
     execute: bool = False,
     manifest: object = None,
 ) -> dict[str, object]:
-    """Verify state and re-queue the two reviewed dead jobs under immutable audit."""
+    """Verify state and re-queue the two reviewed dead jobs under immutable audit.
+
+    Only the two already-verified selected rows are normalized while
+    hashing; no compensating UPDATEs or history rewrites are performed.
+    """
     if os.environ.get("SPI_POSTGRES_URL"):
         msg = "Historical SQLite-only tool; refusing a PostgreSQL deployment"
         raise ValueError(msg)
@@ -361,8 +371,6 @@ def retry(
             }
         audit_schema, audit_before = _prepare_audit(c)
         expected_audit = list(audit_before)
-        # Normalize only the two already-verified selected rows while hashing;
-        # no compensating UPDATEs or history rewrites are performed.
         now = _mutate_reviewed_rows(c, rows, authorization, bound, expected_audit)
         _require_only_target_mutation(c, rows, before)
         _verify_targets(c, rows, now)

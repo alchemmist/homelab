@@ -1,21 +1,24 @@
+#!/usr/bin/env python3
 """Preflight only: a passed condition cannot fence an already queued systemd job."""
 
 import json
 import os
 import re
 import stat
-from pathlib import Path
-
 import sys
+from pathlib import Path
+from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from direct_sockets import parent_owns_barrier
 
 BASE = Path("/var/lib/homelab-vpn-transit")
+MAX_TRANSACTION_BYTES = 65536
 
 
-def secure_json(path):
+def secure_json(path: Path) -> dict[str, object]:
+    """Read one root-owned, non-writable, unlinked transaction JSON file."""
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     with os.fdopen(fd) as stream:
         info = os.fstat(fd)
@@ -24,13 +27,21 @@ def secure_json(path):
             and info.st_uid == 0
             and not info.st_mode & 0o022
             and info.st_nlink == 1
-            and info.st_size < 65536
+            and info.st_size < MAX_TRANSACTION_BYTES
         ):
-            raise ValueError("unsafe transaction file")
-        return json.load(stream)
+            refusal = "unsafe transaction file"
+            raise ValueError(refusal)
+        return cast("dict[str, object]", json.load(stream))
 
 
-def allowed():
+def allowed() -> bool:
+    """Decide whether the queued voter systemd job is still allowed to fire.
+
+    The marker generation, boot id and pilot pid must still name the
+    exact native start transaction, the admission lock must remain the
+    reviewed immutable lock file, and the barrier must still be owned
+    by that pilot.
+    """
     state = secure_json(BASE / "relay-failover/state.json")
     marker = secure_json(BASE / "relay-failover/fallback.active")
     boot = Path("/proc/sys/kernel/random/boot_id").read_text().strip()
@@ -47,9 +58,10 @@ def allowed():
     ):
         return False
     owner = BASE / "port-owner"
-    policy = secure_json(Path("/etc/homelab-vpn-transit/failover.json"))[
-        "direct_voter_gate"
-    ]
+    policy = cast(
+        "dict[str, object]",
+        secure_json(Path("/etc/homelab-vpn-transit/failover.json"))["direct_voter_gate"],
+    )
     st = (owner / "admission.lock").lstat()
     return (
         st.st_mode == stat.S_IFREG | 0o444

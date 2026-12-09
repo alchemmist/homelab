@@ -103,7 +103,11 @@ def requirements(docs: "list[object]") -> "list[tuple[str, str, str]]":
 
 
 def main() -> int:
-    """Check one application's declared namespace and required objects."""
+    """Check one application's declared namespace and required objects.
+
+    Only a boolean marker reaches stdout, never contents —
+    including on errors.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("app")
     p.add_argument("--context", help="also check live objects in this explicit kubectl context")
@@ -149,7 +153,6 @@ def main() -> int:
         if not a.context:
             print("REQUIRED", label)
             continue
-        # Only a boolean marker reaches stdout, never contents (including on errors).
         template = "{{if .metadata.name}}ok{{end}}"
         if key:
             template = "{{if index .data " + json.dumps(key) + "}}ok{{end}}"

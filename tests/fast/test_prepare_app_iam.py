@@ -168,9 +168,12 @@ class PreparationTests(unittest.TestCase):
 
     @override
     def setUp(self) -> None:
-        """Freeze the historical catalog and reviewed app state."""
-        # Frozen historical migration tool, NOT the current dynamic reconciler.
-        # Its hard allowlist must continue rejecting the expanded live catalog.
+        """Freeze the historical catalog and reviewed app state.
+
+        The tool under test is the frozen historical migration
+        tool, not the current dynamic reconciler; its hard
+        allowlist must keep rejecting the expanded live catalog.
+        """
         current = json.loads((ROOT / "deploy/identity/services.json").read_text())
         self.services = {
             slug: {
@@ -395,7 +398,10 @@ class PreparationTests(unittest.TestCase):
         state: list[int] = [0]
 
         def drift(path: str) -> None:
-            # One page per empty proxy collection: second pass is pre-write revalidation.
+            """Serve one page per empty proxy collection.
+
+            The second pass is a pre-write revalidation.
+            """
             if path == "providers/proxy/":
                 state[0] += 1
                 if state[0] == SECOND_SNAPSHOT_PASS:

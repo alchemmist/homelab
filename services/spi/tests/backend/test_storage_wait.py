@@ -19,14 +19,17 @@ if TYPE_CHECKING:
 
 
 class StorageWaitTests(unittest.TestCase):
-    """Wait until immutable S3 publication completes; refuse unsafe writes."""
+    """Wait until immutable S3 publication completes; refuse unsafe writes.
 
-    # This class only *borrows* the fixture's setUp
-    # (`fixture.EngineStorageTests.setUp(self)`), so it never sees the attributes that
-    # setUp actually builds and mypy reports `attr-defined` at every use.  `now` is
-    # worse: it is rebound inside a test body, which scopes it to that method and
-    # breaks its siblings.  Declaring them once, with the types the implementations
-    # really use (Store/WaitOwners/Engine), replaces ~29 errors with 11 lines.
+    This class only borrows the fixture's setUp
+    (`fixture.EngineStorageTests.setUp(self)`), so it never sees the
+    attributes that setUp actually builds and mypy reports `attr-defined`
+    at every use. `now` is worse: it is rebound inside a test body, which
+    scopes it to that method and breaks its siblings. Declaring them
+    once, with the types the implementations really use
+    (Store/WaitOwners/Engine), replaces ~29 errors with 11 lines.
+    """
+
     now: float
     store: Store
     key: str

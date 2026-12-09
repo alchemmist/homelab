@@ -350,13 +350,17 @@ class NoProgressRoundTests(unittest.TestCase):
         ]
 
     def test_three_identical_unresolved_rounds_stop(self) -> None:
+        """Verify three identical unresolved rounds stop the loop.
+
+        When the output shrinks in a new iteration, the seen
+        counter resets with it.
+        """
         metadata = {"message_id": "m", "tools": {}}
         for _ in range(2):
             GUARD.record_no_progress_round(
                 metadata, self.call("missing_tool", "Error: Tool not found")
             )
             assert not GUARD.guard_stopped(metadata)
-        # output shrinks (new iteration), seen counter must reset with it
         GUARD.record_no_progress_round(metadata, self.call("missing_tool", "Error: Tool not found"))
         assert GUARD.guard_stopped(metadata)
         assert GUARD.guard_stop_message(metadata) == GUARD.NO_PROGRESS_STOP_MESSAGE

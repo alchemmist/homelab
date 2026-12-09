@@ -2,6 +2,13 @@
 """Anonymous, read-only Nature performance/branding checks. No login/owner factors.
 
 No screenshots, private HTML, traces or cookies are persisted. --run required.
+The warm-image step re-requests the already chosen immutable image via the
+browser HTTP cache. Journey checks use real full-document transitions (not
+just the CSS endpoint) with synthetic local test state, never submitting a
+password or MFA challenge; independent concurrent OIDC journeys must not
+replace the first one's seed, and callback/session-like identifiers are
+synthetic public test values, not real artifacts. Backward-compatible
+non-AVIF native clients must receive the original pinned WebP.
 """
 
 import argparse
@@ -103,7 +110,6 @@ with sync_playwright() as p:
             timing = page.evaluate(
                 "performance.getEntriesByType('resource').filter(x=>x.name.endsWith('.avif')).map(x=>({start:Math.round(x.startTime),end:Math.round(x.responseEnd),bytes:x.transferSize}))[0]"
             )
-            # Re-request the already chosen immutable image using the browser HTTP cache.
             page.evaluate(
                 "async url=>{await(await fetch(url,"
                 "{mode:'no-cors',credentials:'include'})).arrayBuffer()}",
@@ -131,8 +137,6 @@ with sync_playwright() as p:
                 timing,
                 flush=True,
             )
-            # Real full-document transitions, not just fetching the CSS endpoint.
-            # Use synthetic local test state; never submit a password or MFA challenge.
             journey = (
                 BASE
                 + "/if/flow/default-authentication-flow/"
@@ -176,7 +180,6 @@ with sync_playwright() as p:
             if current_scene() != chosen:
                 msg = "Return to the login must reuse the first journey seed"
                 raise RuntimeError(msg)
-            # Independent concurrent OIDC journeys must not replace the first one's seed.
             other = context.new_page()
             other.goto(journey + "-other")
             other.locator("input[name=uidField]").wait_for()
@@ -232,7 +235,6 @@ with sync_playwright() as p:
             msg = "Session cookie must be scoped to the quiet-mono mount"
             raise RuntimeError(msg)
         for i in range(12):
-            # Synthetic public test identifiers, not real callback/session artifacts.
             ref = (
                 BASE
                 + "/if/flow/default-authentication-flow/"
@@ -267,7 +269,6 @@ with sync_playwright() as p:
             if context.request.post(BASE + "/-/quiet-mono/v1/nature/" + path).status != 403:
                 msg = "Scene or fallback POST must be denied with HTTP 403"
                 raise RuntimeError(msg)
-        # Backward-compatible non-AVIF native clients receive the original pinned WebP.
         r = context.request.get(
             BASE + "/-/quiet-mono/v1/nature/mobile",
             headers={"Accept": "image/webp"},

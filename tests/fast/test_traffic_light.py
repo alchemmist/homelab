@@ -179,6 +179,7 @@ class TrafficLightLayoutTest(unittest.TestCase):
             assert isinstance(grid["h"], int), f"panel {panel['id']} fractional h"
 
     def test_panels_fill_the_tv_grid_without_holes_or_overlaps(self) -> None:
+        """Owner-layout holes are intentional whitespace, not gaps to fill."""
         occupied: dict[tuple[int, int], object] = {}
         for panel in self.dashboard["panels"]:
             grid = panel["gridPos"]
@@ -192,13 +193,17 @@ class TrafficLightLayoutTest(unittest.TestCase):
         holes = [(x, y) for y in range(19) for x in range(24) if (x, y) not in occupied]
         approved = json.loads((ROOT / "tests/fixtures/traffic-light-owner-layout.json").read_text())
         assert {str(p["id"]): p["gridPos"] for p in self.dashboard["panels"]} == approved
-        assert len(holes) == OWNER_LAYOUT_HOLE_COUNT  # intentional whitespace in owner layout
+        assert len(holes) == OWNER_LAYOUT_HOLE_COUNT
 
     def test_cpu_temperature_bar_removed(self) -> None:
         ids = {panel["id"] for panel in self.dashboard["panels"]}
         assert CPU_TEMP_PANEL_ID not in ids
 
     def test_cluster_health_column_layout(self) -> None:
+        """Verify the cluster health digit and IP column layout.
+
+        The owner removed the UP tile from this column.
+        """
         digits = ["0", "1", "2", "3", "4", "5"]
         for i, panel_id in enumerate((901, 902, 903, 904, 926, 927)):
             panel = panel_by_id(self.dashboard, panel_id)
@@ -210,9 +215,7 @@ class TrafficLightLayoutTest(unittest.TestCase):
             assert panel["gridPos"] == {"x": 23, "y": 7 - i, "w": 1, "h": 1}
             assert panel["fieldConfig"]["defaults"]["displayName"] == name
             assert len(panel["targets"]) == 1
-        assert REMOVED_UP_TILE_ID not in {
-            p["id"] for p in self.dashboard["panels"]
-        }  # Owner removed UP.
+        assert REMOVED_UP_TILE_ID not in {p["id"] for p in self.dashboard["panels"]}
         chart = panel_by_id(self.dashboard, 907)
         assert chart["gridPos"] == {"x": 16, "y": 10, "w": 8, "h": 4}
         assert chart["type"] == "stat"
@@ -356,6 +359,11 @@ class TrafficLightQueriesTest(unittest.TestCase):
         assert 'name!="root"' not in panel["targets"][0]["expr"]
 
     def test_new_activity_visuals_have_no_headers_legends_or_period_badges(self) -> None:
+        """New activity visuals carry no headers, legends or period badges.
+
+        The owner removed the compact n8n readouts entirely (the
+        remaining iteration set is empty by design).
+        """
         for panel_id in (920,):
             panel = panel_by_id(self.dashboard, panel_id)
             assert panel.get("title", "") == ""
@@ -363,7 +371,7 @@ class TrafficLightQueriesTest(unittest.TestCase):
             assert not panel.get("options", {}).get("legend", {}).get("showLegend", False)
             if panel.get("timeFrom"):
                 assert panel["hideTimeOverride"]
-        for panel_id in ():  # owner removed compact n8n readouts
+        for panel_id in ():
             panel = panel_by_id(self.dashboard, panel_id)
             assert len(panel["targets"]) == 1
             assert panel["options"]["orientation"] == "vertical"
@@ -371,13 +379,17 @@ class TrafficLightQueriesTest(unittest.TestCase):
             assert panel["gridPos"]["h"] == COMPACT_READOUT_HEIGHT
 
     def test_user_approved_resource_panels_remain_unchanged(self) -> None:
+        """User-approved resource panels are unchanged.
+
+        Approved TMP-1 keeps fixed top labels; metrics, capacity and
+        geometry are retained.
+        """
         approved = json.loads(
             (ROOT / "tests/fixtures/traffic-light-approved-resources.json").read_text()
         )
         for panel_id, approved_row in approved.items():
             actual = dict(panel_by_id(self.dashboard, int(panel_id)))
             expected = dict(approved_row)
-            # Approved TMP-1: fixed top labels; metrics, capacity and geometry retained.
             actual.pop("gridPos")
             expected.pop("gridPos")
             assert actual == expected
@@ -404,8 +416,13 @@ class TrafficLightQueriesTest(unittest.TestCase):
         )
 
     def test_activity_replaces_incident_list_and_latency(self) -> None:
+        """Activity panels replace the incident list and latency charts.
+
+        The one exception is the owner-approved compact local AI
+        block, which may keep latency-style expressions.
+        """
         for panel in self.dashboard["panels"]:
-            if panel["id"] != LOCAL_AI_PANEL_ID:  # Owner-approved compact local AI block.
+            if panel["id"] != LOCAL_AI_PANEL_ID:
                 assert "histogram_quantile" not in str(panel.get("targets"))
             assert panel["type"] != "table"
         assert not {923, 924, 925, 930} & {p["id"] for p in self.dashboard["panels"]}

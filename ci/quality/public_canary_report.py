@@ -45,7 +45,11 @@ def build_report(data: object) -> "dict[str, object]":
 
 
 def main() -> int:
-    """Print one synthetic decision report and always exit fail-closed."""
+    """Print one synthetic decision report and always exit fail-closed.
+
+    Even when the rehearsal passes, exit code 1 fails closed for
+    shell callers.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", type=Path)
     args = parser.parse_args()
@@ -54,7 +58,6 @@ def main() -> int:
     except (ValueError, OSError) as error:
         parser.error(str(error))
     print(json.dumps(report, sort_keys=True))
-    # Fail closed for shell callers even when the rehearsal passes.
     return 1
 
 

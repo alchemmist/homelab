@@ -45,6 +45,11 @@ class Foundation(unittest.TestCase):
         assert "sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2" in text
 
     def test_protected_routes_and_secret_boundaries(self) -> None:
+        """Verify protected routes and the root/gateway Secret boundaries.
+
+        Root is referenced by storage only; the gateway has its
+        isolated reader Secret.
+        """
         text = self.render(
             "--set",
             "enabled=true",
@@ -75,7 +80,6 @@ class Foundation(unittest.TestCase):
         assert "name: AUTH_URL" in text
         assert "nodePort:" not in text
         assert "type: LoadBalancer" not in text
-        # Root is referenced by storage only; gateway has its isolated reader Secret.
         docs = list(yaml.safe_load_all(text))
         (storage,) = [
             doc

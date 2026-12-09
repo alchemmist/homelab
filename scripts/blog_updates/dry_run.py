@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Read-only evaluation. GitHub data through gh; optional LiteLLM via key file."""
+"""Read-only evaluation. GitHub data through gh; optional LiteLLM via key file.
+
+Local git reads the committed snapshot, never uncommitted
+working-tree changes.
+"""
 
 import argparse
 import json
@@ -25,7 +29,6 @@ def gh_compare(path: str) -> Comparison:
 
 
 compare = gh_compare(f"repos/{REPO}/compare/{a.before}...{a.after}")
-# Local git reads the committed snapshot, never uncommitted working-tree changes.
 updates = subprocess.check_output(
     ["git", "-C", str(Path.home() / "code/blog"), "show", f"{a.after}:{UPDATES}"],
     text=True,

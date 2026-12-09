@@ -1,4 +1,17 @@
-"""Fixed-topic routing, immutable evidence and no automatic issue creation."""
+"""Fixed-topic routing, immutable evidence and no automatic issue creation.
+
+Catalog bounds pinned here: the shipped managed-catalog policy stays
+bounded with CATALOG_ISSUE_COUNT issues; every historical alias, old and
+new, resolves through the shipped policy (HISTORICAL_ALIAS_COUNT); pod
+-suffix churn lands on the single pinned harbor workstream issue
+(HARBOR_POD_STREAM_ISSUE); the visible review bucket anchors under
+REVIEW_ANCHOR_ISSUE; a promoted high-impact probe departs from
+HIGH_IMPACT_PROMOTED_FROM; S3 evidence is integrity-verified over at
+least EVIDENCE_VERIFY_MIN_CALLS objects; every production GitHub client
+is checked by the serve() contract (GITHUB_CLIENT_MIN_COUNT); alias
+resolution pairs the completed RESOLVED_LMS_ISSUE episode with its
+aliased ALIASED_LMS_ISSUE follow-up.
+"""
 
 import ast
 import copy
@@ -20,23 +33,15 @@ from test_wait_integration import IntegrationTests
 
 Doc = dict[str, object]
 
-# The shipped managed-catalog policy stays bounded with this many issues.
 CATALOG_ISSUE_COUNT = 20
-# Every historical alias, old and new, resolves through the shipped policy.
 HISTORICAL_ALIAS_COUNT = 152
 ROUTE_FRESH_REVIEW_ISSUE = 12
 ROUTE_RESOLVED_HISTORY_ISSUE = 21
-# Pod-suffix churn lands on the single pinned harbor workstream issue.
 HARBOR_POD_STREAM_ISSUE = 25
-# The visible review bucket anchors under this issue.
 REVIEW_ANCHOR_ISSUE = 17
-# A promoted high-impact probe departs from this catalog route issue.
 HIGH_IMPACT_PROMOTED_FROM = 50
-# S3 evidence is integrity-verified over at least this many objects.
 EVIDENCE_VERIFY_MIN_CALLS = 2
-# Every production GitHub client checked by the serve() contract.
 GITHUB_CLIENT_MIN_COUNT = 2
-# Alias resolution: the completed episode and its aliased follow-up issue.
 RESOLVED_LMS_ISSUE = 54
 ALIASED_LMS_ISSUE = 21
 

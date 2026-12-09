@@ -200,12 +200,15 @@ def _final_verify(
 def reconcile(
     src: sqlite3.Connection, db: psycopg.Connection[tuple[object, ...]], *, _verify_only: bool
 ) -> None:
-    """Reconcile the final cold source into the locked PostgreSQL preseed."""
+    """Reconcile the final cold source into the locked PostgreSQL preseed.
+
+    The handoff holds a different lock during the bulk
+    import; the final activation is a separate short
+    transaction.
+    """
     _verify_source_integrity(src)
     tabs = _verify_table_sets(src, db)
     db.execute(HANDOFF_ADVISORY_LOCK)
-    # Handoff holds a different lock during the bulk import; the final
-    # activation is a separate short transaction.
     changes = deletes = total = 0
     todo: list[_Receipt] = []
     for t in tabs:

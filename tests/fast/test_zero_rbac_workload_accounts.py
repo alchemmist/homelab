@@ -5,6 +5,11 @@ namespace ``default`` account and whatever token automount that account happens 
 have. Nothing in any of the three chart contracts uses the Kubernetes API, so each
 release now renders its own bare account and disables automount on the Pod. These
 assertions pin the switch and pin the things the switch must not disturb.
+
+CASES maps release name -> (chart dir, extra helm args, workload kind,
+workload name). SCHOOLBOT_UID/LMS_GID are the pod security identities
+schoolbot pins, repeated in the assertions below rather than compared as
+one blob, so a change names itself in the failure.
 """
 
 import subprocess
@@ -17,7 +22,6 @@ from ci.quality.closed_root_backend import Obj, entries, plain, view, whole
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# release name -> (chart dir, extra helm args, workload kind, workload name)
 CASES = {
     "lms": ("charts/lms", ("-f", "deploy/lms/values.yaml"), "Deployment", "lms"),
     "schoolbot": (
@@ -29,8 +33,6 @@ CASES = {
     "umami": ("charts/umami", (), "Deployment", "umami"),
 }
 
-# The pod security identity schoolbot pins; repeated in the assertions below rather
-# than compared as one blob, so a change names itself in the failure.
 SCHOOLBOT_UID: Final = 10001
 LMS_GID: Final = 10001
 
@@ -103,10 +105,17 @@ def test_no_rbac_objects_in_any_render() -> None:
 
 
 def test_identity_switch_left_workload_contracts_intact() -> None:
-    """Only identity plumbing changed: credentials, mounts, probes, placement."""
+    """Only identity plumbing changed: credentials, mounts, probes, placement.
+
+    Credentials still arrive per-key from the externally owned Secret;
+    volume mounts and the pod fsGroup are untouched; the schoolbot
+    non-root identity and its three probes stay as they were; umami's
+    envFrom on the externally owned Secret, the CA mount and both probes
+    stay; and the single-node pin remains the release's only placement
+    constraint.
+    """
     lms = _pod_spec("lms")
     lms_container = _container(lms)
-    # Credentials still arrive per-key from the externally owned Secret.
     refs: set[tuple[str, str]] = set()
     for entry in entries(lms_container["env"]):
         source = view(view(entry).get("valueFrom", {}))
@@ -115,7 +124,6 @@ def test_identity_switch_left_workload_contracts_intact() -> None:
             refs.add((plain(reference["name"]), plain(reference["key"])))
     assert ("lms-pg-common", "LMS_DATABASE_URL") in refs
     assert ("socrat-authentik-lms", "client-secret") in refs
-    # Volume mounts and the pod fsGroup are untouched.
     assert entries(_container(lms)["volumeMounts"])
     lms_security = view(lms["securityContext"])
     assert whole(lms_security["fsGroup"]) == LMS_GID
@@ -124,7 +132,6 @@ def test_identity_switch_left_workload_contracts_intact() -> None:
 
     schoolbot = _pod_spec("schoolbot")
     schoolbot_container = _container(schoolbot)
-    # The pinned non-root identity and the three probes stay as they were.
     schoolbot_security = view(schoolbot["securityContext"])
     assert schoolbot_security["runAsNonRoot"] is True
     assert whole(schoolbot_security["runAsUser"]) == SCHOOLBOT_UID
@@ -138,7 +145,6 @@ def test_identity_switch_left_workload_contracts_intact() -> None:
 
     umami = _pod_spec("umami")
     umami_container = _container(umami)
-    # envFrom on the externally owned Secret, the CA mount and both probes stay.
     assert [
         plain(view(view(source)["secretRef"])["name"])
         for source in entries(umami_container["envFrom"])
@@ -147,5 +153,4 @@ def test_identity_switch_left_workload_contracts_intact() -> None:
         "pg-ca"
     ]
     assert _probe_paths(umami_container) == ["/api/heartbeat"] * 2
-    # The single-node pin is the release's only placement constraint.
     assert plain(view(umami["nodeSelector"])["kubernetes.io/hostname"]) == "socrat-5"

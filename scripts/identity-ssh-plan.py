@@ -49,10 +49,13 @@ KEY_TYPES = (
 
 
 class RefusedError(ValueError):
-    """Safe error, deliberately excludes raw API responses/attributes/credentials."""
+    """Safe error, deliberately excludes raw API responses/attributes/credentials.
+
+    The Refused alias is public and retained for existing
+    callers/tests that assert on the old spelling.
+    """
 
 
-# Public name retained for existing callers/tests that assert on the old spelling.
 Refused = RefusedError
 
 
@@ -84,8 +87,11 @@ def canonical_uuid(value: object) -> str:
 
 
 def read_json(path: Path) -> object:
-    """Perform the read json operation."""
-    # Do not include decoder errors: they can contain supplied private material.
+    """Perform the read json operation.
+
+    Decoder errors are deliberately excluded from the raise path: they
+    can contain supplied private material.
+    """
 
     def unique_pairs(pairs: Iterable[tuple[str, object]]) -> dict[str, object]:
         result = {}
@@ -249,8 +255,11 @@ def validate_transition(policy: Mapping[str, object], histories: Sequence[object
 
 
 def policy_history() -> list[object]:
-    # Same full-checkout trust boundary as bindings. Only this fixed path is read.
-    """Perform the policy history operation."""
+    """Perform the policy history operation.
+
+    Same full-checkout trust boundary as bindings: only this fixed
+    path is read.
+    """
     path = str(POLICY.relative_to(ROOT))
     try:
         revisions = subprocess.run(
@@ -286,7 +295,11 @@ def policy_history() -> list[object]:
 
 
 def public_keys(value: object) -> tuple[list[str], list[str]]:
-    """Perform the public keys operation."""
+    """Perform the public keys operation.
+
+    Untrusted comments are dropped; no authorized_keys options,
+    certificates or multiline input survive validation.
+    """
     require(
         isinstance(value, list) and 0 < len(value) <= MAX_KEYS,
         "Active assignment needs a public key list",
@@ -310,7 +323,6 @@ def public_keys(value: object) -> tuple[list[str], list[str]]:
             and re.fullmatch(r"[A-Za-z0-9+/]+={0,3}", parts[1]),
             "Unsupported public key format",
         )
-        # Drop untrusted comments. No authorized_keys options, certificates or multiline input.
         key = parts[0] + " " + parts[1]
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="ascii") as f:
@@ -410,7 +422,6 @@ class Authentik:
             isinstance(document, dict) and isinstance(document.get("results"), list),
             "Invalid user API response",
         )
-        # A UUID lookup must be unique and complete. Never follow untrusted next URLs.
         pagination = document.get("pagination")
         require(
             isinstance(pagination, dict) and "next" in pagination and pagination["next"] is None,
@@ -435,7 +446,11 @@ def build_plan(
     policy: Mapping[str, object],
     get_user: Callable[[str], Mapping[str, object] | None],
 ) -> tuple[dict[str, object], list[dict[str, object]]]:
-    """Build the plan."""
+    """Build the plan.
+
+    A UUID lookup must be unique and complete; untrusted next URLs are
+    never followed.
+    """
     validate_policy(policy, bindings)
     by_host: dict[str, list[dict[str, object]]] = {}
     summary: list[dict[str, object]] = []
@@ -553,7 +568,11 @@ def _disabled_user(_ident: str) -> Mapping[str, object] | None:
 
 
 def main(argv: list[str] | None = None) -> int | None:
-    """Run the command-line entry point."""
+    """Run the command-line entry point.
+
+    Even low-level exceptions must not echo API bodies, tokens, paths
+    or raw keys.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--authentik-url",
@@ -610,7 +629,6 @@ def main(argv: list[str] | None = None) -> int | None:
             export(args.export, payload, args.approve_plan)
             print("Public-only export created. No Authentik, SSH or Ansible writes performed.")
     except (RefusedError, OSError, ValueError) as error:
-        # Even low-level exceptions must not echo API bodies, tokens, paths or raw keys.
         print(
             "REFUSED: "
             + (

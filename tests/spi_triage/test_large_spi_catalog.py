@@ -71,8 +71,8 @@ class LargeCatalogTests(unittest.TestCase):
         def call(
             task: str, data: dict[str, object], schema: dict[str, object], deadline: float
         ) -> dict[str, object]:
+            """Apply the match batch caps: 12 issues, 30k tokens, 30 minutes."""
             batch = view(data)["open_issues"]
-            # Match batches are capped: at most 12 issues, 30k reserved tokens, 30 min.
             batch_size_limit = 12
             reservation_limit = 30000
             deadline_window_seconds = 1800
@@ -92,13 +92,15 @@ class LargeCatalogTests(unittest.TestCase):
         http.request.assert_not_called()
 
     def test_admission_resume_reuses_existing_v3_paid_batch_receipts(self) -> None:
-        """Verify admission resumes reuse existing paid batch receipts."""
+        """Verify admission resumes reuse existing paid batch receipts.
+
+        The third batch defers admission; the resumed receipt
+        keeps version 3 with two reviewed batches.
+        """
         m = Model(Mock(), "test-only", store=Mock())
         rows = self.issues(121)
         saved: list[object] = []
         calls: list[list[object]] = []
-        # The third batch defers admission; the resumed receipt keeps version 3
-        # with two reviewed batches.
         deferred_batch = 3
         receipt_version = 3
         reviewed_batches = 2

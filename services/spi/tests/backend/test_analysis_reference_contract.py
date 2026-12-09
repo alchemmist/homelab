@@ -1,4 +1,10 @@
-"""Reference prevention/validation tests; mock HTTP only, no provider calls."""
+"""Reference prevention/validation tests; mock HTTP only, no provider calls.
+
+Invalid evidence references trigger one retry, so the model
+is called INVALID_REFERENCE_MODEL_CALLS times. Generation is
+single-line bounded ASCII to avoid mandatory JSON escaping;
+citation support itself remains unchanged.
+"""
 
 import copy
 import json
@@ -13,7 +19,6 @@ import test_triage as f
 from core import REPORT_SCHEMA, Failure
 from integrations import Model
 
-# Invalid evidence references trigger one retry, so the model is called twice.
 INVALID_REFERENCE_MODEL_CALLS = 2
 
 
@@ -45,8 +50,6 @@ class ReferenceContractTests(unittest.TestCase):
         items = cast("dict[str, object]", facts["items"])
         pattern = cast("str", items["pattern"])
         assert re.fullmatch(pattern, "A bounded observation [E002].") is not None
-        # Generation is now single-line bounded ASCII to avoid mandatory
-        # JSON escaping. Citation support itself remains unchanged.
         assert re.fullmatch(pattern, "A\nmultiline observation [E007].") is None
         assert re.fullmatch(pattern, "A single-line observation [E007].") is not None
         for text in ("An uncited observation.", "Invented reference [E003]."):

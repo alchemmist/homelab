@@ -4,6 +4,10 @@ Transport: request(method, path, json=None) -> (HTTP status, decoded dict).
 It owns credentials/timeouts and MUST NOT log headers or response bodies.
 The current legacy bot cannot safely deliver: guarded_protocol defaults False.
 Enable only against reviewed immutable episode-key + per-copy acknowledgement API.
+The _URL regex is the reviewed GitHub permalink surface; nothing else is
+accepted as a primary reference. CARD_RECEIPT_FIELDS/COPY_FIELDS pin the
+outbox state, error codes and budget bounds enforced by the spi_triage
+suite.
 """
 
 import json
@@ -16,11 +20,9 @@ from contextlib import AbstractContextManager
 from typing import Protocol, cast
 
 LINK_LEASE_SECONDS = 120
-# Reviewed GitHub permalink surface; nothing else is accepted as primary.
 _URL = re.compile(
     r"https://github\.com/alchemmist/homelab/issues/([1-9][0-9]*)(?:#issuecomment-([1-9][0-9]*))?\Z"
 )
-# Outbox state, error codes and budget bounds pinned by the spi_triage suite.
 CARD_RECEIPT_FIELDS = ("key", "episode", "immutable_key", "copies")
 COPY_FIELDS = ("chat_id", "message_id")
 LABEL = "SPI"
@@ -216,6 +218,13 @@ class Links:
         pending copy sets. Desired-state GET readback is never delivery evidence.
         Serialize newer episode revisions in the caller; local CAS protects state
         but cannot cancel an older in-flight remote edit.
+
+        immutable_key is trusted ingress attestation of the reviewed
+        bot's timestamp-derived episode key, never legacy key inference.
+        Ambiguous Telegram acceptance is retryable, never fabricated into
+        a receipt. A new desired revision keeps the active lease until
+        the old request exits; its completion must not acknowledge the
+        newer URL, only unblock it.
         """
         now, owner = self.clock(), uuid.uuid4().hex
         with self.store.db() as c:
@@ -249,8 +258,6 @@ class Links:
                 ):
                     error = WAIT_IMMUTABLE_RECEIPT
                 else:
-                    # immutable_key is trusted ingress attestation of the reviewed
-                    # bot's timestamp-derived episode key, never legacy key inference.
                     receipt_copies = cast("list[dict[str, object]]", receipt_map["copies"])
                     expected = {(x["chat_id"], x["message_id"]) for x in receipt_copies}
                     payload = {
@@ -280,7 +287,6 @@ class Links:
                         }
                         error = None if applied else COPIES_PENDING
         except Exception:
-            # Ambiguous acceptance is retryable, never a fabricated receipt.
             error = DELIVERY_UNKNOWN
         attempts = cast("int", row["attempts"])
         delay = min(RETRY_DELAY_CAP, 2 ** min(attempts + 1, RETRY_ATTEMPT_CAP)) * (
@@ -300,8 +306,6 @@ class Links:
                     owner,
                 ),
             )
-            # New desired revision keeps the active lease until old request exits.
-            # Its completion must not acknowledge the newer URL, only unblock it.
             c.execute(
                 "UPDATE spi_links SET lease=0,owner=NULL WHERE episode=? "
                 "AND owner=? AND revision!=?",

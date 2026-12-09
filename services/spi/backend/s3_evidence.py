@@ -2,6 +2,13 @@
 
 Transport test seam: (method, path, headers, payload, seconds) -> status, headers, bytes.
 No job state is retained. Returned verification must be persisted by the caller.
+
+Module constants: ``MAX_RESOLVERS`` is a process-wide admission bound on native
+DNS resolution; timed-out callers do not release resolver slots (only the
+release-only resolver worker releases capacity). The ``_HTTP_*`` and retry-bound
+values are wire-exact server statuses and bounds whose names document each
+contract use, and the ``_*_MESSAGE`` strings are stable exception messages kept
+as named constants for reviewer bootstrap.
 """
 
 import contextlib
@@ -22,14 +29,12 @@ from typing import Any, cast
 ORIGIN = "http://rustfs.rustfs.svc.cluster.local:9000"
 BUCKET = "spi-evidence"
 MAX_BYTES = 2 * 1024 * 1024
-# Process-wide admission bound; timed-out callers do not release resolver slots.
 MAX_RESOLVERS = 4
 _RESOLVER_SLOTS = threading.BoundedSemaphore(MAX_RESOLVERS)
 KEY = re.compile(
     r"spi/v1/[0-9a-f]{64}/[0-9a-f]{64}/(?:manifest\.json|E[0-9]{3}-[A-Za-z0-9._-]{1,100})\Z"
 )
 
-# Wire-exact server status and bound values; names document each contract use.
 _HTTP_OK = 200
 _HTTP_NOT_FOUND = 404
 _HTTP_SERVER_ERROR_MIN = 500
@@ -38,7 +43,6 @@ _OPERATION_SECONDS_MAX = 60
 _RETRY_AFTER_MAX_CHARS = 128
 _RETRY_AFTER_CAP_SECONDS = 86400
 
-# Stable exception messages kept as named constants for reviewer bootstrap.
 _UPSTREAM_DEADLINE_MESSAGE = "upstream deadline"
 _RESOLUTION_DEADLINE_MESSAGE = "resolution deadline"
 _RESOLUTION_CAPACITY_MESSAGE = "resolution capacity deadline"
@@ -170,10 +174,12 @@ class DeadlineConnection(http.client.HTTPConnection):
             raise TimeoutError(_UPSTREAM_DEADLINE_MESSAGE)
 
     def getresponse(self) -> DeadlineResponse:
-        """Return the bounded response and hand its deadline to the body."""
-        # HTTPConnection closes/detaches its socket before returning a response
-        # with Connection: close. The response's file still owns the descriptor:
-        # keep its watchdog alive until that response is explicitly closed.
+        """Return the bounded response and hand its deadline to the body.
+
+        HTTPConnection closes/detaches its socket before returning a response
+        with Connection: close. The response's file still owns the descriptor,
+        so its watchdog is kept alive until the response is explicitly closed.
+        """
         self.transferring_response = True
         try:
             response = cast("DeadlineResponse", super().getresponse())
@@ -202,9 +208,13 @@ class HTTPConnection(DeadlineConnection):
     """HTTPConnection with shared admission and DNS resolution deadline."""
 
     def connect(self) -> None:
-        """Admit through the shared resolver bound and connect locally."""
-        # Admission and resolution share one deadline. Only the resolver releases
-        # capacity: a timed-out caller cannot admit more stuck native DNS calls.
+        """Admit through the shared resolver bound and connect locally.
+
+        Admission and resolution share one deadline; only the resolver releases
+        capacity, so a timed-out caller cannot admit more stuck native DNS calls.
+        Only the first resolved address is tried per attempt — a conservative
+        choice — while the caller retries transient failures.
+        """
         started = time.monotonic()
         deadline = started + min(cast("float", self.timeout), self.budget)
         slots = _RESOLVER_SLOTS
@@ -218,7 +228,6 @@ class HTTPConnection(DeadlineConnection):
         def create(
             _address: object, timeout: float, source_address: tuple[str, int]
         ) -> socket.socket:
-            # Conservative first-address only; caller retries transient failures.
             family, kind, proto, _host, target = addresses[0]
             sock = socket.socket(family, kind, proto)
             try:

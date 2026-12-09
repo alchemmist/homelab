@@ -5,7 +5,11 @@ from ansible.module_utils.basic import AnsibleModule
 
 
 def main() -> None:
-    """Preserve systemctl's distinction between missing, inactive and bus errors."""
+    """Preserve systemctl's distinction between missing, inactive and bus errors.
+
+    With no creates/removes match the command is skipped, so a
+    caller can explicitly use check_mode: false.
+    """
     module = AnsibleModule(
         argument_spec={
             "units": {"type": "list", "elements": "str", "required": True},
@@ -23,7 +27,6 @@ def main() -> None:
     if prop and len(units) != 1:
         module.fail_json(msg="Read a property from exactly one unit")
     if module.check_mode:
-        # Match command without creates/removes: a caller can explicitly use check_mode: false.
         module.exit_json(skipped=True, changed=False, rc=0, stdout="", stderr="")
     query = ["show", "--property", prop, "--value"] if prop else ["is-active"]
     rc, out, err = module.run_command(["systemctl", *query, "--", *units])

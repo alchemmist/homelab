@@ -84,7 +84,11 @@ def return_preflight(c: Controller, relay: RelayApi) -> None:
 
 
 def execute(c: Controller, relay: RelayApi, ticket: dict[str, object], now: float) -> str:
-    """Run the fenced warm return or report an already-direct host."""
+    """Run the fenced warm return or report an already-direct host.
+
+    c.warm_return covers durable coordinator, prerequisites,
+    release/claim and witness.
+    """
     boot = ticket["boot"]
     due = ticket["due"]
     armed = ticket["armed_ns"]
@@ -116,7 +120,7 @@ def execute(c: Controller, relay: RelayApi, ticket: dict[str, object], now: floa
     require(c.marker.stat().st_mtime_ns >= armed, "marker predates this window")
     require(not relay.active("homelab-vpn-transit-watchdog.timer"), "timer not fenced")
     require(not relay.active("homelab-vpn-transit-watchdog.service"), "watchdog not drained")
-    c.warm_return()  # durable coordinator, prerequisites, release/claim and witness
+    c.warm_return()
     require(
         c.state["mode"] == "kubernetes" and not os.path.lexists(c.marker),
         "return deferred; inspect",
@@ -126,9 +130,12 @@ def execute(c: Controller, relay: RelayApi, ticket: dict[str, object], now: floa
 
 
 def acquire(lock: IO[str], *, observe: bool) -> None:
-    """Take the tick lock once, waiting only for the read-only rehearsal."""
-    # Only the read-only rehearsal shares the tree with a running scheduled tick.
-    # Never wait or retry ownership changes when the real deadline finds a busy lock.
+    """Take the tick lock once, waiting only for the read-only rehearsal.
+
+    The read-only rehearsal is the only path that shares the tree
+    with a running scheduled tick; ownership changes are never
+    waited on or retried when the real deadline finds a busy lock.
+    """
     until = time.monotonic() + (8 if observe else 0)
     while True:
         try:
@@ -141,7 +148,11 @@ def acquire(lock: IO[str], *, observe: bool) -> None:
 
 
 def main() -> None:
-    """Prepare or fire the reviewed one-shot native return window."""
+    """Prepare or fire the reviewed one-shot native return window.
+
+    Ticket creation refuses a prior or concurrent window, including
+    a consumed ticket.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "action",
@@ -186,7 +197,6 @@ def main() -> None:
             else:
                 return_preflight(c, relay)
             c.hostport_status()
-            # Refuses a prior or concurrent window, including a consumed ticket.
             root.mkdir(mode=0o700)
             ticket.write_text(
                 json.dumps(

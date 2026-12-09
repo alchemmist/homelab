@@ -1,4 +1,10 @@
-"""Tests for SPI triage message delivery integration."""
+"""Tests for SPI triage message delivery integration.
+
+After backfill an episode settles on its SECOND_REVISION (second
+revision) and COMPLETE_STAGE (fourth stage). Per-copy Telegram link
+edits use a longer budget (LINK_EDIT_TIMEOUT_SECONDS) than the
+discovery loop (DISCOVERY_TIMEOUT_SECONDS).
+"""
 
 import json
 import unittest
@@ -38,11 +44,9 @@ class DeliveryHandle(Protocol):
         ...
 
 
-# After backfill an episode settles on its second revision and fourth stage.
 SECOND_REVISION = 2
 COMPLETE_STAGE = 4
 
-# Per-copy Telegram link edits use a longer budget than the discovery loop.
 LINK_EDIT_TIMEOUT_SECONDS = 180
 DISCOVERY_TIMEOUT_SECONDS = 30
 
@@ -55,9 +59,12 @@ def _link_row(links: Links, episode: str) -> dict[str, object]:
 
 
 class DeliveryIntegrationTests(unittest.TestCase):
-    """Tests for end-to-end SPI delivery integration."""
+    """Tests for end-to-end SPI delivery integration.
 
-    # Attributes provided by the fixture.EngineTests.setUp delegation below.
+    The attributes below are provided by the fixture.EngineTests.setUp
+    delegation.
+    """
+
     store: Store
     github: Mock
     model: Mock
@@ -167,7 +174,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
         assert row["revision"] == SECOND_REVISION
 
     def test_lost_receipt_callback_recovers_by_immutable_episode(self) -> None:
-        """Verify lost receipt callbacks recover via immutable episodes."""
+        """Verify lost receipt callbacks recover via immutable episodes.
+
+        Ingress can attest the episode before Telegram reports its
+        copies.
+        """
         delivery = Delivery(self.store, "test", enabled=True)
         e = fixture.event()
         episode = cast("str", e["episode"])
@@ -184,7 +195,6 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 "html_url": "https://github.com/alchemmist/homelab/issues/7",
             },
         )
-        # Ingress can attest the episode before Telegram reports its copies.
         delivery.receipt(e, {"key": key, "episode": episode, "immutable_key": True, "copies": []})
         cast("Mock", delivery).request = Mock(
             return_value=(
@@ -267,7 +277,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
         assert row["revision"] == 1
 
     def test_discovery_failure_does_not_block_ready_link(self) -> None:
-        """Verify discovery failures cannot block the ready link."""
+        """Verify discovery failures cannot block the ready link.
+
+        A missing receipt backs off independently; a ready episode is
+        then eligible.
+        """
         d = Delivery(self.store, "test", enabled=True)
         e = fixture.event()
         other = fixture.event(start="2026-11-03T14:00:00Z")
@@ -304,7 +318,6 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 },
             )
         )
-        # Missing receipt backs off independently; ready episode is then eligible.
         for _ in range(2):
             d.links.once()
         assert _link_row(d.links, cast("str", other["episode"]))["state"] == "applied"
@@ -409,7 +422,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
     def test_historical_resolved_failure_then_firing_then_resolved_converges(
         self,
     ) -> None:
-        """Verify the resolved-failure-resolved sequence converges."""
+        """Verify the resolved-failure-resolved sequence converges.
+
+        Recovery order is forced: resolved temporarily unavailable, then
+        firing. A late firing cannot downgrade revision2.
+        """
         d, e = self.historical_pair()
 
         def reference(marker: str, _issue: int) -> dict[str, object]:
@@ -424,7 +441,6 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 "html_url": "https://github.com/alchemmist/homelab/issues/7#issuecomment-99",
             }
 
-        # Force recovery order: resolved temporarily unavailable, then firing.
         with self.store.db() as c:
             c.execute(
                 "UPDATE jobs SET created=created+10 WHERE id=?",
@@ -448,7 +464,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         d.backfill()
         assert d.links.snapshot(e["episode"])["revision"] == SECOND_REVISION
         assert d.links.snapshot(e["episode"])["url"] == url
-        assert not d.backfill()  # late firing cannot downgrade revision2
+        assert not d.backfill()
 
     def test_historical_resolved_becomes_complete_after_firing(self) -> None:
         """Verify a historical resolution completes after one firing."""

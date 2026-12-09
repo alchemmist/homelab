@@ -61,7 +61,12 @@ class WireGuardPrivateWebTests(unittest.TestCase):
         assert 'nft" -f "$backup"' not in SCRIPT
 
     def test_nl_mesh_443_transaction_reserves_only_the_moscow_relay(self) -> None:
-        """Exercise the installed-script generator, without contacting nft or a node."""
+        """Exercise the installed-script generator, without contacting nft or a node.
+
+        The test starts with no owned table, captures only the
+        syntax-check call, deliberately rejects it, and fails
+        if an apply is attempted.
+        """
         inventory = ROLE.parents[1] / "inventory"
         values = (
             yaml.safe_load(DEFAULTS)
@@ -73,8 +78,6 @@ class WireGuardPrivateWebTests(unittest.TestCase):
             directory = Path(tmp)
             capture = directory / "transaction"
             binary = directory / "nft"
-            # Start with no owned table. Capture only the syntax-check call;
-            # deliberately reject it, and fail the test if an apply is attempted.
             binary.write_text(
                 '#!/bin/sh\nset -eu\n: "${CAPTURE:?}"\n'
                 'printf "%s\\n" "$1" >> "$CAPTURE.calls"\n'

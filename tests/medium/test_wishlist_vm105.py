@@ -47,6 +47,15 @@ class WishlistMove(unittest.TestCase):
     def test_production_has_one_writer_exact_image_and_fails_closed_on_empty_data(
         self,
     ) -> None:
+        """One writer, exact image, and fail-closed on empty data.
+
+        The rendered read is exercised against a synthetic driver,
+        never real credentials or a database; missing data and
+        connection errors must stop. The driver's context manager is
+        modeled and every query recorded; the real init body runs in
+        a fresh child per case, and failure is its exit status rather
+        than a particular Python exception or a missing dependency.
+        """
         docs = self.render()
         d = next(
             d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "wishlist"
@@ -74,13 +83,8 @@ class WishlistMove(unittest.TestCase):
                 },
             }
         ]
-        # Exercise the rendered read against a synthetic driver, never real
-        # credentials or a database. Missing data and connection errors must stop.
         with tempfile.TemporaryDirectory() as t:
             root = pathlib.Path(t)
-            # Model the driver's context manager and record every query. Run the
-            # real init body in a fresh child for each case; failure is its exit
-            # status, not a particular Python exception or a missing dependency.
             (root / "psycopg.py").write_text("""\
 import json
 import os

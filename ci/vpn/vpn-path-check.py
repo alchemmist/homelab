@@ -51,7 +51,11 @@ def endpoint(url: str) -> urllib.parse.SplitResult:
 def check(
     url: str, vantage: str, family: int = FAMILY_IPV4, control_address: str | None = None
 ) -> dict[str, object]:
-    """One bounded unauthenticated HTTPS probe from the given vantage point."""
+    """One bounded unauthenticated HTTPS probe from the given vantage point.
+
+    Errors are reported by type only; no raw response, URL or
+    credentials are recorded.
+    """
     parsed = endpoint(url)
     host = parsed.hostname
     if host is None:
@@ -130,7 +134,7 @@ def check(
         reached_http_ok = result.get("complete") and result.get("http_status") == HTTP_OK
         stage = None if reached_http_ok else "https_transfer"
     except (OSError, ValueError, http.client.HTTPException) as error:
-        result["error_type"] = type(error).__name__  # No raw response, URL or credentials.
+        result["error_type"] = type(error).__name__
     result["first_failed_stage"] = stage
     result["elapsed_seconds"] = round(time.monotonic() - start, 3)
     return result

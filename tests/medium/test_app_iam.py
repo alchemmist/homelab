@@ -112,7 +112,12 @@ class AppIAMTests(unittest.TestCase):
 
     @override
     def setUp(self) -> None:
-        """Spin up a configured fake Authentik with the reviewed identity map."""
+        """Spin up a configured fake Authentik with the reviewed identity map.
+
+        The fixture includes the separately activated LiteLLM scope,
+        while the full foundation intentionally refuses to invent its
+        reviewed identity map.
+        """
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         root = Path(self.temp.name)
@@ -121,8 +126,6 @@ class AppIAMTests(unittest.TestCase):
         self.reviewed = json.loads((ROOT / "deploy/identity/account-mappings.json").read_text())
         self.fake = identity.FakeAuthentik()
         helper.setup_reviewed(root, self.fake)
-        # This fixture includes the separately activated LiteLLM scope; the full
-        # foundation intentionally refuses to invent its reviewed identity map.
         self.fake.data["propertymappings/provider/scope/"].append(
             {
                 "pk": "litellm-identity",
@@ -162,7 +165,11 @@ class AppIAMTests(unittest.TestCase):
                 assert group["users"] == []
 
     def test_scoped_grant_remove_and_disabled_are_idempotent(self) -> None:
-        """Grants, removals and disabling all converge idempotently."""
+        """Grants, removals and disabling all converge idempotently.
+
+        Legacy bootstrap never re-enables a disabled initialized
+        account.
+        """
         tim = next(u for u in self.fake.data["core/users/"] if u["username"] == "antropophag")
         before = list(_l(tim["groups"]))
         self.manifest["users"]["antropophag"]["appGroups"] = [
@@ -184,7 +191,6 @@ class AppIAMTests(unittest.TestCase):
         assert not tim["is_active"]
         assert tim["groups"] == before
         assert self.plan()["operations"] == []
-        # Legacy bootstrap never re-enables a disabled initialized account.
         identity.IdentityTests().configure(Path(self.temp.name), self.fake)
         assert not tim["is_active"]
 
@@ -344,7 +350,11 @@ class AppIAMTests(unittest.TestCase):
             app_iam.validate_bindings([{"group": "a"}, {"group": "a"}], {"a"})
 
     def test_wiki_integration_keeps_exact_links_and_overrides(self) -> None:
-        """Wiki integration emits exact reviewed links and refuses mismatches."""
+        """Wiki integration emits exact reviewed links and refuses mismatches.
+
+        A same-name/email replacement must not rewrite any native
+        link.
+        """
         writes: list[dict[str, object]] = []
 
         def run(args: "list[str]", **kwargs: object) -> subprocess.CompletedProcess[str]:
@@ -371,7 +381,6 @@ class AppIAMTests(unittest.TestCase):
             a["idpUserUuid"]: a["wikiRole"] for a in self.reviewed.values()
         }
         assert json.loads(data["WIKI_OIDC_GROUP_ROLES"])["app-wiki-editor"] == "editor"
-        # A same-name/email replacement must not rewrite any native link.
         self.fake.data["core/users/"][1]["uuid"] = "e51e6956-16b5-455a-bbda-b73f96e85232"
         with (
             patch("sys.argv", ["integrate.py", self.temp.name, "wiki"]),

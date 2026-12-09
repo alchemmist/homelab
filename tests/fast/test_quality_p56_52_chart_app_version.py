@@ -97,11 +97,14 @@ def _scalar(node: yaml.Node, name: str) -> yaml.ScalarNode:
 
 
 def test_chart_app_versions_stay_plain_strings() -> None:
-    """Drop redundant appVersion quotes without changing chart identity or tags."""
+    """Drop redundant appVersion quotes without changing chart identity or tags.
+
+    Syncthing version upgrades stay independent of the unchanged
+    quote/tag proof.
+    """
     for relative, name, version, app_version in CHARTS:
         text = (ROOT / relative).read_text()
         if name == "syncthing":
-            # Version upgrades remain independent of the unchanged quote/tag proof.
             image = yaml.safe_load((ROOT / "charts/syncthing/values.yaml").read_text())["image"]
             release = image["tag"]
             assert isinstance(release, str)

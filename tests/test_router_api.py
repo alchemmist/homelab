@@ -1,4 +1,8 @@
-"""Tests for the router API endpoints."""
+"""Tests for the router API endpoints.
+
+The router stores "any remote client" as the IPv4 wildcard
+address.
+"""
 
 from __future__ import annotations
 
@@ -36,8 +40,6 @@ if TYPE_CHECKING:
 
         def main(self) -> None: ...
 
-    # The checker reads this declared shape of the client; at runtime the stub
-    # subclasses the Router class imported from the module under test.
     class RouterClient:
         """Declared shape of the client class the stub subclasses at runtime.
 
@@ -73,7 +75,6 @@ if TYPE_CHECKING:
 
 import pytest
 
-# The router stores "any remote client" as the IPv4 wildcard address.
 ANY_REMOTE_IP = str(ipaddress.IPv4Address(0))
 
 MODULE_PATH = (

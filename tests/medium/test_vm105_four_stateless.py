@@ -5,15 +5,22 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 import yaml
 
 from tests.portable_placement import home_affinity
 
+if TYPE_CHECKING:
+    from tests.vm105_contract import Node
+
 R = Path(__file__).resolve().parents[2]
 
 
-def render(chart, values, namespace):
+def render(
+    chart: str, values: "dict[str, object]", namespace: str
+) -> "dict[tuple[str, str], Node]":
+    """Render one helm chart with the given values and index its documents."""
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yaml") as f:
         yaml.safe_dump(values, f)
         f.flush()
@@ -30,18 +37,26 @@ def render(chart, values, namespace):
             ],
             text=True,
         )
-    return {(x["kind"], x["metadata"]["name"]): x for x in yaml.safe_load_all(raw) if x}
+    return {
+        (item["kind"], item["metadata"]["name"]): cast("Node", item)
+        for item in yaml.safe_load_all(raw)
+        if item
+    }
 
 
-def values(chart):
+def values(chart: str) -> "dict[str, object]":
+    """Merge chart defaults with the production top-level overrides.
+
+    Production overrides here are top-level keys; the queue
+    map stays explicit.
+    """
     v = yaml.safe_load((R / "charts" / chart / "values.yaml").read_text())
-    # Production overrides here are top-level keys; maintain explicit queue map.
     for k, x in yaml.safe_load((R / "deploy" / chart / "values.yaml").read_text()).items():
         if isinstance(x, dict) and isinstance(v.get(k), dict):
             v[k].update(x)
         else:
             v[k] = x
-    return v
+    return cast("dict[str, object]", v)
 
 
 class PlacementTests(unittest.TestCase):
@@ -64,7 +79,7 @@ class PlacementTests(unittest.TestCase):
     def test_spi_only_queue_ui_changes_not_backend_jobs_rbac_or_network_policy(self) -> None:
         new = values("spi-triage")
         old = copy.deepcopy(new)
-        old["queueUI"]["nodeName"] = "socrat-3"
+        cast("dict[str, object]", old["queueUI"])["nodeName"] = "socrat-3"
         a, b = (
             render("spi-triage", old, "automation"),
             render("spi-triage", new, "automation"),

@@ -2,6 +2,9 @@
 
 A positive cross-resume proves shared resumption state, not physical process identity.
 No HTTP auth, Secret reads, ticket export, cluster mutations or public DNS changes.
+Probes see only the fixed reviewed listener bodies and ports, and
+the GROUPS table is a fixed set of reviewed Pod listener targets,
+not a general-purpose forwarder.
 """
 
 import contextlib
@@ -27,7 +30,6 @@ READY_STATUS = "True"
 NODE_SCOPE_PREFIX = "node/"
 POD_SCOPE_PREFIX = "pod/"
 KUBE = ["kubectl", "--context=Socrat", "--request-timeout=8s"]
-# The fixed reviewed listener bodies and ports these probes are allowed to see.
 BLOG_TITLE = b"<title>Personal blog of Anton Grishin</title>"
 FORWARD_PREFIX = "Forwarding from 127.0.0.1:"
 SSH_FORWARD_TARGET = "127.0.0.1:{port}:127.0.0.1:443"
@@ -44,7 +46,6 @@ MSG_BLOG_NOT_MATCHED = "blog not matched"
 MSG_KUBE_PROCESS = "port-forward process must keep its output pipe"
 MSG_SESSION_STATE = "a closed TLS session cannot be re-checked"
 
-# Fixed reviewed Pod listener targets (not a general-purpose forwarder).
 GROUPS = (
     ("kube-system", "app.kubernetes.io/name=traefik", 8443, {"socrat-0", "socrat-1"}),
     ("traefik-edge", "app.kubernetes.io/instance=traefik-edge", 443, {"socrat-2"}),
@@ -142,11 +143,14 @@ def _pod_forward(stack: contextlib.ExitStack, row: tuple[str, str, str, int]) ->
 
 
 def forward(stack: contextlib.ExitStack, row: tuple[str, str, str, int]) -> tuple[str, int]:
-    """Forward to one reviewed listener edge, node-loopback or Pod port-forward."""
+    """Forward to one reviewed listener edge, node-loopback or Pod port-forward.
+
+    traefik-edge declares a hostNetwork UDP-only containerPort 443,
+    so it is never treated as a Pod-isolated TLS socket; it forwards
+    to the existing node loopback instead.
+    """
     ns = row[0]
     if ns == "traefik-edge":
-        # hostNetwork and UDP-only declared containerPort 443: do not pretend
-        # this is a Pod-isolated TLS socket. Forward to the existing node loopback.
         return _loopback_forward(stack)
     return _pod_forward(stack, row)
 

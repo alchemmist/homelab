@@ -1,4 +1,16 @@
-"""Tests for the ingress neighbor discovery script."""
+"""Tests for the ingress neighbor discovery script.
+
+Fixture-constant semantics: ``ANY_REJECTION`` covers every announcer rejection
+these guards exercise, asserting only that failure happens before the interface
+is queried or the socket is opened. ``ARP_FRAME_LENGTH`` is the total length of
+the directed Ethernet ARP request the announcer builds; ``BACKUP_FRAMES`` /
+``OWNER_FRAMES`` count the frames the fixture sends while backup (one address,
+two neighbours) and while owning the VIP (two addresses, two neighbours);
+``ETH_P_ARP`` is the EtherType the announcer must be asked to open. The
+configured addresses the announcer must reject — not IPv4, multicast, and the
+all-interfaces address — are named by ``LOCALHOST_V6`` / ``MULTICAST_V4`` /
+``ANY_V4``; none of these names is a socket bind here.
+"""
 
 from __future__ import annotations
 
@@ -25,19 +37,11 @@ assert SPEC.loader is not None
 NEIGHBORS = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(NEIGHBORS)
 
-# Any announcer rejection is accepted by these two guards, which only assert that
-# the failure happens before the interface is queried or the socket is opened.
 ANY_REJECTION = (TypeError, ValueError)
-# Total length of the directed Ethernet ARP request the announcer builds.
 ARP_FRAME_LENGTH = 42
-# Frames the fixture sends while backup (one address, two neighbours) and while
-# it owns the VIP (two addresses, two neighbours).
 BACKUP_FRAMES = 2
 OWNER_FRAMES = 4
-# EtherType of the ARP request the announcer must be asked to open.
 ETH_P_ARP = 0x0806
-# Configured addresses the announcer must reject: not IPv4, multicast, and the
-# all-interfaces address. None of these names is a socket bind here.
 LOCALHOST_V6 = "::1"
 MULTICAST_V4 = "224.0.0.1"
 ANY_V4 = str(ipaddress.IPv4Address(0))
@@ -117,7 +121,11 @@ class IngressNeighborsTest(unittest.TestCase):
             factory.assert_not_called()
 
     def test_invalid_configuration_is_rejected_before_interface_query(self) -> None:
-        """Reject every invalid config combination before querying the interface."""
+        """Reject every invalid config combination before querying the interface.
+
+        Malformed fields raise TypeError while wrong-but-typed values raise
+        ValueError, so the announcer's own failures stay ValueError.
+        """
         variants: list[dict[str, object]] = []
         for field, value in [
             ("interface", "../wlan0"),
@@ -145,8 +153,6 @@ class IngressNeighborsTest(unittest.TestCase):
                 self.subTest(config=item),
                 patch.object(NEIGHBORS, "read_interface") as query,
             ):
-                # Malformed fields raise TypeError; wrong-but-typed values raise
-                # ValueError, so the announcer's own failures stay ValueError.
                 with pytest.raises(ANY_REJECTION):
                     NEIGHBORS.announce(item)
                 query.assert_not_called()

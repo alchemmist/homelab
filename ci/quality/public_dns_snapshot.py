@@ -57,7 +57,14 @@ def questions(catalog: object) -> list[str]:
 
 
 def addresses(text: str, host: str, kind: str) -> list[str]:
-    """Accept only a complete, authoritative, nonrecursive address RRset or NODATA."""
+    """Accept only a complete, authoritative, nonrecursive address RRset or NODATA.
+
+    No EDNS/DO: only the single reviewed SOA is accepted; DNSSEC
+    denial records require a separately reviewed verifier, not
+    skipped rows. This is an observer for the reviewed public zone,
+    not a generic DNS validator: it pins the SOA identity but not the
+    changing serial or timer values.
+    """
     lines = text.strip().splitlines()
     headers = [s for s in lines if s.startswith(";; ->>HEADER<<-")]
     flags = [s for s in lines if s.startswith(";; flags:")]
@@ -90,12 +97,8 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
         missing_soa = "invalid NODATA authority proof"
         if not (host.lower() == ZONE or host.lower().endswith("." + ZONE)):
             raise ValueError(missing_soa)
-        # No EDNS/DO: only the single reviewed SOA is accepted. DNSSEC denial
-        # records require a separately reviewed verifier, not skipped rows.
         if match[3] != "1" or len(tail) != 2 or tail[0] != ";; AUTHORITY SECTION:":
             raise ValueError(missing_soa)
-        # This is an observer for the reviewed public zone, not a generic DNS validator.
-        # Pin its SOA identity but not the changing serial or timer values.
         soa = tail[1].split()
         if (
             len(soa) != SOA_ROW_FIELDS
@@ -137,7 +140,11 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
 def observe(
     site: str, ip: str, names: list[str]
 ) -> tuple[str, dict[str, dict[str, list[str] | None]]]:
-    """Query one authority replica for every managed name over UDP and TCP."""
+    """Query one authority replica for every managed name over UDP and TCP.
+
+    Dig output, exception text or an unreviewed address is never
+    logged; rejected replies surface only as their reason code.
+    """
     rows: dict[str, dict[str, list[str] | None]] = {}
     for host in names:
         for proto in ("udp", "tcp"):
@@ -167,7 +174,6 @@ def observe(
                     results[kind] = addresses(reply.stdout, host, kind)
                 except (ValueError, RuntimeError, subprocess.SubprocessError, OSError) as exc:
                     results[kind] = None
-                    # Never log dig output, exception text or an unreviewed address.
                     if isinstance(exc, ValueError):
                         reason = "reply-rejected"
                     elif isinstance(exc, subprocess.TimeoutExpired):
@@ -194,7 +200,11 @@ def agreed_answer(
 
 
 def main() -> int:
-    """Report the three replicas' wire views and exit non-zero on any drift."""
+    """Report the three replicas' wire views and exit non-zero on any drift.
+
+    Coverage is checked as well as values: an empty or partial sample
+    is not success.
+    """
     catalog = yaml.safe_load(CATALOG.read_text())
     names = questions(catalog)
     ips = {s: str(ipaddress.IPv4Address(i["publicIP"])) for s, i in catalog["replicas"].items()}
@@ -204,7 +214,6 @@ def main() -> int:
     with ThreadPoolExecutor(len(EXPECTED_SITES)) as pool:
         report = dict(pool.map(lambda site: observe(site, ips[site], names), ips))
     print(json.dumps(report, sort_keys=True))
-    # Check coverage as well as values: an empty or partial sample is not success.
     expected_keys = {host + "/" + proto for host in names for proto in ("udp", "tcp")}
     return int(
         set(report) != set(ips)

@@ -94,9 +94,12 @@ def stat(
 
 
 def traffic(pid: int, name: str, namespace: str, pod: str, color: str) -> dict[str, object]:
-    # cAdvisor exports pod network once on the sandbox (no container label here).
-    # Byte rates include protocol/probe traffic: NEVER call these object/OCI counts.
-    """Build one cAdvisor RX/TX bytes pod panel with reviewed telemetry wording."""
+    """Build one cAdvisor RX/TX bytes pod panel with reviewed telemetry wording.
+
+    cAdvisor exports pod network once on the sandbox (no container
+    label here), and the byte rates include protocol/probe traffic:
+    NEVER call these object/OCI counts.
+    """
     labels = f'namespace="{namespace}",pod=~"{pod}",interface="eth0",job="kubelet"'
     metric = '{__name__=~"container_network_(receive|transmit)_bytes_total",' + labels + "}"
     metric = f'label_join({metric}, "d", "", "__name__")'
@@ -262,7 +265,11 @@ def ai_quality() -> dict[str, object]:
 
 
 def cascade_summary() -> dict[str, object]:
-    """Build the Thanos cascade checklist stat panel."""
+    """Build the Thanos cascade checklist stat panel.
+
+    An existing job without a success is distinct from a missing job
+    and dead KSM, and the expression keeps those cases separate.
+    """
     selector = 'namespace="cattle-monitoring-system",cronjob="thanos-cascade"'
     success = f"kube_cronjob_status_last_successful_time{{{selector}}}"
     age = (
@@ -412,7 +419,6 @@ def panels() -> list[dict[str, object]]:
         exists = f"count({info}) > 0"
         guard = fresh_metric(info)
         age = f"(time() - max({success} > 0)) and on() {fresh_metric(success)}"
-        # Existing job without a success is distinct from missing job and dead KSM.
         value = f"(({age}) or (vector(-1) unless on() count({success} > 0))) and on() ({exists})"
         expr = (
             f"((({value}) and on() ({guard})) or (vector(-3) "
@@ -470,11 +476,14 @@ def panels() -> list[dict[str, object]]:
 
 
 def build(source: dict[str, object] | None = None) -> dict[str, object]:
-    """Merge the quality panels into a copy of the owner dashboard."""
+    """Merge the quality panels into a copy of the owner dashboard.
+
+    Owner deletions are authoritative; retired or removed widgets are
+    never resurrected.
+    """
     d = copy.deepcopy(source if source is not None else json.loads(SOURCE.read_text()))
     panels_json = cast("list[dict[str, object]]", d["panels"])
     existing = {cast("int", p["id"]): p for p in panels_json}
-    # Owner deletions are authoritative; never resurrect retired/removed widgets.
     additions = [copy.deepcopy(existing[p["id"]]) for p in panels() if p["id"] in existing]
     occupied: set[tuple[int, int]] = set()
     for p in panels_json:
@@ -502,9 +511,12 @@ def build(source: dict[str, object] | None = None) -> dict[str, object]:
 
 
 def write(d: dict[str, object]) -> None:
-    # Compact generated widgets only; keep original owner panels byte-formatted.
-    # This reduces actual ConfigMap/annotation bytes without relaxing the size guard.
-    """Write compacted generated widgets over the owner dashboard file."""
+    """Write compacted generated widgets over the owner dashboard file.
+
+    Only generated widgets are compacted; original owner panels stay
+    byte-formatted. This reduces actual ConfigMap/annotation bytes
+    without relaxing the size guard.
+    """
     text = json.dumps(d, ensure_ascii=False, indent=2)
     for p in cast("list[dict[str, object]]", d["panels"]):
         if p["id"] not in IDS:

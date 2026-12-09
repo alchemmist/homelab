@@ -8,17 +8,26 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+PANEL_ID = 9
 P = next(
     p
-    for p in json.loads(
-        (ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text()
-    )["panels"]
-    if p["id"] == 9
+    for p in json.loads((ROOT / "charts/monitoring-k3s/dashboards/traffic-light.json").read_text())[
+        "panels"
+    ]
+    if p["id"] == PANEL_ID
 )
 
 
-def component(c, runtime=0, check=1, off=0, success=1, observed="0+15x20", extra=""):
-    """Test behavior for component."""
+def component(
+    c: str,
+    runtime: int = 0,
+    check: int = 1,
+    off: int = 0,
+    success: int = 1,
+    observed: str = "0+15x20",
+    extra: str = "",
+) -> "list[dict[str, str]]":
+    """Build the synthetic per-component series fixtures for one promtool case."""
     ip = "10.250.0.40" if c == "relay" else "10.250.0.2"
     labels = f'job="node-exporter",instance="{ip}:9100",component="{c}"' + extra
     data = {
@@ -51,9 +60,14 @@ class CompositeModeTest(unittest.TestCase):
     def test_actual_mode_expression_two_components_partial_total_stale_and_errors(
         self,
     ) -> None:
+        """Verify the actual-mode expression across component variations.
+
+        A per-file check that goes missing must not be
+        silently treated as successful.
+        """
         cases = []
 
-        def add(name, data, value) -> None:
+        def add(name: str, data: "list[dict[str, str]]", value: int) -> None:
             cases.append(
                 {
                     "name": name,
@@ -143,9 +157,7 @@ class CompositeModeTest(unittest.TestCase):
             + [
                 {
                     **s,
-                    "series": s["series"].replace(
-                        "10.250.0.2:9100", "10.250.0.99:9100"
-                    ),
+                    "series": s["series"].replace("10.250.0.2:9100", "10.250.0.99:9100"),
                 }
                 for s in component("backend")
             ],
@@ -158,7 +170,6 @@ class CompositeModeTest(unittest.TestCase):
             + component("backend"),
             0,
         )
-        # Per-file check missing must not be silently treated as successful.
         add(
             "missing check metric",
             [s for s in component("relay") if "check_success" not in s["series"]]
@@ -168,11 +179,12 @@ class CompositeModeTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             p = Path(t) / "test.json"
             p.write_text(
-                json.dumps(
-                    {"rule_files": [], "evaluation_interval": "15s", "tests": cases}
-                )
+                json.dumps({"rule_files": [], "evaluation_interval": "15s", "tests": cases})
             )
             r = subprocess.run(
-                ["promtool", "test", "rules", str(p)], capture_output=True, text=True
+                ["promtool", "test", "rules", str(p)],
+                capture_output=True,
+                text=True,
+                check=False,
             )
             assert r.returncode == 0, r.stdout + r.stderr

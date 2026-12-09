@@ -43,7 +43,9 @@ def check_reply(output: str, names: list[str], address: str) -> None:
             or not amark
             or block.count(";; QUESTION SECTION:") != 1
             or block.count(";; ANSWER SECTION:") != 1
-            or any(line.startswith(";") and not line.startswith(";;") for line in atext.splitlines())
+            or any(
+                line.startswith(";") and not line.startswith(";;") for line in atext.splitlines()
+            )
         ):
             raise ValueError(missing_sections)
         question = [
@@ -69,8 +71,11 @@ def check_reply(output: str, names: list[str], address: str) -> None:
 
 
 def check_empty_aaaa(output: str, names: list[str]) -> None:
-    """Require one complete authoritative NODATA response per existing name, not silence."""
-    # dig -f may prefix each reply with its own "Got answer" line.
+    """Require one complete authoritative NODATA response per existing name, not silence.
+
+    Expect a "Got answer" prefix line: dig -f may prefix
+    each reply with its own.
+    """
     prefix, *blocks = re.split(
         r"^(?:;; Got answer:\n)?;; ->>HEADER<<- ", output, flags=re.MULTILINE
     )
@@ -112,7 +117,11 @@ KUBE = ["kubectl", "--context=Socrat", "--namespace", NAMESPACE]
 
 
 def main() -> int:
-    """Probe every site/transport pair through the approved Pod; exit non-zero on drift."""
+    """Probe every site/transport pair through the approved Pod; exit non-zero on drift.
+
+    Type errors are reported bare by name: never print dig
+    bodies and never mistake an incomplete batch for success.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "pod", help="existing tokenless DNS probe Pod in the private rehearsal namespace"
@@ -144,7 +153,6 @@ def main() -> int:
                 RuntimeError,
                 TypeError,
             ) as exc:
-                # Do not print dig bodies or mistake an incomplete batch for success.
                 print(f"{label} {transport}: not verified ({type(exc).__name__})", flush=True)
                 failures += 1
             else:

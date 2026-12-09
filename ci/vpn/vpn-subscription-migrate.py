@@ -325,7 +325,11 @@ def _approve_plan_hashes(
     session_hash: str,
     config_hash: str,
 ) -> None:
-    """Bind the write session to fresh exact configuration and session approvals."""
+    """Bind the write session to fresh exact configuration and session approvals.
+
+    The exact publication diff is verified prospectively,
+    before making any write.
+    """
     if h.digest(original) != config_hash:
         msg = "Fresh config approval required"
         raise ValueError(msg)
@@ -343,7 +347,6 @@ def _approve_plan_hashes(
     if sum(sum(json_legacy(v) for v in rows) for rows in json_before.values()) != EXPECTED_AFFECTED:
         msg = "JSON population drift"
         raise ValueError(msg)
-    # Verify exact publication diff prospectively, before making any write.
     prospective = {key: [u for u in links if not is_legacy(u)] for key, links in before.items()}
     check_delta(before, prospective)
     _single_listener_row(s, legacy)
@@ -379,7 +382,11 @@ def _await_retained_listener() -> None:
 
 
 def apply(state: Path, session_hash: str, config_hash: str) -> dict[str, object]:
-    """Withdraw the plaintext inbound once, then prove both frontends and listener state."""
+    """Withdraw the plaintext inbound once, then prove both frontends and listener state.
+
+    The listener deliberately remains enabled; there is no
+    artificial device acceptance.
+    """
     s = native.NativeSession(state)
     original = target.configuration(s.database)
     legacy = select(original)
@@ -425,7 +432,6 @@ def apply(state: Path, session_hash: str, config_hash: str) -> dict[str, object]
                 msg = "Unexpected JSON publication delta"
                 raise ValueError(msg)
         proof["json_subscriptions_verified"] = True
-        # Listener deliberately remains enabled; no artificial device acceptance.
         _await_retained_listener()
         proof.update(
             {

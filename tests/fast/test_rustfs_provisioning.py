@@ -148,7 +148,8 @@ class HTTP:
         self.detail_error: int | None = None
 
     def open(self, request: urllib.request.Request, timeout: float | None = None) -> Response:
-        del timeout  # fake keeps the urlopen-style signature
+        """Answer one urlopen-style request; timeout is ignored by this fake."""
+        del timeout
         path = urllib.parse.urlsplit(request.full_url).path.removeprefix("/api/v3/")
         method = request.get_method()
         if method == "GET":
@@ -171,8 +172,8 @@ class HTTP:
         return Response(data)
 
     def _get(self, request: urllib.request.Request, path: str) -> Response:
+        """Serve GET paths, simulating a policy-filtered launcher list hiding dedicated apps."""
         if not (path.startswith("core/applications/") and path != "core/applications/"):
-            # Simulate policy-filtered launcher list hiding all dedicated apps.
             return Response(
                 {
                     "results": [] if path == "core/applications/" else self.tables[path],
@@ -400,6 +401,11 @@ class Provisioning(unittest.TestCase):
                 run_identity(m, http, [*argv, "--apply"])
 
     def test_human_admin_claim_is_exact_identity_only(self) -> None:
+        """Assert the human admin claim compiles down to an exact identity-only expression.
+
+        The only constant of the wrapper module is the compiled
+        policy lambda.
+        """
         expression = module("provision_identity").EXPRESSION
         source = expression.removeprefix("return ").strip()
         module_code = compile(
@@ -407,7 +413,6 @@ class Provisioning(unittest.TestCase):
             "<rustfs-policy-expression>",
             "exec",
         )
-        # The only constant of the wrapper is the compiled policy lambda.
         lambda_code: CodeType = module_code.co_consts[0]
         expected_args = ("request", "ak_is_group_member")
         assert lambda_code.co_varnames[: len(expected_args)] == expected_args
@@ -421,7 +426,8 @@ class Provisioning(unittest.TestCase):
             member: bool = False,
         ) -> object:
             def group_member(user: object, name: str) -> bool:
-                del user, name  # policy expression calls the helper with both
+                """Drop both arguments, which the policy expression passes in."""
+                del user, name
                 return member
 
             user = SimpleNamespace(pk=pk, uuid=uuid, username=username)

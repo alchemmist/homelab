@@ -102,7 +102,11 @@ class ProbeTests(unittest.TestCase):
         ), state
 
     def test_trusted_tls_header_only_stream_and_cleanup(self) -> None:
-        """The probe uses trusted TLS, a header-only stream and cleanup."""
+        """The probe uses trusted TLS, a header-only stream and cleanup.
+
+        The generator is finally released; it never yields
+        request DATA.
+        """
         grpc, state = self.fake()
         result = check.probe(check.ENTRANCES[0], grpc_module=grpc)
         assert result["registered_header"]
@@ -114,7 +118,6 @@ class ProbeTests(unittest.TestCase):
         assert state["metadata"][0][0] == "x-wiretrustee-peer-id"
         expected_peer_id_length = 44
         assert len(state["metadata"][0][1]) == expected_peer_id_length
-        # Finally released the generator; it never yields request DATA.
         assert list(state["requests"]) == []
         assert "metadata" not in result
 

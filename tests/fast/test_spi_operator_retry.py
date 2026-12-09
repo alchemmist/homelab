@@ -319,6 +319,11 @@ class ProductionStoreTests(unittest.TestCase):
     """Check production store reopen and old-writer safety."""
 
     def test_v3_reopen_three_times_and_old_writer(self) -> None:
+        """Verify three v3 reopens and old-writer audit history survival.
+
+        An old writer touching its own leased row cannot
+        erase audit history.
+        """
         import sys
 
         sys.path.insert(0, str(ROOT / "charts/spi-triage/files"))
@@ -371,7 +376,6 @@ class ProductionStoreTests(unittest.TestCase):
             for _ in range(3):
                 Store(path)
             assert audit() == original
-            # Old writer touching its own leased row cannot erase audit history.
             with sqlite3.connect(path) as c:
                 assert (
                     c.execute("SELECT lease FROM jobs WHERE id='old'").fetchone()[0]

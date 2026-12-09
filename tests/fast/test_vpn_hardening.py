@@ -214,8 +214,11 @@ class HardeningTests(unittest.TestCase):
             audit.read_table()
 
     def test_nft_106_missing_comment_requires_exact_policy(self) -> None:
+        """Require the exact policy even where nft 1.0.6 has no table comment.
+
+        That JSON flavour may also reorder anonymous sets.
+        """
         objects = audit.expected_objects()
-        # nft 1.0.6 JSON has no table comment, and may reorder anonymous sets.
         objects[-1]["rule"]["expr"][0]["match"]["right"]["set"].reverse()
         objects[-1]["rule"]["expr"][-1]["counter"] = {"packets": 5, "bytes": 100}
         audit.validate_objects(objects)
@@ -243,6 +246,7 @@ class HardeningTests(unittest.TestCase):
                 assert not (state / "uncertain.json").exists()
 
     def test_apply_refuses_wrong_host_and_bad_hash(self) -> None:
+        """Refuse apply on wrong host, bad hash and non-root, independent of CI uid."""
         with (
             patch.object(audit.socket, "gethostname", return_value="socrat-0"),
             pytest.raises(ValueError, match="Apply requires root on socrat-2"),
@@ -250,7 +254,6 @@ class HardeningTests(unittest.TestCase):
             audit.apply("bad", None)
         with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp).resolve() / "state"
-            # Root is checked independently of the current CI uid.
             with (
                 patch.object(audit.socket, "gethostname", return_value="socrat-2"),
                 patch.object(audit.os, "geteuid", return_value=0),

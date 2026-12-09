@@ -1,4 +1,9 @@
-"""Private HTTP off-state sample with a trusted blog control before and after."""
+"""Private HTTP off-state sample with a trusted blog control before and after.
+
+Deliberately no target overrides, public fallback, DNS, proxies or
+redirects: everything talks to the fixed private peer or the fixed
+blog control origin.
+"""
 
 from __future__ import annotations
 
@@ -14,7 +19,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from types import FrameType
 
-# Deliberately no target overrides, public fallback, DNS, proxies or redirects.
 PEER = "10.43.141.219"
 BLOG = "www.alchemmist.xyz"
 MARKER = "ingress-canary-moscow.alchemmist.xyz"
@@ -108,13 +112,13 @@ def sample(
 
     Every bound is measured before the body is trusted: an over-long response
     fails closed whether or not it happens to parse, and the marker routes must
-    frame their answer the way the reviewed ingress config promises.
+    frame their answer the way the reviewed ingress config promises. With
+    tls=False the raw socket is reused, so the same object is entered and
+    closed twice, exactly as the nested form did.
     """
     with socket.create_connection(
         (PEER, HTTPS_PORT if tls else HTTP_PORT), timeout=CONNECT_TIMEOUT_SECONDS
     ) as raw:
-        # tls=False reuses the raw socket, so the same object is entered twice
-        # and closed twice, exactly as the nested form did.
         conn = ssl.create_default_context().wrap_socket(raw, server_hostname=host) if tls else raw
         with raw, conn:
             conn.sendall(
@@ -249,10 +253,13 @@ def timed_observe(
     check: Callable[[], Verdict] = observe,
     seconds: int = CONTROL_DEADLINE_SECONDS,
 ) -> Verdict:
-    """Run one check under a hard deadline that a periodic sender cannot reset."""
+    """Run one check under a hard deadline that a periodic sender cannot reset.
 
-    # Standalone POSIX probe runs in its own main thread. A periodic sender
-    # cannot reset this deadline, including during TLS and header parsing.
+    This standalone POSIX probe runs in its own main thread, so a
+    periodic sender cannot reset the deadline, including during TLS
+    and header parsing.
+    """
+
     def expired(_signum: int, _frame: FrameType | None) -> None:
         raise TimeoutError(PROBE_DEADLINE)
 

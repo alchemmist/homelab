@@ -91,8 +91,11 @@ def renewal_conditions(
 def public_certificate_identity(
     kube: "Kube", namespace: str, application: str = "litellm"
 ) -> "dict[str, str]":
-    """Return the public leaf certificate and key hashes, never private material."""
-    # kubectl emits only the public certificate field, never tls.key or the Secret.
+    """Return the public leaf certificate and key hashes, never private material.
+
+    kubectl emits only the public certificate field, never tls.key
+    or the Secret.
+    """
     template = '{{printf "{\\"certificatePemBase64\\":%q}" (index .data "tls.crt")}}'
     selected = kube(
         "-n",

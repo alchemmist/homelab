@@ -158,14 +158,17 @@ class IndependentAccessTest(unittest.TestCase):
         assert "relay" not in relay.advertised_relays()
 
     def test_mac_bootstrap_does_not_depend_on_internal_dns(self) -> None:
-        """The macOS bootstrap does not depend on internal DNS."""
+        """The macOS bootstrap does not depend on internal DNS.
+
+        No broad resolver rewrite is performed.
+        """
         assert len(dns.HOSTS) == 3
         assert "auth.socrat.alchemmist.xyz" in dns.HOSTS
         body = dns.render().decode()
         assert "10.250." not in body
         assert "nameserver 1.1.1.1\n" in body
         assert "nameserver 9.9.9.9\n" in body
-        assert "socrat.alchemmist.xyz" not in body  # no broad resolver rewrite
+        assert "socrat.alchemmist.xyz" not in body
 
 
 if __name__ == "__main__":

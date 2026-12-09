@@ -51,6 +51,9 @@ def source_priority(
     The caller must establish the original strict-prefix setting. Used only to
     compare candidate routes, not to authorize any change in matching scope.
     Equal-priority intersecting owners still need an explicit decision.
+    In this validated ASCII subset, double quotes in the Kubernetes
+    provider and backticks in the file provider have identical UTF-8
+    lengths.
     """
     rule = path_rule(host, path, kind)
     if type(strict_prefix) is not bool or type(declared) is not int:
@@ -60,8 +63,6 @@ def source_priority(
         return declared
     if kind == "Prefix" and not strict_prefix:
         rule = f'Host("{host}") && PathPrefix("{path}")'
-    # In this validated ASCII subset double quotes in the Kubernetes provider
-    # and backticks in the file provider have identical UTF-8 lengths.
     return len(rule.encode("ascii"))
 
 
@@ -73,11 +74,12 @@ def unchanged_path_matcher(
     No witness sampling or priority override proves equality of path sets. A
     caller must block the host on failure, not drop the row and let a catch-all
     take it. This does not establish parity of a whole router or tied owners.
+    With a trailing slash the segment matcher adds the slashless
+    base; without one the character matcher accepts same-segment
+    extensions — hence the non-root strict-prefix requirement.
     """
     priority = source_priority(host, path, kind, strict_prefix=source_strict, declared=declared)
     if kind == "Prefix" and path != "/" and not source_strict:
-        # With a trailing slash the segment matcher adds the slashless base;
-        # without one the character matcher accepts same-segment extensions.
         reason = MSG_NON_ROOT_PREFIX
         raise ValueError(reason)
     return path_rule(host, path, kind), priority

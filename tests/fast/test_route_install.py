@@ -83,8 +83,11 @@ def test_directory_sync_error_does_not_imply_rollback(
 
 @pytest.mark.parametrize("phase", ["before-replace", "after-replace"])
 def test_process_loss_does_not_authorize_restart_adoption(tmp_path: Path, phase: str) -> None:
-    # Kill the writer at the actual replacement boundary; do not run finally.
-    # This is process death on a running filesystem, not machine power loss.
+    """Kill the writer at the actual replacement boundary, without running finally.
+
+    This is process death on a running filesystem, not
+    machine power loss.
+    """
     script = f"""
 import os, sys
 from pathlib import Path

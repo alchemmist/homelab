@@ -61,17 +61,21 @@ def test_in_flight_witness_changes_on_denial_and_on_same_uid_readmission() -> No
 def test_offline_expiry_is_terminal_even_when_checked_for_another_uid(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Require offline expiry to stay terminal across polls, aborts and clock resets.
+
+    No successful poll occurs during the offline interval, and
+    a clock reset must not resurrect a lease already observed
+    expired.
+    """
     tick = [100]
     monkeypatch.setattr(time, "monotonic_ns", lambda: tick[0])
     slot = solver_lease.SolverLease(10)
     ticket = slot.begin()
     assert slot.complete(ticket, "disposable-uid")
     pending = slot.begin()
-    # No successful poll occurs during the offline interval.
     tick[0] = 110
     assert slot.witness("other-uid") is None
     slot.abort(pending)
-    # A clock reset must not resurrect a lease already observed expired.
     tick[0] = 100
     assert slot.witness("disposable-uid") is None
     restarted = solver_lease.SolverLease(10)

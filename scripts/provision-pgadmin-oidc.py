@@ -79,9 +79,12 @@ def check(ok: object, message: str) -> None:
 
 
 def encode_cookie_secret(raw: bytes) -> str:
-    """Encode the OAuth2-proxy cookie key with Go RawURLEncoding."""
+    """Encode the OAuth2-proxy cookie key with Go RawURLEncoding.
+
+    oauth2-proxy SecretBytes uses Go RawURLEncoding, not
+    standard base64.
+    """
     check(len(raw) == COOKIE_SECRET_BYTES, "Cookie key must contain exactly32 bytes")
-    # oauth2-proxy SecretBytes uses Go RawURLEncoding, not standard base64.
     return base64.urlsafe_b64encode(raw).decode()
 
 
@@ -231,7 +234,12 @@ def main(
     namespace: str = "postgres",
     extra_bindings: "Callable[[IamClient, object], dict[str, object]]" = lambda *_args: {},
 ) -> None:
-    """Plan and apply the pgAdmin-only Authentik OIDC client registration."""
+    """Plan and apply the pgAdmin-only Authentik OIDC client registration.
+
+    The private journal already exists with mode 0600 and is
+    written without following symlinks. Credential delivery is
+    operator-only; never expose it to database clients.
+    """
     slug = str(APP["slug"])
     secret_name = slug + "-oidc"
     p = argparse.ArgumentParser(description=__doc__)
@@ -329,7 +337,6 @@ def main(
             },
         )
         journal.update(status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"])
-        # Private journal already exists with mode0600; do not follow symlinks.
         fd = os.open(file, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         with os.fdopen(fd, "w") as f:
             json.dump(journal, f)
@@ -338,7 +345,6 @@ def main(
         owner, settings, provider, app = inspect(api)
         validate(api, owner, settings, provider, app, journal)
         marker.unlink()
-    # Credential delivery is operator-only; do not expose it to database clients.
     output = subprocess.check_output(
         [
             "kubectl",

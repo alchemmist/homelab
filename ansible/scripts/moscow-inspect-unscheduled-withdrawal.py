@@ -15,12 +15,15 @@ import subprocess
 import sys
 
 
-def require(ok):
+def require(ok: object) -> None:
+    """Refuse the inspection unless every precondition holds."""
     if not ok:
-        raise RuntimeError("Native ownership inspection refused")
+        message = "Native ownership inspection refused"
+        raise RuntimeError(message)
 
 
-def main():
+def main() -> None:
+    """Inspect one unsolicited direct withdrawal at the pinned release."""
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("boot")
     args.add_argument("marker_time", type=float)
@@ -28,10 +31,7 @@ def main():
     request = args.parse_args()
     release = pathlib.Path("/usr/local/lib/homelab-watchdog-6531d9e8e")
     require(os.uname().nodename == "socrat-4" and os.geteuid() == 0)
-    require(
-        pathlib.Path("/usr/local/bin/homelab-watchdog").resolve()
-        == release / "watchdog"
-    )
+    require(pathlib.Path("/usr/local/bin/homelab-watchdog").resolve() == release / "watchdog")
     sys.path.insert(0, str(release / "runtime"))
     import relay
 
@@ -46,16 +46,18 @@ def main():
         )
         require(
             condition.count("argv[]=") == 1
-            and "argv[]=/usr/local/bin/homelab-watchdog relay agent-allowed ;"
-            in condition
+            and "argv[]=/usr/local/bin/homelab-watchdog relay agent-allowed ;" in condition
         )
 
-        def inspect():
+        def inspect() -> str:
+            """Inspect withdrawal preconditions through the pinned controller.
+
+            The failback relies on the pinned controller's durable
+            coordinator, capacity gate and rollback.
+            """
             c.prerequisites()
             require(
-                c.direct_owner()
-                and c.hostport_owner()
-                and c.state["mode"] == "hostport-withdrawal"
+                c.direct_owner() and c.hostport_owner() and c.state["mode"] == "hostport-withdrawal"
             )
             require(
                 c.marker.is_file()
@@ -67,9 +69,7 @@ def main():
                 }
                 and not c.agent_allowed()
             )
-            require(
-                not os.path.lexists(c.direct_permit) and not os.path.lexists(c.permit)
-            )
+            require(not os.path.lexists(c.direct_permit) and not os.path.lexists(c.permit))
             require(not relay.active(relay.AGENT) and relay.active(relay.NATIVE))
             c.cni_gate("released")
             pid = subprocess.check_output(
@@ -88,9 +88,7 @@ def main():
                         ["ss", "-Hlnp" + proto, "sport", "=", ":" + str(port)],
                         text=True,
                     ).splitlines()
-                    require(
-                        len(rows) == 1 and re.findall(r"pid=(\d+)", rows[0]) == [pid]
-                    )
+                    require(len(rows) == 1 and re.findall(r"pid=(\d+)", rows[0]) == [pid])
             require(c.healthy())
             return pid
 
@@ -113,7 +111,7 @@ def main():
                 marker_at=request.marker_time,
             )
             c.save(mode="native", failures=0, healthy=True)
-            c.failback()  # pinned controller: durable coordinator, capacity gate and rollback
+            c.failback()
             require(c.state["mode"] == "kubernetes" and not c.marker.exists())
             c.hostport_status()
             print("verified: direct owner restored")

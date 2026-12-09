@@ -143,7 +143,13 @@ def backup(
     max_bytes: int = 512 * 1024 * 1024,
     deadline_seconds: float = 60,
 ) -> None:
-    """Stream a consistent SQLite backup to stdout within size and time bounds."""
+    """Stream a consistent SQLite backup to stdout within size and time bounds.
+
+    Return and assignment boundaries are blocked until ownership is
+    recorded, cleanup paths run independently and are never retried
+    or re-armed, and a pending one-shot alarm is drained before the
+    default handler is restored.
+    """
     if os.environ.get("SPI_POSTGRES_URL"):
         msg = "SQLite is not the active SPI database"
         raise ValueError(msg)
@@ -162,7 +168,6 @@ def backup(
     signal.signal(signal.SIGALRM, _alarm_expired)
     signal.setitimer(signal.ITIMER_REAL, deadline_seconds)
     try:
-        # Block return/assignment boundaries until ownership is recorded.
         mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
         try:
             fd, path = tempfile.mkstemp(prefix=".spi-prechange-", suffix=".sqlite", dir=directory)
@@ -190,7 +195,6 @@ def backup(
         src = None
         _emit_backup(path, max_bytes, check)
     finally:
-        # Cancel before cleanup. Independent attempts; never retry or re-arm.
         context = _BackupContext(
             fd=fd,
             path=path,
@@ -206,14 +210,18 @@ def backup(
             errors = _close_resources(context)
             errors.extend(_unlink_output(context.path))
         finally:
-            # Drain our pending one-shot before restoring a default handler.
             _restore_alarm(mask, context)
         if errors:
             raise errors[0]
 
 
 def main() -> None:
-    """Run the backup from CLI arguments and report only an opaque failure flag."""
+    """Run the backup from CLI arguments and report only an opaque failure flag.
+
+    SQLite messages, paths, source data and credentials are never
+    exposed, and interpreter shutdown is bypassed so a broken or
+    blocked stdout pipe is not re-flushed.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--source", default="/data/spi.sqlite")
     p.add_argument("--private-pvc-directory", required=True)
@@ -222,9 +230,7 @@ def main() -> None:
     try:
         backup(a.source, a.private_pvc_directory, deadline_seconds=a.deadline_seconds)
     except (ValueError, RuntimeError, TimeoutError, OSError, sqlite3.Error):
-        # Do not expose SQLite messages, paths, source data or credentials.
         print("BACKUP_FAILED: output invalid; delete private host file", file=sys.stderr)
-        # Avoid interpreter shutdown re-flushing a broken/blocked stdout pipe.
         os._exit(1)
 
 

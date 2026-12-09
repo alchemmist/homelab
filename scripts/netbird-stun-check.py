@@ -82,7 +82,11 @@ def exchange(address: str, packet: bytes, timeout: float) -> "bytes | None":
 
 
 def check(expected: "str | None" = None, timeout: float = 3) -> "dict[str, object]":
-    """Probe the advertised listener and both forbidden TURN allocations."""
+    """Probe the advertised listener and both forbidden TURN allocations.
+
+    The allocation request is RFC 5766 REQUESTED-TRANSPORT=UDP; a
+    STUN-only listener must not allocate a TURN relay.
+    """
     packet = request(1)
     response = exchange(PUBLIC, packet, timeout)
     if response is None:
@@ -96,7 +100,6 @@ def check(expected: "str | None" = None, timeout: float = 3) -> "dict[str, objec
     if expected is not None and mapped["address"] != expected:
         msg = "observed source differs from explicitly expected caller public IP"
         raise ValueError(msg)
-    # RFC5766 REQUESTED-TRANSPORT=UDP. STUN-only must not allocate a TURN relay.
     allocate = request(3, struct.pack("!HHBBBB", 0x19, 4, 17, 0, 0, 0))
     result = exchange(PUBLIC, allocate, timeout)
     if result is not None and (

@@ -1,4 +1,16 @@
-"""Integrated worker/Store protocol tests, fake clock + fake model only."""
+"""Integrated worker/Store protocol tests, fake clock + fake model only.
+
+Pinned constants and their meaning: ``OWNER_RESERVATION_SECONDS`` is the
+short owned slot admitted for one in-flight analysis or publish stage;
+``RETRY_AFTER_FAILURE_STAGE`` is the pipeline stage number a failed stage
+retries from; ``MATCH_REPLAY_CALL_COUNT`` is how many times the deferred
+match must replay before the second settlement (exactly once);
+``ADMISSION_WINDOW_SECONDS`` is the one admission window that bounds
+re-deferral loops and reservation suspension; ``MIN_REQUEST_TIMEOUT_SECONDS``
+keeps the suspended request timeout just under that admission window; and
+``REJECTED_EXECUTION_IDS`` are the execution identifiers the dispatcher
+must refuse before any wake.
+"""
 
 import concurrent.futures
 import json
@@ -15,18 +27,12 @@ from core import MATCH_SCHEMA, Failure, Store, digest
 from integrations import REQUEST_DEADLINE, Model
 from service import Engine
 
-# The short owned slot admitted for one in-flight analysis or publish stage.
 OWNER_RESERVATION_SECONDS = 180
-# A failed stage retries from this pipeline stage number.
 RETRY_AFTER_FAILURE_STAGE = 2
-# The deferred match replays exactly once before the second settlement.
 MATCH_REPLAY_CALL_COUNT = 2
-# One admission window bounds re-deferral loops and reservation suspension.
 ADMISSION_WINDOW_SECONDS = 1800
-# The suspended request timeout stays just under the admission window.
 MIN_REQUEST_TIMEOUT_SECONDS = 1700
 
-# Execution identifiers the dispatcher must refuse before any wake.
 REJECTED_EXECUTION_IDS: list[object] = ["0", "-1", chr(0xFF11) + chr(0xFF12), "01", True, "9" * 33]
 
 
@@ -161,11 +167,16 @@ class IntegrationTests(unittest.TestCase):
         assert "evidence" in result
 
     def test_owned_completion_priority_analysis_due_and_publish_ready(self) -> None:
-        """Owned analysis and publish-ready owners keep completion priority over new work."""
+        """Owned analysis and publish-ready owners keep completion priority over new work.
+
+                A pre-upgrade cohort can contain multiple owners, so owner B is
+                seeded explicitly; new admissions must no longer create that
+                backlog during A's Wait. The short known analysis slot is protected
+        even before its due time, a low stage arriving before the analysis wake
+        loses to it, and a ready publish owner also wins.
+        """
         a = self.engine.run_v1("match", self.data)
         a = self.engine.run_v1("collect", a)
-        # A pre-upgrade cohort can contain multiple owners. Seed B explicitly;
-        # new admissions must no longer create that backlog during A's Wait.
         self.engine.lock.acquire()
         try:
             a = self.engine.run_v1("analyze", a)
@@ -190,13 +201,12 @@ class IntegrationTests(unittest.TestCase):
         self.now = cast("int", a["due_at"])
         self.model.analyze.side_effect = Failure("LLM_ADMISSION_DEFERRED", 61)
         a = self.engine.run_v1("analyze", a)
-        # Protect the short known analysis slot even before its due time.
         b = self.engine.run_v1("match", b)
         assert b["status"] == "deferred"
         assert self.model.match.call_count == 1
         self.now = max(cast("int", a["due_at"]), cast("int", b["due_at"]))
         old = b
-        b = self.engine.run_v1("match", b)  # Low stage arrives before analysis wake.
+        b = self.engine.run_v1("match", b)
         assert b["code"] == "WORKER_ADMISSION_DEFERRED"
         assert self.engine.run_v1("match", old) == b
         assert self.model.match.call_count == 1
@@ -205,7 +215,7 @@ class IntegrationTests(unittest.TestCase):
         assert a["stage"] == "publish"
         self.now = cast("int", b["due_at"])
         b = self.engine.run_v1("match", b)
-        assert b["status"] == "deferred"  # Ready publish also wins.
+        assert b["status"] == "deferred"
         assert self.model.match.call_count == 1
         a = self.engine.run_v1("publish", a)
         assert a["status"] == "complete"
@@ -215,13 +225,15 @@ class IntegrationTests(unittest.TestCase):
         assert self.model.match.call_count == MATCH_REPLAY_CALL_COUNT
 
     def test_priority_hold_is_bounded_and_rejects_invalid_higher_owner(self) -> None:
-        """Priority holds vanish for foreign revisions, wrong stages, and expired owners."""
+        """Priority holds vanish for foreign revisions, wrong stages, and expired owners.
+
+        A far-future reference time is not a reservation.
+        """
         a = self.engine.run_v1("match", self.data)
         a = self.engine.run_v1("collect", a)
         self.model.analyze.side_effect = Failure("LLM_ADMISSION_DEFERRED", 180)
         a = self.engine.run_v1("analyze", a)
         with self.store.db() as c:
-            # Far future is not a reservation.
             priority_slot = "_owned_priority_until"
             reconcile_slot = "_reconcile_owners"
             priority_until = getattr(self.store, priority_slot)
@@ -265,7 +277,11 @@ class IntegrationTests(unittest.TestCase):
         assert next_job["stage"] == "analyze"
 
     def test_fresh_v1_claim_acks_dispatch_replay_does_not_erase_new_wake(self) -> None:
-        """Claims ACK dispatch once; replays never erase a newer wake."""
+        """Claims ACK dispatch once; replays never erase a newer wake.
+
+        A duplicate old workflow must not ACK the fresh wake, and a fresh
+        empty callback also acknowledges once while its replay never does.
+        """
         data = self.data
         for stage in ("match", "collect", "analyze", "publish"):
             data = self.engine.run_v1(stage, data)
@@ -286,11 +302,10 @@ class IntegrationTests(unittest.TestCase):
         self.store.enqueue(f.event(start="2026-11-03T15:00:00Z"))
         token, _ = self.store.reserve_dispatch(self.now)
         assert token is not None
-        self.engine.claim(saved)  # Duplicate old workflow must not ACK this wake.
+        self.engine.claim(saved)
         assert self.store.dispatch_status()["attempts"] == 1
         data = self.engine.claim({**self.identity, "execution_id": "3000"})
         assert self.store.dispatch_status()["attempts"] == 0
-        # A fresh empty callback also acknowledges once; its replay never does.
         with self.store.db() as c:
             c.execute("INSERT INTO dispatch VALUES(1,'fixture',?,4)", (self.now + 30,))
         empty_id = {**self.identity, "execution_id": "3001"}

@@ -1,4 +1,8 @@
-"""Captured-object acceptance is independent of Argo status."""
+"""Captured-object acceptance is independent of Argo status.
+
+Annotations captures the Argo tracking annotation the policy
+receives, and IngressRule describes one ingress admission rule.
+"""
 
 from copy import deepcopy
 from typing import NotRequired, TypedDict
@@ -7,9 +11,7 @@ import pytest
 
 from ci.quality.password_policy_adoption import accepted
 
-Annotations = TypedDict(
-    "Annotations", {"argocd.argoproj.io/tracking-id": str}, total=False
-)  # Argo tracking annotation captured on the network policy.
+Annotations = TypedDict("Annotations", {"argocd.argoproj.io/tracking-id": str}, total=False)
 
 
 class PolicyMeta(TypedDict):
@@ -39,9 +41,7 @@ class PeerSource(TypedDict):
     ipBlock: IpBlock
 
 
-IngressRule = TypedDict(
-    "IngressRule", {"from": "list[PeerSource]", "ports": "list[Port]"}
-)  # One ingress admission rule.
+IngressRule = TypedDict("IngressRule", {"from": "list[PeerSource]", "ports": "list[Port]"})
 
 
 class PolicySpec(TypedDict):
@@ -172,7 +172,10 @@ def test_rejects_unbounded_or_unowned_capture(change: str) -> None:
 
 
 def test_rendered_cold_contract_is_not_adoption() -> None:
-    """Helm proves the cold contract; captured Argo ownership is separate."""
+    """Helm proves the cold contract; captured Argo ownership is separate.
+
+    Rendering does not establish adoption.
+    """
     import subprocess
     from pathlib import Path
 
@@ -205,7 +208,7 @@ def test_rendered_cold_contract_is_not_adoption() -> None:
             and doc["metadata"]["name"] == "password-self-service-nl-peer"
         )
         assert bool(policy["spec"]["ingress"]) is enabled
-        assert not accepted(app, policy)  # Rendering does not establish adoption.
+        assert not accepted(app, policy)
         policy["metadata"].setdefault("annotations", {})["argocd.argoproj.io/tracking-id"] = (
             fixture()[1]["metadata"]["annotations"]["argocd.argoproj.io/tracking-id"]
         )
