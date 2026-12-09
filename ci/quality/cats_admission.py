@@ -18,7 +18,9 @@ def evaluate(
     """Return held/applied evidence from Kubernetes objects and EndpointSlice items.
 
     All supplied Pods must be Cats backend Pods; endpoints are flattened
-    EndpointSlice endpoints. UID matching avoids accepting replacement names.
+    EndpointSlice endpoints. UID matching avoids accepting replacement
+    names. API snapshots include the default scheme omitted by Helm
+    templates, so probe matching accounts for it.
     """
 
     def child(holder: dict[str, object], key: str) -> dict[str, object]:
@@ -51,7 +53,6 @@ def evaluate(
         http = (
             child(child(containers[0], "readinessProbe"), "httpGet") if len(containers) == 1 else {}
         )
-        # API snapshots include the default scheme omitted by Helm templates.
         probe = (
             http.get("path") == "/"
             and http.get("port") == PROBE_PORT

@@ -14,6 +14,11 @@ REJECTED = "blog owner drift"
 
 
 def test_owner_render_and_drift() -> None:
+    """Verify owner render, plus one negative backend-port admission case.
+
+    A second, non-served rule must not slip an unreviewed backend
+    port past admission.
+    """
     objects = owner_render(owner="blog")
     catalog = yaml.safe_load(CATALOG.read_text())
     fragment = compile_route(objects, catalog)
@@ -27,7 +32,6 @@ def test_owner_render_and_drift() -> None:
     ]
     changed = deepcopy(objects)
     ingress = next(o for o in changed if o["kind"] == "Ingress")
-    # A second, non-served rule must not slip an unreviewed backend port past admission.
     backend = cast("Doc", path_of(ingress, 1)["backend"])
     service = cast("Doc", backend["service"])
     cast("Doc", service["port"])["number"] = 81

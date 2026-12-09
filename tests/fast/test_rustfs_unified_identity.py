@@ -13,6 +13,12 @@ class IdentityGuards(unittest.TestCase):
     """Ensure the unified identity helper stays atomic and scoped."""
 
     def test_helper_is_explicit_atomic_and_scoped(self) -> None:
+        """Require the helper to be explicit, atomic and scoped.
+
+        No writes to native user/groups/scope — only the newly
+        created proxy/app — and importing the module does not
+        run the provisioner.
+        """
         tree = ast.parse((ROOT / "scripts/rustfs/unified_identity.py").read_text())
         source = ast.unparse(tree)
         integers = {
@@ -39,7 +45,6 @@ class IdentityGuards(unittest.TestCase):
         ):
             assert guard in source
         tree = ast.parse(source)
-        # No writes to native user/groups/scope; only newly created proxy/app.
         for node in ast.walk(tree):
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                 if isinstance(node.func.value, ast.Name) and node.func.value.id in (
@@ -49,7 +54,7 @@ class IdentityGuards(unittest.TestCase):
                     "app_native",
                 ):
                     assert node.func.attr not in ("save", "delete", "update")
-        assert "if __name__" not in source  # import does not run provisioner
+        assert "if __name__" not in source
         assert "hashlib.sha256(provider.client_secret.encode()).hexdigest()" in source
         assert "cookie_secret" not in source
         assert "PolicyBinding.objects.create(target_id=app.pk" in source

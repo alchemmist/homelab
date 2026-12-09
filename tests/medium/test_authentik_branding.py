@@ -1,4 +1,8 @@
-"""Offline contract/security checks; no cluster access or temporary identities."""
+"""Offline contract/security checks; no cluster access or temporary identities.
+
+PRIVATE_FILE_MODE (0o600) is the owner-only permission mode backups
+must keep.
+"""
 
 import hashlib
 import importlib.util
@@ -17,7 +21,6 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 THEME = ROOT / "deploy/authentik/quiet-mono"
-# Backups must keep owner-only file permissions (0o600).
 PRIVATE_FILE_MODE = 0o600
 
 
@@ -37,10 +40,12 @@ class AuthentikBrandingTests(unittest.TestCase):
     """Check the frozen reference theme matches its manifest exactly."""
 
     def test_approved_reference_is_frozen(self) -> None:
-        """Frozen theme reference files match the manifest digests."""
+        """Frozen theme reference files match the manifest digests.
+
+        The frozen reference snapshot contains fifteen or more assets.
+        """
         root = THEME / "reference"
         manifest = json.loads((root / "manifest.json").read_text())
-        # The frozen reference snapshot contains fifteen or more assets.
         frozen_files_min = 15
         assert len(manifest["files"]) >= frozen_files_min
         for name, expected in manifest["files"].items():
@@ -49,7 +54,10 @@ class AuthentikBrandingTests(unittest.TestCase):
             assert len(content) == expected["bytes"], name
 
     def test_cli_emits_individual_documents_for_strict_v3_validation(self) -> None:
-        """The CLI emits individual CRD documents, never List wrappers."""
+        """The CLI emits individual CRD documents, never List wrappers.
+
+        The generated Kustomization covers at least four YAML documents.
+        """
         output = subprocess.check_output(
             [
                 sys.executable,
@@ -59,7 +67,6 @@ class AuthentikBrandingTests(unittest.TestCase):
             text=True,
         )
         documents = [json.loads(part) for part in output.split("---\n") if part.strip()]
-        # The generated Kustomization covers at least four YAML documents.
         documents_min = 4
         assert len(documents) >= documents_min
         assert "List" not in [item["kind"] for item in documents]
@@ -238,9 +245,12 @@ class NatureBackgroundTests(unittest.TestCase):
     """Validate the nature background collection and random endpoint."""
 
     def test_full_collection_and_css_only_random_endpoint(self) -> None:
-        """All 30 photos ship with cookie-seeded, CSS-only random selection."""
+        """All 30 photos ship with cookie-seeded, CSS-only random selection.
+
+        The nature collection ships thirty unique photos, served via
+        CSS only.
+        """
         photos = json.loads((THEME / "nature.json").read_text())["photos"]
-        # The nature collection ships thirty unique photos, served via CSS only.
         photo_count = 30
         assert len(photos) == photo_count
         assert len({p["id"] for p in photos}) == photo_count
@@ -309,7 +319,11 @@ class NatureBackgroundTests(unittest.TestCase):
             assert "javascript" not in scene.read_text()
 
     def test_configmap_shards_and_projected_assets_are_bounded(self) -> None:
-        """ConfigMap shards and projected assets stay size-bounded and complete."""
+        """ConfigMap shards and projected assets stay size-bounded and complete.
+
+        Each sharded ConfigMap stays under roughly one megabyte, and all
+        projected assets together stay under the sixteen megabyte cap.
+        """
         import base64
 
         items = load("branding_static").render(THEME)["items"]
@@ -317,12 +331,10 @@ class NatureBackgroundTests(unittest.TestCase):
         all_files = {}
         for cm in cms:
             assert cm["immutable"]
-            # Each sharded ConfigMap stays under roughly one megabyte.
             shard_byte_cap = 950000
             assert len(json.dumps(cm).encode()) < shard_byte_cap
             all_files.update(cm.get("binaryData", {}))
         assert len(all_files) == len(json.loads((THEME / "assets.json").read_text()))
-        # All projected assets together stay under the sixteen megabyte cap.
         total_asset_cap = 16000000
         assert sum(len(base64.b64decode(v)) for v in all_files.values()) < total_asset_cap
         deployment = next(i for i in items if i["kind"] == "Deployment")

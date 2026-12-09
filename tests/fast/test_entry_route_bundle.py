@@ -1,4 +1,11 @@
-"""Offline fail-closed contract for the pure file-provider route bundle composer."""
+"""Offline fail-closed contract for the pure file-provider route bundle composer.
+
+Every composer guard reports one documented reason (``invalid or unresolved route
+bundle``), so the module-level ``REJECTED`` match pins the reason as well as the
+exception class and cannot pass on an unrelated failure. A Traefik dynamic
+section entry is an arbitrarily nested YAML mapping, and the recursive ``Spec``
+alias keeps every level indexable under strict mypy without ``Any``.
+"""
 
 from collections.abc import Callable
 from copy import deepcopy
@@ -8,21 +15,20 @@ import pytest
 
 from services.public_entry.route_bundle import compose
 
-# Every composer guard reports this one documented reason, so a test that pins the
-# reason as well as the exception class cannot pass on an unrelated failure.
 REJECTED = "invalid or unresolved route bundle"
 
-# A Traefik dynamic section entry is an arbitrarily nested YAML mapping. The
-# recursive value keeps every level indexable under strict mypy without ``Any``.
 Spec = dict[str, "Spec | object"]
 Http = dict[str, dict[str, Spec]]
 Mutation = Callable[[Http], object]
 
 
 def fragment() -> Spec:
-    """Return one admitted router, service and serversTransport triple."""
-    # Annotated rather than returned inline: a bare literal infers nested concrete
-    # dict types, which dict's invariance refuses to hand back as a recursive Spec.
+    """Return one admitted router, service and serversTransport triple.
+
+    The mapping is built in an annotated local rather than returned inline: a
+    bare literal infers nested concrete dict types, which dict's invariance
+    refuses to hand back as a recursive ``Spec``.
+    """
     fragment_: Spec = {
         "http": {
             "routers": {
@@ -69,15 +75,24 @@ def test_preserves_and_copies() -> None:
 @pytest.mark.parametrize(
     "mutation",
     [
-        lambda h: h["routers"]["r"].pop("tls"),  # TLS pin removed
-        lambda h: h["services"].clear(),  # backend service removed
-        lambda h: h["serversTransports"].clear(),  # transport removed
-        lambda h: h["routers"]["r"].update(service="s@other"),  # foreign provider
-        lambda h: h.update(middlewares={}),  # unapproved middleware section
+        lambda h: h["routers"]["r"].pop("tls"),
+        lambda h: h["services"].clear(),
+        lambda h: h["serversTransports"].clear(),
+        lambda h: h["routers"]["r"].update(service="s@other"),
+        lambda h: h.update(middlewares={}),
         lambda h: h["services"].update(s={"weighted": {"services": [{"name": "s"}]}}),
-    ],  # service hidden behind a weighted wrapper
+    ],
+    ids=[
+        "tls-pin-removed",
+        "backend-service-removed",
+        "transport-removed",
+        "foreign-provider",
+        "unapproved-middleware-section",
+        "service-hidden-behind-weighted-wrapper",
+    ],
 )
 def test_rejects_incomplete_graph(mutation: Mutation) -> None:
+    """Refuse a graph whose TLS pin, service, transport or provider link is broken."""
     source = fragment()
     mutation(http_of(source))
     with pytest.raises(ValueError, match=REJECTED):
@@ -89,13 +104,16 @@ def test_duplicate_even_identical() -> None:
         compose([fragment(), fragment()])
 
 
-# A router must never silently carry an unapproved middleware: a named reference
-# to any provider, and any empty or non-list value, is refused.
 @pytest.mark.parametrize(
     "references",
     [["auth@file"], ["auth@docker"], [], None, ""],
 )
 def test_unapproved_router_middleware_never_disappears(references: object) -> None:
+    """Refuse middleware a router must never silently carry.
+
+    A named reference to any provider, and any empty or non-list value, is
+    rejected rather than dropped.
+    """
     source = fragment()
     http_of(source)["routers"]["r"]["middlewares"] = references
     with pytest.raises(ValueError, match=REJECTED):
@@ -120,12 +138,19 @@ def test_transport_only_belongs_to_upstream_load_balancer(mode: str, spec: Spec)
 @pytest.mark.parametrize(
     "fragments",
     [
-        [],  # no owner at all
-        [{"http": {}}],  # owner with an empty section
-        [fragment(), {"http": {"routers": {}}}],  # admitted owner plus a router-less owner
-        [{"http": {"routers": None}}],  # routers section without a mapping
+        [],
+        [{"http": {}}],
+        [fragment(), {"http": {"routers": {}}}],
+        [{"http": {"routers": None}}],
+    ],
+    ids=[
+        "no-owner-at-all",
+        "owner-with-empty-section",
+        "admitted-owner-plus-router-less-owner",
+        "routers-section-without-mapping",
     ],
 )
 def test_empty_owner_is_not_a_successful_bundle(fragments: list[Spec]) -> None:
+    """Refuse an absent owner, an empty section, a router-less shadow and non-mapping routers."""
     with pytest.raises(ValueError, match=REJECTED):
         compose(list(fragments))

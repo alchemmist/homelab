@@ -117,7 +117,12 @@ def _value_targets(
     local: bool,
     path: object,
 ) -> int:
-    """Validate every Helm value file of one source against repository relative paths."""
+    """Validate every Helm value file of one source against repository relative paths.
+
+    Deliberately strict even with ignoreMissingValueFiles.
+    Optional values need a separately reviewed contract, not
+    silently skipping the file.
+    """
     pointers = 0
     if "helm" not in source:
         value_files: list[object] = []
@@ -128,8 +133,6 @@ def _value_targets(
         value_files = helm.get("valueFiles", [])
     for value in value_files:
         target = _resolve_value_target(context, value, local=local, path=path)
-        # Deliberately strict even with ignoreMissingValueFiles. Optional
-        # values need a separately reviewed contract, not silently skipping.
         if not target.is_file():
             raise ValueError("Missing local values file: " + context.name)
         pointers += 1

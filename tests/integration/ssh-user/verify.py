@@ -49,7 +49,12 @@ def run(
     cwd: "Path | None" = None,
     input_text: "str | None" = None,
 ) -> str:
-    """Run one fixture command, assert its exit status, return captured stdout."""
+    """Run one fixture command, assert its exit status, return captured stdout.
+
+    Fixture output contains public data only, but it stays
+    private to avoid copying verbose Ansible/module output
+    into unrelated transcripts.
+    """
     p = subprocess.run(
         args,
         capture_output=True,
@@ -60,8 +65,6 @@ def run(
         input=input_text,
     )
     if p.returncode != expected:
-        # Fixture output contains public data only, but keep it private to avoid
-        # copying verbose Ansible/module output into unrelated transcripts.
         raise RuntimeError(
             "Fixture command failed: "
             + args[0]

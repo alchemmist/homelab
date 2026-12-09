@@ -12,6 +12,19 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
 
     Admission comes from the owner validator, not hostname discovery. TLS material
     remains the caller's existing responsibility; this fragment grants none.
+
+    The embedded digest pins the complete Deployment returned by
+    owner_render(owner="format-quorum"); recompute it only after reviewing the
+    Git/Helm workload diff, using the sorted compact JSON UTF-8 bytes (no
+    live/defaulted API fields). The reviewed workload diff was reverted: the
+    handoff-gate init container's securityContext.readOnlyRootFilesystem=true
+    is removed, returning the render to the digest recorded before 925aef26a
+    (verified byte-identical, not assumed). That seal was taken on static
+    analysis of `test -s` alone, but
+    docs/quality/format-quorum-manifest-residuals.md requires establishing
+    every written path and proving "the handoff gate, a real analysis run,
+    and a restart all succeed" before sealing. No runtime evidence exists,
+    so the finding is open.
     """
     try:
         admitted = eligible(objects, catalog, owner="format-quorum")
@@ -33,16 +46,6 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     ) != sorted(expected):
         message = "unreviewed formatter owner set"
         raise ValueError(message)
-    # Pin the complete Deployment returned by owner_render(owner="format-quorum").
-    # Recompute only after reviewing the Git/Helm workload diff, using the
-    # sorted compact JSON UTF-8 bytes below (no live/defaulted API fields).
-    # Reviewed workload diff reverted: the handoff-gate init container's
-    # securityContext.readOnlyRootFilesystem=true is removed, returning the render to
-    # the digest recorded before 925aef26a (verified byte-identical, not assumed).
-    # That seal was taken on static analysis of `test -s` alone, but
-    # docs/quality/format-quorum-manifest-residuals.md requires establishing every
-    # written path and proving "the handoff gate, a real analysis run, and a restart
-    # all succeed" before sealing. No runtime evidence exists, so the finding is open.
     (deployment,) = [o for o in objects if o["kind"] == "Deployment"]
     if view(deployment["metadata"]).get("namespace") != "format-quorum":
         message = "unreviewed formatter owner set"

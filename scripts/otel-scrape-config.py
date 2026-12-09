@@ -273,7 +273,6 @@ def add_moscow_edge_probe(scrape: _JSON) -> _JSON:
             raise ValueError(msg)
         return result
     job = copy.deepcopy(source[0])
-    # Frozen bundles retain historical endpoint indices; catalog indices can collide.
     job["job_name"] = prefix + "edge-moscow"
     if any(j["job_name"] == job["job_name"] for j in jobs):
         msg = "Moscow scrape endpoint index collision"

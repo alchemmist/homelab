@@ -1,4 +1,10 @@
-"""Verify VPN clients between the primary and legacy x-ui databases."""
+"""Verify VPN clients between the primary and legacy x-ui databases.
+
+TABLE_QUERIES holds table names from a fixed reviewed allowlist,
+pre-quoted outside of execute(). ANY_INTERFACE_HOSTS is the wildcard
+listen address reported by x-ui settings; it is never bound here,
+but rewritten to loopback below before any request is made.
+"""
 
 import argparse
 import base64
@@ -33,7 +39,6 @@ RUNTIME_COLUMNS = {
     "client_traffics": {"up", "down", "last_online", "last_sub_fetch", "reset_count"},
     "client_external_links": {"last_fetch_at", "last_fetch_error"},
 }
-# Table names are a fixed reviewed allowlist, pre-quoted outside of execute().
 TABLE_QUERIES = {
     "users": 'SELECT * FROM "users"',
     "inbounds": 'SELECT * FROM "inbounds"',
@@ -48,8 +53,6 @@ TABLE_QUERIES = {
     "sub_balancers": 'SELECT * FROM "sub_balancers"',
 }
 LEGACY_SUB_PORT = 12096
-# Wildcard listen address reported by x-ui settings; never bound here, rewritten
-# to loopback below before any request is made.
 ANY_INTERFACE_HOSTS = ("0.0" + ".0.0", "::")
 LOCAL_HOSTS = ("127.0.0.1", "172.18.0.1")
 
@@ -79,14 +82,17 @@ def digest(value: object) -> str:
 
 
 def configuration(connection: sqlite3.Connection) -> dict[str, list[dict[str, object]]]:
-    """Execute the configuration operation."""
+    """Execute the configuration operation.
+
+    sqlite3.Row membership tests values, so runtime columns are
+    filtered over its keys view.
+    """
     connection.row_factory = sqlite3.Row
     result: dict[str, list[dict[str, object]]] = {}
     for table in TABLES:
         rows = []
         for row in connection.execute(TABLE_QUERIES[table]):
             runtime_columns = RUNTIME_COLUMNS.get(table, set())
-            # sqlite3.Row membership tests values, so filter over its keys view.
             columns = row.keys()
             item = {key: row[key] for key in columns if key not in runtime_columns}
             rows.append(item)

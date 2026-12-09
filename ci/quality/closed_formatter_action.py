@@ -50,11 +50,14 @@ def matches(
 
 
 def probe(port: int) -> bool:
-    """Format two fixed snippets over the loopback forward and verify results."""
+    """Format two fixed snippets over the loopback forward and verify results.
+
+    Per-request config avoids looking up or initializing stored
+    configuration.
+    """
     if type(port) is not int or not 1 <= port <= MAX_PORT:
         reason = "invalid loopback port"
         raise ValueError(reason)
-    # Per-request config avoids looking up or initializing stored configuration.
     for code, expected in [
         ("int   value=1;", "int value = 1;"),
         ("int   other=2;", "int other = 2;"),

@@ -1,4 +1,9 @@
-"""Reject additional GitHub workflows outside the compiler-owned graph."""
+"""Reject additional GitHub workflows outside the compiler-owned graph.
+
+LEGACY holds transitional dispatch/schedule entry points, not
+required PR checks. Remove each exception when its trusted
+operational trigger is supported by the provider.
+"""
 
 from pathlib import Path
 
@@ -6,8 +11,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 GENERATED = {"quality-graph.yml", "quality-graph-push.yml", "quality-graph-publish.yml"}
-# Transitional dispatch/schedule entry points, not required PR checks. Remove each
-# exception when its trusted operational trigger is supported by the provider.
 LEGACY = {
     "entrance-renewal-wire.yml",
     "issued-entrance-wire.yml",

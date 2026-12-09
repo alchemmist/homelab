@@ -100,7 +100,11 @@ def remote(host: str, command: str) -> str:
 
 
 def collect() -> dict[str, object]:
-    """Perform the collect operation."""
+    """Perform the collect operation.
+
+    Secret objects are never inspected, and raw Pod environment
+    variables are never emitted.
+    """
     import shlex
 
     nodes: dict[str, object] = {}
@@ -110,7 +114,6 @@ def collect() -> dict[str, object]:
         except (subprocess.SubprocessError, ValueError, OSError):
             nodes[host] = {"inspectionFailed": True}
     prefix = "env K3S_CONFIG_FILE=/dev/null kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "
-    # Never inspect Secret objects or emit raw Pod environment variables.
     bindings: dict[str, object] = {}
     for kind in ["clusterrolebindings", "rolebindings"]:
         binding_data = json.loads(remote("socrat-0", prefix + "get " + kind + " -A -o json"))

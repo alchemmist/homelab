@@ -30,10 +30,13 @@ class Wire:
 
 
 def response(body: bytes, headers: bytes = b"", status: int = 200) -> http.client.HTTPResponse:
-    """Drive the real http parser over a canned response stream."""
+    """Drive the real http parser over a canned response stream.
+
+    The parser only needs a makefile-backed object;
+    HTTPResponse itself is typed against the bounding socket
+    class, so this is the single trusted seam.
+    """
     raw = f"HTTP/1.1 {status} status\r\n".encode() + headers + b"\r\n" + body
-    # The parser only needs a makefile-backed object; HTTPResponse itself is typed
-    # against the bounding socket class, so this is the single trusted seam.
     wire = cast("socket.socket", Wire(raw))
     r = http.client.HTTPResponse(wire)
     r.begin()

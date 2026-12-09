@@ -368,13 +368,16 @@ class Engine:
         self.catalog = catalog
 
     def claim(self, data: dict[str, object] | None = None) -> dict[str, object]:
-        """Admit a durable wait replay, or claim the next queue item."""
+        """Admit a durable wait replay, or claim the next queue item.
+
+        A socket call may outlive the durable lease, so this process never
+        reclaims while it still owns a stage, including its final save or
+        failure handling.
+        """
         if data is not None:
             return self.store.owners.claim(
                 data.get("execution_id"), data.get("workflow_revision"), time.time()
             )
-        # A socket call may outlive the durable lease. Never reclaim while this
-        # process still owns a stage, including its final save/failure handling.
         if not self.lock.acquire(blocking=False):
             return {"job_id": ""}
         try:
@@ -508,11 +511,14 @@ class Engine:
             del OWNER_CONTEXT.binding
 
     def _v1_failure(self, name: str, owner: dict[str, object], exc: Failure) -> dict[str, object]:
-        """Commit the reviewed v1 outcome for one stage failure."""
+        """Commit the reviewed v1 outcome for one stage failure.
+
+        An ``OPEN_SPI_CHANGED`` store reset changes owner, fence and receipt
+        atomically, so it is a normal bounded stage rewind rather than a
+        patient error or a new execution/claim; real or ambiguous failures
+        stay fatal.
+        """
         if exc.code == "OPEN_SPI_CHANGED":
-            # Store reset and owner/fence/receipt changed atomically.
-            # This is a normal bounded stage rewind, not a patient error
-            # or a new execution/claim; real/ambiguous failures stay fatal.
             restarted = self.store.owners.snapshot_response(owner, time.time())
             if restarted is not None:
                 log_event("snapshot_revalidated", stage="match", code=exc.code)
@@ -607,7 +613,11 @@ class Engine:
         *,
         resolved: bool,
     ) -> None:
-        """Run the match stage retry-safely across worker restarts."""
+        """Run the match stage retry-safely across worker restarts.
+
+        Full immutable issue excerpts are reused only while the same two-pass
+        GitHub fingerprint used by analyze and publish proves their freshness.
+        """
         if resolved:
             record["resolved_issue"] = self.store.episode_issue(str(event["episode"]))
             catalog = cast("ManagedCatalog | None", self.catalog)
@@ -642,8 +652,6 @@ class Engine:
                 if isinstance(progress, dict)
                 else None
             )
-            # Reuse full immutable excerpts only while the same two-pass
-            # GitHub fingerprint used by analyze/publish proves freshness.
             reusable = (
                 isinstance(retained, list)
                 and isinstance(progress, dict)
@@ -704,7 +712,12 @@ class Engine:
         resolved: bool,
         intent: bool,
     ) -> None:
-        """Run the analyze stage with the reviewed snapshot guard."""
+        """Run the analyze stage with the reviewed snapshot guard.
+
+        The paid report is persisted together with its probes-route promotion;
+        the new anchor is validated in publish, not by redoing analysis for a
+        GET wait.
+        """
         github = cast("GitHubApi", self.github)
         if not resolved or bool(record.get("analyze_recovery")):
             catalog = cast("ManagedCatalog | None", self.catalog)
@@ -723,8 +736,6 @@ class Engine:
                 and route.get("topic") == "probes"
                 and report["severity"] in {"critical", "high"}
             ):
-                # Persist the paid report with its promotion; validate the
-                # new anchor in publish, never redo analysis for a GET wait.
                 record["catalog_original_route"] = record["catalog_route"]
                 record["catalog_route"] = catalog.route(
                     event, previous=catalog.topics["review"]["issue"]
@@ -823,7 +834,14 @@ class Engine:
         resolved: bool,
         intent: bool,
     ) -> dict[str, object]:
-        """Run the publish stage under the reviewed write contract."""
+        """Run the publish stage under the reviewed write contract.
+
+        Reconciliation precedes checking open candidates because the previous
+        write may itself have changed that snapshot, or a human may have closed
+        the created issue. Without a trusted primary intent the artifact target
+        cannot be inferred from a fresh match, so all legacy receipts are
+        retained for review instead.
+        """
         job = self.store.get(key)
         if not self.write:
             self.store.save(key, 4, record, state="dry_run")
@@ -836,12 +854,8 @@ class Engine:
         if record["publication_backend"] not in {"legacy", "s3"}:
             msg = "STORAGE_INTEGRITY"
             raise Failure(msg)
-        # Reconcile BEFORE checking open candidates: the previous write may itself
-        # have changed that snapshot, or a human may have closed the created issue.
         if intent:
             return self._publish_intent(key, record, event, job)
-        # Without a trusted primary intent the artifact target cannot be
-        # inferred from a fresh match. Retain all legacy receipts for review.
         if "artifact_publication" in record:
             msg = "WRITE_NEEDS_REVIEW"
             raise Failure(msg)
@@ -899,7 +913,12 @@ class Engine:
         event: dict[str, object],
         targets: tuple[str, str, object],
     ) -> None:
-        """Post the review comment or issue, never retrying ambiguous writes."""
+        """Post the review comment or issue, never retrying ambiguous writes.
+
+        A definitive 4xx rejection clears the intent, but network errors and
+        5xx responses can hide a successful write, so the intent is kept and
+        the POST is never blindly repeated.
+        """
         title, body, number = targets
         github = cast("GitHubApi", self.github)
         posted: dict[str, object]
@@ -915,8 +934,6 @@ class Engine:
                 number = posted["number"]
                 kind = "issue"
         except Failure as e:
-            # 4xx are definitive rejections. Network errors/5xx can hide a
-            # successful write: keep intent and never blindly repeat the POST.
             if e.code.startswith("HTTP_4") and e.code != "HTTP_408":
                 self.store.save(key, 3, record, intent=None)
             raise
@@ -934,12 +951,15 @@ class Engine:
     def invalidate_snapshot(
         self, key: str, result: dict[str, object], job: dict[str, object]
     ) -> None:
-        """Revoke a stale snapshot and rewind to the reviewed re-match."""
+        """Revoke a stale snapshot and rewind to the reviewed re-match.
+
+        Already-uploaded immutable objects keep their original evidence
+        binding forever, so they are audited rather than discarded.
+        """
         if bool(job["intent"]) or "artifact_publication" in result:
             msg = "WRITE_NEEDS_REVIEW"
             raise Failure(msg)
         retained = dict(result)
-        # Uploaded immutable objects keep their original evidence binding forever.
         if "storage_publication" in retained:
             audit = list(cast("list[object]", retained.get("snapshot_audit", [])))
             audit.append(
@@ -1402,9 +1422,12 @@ def _heartbeat(store: Store) -> None:
 
 
 def serve() -> None:
-    """Run the single worker HTTP surface."""
+    """Run the single worker HTTP surface; fail closed before recovery.
+
+    Storage configuration is validated before any store recovery, claim or
+    dispatch can run.
+    """
     os.umask(0o077)
-    # Fail closed before store recovery, claims or dispatch.
     storage, storage_backend = load_storage()
     model = Model(HTTP(), os.environ["LITELLM_KEY"])
     http = HTTP()

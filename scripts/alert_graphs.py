@@ -109,7 +109,11 @@ def diagnostic(expr: str) -> tuple[str, float | None, str]:
 
 
 def operands(expr: str) -> list[tuple[str, float | None, str]]:
-    """Expose logical/comparison inputs without mutating the actual alert rule."""
+    """Expose logical/comparison inputs without mutating the actual alert rule.
+
+    For complex vector comparisons the exact expression is kept rather than
+    guessing which modifier belongs to which operand.
+    """
     expr = unparen(expr)
     for i in _top_level(expr):
         match = re.match(r"\s+(?:and|or|unless)\s+", expr[i:])
@@ -120,8 +124,6 @@ def operands(expr: str) -> list[tuple[str, float | None, str]]:
     value, threshold, reason = diagnostic(expr)
     if threshold is not None:
         return [(value, threshold, reason)]
-    # For complex vector comparisons keep the exact expression rather than
-    # guessing which modifier belongs to which operand.
     return [(value, None, reason)]
 
 
@@ -276,8 +278,10 @@ def _variant_targets(
 
 
 def _apply_update_override(panel: "dict[str, object]") -> None:
-    """Replace the update-available panel with one line per application identity."""
-    # The alert has a single cluster identity; the diagnostic keeps stable app identities.
+    """Replace the update-available panel with one line per application identity.
+
+    The alert has a single cluster identity; the diagnostic keeps stable app identities.
+    """
     panel["targets"] = [
         {
             "refId": "1",
@@ -308,6 +312,10 @@ def build(
     """Group rules into dashboards, panel ID mappings, and inventory rows.
 
     Append-only IDs preserve historical graph URLs when sorted rule names grow.
+
+    The WireGuard mesh probes panel drops its horizontal thresholds: directions
+    and fresh sources are distinct counts with different limits, so a shared
+    threshold would misrepresent both series.
     """
     if panel_ids is None:
         panel_ids = {}
@@ -391,8 +399,6 @@ def build(
                 ],
             }
         if (owner, name) == ("monitoring-k3s", "SocratWireGuardMeshProbesIncomplete"):
-            # Directions and fresh sources are distinct counts with different limits.
-            # A shared horizontal threshold misrepresents both series.
             field_config = cast("dict[str, object]", panel["fieldConfig"])
             cast("dict[str, object]", field_config["defaults"]).pop("thresholds")
             panel["description"] = str(panel["description"]) + (
@@ -467,7 +473,11 @@ KUBE_PROMETHEUS_OWNERS = (
 
 
 def _kube_prometheus_value(owner: str, mapping: "dict[str, object]") -> "dict[str, object]":
-    """Render annotation overrides layered on kube-prometheus-stack defaults."""
+    """Render annotation overrides layered on kube-prometheus-stack defaults.
+
+    Helm replaces lists, so every original field/group/recording rule is
+    retained with annotations changed only; exact rendered rules are re-verified.
+    """
     value: dict[str, object] = {
         "kube-prometheus-stack": {
             "defaultRules": {
@@ -486,8 +496,6 @@ def _kube_prometheus_value(owner: str, mapping: "dict[str, object]") -> "dict[st
     )
     extra = defaults.get("additionalPrometheusRulesMap")
     if extra:
-        # Helm replaces lists: retain every original field/group/recording
-        # rule, changing annotations only, and verify exact rendered rules.
         for resource in cast("dict[str, dict[str, object]]", extra).values():
             for group in cast("list[dict[str, object]]", resource.get("groups", [])):
                 for rule in cast("list[dict[str, object]]", group.get("rules", [])):
@@ -516,10 +524,12 @@ class _GraphValuesDumper(yaml.SafeDumper):
 
     @override
     def write_folded(self, text: str) -> None:
-        """Keep indivisible compact JSON words alone on otherwise overlong lines."""
+        """Keep indivisible compact JSON words alone on otherwise overlong lines.
+
+        PyYAML wraps *after* an overlong word; fold before it instead, but only
+        when YAML's single spaces will reconstruct the exact string.
+        """
         if text.startswith('{"version":'):
-            # PyYAML wraps *after* an overlong word. Fold before it instead,
-            # but only when YAML's single spaces will reconstruct the exact string.
             lines = textwrap.wrap(
                 text,
                 width=_YAML_LINE_WIDTH - (self.indent or 0),

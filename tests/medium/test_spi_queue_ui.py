@@ -210,7 +210,11 @@ class QueueAuthorizationTests(unittest.TestCase):
 
 
 class QueueHelmTests(unittest.TestCase):
-    """Check the queue chart's private routes and identity."""
+    """Check the queue chart's private routes and identity.
+
+    The cookie is verified directly at the same fixed TLS
+    endpoint as Reader.
+    """
 
     def test_private_routes_network_identity_and_separate_secret(self) -> None:
         raw = subprocess.check_output(
@@ -239,7 +243,6 @@ class QueueHelmTests(unittest.TestCase):
         assert "traefik.ingress.kubernetes.io/router.middlewares" not in _g(
             _g(ingress["metadata"])["annotations"]
         )
-        # Cookie is verified directly at the same fixed TLS endpoint as Reader.
         tree = ast.parse((ROOT / "charts/spi-triage/ui/queue_web.py").read_text())
         assert "/outpost.goauthentik.io/auth/nginx" in {
             node.value

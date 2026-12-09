@@ -3,13 +3,14 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "signals_smoke", ROOT / "ansible/scripts/otel-signals-smoke.py"
 )
-SMOKE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(SMOKE)
+SMOKE = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", SPEC))
+cast("importlib.machinery.SourceFileLoader", SPEC.loader).exec_module(SMOKE)
 
 
 class SignalSmokeTests(unittest.TestCase):

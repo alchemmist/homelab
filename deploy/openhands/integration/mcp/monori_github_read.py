@@ -26,8 +26,11 @@ class NoRedirect(HTTPRedirectHandler):
         headers: object,
         newurl: str,
     ) -> Request | None:
-        """Refuse every redirect so an unexpected origin cannot be followed."""
-        # Override keeps the reviewed urllib signature; none of it is consulted.
+        """Refuse every redirect so an unexpected origin cannot be followed.
+
+        The override keeps the reviewed urllib signature; none of
+        it is consulted.
+        """
         del req, fp, code, msg, headers, newurl
         return None
 

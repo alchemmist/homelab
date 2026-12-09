@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""One-shot additive repair, no WG/interface/service restart or key mutation."""
+"""One-shot additive repair, no WG/interface/service restart or key mutation.
+
+The __main__ block serializes the complete read/modify/write with
+the local relay controller under an exclusive flock.
+"""
 
 import argparse
 import fcntl
@@ -148,7 +152,11 @@ def _refuse_unsafe_context() -> tuple[bytes, str]:
 
 
 def _refuse_existing_routes() -> None:
-    """Refuse repair when an explicit route or attempt already exists."""
+    """Refuse repair when an explicit route or attempt already exists.
+
+    No route is added to a peer without checking the existing WG
+    API transport first.
+    """
     routes = {
         target: json.loads(run("ip", "-j", "route", "show", "exact", target))
         for target in PEERS.values()
@@ -157,7 +165,6 @@ def _refuse_existing_routes() -> None:
         if values:
             msg = "Existing explicit route/attempt; inspect, do not replace"
             raise ValueError(msg)
-    # Do not add routes to a peer without checking the existing WG API transport.
     for address in ("10.250.0.1", "10.250.0.3"):
         with socket.create_connection((address, 6443), timeout=3):
             pass
@@ -227,7 +234,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--apply", action="store_true")
     args = parser.parse_args()
-    # Serialize the complete read/modify/write with the local relay controller.
     with pathlib.Path("/var/lib/homelab-vpn-transit/relay-failover/lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         print(json.dumps(repair(apply=args.apply)))

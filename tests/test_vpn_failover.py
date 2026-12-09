@@ -1,4 +1,8 @@
-"""Tests for the vpn_failover role's embedded failover script."""
+"""Tests for the vpn_failover role's embedded failover script.
+
+WARM_RETURN_WINDOW_SECONDS and the sibling named constants are
+named mirrors of the watchdog defaults asserted below.
+"""
 
 import importlib.util
 import json
@@ -10,12 +14,8 @@ from unittest import mock
 
 import pytest
 
-SOURCE = (
-    Path(__file__).resolve().parents[1]
-    / "ansible/roles/vpn_failover/files/vpn_failover.py"
-)
+SOURCE = Path(__file__).resolve().parents[1] / "ansible/roles/vpn_failover/files/vpn_failover.py"
 
-# Named mirrors of the watchdog defaults asserted below.
 WARM_RETURN_WINDOW_SECONDS = 1800
 WEBSOCKET_FORBIDDEN_STATUS = 403
 KUBERNETES_START_TIMEOUT_SECONDS = 180
@@ -282,9 +282,7 @@ class FailoverTests(unittest.TestCase):
         self.watchdog.activate()
         unit = MODULE.NATIVE_UNITS[-1]
         self.watchdog.running.remove(unit)
-        self.watchdog.config["native_unit_ports"] = {
-            unit: [{"protocol": "tcp", "port": 443}]
-        }
+        self.watchdog.config["native_unit_ports"] = {unit: [{"protocol": "tcp", "port": 443}]}
         self.watchdog.ports = [("tcp", 443)]
         with pytest.raises(RuntimeError):
             self.watchdog.tick()
@@ -296,8 +294,7 @@ class FailoverTests(unittest.TestCase):
         self.watchdog.tick()
         self.watchdog.tick()
         assert not any(
-            isinstance(event, tuple) and event[1] == "stop"
-            for event in self.watchdog.events
+            isinstance(event, tuple) and event[1] == "stop" for event in self.watchdog.events
         )
         assert self.watchdog.tick()["restarted"]
         assert self.watchdog.running == set(MODULE.NATIVE_UNITS)
@@ -316,9 +313,7 @@ class FailoverTests(unittest.TestCase):
             mock.patch.object(MODULE.os, "pidfd_open", return_value=91, create=True),
             mock.patch.object(MODULE.signal, "pidfd_send_signal", create=True) as send,
             mock.patch.object(MODULE.os, "close") as close,
-            mock.patch.object(
-                MODULE.Path, "read_text", return_value="0::/kubepods/pod-one"
-            ),
+            mock.patch.object(MODULE.Path, "read_text", return_value="0::/kubepods/pod-one"),
         ):
             self.watchdog.terminate(123, MODULE.signal.SIGTERM)
         send.assert_called_once_with(91, MODULE.signal.SIGTERM)
@@ -407,12 +402,8 @@ class KubernetesFencingTests(unittest.TestCase):
         for unit in self.watchdog.fenced_units:
             with (
                 self.subTest(unit=unit),
-                mock.patch.object(
-                    MODULE.os, "pidfd_open", return_value=91, create=True
-                ),
-                mock.patch.object(
-                    MODULE.signal, "pidfd_send_signal", create=True
-                ) as send,
+                mock.patch.object(MODULE.os, "pidfd_open", return_value=91, create=True),
+                mock.patch.object(MODULE.signal, "pidfd_send_signal", create=True) as send,
                 mock.patch.object(MODULE.os, "close"),
                 mock.patch.object(
                     MODULE.Path, "read_text", return_value="0::/system.slice/" + unit
@@ -466,15 +457,11 @@ class ProbeDiagnosticsTests(unittest.TestCase):
         stream = context.wrap_socket.return_value.__enter__.return_value
         stream.recv.return_value = b"HTTP/1.1 403 Forbidden\r\n\r\nprivate data"
         with (
-            mock.patch.object(
-                MODULE.ssl, "create_default_context", return_value=context
-            ),
+            mock.patch.object(MODULE.ssl, "create_default_context", return_value=context),
             mock.patch.object(MODULE.socket, "create_connection"),
         ):
             result = self.probe_instance().health()
-        assert (
-            result["websocket_diagnostics"]["http_status"] == WEBSOCKET_FORBIDDEN_STATUS
-        )
+        assert result["websocket_diagnostics"]["http_status"] == WEBSOCKET_FORBIDDEN_STATUS
         assert result["websocket_diagnostics"]["stage"] == "websocket_response"
         assert "private data" not in json.dumps(result)
 
@@ -498,9 +485,7 @@ class CommandDeadlineTests(unittest.TestCase):
         with mock.patch.object(MODULE.subprocess, "run") as run:
             run.return_value.stdout = ""
             w.command("systemctl", "start", "k3s-agent.service")
-            assert (
-                run.call_args.kwargs["timeout"] == CONFIGURED_K3S_START_TIMEOUT_SECONDS
-            )
+            assert run.call_args.kwargs["timeout"] == CONFIGURED_K3S_START_TIMEOUT_SECONDS
 
 
 class HardeningTests(unittest.TestCase):
@@ -579,6 +564,7 @@ class HardeningTests(unittest.TestCase):
         assert not (self.w.state / "active").exists()
 
     def test_all_confirmation_samples_must_remain_unhealthy(self) -> None:
+        """Require four health calls plus two confirmations plus native."""
         self.w.health = mock.Mock(
             return_value={
                 "healthy": False,
@@ -592,9 +578,7 @@ class HardeningTests(unittest.TestCase):
         for _ in range(3):
             result = self.w.tick()
         assert result["mode"] == "fallback"
-        assert (
-            self.w.health.call_count == EXPECTED_UNHEALTHY_HEALTH_CALLS
-        )  # four + two confirms + native
+        assert self.w.health.call_count == EXPECTED_UNHEALTHY_HEALTH_CALLS
         assert self.w.events[0] == "fence"
 
     def test_native_warmup_does_not_count_startup_failures(self) -> None:
@@ -664,9 +648,7 @@ class HardeningTests(unittest.TestCase):
         receipt = json.loads((self.w.state / "last_failure.json").read_text())
         assert receipt["mode"] == "kubernetes"
         assert not receipt["healthy"]
-        assert (
-            self.w.state / "last_failure.json"
-        ).stat().st_mode & 0o777 == STATE_FILE_MODE
+        assert (self.w.state / "last_failure.json").stat().st_mode & 0o777 == STATE_FILE_MODE
 
 
 class ServiceIdentityContractTests(unittest.TestCase):
@@ -757,12 +739,8 @@ class ReturnTransactionTests(unittest.TestCase):
             w.config["warm_return_enabled"] = True
             w.write("active", {})
             with (
-                mock.patch.object(
-                    w, "activate", return_value={"healthy": True}
-                ) as native,
-                mock.patch.object(
-                    w, "warm_return", return_value={"mode": "kubernetes"}
-                ) as attempt,
+                mock.patch.object(w, "activate", return_value={"healthy": True}) as native,
+                mock.patch.object(w, "warm_return", return_value={"mode": "kubernetes"}) as attempt,
             ):
                 assert w.tick()["return_cooldown_seconds"] == WARM_RETURN_WINDOW_SECONDS
                 w.uptime += 1800
@@ -782,9 +760,7 @@ def test_unavailable_external_witness_is_not_a_return_receipt(
 
     controller = MODULE.Watchdog({"state_dir": str(tmp_path), "listen_ports": []})
     failure = (
-        FileNotFoundError()
-        if missing_binary
-        else subprocess.CalledProcessError(255, "synthetic")
+        FileNotFoundError() if missing_binary else subprocess.CalledProcessError(255, "synthetic")
     )
     with (
         mock.patch.object(MODULE.subprocess, "run", side_effect=failure) as cmd,
@@ -837,9 +813,7 @@ def test_writer_prestart_does_not_replace_kubernetes_fence(
 
 
 @pytest.mark.parametrize("variant", ["matching", "legacy", "other-inode", "writable"])
-def test_opt_in_watchdog_validates_rendered_writer_admission(
-    tmp_path: Path, variant: str
-) -> None:
+def test_opt_in_watchdog_validates_rendered_writer_admission(tmp_path: Path, variant: str) -> None:
     import subprocess
 
     import yaml
@@ -856,9 +830,7 @@ def test_opt_in_watchdog_validates_rendered_writer_admission(
         )
         return cast(
             "dict[str, object]",
-            next(
-                d for d in yaml.safe_load_all(output) if d and d["kind"] == "Deployment"
-            ),
+            next(d for d in yaml.safe_load_all(output) if d and d["kind"] == "Deployment"),
         )
 
     xui = deployment(
@@ -921,8 +893,7 @@ def test_native_writer_unit_opt_in_preserves_prestart_fence(*, enabled: bool) ->
     assert ("ExecStart=/writer-gate native" in rendered) is enabled
     assert ("ExecStart=/app/x-ui" in rendered) is not enabled
     lock_bind = (
-        "BindReadOnlyPaths=/var/lib/homelab-vpn-owner/writer.lock:"
-        "/run/vpn-owner/writer.lock"
+        "BindReadOnlyPaths=/var/lib/homelab-vpn-owner/writer.lock:/run/vpn-owner/writer.lock"
     )
     assert (lock_bind in rendered) is enabled
 

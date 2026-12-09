@@ -144,13 +144,16 @@ def ensure_fixture(request: Request, prefix: str, body: bytes, manifest: bytes) 
 def verify_denial_gates(
     request: Request, cases: list[tuple[str, str, str]], parse: Callable[[bytes], Element]
 ) -> None:
-    """Require an explicit 403 denial for every negative IAM gate case."""
+    """Require an explicit 403 denial for every negative IAM gate case.
+
+    XML parsing runs with entity features disabled: no external
+    fetch and no body logging.
+    """
     for role, method, path in cases:
         status, data = request(role, method, path, b"")
         if status != STATUS_FORBIDDEN:
             msg = "negative IAM gate failed; require explicit deny, not 404 or transport failure"
             raise ValueError(msg)
-        # XML parsing with entity features disabled, no external fetch, no body logging.
         doc = parse(data)
         code = next((e.text for e in doc.iter() if e.tag.rsplit("}", 1)[-1] == "Code"), None)
         if code not in DENIAL_CODES:

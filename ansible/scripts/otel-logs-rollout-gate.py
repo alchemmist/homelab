@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Root-run local host gate; no log bodies or environment values are printed."""
+"""Root-run local host gate; no log bodies or environment values are printed.
+
+The health comparison uses two fresh post-restart samples, because
+cumulative counters reset on restart.
+"""
 
 import contextlib
 import json
@@ -69,7 +73,6 @@ elif sys.argv[1] == "baseline":
         json.dump(metrics(), output)
     baseline_path.chmod(0o600)
 elif sys.argv[1] == "health":
-    # Compare two fresh post-restart samples: cumulative counters reset on restart.
     first = metrics()
     time.sleep(RESTART_SAMPLE_SECONDS)
     last = metrics()

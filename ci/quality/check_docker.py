@@ -16,10 +16,13 @@ from ci.quality.runner import run
 
 
 def nonsecret_tokenizer_option(path: str, item: object) -> bool:
-    """Grant the reviewed TOKENIZERS public-env line its documented exception."""
+    """Grant the reviewed TOKENIZERS public-env line its documented exception.
+
+    DL3064 matches TOKENIZERS as though it were a credential; this
+    exact public runtime option line contains no secret, and any
+    edit loses the exception.
+    """
     record = view(item)
-    # DL3064 matches TOKENIZERS as though it were a credential. This exact
-    # public runtime option line contains no secret; any edit loses the exception.
     if path != "services/spi/tokenizer/Dockerfile" or record["code"] != "DL3064":
         return False
     line = (ROOT / path).read_text().splitlines()[whole(record["line"]) - 1]

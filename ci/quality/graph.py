@@ -18,13 +18,17 @@ if TYPE_CHECKING:
 
 
 def workflow_style(source: str) -> str:
-    """Preserve keys, comments and commands; normalize quoted values and document end."""
+    """Preserve keys, comments and commands; normalize quoted values and document end.
+
+    A quoted scalar directly followed by a colon is a quoted key
+    such as 'on', not a value.
+    """
     result = source
     for token in reversed(list(yaml.scan(source))):
         if not isinstance(token, ScalarToken) or token.style != "'":
             continue
         start, end = token.start_mark.index, token.end_mark.index
-        if source[end : end + 1] == ":":  # A quoted key such as 'on', not a value.
+        if source[end : end + 1] == ":":
             continue
         value = token.value
         if "\n" in value:

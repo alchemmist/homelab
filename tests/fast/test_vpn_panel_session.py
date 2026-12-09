@@ -78,13 +78,15 @@ class SessionTests(unittest.TestCase):
         }
 
     def exercise_session(self, s: NativeSessionHarness, rows: list[dict[str, object]]) -> None:
-        """Drive worker calls, the ownership guard and both cleanups."""
+        """Drive worker calls, the ownership guard and both cleanups.
+
+        An ownership mismatch must never delete a credential.
+        """
         assert not any(r["name"] == s.names["bootstrap"] for r in rows)
         assert s.credentials["worker"]["scope"] == "node-sync"
         s.call("GET", "/inbounds/list")
         with pytest.raises(ValueError, match="cannot use administrative"):
             s.call("POST", "/setting/apiTokens/create", {})
-        # Ownership mismatch must never delete a credential.
         worker = next(r for r in rows if r["name"] == s.names["worker"])
         old = worker["token"]
         forged_hash = "foreign"

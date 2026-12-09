@@ -80,7 +80,10 @@ class Worker5MigrationTest(unittest.TestCase):
         return document
 
     def test_single_writer_local_retained_and_legacy_preserved(self) -> None:
-        """A single writer on retained local storage preserves the legacy claim."""
+        """A single writer on retained local storage preserves the legacy claim.
+
+        The rollback PVC stays in the desired state.
+        """
         deployment = _mapping(self.resource("Deployment", "n8n")["spec"])
         assert deployment["replicas"] in (0, 1)
         assert _mapping(deployment["strategy"])["type"] == "Recreate"
@@ -94,7 +97,7 @@ class Worker5MigrationTest(unittest.TestCase):
         pv = _mapping(self.resource("PersistentVolume", "n8n-socrat5")["spec"])
         assert pv["persistentVolumeReclaimPolicy"] == "Retain"
         assert _mapping(pv["local"])["path"] == "/var/lib/rancher/k3s/storage/n8n-socrat5"
-        self.resource("PersistentVolumeClaim", "n8n")  # rollback PVC stays in desired state
+        self.resource("PersistentVolumeClaim", "n8n")
 
     def test_backup_daily_readonly_no_api_access(self) -> None:
         """The daily backup is read-only with no API access."""

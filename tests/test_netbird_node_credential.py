@@ -54,7 +54,11 @@ class CredentialTest(unittest.TestCase):
                 self.auth = dict(old)
 
             def api(self, method: str, path: str, _body: dict[str, object] | None = None) -> object:
-                """Record the call sequence and answer from the fixture fixtures."""
+                """Record the call sequence and answer from the fixture fixtures.
+
+                On DELETE, the on-disk new credential is verified
+                and committed before old revocation.
+                """
                 calls.append((method, path))
                 if method == "GET":
                     return users
@@ -69,7 +73,6 @@ class CredentialTest(unittest.TestCase):
                         },
                     }
                 if method == "DELETE":
-                    # On-disk new credential is verified and committed before old revocation.
                     assert (
                         json.loads((folder / "credential.json").read_text())["token_id"]
                         == EXPECTED_ISSUED_ID

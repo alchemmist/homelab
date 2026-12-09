@@ -506,6 +506,11 @@ def list_page(
 
 
 def test_scan_completes_pagination_before_resolving_children_or_emitting_empty_file() -> None:
+    """Verify full-pagination completion before child resolution or emission.
+
+    An empty first page with a cursor is not an empty
+    collection.
+    """
     a = destination_fixture("a", "A" * 43)
     b = destination_fixture("b", "B" * 43)
     calls: list[object] = []
@@ -530,7 +535,6 @@ def test_scan_completes_pagination_before_resolving_children_or_emitting_empty_f
             "http",
         )
 
-    # An empty first page with a cursor is not an empty collection.
     result = run(
         {
             "": list_page(cursor="next"),
@@ -767,6 +771,7 @@ def test_one_namespace_scan_cannot_resurrect_a_slot_from_an_older_inflight_round
         assert old.result(WAIT_SECONDS) is False
         assert [gate.witness(s) for s in slots] == after
 
+
 @pytest.mark.parametrize("remaining", [False, 0.0, -1, "0", None])
 def test_malformed_remaining_count_never_closes_snapshot(remaining: object) -> None:
     """Even an empty terminal page needs valid completeness metadata."""
@@ -782,6 +787,9 @@ def test_malformed_remaining_count_never_closes_snapshot(remaining: object) -> N
 
     with pytest.raises(IncompleteScanError, match="incomplete solver observations"):
         scan_namespace(
-            "fixture", frozenset(), lambda _ns, _cursor: (200, page),
-            children, IPv4Network(POD_NETWORK),
+            "fixture",
+            frozenset(),
+            lambda _ns, _cursor: (200, page),
+            children,
+            IPv4Network(POD_NETWORK),
         )

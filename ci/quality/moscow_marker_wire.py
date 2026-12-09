@@ -1,4 +1,11 @@
-"""Private HTTP off-state sample with a trusted blog control before and after."""
+"""Private HTTP off-state sample with a trusted blog control before and after.
+
+Deliberately no target overrides, public fallback, DNS, proxies or
+redirects. Pinned response contract: the trusted blog control must
+return its exact status and the marker paths must each return one
+exact 404 body. One byte over either limit is read and rejected as
+oversized.
+"""
 
 import http.client
 import signal
@@ -8,18 +15,14 @@ import sys
 from collections.abc import Callable
 from typing import Protocol
 
-# Deliberately no target overrides, public fallback, DNS, proxies or redirects.
 PEER = "10.43.141.219"
 BLOG = "www.alchemmist.xyz"
 MARKER = "ingress-canary-moscow.alchemmist.xyz"
 DEFAULT_404 = b"404 page not found\n"
 TITLE = b"<title>Personal blog of Anton Grishin</title>"
 
-# Pinned response contract: the trusted blog control must return this exact
-# status and the marker paths must each return one exact 404 body.
 BLOG_STATUS = 200
 OFF_STATUS = 404
-# One byte over either limit is read and rejected as oversized.
 BLOG_LIMIT = 262144
 MARKER_LIMIT = 64
 
@@ -93,10 +96,13 @@ def observe(request: Probe = sample) -> str:
 
 
 def timed_observe(check: Callable[[], object] = observe, seconds: float = 24) -> object:
-    """Run one bounded observation window on the standalone probe timer."""
+    """Run one bounded observation window on the standalone probe timer.
 
-    # Standalone POSIX probe runs in its own main thread. A periodic sender
-    # cannot reset this deadline, including during TLS and header parsing.
+    The standalone POSIX probe runs in its own main thread, so a
+    periodic sender cannot reset this deadline, including during TLS
+    and header parsing.
+    """
+
     def expired(_signum: int, _frame: object) -> None:
         deadline = "private controller deadline"
         raise TimeoutError(deadline)

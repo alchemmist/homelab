@@ -29,7 +29,12 @@ class RouteInstaller:
         self._identity = info.st_dev, info.st_ino
 
     def stage(self, owners: tuple[str, ...]) -> None:
-        """Compile an explicit nonempty owner set; never accept arbitrary route bytes."""
+        """Compile an explicit nonempty owner set; never accept arbitrary route bytes.
+
+        The checked-out compiler, not a caller-provided validation
+        predicate, supplies the complete candidate; diagnostics are
+        captured without logging them.
+        """
         if (
             type(owners) is not tuple
             or not owners
@@ -41,8 +46,6 @@ class RouteInstaller:
         argv = [sys.executable, "-E", "-m", "services.public_entry.route_cli"]
         for owner in owners:
             argv.extend(("--owner", owner))
-        # The checked-out compiler, not a caller-provided validation predicate,
-        # supplies the complete candidate. Capture diagnostics without logging them.
         try:
             proc = command(argv, timeout=90, allowed=range(-128, 256))
         except subprocess.TimeoutExpired:
@@ -58,7 +61,13 @@ class RouteInstaller:
         self._replace(candidate)
 
     def _replace(self, candidate: bytes) -> None:
-        """Replace only the owned routes file, relative to the verified directory fd."""
+        """Replace only the owned routes file, relative to the verified directory fd.
+
+        Unknown fragments could retain routes or overwrite TLS
+        ownership, so nothing besides routes.yaml may sit in the
+        directory, and the temporary file's suffix is not a provider
+        configuration extension.
+        """
         fd = os.open(self.directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
         temporary = None
         try:
@@ -66,7 +75,6 @@ class RouteInstaller:
             if (info.st_dev, info.st_ino) != self._identity:
                 message = "directory identity changed"
                 raise ValueError(message)
-            # Unknown fragments could retain routes or overwrite TLS ownership.
             with os.scandir(fd) as entries:
                 unexpected = any(entry.name != "routes.yaml" for entry in entries)
             if unexpected:
@@ -79,7 +87,6 @@ class RouteInstaller:
                     raise ValueError(message)
             except FileNotFoundError:
                 pass
-            # Temporary suffix is not a provider configuration extension.
             basename = ".candidate-" + secrets.token_hex(16)
             out = os.open(basename, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=fd)
             temporary = basename

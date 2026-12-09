@@ -7,6 +7,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar, cast, override
 
 SOURCE = os.environ.get("ALX_SOURCE")
 COMPILER = shutil.which("cc")
@@ -39,7 +40,8 @@ static u16 alx_read_mem16(int *hw, unsigned int reg) { return hardware_index; }
 static int net_ratelimit(void) { return 1; }
 static void alx_schedule_reset(struct alx_priv *alx) { resets++; }
 static void alx_free_txbuf(struct alx_tx_queue *q, int i) { freed++; q->bufs[i].skb = NULL; }
-static void netdev_tx_completed_queue(struct netdev_queue *q, unsigned int p, unsigned int b) { packets += p; bytes += b; }
+static void netdev_tx_completed_queue(struct netdev_queue *q, unsigned int p,
+                                      unsigned int b) { packets += p; bytes += b; }
 static bool netif_tx_queue_stopped(struct netdev_queue *q) { return false; }
 static bool netif_carrier_ok(void *dev) { return true; }
 static int alx_tpd_avail(struct alx_tx_queue *q) { return 255; }
@@ -65,10 +67,14 @@ int main(int argc, char **argv) {
 class AlxTxGuardTests(unittest.TestCase):
     """Verify the ALX driver keeps its transmit interrupt handling intact."""
 
+    temporary: "ClassVar[tempfile.TemporaryDirectory[str]]"
+    binary: ClassVar[Path]
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         """Compile the patched alx_clean_tx_irq against a stub harness."""
-        source = Path(SOURCE).read_text()
+        source = Path(cast("str", SOURCE)).read_text()
         match = re.search(r"static bool alx_clean_tx_irq\(struct alx_tx_queue \*txq\)\s*\{", source)
         if match is None:
             msg = "alx_clean_tx_irq definition not found"
@@ -89,14 +95,23 @@ class AlxTxGuardTests(unittest.TestCase):
         c_file.write_text(HARNESS + function + MAIN)
         cls.binary = directory / "guard"
         subprocess.run(
-            [COMPILER, "-O0", "-std=c11", str(c_file), "-o", str(cls.binary)],
+            [
+                cast("str", COMPILER),
+                "-O0",
+                "-std=c11",
+                str(c_file),
+                "-o",
+                str(cls.binary),
+            ],
             check=True,
             capture_output=True,
             text=True,
             timeout=30,
         )
 
-    def run_cleanup(self, hardware_index, software_index, occupied) -> tuple[int, ...]:
+    def run_cleanup(
+        self, hardware_index: int, software_index: int, occupied: int
+    ) -> tuple[int, ...]:
         """Run one cleanup scenario and return its reported counters."""
         result = subprocess.run(
             [str(self.binary), str(hardware_index), str(software_index), str(occupied)],

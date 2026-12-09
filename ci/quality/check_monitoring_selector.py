@@ -54,7 +54,11 @@ def dangling(
 
 
 def main() -> None:
-    """Check that the actual peer satisfies the Service, but not an incorrect selector."""
+    """Check that the actual peer satisfies the Service, but not an incorrect selector.
+
+    Authentik references an Ansible-owned ServiceAccount, not a
+    chart-owned one.
+    """
     require(kube_lint({}, [], []) == [], "empty render should produce no lint findings")
     releases = {plain(t["id"]): t for t in targets()}
     target = releases["monitoring-k3s-0"]
@@ -67,7 +71,6 @@ def main() -> None:
     view(view(service["spec"])["selector"])["app.kubernetes.io/instance"] = "wrong-release"
     require(dangling(target, [service], [deployment]), "a wrong selector must dangle")
 
-    # Authentik references an Ansible-owned ServiceAccount, not a chart-owned one.
     auth = releases["authentik-0"]
     workloads = docs(auth, "Deployment")
     require(len(workloads) == EXPECTED_AUTHENTIK_DEPLOYMENTS, "authentik deployment count")

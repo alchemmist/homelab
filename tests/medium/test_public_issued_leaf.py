@@ -259,6 +259,12 @@ def test_current_issued_leaf(issued: Issue) -> None:
     ],
 )
 def test_single_name_owner_matches_only_its_pinned_issuance(owner: str, host: str) -> None:
+    """Require a single-name owner to match only its pinned issuance.
+
+    Owner metadata stays intact so the coherent foreign CSR/leaf
+    pair reaches the SAN comparison rather than failing on
+    ownership or key pairing.
+    """
     i = _issue(owner)
     pin = f"{owner}-tls"
     assert audit.OWNERS[owner] == (owner, pin, host, frozenset({host}))
@@ -268,8 +274,6 @@ def test_single_name_owner_matches_only_its_pinned_issuance(owner: str, host: st
     other = _issue("wiki")
     with pytest.raises(NoEvidenceError, match=re.escape("invalid-request-owner")):
         audit.issuance_anchor(owner, i.catalog, [i.cert], [other.request], i.now)
-    # Keep owner metadata intact; the coherent foreign CSR/leaf pair must
-    # reach the SAN comparison rather than failing on ownership or key pairing.
     wrong_san = deepcopy(i.request)
     wrong_san["spec"]["request"] = other.request["spec"]["request"]
     wrong_san["status"]["certificate"] = other.request["status"]["certificate"]

@@ -119,12 +119,15 @@ def check_application(
 
 
 def verify(evidence: object) -> None:
-    """Reject incomplete evidence and queued, running or ambiguous operations."""
+    """Reject incomplete evidence and queued, running or ambiguous operations.
+
+    Identities are resolved from the committed owners, never from
+    caller-selected names.
+    """
     require(isinstance(evidence, dict), MISSING_EVIDENCE)
     records = cast("dict[str, object]", evidence)
     children = records.get("children")
     require(isinstance(children, list) and bool(children), MISSING_CHILD_EVIDENCE)
-    # Resolve identities from the committed owners, never from caller-selected names.
     root = Path(__file__).resolve().parents[2] / "deploy/argocd"
     expected_parent, expected_children = expected_identities(root)
     parent_committed = cast("dict[str, object]", committed(root / "root.yaml"))

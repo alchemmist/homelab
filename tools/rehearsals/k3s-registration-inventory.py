@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Read deployed K3s registration evidence without logging node args or environment."""
 
 import ipaddress

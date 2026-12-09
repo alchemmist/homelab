@@ -1,7 +1,8 @@
 """Root-only, scoped Authentik SSH pre/postflight. Never rewrite unsupported hosts.
 
 The playbook holds a host-wide mkdir lock from preflight through postflight.
-No marker is inferred from usernames, email, groups or keys.
+No marker is inferred from usernames, email, groups or keys. Errors never
+print raw files or raw exception text from a host.
 """
 
 import argparse
@@ -33,6 +34,9 @@ def reject_contextual_config(path: Path = CONFIG, seen: set[Path] | None = None)
 
     Follow OpenSSH Include globs, including inside included files. This deliberately
     supports less than sshd, instead of silently checking one client address only.
+    Directive parsing deliberately accepts a strict subset rather than
+    emulating OpenSSH with shell tokenization: an unquoted # may be
+    literal in an Include path.
     """
     seen = set() if seen is None else seen
     path = path.resolve(strict=True)
@@ -41,8 +45,6 @@ def reject_contextual_config(path: Path = CONFIG, seen: set[Path] | None = None)
         raise ValueError(message)
     seen.add(path)
     for line in path.read_text().splitlines():
-        # Deliberately accept a strict subset rather than emulate OpenSSH with
-        # shell tokenization: an unquoted # may be literal in an Include path.
         stripped = line.strip()
         if not stripped or stripped.startswith("#"):
             continue
@@ -59,10 +61,12 @@ def reject_contextual_config(path: Path = CONFIG, seen: set[Path] | None = None)
 
 
 def _reject_included_files(arguments: str, seen: set[Path]) -> None:
-    """Reject quoted/escaped Include syntax and recurse into pattern matches."""
-    # No quotes, escapes, hash, tilde, percent expansions or comments.
-    # Administrators may use those with sshd, but this importer refuses
-    # them instead of possibly checking a different effective key file.
+    """Reject quoted/escaped Include syntax and recurse into pattern matches.
+
+    No quotes, escapes, hash, tilde, percent expansions or comments.
+    Administrators may use those with sshd, but this importer refuses
+    them instead of possibly checking a different effective key file.
+    """
     patterns = arguments.split()
     if not patterns or any(not re.fullmatch(r"[A-Za-z0-9_./*?\[\]-]+", p) for p in patterns):
         message = "Unsupported SSH Include syntax"
@@ -76,7 +80,11 @@ def _reject_included_files(arguments: str, seen: set[Path]) -> None:
 
 
 def verify_key_location(name: str, config: Path = CONFIG) -> Path:
-    """Verify the effective authorized_keys location and authentication policy."""
+    """Verify the effective authorized_keys location and authentication policy.
+
+    Home and key symlinks are not followed, so an unrelated file is
+    never mistaken for revocation evidence.
+    """
     reject_contextual_config(config)
     parsed = subprocess.run(
         [shutil.which("sshd") or "/usr/sbin/sshd", "-T"], text=True, capture_output=True, check=True
@@ -111,7 +119,6 @@ def verify_key_location(name: str, config: Path = CONFIG) -> Path:
     ):
         message = "Unsupported effective SSH key source/authentication policy"
         raise ValueError(message)
-    # Do not follow home/key symlinks and then mistake an unrelated file for revocation.
     for path in [
         Path("/home"),
         Path("/home") / name,
@@ -263,7 +270,6 @@ if __name__ == "__main__":
             result = cast("dict[str, object]", verify(args.name, args.uuid))
         print(json.dumps(result))
     except (ValueError, OSError, TypeError, subprocess.SubprocessError) as exc:
-        # Never print raw files/exception text from a host.
         message = (
             "SSH binding/key verification refused; inspect supported host policy "
             "and root enrollment marker"

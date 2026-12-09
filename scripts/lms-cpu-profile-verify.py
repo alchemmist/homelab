@@ -49,6 +49,11 @@ def post(grafana: str, method: str, body: dict[str, object]) -> dict[str, object
 
 
 def run(args: argparse.Namespace) -> None:
+    """Execute the profile verification, reserving the canary UUID before creation.
+
+    The UUID is reserved before creation so cleanup runs even
+    after partial creation.
+    """
     if not args.create_canary_session:
         msg_0 = "Explicit --create-canary-session is required"
         raise ValueError(msg_0)
@@ -147,7 +152,6 @@ print(json.dumps(dict(cookie=cookie)))
             "authentikLoginTested": False,
         }
     finally:
-        # UUID reserved before creation: clean up even after partial creation.
         cleanup = helper.kubepython(f"""
 from app.config import Settings
 from app.store import Store

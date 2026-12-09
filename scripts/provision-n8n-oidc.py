@@ -198,7 +198,13 @@ def validate(
 
 
 def main() -> None:
-    """Plan and apply the n8n-only Authentik OIDC client registration."""
+    """Plan and apply the n8n-only Authentik OIDC client registration.
+
+    When no local credentials file exists, the shared
+    operator token (same permission set) is reused via a
+    read-only copy. Credential delivery stays operator-only;
+    the n8n chart mounts it as env refs.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab/n8n-oidc"
     p.add_argument("--credentials", type=Path, default=private / "authentik-api-token.json")
@@ -209,7 +215,6 @@ def main() -> None:
     a = p.parse_args()
     os.umask(0o077)
     if not a.credentials.exists():
-        # Reuse the shared operator token (same permission set) via read-only copy.
         shared = Path.home() / ".config/homelab/openhands/authentik-api-token.json"
         a.credentials.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         data = json.loads(shared.read_text())
@@ -315,7 +320,6 @@ def main() -> None:
         owner, settings, provider, app = inspect(api)
         validate(api, owner, settings, provider, app, journal)
         marker.unlink()
-    # Credential delivery is operator-only; the n8n chart mounts it as env refs.
     old = subprocess.check_output(
         [
             "kubectl",

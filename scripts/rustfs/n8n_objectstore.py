@@ -44,8 +44,6 @@ IDENTITY_POLICY = {
             "Resource": [f"arn:aws:s3:::{BUCKET}/*"],
         },
         {
-            # n8n's startup checkConnection issues a HeadBucket before the first
-            # object operation; deletions stay delegated to S3 lifecycle.
             "Effect": "Allow",
             "Action": ["s3:ListBucket"],
             "Resource": [f"arn:aws:s3:::{BUCKET}"],
@@ -230,12 +228,18 @@ def require_private_bucket(mc: Command) -> None:
 
 
 def verify_existing_policy(mc: Command, tmp: Path, policy_names: set[str]) -> None:
-    """Require an existing pinned policy to match its pinned document."""
+    """Require an existing pinned policy to match its pinned document.
+
+    rustfs nests the document under "policy" next to
+    bookkeeping fields, so compare the nested one. n8n's
+    startup checkConnection issues a HeadBucket before the
+    first object operation; deletions stay delegated to S3
+    lifecycle.
+    """
     if POLICY_NAME in policy_names:
         path = tmp / "n8n-binary.existing.json"
         mc("admin", "policy", "info", "store", POLICY_NAME, "--policy-file", str(path))
         actual = json.loads(path.read_text())
-        # rustfs nests the document under "policy" next to bookkeeping fields.
         if isinstance(actual, dict) and isinstance(actual.get("policy"), dict):
             actual = actual["policy"]
         if canonical_policy(actual) != canonical_policy(IDENTITY_POLICY):

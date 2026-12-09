@@ -18,7 +18,10 @@ MSG_EXPECTED_LIST = "expected a Kubernetes List envelope"
 
 
 def _pin_choices(catalog: dict[str, object], issues: set[str]) -> dict[str, list[str]]:
-    """Collect reviewed pins per host, including ordinary names without any pin."""
+    """Collect reviewed pins per host, including ordinary names without any pin.
+
+    Ordinary names without any pin are included as empty choices.
+    """
     choices: dict[str, list[str]] = {}
     for ns, hosts in view(catalog["hosts"]).items():
         for host, policy in view(hosts).items():
@@ -28,7 +31,7 @@ def _pin_choices(catalog: dict[str, object], issues: set[str]) -> dict[str, list
                 if "tlsSourceName" in pol:
                     issues.add(f"{ns}/{host}: non-web route may not pin a web key")
                 continue
-            choices.setdefault(host, [])  # Include ordinary names without any pin.
+            choices.setdefault(host, [])
             if "tlsSourceName" not in pol:
                 continue
             if (
@@ -66,14 +69,19 @@ def _certificate_issues(
     bindings: "defaultdict[str, list[str]]",
     issues: set[str],
 ) -> None:
-    """Compare requested Certificate SAN sets against the reviewed source bindings."""
+    """Compare requested Certificate SAN sets against the reviewed source bindings.
+
+    A malformed writer with no usable secretName is skipped here
+    because the inventory already recorded it and blocked the whole
+    plan.
+    """
     for item in items:
         if item["kind"] != "Certificate":
             continue
         spec = view(item["spec"])
         secret_name = spec.get("secretName")
         if not isinstance(secret_name, str) or not secret_name:
-            continue  # inventory recorded the malformed writer and blocked the whole plan
+            continue
         ref = f"{view(item['metadata'])['namespace']}/{secret_name}"
         if ref not in bindings:
             continue
@@ -103,7 +111,11 @@ def _list_envelope(batch: object) -> list[dict[str, object]]:
 
 
 def main() -> int:
-    """Compare catalog pins with a stdin Kubernetes List, exiting nonzero on any issue."""
+    """Compare catalog pins with a stdin Kubernetes List, exiting nonzero on any issue.
+
+    Input values, exception text and any non-empty partial plan are
+    never echoed.
+    """
     try:
         batch = json.load(sys.stdin)
         report = compare(
@@ -111,7 +123,6 @@ def main() -> int:
             _list_envelope(batch),
         )
     except (KeyError, TypeError, ValueError, AttributeError, yaml.YAMLError):
-        # Never echo input values, exception text or a non-empty partial plan.
         report = {"sources": {}, "errors": ["invalid catalog or Kubernetes List input"]}
 
     print(json.dumps(report, indent=2))

@@ -364,10 +364,13 @@ class FakeAuthentik(threading.Thread):
         return 201, created
 
     def create_scope_row(self, _path: str, payload: dict[str, object]) -> tuple[int, object]:
-        """Create one property-mapping row, mimicking Authentik's serializer."""
+        """Create one property-mapping row, mimicking Authentik's serializer.
+
+        Expressions are stripped, matching Authentik's
+        trim_whitespace serializer behavior.
+        """
         self._seq += 1
         created: dict[str, object] = dict(payload)
-        # Match Authentik's trim_whitespace serializer behavior.
         created["expression"] = cast("str", created["expression"]).strip()
         created["pk"] = "map-" + str(self._seq)
         created["managed"] = None
@@ -892,7 +895,10 @@ class NetBirdOIDCTests(unittest.TestCase):
         assert self.fake.writes() == []
 
     def test_pinned_connector_source_matches_when_present(self) -> None:
-        """The pinned connector source matches its digest when present."""
+        """The pinned connector source matches its digest when present.
+
+        The returncode assertion below is the intended gate.
+        """
         repo = Path(os.environ.get("NETBIRD_V082_SRC", str(PINNED_NETBIRD_REPO)))
         connector = repo / "idp/dex/connector.go"
         if not connector.is_file():
@@ -921,7 +927,6 @@ class NetBirdOIDCTests(unittest.TestCase):
             text=True,
             capture_output=True,
             timeout=180,
-            # The returncode assertion below is the intended gate.
             check=False,
         )
         assert completed.returncode == 0, completed.stdout + completed.stderr

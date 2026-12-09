@@ -45,12 +45,16 @@ def retry_connection[T](call: Callable[[], T]) -> T | None:
 
 
 def main() -> None:
-    """Stage one rate-limited candidate copy with journal-verified digests."""
+    """Stage one rate-limited candidate copy with journal-verified digests.
+
+    The candidate directory is created fresh: never replace a
+    prior attempt.
+    """
     sys.path.insert(0, "/scripts")
     from hour_copy import Bucket
 
     dest = Path("/candidate") / ("precopy-" + os.environ["HOSTNAME"])
-    dest.mkdir(exist_ok=False)  # never replace a prior attempt
+    dest.mkdir(exist_ok=False)
     bucket = Bucket(json.loads(Path("/s3/objstore.yml").read_bytes())["config"])
     objects = retry_connection(bucket.listing)
     if objects is None:
@@ -75,6 +79,7 @@ def main() -> None:
                 def transfer(
                     k: str = key, staged: BinaryIO = staged_blob
                 ) -> tuple[int, str] | None:
+                    """Count a concurrent expiry, never propagating a deletion."""
                     staged.seek(0)
                     staged.truncate()
                     writer = LimitedWriter(staged)
@@ -82,7 +87,7 @@ def main() -> None:
 
                 proof = retry_connection(transfer)
                 if proof is None:
-                    missing += 1  # concurrent expiry; report, never propagate deletion
+                    missing += 1
                     continue
                 temp.flush()
                 os.fsync(temp.fileno())

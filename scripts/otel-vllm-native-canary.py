@@ -170,7 +170,11 @@ def make_request_emitter(sdk: SimpleNamespace) -> RequestEmitter:
     """Build the synthetic vLLM request-tracing emitter for the canary."""
 
     def emit_request() -> dict[str, str]:
-        """Trace one synthetic request through the installed OutputProcessor."""
+        """Trace one synthetic request through the installed OutputProcessor.
+
+        The installed method is called unmodified; self is not
+        used by this implementation.
+        """
         with sdk.tracer.start_as_current_span("homelab.synthetic.vllm-validation") as parent:
             is_synthetic = True
             parent.set_attribute("homelab.synthetic", is_synthetic)
@@ -204,7 +208,6 @@ def make_request_emitter(sdk: SimpleNamespace) -> RequestEmitter:
             output = SimpleNamespace(
                 trace_headers={"traceparent": "00-" + trace_id + "-" + parent_id + "-01"}
             )
-            # Unmodified installed method; self is not used by this implementation.
             sdk.output.do_tracing(
                 None, output, request, SimpleNamespace(iteration_timestamp=time.time())
             )

@@ -1,4 +1,11 @@
-"""Upload checksum-pinned icons and change only existing applications' meta_icon."""
+"""Upload checksum-pinned icons and change only existing applications' meta_icon.
+
+Authentik's list/detail endpoints return the property_mappings
+M2M relation in different orders, so every member is preserved and
+compared rather than incidental DB ordering. Media fetching carries
+no API credential, signed URLs are never logged, and the persisted
+meta_icon is the immutable static URL.
+"""
 
 import argparse
 import datetime
@@ -75,8 +82,6 @@ def normalize(value: object, key: str = "") -> object:
         return {k: normalize(v, k) for k, v in value.items()}
     if isinstance(value, list):
         items = [normalize(v) for v in value]
-        # Authentik list/detail endpoints return this M2M relation in different
-        # orders. Preserve and compare every member, not incidental DB ordering.
         return (
             sorted(items, key=lambda v: json.dumps(v, sort_keys=True))
             if key == "property_mappings"
@@ -86,8 +91,11 @@ def normalize(value: object, key: str = "") -> object:
 
 
 def stable(app: object) -> object:
-    """Project away the icon URL fields so drift checks compare stable facts."""
-    # These three fields are the icon and its derived, possibly signed URLs.
+    """Project away the icon URL fields so drift checks compare stable facts.
+
+    The projected keys are the icon and its derived, possibly signed
+    URL fields.
+    """
     mapping = cast("dict[str, object]", app)
     return normalize(
         {
@@ -189,7 +197,6 @@ for filename, _content, digest, name, targets in plan:
     if parsed.scheme != "https" or parsed.netloc != "auth.socrat.alchemmist.xyz":
         message = "Unexpected media origin; no credential forwarding"
         raise RuntimeError(message)
-    # Media fetch carries no API credential, and signed URLs are never logged.
     with urllib.request.urlopen(url, timeout=60) as response:
         fetched = response.read()
     if hashlib.sha256(fetched).hexdigest() != digest:
@@ -204,7 +211,6 @@ for filename, _content, digest, name, targets in plan:
             message = "Concurrent application change; review required: " + slug
             raise RuntimeError(message)
         if current["meta_icon"] != name:
-            # Persist the immutable static URL.
             api("PATCH", "core/applications/" + slug + "/", {"meta_icon": name})
             changed.append(slug)
         after = _g(api("GET", "core/applications/" + slug + "/"))

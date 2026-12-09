@@ -38,7 +38,13 @@ def credential(result, user_id) -> dict[str, object]:
 
 
 def renew(folder, config, bootstrap=None) -> bool:
-    """Atomically renew and persist the node credential in the state folder."""
+    """Atomically renew and persist the node credential in the state folder.
+
+    The temporary runtime object never persists the bootstrap token.
+    The new valid token is persisted before the old one is revoked,
+    so intent remains on any ambiguous failure, including failure
+    after the atomic switch.
+    """
     path = folder / "credential.json"
     intent = folder / "credential-intent.json"
     mod.require(not intent.exists(), "uncertain prior credential operation; inspect locally")
@@ -47,7 +53,6 @@ def renew(folder, config, bootstrap=None) -> bool:
             bootstrap is not None,
             "initial credential needs explicit trusted bootstrap-token-file",
         )
-        # The temporary runtime object never persists the bootstrap token.
         runtime = object.__new__(mod.Runtime)
         runtime.auth = {"token": json.loads(bootstrap.read_text())["personal_access_token"]}
         users = runtime.api("GET", "users")
@@ -104,8 +109,6 @@ def renew(folder, config, bootstrap=None) -> bool:
     previous = runtime.auth
     runtime.auth = new
     mod.unique(runtime.api("GET", "users"), "id", new["user_id"])
-    # Persist the new valid token before revoking the old one. Intent remains on
-    # any ambiguous failure, including failure after the atomic switch.
     mod.atomic(path, new)
     if previous.get("token_id"):
         runtime.api(

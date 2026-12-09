@@ -31,7 +31,11 @@ def require(ok: object, message: str) -> None:
 
 
 def setup_body(email: object, password: object, name: object) -> "dict[str, str]":
-    """Validate and assemble the SetupRequest body without any PAT creation fields."""
+    """Validate and assemble the SetupRequest body without any PAT creation fields.
+
+    Only SetupRequest required fields are sent: create_pat is
+    omitted, so no setup PAT is ever requested.
+    """
     require(
         isinstance(email, str)
         and EMAIL_MIN_CHARS <= len(email) <= EMAIL_MAX_CHARS
@@ -46,7 +50,6 @@ def setup_body(email: object, password: object, name: object) -> "dict[str, str]
     email_text = cast("str", email)
     password_text = cast("str", password)
     name_text = cast("str", name)
-    # SetupRequest required fields only. create_pat is omitted, so no setup PAT is requested.
     return {"email": email_text, "password": password_text, "name": name_text.strip()}
 
 

@@ -1,4 +1,11 @@
-"""Fetch and reconcile port-forwarding rules on the home router API."""
+"""Fetch and reconcile port-forwarding rules on the home router API.
+
+The router UI stores "any remote client" as the IPv4 wildcard
+address — the only address this reconciler accepts in the remote_ip
+column — and obfuscates credentials by indexing the page alphabet
+from the first printable ASCII character, the space that follows
+every ASCII control code.
+"""
 
 from __future__ import annotations
 
@@ -24,11 +31,7 @@ FIELDS = ("ip", "local_port", "protocol", "remote_ip", "external_port", "wan", "
 FORWARD_TABLE_FIELDS = 9
 READBACK_ATTEMPTS = 5
 READBACK_SETTLE_SECONDS = 1
-# The router UI stores "any remote client" as the IPv4 wildcard address, the
-# only address this reconciler accepts in the remote_ip column.
 WILDCARD_REMOTE_IP = str(ipaddress.IPv4Address(0))
-# The router obfuscates credentials by indexing the page alphabet from the first
-# printable ASCII character, the space that follows every ASCII control code.
 PRINTABLE_ASCII_OFFSET = ord(" ")
 
 

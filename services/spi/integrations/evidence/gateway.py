@@ -1,6 +1,8 @@
 """SSO-protected, bounded, integrity-checked artifact reader; private read-only S3 upstream.
 
 No cookies, caller identity headers, request paths or bodies are logged.
+The header and request budgets are absolute elapsed budgets, in addition to
+the individual socket inactivity limits.
 """
 
 import contextlib
@@ -51,7 +53,6 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
         raise ValueError(msg)
 
 
-# Absolute elapsed budgets, in addition to individual socket inactivity limits.
 HEADER_SECONDS = 15
 REQUEST_SECONDS = 45
 UPSTREAM_SECONDS = 10
@@ -129,10 +130,12 @@ class DeadlineConnection:
             raise
 
     def getresponse(self) -> DeadlineResponse:
-        # HTTPConnection closes/detaches its socket before returning a response
-        # with Connection: close. The response's file still owns the descriptor:
-        # keep its watchdog alive until that response is explicitly closed.
-        """Read the response while keeping the deadline watchdog alive."""
+        """Read the response while keeping the deadline watchdog alive.
+
+        HTTPConnection closes/detaches its socket before returning a response
+        with Connection: close. The response's file still owns the descriptor,
+        so its watchdog stays armed until that response is explicitly closed.
+        """
         self.transferring_response = True
         try:
             response = cast(
@@ -188,8 +191,10 @@ class HTTPSHandler(urllib.request.HTTPSHandler):
 
 
 def opener() -> urllib.request.OpenerDirector:
-    """Build an opener that skips proxies and refuses redirects."""
-    # Environment proxy settings must not redirect private S3/auth traffic.
+    """Build an opener that skips proxies and refuses redirects.
+
+    Environment proxy settings must not redirect private S3/auth traffic.
+    """
     return urllib.request.build_opener(
         urllib.request.ProxyHandler({}), NoRedirect(), HTTPHandler(), HTTPSHandler()
     )
@@ -379,7 +384,6 @@ class Reader:
         return body
 
 
-# Explicit types only: arbitrary S3 metadata cannot turn a download into active HTML.
 PREVIEW_TYPES = {
     "json": "application/json; charset=utf-8",
     "txt": "text/plain; charset=utf-8",
@@ -404,7 +408,11 @@ PREVIEW_TYPES = {
 
 
 def presentation(filename: str | None) -> tuple[str, bool]:
-    """Map a filename to its reviewed inline preview type if one is allowlisted."""
+    """Map a filename to its reviewed inline preview type if one is allowlisted.
+
+    The table above maps explicit types only: arbitrary S3 metadata cannot
+    turn a download into active HTML.
+    """
     suffix = (filename or "").rsplit(".", 1)[-1].lower()
     mime = PREVIEW_TYPES.get(suffix)
     return (mime, True) if mime else ("application/octet-stream", False)
@@ -477,11 +485,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
     do_PATCH = do_POST
 
     def answer(self) -> None:
-        """Authorize, route and answer one request under strict redirect rules."""
+        """Authorize, route and answer one request under strict redirect rules.
+
+        Only the fixed legacy authority may redirect, with an exact validated
+        raw immutable key; queries, forwarded headers and caller hosts are
+        never reflected. Authentication precedes canonical validation and
+        error responses, and X-auth headers are never trusted. A browser
+        click must enter SSO and return to the exact file rather than stop at
+        an empty 401: its origin is never derived from caller headers, and
+        object existence is never inspected before authentication.
+        """
         self.close_connection = True
         self.header_timer.cancel()
-        # Only a fixed legacy authority may redirect, with an exact validated raw
-        # immutable key. Never reflect queries, forwarded headers, or caller hosts.
         hosts = self.headers.get_all("Host", [])
         if hosts == [LEGACY_HOST]:
             if self.command not in ("GET", "HEAD"):
@@ -501,7 +516,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if hosts != [HOST]:
             self.respond(421)
             return
-        # Authentication precedes canonical validation/error responses; never trust X-auth headers.
         cookies = self.headers.get_all("Cookie", [])
         auth_status = 401
         if len(cookies) == 1:
@@ -511,9 +525,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if auth_status != 401:
                 self.respond(auth_status)
                 return
-            # Browser clicks must enter SSO and return to the exact file, not
-            # stop at an empty401. Never derive the origin from caller headers
-            # or inspect object existence before authentication.
             location = None
             if self.command == "GET" and "text/html" in self.headers.get("Accept", "").lower():
                 try:
@@ -580,9 +591,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def send_error(
         self, _code: int, _message: str | None = None, _explain: str | None = None
     ) -> None:
-        # Parser/unsupported-method errors must not echo raw request lines or
-        # distinguish paths to unauthenticated callers.
-        """Answer every parser error with an opaque 400."""
+        """Answer every parser error with an opaque 400.
+
+        Parser and unsupported-method errors must not echo raw request lines
+        or distinguish paths to unauthenticated callers.
+        """
         self.close_connection = True
         self.respond(400)
 
@@ -638,7 +651,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
 
 
-# ThreadingMixIn types its hooks for both stream and datagram servers.
 type ServerRequest = socket.socket | tuple[bytes, socket.socket]
 type ClientAddress = tuple[str, int] | tuple[str, int, int, int]
 type BindHost = str | bytes | bytearray
@@ -646,7 +658,11 @@ type BindAddress = tuple[BindHost, int] | tuple[BindHost, int, int, int]
 
 
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
-    """Threaded HTTP server for the artifact reader."""
+    """Threaded HTTP server for the artifact reader.
+
+    The ThreadingMixIn hook aliases above are typed for both stream and
+    datagram servers.
+    """
 
     daemon_threads = True
     reader: "Reader"
@@ -664,7 +680,11 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
     @override
     def process_request(self, request: ServerRequest, client_address: ClientAddress) -> None:
-        """Admit a request only when a connection slot is free."""
+        """Admit a request only when a connection slot is free.
+
+        Admission is bounded: excess connections are closed without spawning
+        workers.
+        """
         if not self.slots.acquire(blocking=False):
             self.shutdown_request(request)
             return
@@ -684,12 +704,14 @@ class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
     @override
     def handle_error(self, request: ServerRequest, client_address: ClientAddress) -> None:
-        # Network resets/timeouts must not emit request context or upstream errors.
-        """Swallow handler errors without echoing request or upstream context."""
+        """Swallow handler errors without echoing request or upstream context.
+
+        Network resets and timeouts are included: they must not emit request
+        context or upstream errors.
+        """
 
 
 if __name__ == "__main__":
-    # Admission is bounded; excess connections are closed without spawning workers.
     server = Server(("0.0.0.0", 8080), Handler)
     server.reader = Reader()
     server.serve_forever()

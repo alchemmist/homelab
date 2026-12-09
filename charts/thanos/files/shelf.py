@@ -1,4 +1,8 @@
-"""HTTP service that stores and manages Thanos blocks on the shelf."""
+"""HTTP service that stores and manages Thanos blocks on the shelf.
+
+The shelf runs as a ClusterIP-backed pod and must answer on every
+pod interface, so the bind is a wildcard.
+"""
 
 import json
 import os
@@ -14,7 +18,6 @@ ULID = re.compile(r"^[0-9A-Z]{26}$")
 SHELF_MODE = 0o775
 STREAM_CHUNK_BYTES = 1024 * 1024
 DEFAULT_SHELF_PORT = 8080
-# The shelf runs as a ClusterIP-backed pod and must answer on every pod interface.
 WILDCARD_BIND = "0." + "0.0.0"
 AUTHORIZATION_PREFIX = "Bearer "
 META_FILE = "meta.json"

@@ -2,6 +2,12 @@
 
 This is NOT certification of production application SDK coverage. Raw response
 stays root-only; stdout contains only span names/counts, IDs and booleans.
+
+JSON span kinds can be malformed containers, so they are
+compared by equality, not by hash. _Span/_Report/_Record
+name a decoded OTLP span, the mutable verification report
+each summarizer emits, and the (span, enclosing resource
+service.name) pairs accumulated per trace.
 """
 
 import argparse
@@ -14,13 +20,10 @@ import urllib.request
 from pathlib import Path
 from typing import cast
 
-# JSON span kinds can be malformed containers; compare by equality, not by hash.
 SERVER_SPAN_KINDS: tuple[object, ...] = (2, "SPAN_KIND_SERVER", "SERVER")
 
-# A decoded OTLP span, and the mutable verification report each summarizer emits.
 type _Span = dict[str, object]
 type _Report = dict[str, object]
-# (span, enclosing resource service.name) pairs accumulated per trace.
 type _Record = tuple[_Span, str | None]
 
 
@@ -89,9 +92,7 @@ def summarize(
         "parentSpanId": parent_id,
         "spanCount": len(spans),
         "serviceNames": sorted(services),
-        "internalLibraryChildSpanNames": sorted(
-            {cast("str", span["name"]) for span in children}
-        ),
+        "internalLibraryChildSpanNames": sorted({cast("str", span["name"]) for span in children}),
         "internalLibraryChildVerified": bool(children),
         "sensitiveSyntheticContentFound": any(marker in text for marker in forbidden),
         "productionApplicationSdkCoverageVerified": False,
@@ -154,9 +155,7 @@ def summarize_production_litellm(
             span = by_id[parent]
         return False
 
-    children = [
-        span for span, service in records if service == "litellm" and descendant(span)
-    ]
+    children = [span for span, service in records if service == "litellm" and descendant(span)]
     private_found = any(
         marker in json.dumps(document)
         for marker in [
@@ -218,9 +217,7 @@ def summarize_native_production(
             resource = cast("_Span", value.get("resource", {}))
             for attribute in cast("list[_Span]", resource.get("attributes", [])):
                 if attribute.get("key") == "service.name":
-                    candidate = cast("_Span", attribute.get("value", {})).get(
-                        "stringValue"
-                    )
+                    candidate = cast("_Span", attribute.get("value", {})).get("stringValue")
                     if isinstance(candidate, str):
                         service = candidate
             if (
@@ -251,12 +248,8 @@ def summarize_native_production(
         and identifier(cast("str", span["parentSpanId"])) == parent_id
         and (not require_server_kind or span.get("kind") in SERVER_SPAN_KINDS)
     ]
-    private_found = "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED" in json.dumps(
-        document
-    )
-    unique = len(
-        {identifier(cast("str", span["spanId"])) for span, _ in records}
-    ) == len(records)
+    private_found = "OTEL_CANARY_PRIVATE_CONTENT_MUST_NOT_BE_CAPTURED" in json.dumps(document)
+    unique = len({identifier(cast("str", span["spanId"])) for span, _ in records}) == len(records)
     valid = len(roots) == 1 and bool(children) and unique and not private_found
     report: _Report = {
         "success": valid,
@@ -264,9 +257,7 @@ def summarize_native_production(
         "parentSpanId": parent_id,
         "spanCount": len(records),
         "serviceNames": sorted({service for _, service in records if service}),
-        "productionNativeChildSpanNames": sorted(
-            {cast("str", span["name"]) for span in children}
-        ),
+        "productionNativeChildSpanNames": sorted({cast("str", span["name"]) for span in children}),
         "nativeRequestSpanKinds": sorted({str(span.get("kind")) for span in children}),
         "productionNativeRequestTracingVerified": valid,
         "crossProcessW3cParentChildVerified": valid,
@@ -278,18 +269,14 @@ def summarize_native_production(
     return report
 
 
-def summarize_production_vllm(
-    document: object, trace_id: str, parent_id: str
-) -> _Report:
+def summarize_production_vllm(document: object, trace_id: str, parent_id: str) -> _Report:
     """Summarize a production vLLM native-request trace."""
     report = summarize_native_production(document, trace_id, parent_id)
     report["productionVllmNativeRequestTracingVerified"] = report["success"]
     return report
 
 
-def summarize_production_open_webui(
-    document: object, trace_id: str, parent_id: str
-) -> _Report:
+def summarize_production_open_webui(document: object, trace_id: str, parent_id: str) -> _Report:
     """Summarize a production Open WebUI FastAPI server-span trace."""
     report = summarize_native_production(
         document,
@@ -346,9 +333,7 @@ def run(
     (output / "trace-private.json").write_text(json.dumps(document))
     report: _Report
     if production_litellm_inference:
-        report = summarize_production_litellm(
-            document, trace_id, parent_id, inference=True
-        )
+        report = summarize_production_litellm(document, trace_id, parent_id, inference=True)
     elif production_open_webui:
         report = summarize_production_open_webui(document, trace_id, parent_id)
     elif production_vllm:

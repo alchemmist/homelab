@@ -104,7 +104,12 @@ class FakeAPI:
     def __call__(
         self, method: str, path: str, payload: dict[str, object] | None = None
     ) -> dict[str, object]:
-        """Dispatch a fake Authentik API request against the in-memory state."""
+        """Dispatch a fake Authentik API request against the in-memory state.
+
+        PATCH may return a reduced serializer; the fake
+        returns a reduced view too, so callers verify with a
+        fresh detail GET.
+        """
         base = path.split("?", maxsplit=1)[0]
         if method == "GET":
             if base.startswith("providers/oauth2/") and base != "providers/oauth2/":
@@ -134,7 +139,6 @@ class FakeAPI:
         for app in self.state["core/applications/"]:
             if app["provider"] == pk:
                 app["provider_obj"] = copy.deepcopy(item)
-        # PATCH may return a reduced serializer; verify with a fresh detail GET.
         return {"pk": pk, **copy.deepcopy(body)}
 
 
@@ -272,7 +276,11 @@ class AppAccessTests(unittest.TestCase):
             access.group_expression({"app-example-user": ["homelab-owner"]})
 
     def test_apply_idempotent_and_preserves_people_and_owner(self) -> None:
-        """Applying a plan is idempotent and preserves owners and bindings."""
+        """Applying a plan is idempotent and preserves owners and bindings.
+
+        Reconciling converges after exactly the pinned number
+        of passes, then the plan is empty.
+        """
         state, catalog = fixture()
         api = FakeAPI(state)
         receipts: dict[str, object] = {}
@@ -285,7 +293,6 @@ class AppAccessTests(unittest.TestCase):
             plan["sha256"],
             lambda name, obj: receipts.update({name: copy.deepcopy(obj)}),
         )
-        # Reconciling converges after exactly two passes, then the plan is empty.
         converge_passes = 2
         assert count == converge_passes
         assert access.build_plan(access.inventory(api), catalog)["operations"] == []

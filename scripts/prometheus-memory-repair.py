@@ -3,6 +3,9 @@
 
 No restarts, eviction, StatefulSet edits, metrics retention or storage mutation.
 Run on socrat-0 with existing kubectl access. Private receipts prevent replay.
+Container and status keys are looked up by name through the module constants
+(CONTAINERS, NAME_KEY, CONTAINER_ID, IMAGE_KEY, READY_KEY); an Obj is one
+nested object within a kubectl document, such as a Pod spec or status.
 """
 
 import argparse
@@ -23,25 +26,18 @@ POLICY = "socrat-container-resource-defaults"
 PATTERN = "^prometheus\\-kube\\-prometheus\\-stack\\-prometheus$"
 RECEIPT = Path.home() / ".cache/homelab-recovery/20261114-prometheus-memory"
 
-# The reviewed profile block carries its RAM scalar exactly twice.
 MEMORY_FIELDS = 2
-# Characters of kubectl stderr kept in one failure message.
 STDERR_PREFIX = 500
-# Container and status keys the readers below look up by name.
 CONTAINERS = "containers"
 NAME_KEY = "name"
 CONTAINER_ID = "containerID"
 IMAGE_KEY = "image"
 READY_KEY = "ready"
 
-# A Kubernetes document read from, and patched through, kubectl.
 type Doc = dict[str, object]
 type Docs = list[Doc]
-# A nested object within a document, such as a Pod spec or status.
 type Obj = dict[str, object]
-# One per-container status entry reported for a running Pod.
 type Status = dict[str, object]
-# A JSON Patch operation as the API server accepts it.
 type PatchOp = dict[str, object]
 
 
@@ -104,7 +100,10 @@ def resize_policy(container: Doc) -> list[Obj]:
 
 
 def container_statuses(doc: Doc) -> list[Status]:
-    """Read the per-container status entries Kubernetes reported."""
+    """Read the per-container status entries Kubernetes reported.
+
+    Each entry describes one container of a running Pod.
+    """
     return cast("list[Status]", status_of(doc)["containerStatuses"])
 
 
@@ -120,9 +119,12 @@ def require(ok: object, message: str) -> None:
 
 
 def profile_end(expr: str, begin: int, end_profile: int) -> int | None:
-    """Scan from the profile's opening brace and return its balanced end index."""
-    # CEL wraps values in dyn(...), but braces and JSON strings are balanced.
-    # Do not depend on the indentation used by a previous Ansible renderer.
+    """Scan from the profile's opening brace and return its balanced end index.
+
+    CEL wraps values in dyn(...), but braces and JSON string quotes stay
+    balanced, so brace matching does not depend on the indentation used by
+    the Ansible renderer that produced the expression.
+    """
     depth, quoted, escaped = 0, False, False
     for index in range(expr.index("{", begin), end_profile):
         char = expr[index]
@@ -145,7 +147,11 @@ def profile_end(expr: str, begin: int, end_profile: int) -> int | None:
 
 
 def expression_change(expr: str) -> str:
-    """Rewrite only the Prometheus RAM scalars in one profile expression."""
+    """Rewrite only the Prometheus RAM scalars in one profile expression.
+
+    The reviewed profile block carries its RAM scalar exactly twice (under
+    requests and limits); any other field count is refused.
+    """
     needle = '"ownerPattern": dyn(' + json.dumps(PATTERN) + ")"
     require(expr.count(needle) == 1, "Prometheus profile not unique")
     start = expr.index(needle)
@@ -175,7 +181,10 @@ def expression_change(expr: str) -> str:
 
 
 def policy_patch(policy: Doc) -> list[PatchOp]:
-    """Build the compare-and-swap patch for the reviewed profiles variable."""
+    """Build the compare-and-swap patch for the reviewed profiles variable.
+
+    Each entry is one JSON Patch operation as the API server accepts it.
+    """
     variables = cast("Docs", spec_of(policy)["variables"])
     indexes = [i for i, v in enumerate(variables) if v["name"] == "profiles"]
     require(len(indexes) == 1, "Profiles variable not unique")
@@ -241,7 +250,11 @@ def resize_patch(pod: Doc) -> list[PatchOp]:
 
 
 def kubectl(args: list[str], data: object | None = None) -> Doc:
-    """Run kubectl for one JSON document and refuse any non-zero exit."""
+    """Run kubectl for one JSON document and refuse any non-zero exit.
+
+    Only the first STDERR_PREFIX characters of stderr are kept in the failure
+    message.
+    """
     env = dict(os.environ, K3S_CONFIG_FILE="/dev/null")
     p = subprocess.run(
         ["kubectl", "--request-timeout=10s", *args],
@@ -358,7 +371,14 @@ def wait_future_admission(
 
 
 def main() -> None:
-    """Preflight both API paths, then apply or report the planned repair."""
+    """Preflight both API paths, then apply or report the planned repair.
+
+    Both API paths (policy patch and Pod resize) are validated with server
+    dry-runs before any mutation, because the same-Pod scheduler admits
+    request growth. After preflight the Pod is re-read for a fresh
+    resourceVersion and the repair refuses to proceed if the Pod or its
+    current resources changed in between.
+    """
     global RECEIPT
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
@@ -422,7 +442,6 @@ def main() -> None:
         all(entry[READY_KEY] for entry in container_statuses(pod)),
         "Existing Pod not ready",
     )
-    # Validate both API paths before any mutation. The same-Pod scheduler admits request growth.
     kubectl(
         [
             "patch",
@@ -506,7 +525,6 @@ def main() -> None:
         save("admission-rolled-back.json", {"rolled_back": True})
         raise
     save("future-admission.private.json", future)
-    # Fresh RV; refuse if Pod or current resources changed after preflight.
     fresh = kubectl(["-n", NS, "get", "pod", NAME, "-o", "json"])
     require(
         deep_str(fresh, "metadata", "uid") == deep_str(pod, "metadata", "uid"),

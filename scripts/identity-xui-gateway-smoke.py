@@ -3,6 +3,12 @@
 
 Explicit temporary observer/admission writes; never reads/resets owner factors or
 native panel passwords. No screenshots, traces, HTML, cookies or OTPs are saved.
+Native policy/outpost caches may briefly retain the preceding denial, so
+admission is retried a bounded number of times. The empty-login POST exercises
+native CSRF + POST parsing without any real native username or password; the
+missing-cookie step models the exact expired-session branch without forging a
+JWT, and the real native login UI then handles the resulting 401 itself via
+top-level navigation.
 """
 
 import argparse
@@ -300,7 +306,6 @@ try:
                 },
             ),
         )
-        # Native policy/outpost caches may briefly retain the preceding denial.
         for _attempt in range(8):
             page.goto(launch)
             page.wait_for_timeout(1800)
@@ -328,7 +333,6 @@ try:
             "proxy cookies Secure/HttpOnly",
             flush=True,
         )
-        # Exercise native CSRF + POST parsing without a real native username/password.
         transport = page.evaluate(
             """async base=>{
    const c=await fetch(base+'csrf-token',{credentials:'same-origin'});
@@ -356,7 +360,6 @@ try:
             "PASS: native CSRF + safe empty-login POST returns native JSON, no redirect",
             flush=True,
         )
-        # Missing proxy cookie models the exact expired-session branch, no forged JWT.
         context.clear_cookies(name=__import__("re").compile("^authentik_proxy"))
         missing = page.evaluate(
             """async base=>{
@@ -379,7 +382,6 @@ try:
             "PASS: missing/expired gateway session returns same-origin 401, not Failed to fetch",
             flush=True,
         )
-        # The real native login UI handles that 401 itself with top-level navigation.
         page.locator("input[autocomplete=username]").fill("gateway-recovery-nonexistent-fixture")
         page.locator("input[type=password]").fill(secrets.token_urlsafe(24))
         if page.locator("input[autocomplete=one-time-code]").count():

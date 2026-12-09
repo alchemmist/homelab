@@ -27,12 +27,15 @@ def render(template, mapping) -> dict[str, object]:
 
 
 def sync(relative) -> dict[str, object]:
-    """Upsert the reviewed workflow inactive, refusing ambiguous or active matches."""
+    """Upsert the reviewed workflow inactive, refusing ambiguous or active matches.
+
+    Every page is searched before resolving identity: SPI
+    triage must never be recreated when its original workflow
+    is missing or renamed.
+    """
     mapping = json.loads((CONFIG / "spi-credentials.json").read_text())
     template = json.loads((BASE / relative).read_text())
     w = render(template, mapping)
-    # Search every page before resolving identity. SPI triage must never be
-    # recreated when its original workflow is missing or renamed.
     matches: list[dict[str, object]] = []
     cursor = None
     seen = set()

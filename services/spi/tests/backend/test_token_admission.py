@@ -1,4 +1,8 @@
-"""SPI-only synthetic payloads and deterministic ledger clocks; no live inference."""
+"""SPI-only synthetic payloads and deterministic ledger clocks; no live inference.
+
+The ledger windows and batching budgets are pinned by these admission tests
+(MINUTE_TOKEN_LIMIT, ISSUES_PER_BATCH).
+"""
 
 import hashlib
 import json
@@ -26,7 +30,6 @@ GOOD: Final[dict[str, object]] = {
     "confidence": "low",
 }
 
-# Ledger windows and batching budgets pinned by these admission tests.
 MINUTE_TOKEN_LIMIT: Final[int] = 30000
 ISSUES_PER_BATCH: Final[int] = 12
 LEGACY_REVIEW_CALLS: Final[int] = 3
@@ -139,9 +142,14 @@ class AdmissionTests(unittest.TestCase):
         h.request.assert_not_called()
 
     def test_local_compressible_and_incompressible_before_http(self) -> None:
-        """Compressible bodies fit, incompressible noise is refused before HTTP."""
+        """Compressible bodies fit, incompressible noise is refused before HTTP.
+
+        The local validation image exercises the native path; the host
+        remains optional. Fixture noise is deterministic and uniformly mixed,
+        and is not used for any crypto.
+        """
         if os.environ.get("SPI_TOKEN_ACCOUNTING_MODE") != "local-qwen-v1":
-            return  # Local validation image exercises native path; host remains optional.
+            return
         h = Mock()
         h.request.return_value = {"choices": [{"message": {"content": json.dumps(GOOD)}}]}
         m = Model(h, "fake", store=self.store)
@@ -150,7 +158,6 @@ class AdmissionTests(unittest.TestCase):
         )
         h.request.assert_called_once()
         h.reset_mock()
-        # Deterministic, uniformly mixed fixture noise; not used for any crypto.
         alphabet = string.ascii_letters + string.digits
         seed = hashlib.shake_256(b"night-fixture-noise").digest(NOISE_LENGTH)
         noise = "".join(alphabet[b % len(alphabet)] for b in seed)
@@ -248,7 +255,10 @@ class AdmissionTests(unittest.TestCase):
         assert seen == []
 
     def test_legacy_partition_not_reinterpreted(self) -> None:
-        """Unbound legacy partitions are reviewed again, three calls total."""
+        """Unbound legacy partitions are reviewed again, three calls total.
+
+        The legacy proof itself is reviewed again after re-partitioning.
+        """
         issues = [{"number": i} for i in range(25)]
         progress = {"signature": digest(issues), "decisions": [GOOD]}
         m = cast("InstrumentedModel", Model(Mock(), "fake", store=self.store))
@@ -258,10 +268,18 @@ class AdmissionTests(unittest.TestCase):
         last = cast("dict[str, object]", saved[-1])
         reviews = cast("list[dict[str, object]]", last["reviews"])
         assert cast("list[object]", reviews[0]["ids"]) == list(range(ISSUES_PER_BATCH))
-        assert m.call.call_count == LEGACY_REVIEW_CALLS  # Legacy proof reviewed again.
+        assert m.call.call_count == LEGACY_REVIEW_CALLS
 
     def test_reset_delay_not_claim_backoff(self) -> None:
-        """Admission reset delays do not become job-failure-budget backoff."""
+        """Admission reset delays do not become job-failure-budget backoff.
+
+        Uses the actual installed 1.105.1 text estimator and reconciliation
+        semantics: pre-call checks current + raw chars//4 + explicit cap >
+        limit; success settles actual-reserved, errors without usage refund
+        fully. Floor-dominant raw whitespace survives trimming: two such
+        requests cannot overlap the local minute even when proxy refunds
+        to 1.
+        """
         key = cast("str", self.store.enqueue(f.event())["job_id"])
         for _ in range(20):
             self.store.fail(key, "LLM_ADMISSION_DEFERRED", retry_after=60)
@@ -375,9 +393,6 @@ class AdmissionTests(unittest.TestCase):
         if os.environ.get("SPI_TOKEN_ACCOUNTING_MODE") != "local-qwen-v1":
             return
         m = Model(Mock(), "fake", store=self.store)
-        # Actual installed 1.105.1 text estimator and reconciliation semantics:
-        # pre-call checks current + raw chars//4 + explicit cap > limit;
-        # success settles actual-reserved, errors without usage refund fully.
         proxy_current = 0
         for i in range(3):
             body = m.payload("test", {"text": "x" * 16000 + str(i)}, MATCH_SCHEMA)
@@ -393,8 +408,6 @@ class AdmissionTests(unittest.TestCase):
             actual = proxy if i == 0 else 1
             proxy_current += actual - proxy
             self.store.finish_llm(r, actual=actual, now=101 + i * 2)
-        # Floor-dominant raw whitespace survives trimming: two such requests
-        # cannot overlap the local minute even when proxy refunds to 1.
         body = m.payload("test", {"text": " " * 100000 + "x"}, REPORT_SCHEMA)
         cost = cast("_TokenCounter", m.counter).reservation(body)
         proxy = (

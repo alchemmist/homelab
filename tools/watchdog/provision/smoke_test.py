@@ -214,7 +214,11 @@ def wait_for_health(configuration: Path) -> None:
 def cleanup(
     temporary: Path, started: list[str], *, namespace_created: bool, cleanup_errors: list[str]
 ) -> None:
-    """Stop the smoke units and remove every private artifact."""
+    """Stop the smoke units and remove every private artifact.
+
+    The pinned stop error text matches the original
+    busy-namespace raise.
+    """
     for unit in reversed(started):
         try:
             if run("systemctl", "show", unit, "--property=LoadState", "--value") != "not-found":
@@ -225,7 +229,6 @@ def cleanup(
         try:
             remaining = run("ip", "netns", "pids", NAMESPACE)
             if remaining:
-                # The pinned stop error path of the original busy-namespace raise.
                 cleanup_errors.append("Could not remove isolated network namespace")
             else:
                 run("ip", "netns", "delete", NAMESPACE)

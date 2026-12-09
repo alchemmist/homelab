@@ -51,8 +51,12 @@ def test_stream_digest_matches_sha256(tmp_path: Path, content) -> None:
 
 
 def test_snapshot_larger_than_container_limit(tmp_path: Path) -> None:
+    """Exercise the streaming path against a snapshot larger than the limit.
+
+    The file is a sparse synthetic fixture, not a production
+    DB or archive.
+    """
     file = tmp_path / "snapshot"
-    # Sparse synthetic fixture, not a production DB or archive.
     with file.open("wb") as out:
         out.write(b"synthetic snapshot")
         out.seek(528 * 1024 * 1024 - 1)

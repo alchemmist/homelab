@@ -2,6 +2,9 @@
 
 Bootstrap JWTs are private; refresh uses the same narrowly scoped ServiceAccount's
 named TokenRequest, not a host administrator kubeconfig. CA private keys are never read.
+
+The failure path prints no HTTP response bodies, private key
+material or bearer tokens.
 """
 
 import argparse
@@ -343,6 +346,5 @@ if __name__ == "__main__":
         parser.add_argument("--verify-scope", action="store_true")
         run(verify_scope=parser.parse_args().verify_scope)
     except (ImportError, OSError, RuntimeError, ValueError) as error:
-        # Do not include HTTP response bodies, private key material, or bearer tokens.
         print(json.dumps({"credentialRefreshSucceeded": False, "errorType": type(error).__name__}))
         raise SystemExit(1) from error

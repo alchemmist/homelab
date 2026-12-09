@@ -62,8 +62,12 @@ def fixtures() -> tuple[
 
         @staticmethod
         def uninstrument_app(app: object) -> None:
-            """Record the reviewed FastAPI uninstrument call."""
-            del app  # fake keeps the reviewed uninstrument_app signature
+            """Record the reviewed FastAPI uninstrument call.
+
+            The fake keeps the reviewed uninstrument_app
+            signature.
+            """
+            del app
             calls.append("fastapi-stop")
 
     native = SimpleNamespace(
@@ -95,12 +99,15 @@ class OpenWebuiProfileTests(unittest.TestCase):
     def test_only_http_instrumentors_no_body_serializing_or_duplicate_signals(
         self,
     ) -> None:
-        """Only http instrumentors no body serializing or duplicate signals."""
+        """Only http instrumentors no body serializing or duplicate signals.
+
+        The profile is audited against the native private
+        protocol by name.
+        """
         calls, native, _provider, modules = fixtures()
         with patch.dict(sys.modules, modules):
             module().activate()
             profile = native.Instrumentor("app", "never-connected-db")
-            # The profile is audited against the native private protocol by name.
             operator.methodcaller(INSTRUMENT_HOOK)(profile)
             assert calls[0] == {
                 "app": "app",

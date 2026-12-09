@@ -112,7 +112,6 @@ def run(command: list[str]) -> bytes:
 
 def forward(call: Api, process_slot: "dict[str, object]") -> "dict[str, object]":
     """Start the private port-forward once and wait until the API answers."""
-    # Poll reads only; never retry setup or another mutation.
     for _ in range(45):
         pods = json.loads(run(["get", "pods", "-l", "app=netbird-server", "-o", "json"]))["items"]
         running = [
@@ -147,7 +146,12 @@ def forward(call: Api, process_slot: "dict[str, object]") -> "dict[str, object]"
 
 
 def main() -> None:
-    """Bootstrap the private NetBird stage or configure its reviewed IdP connector."""
+    """Bootstrap the private NetBird stage or configure its reviewed IdP connector.
+
+    Each poll after a setup mutation is read-only; setup or
+    another mutation is never retried. Waiting for the
+    deployment's old pod removal covers the Recreate rollout.
+    """
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["bootstrap", "configure-idp"])
@@ -191,7 +195,6 @@ def main() -> None:
             )
             run(["set", "env", "deploy/server", "NB_SETUP_PAT_ENABLED=true"])
             enabled = True
-            # Wait for deployment's old pod to be removed, including Recreate rollout.
             time.sleep(4)
             status = forward(api, process_slot)
             require(status.get("setup_required") is True, "instance already claimed")

@@ -53,7 +53,10 @@ def serve_metrics(
 
 
 def main() -> None:
-    """Serve shelf requests and expose fresh cached usage alongside current filesystem headroom."""
+    """Serve shelf requests and expose fresh cached usage alongside current filesystem headroom.
+
+    Racing compaction must not replace a valid sample with zero.
+    """
     root = os.environ["SHELF_DIRECTORY"]
     token = Path(os.environ["SHELF_TOKEN_FILE"]).read_text(encoding="utf-8").strip()
     if not token:
@@ -71,7 +74,7 @@ def main() -> None:
                     total += path.lstat().st_blocks * ALLOCATION_BLOCK_BYTES
                 measured[:] = [(time.monotonic(), total)]
             except (OSError, RuntimeError):
-                pass  # Racing compaction: do not replace a valid sample with zero.
+                pass
             time.sleep(SAMPLE_INTERVAL_SECONDS)
 
     threading.Thread(target=sample_size, daemon=True).start()

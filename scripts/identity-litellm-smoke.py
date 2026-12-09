@@ -2,6 +2,8 @@
 """Explicit LiteLLM native OIDC acceptance with a temporary read-only observer.
 
 No real owner password/MFA is read or reset. No QR/secret/session traces are saved.
+Name resolution is process-local public-edge resolution: verified TLS/SNI is kept and
+no system DNS changes are made.
 Requires Playwright + Chromium. Run from the owner Mac with --run.
 """
 
@@ -29,7 +31,6 @@ from pathlib import Path
 from typing import Literal
 
 BASE = "https://auth.socrat.alchemmist.xyz"
-# Process-local public-edge resolution; keep verified TLS/SNI, no system DNS changes.
 import socket
 
 _original_getaddrinfo = socket.getaddrinfo
