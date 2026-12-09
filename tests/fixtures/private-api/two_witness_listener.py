@@ -1,4 +1,4 @@
-"""Bounded Home passthrough for Home-local plus one exact Moscow WG source."""
+"""Bounded regional passthrough for local plus at most one exact remote WG source."""
 
 import argparse
 import socketserver
@@ -32,9 +32,11 @@ class Trial(socketserver.ThreadingTCPServer):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--moscow", action="store_true")
+    parser.add_argument("--bind-site", choices=("home", "moscow"), default="home")
     args = parser.parse_args()
-    with Trial((HOME, 16443), Relay) as server:
-        server.sources = {HOME, MOSCOW} if args.moscow else {HOME}
+    local = HOME if args.bind_site == "home" else MOSCOW
+    with Trial((local, 16443), Relay) as server:
+        server.sources = {HOME, MOSCOW} if args.moscow else {local}
         server.timeout = 0.5
         print("bound", flush=True)
         end = time.monotonic() + 22
