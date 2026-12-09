@@ -2114,19 +2114,20 @@ class Evidence:
                 if os.environ.get("SPI_EVIDENCE_BACKEND") != "s3":
                     raise GraphError("GRAPH_REQUIRES_S3")
                 client = GraphClient(graph_secret("/graph-client/spi"))
-                graphs, missing = collect_graphs(
-                    event,
+                graph_artifacts, graph_missing = collect_graphs(
+                    cast("dict[str, object]", event),
                     client,
                     deadline=min(
                         time.monotonic() + 60,
                         getattr(REQUEST_DEADLINE, "at", float("inf")) - 1,
                     ),
                 )
-                bundle = attach_graphs(bundle, graphs, missing)
+                bundle = attach_graphs(bundle, graph_artifacts, graph_missing)
             except (GraphError, OSError, ValueError) as exc:
                 if isinstance(exc, GraphError) and exc.code == "GRAPH_CAPTURE_DEFERRED":
                     raise Failure(exc.code, retry_after=1) from None
-                bundle["manifest"]["missing"].append(
+                manifest = cast("dict[str, object]", bundle["manifest"])
+                cast("list[object]", manifest["missing"]).append(
                     {
                         "source": "graphs",
                         "reason": (

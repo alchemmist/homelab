@@ -13,7 +13,7 @@ import pathlib
 import stat
 import sys
 import unittest
-from typing import cast
+from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -23,12 +23,18 @@ import pytest
 import test_graph_evidence as fixture
 from core import Failure
 from evidence_bundle import (
-    grafana_panel_url,
-    navigation_markdown,
     prepare_bundle,
     storage_markdown,
     storage_objects,
 )
+
+if TYPE_CHECKING:
+    from services.spi.backend.evidence_bundle import (
+        grafana_panel_url,
+        navigation_markdown,
+    )
+else:
+    from evidence_bundle import grafana_panel_url, navigation_markdown
 from graph_contract import GraphError
 from telemetry import TelemetryCollector, grafana_explore_url
 from test_triage import event
@@ -152,7 +158,7 @@ class PrivateSpoolTests(unittest.TestCase):
     def test_fsgroup_modes_are_tightened_without_re_render_or_content_change(self) -> None:
         """Fsgroup modes tighten without re-render or content change."""
         captured, _ = graphs.collect(self.event, self.client)
-        ref = captured[0]["reference"]
+        ref = cast("dict[str, str]", captured[0]["reference"])
         root = graphs.ARTIFACT_ROOT
         d = root / ref["event_key"]
         png = d / (ref["render_digest"] + ".png")

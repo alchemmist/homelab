@@ -19,7 +19,7 @@ import stat
 import tempfile
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, cast
 
 from graph_contract import GraphError, canonical, parse_annotation, resolve, validate_png
 
@@ -33,7 +33,7 @@ MIN_FREE_BYTES = 256 * 1024 * 1024
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 
-def _private_fd(fd: int, directory: bool) -> os.stat_result:
+def _private_fd(fd: int, *, directory: bool) -> os.stat_result:
     """Tighten only service-owned, service-group, non-world-accessible objects.
 
     Kubelet fsGroup can add group permissions on a previously private
@@ -65,7 +65,7 @@ def _directory(path: Path) -> Path:
         msg = "GRAPH_CHECKPOINT_INVALID"
         raise GraphError(msg) from None
     try:
-        _private_fd(fd, True)
+        _private_fd(fd, directory=True)
     finally:
         os.close(fd)
     return path
@@ -74,7 +74,7 @@ def _directory(path: Path) -> Path:
 def _read(path: Path, limit: int) -> bytes:
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd, "rb") as stream:
-        info = _private_fd(stream.fileno(), False)
+        info = _private_fd(stream.fileno(), directory=False)
         if info.st_size > limit:
             msg = "GRAPH_CHECKPOINT_INVALID"
             raise GraphError(msg)
@@ -97,7 +97,7 @@ def _immutable(path: Path, data: bytes) -> None:
             except FileExistsError:
                 if _read(path, len(data)) != data:
                     msg = "GRAPH_CHECKPOINT_CONFLICT"
-                    raise GraphError(msg)
+                    raise GraphError(msg) from None
             fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
             try:
                 os.fsync(fd)
@@ -108,6 +108,7 @@ def _immutable(path: Path, data: bytes) -> None:
 
 
 def read_artifact(ref: object) -> bytes:
+    """Return the exact checkpointed PNG bytes for one two-field reference."""
     if (
         not isinstance(ref, dict)
         or set(ref) != {"event_key", "render_digest"}
@@ -115,19 +116,27 @@ def read_artifact(ref: object) -> bytes:
     ):
         msg = "GRAPH_CHECKPOINT_INVALID"
         raise GraphError(msg)
-    directory = _directory(_directory(ARTIFACT_ROOT) / ref["event_key"])
-    data = _read(directory / (ref["render_digest"] + ".png"), 2 * 1024 * 1024)
+    directory = _directory(_directory(ARTIFACT_ROOT) / cast("str", ref["event_key"]))
+    data = _read(directory / (cast("str", ref["render_digest"]) + ".png"), 2 * 1024 * 1024)
     validate_png(data)
     return data
 
 
 def collect(
-    event: dict[str, Any],
+    event: dict[str, object],
     client: GraphClient,
     *,
     deadline: float | None = None,
-) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    specs = parse_annotation(event.get("annotations", {}).get("spi_graphs"))
+) -> tuple[list[dict[str, object]], list[dict[str, object]]]:
+    """Capture the annotation's graphs once per incident into private checkpoints.
+
+    The walk is one linear pipeline over the parsed specs; each refusal has a
+    stable code, and the storage-budget raises stay inside the loop's guarded
+    try so the surrounding except folds them into a missing-gap receipt
+    instead of aborting the whole snapshot.
+    """
+    annotations = cast("dict[str, object]", event.get("annotations", {}))
+    specs = parse_annotation(annotations.get("spi_graphs"))
     if not specs:
         return [], []
     event_key = event.get("event_key")
@@ -138,14 +147,15 @@ def collect(
     capture = directory / "capture.json"
     if capture.exists():
         state = json.loads(_read(capture, 65536))
-        if state.get("specs") != specs:
+        if state["specs"] != specs:
             msg = "GRAPH_CHECKPOINT_CONFLICT"
             raise GraphError(msg)
         observed = state["observed_at"]
     else:
         observed = datetime.datetime.now(datetime.UTC).isoformat()
         _immutable(capture, canonical({"specs": specs, "observed_at": observed}).encode("ascii"))
-    artifacts, missing = [], []
+    artifacts: list[dict[str, object]] = []
+    missing: list[dict[str, object]] = []
     for spec in specs:
         request = None
         try:
@@ -159,7 +169,7 @@ def collect(
                 status=event["status"],
                 purpose="spi",
             )
-            path = directory / (request["digest"] + ".png")
+            path = directory / (cast("str", request["digest"]) + ".png")
             if path.exists():
                 data = _read(path, 2 * 1024 * 1024)
                 meta = validate_png(data)
@@ -200,7 +210,7 @@ def collect(
             }
             artifacts.append(
                 {
-                    "name": "graph-" + spec["id"] + ".png",
+                    "name": "graph-" + cast("str", spec["id"]) + ".png",
                     "source": source,
                     "sha256": meta["sha256"],
                     "stored_bytes": len(data),
@@ -210,25 +220,26 @@ def collect(
         except (GraphError, OSError, ValueError, KeyError) as exc:
             if isinstance(exc, GraphError) and exc.code == "GRAPH_CAPTURE_DEFERRED":
                 raise
-            gap = {
-                "source": "graph:" + spec["id"],
+            gap: dict[str, object] = {
+                "source": "graph:" + cast("str", spec["id"]),
                 "reason": exc.code if isinstance(exc, GraphError) else "GRAPH_CAPTURE_FAILED",
             }
             if request:
-                gap["panel"] = {
-                    k: request[k]
-                    for k in ("dashboard_uid", "panel_id", "variables", "from_ms", "to_ms")
+                panel = {
+                    key: request[key]
+                    for key in ("dashboard_uid", "panel_id", "variables", "from_ms", "to_ms")
                 }
-                gap["panel"]["title"] = spec["title"]
+                panel["title"] = spec["title"]
+                gap["panel"] = panel
             missing.append(gap)
     return artifacts, missing
 
 
 def attach(
-    bundle: dict[str, Any],
-    artifacts: list[dict[str, Any]],
-    missing: Sequence[dict[str, Any]] = (),
-) -> dict[str, Any]:
+    bundle: dict[str, object],
+    artifacts: list[dict[str, object]],
+    missing: Sequence[dict[str, object]] = (),
+) -> dict[str, object]:
     """Upgrade storage manifest only. Text/model context and legacy parts remain intact.
 
     Deepcopy preserves internal aliases, so the model's index is
@@ -240,31 +251,38 @@ def attach(
 
     bundle = copy.deepcopy(bundle)
     bundle["model_context"] = copy.deepcopy(bundle["model_context"])
-    manifest = bundle["manifest"]
-    manifest["missing"] += list(missing)
-    from evidence_bundle import grafana_panel_url
+    manifest = cast("dict[str, object]", bundle["manifest"])
+    manifest_missing = cast("list[object]", manifest["missing"])
+    manifest_missing += list(missing)
+    if TYPE_CHECKING:
+        from services.spi.backend.evidence_bundle import grafana_panel_url
+    else:
+        from evidence_bundle import grafana_panel_url
 
     for gap in missing:
         if gap.get("panel"):
-            manifest["links"].append(
+            panel = cast("dict[str, object]", gap["panel"])
+            manifest_links = cast("list[object]", manifest["links"])
+            manifest_links.append(
                 {
-                    "title": gap["panel"]["title"] + " (capture unavailable)",
-                    "url": grafana_panel_url(gap["panel"]),
+                    "title": cast("str", panel["title"]) + " (capture unavailable)",
+                    "url": grafana_panel_url(panel),
                 }
             )
     if not artifacts:
         return bundle
     manifest["format"] = "socrat-evidence-v3"
-    for row in manifest["artifacts"]:
+    manifest_artifacts = cast("list[dict[str, object]]", manifest["artifacts"])
+    for row in manifest_artifacts:
         row["stored_bytes"] = row["stored_chars"]
-    refs = {}
+    refs: dict[str, object] = {}
     for item in artifacts:
-        aid = "E" + str(len(manifest["artifacts"]) + 1).zfill(3)
+        aid = "E" + str(len(manifest_artifacts) + 1).zfill(3)
         raw = read_artifact(item["reference"])
         if len(raw) != item["stored_bytes"] or hashlib.sha256(raw).hexdigest() != item["sha256"]:
             msg = "GRAPH_CHECKPOINT_INVALID"
             raise GraphError(msg)
-        manifest["artifacts"].append(
+        manifest_artifacts.append(
             {
                 "id": aid,
                 "name": item["name"],
@@ -274,7 +292,9 @@ def attach(
                 "mime_type": "image/png",
                 "truncated": False,
                 "redaction_applied": False,
-                "redaction_note": "Grafana PNG is not text-redacted; same private evidence authorization applies.",
+                "redaction_note": (
+                    "Grafana PNG is not text-redacted; same private evidence authorization applies."
+                ),
             }
         )
         refs[aid] = item["reference"]

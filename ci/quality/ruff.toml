@@ -657,3 +657,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # lease.py shares the same namespace-package family and keeps admit()'s
 # six-field reviewed signature: one admission seam, no partial commits.
 "tools/private_api_dns/lease.py" = ["INP001", "PLR0913"]
+
+# graph_evidence.collect is one linear snapshot pipeline over the parsed
+# annotation specs (C901/PLR0912/PLR0915), and its budget refusals must be
+# raised inside the guarded try so the surrounding except folds them into
+# the missing-gap receipt instead of aborting the snapshot (TRY301).
+# attach() keeps its function-local imports because evidence_bundle
+# imports graph_evidence back inside its own function: the cycle is the
+# reviewed seam both sides rely on (PLC0415).
+"services/spi/backend/graph_evidence.py" = ["C901", "PLR0912", "PLR0915", "TRY301", "PLC0415"]

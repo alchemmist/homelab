@@ -5,7 +5,6 @@ from pathlib import Path
 CONFIG_PATH: str
 STATE_DIR: str
 
-
 class Watchdog:
     warm_return: Callable[[object], dict[str, object]]
     config: dict[str, object]
