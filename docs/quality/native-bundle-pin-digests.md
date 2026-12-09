@@ -110,4 +110,6 @@ and moves the open-webui native HTTP owner render digest
 abd5f657ff8f53c4350b609cc3ede70e8e807190b4bc75cc5226484950339fac ->
 7f1d5730265f9edf353a7503d1f475d8fb6239709e61d38aed1ad8eb1fb4e95d in
 services/public_entry/native_bundle.py PINS; no owner, alias, host, route or
-service object changed.
+service object changed. The sibling patch_tool_guard.py string folding in
+the same ConfigMap moves the digest once more, to
+222727d4d0fa051a19af81d6a1c416be3b44cfb2e0167939922e64c29c9993b1.
