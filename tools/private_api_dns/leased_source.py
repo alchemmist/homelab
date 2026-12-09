@@ -4,6 +4,7 @@ import argparse
 import ipaddress
 import json
 import os
+import re
 import subprocess
 import time
 from pathlib import Path
@@ -21,7 +22,18 @@ def readback(port: int, record_type: str) -> tuple[str, ...]:
     return tuple(result.splitlines())
 
 
-def serve(snapshot: Path, stage: int, port: int) -> None:
+def corefile(site: str, port: int) -> str:
+    """Answer only the admitted API name on loopback, without cache or forwarding."""
+    if not 1024 <= port <= 65535:
+        raise ValueError('Expected an unprivileged port')
+    exact = '^' + re.escape(NAME) + r'\.$'
+    return (f'.:{port} {{\n bind 127.0.0.1\n template IN A {{\n match {exact}\n'
+            f' answer "{NAME}. 0 IN A {SITES[site]}"\n fallthrough\n }}\n'
+            f' template IN ANY {{\n match {exact}\n rcode NOERROR\n fallthrough\n }}\n'
+            ' template ANY ANY {\n rcode REFUSED\n }\n}\n')
+
+
+def serve(snapshot: Path, stage: int, port: int, engine: str = 'coredns') -> None:
     """Replace this process with a TTL-bounded responder; never trust a persisted grant."""
     if not (1024 <= stage <= 65535 and 1024 <= port <= 65535 and stage != port):
         raise ValueError('Expected distinct unprivileged ports')
@@ -43,6 +55,17 @@ def serve(snapshot: Path, stage: int, port: int) -> None:
     remaining = int(lease.deadline - time.monotonic())
     if remaining < 1:
         raise ValueError('Grant expired before activation')
+    if engine == 'coredns':
+        fd = os.memfd_create('private-api-corefile', 0)
+        os.write(fd, corefile(lease.site, port).encode())
+        os.lseek(fd, 0, os.SEEK_SET)
+        remaining = int(lease.deadline - time.monotonic())
+        if remaining < 1:
+            raise ValueError('Grant expired before activation')
+        os.execvp('timeout', ['timeout', '-s', 'KILL', str(remaining), 'coredns',
+                              '-conf', f'/proc/self/fd/{fd}'])
+    if engine != 'dnsmasq':
+        raise ValueError('Unknown responder')
     addr = ipaddress.IPv4Address(SITES[lease.site])
     os.execvp('timeout', ['timeout', '-s', 'KILL', str(remaining), 'dnsmasq', '--keep-in-foreground',
               '--conf-file=/dev/null', '--no-hosts', '--no-resolv', '--bind-interfaces',
@@ -55,5 +78,6 @@ if __name__ == '__main__':
     parser.add_argument('snapshot', type=Path)
     parser.add_argument('--stage', type=int, required=True)
     parser.add_argument('--port', type=int, required=True)
+    parser.add_argument('--engine', choices=('coredns', 'dnsmasq'), default='coredns')
     args = parser.parse_args()
-    serve(args.snapshot, args.stage, args.port)
+    serve(args.snapshot, args.stage, args.port, args.engine)

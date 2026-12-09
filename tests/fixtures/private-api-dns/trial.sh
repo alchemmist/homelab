@@ -135,7 +135,7 @@ report = {'at': int(time.time()) - int(sys.argv[2]), 'ready': {'home': True, 'mo
 Path('/tmp/trial.json').write_text(json.dumps({'generation': int(sys.argv[1]), 'reports': {'nl': report, 'home': report}}))
 PY
 }
-set -- python3 -m tools.private_api_dns.leased_source /tmp/trial.json --stage 15358 --port 15359
+set -- python3 -m tools.private_api_dns.leased_source /tmp/trial.json --stage 15358 --port 15359 --engine dnsmasq
 snapshot 72 0
 if "$@" >/dev/null 2>&1; then exit 1; fi
 snapshot 71 55
