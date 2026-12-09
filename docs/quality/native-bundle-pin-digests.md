@@ -81,3 +81,22 @@ The blog-apex rationale (www adapter validates both exact source Ingress
 paths; only the combined private graph opts into apex, the standalone
 adapter stays narrow) is part of the render() docstring in the module.
 
+
+## service-vpn prepare.py re-pins
+
+The three byte-identical charts/{socrat-bot,remark42,img-proxy}/service-vpn/prepare.py
+copies gained typing/narrowing edits (bare asserts, `_g` casts, named constants,
+`temporary.chmod`). The rendered service-vpn ConfigMap digests moved accordingly:
+
+- img-proxy-service-vpn: c679e1c46e48fb0cd201e54e8f73ad46ebb1ca6c9fd5dfc9626d12d9e8877b33
+  -> b8be043fe7fd946012b1b8c47b90e2c9b2adbb71aeb12e80bd8e316679f8cefa
+- remark42-service-vpn: a0e3137c4dd6ce5da7941a42ae00f47450b7df3d824a2480905ce242472e6d48
+  -> 4ef505913b63e6a163380bbb02a5ee5da6892d79acae78bdf45e63e6059fee49
+- socrat-bot owner render (bot_routes gate):
+  7a1007976d2708032d8cb0367180ae2b927538fa8c38adb5e1b6268c2235bf45 ->
+  7219f6d95905ffdea7a207137576bf343429bc57311935232520be59775b5cb9
+
+The Helm charts embed prepare.py into their service-vpn ConfigMaps verbatim, so
+the pins are re-derived from the new render in the same pass; the JSON emitted
+by prepare() and every PROFILE_*/REALITY_IDENTITY/TLS_POLICY refusal code is
+byte-identical (fixture-diffed against the previous revision).

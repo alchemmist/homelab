@@ -47,6 +47,18 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # values ("/tmp", "/dev/shm") of the rendered manifest; they are pinned
 # container paths, not local temporary file usage, so S108 stays per-file.
 "tests/fast/test_deeperseeker_container_identity.py" = ["S108"]
+
+# The three byte-identical charts/*/service-vpn/prepare.py copies are one
+# reviewed container-init contract. prepare() walks one subscription in a
+# single reviewed sequence (C901); the fixed diagnostic codes it raises
+# (PROFILE_*, REALITY_IDENTITY, TLS_POLICY) are the operator-facing
+# refusals, so the isinstance gate keeps RuntimeError instead of
+# TRY004's TypeError; the __main__ fold prints the one
+# VPN_SUBSCRIPTION_PREPARE_FAILED receipt for every failure mode of the
+# one-shot init container (BLE001, mirroring netbird-internal-activate).
+"charts/socrat-bot/service-vpn/prepare.py" = ["C901", "TRY004", "BLE001"]
+"charts/remark42/service-vpn/prepare.py" = ["C901", "TRY004", "BLE001"]
+"charts/img-proxy/service-vpn/prepare.py" = ["C901", "TRY004", "BLE001"]
 # tests/medium/test_closed_health_fleet.py and tests/tavrik_smb_smoke.py drive one long,
 # deliberately linear operator scenario against real rendered objects; extracting
 # helpers would only scatter the reviewed narrative. The SMB smoke is a manual
