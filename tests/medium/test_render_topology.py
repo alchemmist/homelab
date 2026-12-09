@@ -21,9 +21,7 @@ def test_render_groups_and_escapes_application_names(tmp_path: Path) -> None:
         )
     output = tmp_path / "docs/platform/socrat-topology.svg"
     output.parent.mkdir(parents=True)
-    subprocess.run(
-        [sys.executable, ROOT / "scripts/render_topology.py"], cwd=tmp_path, check=True
-    )
+    subprocess.run([sys.executable, ROOT / "scripts/render_topology.py"], cwd=tmp_path, check=True)
     svg = output.read_text()
     assert ">2 Applications   /   1 destination groups</text>" in svg
     assert ">research &amp; design</text>" in svg
