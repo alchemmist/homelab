@@ -53,8 +53,10 @@ def test_rescue_is_a_bounded_fork_not_a_second_scraper() -> None:
         and source["url"] == "http://metrics-shadow-query-v1:8080"
     )
     proxy = resources["ConfigMap", "metrics-shadow-query-v1"]["data"]["nginx.conf"]
-    assert "location / { return 403; }" in proxy and "otlp" not in proxy
+    assert re.search(r"\blocation\s+/\s*\{\s*return\s+403;\s*\}", proxy)
+    assert "otlp" not in proxy
     locations = re.findall(r"\blocation\s+([^{};]+?)\s*\{", proxy)
+    locations = [" ".join(location.split()) for location in locations]
     assert len(locations) == 3 and "= /health" in locations and "/" in locations, (
         locations
     )
