@@ -126,8 +126,8 @@ if __name__ == "__main__":
         else:
             msg = "replacement did not receive expected admission refusal"
             raise RuntimeError(msg)
-        assert text(obj(pod()["metadata"])["uid"]) == uid
-        assert old.startswith("containerd://")
+        # Stop exactly the sampled synthetic container, not the sandbox or node.
+        assert text(obj(pod()["metadata"])["uid"]) == uid and old.startswith("containerd://")
         subprocess.run(
             [*REMOTE, "k3s", "crictl", "stop", old.split("://", 1)[1]],
             check=True,

@@ -187,11 +187,9 @@ def verify(
                         if not i:
                             raise
                 if i == 0:
-                    assert response.startswith(b"HTTP/1.0 200")
-                    assert response.endswith(marker)
+                    assert response.startswith(b"HTTP/1.0 200") and response.endswith(marker)
                 else:
-                    assert marker not in response
-                    assert b"200 OK" not in response
+                    assert marker not in response and b"200 OK" not in response
             acquire_return()
             print(
                 "Native Xray owns all eight public sockets; "
