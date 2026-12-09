@@ -1,43 +1,57 @@
 """open-terminal, open-webui and spi-triage init containers have resource bounds."""
 
+from __future__ import annotations
+
 import pathlib
-from typing import Any
 
 import yaml
 
+from ci.quality.closed_root_backend import Obj, entries, view
 from ci.quality.common import command
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 
-def _pod(chart: str, app: str, *, name: str | None = None) -> dict[str, Any]:
+def _pod(chart: str, app: str, *, name: str | None = None) -> Obj:
+    """Render the chart pod spec of the app's Deployment or StatefulSet."""
     args = ["helm", "template", app, str(ROOT / "charts" / chart), "--namespace", app]
     if name is not None:
         args.extend(["--values", str(ROOT / "deploy" / name / "values.yaml")])
     output = command(args, timeout=180)
     for doc in yaml.safe_load_all(output.stdout):
+        if not doc:
+            continue
+        document = view(doc)
         if (
-            doc
-            and doc.get("kind") in ("Deployment", "StatefulSet")
-            and doc["metadata"]["name"] == app
+            document.get("kind") in ("Deployment", "StatefulSet")
+            and view(document["metadata"])["name"] == app
         ):
-            return doc["spec"]["template"]["spec"]
-    raise AssertionError(f"{app} workload not found")
+            return view(view(view(document["spec"])["template"])["spec"])
+    message = f"{app} workload not found"
+    raise AssertionError(message)
 
 
-def test_open_terminal_migration_check_has_cpu_and_memory():
+def test_open_terminal_migration_check_has_cpu_and_memory() -> None:
+    """The require-verified-migration init container carries requests and limits."""
     pod = _pod("open-terminal", "open-terminal")
-    container = next(
-        c for c in pod["initContainers"] if c["name"] == "require-verified-migration"
+    container = view(
+        next(
+            c
+            for c in entries(pod["initContainers"])
+            if view(c)["name"] == "require-verified-migration"
+        )
     )
-    resources = container["resources"]
-    assert "cpu" in resources["requests"]
-    assert "memory" in resources["requests"]
-    assert "cpu" in resources["limits"]
-    assert "memory" in resources["limits"]
+    resources = view(container["resources"])
+    requests = view(resources["requests"])
+    limits = view(resources["limits"])
+    assert "cpu" in requests
+    assert "memory" in requests
+    assert "cpu" in limits
+    assert "memory" in limits
 
 
-def _open_webui_pod() -> dict[str, Any]:
+def _open_webui_pod() -> Obj:
+    """Render the open-webui Deployment pod spec with the tool guard enabled."""
     args = [
         "helm",
         "template",
@@ -50,32 +64,44 @@ def _open_webui_pod() -> dict[str, Any]:
     ]
     output = command(args, timeout=180)
     for doc in yaml.safe_load_all(output.stdout):
-        if doc and doc.get("kind") == "Deployment":
-            return doc["spec"]["template"]["spec"]
-    raise AssertionError("open-webui Deployment not found")
+        if not doc:
+            continue
+        document = view(doc)
+        if document.get("kind") == "Deployment":
+            return view(view(view(document["spec"])["template"])["spec"])
+    message = "open-webui Deployment not found"
+    raise AssertionError(message)
 
 
-def test_open_webui_prepare_tool_guard_has_cpu_and_memory():
+def test_open_webui_prepare_tool_guard_has_cpu_and_memory() -> None:
+    """The prepare-tool-guard init container carries requests and limits."""
     pod = _open_webui_pod()
-    container = next(
-        c for c in pod["initContainers"] if c["name"] == "prepare-tool-guard"
+    container = view(
+        next(c for c in entries(pod["initContainers"]) if view(c)["name"] == "prepare-tool-guard")
     )
-    resources = container["resources"]
-    assert "cpu" in resources["requests"]
-    assert "memory" in resources["requests"]
-    assert "cpu" in resources["limits"]
-    assert "memory" in resources["limits"]
+    resources = view(container["resources"])
+    requests = view(resources["requests"])
+    limits = view(resources["limits"])
+    assert "cpu" in requests
+    assert "memory" in requests
+    assert "cpu" in limits
+    assert "memory" in limits
 
 
-def _spi_triage_pod() -> dict[str, Any]:
+def _spi_triage_pod() -> Obj:
+    """Render the spi-triage pod spec from its deployed values."""
     return _pod("spi-triage", "spi-triage", name="spi-triage")
 
 
-def test_spi_triage_init_containers_are_bounded():
+def test_spi_triage_init_containers_are_bounded() -> None:
+    """Every spi-triage init container carries requests and limits."""
     pod = _spi_triage_pod()
-    for init in pod["initContainers"]:
-        resources = init["resources"]
-        assert "cpu" in resources["requests"], init["name"]
-        assert "memory" in resources["requests"], init["name"]
-        assert "cpu" in resources["limits"], init["name"]
-        assert "memory" in resources["limits"], init["name"]
+    for init in entries(pod["initContainers"]):
+        container = view(init)
+        resources = view(container["resources"])
+        requests = view(resources["requests"])
+        limits = view(resources["limits"])
+        assert "cpu" in requests, container["name"]
+        assert "memory" in requests, container["name"]
+        assert "cpu" in limits, container["name"]
+        assert "memory" in limits, container["name"]
