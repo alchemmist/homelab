@@ -269,7 +269,18 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # commissioning driver calls grant(session, old, expected_waiter, lock_pin,
 # permit_pin, decision_deadline=...) with that exact shape, and folding the pin
 # pairs into a dataclass would re-shape the reviewed gate boundary.
-"tools/watchdog/runtime/writer_first_cycle.py" = ["PLC0415"]
+# The first-cycle driver is one reviewed mutation chain: every later journal
+# step and readiness branch depends on the exact earlier submitted Argo phase,
+# so first_cycle keeps its single cohesive procedure shape (like the vm105 state
+# batch) instead of helper indirection, and its eight positional parameters are
+# the reviewed call the once driver makes positionally.
+"tools/watchdog/runtime/writer_first_cycle.py" = [
+    "PLC0415",
+    "C901",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+]
 # The one-shot grant gate keeps its six reviewed parameters positional: every NL
 # commissioning driver calls grant(session, old, expected_waiter, lock_pin,
 # permit_pin, decision_deadline=...) with that exact shape, and folding the pin
@@ -284,6 +295,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the grant gate above); folding the pair into a dataclass would re-shape the
 # reviewed admit boundary the first-cycle driver calls positionally.
 "tools/watchdog/runtime/writer_native_admission.py" = ["PLR0913"]
+# The post-grant recovery is one reviewed transaction identity travelling as nine
+# positional parameters (session, kubectl argv prefix, name, pinned waiter, both
+# pin pairs, the shared journal logger and the deadline), matching the exact
+# positional call the first-cycle driver makes after a refused wire probe.
+"tools/watchdog/runtime/writer_postgrant.py" = ["PLR0913"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose

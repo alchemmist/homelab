@@ -2,20 +2,34 @@
 
 import json
 import os
+import stat
 import subprocess
 import time
+from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
+from writer_acceptance import DB, confirm
 from writer_argo import POLICY, REVISION, submit
+from writer_cluster import query
 from writer_first_grant import TunnelRejectedError, accept, grant, native_fenced, waiter
-from writer_prestart import require_denial
+from writer_permit import HELD, OWNER, require_closed
+from writer_postgrant import recover
+from writer_prestart import CRI, IMAGE, KUBECONFIG, require_denial
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
-def recover_before_grant(session, old, lock_pin, permit_pin, journal, deadline):
+def recover_before_grant(
+    session: "subprocess.Popen[bytes]",
+    old: "dict[str, object]",
+    lock_pin: "tuple[int, int]",
+    permit_pin: "tuple[int, int]",
+    journal: Path,
+    deadline: float,
+) -> "dict[str, object]":
     """Recover only before publication, never after an unknown grant or API write."""
-    import stat
-    from writer_permit import OWNER, HELD, require_closed
     from writer_native_admission import start_retired
-    from writer_acceptance import confirm
 
     phases = {p.name for p in journal.iterdir()}
     if phases != {
@@ -24,7 +38,8 @@ def recover_before_grant(session, old, lock_pin, permit_pin, journal, deadline):
         "replace-submitted",
         "recovering-before-grant",
     }:
-        raise RuntimeError("Ambiguous first migration; do not start recovery")
+        refusal = "Ambiguous first migration; do not start recovery"
+        raise RuntimeError(refusal)
     native_fenced()
     require_closed()
     pin = (OWNER / HELD).lstat()
@@ -34,28 +49,39 @@ def recover_before_grant(session, old, lock_pin, permit_pin, journal, deadline):
         and pin.st_uid == 0
         and pin.st_nlink == 1
     ):
-        raise RuntimeError("Cannot prove continuously held writer permit")
+        refusal = "Cannot prove continuously held writer permit"
+        raise RuntimeError(refusal)
     if session.poll() is not None or time.monotonic() >= deadline:
-        raise RuntimeError("No recovery budget or coordinator")
+        refusal = "No recovery budget or coordinator"
+        raise RuntimeError(refusal)
     owner = start_retired(session, old, lock_pin, deadline)
     confirm(session, *lock_pin, expected=owner, deadline=deadline)
     return {"mode": "native", "first_migration_recovered": True}
 
 
 def first_cycle(
-    session, k, old, lock_pin, permit_pin, journal, check_source, check_recovery
-):
+    session: "subprocess.Popen[bytes]",
+    k: "list[str]",
+    old: "dict[str, object]",
+    lock_pin: "tuple[int, int]",
+    permit_pin: "tuple[int, int]",
+    journal: Path,
+    check_source: "Callable[[dict[str, object]], object]",
+    check_recovery: "Callable[[], object]",
+) -> "dict[str, object]":
     """Never reissue an uncertain Argo write; leave journal and claim for inspection."""
 
-    def held():
+    def held() -> None:
         if session.poll() is not None:
-            raise RuntimeError("Lost first migration coordinator")
+            refusal = "Lost first migration coordinator"
+            raise RuntimeError(refusal)
         native_fenced()
 
-    def get(*args):
-        return json.loads(subprocess.check_output([*k, *args, "-o", "json"], timeout=5))
+    def get(*args: str) -> "dict[str, object]":
+        loaded = json.loads(subprocess.check_output([*k, *args, "-o", "json"], timeout=5))
+        return cast("dict[str, object]", loaded)
 
-    def log(phase):
+    def log(phase: str) -> None:
         path = journal / phase
         with path.open("x") as out:
             json.dump(
@@ -75,7 +101,7 @@ def first_cycle(
         finally:
             os.close(fd)
 
-    def once_before_withdrawal():
+    def once_before_withdrawal() -> None:
         held()
         check_source(old)
         check_recovery()
@@ -94,10 +120,12 @@ def first_cycle(
     while time.monotonic() < limit:
         held()
         app = get("-n", "argocd", "get", "application.argoproj.io", "x-ui")
-        op = app["status"]["operationState"]
-        r = op.get("syncResult", {})
+        status = cast("dict[str, object]", app["status"])
+        op = cast("dict[str, object]", status["operationState"])
+        r = cast("dict[str, object]", op.get("syncResult", {}))
         applied = {
-            (x.get("group", ""), x["kind"], x["name"]) for x in r.get("resources", [])
+            (x.get("group", ""), x["kind"], x["name"])
+            for x in cast("list[dict[str, object]]", r.get("resources", []))
         }
         if (
             not app.get("operation")
@@ -108,9 +136,10 @@ def first_cycle(
             break
         time.sleep(0.2)
     else:
-        raise RuntimeError("No confirmed fence receipt")
+        refusal = "No confirmed fence receipt"
+        raise RuntimeError(refusal)
 
-    def replace_allowed():
+    def replace_allowed() -> None:
         once_before_withdrawal()
         require_denial()
         held()
@@ -121,70 +150,79 @@ def first_cycle(
     decision = start + 30
     submit(k, "replace", session, replace_allowed)
     log("replace-submitted")
+    meta: dict[str, object] = {}
     while time.monotonic() < decision:
         held()
-        rows = get("-n", "x-ui", "get", "pods", "-l", "app.kubernetes.io/name=x-ui")[
-            "items"
-        ]
-        if (
-            len(rows) == 1
-            and rows[0]["metadata"]["uid"] != old["uid"]
-            and rows[0]
-            .get("status", {})
-            .get("containerStatuses", [{}])[0]
-            .get("state", {})
-            .get("running")
-        ):
-            meta = rows[0]["metadata"]
-            pinned = waiter(meta["uid"])
-            break
+        rows = cast(
+            "list[dict[str, object]]",
+            get("-n", "x-ui", "get", "pods", "-l", "app.kubernetes.io/name=x-ui")["items"],
+        )
+        if len(rows) == 1:
+            row = rows[0]
+            row_meta = cast("dict[str, object]", row["metadata"])
+            row_status = cast("dict[str, object]", row.get("status", {}))
+            containers = cast(
+                "list[dict[str, object]]",
+                row_status.get("containerStatuses", [{}]),
+            )
+            first_status = containers[0]
+            state = cast("dict[str, object]", first_status.get("state", {}))
+            if row_meta["uid"] != old["uid"] and state.get("running"):
+                meta = row_meta
+                pinned = waiter(cast("str", meta["uid"]))
+                break
         time.sleep(0.15)
     else:
         log("recovering-before-grant")
-        result = recover_before_grant(
-            session, old, lock_pin, permit_pin, journal, start + 55
-        )
+        result = recover_before_grant(session, old, lock_pin, permit_pin, journal, start + 55)
         log("native-recovery-accepted")
         return result
     log("granting-once")
     grant(session, old, pinned, lock_pin, permit_pin, decision_deadline=decision)
     while time.monotonic() < decision:
         held()
-        row = get("-n", "x-ui", "get", "pod", meta["name"])
-        s = row["status"]["containerStatuses"][0]
+        row = get("-n", "x-ui", "get", "pod", cast("str", meta["name"]))
+        row_status = cast("dict[str, object]", row["status"])
+        s = cast("list[dict[str, object]]", row_status["containerStatuses"])[0]
         if (
-            row["metadata"]["uid"] != pinned[0]
+            cast("dict[str, object]", row["metadata"])["uid"] != pinned[0]
             or s.get("containerID") != "containerd://" + pinned[1]
         ):
-            raise RuntimeError("Granted Pod changed")
+            refusal = "Granted Pod changed"
+            raise RuntimeError(refusal)
         if s.get("ready") is True:
             break
         time.sleep(0.15)
     else:
-        raise RuntimeError("Granted Pod not Ready inside decision budget")
+        refusal = "Granted Pod not Ready inside decision budget"
+        raise RuntimeError(refusal)
     try:
-        accept(session, meta["name"], pinned, lock_pin, decision_deadline=decision)
+        accept(session, cast("str", meta["name"]), pinned, lock_pin, decision_deadline=decision)
     except TunnelRejectedError:
-        from writer_postgrant import recover
-
         log("wire-not-accepted")
-        return recover(
-            session, k, meta["name"], pinned, lock_pin, permit_pin, log, start + 55
+        return cast(
+            "dict[str, object]",
+            recover(
+                session,
+                k,
+                cast("str", meta["name"]),
+                pinned,
+                lock_pin,
+                permit_pin,
+                log,
+                start + 55,
+            ),
         )
     held()
     log("workload-accepted")
     return {"mode": "kubernetes", "warm_return": True}
 
 
-def commissioned_source(old):
+def commissioned_source(old: "dict[str, object]") -> None:
     """Revalidate the pinned pre-migration writer, not a rescheduled lookalike."""
-    from pathlib import Path
-    from writer_cluster import query
-    from writer_prestart import CRI, KUBECONFIG, IMAGE
-    from writer_acceptance import DB
-
     if old["boot"] != Path("/proc/sys/kernel/random/boot_id").read_text().strip():
-        raise RuntimeError("Source boot changed")
+        refusal = "Source boot changed"
+        raise RuntimeError(refusal)
     rows = query(
         "kubectl",
         "--kubeconfig=" + KUBECONFIG,
@@ -198,45 +236,55 @@ def commissioned_source(old):
         "-o",
         "json",
     )
-    [p] = rows["items"]
-    [c] = p["spec"]["containers"]
-    [s] = p["status"]["containerStatuses"]
-    meta = p["metadata"]
-    cid = old["cid"]
-    pid = old["pid"]
+    [p] = cast("list[dict[str, object]]", rows["items"])
+    spec = cast("dict[str, object]", p["spec"])
+    [c] = cast("list[dict[str, object]]", spec["containers"])
+    [s] = cast(
+        "list[dict[str, object]]",
+        cast("dict[str, object]", p["status"])["containerStatuses"],
+    )
+    meta = cast("dict[str, object]", p["metadata"])
+    cid = cast("str", old["cid"])
+    pid = cast("int", old["pid"])
     proc = Path("/proc", str(pid))
     if not (
         meta["uid"] == old["uid"]
         and not meta.get("deletionTimestamp")
-        and p["spec"]["nodeName"] == "socrat-2"
+        and spec["nodeName"] == "socrat-2"
         and c["name"] == "primary"
         and c["image"] == IMAGE
         and c.get("command")
         == [
             "/bin/sh",
             "-ec",
-            "until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec /app/DockerEntrypoint.sh",
+            "until test -f /run/vpn-owner/cluster; do sleep 0.2; done;"
+            " exec /app/DockerEntrypoint.sh",
             "--",
         ]
         and s["ready"] is True
         and s["containerID"] == "containerd://" + cid
     ):
-        raise RuntimeError("Serving legacy Pod changed")
+        refusal = "Serving legacy Pod changed"
+        raise RuntimeError(refusal)
     cri = query("crictl", "--config=" + CRI, "inspect", cid)
-    cs = cri["status"]
-    start = lambda: (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+    cs = cast("dict[str, object]", cri["status"])
+
+    def current_start() -> str:
+        return (proc / "stat").read_text().rsplit(")", 1)[1].split()[19]
+
     db = DB.stat()
     if not (
         pid > 1
-        and start() == old["start"]
+        and current_start() == old["start"]
         and cs["id"] == cid
         and cs["state"] == "CONTAINER_RUNNING"
-        and int(cri["info"]["pid"]) == pid
-        and cs["labels"]["io.kubernetes.pod.uid"] == old["uid"]
+        and cast("dict[str, object]", cri["info"])["pid"] == pid
+        and cast("dict[str, object]", cs["labels"])["io.kubernetes.pod.uid"] == old["uid"]
         and (proc / "comm").read_text().strip() == "x-ui"
         and cid in (proc / "cgroup").read_text()
         and os.path.samestat((proc / "root/etc/x-ui/x-ui.db").stat(), db)
         and any(os.path.samestat(f.stat(), db) for f in (proc / "fd").iterdir())
-        and start() == old["start"]
+        and current_start() == old["start"]
     ):
-        raise RuntimeError("Serving legacy process changed")
+        refusal = "Serving legacy process changed"
+        raise RuntimeError(refusal)
