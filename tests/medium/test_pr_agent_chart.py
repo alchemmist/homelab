@@ -4,6 +4,7 @@ import json
 import subprocess
 import unittest
 from pathlib import Path
+from typing import cast
 
 import pytest
 import yaml
@@ -178,7 +179,7 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/pr-agent.yaml").read_text())
     helm = app["spec"]["source"]["helm"]
 
-    def render(*settings: str) -> list[dict]:
+    def render(*settings: str) -> list[dict[str, object]]:
         args = [
             "helm",
             "template",
@@ -195,27 +196,38 @@ def test_release_selects_only_existing_webhook_owner() -> None:
     baseline = render(*[s for s in settings if not s.startswith("publicWebHost=")])
     active = render(*settings)
 
-    def ingress(docs):
+    def ingress(docs: list[dict[str, object]]) -> dict[str, object]:
+        """Pick the Ingress document from one render."""
         return next(d for d in docs if d and d["kind"] == "Ingress")
 
     owner = ingress(active)
-    (rule,) = owner["spec"]["rules"]
-    catalog = yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())
-    assert [p["value"] for p in helm["parameters"] if p["name"] == "publicWebHost"] == [
-        rule["host"]
-    ]
-    assert catalog["hosts"]["pr-agent"][rule["host"]].get("route", "web") == "web"
-    labels = ingress(baseline)["metadata"].setdefault("labels", {})
+    owner_spec = cast("dict[str, object]", owner["spec"])
+    (rule,) = cast("list[dict[str, object]]", owner_spec["rules"])
+    catalog = cast(
+        "dict[str, object]", yaml.safe_load((ROOT / "deploy/public-web/entrances.yaml").read_text())
+    )
+    hosts = cast("dict[str, object]", catalog["hosts"])
+    entrances = cast("dict[str, dict[str, object]]", hosts["pr-agent"])
+    parameters = cast("list[dict[str, str]]", helm["parameters"])
+    assert [p["value"] for p in parameters if p["name"] == "publicWebHost"] == [rule["host"]]
+    assert entrances[cast("str", rule["host"])].get("route", "web") == "web"
+    baseline_metadata = cast("dict[str, object]", ingress(baseline)["metadata"])
+    labels = cast("dict[str, object]", baseline_metadata.setdefault("labels", {}))
     assert "homelab.alchemmist.xyz/public-web" not in labels
     labels["homelab.alchemmist.xyz/public-web"] = "true"
     assert active == baseline
     mismatched = [s for s in settings if not s.startswith("host=")]
     replaced = ingress(render(*mismatched, "host=unreviewed.invalid"))
-    assert [r["host"] for r in replaced["spec"]["rules"]] == ["unreviewed.invalid"]
-    assert "homelab.alchemmist.xyz/public-web" not in replaced["metadata"].get("labels", {})
+    replaced_spec = cast("dict[str, object]", replaced["spec"])
+    assert [r["host"] for r in cast("list[dict[str, object]]", replaced_spec["rules"])] == [
+        "unreviewed.invalid"
+    ]
+    replaced_metadata = cast("dict[str, object]", replaced["metadata"])
+    replaced_labels = cast("dict[str, object]", replaced_metadata.get("labels", {}))
+    assert "homelab.alchemmist.xyz/public-web" not in replaced_labels
 
 
-def _assert_server_only_service(docs: list[dict]) -> None:
+def _assert_server_only_service(docs: list[dict[str, object]]) -> None:
     """Evaluate the Service selector against pod labels, not CronJob metadata.
 
     An empty selector is not a server-only contract.
@@ -223,17 +235,28 @@ def _assert_server_only_service(docs: list[dict]) -> None:
     service = next(d for d in docs if d and d["kind"] == "Service")
     server = next(d for d in docs if d and d["kind"] == "Deployment")
     job = next(d for d in docs if d and d["kind"] == "CronJob")
-    selector = service["spec"]["selector"]
+    selector = cast("dict[str, object]", cast("dict[str, object]", service["spec"])["selector"])
     assert selector
 
-    def selected(template: dict) -> bool:
-        labels = template.get("metadata", {}).get("labels", {})
+    def selected(template: dict[str, object]) -> bool:
+        metadata = cast("dict[str, object]", template.get("metadata", {}))
+        labels = cast("dict[str, object]", metadata.get("labels", {}))
         return all(labels.get(key) == value for key, value in selector.items())
 
-    assert selected(server["spec"]["template"])
-    assert not selected(job["spec"]["jobTemplate"]["spec"]["template"])
-    assert service["spec"]["ports"] == [{"name": "http", "port": 80, "targetPort": "http"}]
-    ports = server["spec"]["template"]["spec"]["containers"][0]["ports"]
+    server_spec = cast("dict[str, object]", server["spec"])
+    server_template = cast("dict[str, object]", server_spec["template"])
+    server_pod = cast("dict[str, object]", server_template["spec"])
+    job_spec = cast("dict[str, object]", job["spec"])
+    job_job_template = cast("dict[str, object]", job_spec["jobTemplate"])
+    job_pod_template = cast(
+        "dict[str, object]", cast("dict[str, object]", job_job_template["spec"])["template"]
+    )
+    assert selected(server_template)
+    assert not selected(job_pod_template)
+    service_spec = cast("dict[str, object]", service["spec"])
+    assert service_spec["ports"] == [{"name": "http", "port": 80, "targetPort": "http"}]
+    containers = cast("list[dict[str, object]]", server_pod["containers"])
+    ports = cast("list[dict[str, object]]", containers[0]["ports"])
     assert {"name": "http", "containerPort": 3000} in ports
 
 

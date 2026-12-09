@@ -19,6 +19,8 @@ ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location(
     "otel_preflight", ROOT / "scripts/otel-migration-preflight.py"
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 PREFLIGHT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PREFLIGHT)
 GIB = 1024**3
@@ -95,7 +97,10 @@ class MigrationPreflightTests(unittest.TestCase):
         policy = json.loads(POLICY_FIXTURE.read_text())
         result = PREFLIGHT.evaluate(policy, inventory, now=1000)
         assert not result["readyForCutover"]
-        assert len([error for error in result["errors"] if "prerequisite" in error]) == 4
+        prerequisite_errors = 4
+        assert len([error for error in result["errors"] if "prerequisite" in error]) == (
+            prerequisite_errors
+        )
 
     def test_source_corruption_cannot_be_hidden_by_old_roundtrip_success(self) -> None:
         """Source corruption cannot be hidden by old roundtrip success."""
@@ -129,7 +134,8 @@ class MigrationPreflightTests(unittest.TestCase):
         assert receipt["controllerStateRestored"]
         assert not receipt["originalsDeleted"]
         assert receipt["replicaHost"] == "socrat-3"
-        assert len(receipt["archiveSha256"]) == 4
+        digest_hex_pairs = 4
+        assert len(receipt["archiveSha256"]) == digest_hex_pairs
         assert receipt["reports"]["prometheus-snapshot.tar.gz"]["blockCount"] > 0
 
     def test_missing_node_and_unhealthy_target_fail(self) -> None:
@@ -137,7 +143,8 @@ class MigrationPreflightTests(unittest.TestCase):
         policy, inventory = fixtures()
         del inventory["nodes"]["socrat-2"]
         inventory["targets"][0]["health"] = "down"
-        assert len(PREFLIGHT.evaluate(policy, inventory, now=1000)["errors"]) == 2
+        evaluation_errors = 2
+        assert len(PREFLIGHT.evaluate(policy, inventory, now=1000)["errors"]) == (evaluation_errors)
 
     def test_disk_peak_uses_stricter_reserve(self) -> None:
         """Disk peak uses stricter reserve."""
@@ -205,7 +212,7 @@ class MigrationPreflightTests(unittest.TestCase):
         """Negative budget is rejected."""
         policy, inventory = fixtures()
         policy["nodes"]["socrat-1"]["components"]["tempo"] = -1
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="invalid resource reservation"):
             PREFLIGHT.evaluate(policy, inventory, now=1000)
 
     def test_empty_and_old_inventory_fail(self) -> None:
@@ -215,7 +222,7 @@ class MigrationPreflightTests(unittest.TestCase):
         inventory["prometheus"] = []
         assert not PREFLIGHT.evaluate(policy, inventory, now=1000)["readyForCutover"]
         inventory["schemaVersion"] = 0
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="Unsupported migration policy or inventory"):
             PREFLIGHT.evaluate(policy, inventory, now=1000)
 
     def test_evaluate_does_not_change_inputs(self) -> None:
@@ -230,7 +237,9 @@ class MigrationPreflightTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "inventory.json"
             PREFLIGHT.save(path, {"test": 1})
-            assert path.stat().st_mode & 511 == 384
+            mode_bits = 0o777
+            private_mode = 0o600
+            assert path.stat().st_mode & mode_bits == private_mode
             with pytest.raises(FileExistsError):
                 PREFLIGHT.save(path, {"test": 2})
             assert json.loads(path.read_text()) == {"test": 1}
