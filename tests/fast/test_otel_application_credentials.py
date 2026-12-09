@@ -95,7 +95,9 @@ class ApplicationCredentialTests(unittest.TestCase):
         )
         assert set(config["service"]["pipelines"]) == {"traces"}
         assert "tail_sampling" not in config["processors"]
-        assert config["exporters"]["otlp/global-sampler"]["endpoint"] == "10.250.0.1:44317"
+        assert config["exporters"]["otlp/global-sampler"]["endpoint"] == (
+            "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317"
+        )
         assert (
             config["exporters"]["otlp/global-sampler"]["sending_queue"]["queue_size"]
             == 64 * 1024**2
