@@ -3,7 +3,7 @@
 This standalone observer reads only public discovery and JWKS, in memory. It
 does not call authorization, token, introspection or userinfo endpoints, access
 Secrets or exercise a login. From the existing `monori-back` container, run
-`python3 -IB -` with `check.py` on stdin after confirming the two Service IPs.
+`python3 -IB -` with `check.py` on stdin after confirming the two Kubernetes Service DNS names.
 The HOME before/after controls require normal certificate and hostname
 validation. The HTTP leg is a measurement of metadata generation, **not** an
 approved transport for client secrets, tokens or user data.
@@ -71,3 +71,5 @@ trusted by unmodified Monori. Use a distinct, managed serving key with approved
 issuance, renewal and delivery to the native HTTPS servers, or separately
 review narrowly scoped client trust and rotation. Do not select or rotate an
 OIDC signing key for this purpose. No Brand API operation is part of the probe.
+
+The metadata-only DNS migration uses `traefik.kube-system.svc.cluster.local` and `authentik-server.identity.svc.cluster.local` for transport; the issuer, HTTP Host and TLS server name remain unchanged. From `monori-back`, both names resolved and TCP connected. The complete discovery/JWKS comparison timed out once and subsequently matched; this is a successful sample, not a latency guarantee. The optional temporary frontend policy permits DNS only to kube-system CoreDNS pods. No real login, token exchange or production OIDC routing change is part of this test.
