@@ -80,6 +80,26 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # of ever creating or writing a temporary path.
 "tests/test_rancher_home_removal.py" = ["S108"]
 
+# The disk-reserve test parses its own inline fixture string (constant XML
+# authored inside the test) to prove the module's edit round-trip; no
+# untrusted XML ever reaches this parser.
+"tests/test_node_disk_reserve.py" = ["S314"]
+
+# The Moscow-owner test asserts the rendered listen address of the shipped
+# manifestation (0.0.0.0 by contract for the non-preview row); it never
+# opens a socket itself.
+"tests/fast/test_moscow_local_owner.py" = ["S104"]
+
+# Grafana MCP credential fixtures pass reviewed opaque literal markers
+# ("existing", generated mock keys) through a token-shaped API under test;
+# the fixtures carry no secret material.
+"tests/fast/test_grafana_mcp_credentials.py" = ["S105", "S106"]
+
+# The relay-scope test rewrites its own AST copy of the fixture to
+# "0.0.0.0" precisely to prove the contract refuses all-interfaces
+# bindings; the value never reaches a socket.
+"tests/fast/test_infrastructure_contracts.py" = ["S104"]
+
 # The NL writer timer test asserts that the workload's _coordinated_writer
 # dispatch is never reached on incomplete evidence; the private attribute is
 # the whole point of the assertion, so the access stays explicit here.

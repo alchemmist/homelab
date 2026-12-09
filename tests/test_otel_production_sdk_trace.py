@@ -19,9 +19,18 @@ class _Resource(TypedDict):
     attributes: list[_Attribute]
 
 
+class _Span(TypedDict, total=False):
+    """One minimal OTLP span shape used by the fixtures."""
+
+    traceId: str
+    spanId: str
+    parentSpanId: str
+    name: str
+
+
 class _ResourceSpan(TypedDict):
     resource: _Resource
-    scopeSpans: list[dict[str, list[dict[str, str]]]]
+    scopeSpans: list[dict[str, list[_Span]]]
 
 
 class _Document(TypedDict):
@@ -34,6 +43,8 @@ def module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "production_sdk_verify", ROOT / "scripts/otel-application-trace-verify.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -46,7 +57,7 @@ class ProductionSdkTraceTests(unittest.TestCase):
         """Return the trace fixture and span batches."""
         trace_id, parent_id = "ab" * 16, "cd" * 8
 
-        def batch(service, spans) -> _ResourceSpan:
+        def batch(service: str, spans: list[_Span]) -> _ResourceSpan:
             return {
                 "resource": {
                     "attributes": [{"key": "service.name", "value": {"stringValue": service}}]
@@ -54,12 +65,12 @@ class ProductionSdkTraceTests(unittest.TestCase):
                 "scopeSpans": [{"spans": spans}],
             }
 
-        root = {
+        root: _Span = {
             "traceId": trace_id,
             "spanId": parent_id,
             "name": "homelab.synthetic.live-sdk-validation",
         }
-        child = {
+        child: _Span = {
             "traceId": trace_id,
             "spanId": "ef" * 8,
             "parentSpanId": parent_id,
@@ -99,7 +110,11 @@ class ProductionSdkTraceTests(unittest.TestCase):
 
     def test_wrong_trace_or_missing_parent_does_not_prove_w3c(self) -> None:
         """Wrong trace or missing parent does not prove w3c."""
-        for change in [{"traceId": "11" * 16}, {"parentSpanId": "22" * 8}]:
+        changes: list[_Span] = [
+            {"traceId": "11" * 16},
+            {"parentSpanId": "22" * 8},
+        ]
+        for change in changes:
             doc, trace_id, parent_id = self.fixture()
             doc["resourceSpans"][1]["scopeSpans"][0]["spans"][0].update(change)
             assert not module().summarize_production_litellm(doc, trace_id, parent_id)["success"]
@@ -113,7 +128,7 @@ class ProductionSdkTraceTests(unittest.TestCase):
         assert not helper.summarize_production_litellm(doc, trace_id, parent_id, inference=True)[
             "success"
         ]
-        llm = {
+        llm: _Span = {
             "traceId": trace_id,
             "spanId": "aa" * 8,
             "parentSpanId": "ef" * 8,
@@ -164,7 +179,11 @@ class ProductionSdkTraceTests(unittest.TestCase):
         """Duplicate ids or self parenting are rejected."""
         doc, trace_id, parent_id = self.fixture()
         child = doc["resourceSpans"][1]["scopeSpans"][0]["spans"][0]
-        for change in [{"spanId": parent_id}, {"parentSpanId": child["spanId"]}]:
+        changes: list[_Span] = [
+            {"spanId": parent_id},
+            {"parentSpanId": child["spanId"]},
+        ]
+        for change in changes:
             bad = copy.deepcopy(doc)
             bad["resourceSpans"][1]["scopeSpans"][0]["spans"][0].update(change)
             assert not module().summarize_production_litellm(bad, trace_id, parent_id)["success"]

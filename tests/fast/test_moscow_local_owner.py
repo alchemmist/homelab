@@ -1,17 +1,18 @@
+"""Assert the Moscow front keeps its local VIP and VPN destinations."""
+
 import yaml
 
 from ci.quality.moscow_local_owner import ROOT, render
 
 
-def test_local_front_vip_and_unchanged_vpn_destinations():
+def test_local_front_vip_and_unchanged_vpn_destinations() -> None:
     service = yaml.safe_load(
-        (
-            ROOT / "deploy/public-web/shared-candidate/moscow-owner-service.yaml"
-        ).read_text()
+        (ROOT / "deploy/public-web/shared-candidate/moscow-owner-service.yaml").read_text()
     )
     for preview in (True, False):
         rows = render(preview)["inbounds"]
-        assert len(rows) == 8
+        moscow_inbound_count = 8
+        assert len(rows) == moscow_inbound_count
         for row in rows:
             net, port = row["tag"].split("-")
             target = row["settings"]
