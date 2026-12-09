@@ -1,5 +1,6 @@
 """Manually exercise rendered Samba in disposable Docker resources."""
 
+import ipaddress
 import secrets
 import subprocess
 import tempfile
@@ -64,6 +65,7 @@ def main() -> None:
                     name,
                     "--network",
                     name,
+                    "--dns=192.0.2.1",
                     "--cap-drop=ALL",
                     "--security-opt=no-new-privileges",
                 ]
@@ -112,6 +114,19 @@ def main() -> None:
                 protocol: str = "SMB3",
             ) -> subprocess.CompletedProcess[str]:
                 """Use encrypted SMB with credentials supplied by a private file."""
+                address = docker(
+                    "inspect",
+                    "--format",
+                    "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}",
+                    name,
+                ).stdout.strip()
+                try:
+                    address = str(ipaddress.IPv4Address(address))
+                except ipaddress.AddressValueError as exc:
+                    raise RuntimeError(
+                        "Disposable SMB server has no valid IPv4 address; "
+                        "cannot run the DNS-isolated client"
+                    ) from exc
                 args = [
                     "run",
                     "--rm",
@@ -122,7 +137,9 @@ def main() -> None:
                     "--entrypoint",
                     "smbclient",
                     image,
-                    "//" + name + "/photos",
+                    "//tavrik-smb.tavrik.svc.cluster.local/photos",
+                    "-I",
+                    address,
                     "--timeout=2",
                     "-p",
                     "1445",
@@ -137,6 +154,12 @@ def main() -> None:
                 return docker(*args, "-c", command, check=check)
 
             start()
+            started = time.monotonic()
+            client("cd .")
+            elapsed = time.monotonic() - started
+            assert elapsed < 3, (
+                f"Service-name connection took {elapsed:.3f}s with DNS blocked"
+            )
             encryption = docker(
                 "exec",
                 name,
