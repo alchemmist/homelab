@@ -1,6 +1,11 @@
 """One disposable Home loopback activation witness; no persistent proxy changes."""
 
 import argparse
+from contextlib import contextmanager
+import hashlib
+import http.client
+import secrets
+import ssl
 import csv
 import io
 import json
@@ -18,7 +23,8 @@ from proxy_leaf_attestation import checks
 SLOTS = ("socrat-0", "socrat-1", "socrat-5")
 
 
-def observe(root, leaf, challenge):
+@contextmanager
+def generation(root, leaf, challenge, predecessor=None, bundle="readyz-client.pem"):
     if not re.fullmatch("[a-f0-9]{32}", challenge):
         raise ValueError("INVALID_CHALLENGE")
     fragment = checks(leaf)
@@ -41,6 +47,7 @@ def observe(root, leaf, challenge):
             lines.append(line)
         content = (
             "\n".join(lines)
+            .replace("/etc/private-api/readyz-client.pem", str(root / bundle))
             .replace("/etc/private-api/", str(root) + "/")
             .replace(
                 "maxconn 256",
@@ -55,8 +62,11 @@ def observe(root, leaf, challenge):
         ):
             raise ValueError("UNEXPECTED_TRIAL_TEMPLATE")
         cfg.write_text(content)
+        if predecessor is not None and predecessor.poll() is not None:
+            raise ValueError("TRIAL_PREDECESSOR_EXITED")
         proc = subprocess.Popen(
-            ["haproxy", "-db", "-f", cfg],
+            ["haproxy", "-db", "-f", cfg]
+            + (["-sf", str(predecessor.pid)] if predecessor is not None else []),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
@@ -119,14 +129,59 @@ def observe(root, leaf, challenge):
             )
             if out != b"ok" or proc.poll() is not None:
                 raise ValueError("TRIAL_FRONTEND_NOT_READY")
-            return {
-                "generation": f"home-loopback:{challenge}:{proc.pid}",
-                "challenge": challenge,
-                "slots": {s: leaf for s in SLOTS},
-            }
+            yield (
+                proc,
+                {
+                    "generation": f"home-loopback:{challenge}:{proc.pid}",
+                    "challenge": challenge,
+                    "slots": {s: leaf for s in SLOTS},
+                },
+            )
         finally:
             proc.kill()
             proc.wait()
+
+
+def observe(root, leaf, challenge, reload_trial=False):
+    if not reload_trial:
+        with generation(root, leaf, challenge) as (_, proof):
+            return proof
+    # The predecessor must be our own child, never a caller-provided PID.
+    old = root / "trial-previous.pem"
+    old_leaf = hashlib.sha256(
+        ssl.PEM_cert_to_DER_cert(
+            old.read_text().split("-----END CERTIFICATE-----")[0]
+            + "-----END CERTIFICATE-----"
+        )
+    ).hexdigest()
+    if old_leaf == leaf:
+        raise ValueError("DISTINCT_LEAVES_REQUIRED")
+    with generation(root, old_leaf, secrets.token_hex(16), bundle=old.name) as (
+        first,
+        _,
+    ):
+        ctx = ssl.create_default_context(cafile=root / "cluster-ca.pem")
+        ctx.load_cert_chain(old)
+        with (
+            socket.create_connection(("127.0.0.1", 26443), timeout=4) as raw,
+            ctx.wrap_socket(raw, server_hostname="api.socrat.alchemmist.xyz") as held,
+        ):
+
+            def ping():
+                held.sendall(
+                    b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n"
+                )
+                reply = http.client.HTTPResponse(held)
+                reply.begin()
+                if reply.status != 200 or reply.read() != b"ok":
+                    raise ValueError("HELD_STREAM_FAILED")
+
+            ping()
+            with generation(root, leaf, challenge, predecessor=first) as (_, proof):
+                ping()
+                held.close()
+                first.wait(timeout=8)
+                return proof
 
 
 if __name__ == "__main__":
@@ -134,5 +189,6 @@ if __name__ == "__main__":
     parser.add_argument("root", type=Path)
     parser.add_argument("leaf")
     parser.add_argument("challenge")
+    parser.add_argument("--reload-trial", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(observe(args.root, args.leaf, args.challenge)))
+    print(json.dumps(observe(args.root, args.leaf, args.challenge, args.reload_trial)))
