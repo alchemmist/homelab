@@ -16,11 +16,29 @@ variants render as valid YAML and pass kube-linter.
 import pathlib
 import shutil
 import unittest
-from typing import Any
+from typing import ClassVar, cast, override
 
 import yaml
 
 from ci.quality.common import command
+
+
+def _mapping(value: object) -> dict[str, object]:
+    """Certify one rendered mapping without certifying its runtime fields."""
+    return cast("dict[str, object]", value)
+
+
+def _strings(value: object) -> list[str]:
+    """Certify one rendered string list."""
+    return cast("list[str]", value)
+
+
+def _probe_script(container: dict[str, object], kind: str) -> str:
+    """Join one probe's exec command line back into one script string."""
+    return " ".join(
+        _strings(_mapping(_mapping(container[kind]).get("exec", {})).get("command", []))
+    )
+
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = "charts/monitoring-k3s"
@@ -30,17 +48,22 @@ DAEMONSET = "monitoring-etcd-metrics"
 PROBES = ("readinessProbe", "livenessProbe")
 
 
-def _values() -> dict[str, Any]:
+def _values() -> dict[str, object]:
     """Read the chart's own defaults, which are the render's only input."""
     with (ROOT / CHART / "values.yaml").open(encoding="utf-8") as handle:
-        return yaml.safe_load(handle)
+        return cast("dict[str, object]", yaml.safe_load(handle))
 
 
 @unittest.skipUnless(shutil.which("helm"), "helm unavailable")
 class EtcdMetricsProxyProbeTests(unittest.TestCase):
     """The probe must dial the address the proxy actually binds."""
 
+    daemonsets: ClassVar[list[dict[str, object]]]
+    configmaps: ClassVar[list[dict[str, object]]]
+    values: ClassVar[dict[str, object]]
+
     @classmethod
+    @override
     def setUpClass(cls) -> None:
         """Render the chart once and keep the DaemonSet plus its ConfigMap."""
         helm = shutil.which("helm")
@@ -50,40 +73,38 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
             timeout=180,
         )
         documents = [
-            document
-            for document in yaml.safe_load_all(result.stdout)
-            if isinstance(document, dict)
+            document for document in yaml.safe_load_all(result.stdout) if isinstance(document, dict)
         ]
         cls.daemonsets = [
-            document
+            cast("dict[str, object]", document)
             for document in documents
-            if document.get("kind") == "DaemonSet"
-            and document["metadata"]["name"] == DAEMONSET
+            if document.get("kind") == "DaemonSet" and document["metadata"]["name"] == DAEMONSET
         ]
         cls.configmaps = [
-            document
+            cast("dict[str, object]", document)
             for document in documents
             if document.get("kind") == "ConfigMap"
             and document["metadata"]["name"] == f"{DAEMONSET}-config"
         ]
         cls.values = _values()
 
-    def container(self) -> dict[str, Any]:
-        """The single nginx proxy container."""
+    def container(self) -> dict[str, object]:
+        """Return the single nginx proxy container."""
         assert len(self.daemonsets) == 1, "expected exactly one proxy DaemonSet"
-        spec = self.daemonsets[0]["spec"]["template"]["spec"]
+        daemonset = self.daemonsets[0]
+        spec = _mapping(_mapping(_mapping(daemonset["spec"])["template"])["spec"])
         assert spec.get("hostNetwork") is True, "probe reasoning assumes hostNetwork"
-        containers = spec["containers"]
+        containers = cast("list[dict[str, object]]", spec["containers"])
         assert len(containers) == 1, "expected exactly one proxy container"
         return containers[0]
 
     def nginx_bind(self) -> str:
-        """The address the listener binds, straight out of the rendered config."""
+        """Return the address the listener binds, straight out of the rendered config."""
         assert len(self.configmaps) == 1, "expected exactly one proxy ConfigMap"
-        template = self.configmaps[0]["data"]["nginx.conf.template"]
-        return next(
-            line for line in template.splitlines() if line.strip().startswith("listen")
-        )
+        configmap = self.configmaps[0]
+        data = cast("dict[str, str]", configmap["data"])
+        template = data["nginx.conf.template"]
+        return next(line for line in template.splitlines() if line.strip().startswith("listen"))
 
     def test_both_probes_exist(self) -> None:
         """An unprobed proxy can sit Scheduled and permanently unscraped."""
@@ -99,9 +120,9 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         """
         container = self.container()
         for kind in PROBES:
-            probe = container[kind]
+            probe = _mapping(container[kind])
             socket = probe.get("tcpSocket")
-            assert socket is None or "host" in socket, (
+            assert socket is None or "host" in _mapping(socket), (
                 f"{kind} is a port-only tcpSocket probe; under hostNetwork it dials "
                 "the pod IP instead of $METRICS_BIND and never passes"
             )
@@ -110,9 +131,10 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         """The host must come from METRICS_BIND, not from a hard-coded address."""
         container = self.container()
         for kind in PROBES:
-            command_line = container[kind].get("exec", {}).get("command")
-            assert command_line, f"{kind} is not an exec probe"
-            script = " ".join(command_line)
+            probe = _mapping(container[kind])
+            command = _mapping(probe.get("exec", {})).get("command")
+            assert command, f"{kind} is not an exec probe"
+            script = " ".join(_strings(command))
             assert "METRICS_BIND" in script, (
                 f"{kind} does not read $METRICS_BIND, so its host can drift from "
                 "the address nginx binds"
@@ -121,10 +143,10 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
     def test_probe_host_is_not_hard_coded_to_one_node(self) -> None:
         """Each pod binds a different node's address, so no literal host is valid."""
         container = self.container()
-        nodes = self.values["nodes"]
+        nodes = cast("dict[str, str]", self.values["nodes"])
         assert len(nodes) > 1, "test assumes a multi-node binding map"
         for kind in PROBES:
-            script = " ".join(container[kind].get("exec", {}).get("command", []))
+            script = _probe_script(container, kind)
             for address in nodes.values():
                 assert address not in script, (
                     f"{kind} hard-codes {address}, which only exists on one node"
@@ -135,7 +157,7 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         port = self.values["port"]
         container = self.container()
         for kind in PROBES:
-            script = " ".join(container[kind].get("exec", {}).get("command", []))
+            script = _probe_script(container, kind)
             assert str(port) in script, f"{kind} does not probe the metrics port {port}"
 
     def test_probe_only_opens_a_connection(self) -> None:
@@ -146,9 +168,9 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         """
         container = self.container()
         for kind in PROBES:
-            probe = container[kind]
+            probe = _mapping(container[kind])
             assert "httpGet" not in probe, f"{kind} speaks HTTP and would read 403"
-            script = " ".join(probe.get("exec", {}).get("command", []))
+            script = _probe_script(container, kind)
             assert "nc -z" in script, f"{kind} does not use a connect-only check"
 
     def test_listener_binds_the_variable_the_probe_reads(self) -> None:
@@ -168,13 +190,10 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
         wiring check so the test is not satisfiable by a correct-looking case
         block whose value never reaches the probe.
         """
-        script = "\n".join(self.container()["args"])
-        assert "METRICS_BIND=" in script, (
-            "the start script no longer assigns METRICS_BIND per node"
-        )
+        script = "\n".join(_strings(self.container()["args"]))
+        assert "METRICS_BIND=" in script, "the start script no longer assigns METRICS_BIND per node"
         probe_reads_bind = any(
-            "METRICS_BIND" in " ".join(self.container()[kind]["exec"]["command"])
-            for kind in PROBES
+            "METRICS_BIND" in _probe_script(self.container(), kind) for kind in PROBES
         )
         assert probe_reads_bind, (
             "the start script assigns METRICS_BIND but no probe reads it, so a "
@@ -183,29 +202,32 @@ class EtcdMetricsProxyProbeTests(unittest.TestCase):
 
     def test_probe_uses_address_recorded_by_listener(self) -> None:
         container = self.container()
-        assert "mv /tmp/metrics-bind.next /tmp/metrics-bind" in container["args"][0]
-        assert '"$METRICS_BIND" > /tmp/metrics-bind.next' in container["args"][0]
+        args = _strings(container["args"])
+        assert "mv /tmp/metrics-bind.next /tmp/metrics-bind" in args[0]
+        assert '"$METRICS_BIND" > /tmp/metrics-bind.next' in args[0]
         for kind in PROBES:
-            assert "METRICS_BIND=$(cat /tmp/metrics-bind)" in container[kind]["exec"]["command"][-1]
+            command = _strings(_mapping(_mapping(container[kind])["exec"])["command"])
+            assert "METRICS_BIND=$(cat /tmp/metrics-bind)" in command[-1]
 
     def test_config_checksum_annotation_present(self) -> None:
         """The listener config is baked in, so a config edit must roll the pods."""
-        annotations = self.daemonsets[0]["spec"]["template"]["metadata"]["annotations"]
+        daemonset = self.daemonsets[0]
+        template = _mapping(_mapping(daemonset["spec"])["template"])
+        annotations = _mapping(_mapping(template["metadata"])["annotations"])
         assert any(key.endswith("checksum/config") for key in annotations), (
             "proxy pods no longer roll when the nginx config changes"
         )
 
     def test_script_case_map_matches_the_nodes_values_map(self) -> None:
         """Require the listener map to agree with the inventory."""
-        script = "\n".join(self.container()["args"])
+        script = "\n".join(_strings(self.container()["args"]))
         import re
 
-        case_lines = re.findall(
-            r"^\s*(\S+)\)\s*METRICS_BIND=(\S+)\s*;;\s*$", script, re.MULTILINE
-        )
+        case_lines = re.findall(r"^\s*(\S+)\)\s*METRICS_BIND=(\S+)\s*;;\s*$", script, re.MULTILINE)
         assert case_lines, "no per-node METRICS_BIND case lines found in the script"
-        script_map = {node: addr for node, addr in case_lines}
-        assert script_map == self.values["nodes"], (
+        script_map = dict(case_lines)
+        nodes = cast("dict[str, str]", self.values["nodes"])
+        assert script_map == nodes, (
             f"start-script case map {script_map} does not match .Values.nodes "
             f"{self.values['nodes']}; the probe would dial an address nginx "
             "did not bind"
