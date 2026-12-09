@@ -1,4 +1,11 @@
-"""Native-runtime regressions; skipped when the optional pinned runtime is absent."""
+"""Native-runtime regressions; skipped when the optional pinned runtime is absent.
+
+Byte-bound accounting selects the ACCOUNTING_MODE_KEY
+environment key and native mode, the native fixture runs
+MODEL_POOL_SIZE isolated model requests, and one byte past
+the byte-bound cap charges exactly BYTE_BOUND_OVER_LIMIT_TOKENS
+tokens.
+"""
 
 import concurrent.futures
 import os
@@ -14,11 +21,8 @@ from core import Failure
 from integrations import Model
 from local_token_counter import MAX_BYTES, LocalCounter
 
-# Byte-bound accounting selects this environment key and native mode.
 ACCOUNTING_MODE_KEY = "SPI_TOKEN_ACCOUNTING_MODE"
-# The native fixture runs this many isolated model requests.
 MODEL_POOL_SIZE = 24
-# One byte past the byte-bound cap charges exactly this many tokens.
 BYTE_BOUND_OVER_LIMIT_TOKENS = 30001
 
 

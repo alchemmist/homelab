@@ -132,7 +132,11 @@ def _verify_admission(original: dict[str, str], conf: pathlib.Path, candidate: b
 
 
 def main() -> None:
-    """Perform the one-time reviewed CAS peer admission."""
+    """Perform the one-time reviewed CAS peer admission.
+
+    The addition is surgical to one peer; other peers and the WG
+    service are never synced, replaced or restarted.
+    """
     os.umask(0o077)
     _verify_host_and_guard()
     conf = pathlib.Path("/etc/wireguard/wg-socrat.conf")
@@ -155,7 +159,6 @@ def main() -> None:
     candidate = before.rstrip() + PEER_BLOCK.encode()
     tmp = _prepare_candidate(conf, candidate)
     _persist_candidate(root, conf, tmp, before, original, candidate)
-    # Surgical one-peer addition: never sync/replace the other peers or restart WG.
     subprocess.run(
         [
             "wg",

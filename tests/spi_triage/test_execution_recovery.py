@@ -42,7 +42,13 @@ class RepairTests(unittest.TestCase):
     """Tests for repair budget survival across restarts."""
 
     def test_repair_budget_survives_admission_and_restart(self) -> None:
-        """Verify the repair budget survives admission and restart."""
+        """Verify the repair budget survives admission and restart.
+
+        Crash recovery is conservative: a consumed repair
+        cannot be repeated even if its valid answer was lost
+        before the report checkpoint; a failed attempt is
+        retried exactly once more.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(tmp + "/db")
             key = store.enqueue(f.event())["job_id"]
@@ -90,14 +96,11 @@ class RepairTests(unittest.TestCase):
                     "Previous output failed"
                     in http.request.call_args.args[3]["messages"][1]["content"]
                 )
-                # Conservative crash recovery: consumed repair cannot be repeated,
-                # even if its valid answer was lost before the report checkpoint.
                 store = Store(store.path)
                 with pytest.raises(Failure, match="LLM_INVALID_EVIDENCE_REFERENCE"):
                     Model(http, "fake", store=store).call(
                         "analysis", data, REPORT_SCHEMA, time.monotonic() + 20
                     )
-                # The failed attempt is retried exactly once more.
                 attempts_taken = 2
                 assert http.request.call_count == attempts_taken
             finally:

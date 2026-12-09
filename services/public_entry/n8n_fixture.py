@@ -14,7 +14,20 @@ DRIFT = "unreviewed n8n release"
 
 
 def render() -> "dict[str, object]":
-    """Pin the owner, including both native password guards and every machine path."""
+    """Render the n8n chart and verify the expected object set and digest.
+
+    The digest pins the exact render produced after the backup CronJob
+    image was resolved through the chart image helper (commit ab3701b8d):
+    ``image: {{ .Values.image | quote }}`` rendered the values map
+    literally ("map[digest:... repository:... tag:...]"), an invalid image
+    reference. The one template line now uses ``{{ include "n8n.image" . }}``,
+    the same helper every other n8n container uses, producing the
+    identical already-verified harbor.socrat.alchemmist.xyz/n8n/n8n@
+    sha256:34bb222f... The render delta is exactly that image string; no
+    version, digest, replica, port, probe, resource, mount, selector or
+    object-set change elsewhere. The owner check pins both native
+    password guards and every machine path.
+    """
     app = yaml.safe_load((ROOT / "deploy/argocd/apps/n8n.yaml").read_text())["spec"]
     if (
         app.get("destination")
@@ -54,15 +67,7 @@ def render() -> "dict[str, object]":
         hashlib.sha256(
             json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        # Resolved the backup CronJob image through the chart image helper
-        # (commit ab3701b8d): `image: {{ .Values.image | quote }}` rendered the values
-        # map literally ("map[digest:... repository:... tag:...]"), an invalid image
-        # reference. The one template line now uses `{{ include "n8n.image" . }}`, the
-        # same helper every other n8n container uses, producing the identical already-
-        # verified harbor.socrat.alchemmist.xyz/n8n/n8n@sha256:34bb222f... The render
-        # delta is exactly that image string; no version, digest, replica, port,
-        # probe, resource, mount, selector or object-set change elsewhere.
-        != "b48d216215b213713e8b00da81af1d8f999507ef0ba221bdf850d499716476e3"
+        != "5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6"
     ):
         raise ValueError(DRIFT)
     routers = {"n8n-password-deny": n8n_password_deny()}
@@ -77,9 +82,7 @@ def render() -> "dict[str, object]":
                 "entryPoints": ["websecure"],
                 "rule": rule,
                 "tls": {},
-                "priority": 200
-                if name == "n8n-machine-endpoints"
-                else len(rule.encode()),
+                "priority": 200 if name == "n8n-machine-endpoints" else len(rule.encode()),
                 "service": "n8n-native",
             }
     return {
@@ -89,9 +92,7 @@ def render() -> "dict[str, object]":
                 "n8n-native": {
                     "loadBalancer": {
                         "passHostHeader": True,
-                        "servers": [
-                            {"url": "http://n8n.automation.svc.cluster.local:80"}
-                        ],
+                        "servers": [{"url": "http://n8n.automation.svc.cluster.local:80"}],
                     }
                 }
             },

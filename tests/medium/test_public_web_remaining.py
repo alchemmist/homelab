@@ -233,8 +233,11 @@ def test_schema_recovery_never_resets_existing_passwords_or_restarts_database() 
 
 
 def test_retired_bootstrap_cannot_provision_a_database_or_account() -> None:
-    # The retired chart inputs must have no effect, even if an old override
-    # requests a fresh account and a running MariaDB/Kuma writer.
+    """Require the retired chart inputs to have no effect.
+
+    Even an old override requesting a fresh account and a
+    running MariaDB/Kuma writer stays inert.
+    """
     assert (
         render_status(
             "--set",

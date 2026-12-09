@@ -93,7 +93,7 @@ class Server(http.server.ThreadingHTTPServer):
 
     @override
     def handle_error(self, request: "_RequestType", client_address: "_RetAddress") -> None:
-        pass  # No request/credential-bearing traceback logging.
+        """Log nothing: no request/credential-bearing traceback logging."""
 
 
 def expire(sock: socket.socket) -> None:
@@ -236,8 +236,13 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 
 def main() -> None:
-    """Serve the reviewed graph rendering contract from its fixed container mounts."""
-    # Fixed mounts: no ambient credentials and no caller-selected policy/network origin.
+    """Serve the reviewed graph rendering contract from its fixed container mounts.
+
+    Fixed mounts only: no ambient credentials and no
+    caller-selected policy or network origin; the IPv4
+    wildcard listen (INADDR_ANY) is the reviewed
+    container-wide interface bind.
+    """
     policy_path = pathlib.Path("/graph-policy/panels.json")
     if policy_path.stat().st_size > POLICY_MAX_BYTES:
         msg = "GRAPH_CONFIGURATION_INVALID"
@@ -245,7 +250,6 @@ def main() -> None:
     policy = json.loads(policy_path.read_bytes(), object_pairs_hook=_object)
     tokens = {name: secret("/graph-secrets/" + name) for name in ("telegram", "spi")}
     renderer = Renderer(secret("/graph-secrets/grafana"), policy)
-    # IPv4 wildcard listen (INADDR_ANY) - the reviewed container-wide interface bind.
     listen_all = socket.inet_ntoa(struct.pack("!L", socket.INADDR_ANY))
     Server((listen_all, 8080), renderer, tokens).serve_forever()
 

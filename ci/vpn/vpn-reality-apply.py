@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """One explicit native API target correction with a synthetic VLESS acceptance client.
 
+Row is one raw proxy row; Config is one whole projected database
+snapshot.
+
 No listener retirement/firewall update/SQL mutation or human credential use.
 Preview is read-only. Apply requires both fresh hashes and private node state.
 """
@@ -23,7 +26,6 @@ from contextlib import closing
 from pathlib import Path
 from typing import NamedTuple, Protocol, TextIO
 
-# One raw proxy row and one whole projected database snapshot.
 Row = dict[str, object]
 Config = dict[str, list[Row]]
 
@@ -154,15 +156,22 @@ def corrected(config: Config) -> Config:
 
 
 def json_field(value: object) -> object:
-    """Decode legacy JSON string fields; native objects are copied verbatim."""
-    # 3x-ui3.11 emits native objects; its decoder also accepts legacy JSON strings.
+    """Decode legacy JSON string fields; native objects are copied verbatim.
+
+    3x-ui 3.11 emits native objects; its decoder also accepts legacy
+    JSON strings.
+    """
     if value is None or value == "":
         return None
     return json.loads(value) if isinstance(value, str) else copy.deepcopy(value)
 
 
 def api_payload(inbound: Row) -> Row:
-    """Return the single native update DTO: only the corrected target destination."""
+    """Return the single native update DTO: only the corrected target destination.
+
+    clientStats is dropped: this is not an editable client-statistics
+    operation.
+    """
     after = copy.deepcopy(inbound)
     if (
         after.get("port") != TARGET_PORT
@@ -189,7 +198,7 @@ def api_payload(inbound: Row) -> Row:
     after["streamSettings"] = (
         h.canonical(stream_value) if isinstance(inbound["streamSettings"], str) else stream_value
     )
-    after.pop("clientStats", None)  # Not an editable client-statistics operation.
+    after.pop("clientStats", None)
     result: Row = after
     return result
 
@@ -491,7 +500,11 @@ def _api_rows(panel: _Panel, path: str, target_id: object) -> Row:
 
 
 def _gate_native_preimage(panel: _Panel, target_id: object, target_hash: str) -> Config:
-    """Verify the API/DB preimage, then perform the only native write."""
+    """Verify the API/DB preimage, then perform the only native write.
+
+    Only one native write happens; an ambiguous response is not
+    automatically retried.
+    """
     before_api = configuration(panel.database)
     api_row = _api_rows(panel, "/inbounds/list", target_id)
     payload = api_payload(api_row)
@@ -513,7 +526,6 @@ def _gate_native_preimage(panel: _Panel, target_id: object, target_hash: str) ->
             raise ValueError(msg)
     h.save(panel.state / "proxy-prewrite-private.json", prewrite)
     h.save(panel.state / "target-write-uncertain.json", {"target_plan_sha256": target_hash})
-    # Only one native write. An ambiguous response is not automatically retried.
     panel.call("POST", "/inbounds/update/" + str(target_id), payload)
     return prewrite
 
@@ -557,7 +569,14 @@ def _remove_fixture(panel: _Panel, identity: _Identity) -> None:
 
 
 def apply(state: Path, policy: Row, session_hash: str, target_hash: str) -> Row:
-    """Correct the one Reality target end to end and return the private receipt."""
+    """Correct the one Reality target end to end and return the private receipt.
+
+    The candidate must be validated before credentials or client state
+    are written. Fixture creation marks intent before an API response
+    can be lost; cleanup ownership-checks the database. The prewrite is
+    a fresh native DTO plus a complete config preimage recorded after
+    our own fixture.
+    """
     reality = policy["realityCorrection"]
     if not isinstance(reality, dict):
         reason = "Explicit apply policy required"
@@ -575,7 +594,6 @@ def apply(state: Path, policy: Row, session_hash: str, target_hash: str) -> Row:
     if plan["plan_sha256"] != target_hash or len(operations) != 1:
         msg = "Target approval drift"
         raise ValueError(msg)
-    # Candidate must be validated before credentials or client state are written.
     _candidate_tls_gate()
     executable = server_executable()
     identity = _Identity(panel.state.name + "-probe", str(uuid.uuid4()), secrets.token_hex(12))
@@ -587,14 +605,12 @@ def apply(state: Path, policy: Row, session_hash: str, target_hash: str) -> Row:
     panel.open(session_hash)
     try:
         target = _create_fixture(panel, original, plan, identity)
-        # Mark intent before an API response can be lost; cleanup ownership-checks DB.
         fixture = True
         _add_acceptance_client(panel, target["id"], identity)
         proc, log, port = _start_probe(panel, executable, target, identity.fixture_id)
         _await_probe_ready(port, proc)
         time.sleep(1)
         before = transfer(port, panel.state, "before")
-        # Fresh native DTO plus complete config preimage after our own fixture.
         prewrite = _gate_native_preimage(panel, target["id"], target_hash)
         _confirm_waiting(panel, prewrite, port, before)
         applied = True

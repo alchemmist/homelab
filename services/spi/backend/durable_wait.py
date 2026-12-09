@@ -148,7 +148,11 @@ class WaitOwners:
     def defer(
         self, owner: dict[str, object], code: object, retry_after: float, now: float
     ) -> dict[str, object]:
-        """Admit one bounded LLM deferral on a live owner, or keep the old wait."""
+        """Admit one bounded LLM deferral on a live owner, or keep the old wait.
+
+        An owner already in the waiting phase keeps its wait as-is: a lost HTTP
+        response cannot extend the wait.
+        """
         self._time(now)
         if code != "LLM_ADMISSION_DEFERRED":
             msg = "UNSAFE_WAIT_ERROR"
@@ -164,7 +168,7 @@ class WaitOwners:
             row = self._checked(c, owner, now)
             if row["phase"] == "waiting":
                 waiting: dict[str, object] = dict(row)
-                return waiting  # Lost HTTP response cannot extend the wait.
+                return waiting
             due = now + max(MIN_DURABLE_WAIT_SECONDS, retry_after + 2)
             if due + WAIT_GRACE_SECONDS >= row["deadline"]:
                 msg = "WAIT_DEADLINE_EXCEEDED"
@@ -181,18 +185,21 @@ class WaitOwners:
             return deferred
 
     def resume(self, owner: dict[str, object], now: float) -> dict[str, object]:
-        """Consume a due wake exactly once, rotating the owner fence."""
+        """Consume a due wake exactly once, rotating the owner fence.
+
+        A duplicated resume must not authorize another model request: rotating
+        the fence on the consumed wake leaves late duplicates carrying an
+        obsolete fence.
+        """
         self._time(now)
         with self.store.db() as c:
             row = self._checked(c, owner, now)
             if row["phase"] != "waiting":
-                # A duplicated resume must not authorize another model request.
                 msg = "WAIT_RESUME_ALREADY_CONSUMED"
                 raise Failure(msg)
             if now < row["due"]:
                 msg = "WAIT_NOT_DUE"
                 raise Failure(msg)
-            # Rotate on consuming wake; late duplicates carry an obsolete fence.
             c.execute(
                 "UPDATE workflow_wait_owner SET phase='running',fence=?,expires=? WHERE job_id=?",
                 (
@@ -242,9 +249,11 @@ class WaitOwners:
         revision: object,
         now: float,
     ) -> dict[str, object]:
-        """Claim the next runnable job for a fresh wake, or record an empty claim."""
-        # A fresh callback acknowledges its wake just like legacy claim().
-        # Replayed execution/empty claims above must not clear a newer wake.
+        """Claim the next runnable job for a fresh wake, or record an empty claim.
+
+        A fresh callback acknowledges its wake just like legacy claim(); replayed
+        execution/empty claims handled above must not clear a newer wake.
+        """
         c.execute("DELETE FROM dispatch WHERE singleton=1")
         if c.execute("SELECT 1 FROM jobs WHERE state='processing' AND lease>?", (now,)).fetchone():
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
@@ -330,7 +339,11 @@ class WaitOwners:
     def begin(
         self, name: str, data: dict[str, object], now: float
     ) -> tuple[dict[str, object] | None, dict[str, object] | None]:
-        """Start one stage under a fresh owner, or replay its committed response."""
+        """Start one stage under a fresh owner, or replay its committed response.
+
+        An already committed HTTP response is replayed for its matching request
+        fence, never answered with another model call.
+        """
         self.validate_identity(data.get("execution_id"), data.get("workflow_revision"))
         with self.store.db() as c:
             row = c.execute(
@@ -345,7 +358,6 @@ class WaitOwners:
             if now >= min(row["expires"], row["deadline"]):
                 msg = "WAIT_OWNER_EXPIRED"
                 raise Failure(msg)
-            # Replay an already committed HTTP response, never another model call.
             if row["request_fence"] == data.get("fence") and row["response"]:
                 if row["request_stage"] != name or data.get("stage") != name:
                     msg = "STALE_WAIT_OWNER"
@@ -550,8 +562,11 @@ class WaitOwners:
         return release
 
     def abandon(self, owner: dict[str, object]) -> None:
-        """Fail the owner and keep its execution tombstone against reclaims."""
-        # Keep execution tombstone so repeated claim cannot accidentally take a new job.
+        """Fail the owner and keep its execution tombstone against reclaims.
+
+        The execution tombstone is kept so a repeated claim cannot accidentally
+        take a new job.
+        """
         with self.store.db() as c:
             c.execute(
                 "INSERT OR IGNORE INTO workflow_execution_tombstone VALUES(?)",
@@ -571,9 +586,12 @@ class WaitOwners:
         *,
         priority_only: bool = False,
     ) -> dict[str, object] | None:
-        """Renew a busy owner with a capacity deferral receipt, or replay one."""
-        # Called only when Engine's nonblocking acquisition proved capacity busy.
-        # No model/publication is started; renewal and replay receipt commit together.
+        """Renew a busy owner with a capacity deferral receipt, or replay one.
+
+        Called only when Engine's nonblocking acquisition proved capacity busy:
+        no model/publication is started, and the renewal and replay receipt
+        commit together.
+        """
         self.validate_identity(data.get("execution_id"), data.get("workflow_revision"))
         with self.store.db() as c:
             row = c.execute(

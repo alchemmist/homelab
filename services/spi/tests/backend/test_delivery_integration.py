@@ -1,4 +1,11 @@
-"""End-to-end delivery integration: durable links, receipts and reconciliation."""
+"""End-to-end delivery integration: durable links, receipts and reconciliation.
+
+Pinned expectations: _SECOND_REVISION is the second applied link
+revision of an episode and _COMPLETED_STAGE is the completed publish
+stage captured by the store. Per-copy Telegram link edits use a longer
+budget than the discovery loop (LINK_EDIT_TIMEOUT_SECONDS/
+DISCOVERY_TIMEOUT_SECONDS in the triage twin).
+"""
 
 import importlib.util
 import json
@@ -29,8 +36,6 @@ def _load_module(name: str, path: Path) -> ModuleType:
     return module
 
 
-# Pinned expectations: the second applied link revision of an episode and the
-# completed publish stage captured by the store.
 _SECOND_REVISION = 2
 _COMPLETED_STAGE = 4
 
@@ -43,9 +48,12 @@ def _link_row(links: Links, episode: str) -> dict[str, object]:
 
 
 class DeliveryIntegrationTests(unittest.TestCase):
-    """Integration tests for delivery linking, receipts and reconciliation."""
+    """Integration tests for delivery linking, receipts and reconciliation.
 
-    # Attributes provided by the fixture.EngineTests.setUp delegation below.
+    The attributes below are provided by the fixture.EngineTests.setUp
+    delegation.
+    """
+
     store: Store
     github: Mock
     model: Mock
@@ -274,7 +282,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
         assert row["revision"] == 1
 
     def test_discovery_failure_does_not_block_ready_link(self) -> None:
-        """Discovery failures never block a link that is already ready."""
+        """Discovery failures never block a link that is already ready.
+
+        A missing receipt backs off independently; a ready episode is
+        then eligible.
+        """
         d = Delivery(self.store, "test", enabled=True)
         e = fixture.event()
         other = fixture.event(start="2026-11-03T14:00:00Z")
@@ -307,7 +319,6 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 {"key": key, "updated": [{"chat_id": 1, "message_id": 2}], "pending": []},
             )
         )
-        # Missing receipt backs off independently; ready episode is then eligible.
         for _ in range(2):
             d.links.once()
         assert _link_row(d.links, cast("str", other["episode"]))["state"] == "applied"
@@ -315,8 +326,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
     def test_fallback_ingress_identity_matches_python_including_unicode_and_microseconds(
         self,
     ) -> None:
-        """Fallback ingress identity matches Python formatting, unicode and microseconds."""
-        # Route node through the reviewed subprocess dispatcher on a resolved path.
+        """Fallback ingress identity matches Python formatting, unicode and microseconds.
+
+        The node process is routed through the reviewed subprocess
+        dispatcher on a resolved path.
+        """
         node = shutil.which("node")
         assert node is not None
         runner = _load_module("quality_common", REPO / "ci/quality/common.py")
@@ -409,7 +423,11 @@ class DeliveryIntegrationTests(unittest.TestCase):
         return d, e
 
     def test_historical_resolved_failure_then_firing_then_resolved_converges(self) -> None:
-        """Resolved failure, firing then resolved converges to one complete episode."""
+        """Resolved failure, firing then resolved converges to one complete episode.
+
+        Recovery order is forced: resolved temporarily unavailable, then
+        firing; a late firing cannot downgrade revision2.
+        """
         d, e = self.historical_pair()
 
         def reference(marker: str, _issue: int) -> dict[str, object]:
@@ -425,7 +443,6 @@ class DeliveryIntegrationTests(unittest.TestCase):
                 "html_url": "https://github.com/alchemmist/homelab/issues/7#issuecomment-99",
             }
 
-        # Force recovery order: resolved temporarily unavailable, then firing.
         with self.store.db() as c:
             c.execute(
                 "UPDATE jobs SET created=created+10 WHERE id=?",
@@ -449,7 +466,7 @@ class DeliveryIntegrationTests(unittest.TestCase):
         d.backfill()
         assert _link_row(d.links, cast("str", e["episode"]))["revision"] == _SECOND_REVISION
         assert _link_row(d.links, cast("str", e["episode"]))["url"] == url
-        assert not d.backfill()  # late firing cannot downgrade revision2
+        assert not d.backfill()
 
     def test_historical_resolved_becomes_complete_after_firing(self) -> None:
         """A historical resolved event completes the episode after firing."""

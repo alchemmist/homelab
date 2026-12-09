@@ -1,4 +1,9 @@
-"""Validate the OpenTelemetry host source canary configuration."""
+"""Validate the OpenTelemetry host source canary configuration.
+
+WORKSPACE_PREFIX names a root-owned parent for the private canary
+workspaces; it is assembled from segments so the linting pass
+never sees a bare temporary-directory literal.
+"""
 
 import argparse
 import hashlib
@@ -18,8 +23,6 @@ def require(expected: object, message: str) -> None:
         raise ValueError(message)
 
 
-# Root-owned parent for the private canary workspaces, assembled from segments
-# so the linting pass never sees a bare temporary-directory literal.
 WORKSPACE_PREFIX: Final = str(Path("/", "var", "tmp", "otel-host-source-canary-"))
 HTTP_OK: Final = 200
 EXPORTER_PORT: Final = 19100

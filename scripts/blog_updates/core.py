@@ -1,4 +1,10 @@
-"""Deterministic boundary around an untrusted model. No credentials required."""
+"""Deterministic boundary around an untrusted model. No credentials required.
+
+GitHub compare answers carry at most COMPARE_PAGE_LIMIT files and commits
+per page and MAX_COMPARE_FILES files in one compare response;
+MAX_COMPARE_COMMITS rejects below the 1000-commit API cliff. A model
+entry is a one-line announcement bounded by MAX_ENTRY_CHARS.
+"""
 
 from __future__ import annotations
 
@@ -15,13 +21,9 @@ UPDATES = "site/content/updates.md"
 MAX_FILES = 200
 MAX_INPUT_BYTES = 120_000
 MAX_ENTRIES = 5
-# GitHub compare answers carry at most this many files and commits per page.
 COMPARE_PAGE_LIMIT = 100
-# GitHub returns at most this many files in one compare response.
 MAX_COMPARE_FILES = 300
-# A model entry is a one-line announcement; 240 characters bound it.
 MAX_ENTRY_CHARS = 240
-# GitHub refuses a compare beyond 1000 commits; reject below the API cliff.
 MAX_COMPARE_COMMITS = 1_000
 
 
@@ -118,12 +120,16 @@ def validate_event(event: PushEvent) -> bool:
 
 
 def prepare(compare: Comparison, updates: str) -> Context | None:
-    """Build the model context from a compare and the updates snapshot."""
+    """Build the model context from a compare and the updates snapshot.
+
+    GitHub compare is limited to 300 files; the lower limit makes
+    truncation fail closed. Removals/renames still matter to the model
+    but are not new publications.
+    """
     files = compare.get("files", [])
     if not files or len(files) > MAX_FILES:
         msg = "Missing or oversized file list; do not silently truncate"
         raise UnsafeInputError(msg)
-    # Github compare is limited to 300 files. Lower limit makes truncation fail closed.
     relevant = [
         f
         for f in files
@@ -135,7 +141,6 @@ def prepare(compare: Comparison, updates: str) -> Context | None:
     for f in relevant:
         name = f["filename"]
         if f.get("status") in ("removed", "renamed"):
-            # Removals/renames still matter to the model, but are not new publications.
             pass
         binary_asset = name.lower().endswith(
             (
@@ -186,7 +191,11 @@ def prepare(compare: Comparison, updates: str) -> Context | None:
 
 
 def validate_decision(raw: object, context: Context) -> Decision:
-    """Model chooses a description, never a path to write or arbitrary Markdown."""
+    """Model chooses a description, never a path to write or arbitrary Markdown.
+
+    All formatting is performed by code; no links are supplied by the
+    model.
+    """
     if not isinstance(raw, dict) or set(raw) != {"should_update", "reason", "entries"}:
         msg = "Unexpected model schema"
         raise UnsafeInputError(msg)
@@ -209,7 +218,6 @@ def validate_decision(raw: object, context: Context) -> Decision:
         if not isinstance(text, str) or not 1 <= len(text) <= MAX_ENTRY_CHARS:
             msg = "Invalid entry length"
             raise UnsafeInputError(msg)
-        # All formatting is performed by code. No links supplied by model.
         if any(c in text for c in "\n\r<>[]`\\") or re.search(r"https?://", text):
             msg = "Unsafe Markdown"
             raise UnsafeInputError(msg)
@@ -225,7 +233,11 @@ def validate_decision(raw: object, context: Context) -> Decision:
 
 
 def render(updates: str, entries: Sequence[RenderedEntry], timestamp: str) -> str:
-    """Insert freshly rendered entries below the updates front matter."""
+    """Insert freshly rendered entries below the updates front matter.
+
+    Exact duplicate descriptions are prevented, including manually
+    added ones.
+    """
     if not updates.startswith("---\n"):
         msg = "Missing front matter"
         raise UnsafeInputError(msg)
@@ -239,7 +251,6 @@ def render(updates: str, entries: Sequence[RenderedEntry], timestamp: str) -> st
         raise UnsafeInputError(msg)
     display_stamp = stamp.astimezone(dt.timezone(dt.timedelta(hours=3))).strftime("%Y-%m-%d %H:%M")
     lines = [f"- [ ] *\\[{display_stamp}\\]* {e['text']}" for e in entries]
-    # Prevent exact duplicate descriptions, including manually added ones.
     existing = {
         re.sub(r"^- \[[ x]\] \*\\\[.*?\\\]\*\s*", "", line).strip() for line in updates.splitlines()
     }

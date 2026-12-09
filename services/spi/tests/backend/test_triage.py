@@ -1,4 +1,11 @@
-"""Contract tests for the triage core, adapters and stage machine."""
+"""Contract tests for the triage core, adapters and stage machine.
+
+Fixture constants: a redelivered alert records exactly two deliveries;
+matching one page-batched model call per ten issues spans three calls;
+the paginated open-issue snapshot keeps 21 real issues minus the PR;
+the metric fixture peaks at a sample value of seven; and the fixture
+issue the engines write to is number seven.
+"""
 
 import base64
 import json
@@ -17,15 +24,10 @@ from service import Engine
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# A redelivered alert records exactly two deliveries.
 SECOND_DELIVERY_COUNT = 2
-# Matching one page-batched model call per ten issues spans this many calls.
 MODEL_MATCH_BATCH_CALLS = 3
-# The paginated open-issue snapshot keeps this many real issues, minus the PR.
 OPEN_SPI_ISSUES_WITH_PR = 21
-# The metric fixture peaks at this sample value.
 SERIES_PEAK_VALUE = 7
-# The fixture issue the engines write to is number seven.
 FIXTURE_ISSUE_NUMBER = 7
 
 

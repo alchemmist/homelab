@@ -50,8 +50,14 @@ def body(w: dict[str, object]) -> dict[str, object]:
 
 
 def bind(api: N8nApi, before: dict[str, object], target: str) -> dict[str, object]:
-    # Fresh compare immediately before mutation; API has no documented CAS.
-    """Atomically set the errorWorkflow setting after a fresh compare-and-verify cycle."""
+    """Atomically set the errorWorkflow setting after a fresh compare-and-verify cycle.
+
+    The fresh compare happens immediately before mutation because the API
+    has no documented CAS. When a bound workflow is active, activation is
+    re-issued to reload its timer/webhook registration with the identical
+    graph and new settings — no deactivate call, no manual execution, and
+    the existing active state is preserved.
+    """
     fresh: dict[str, object] = api("GET", "workflows/" + cast("str", before["id"]))
     for k in (
         "name",
@@ -73,8 +79,6 @@ def bind(api: N8nApi, before: dict[str, object], target: str) -> dict[str, objec
     result = api("PUT", "workflows/" + cast("str", fresh["id"]), request)
     check(before, result, target, verify_static=False)
     if before["active"] and result.get("activeVersionId") != result["versionId"]:
-        # Reload timer/webhook registration with the identical graph and new settings.
-        # No deactivate call, no manual execution; preserve existing active state.
         api(
             "POST",
             "workflows/" + cast("str", before["id"]) + "/activate",
@@ -90,9 +94,12 @@ def bind(api: N8nApi, before: dict[str, object], target: str) -> dict[str, objec
 
 
 def protected_static(w: dict[str, object]) -> object:
-    # Native active-workflow updates delete/recreate GitHub subscriptions. Never
-    # restore the obsolete signing secret or suppress drift in other node state.
-    """Mask native GitHub webhook registration state before comparing staticData."""
+    """Mask native GitHub webhook registration state before comparing staticData.
+
+    Native active-workflow updates delete/recreate GitHub subscriptions, so
+    the obsolete signing secret is never restored and drift in other node
+    state is not suppressed.
+    """
     state = copy.deepcopy(w.get("staticData"))
     if not isinstance(state, dict):
         return state
@@ -115,7 +122,11 @@ def check(
     *,
     verify_static: bool = True,
 ) -> None:
-    """Verify the workflow is unchanged except for the freshly bound error handler."""
+    """Verify the workflow is unchanged except for the freshly bound error handler.
+
+    PUT returns an entity whose hook staticData may be transient during native
+    registration; only the authoritative GET readback verifies durable state.
+    """
     if (
         graph(before) != graph(after)
         or before["name"] != after["name"]
@@ -127,8 +138,6 @@ def check(
     if after["settings"] != expected:
         msg = "Unexpected settings drift; stop"
         raise RuntimeError(msg)
-    # PUT returns an entity whose hook staticData may be transient during native
-    # registration. Only authoritative GET readback verifies durable state.
     if verify_static and protected_static(before) != protected_static(after):
         msg = "Protected workflow static data drift; stop"
         raise RuntimeError(msg)
@@ -139,7 +148,12 @@ def check(
 
 
 def main() -> None:
-    """Plan or apply binding the failure-alert workflow as the n8n error handler."""
+    """Plan or apply binding the failure-alert workflow as the n8n error handler.
+
+    The Error Trigger is called by native error hooks even while the handler
+    is inactive, and only metadata receipts are persisted — never the raw
+    failed-run payload or credentials.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     args = p.parse_args()
@@ -186,8 +200,6 @@ def main() -> None:
         if saved["active"] or settings.get("errorWorkflow"):
             msg = "Handler must have no recursive error target"
             raise RuntimeError(msg)
-    # Error Trigger is called by native error hooks even while handler is inactive.
-    # Persist only metadata receipt; never the raw failed-run payload/credential.
     handler = target
     result = []
     for w in targets:

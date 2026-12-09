@@ -91,8 +91,16 @@ def atomic(path: Path, text: str, mode: int) -> None:
 
 
 def main() -> None:
-    """Run the command-line entry point."""
-    import yaml  # Existing cloud-init dependency on the target, not pip on production.
+    """Run the command-line entry point.
+
+    yaml is imported inside main as an existing cloud-init dependency
+    on the target, not pip on production. Instance user-data can
+    override system configuration, so any competing bootcmd is
+    refused. Validation covers only the corrected module — no
+    networking, user/password, SSH or final stages — and afterwards
+    only stale systemd service failed flags are reset.
+    """
+    import yaml
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--apply", action="store_true")
@@ -105,7 +113,6 @@ def main() -> None:
     base_path = Path("/etc/cloud/cloud.cfg")
     raw = base_path.read_text()
     others = [yaml.safe_load(p.read_text()) or {} for p in DEST.parent.glob("*.cfg")]
-    # Instance user-data can override system configuration; refuse any competing bootcmd.
     for name in ["user-data.txt", "cloud-config.txt"]:
         p = Path("/var/lib/cloud/instance") / name
         if p.exists():
@@ -149,7 +156,6 @@ def main() -> None:
         0o600,
     )
     atomic(DEST, OVERRIDE, 0o644)
-    # Validate only the corrected module. No networking, user/password, SSH or final stages.
     result = subprocess.run(
         ["cloud-init", "single", "--name", "bootcmd", "--frequency", "always"],
         capture_output=True,
@@ -172,7 +178,6 @@ def main() -> None:
         "Base configuration drift",
     )
     require("/swap.img" in Path("/proc/swaps").read_text(), "Swap no longer active")
-    # Reset only stale service failed flags after source repair and successful module check.
     command(
         [
             "systemctl",

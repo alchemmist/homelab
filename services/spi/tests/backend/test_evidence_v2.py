@@ -4,7 +4,8 @@ These tests cover the paths a triage report depends on staying honest: redaction
 that cannot leak or be talked into leaking, artifact publishing that reconciles
 instead of duplicating when a response is lost, telemetry and provenance that
 report "unknown" rather than inventing a value, and downloads that never trust a
-stored checksum over the bytes they just read.
+stored checksum over the bytes they just read. Constants
+pinned by these contract tests live right after the imports.
 """
 
 from __future__ import annotations
@@ -48,7 +49,6 @@ from telemetry import (
 )
 from test_triage import event, report
 
-# Constants pinned by these contract tests.
 GITHUB_BODY_LIMIT = 65536
 PROVENANCE_READ_STEPS = 3
 OWNER_CHAIN_LENGTH = 2
@@ -777,13 +777,16 @@ class SQLiteTempStoreTests(unittest.TestCase):
     """Cover the SQLite job store using an in-memory temp store."""
 
     def test_all_connections_use_memory_temp_store(self) -> None:
-        """Run the SQLite store on an in-memory temp store and recover the job."""
+        """Run the SQLite store on an in-memory temp store and recover the job.
+
+        A pragma temp_store value of 2 selects the in-memory
+        SQLite temp backend.
+        """
         with tempfile.TemporaryDirectory() as d:
             store = Store(Path(d) / "db")
             postgres_url = cast("str | None", getattr(store, "pg_url", None))
             if not postgres_url:
                 with store.db() as c:
-                    # 2 selects the in-memory SQLite temp backend.
                     assert c.execute("pragma temp_store").fetchone()[0] == SQLITE_TEMP_STORE_MEMORY
             store.enqueue(event())
             store.claim()

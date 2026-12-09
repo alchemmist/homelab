@@ -32,6 +32,15 @@ def narrow_selflog_exclude(candidate: dict[str, object], receiver: dict[str, obj
 
 
 def merge(live, desired):
+    """Merge the desired logs-only Collector components into the live config.
+
+    Receiver merging keeps cursor paths, ingestion bounds and live
+    host adaptations, migrating only the known overbroad self-log
+    exclusion and preserving all cursor, include, parsing and
+    host-specific receiver settings. For a non-shared exporter
+    already present live, the existing endpoint/TLS is authoritative
+    and only queue backpressure is enabled.
+    """
     result = copy.deepcopy(live)
     target = desired["service"]["pipelines"]["logs"]
     other = [v for k, v in live["service"]["pipelines"].items() if k != "logs"]
@@ -40,10 +49,7 @@ def merge(live, desired):
         for name in target[section]:
             candidate = desired[section][name]
             if section == "receivers":
-                # Keep cursor paths, ingestion bounds and live host adaptations.
                 require(name in live[section], "Missing live receiver: " + name)
-                # Only migrate the known overbroad self-log exclusion. Preserve
-                # all cursor, include, parsing and host-specific receiver settings.
                 if name == "filelog" and name not in shared:
                     narrow_selflog_exclude(candidate, result[section][name])
                 continue
@@ -54,7 +60,6 @@ def merge(live, desired):
                 )
                 continue
             if section == "exporters" and name in live[section]:
-                # Existing live endpoint/TLS is authoritative; enable backpressure only.
                 candidate = copy.deepcopy(live[section][name])
                 candidate.setdefault("sending_queue", {})["block_on_overflow"] = True
             result.setdefault(section, {})[name] = copy.deepcopy(candidate)

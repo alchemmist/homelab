@@ -1,4 +1,11 @@
-"""Check that cluster resource requests stay within the configured budget."""
+"""Check that cluster resource requests stay within the configured budget.
+
+Documents are read from the reviewed inventory and profile files as either
+plain collections or Kubernetes List wrappers; read-only iteration stays sound
+because the collection shapes are also accepted as sequences. The SCOPE_NOTE
+disclaimer is reported verbatim with every verdict: it is a current-placement
+view, not a scheduler simulation, and requests are not actual usage.
+"""
 
 import argparse
 import copy
@@ -13,19 +20,13 @@ from typing import Protocol, TypedDict, cast
 RESOURCES: tuple[str, ...] = ("cpu", "memory", "ephemeral-storage")
 QUANTITY = re.compile(r"^([+-]?(?:\d+(?:\.\d*)?|\.\d+))([eE][+-]?\d+|[numkKMGTPE]|[KMGTPE]i)?$")
 
-# A Kubernetes resource quantity normalised into base units.
+
 type Quantity = Decimal
-# One quantity per tracked resource name.
 type Vector = dict[str, Quantity]
-# The object graph loaded from the reviewed inventory and profile documents.
 type Json = dict[str, object]
-# A Kubernetes collection document.
 type JsonList = list[object]
-# A JSON document or collection read from an inventory file.
 type JsonView = Json | JsonList | ListWrapper | Iterable
-# The same two shapes as sequences, so read-only iteration stays sound.
 type JsonSeq = Sequence[Json] | Sequence[JsonList]
-# Owner matcher for one budget profile, compiled only once proven textual.
 type Pattern = re.Pattern[str]
 
 
@@ -45,19 +46,16 @@ class Iterable(Protocol):
         ...
 
 
-# Per-container budget contracts, keyed by container name.
 type ProfileContainers = dict[str, Json]
 
 
-# Budget scope disclaimer, reported verbatim: this is a current-placement view,
-# not a scheduler simulation, and requests are not actual usage.
 SCOPE_NOTE = (
     "Current placement only; not a scheduler simulation or an N-1, rollout, "
     "peak-use or memory-safety guarantee."
     " Requests are not actual usage. Unassigned pods are not charged to any node."
 )
 
-# Reported unit for each tracked resource.
+
 UNITS: dict[str, str] = {
     "cpu": "cores",
     "memory": "bytes",
@@ -178,7 +176,10 @@ def effective_requests(pod: Json) -> Vector:
 
 
 def proposed_pod(pod: Json, profiles: JsonView | JsonSeq) -> Json:
-    """Apply the single matching budget profile to a deep copy of the pod."""
+    """Apply the single matching budget profile to a deep copy of the pod.
+
+    The profile's per-container contracts are keyed by container name.
+    """
     metadata = cast("Json", pod["metadata"])
     namespace = cast("str", metadata.get("namespace", "default"))
     label = namespace + "/" + cast("str", metadata["name"])
@@ -269,12 +270,15 @@ def owner_pattern(profile: Json) -> Pattern:
 
 
 def _validate_profile(profile: Json) -> None:
-    """Check one budget profile's identifying fields and container contracts."""
+    """Check one budget profile's identifying fields and container contracts.
+
+    Compiling the owner pattern here proves the reviewed expression is
+    actually usable before any pod is matched against it.
+    """
     for name in ("namespace", "ownerKind", "ownerPattern"):
         if not isinstance(profile.get(name), str) or not profile[name]:
             msg = "Profile requires " + name
             raise ValueError(msg)
-    # Compiling proves the reviewed owner pattern is actually usable.
     owner_pattern(profile)
     containers = profile.get("containers")
     if not isinstance(containers, dict) or not containers:

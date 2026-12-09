@@ -12,6 +12,20 @@ tarball is absent. The CloudNativePG `Database` schema is byte-locked to its pro
 from the raw CRD at the operator commit that already owns the `Cluster` schema; its
 schema bytes are committed, so its projection integrity, strictness and reject/accept
 behaviour all run in CI with no network.
+
+Provenance pins: the Traefik route kinds are rendered from the K3s v1.36.5+k3s1
+bundled CRD chart (docs/quality/manifest-schemas.md), never a guessed tag nor a
+schema catalog main; the tarball is acquired outside CI and is skipped when
+absent, and `TRAEFIK_LOCAL_TARBALL` is a verified local copy never created by
+these tests. The CloudNativePG `Database` source is the exact operator commit
+that already owns the locked `Cluster` schema, so both cnpg records share one
+provenance; its raw CRD is NOT checked in (upstream-generated YAML that
+violates the repo yamllint style), only its projected schema, whose bytes are
+byte-locked to the projection of that source.
+
+Tests run in three groups: the shared provenance + byte lock, re-running the
+documented reproduction pipeline, and offline reject/accept checks that the
+locked schemas really close objects.
 """
 
 import hashlib
@@ -35,20 +49,13 @@ TRAEFIK_API = "traefik.io/v1alpha1"
 TRAEFIK_GROUP = "traefik.io"
 CNPG_API = "postgresql.cnpg.io/v1"
 
-# The Traefik route kinds are rendered from the K3s v1.36.5+k3s1 bundled CRD chart
-# (docs/quality/manifest-schemas.md), never a guessed tag nor a schema catalog main.
-# The tarball is acquired outside CI, so the reproduction over it is skipped when absent.
 TRAEFIK_TOOL = "helm"
 TRAEFIK_CHART = "traefik-crd"
 TRAEFIK_TARBALL = "traefik-crd-40.1.5+up40.1.0.tgz"
 TRAEFIK_TARBALL_SHA256 = "749676684b53240c9024578b8e211053d4e6881c3d54dccb66d5308a01bcb489"
-TRAEFIK_LOCAL_TARBALL = Path("/tmp/mz/tc.tgz")  # verified local copy; never created by tests
+TRAEFIK_LOCAL_TARBALL = Path("/tmp/mz/tc.tgz")
 ROUTE_KINDS = ("IngressRoute", "IngressRouteTCP", "IngressRouteUDP")
 
-# The CloudNativePG `Database` source is the exact operator commit that already owns the
-# locked `Cluster` schema, so both cnpg records share one provenance. Its raw CRD is NOT
-# checked in (it is upstream-generated YAML that violates the repo yamllint style), only
-# its projected schema, whose bytes are byte-locked to the projection of the source.
 CNPG_COMMIT = "30cca36d32328a78dc96c51db966ce629d5b72db"
 
 SCHEMA_DIALECT = "http://json-schema.org/draft-04/schema#"
@@ -122,9 +129,6 @@ def _validate(api_version: str, kind: str, resource: dict[str, object]) -> int:
     return int(process.returncode)
 
 
-# ---- provenance + byte lock shared by every locked CRD record ----
-
-
 def test_every_locked_schema_file_matches_its_lock_digest() -> None:
     """Each route record and the Database record name a file that hashes to the lock."""
     for kind in ROUTE_KINDS:
@@ -154,9 +158,6 @@ def test_route_source_names_the_verified_tarball_and_database_the_operator_commi
     database = _record(CNPG_API, "Database")["source"]
     assert CNPG_COMMIT in database, database
     assert database.endswith("postgresql.cnpg.io_databases.yaml"), database
-
-
-# ---- reproduction: re-run the documented pipeline, get the locked bytes back ----
 
 
 def test_projection_reproduces_every_locked_route_schema() -> None:
@@ -202,8 +203,6 @@ def test_the_locked_database_schema_is_well_formed_and_strict() -> None:
     assert schema["properties"]["spec"]["additionalProperties"] is False
     assert {"cluster", "name", "owner"} <= set(schema["properties"]["spec"]["required"])
 
-
-# ---- rejection: the schemas close objects, so closing the finding is a real gain ----
 
 VALID_DATABASE_SPEC = "spec:\n  cluster:\n    name: pg\n  name: db\n  owner: app\n"
 

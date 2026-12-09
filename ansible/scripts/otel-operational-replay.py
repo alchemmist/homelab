@@ -500,9 +500,11 @@ def replay_rollback_phase(
 def replay_post_fixtures(
     context: ssl.SSLContext, metrics: _JSON, logs: _JSON, traces: _JSON
 ) -> None:
-    """Post each synthetic fixture exactly once; an ambiguous response fails the run."""
-    # Never retry a fixture POST: an ambiguous response is a failed run,
-    # not permission to change fixture multiplicity by resending it.
+    """Post each synthetic fixture exactly once; an ambiguous response fails the run.
+
+    A fixture POST is never retried: an ambiguous response is a failed
+    run, not permission to change fixture multiplicity by resending it.
+    """
     for path, body in [
         ("/v1/metrics", metrics),
         ("/v1/logs", logs),
@@ -516,20 +518,29 @@ def replay_post_fixtures(
 
 
 def _terminate_children(children: _Children) -> None:
-    """Terminate every owned synthetic child, escalating once on timeout."""
+    """Terminate every owned synthetic child, escalating once on timeout.
+
+    The kill escalation touches only owned synthetic children in the
+    isolated namespace.
+    """
     for process in reversed(list(children.values())):
         if process.poll() is None:
             process.terminate()
             try:
                 process.wait(timeout=20)
             except subprocess.TimeoutExpired:
-                # Only owned synthetic children in isolated namespace.
                 process.kill()
                 process.wait(timeout=5)
 
 
 def run(args: argparse.Namespace) -> _Report:
-    """Run the isolated synthetic outage/restart/rollback/recovery acceptance."""
+    """Run the isolated synthetic outage/restart/rollback/recovery acceptance.
+
+    The full 30s tail decision must finish BEFORE the gateway restart;
+    restart durability is never claimed for unsampled, in-memory
+    tail-sampling state. Fixture POSTs are never retried (see
+    replay_post_fixtures).
+    """
     require(
         all(
             [
@@ -563,12 +574,8 @@ def run(args: argparse.Namespace) -> _Report:
                 return True
 
         replay_wait(ingress_ready, seconds=15)
-        # Never retry a fixture POST: an ambiguous response is a failed run,
-        # not permission to change fixture multiplicity by resending it.
         replay_post_fixtures(context, metrics, logs, traces)
 
-        # Full 30s tail decision must finish BEFORE gateway restart; never claim
-        # restart durability for unsampled, in-memory tail-sampling state.
         time.sleep(42)
         report["outageQueueMetricsBeforeRestart"] = replay_queues()
         replay_rollback_phase(args, root, environment, children, generations, report)

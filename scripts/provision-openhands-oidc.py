@@ -67,9 +67,11 @@ BACKUP_MAX_AGE_SECONDS = 3600
 
 
 def encode_cookie_secret(raw: bytes) -> str:
-    """Encode the cookie key the way oauth2-proxy SecretBytes expects."""
+    """Encode the cookie key the way oauth2-proxy SecretBytes expects.
+
+    SecretBytes uses Go RawURLEncoding, not standard base64.
+    """
     iam.require("Cookie key must contain exactly32 bytes", ok=len(raw) == COOKIE_SECRET_BYTES)
-    # oauth2-proxy SecretBytes uses Go RawURLEncoding, not standard base64.
     return base64.urlsafe_b64encode(raw).decode()
 
 
@@ -197,7 +199,12 @@ def validate(
 
 
 def main() -> None:
-    """Apply or verify the owner-only OpenHands OIDC registration plan."""
+    """Apply or verify the owner-only OpenHands OIDC registration plan.
+
+    The private journal already exists with mode 0600 and is
+    written without following symlinks. Credential delivery is
+    operator-only; never mount this Secret in Canvas.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab/openhands"
     p.add_argument("--credentials", type=Path, default=private / "authentik-api-token.json")
@@ -288,7 +295,6 @@ def main() -> None:
             },
         )
         journal.update(status="active", provider_pk=provider["pk"], app_pk=app["pk"])
-        # Private journal already exists with mode0600; do not follow symlinks.
         fd = os.open(file, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         with os.fdopen(fd, "w") as f:
             json.dump(journal, f)
@@ -300,7 +306,6 @@ def main() -> None:
     if journal is None:
         msg = "Missing private client journal for Secret delivery"
         raise RuntimeError(msg)
-    # Credential delivery is operator-only; never mount this Secret in Canvas.
     raw_secret = subprocess.check_output(
         [
             "kubectl",

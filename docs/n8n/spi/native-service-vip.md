@@ -1,5 +1,12 @@
 # Native SPI DNS failure correction
 
+## Current endpoint and enrollment status
+
+The desired five native workflow URLs use `http://spi-triage.automation.svc.cluster.local:8080` with unchanged paths and credentials. Membership checks still verify the existing Service UID, selector, VIP and port; that identity check does not route calls by IP. Both n8n main pods and the worker completed eight native lookups each and TCP connection checks. An unpaid GET of `/healthz` from the worker returned 200. No stage POST was sent. The native management API read failed during enrollment preflight, so the active workflow was neither changed nor verified. Reconcile only the five URLs via the approved API, preserving execution snapshots, then verify the published definition before claiming live migration.
+
+## Historical IP workaround
+
+
 18606 returned EAI_AGAIN before connecting to spi-triage.automation.svc.
 Read-only probes from the n8n Pod confirmed intermittent CoreDNS timeouts and
 5–10s libc lookups. Broader DNS/network recovery is NOT claimed.
@@ -17,3 +24,5 @@ no occupied worker/n8n Pod replacement is required. Native enrollment changes on
 five URL parameters through the authenticated API, retaining credentials, graph,
 settings, static/pin data and immutable execution snapshots. No historical replay
 or paid probe. Later worker image rollout still requires NEW natural drain proof.
+
+Enrollment preflight subsequently reached the n8n main container directly using the existing management key in memory. `/healthz` returned 200, but an authenticated GET to `/api/v1/workflows?limit=1` returned 404 even on loopback. This is not evidence that the five SPI endpoints failed or that the key needs rotation. No mutation, replay, database edit or workflow activation was attempted. Verify the supported management route and its availability on the installed instance before updating the published workflow.

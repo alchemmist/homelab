@@ -1,4 +1,8 @@
-"""Conservative gate for a single-node IdP; reserves existing OTel plan headroom."""
+"""Conservative gate for a single-node IdP; reserves existing OTel plan headroom.
+
+The budget is 1792 MiB app requests, 2304 MiB outstanding OTel
+envelope, 2048 MiB host reserve.
+"""
 
 import json
 import os
@@ -52,7 +56,6 @@ if (
 ):
     message = "Node is not healthy/schedulable"
     raise SystemExit(message)
-# 1792 MiB app requests, 2304 MiB outstanding OTel envelope, 2048 MiB host reserve.
 if available < (1792 + 2304 + 2048) * 1024**2 or free < (1792 + 2304) * 1024**2:
     message = "Insufficient memory for identity staging and reserved OTel budget"
     raise SystemExit(message)

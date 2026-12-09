@@ -63,7 +63,11 @@ def _subjects(value: object) -> list[Object]:
 def _rbac_parts(
     namespace: str, objects: list[Object]
 ) -> tuple[dict[RoleKey, list[Rule]], list[tuple[str, str | None, str, Object]]]:
-    """First pass: validate each object, then split observed roles from bindings."""
+    """First pass: validate each object, then split observed roles from bindings.
+
+    Aggregated roles are keyed by their effective rules, not
+    by the ClusterRole's own rule list.
+    """
     roles: dict[RoleKey, list[Rule]] = {}
     bindings: list[tuple[str, str | None, str, Object]] = []
     for obj in objects:
@@ -83,12 +87,17 @@ def _rbac_parts(
             key = kind, ns, name
             if key in roles:
                 raise ValueError(MSG_DUPLICATE_ROLE)
-            roles[key] = _rules(obj.get("rules", []))  # use effective rules for aggregated roles
+            roles[key] = _rules(obj.get("rules", []))
     return roles, bindings
 
 
 def _secret_verbs(name: str, rules: list[Rule]) -> set[str]:
-    """Reduce one role's rules to the mutation verbs granted on the pinned Secret."""
+    """Reduce one role's rules to the mutation verbs granted on the pinned Secret.
+
+    create and collection deletion are authorized without a
+    resource name, so name-bearing rules only narrow the
+    other verbs.
+    """
     verbs: set[str] = set()
     for rule in rules:
         if not {"", "*"}.intersection(_strlist(rule.get("apiGroups", []))) or not {
@@ -104,7 +113,6 @@ def _secret_verbs(name: str, rules: list[Rule]) -> set[str]:
             if "*" in _strlist(rule["verbs"])
             else MUTATIONS.intersection(_strlist(rule["verbs"]))
         )
-        # create and collection deletion are authorized without a resource name.
         verbs.update(allowed - {"create", "deletecollection"} if names else allowed)
     return verbs
 

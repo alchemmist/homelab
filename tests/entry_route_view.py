@@ -10,16 +10,19 @@ needed anywhere.
 
 This module is test-only support. It carries no product logic, reads no cluster or
 network state, and is never imported by an adapter, the route CLI or a manifest.
+
+Doc is a rendered document section, Traefik section entry or
+container: an arbitrarily nested YAML mapping whose leaves are
+strings, numbers, bools or nested mappings. Section is one composed
+Traefik section, e.g. ``http.routers`` or ``http.services``, keyed
+by the resource name; ``compose`` already rejected any empty or
+non-mapping entry.
 """
 
 from typing import cast
 
-# A rendered document section, Traefik section entry or container: an arbitrarily
-# nested YAML mapping whose leaves are strings, numbers, bools or nested mappings.
 Doc = dict[str, "Doc | object"]
 
-# One composed Traefik section, e.g. ``http.routers`` or ``http.services``, keyed by
-# the resource name. ``compose`` already rejected any empty or non-mapping entry.
 Section = dict[str, Doc]
 
 

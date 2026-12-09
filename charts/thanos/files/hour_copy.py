@@ -307,13 +307,17 @@ def hashes(root: Path) -> dict[str, Digest]:
 
 
 def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block] | None:
-    """Return (uid, meta bytes, metadata) for one publishable hourly block, or None to skip."""
+    """Return (uid, meta bytes, metadata) for one publishable hourly block, or None to skip.
+
+    A block already compacted into a larger local block is never
+    recreated, and unfinished uploads are skipped.
+    """
     uid = prefix.rstrip("/")
     if not ULID.fullmatch(uid):
         return None
     meta = bucket.read(prefix + "meta.json", absent=True)
     if meta is None:
-        return None  # unfinished upload
+        return None
     m = json_row(meta)
     if m["ulid"] != uid:
         msg = "ULID mismatch"
@@ -327,7 +331,6 @@ def eligible(bucket: Bucket, prefix: str, dest: Path) -> tuple[str, bytes, Block
     marked = bucket.read(prefix + "deletion-mark.json", method="HEAD", absent=True)
     if marked is not None or (dest / uid / "deletion-mark.json").exists():
         return None
-    # Don't recreate an input already compacted into a larger local block.
     if (dest / uid).exists():
         return uid, meta, m
     compacted = any(
@@ -387,11 +390,15 @@ def stage_block(bucket: Bucket, prefix: str, stage: Path, rel: dict[str, int]) -
 
 
 def publish(stage: Path, target: Path, dest: Path, expected: dict[str, Digest]) -> None:
-    """Compare hashes, fsync staging, then renameat2 with RENAME_NOREPLACE."""
+    """Compare hashes, fsync staging, then renameat2 with RENAME_NOREPLACE.
+
+    Staging directory entries are persisted before the block is made
+    visible, and publication is a Linux renameat2(RENAME_NOREPLACE):
+    atomic, never overwriting an existing block.
+    """
     if hashes(stage) != expected:
         message = "block changed during copy"
         raise OSError(message)
-    # Persist staging directory entries before making the block visible.
     for sub in (stage / "chunks", stage):
         _fsync_dir(sub)
     if target.exists():
@@ -399,7 +406,6 @@ def publish(stage: Path, target: Path, dest: Path, expected: dict[str, Digest]) 
             message = "existing block differs; refusing replacement"
             raise OSError(message)
         return
-    # Linux renameat2(RENAME_NOREPLACE): atomic publication, never overwrite.
     libc = ctypes.CDLL(None, use_errno=True)
     args = (AT_FDCWD, os.fsencode(stage), AT_FDCWD, os.fsencode(target), RENAME_NOREPLACE)
     if libc.renameat2(*args) != 0:
@@ -408,8 +414,11 @@ def publish(stage: Path, target: Path, dest: Path, expected: dict[str, Digest]) 
 
 
 def record_receipt(dest: Path, uid: str, meta: bytes, expected: dict[str, Digest]) -> None:
-    """Hard-link an immutable receipt, refusing one that contradicts an earlier copy."""
-    # Retain proof even when the local compactor replaces this exact block.
+    """Hard-link an immutable receipt, refusing one that contradicts an earlier copy.
+
+    Proof is retained even when the local compactor later replaces
+    this exact block.
+    """
     receipts = dest / ".tier-receipts"
     receipts.mkdir(exist_ok=True)
     receipt = receipts / uid

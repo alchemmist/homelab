@@ -1,4 +1,8 @@
-"""Tests for the Authentik automation role."""
+"""Tests for the Authentik automation role.
+
+BOOTSTRAP_CREDENTIAL and friends are dummy fixture values used
+by the offline contract checks, not real secrets.
+"""
 
 import ast
 import contextlib
@@ -15,7 +19,6 @@ from urllib.parse import parse_qs
 
 import pytest
 
-# Dummy fixture values used by the offline contract checks; not real secrets.
 BOOTSTRAP_CREDENTIAL = "unit-machine-token"
 PREVIOUS_CREDENTIAL = "unit-old-token"
 SIGNING_KEY = "unit-signing-key"
@@ -54,11 +57,14 @@ class Fake:
         path: str,
         data: "dict[str, object] | None" = None,
     ) -> object:
-        """Serve a fake Authentik API call from the in-memory fixtures."""
+        """Serve a fake Authentik API call from the in-memory fixtures.
+
+        Paths like "tokens/<pk>/view_key/" have more than two
+        segments.
+        """
         del token
         endpoint, _, query = path.partition("?")
         parts = endpoint.strip("/").split("/")
-        # Paths like "tokens/<pk>/view_key/" have more than two segments.
         id_path_depth = 2
         if method != "GET":
             self.writes.append((method, path, data))
@@ -101,13 +107,16 @@ class Fake:
         parts: "list[str]",
         data: "dict[str, object] | None",
     ) -> "dict[str, object]":
-        """Create one row; machine data always carries the reviewed defaults."""
+        """Create one row; machine data always carries the reviewed defaults.
+
+        The fake group rows always carry their member-list
+        under "users".
+        """
         payload = cast("dict[str, object]", data)
         if parts[1] == "groups":
             row: dict[str, object] = dict(pk="group-machine", users=[], **payload)
         elif parts[1] == "users":
             row = dict(pk=7, uuid="machine-uuid", is_superuser=True, **payload)
-            # The fake group rows always carry their member-list under "users".
             cast("list[object]", self.groups[0]["users"]).append(row["pk"])
         else:
             row = dict(payload)

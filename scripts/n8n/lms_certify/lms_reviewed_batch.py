@@ -1,4 +1,11 @@
-"""Explicitly reviewed stdin contracts; source strings are fault probes, not solutions."""
+"""Explicitly reviewed stdin contracts; source strings are fault probes, not solutions.
+
+Data after the sentinel must not be printed for the three
+reviewed loop contracts. A no-input exercise has a singleton
+input domain: the three invented stdin cases cannot add
+coverage, so compare the entire output, then run fault
+probes.
+"""
 
 SPECS = {
     "conditionals/echo-2": (
@@ -184,7 +191,6 @@ ORACLE_JS = r"""
  }
 """
 
-# Three reviewed loop contracts. Data after the sentinel must not be printed.
 for slug, contract, stop, wrong_stop, alternate in [
     ("numbers-to-zero", "until_zero", "int(s)==0", "int(s)<=0", "int(s)==1"),
     (
@@ -402,8 +408,6 @@ ORACLE_JS += r"""
  }
 """
 
-# A no-input exercise has a singleton input domain. Three invented stdin
-# cases cannot add coverage; compare the entire output, then run fault probes.
 NOINPUT = {
     "environment-intro/hello-world": (
         "Привет, Мир!",

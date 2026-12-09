@@ -14,6 +14,18 @@ Prometheus textfile metrics:
   never authenticate and carrier NAT duplicates never inflate the number.
 * socrat_vpn_client_active{email=...} - per-account activity so individual
   clients can be inspected without ssh.
+
+PRIVATE_172_LOW/PRIVATE_172_HIGH are the fourth-octet bounds of the
+172.16.0.0/12 private block. IGNORED_PEER_PREFIXES are the peer
+prefixes the collector never counts: loopback, the 0.0.0.0/8 corner,
+and the private ranges not covered by that 172.16.0.0/12 check.
+IPV4_MAPPED_PREFIX is how ss shows an IPv4 peer reached over an IPv6
+socket. The state and metric files are world-readable because
+node_exporter runs as another user (PUBLIC_READABLE_MODE).
+FALLBACK_MARKER is latched by the failover role while the VPS serves
+traffic through the fallback path. The xray expvar endpoint and the
+3x-ui database (DEFAULT_METRICS_URL/DEFAULT_XUI_DB) are both local to
+this host.
 """
 
 import argparse
@@ -28,19 +40,12 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import cast
 
-# Fourth-octet bounds of the 172.16.0.0/12 private block.
 PRIVATE_172_LOW = 16
 PRIVATE_172_HIGH = 31
-# Peer prefixes the collector never counts: loopback, the 0.0.0.0/8 corner, and
-# the private ranges not covered by the 172.16.0.0/12 check below.
 IGNORED_PEER_PREFIXES = ("10.", "127.", "192.168.", "0.")
-# ss shows an IPv4 peer reached over an IPv6 socket with this prefix.
 IPV4_MAPPED_PREFIX = "::ffff:"
-# The state and metric files are world-readable: node_exporter runs as another user.
 PUBLIC_READABLE_MODE = 0o644
-# Latched by the failover role while the VPS serves traffic through the fallback path.
 FALLBACK_MARKER = "/var/lib/homelab-vpn-failover/active"
-# xray expvar endpoint and the 3x-ui database, both local to this host.
 DEFAULT_METRICS_URL = "http://127.0.0.1:11112/debug/vars"
 DEFAULT_XUI_DB = "/etc/x-ui/x-ui.db"
 

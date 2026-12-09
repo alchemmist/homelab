@@ -1,4 +1,11 @@
-"""Human evidence navigation and snapshots, no live observability or inference."""
+"""Human evidence navigation and snapshots, no live observability or inference.
+
+The fair budget spreads twelve artifacts under the reviewed 360k
+ceiling. Spool permission pins: the tight fsgroup mode stays, a
+world-open mode is rejected as-is instead of being silently repaired,
+and group+world bits must be absent after repair. The telemetry probe
+window is bounded: a failed legend probe adds no live calls.
+"""
 
 import json
 import os
@@ -26,16 +33,11 @@ from graph_contract import GraphError
 from telemetry import TelemetryCollector, grafana_explore_url
 from test_triage import event
 
-# The fair budget spreads twelve artifacts under the reviewed 360k ceiling.
 FAIR_LOG_ARTIFACTS = 12
 FAIR_STORED_CHAR_CAP = 360000
-# Spool permission pins: the tight fsgroup mode stays, a world-open mode is
-# rejected as-is instead of being silently repaired, and group+world bits must
-# be absent after repair.
 TIGHT_SPOOL_MODE = 0o770
 OPEN_SPOOL_MODE = 0o777
 GROUP_WORLD_BITS = 0o77
-# A bounded telemetry probe window: a failed legend probe adds no live calls.
 MAX_TELEMETRY_REQUESTS = 10
 
 
@@ -135,9 +137,12 @@ class NavigationTests(unittest.TestCase):
 
 
 class PrivateSpoolTests(unittest.TestCase):
-    """Tests for the private graph spool permissions and window links."""
+    """Tests for the private graph spool permissions and window links.
 
-    # Declared at class level so the shared GraphEvidenceTests fixtures type-check.
+    The fixture attributes are declared at class level so the shared
+    GraphEvidenceTests fixtures type-check.
+    """
+
     event: dict[str, object]
     raw: bytes
     client: Mock

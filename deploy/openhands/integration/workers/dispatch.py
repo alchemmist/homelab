@@ -64,7 +64,11 @@ def _ensure_profile(prof: str, llm: str) -> dict[str, str]:
 
 
 def main() -> None:
-    """Test behavior for main."""
+    """Test behavior for main.
+
+    One active lane per campaign; a queued assignment is
+    preferred over model contention.
+    """
     mode = sys.argv[1]
     parent = Q
     if mode != "qa":
@@ -92,7 +96,6 @@ def main() -> None:
     existing = next((x for x in items if x["lane"] == lane), None)
     if existing:
         return
-    # One active lane per campaign. Prefer a queued assignment over model contention.
     if sum(s in ("running", "idle", "waiting_for_confirmation") for s in statuses.values()) >= 1:
         msg = "Capacity in use: poll existing children, do not duplicate"
         raise RuntimeError(msg)

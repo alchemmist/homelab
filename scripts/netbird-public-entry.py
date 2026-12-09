@@ -22,6 +22,14 @@ TLS = "netbird-pilot-tls"
 
 
 def manifests():
+    """Render the scoped entry manifests.
+
+    Only management HTTP Services (no NodePort, UDP/STUN,
+    runtime secret exposure); only the established forwarder
+    pods in identity may enter management/dashboard HTTP,
+    retaining kubelet/loopback probe paths, not arbitrary
+    cluster pods.
+    """
     c = {"management_fqdn": HOST, "ingress_class": "traefik", "tls_secret_name": TLS}
     docs = nb.edge_manifests(c)
     for d in docs:
@@ -38,7 +46,6 @@ def manifests():
                 for path in rule["http"]["paths"]:
                     service = path["backend"]["service"]
                     service["name"] = names[service["name"]]
-    # Only management HTTP Services: no NodePort, UDP/STUN, runtime secret exposure.
     for app in ["server", "dashboard"]:
         docs.append(
             {
@@ -63,8 +70,6 @@ def manifests():
             },
         }
     )
-    # Only these forwarder pods in identity may enter management/dashboard HTTP.
-    # Retain the established kubelet/loopback probe paths, not arbitrary cluster pods.
     sources = [
         {"ipBlock": {"cidr": cidr}} for cidr in ["192.168.0.23/32", "10.42.2.0/32", "10.42.2.1/32"]
     ]

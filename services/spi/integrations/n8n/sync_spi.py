@@ -12,6 +12,7 @@ from n8n_api import BASE, CONFIG, api
 
 
 def render(template: dict[str, object], mapping: dict[str, object]) -> dict[str, object]:
+    """Deep-copy the workflow and splice the reviewed credential mapping."""
     w = copy.deepcopy(template)
     aliases = {
         "SPI_WORKER_CREDENTIAL_ID": "worker",
@@ -30,11 +31,14 @@ def render(template: dict[str, object], mapping: dict[str, object]) -> dict[str,
 
 
 def sync(relative: str) -> dict[str, object]:
+    """Sync one rendered workflow, searching every page before identity.
+
+    SPI triage must never be recreated when its original
+    workflow is missing or renamed.
+    """
     mapping = json.loads((CONFIG / "spi-credentials.json").read_text())
     template = json.loads((BASE / relative).read_text())
     w = render(template, mapping)
-    # Search every page before resolving identity. SPI triage must never be
-    # recreated when its original workflow is missing or renamed.
     matches: list[dict[str, object]] = []
     cursor = None
     seen = set()
@@ -60,11 +64,14 @@ def sync(relative: str) -> dict[str, object]:
     if matches and matches[0]["active"]:
         msg = "Deactivate explicitly before syncing"
         raise RuntimeError(msg)
-    result = cast("dict[str, object]", api(
-        "PUT" if matches else "POST",
-        "workflows/" + cast("str", matches[0]["id"]) if matches else "workflows",
-        {k: w[k] for k in ["name", "nodes", "connections", "settings"]},
-    ))
+    result = cast(
+        "dict[str, object]",
+        api(
+            "PUT" if matches else "POST",
+            "workflows/" + cast("str", matches[0]["id"]) if matches else "workflows",
+            {k: w[k] for k in ["name", "nodes", "connections", "settings"]},
+        ),
+    )
     print("Workflow synced inactive:", result["id"], result["name"])
     return result
 

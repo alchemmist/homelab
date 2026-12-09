@@ -1,4 +1,11 @@
-"""Offline graph renderer contract: caching, single-flight, and gateway auth."""
+"""Offline graph renderer contract: caching, single-flight, and gateway auth.
+
+Gateway route stakes — auth failures, rejects and successes are pinned
+by code. The primary budget for a realistic telegram render is fifteen
+seconds. An invalid upstream response is never cached: every retry
+re-renders. The cache entry lives one hour; a probe past that bound
+must re-fetch.
+"""
 
 import hashlib
 import http.client
@@ -39,15 +46,11 @@ class Transport(Protocol):
         ...
 
 
-# Gateway route stakes: auth failures, rejects and successes are pinned by code.
 AUTH_FAILURE_STATUS = 401
 CONTRACT_REJECT_STATUS = 422
 RENDER_OK_STATUS = 200
-# The primary budget for a realistic telegram render is fifteen seconds.
 TELEGRAM_PRIMARY_BUDGET_SECONDS = 15
-# An invalid upstream response is never cached: every retry re-renders.
 INVALID_RENDER_ATTEMPTS = 2
-# The cache entry lives one hour; a probe past that bound must re-fetch.
 HOUR_CACHE_EXPIRY_MARK = 3601
 
 
@@ -253,7 +256,7 @@ class RendererTests(unittest.TestCase):
             assert body == self.raw
             assert headers["X-Graph-Mode"] == "onset"
             assert headers["X-Render-Digest"] == self.request["digest"]
-            assert len(self.calls) == 1  # second graph isn't the primary
+            assert len(self.calls) == 1
             assert (
                 post("Bearer test-tg", canonical({**primary, "labels": {}}), "/v1/primary")[0]
                 == CONTRACT_REJECT_STATUS
@@ -279,7 +282,7 @@ class RendererTests(unittest.TestCase):
 
         def slow(_path: object, seconds: float) -> tuple[int, str, bytes]:
             budgets.append(seconds)
-            now[0] += 4.5  # deterministic clock, no slow sleep or production I/O
+            now[0] += 4.5
             return 200, "image/png", self.raw
 
         engine = self.renderer(transport=slow, clock=lambda: now[0])

@@ -20,6 +20,11 @@ ENTRANCES = ("109.173.40.247", "109.120.141.60")
 
 
 def probe(address, timeout=6, grpc_module=None):
+    """Probe the reviewed entrance with a bounded timeout.
+
+    The request side is kept open without yielding a message; the
+    stream is never half-closed.
+    """
     if address not in ENTRANCES or not 1 <= timeout <= 10:
         msg = "approved entrance and bounded timeout required"
         raise ValueError(msg)
@@ -31,7 +36,6 @@ def probe(address, timeout=6, grpc_module=None):
     stop = threading.Event()
 
     def requests() -> Iterator[bytes]:
-        # Keep the request side open WITHOUT yielding a message; do not half-close.
         stop.wait(timeout + 1)
         yield from ()
 

@@ -35,10 +35,13 @@ class HarborGitopsRuntimeTests(unittest.TestCase):
         assert self.render() == self.render()
 
     def test_runtime_credentials_not_generated(self) -> None:
-        """Render only the deterministic Trivy config secret and no runtime keys."""
+        """Render only the deterministic Trivy config secret and no runtime keys.
+
+        Trivy's connection config is deterministic, not a
+        generated runtime key.
+        """
         resources = list(yaml.safe_load_all(self.render()))
         secrets = {r["metadata"]["name"] for r in resources if r and r["kind"] == "Secret"}
-        # Trivy's connection config is deterministic, not a generated runtime key.
         assert secrets == {"harbor-trivy"}
 
     def test_home_ingress_disables_request_body_deadline_preserving_arguments(

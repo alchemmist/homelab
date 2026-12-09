@@ -117,9 +117,13 @@ class AdmissionTests(unittest.TestCase):
         cast("Mock", m.http.request).assert_not_called()
 
     def test_local_compressible_and_incompressible_before_http(self) -> None:
-        """Verify local sizing of compressible and incompressible content."""
+        """Verify local sizing of compressible and incompressible content.
+
+        The local validation image exercises the native path; the host
+        remains optional.
+        """
         if os.environ.get("SPI_TOKEN_ACCOUNTING_MODE") != "local-qwen-v1":
-            return  # Local validation image exercises native path; host remains optional.
+            return
         h = Mock()
         h.request.return_value = {"choices": [{"message": {"content": json.dumps(GOOD)}}]}
         m = Model(h, "fake", store=self.store)
@@ -223,7 +227,10 @@ class AdmissionTests(unittest.TestCase):
         assert seen == []
 
     def test_legacy_partition_not_reinterpreted(self) -> None:
-        """Verify legacy partitions are not reinterpreted."""
+        """Verify legacy partitions are not reinterpreted.
+
+        The unbound legacy proof must be reviewed again.
+        """
         issues = [{"number": i} for i in range(25)]
         from core import digest
 
@@ -237,9 +244,7 @@ class AdmissionTests(unittest.TestCase):
         assert cast("list[dict[str, object]]", last["reviews"])[0]["ids"] == list(
             range(LEGACY_BATCH_LIMIT)
         )
-        assert (
-            review.call_count == LEGACY_REVIEW_ROUNDS
-        )  # Unbound legacy proof must be reviewed again.
+        assert review.call_count == LEGACY_REVIEW_ROUNDS
 
     def test_reset_delay_not_claim_backoff(self) -> None:
         """Verify result reset delay is not treated as claim backoff."""
@@ -356,14 +361,19 @@ class AdmissionTests(unittest.TestCase):
         assert data["tokens_remaining"] == RATE_TOKENS_REMAINING
 
     def test_local_proxy_modeled_precheck_and_settlement(self) -> None:
-        """Verify local proxy precheck and settlement accounting."""
+        """Verify local proxy precheck and settlement accounting.
+
+        Uses the actual installed 1.105.1 text estimator and reconciliation
+        semantics: pre-call checks current + raw chars//4 + explicit cap >
+        limit; success settles actual-reserved, errors without usage refund
+        fully. Floor-dominant raw whitespace survives trimming: two such
+        requests cannot overlap the local minute even when proxy refunds
+        to 1.
+        """
         if os.environ.get("SPI_TOKEN_ACCOUNTING_MODE") != "local-qwen-v1":
             return
         m = Model(Mock(), "fake", store=self.store)
         assert m.counter is not None
-        # Actual installed 1.105.1 text estimator and reconciliation semantics:
-        # pre-call checks current + raw chars//4 + explicit cap > limit;
-        # success settles actual-reserved, errors without usage refund fully.
         proxy_current = 0
         for i in range(ADMISSION_CYCLES):
             body = m.payload("test", {"text": "x" * 16000 + str(i)}, MATCH_SCHEMA)
@@ -380,8 +390,6 @@ class AdmissionTests(unittest.TestCase):
             actual = proxy if i == 0 else 1
             proxy_current += actual - proxy
             self.store.finish_llm(r, actual=actual, now=101 + i * 2)
-        # Floor-dominant raw whitespace survives trimming: two such requests
-        # cannot overlap the local minute even when proxy refunds to 1.
         body = m.payload("test", {"text": " " * 100000 + "x"}, REPORT_SCHEMA)
         cost = m.counter.reservation(body)
         whitespace_messages = cast("list[dict[str, object]]", body["messages"])

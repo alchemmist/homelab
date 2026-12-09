@@ -1,4 +1,10 @@
-"""Check the external-chart evidence for the file provider's verified Argo HTTPS upstream."""
+"""Check the external-chart evidence for the file provider's verified Argo HTTPS upstream.
+
+The pinned values digest, combined with the existing
+immutable chart digest, captures the exact inputs verified
+with --archive; an offline CI run cannot re-fetch the
+external chart.
+"""
 
 import argparse
 import hashlib
@@ -23,8 +29,6 @@ SERVER = "argo-cd-argocd-server"
 TRANSPORT = "argocd-verified-tls"
 SELECTOR = {"app.kubernetes.io/name": "argocd-server", "app.kubernetes.io/instance": "argo-cd"}
 VALUES = ROOT / "deploy/platform/argo-cd/values.yaml"
-# Together with the existing immutable chart digest, captures the exact inputs
-# verified with --archive; an offline CI run cannot re-fetch the external chart.
 VALUES_SHA256 = "69b6ddf77b6a7c52e8d6133679dd02ea509032642e006709d112154171702ddc"
 TRANSPORT_SPEC = {"serverName": HOST, "insecureSkipVerify": False}
 

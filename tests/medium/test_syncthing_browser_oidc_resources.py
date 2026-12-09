@@ -18,6 +18,9 @@ pins both halves of that claim:
 The last test pins the reasoning that made the change scheduling-neutral: every
 new request and limit stays at or below what these releases already permitted, so
 neither the Pod's effective request nor its ceiling moves.
+
+The oauth2-proxy owner renders into the shared identity
+namespace, not its own.
 """
 
 from __future__ import annotations
@@ -41,7 +44,6 @@ GUI_BRIDGE = "gui-bridge"
 POLICY = "policy"
 SIBLING_CHART = "charts/openhands"
 SIBLING_RELEASE = "openhands"
-# The oauth2-proxy owner renders into the shared identity namespace, not its own.
 SIBLING_NAMESPACE = "identity"
 
 
@@ -88,14 +90,17 @@ def ours(name: str) -> dict[str, Obj]:
 
 
 def sibling() -> Obj:
-    """Return the already-reviewed oauth2-proxy container from the openhands release."""
+    """Return the already-reviewed oauth2-proxy container from the openhands release.
+
+    The Application names this values file, and the chart fails
+    to render without it, so reading the sibling's bound uses
+    the same inputs production does.
+    """
     containers = pod_containers(
         SIBLING_CHART,
         SIBLING_RELEASE,
         SIBLING_NAMESPACE,
         f"{SIBLING_RELEASE}-oidc",
-        # The Application names this values file; the chart fails to render without
-        # it, so reading the sibling's bound uses the same inputs production does.
         (f"deploy/{SIBLING_RELEASE}/values.yaml",),
     )
     assert OAUTH2_PROXY in containers, sorted(containers)

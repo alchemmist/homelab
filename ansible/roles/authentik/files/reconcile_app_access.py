@@ -3,6 +3,10 @@
 
 Default plan is GET-only. Unknown/discovered apps get EMPTY, non-admitting groups.
 Native authorization is an explicit service contract, never inferred from a pod.
+
+Module type aliases: ``Row``/``ByName`` document that Authentik indexes these
+collections by name while a provider is addressed by pk, and ``Operation``
+holds reviewed bindings ordered by that same comparable primary key.
 """
 
 import argparse
@@ -25,9 +29,7 @@ from typing import Never, cast, override
 from app_iam import GROUP_MARKER, rows, validate_group
 
 Row = dict[str, object]
-# Authentik indexes these documents by name, but a provider is addressed by pk.
 ByName = dict[object, Row]
-# Reviewed bindings are ordered by the same comparable primary key.
 Operation = dict[str, object]
 WantedScope = dict[str, str]
 PROFILE_SCOPE_MAPPINGS = 2
@@ -132,9 +134,12 @@ def group_expression(aliases: Mapping[str, Sequence[str]]) -> str:
 
 
 def profile_expression(base_expression: str, aliases: Mapping[str, Sequence[str]]) -> str:
-    """Document the profile expression operation."""
-    # Only transform the reviewed upstream profile groups entry. Preserve all
-    # identity/avatar behavior and never mutate the global/default scope mapping.
+    """Rewrite only the reviewed profile "groups" entry of the base mapping.
+
+    Only transform the reviewed upstream profile groups entry: every other
+    identity/avatar behavior is preserved verbatim and the global/default scope
+    mapping is never mutated.
+    """
     old = '"groups": [group.name for group in request.user.groups.all()],'
     require(base_expression.count(old) == 1, "Unreviewed base profile mapping")
     return group_expression(aliases) + base_expression.replace(old, '"groups": names,')
@@ -185,7 +190,11 @@ def inventory(api: Reader) -> dict[str, list[Row]]:
 def _existing_admission_pks(
     bindings: list[dict[str, object]], admissible: set[object], slug: str
 ) -> set[object]:
-    """Verify each existing application binding and return the wired group PK set."""
+    """Verify each existing application binding and return the wired group PK set.
+
+    Existing exact human bindings are preserved: never broadened, adopted,
+    deleted or created by this generic reconciler.
+    """
     seen = set()
     for b in bindings:
         require(
@@ -201,8 +210,6 @@ def _existing_admission_pks(
             require(b["group"] not in seen, "Duplicate admission group")
             seen.add(b["group"])
         else:
-            # Existing exact human bindings are preserved, never broadened,
-            # adopted, deleted or created by this generic reconciler.
             require(b.get("user") is not None, "Empty admission binding")
     return seen
 
@@ -214,7 +221,11 @@ def _plan_scope_migration(
     slug: str,
     operations: list[Operation],
 ) -> None:
-    """Plan the reviewed per-app profile/groups scope migration for one service."""
+    """Plan the reviewed per-app profile/groups scope migration for one service.
+
+    Preserves ONLY the reviewed default scopes (plus already-migrated homelab-app
+    ones) on first migration; every other mapping stays wired to the provider.
+    """
     known = mappings
     default = known.get("authentik default OAuth Mapping: OpenID 'profile'")
     require(
@@ -253,7 +264,6 @@ def _plan_scope_migration(
     by_pk = {m["pk"]: m for m in known.values()}
     require(all(pk in by_pk for pk in pks), "Unknown provider scope")
     retained = [pk for pk in pks if by_pk[pk]["scope_name"] not in ("profile", "groups")]
-    # Preserve ONLY the reviewed default scopes on first migration.
     for pk in pks:
         m = by_pk[pk]
         if m["scope_name"] in ("profile", "groups"):
@@ -284,7 +294,12 @@ def _plan_scope_migration(
 def build_plan(
     state: Mapping[str, list[Row]], services: Mapping[str, Mapping[str, object]]
 ) -> dict[str, object]:
-    """Document the build plan operation."""
+    """Build the ordered access plan over the fresh inventory.
+
+    Validates ALL contracts before any write, including existing ANY-mode
+    bindings, and orders native scope claims BEFORE the group bindings that
+    would open admission: operations sort group → mapping → provider → binding.
+    """
     groups = unique(state["core/groups/"], "name")
     apps = unique(state["core/applications/"], "slug")
     providers = unique(state["providers/oauth2/"], "pk")
@@ -297,7 +312,6 @@ def build_plan(
             require(groups[name].get("children") == [], "App group has inherited children")
         else:
             operations.append({"kind": "group", "name": name})
-    # Validate ALL contracts before any write, including existing ANY bindings.
     for slug, service in services.items():
         active = [n for n, c in declared.items() if c["slug"] == slug and c["enabled"]]
         if not active:
@@ -330,7 +344,7 @@ def build_plan(
                 provider,
                 slug,
                 operations,
-            )  # Native claims must exist BEFORE group bindings open admission.
+            )
     order = {"group": 0, "mapping": 1, "provider": 2, "binding": 3}
     operations.sort(key=lambda op: order[text_view(op["kind"], "Unknown operation kind")])
     payload = {"services": services, "state": state, "operations": operations}
@@ -344,7 +358,14 @@ def execute(
     expected: str,
     receipt: Receipt,
 ) -> int:
-    """Document the execute operation."""
+    """Apply the confirmed plan against a re-read inventory, with receipts.
+
+    Refuses to start on any inventory/approval drift; when creating an extra
+    admission binding it compares live bindings against the in-memory state that
+    already accounts for the bindings created for this app during this run.
+    Afterward it re-inventory and proves idempotence, and that existing group
+    membership, apps and every original binding are unchanged (protected).
+    """
     reader = typing.cast("Reader", api)
     fresh = inventory(reader)
     plan = build_plan(fresh, services)
@@ -424,7 +445,6 @@ def execute(
             target = text_view(apps[op["slug"]]["pk"], "Unknown application")
             group = groups[op["group"]]["pk"]
             now = rows(reader, "policies/bindings/?target=" + target)
-            # Account for the bindings we have already created for this app.
             expected_bindings = [b for b in current["policies/bindings/"] if b["target"] == target]
             require(
                 sorted(now, key=lambda b: b["pk"])
@@ -456,13 +476,15 @@ def execute(
         receipt("events.json", events)
     after = inventory(reader)
     require(build_plan(after, services)["operations"] == [], "Reconciliation not idempotent")
-    # Existing group membership, apps and every original binding are protected.
     for path in ("core/groups/", "core/applications/", "policies/bindings/"):
         after_by = unique(after[path], "pk")
 
         def owned_fields(value: Row | None, path: str = path) -> object:
-            # ApplicationSerializer embeds a read-only provider_obj which changes
-            # when we update that provider's scopes; it is not an app write.
+            """Drop the embedded read-only provider_obj before comparing apps.
+
+            ApplicationSerializer embeds a read-only provider_obj which changes
+            when we update that provider's scopes; it is not an app write.
+            """
             if path == "core/applications/" and value is not None:
                 return {k: v for k, v in value.items() if k != "provider_obj"}
             return cast("object", value)

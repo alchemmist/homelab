@@ -47,9 +47,12 @@ def quantity(value: object) -> int:
 
 
 def requested_memory(pod: "dict[str, object]") -> int:
-    # Intentionally conservative: sum all init containers, including restartable
-    # sidecars, instead of underestimating their maximum concurrent startup usage.
-    """Sum every container's memory request, including init and restartable ones."""
+    """Sum every container's memory request, including init and restartable ones.
+
+    Intentionally conservative: all init containers, including
+    restartable sidecars, are summed instead of underestimating
+    their maximum concurrent startup usage.
+    """
     spec = _g(pod["spec"])
     containers = [
         *cast("list[dict[str, object]]", spec.get("containers", [])),
@@ -84,7 +87,11 @@ def ssh(policy: "dict[str, object]", node: str, command: str) -> str:
 
 
 def collect(policy: "dict[str, object]") -> object:
-    """Collect the read-only per-node capacity inventory."""
+    """Collect the read-only per-node capacity inventory.
+
+    Pod specs are retrieved remotely, but only per-node aggregate
+    reservations are emitted.
+    """
     import shlex
 
     hosts = {
@@ -93,7 +100,6 @@ def collect(policy: "dict[str, object]") -> object:
     }
     kube = "env K3S_CONFIG_FILE=/dev/null kubectl --kubeconfig /etc/rancher/k3s/k3s.yaml "
     nodes = json.loads(ssh(policy, "socrat-0", kube + "get nodes -o json"))
-    # Retrieve pod specs remotely, but only emit per-node aggregate reservations.
     pods = json.loads(ssh(policy, "socrat-0", kube + "get pods -A -o json"))
     for node in nodes["items"]:
         name = node["metadata"]["name"]

@@ -1,4 +1,9 @@
-"""Back up the Authentik database and related secrets via kubectl."""
+"""Back up the Authentik database and related secrets via kubectl.
+
+The active CNPG primary is resolved on each run — the retained
+legacy PVC is never dumped — and the machine-identity journal and
+guarded rollback credentials are included when present.
+"""
 
 import json
 import os
@@ -13,7 +18,6 @@ root = Path.home() / ".cache/homelab-authentik"
 k = ["kubectl", "--kubeconfig", "/etc/rancher/k3s/k3s.yaml", "-n", "identity"]
 with tempfile.TemporaryDirectory(dir=root) as work:
     p = Path(work)
-    # Resolve the active CNPG primary on each run; never dump the retained legacy PVC.
     pg = [*k[:-1], "postgres"]
     primary = subprocess.check_output(
         [
@@ -71,7 +75,6 @@ with tempfile.TemporaryDirectory(dir=root) as work:
             "account-mappings.json",
         ]:
             tar.add(root / name, arcname=name)
-        # Include machine-identity journal and guarded rollback credentials when present.
         for extra in [
             root / "automation-api.json",
             root / "monori-client-secret",

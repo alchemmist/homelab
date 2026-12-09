@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Create one schema-only Kuma service account; leave all existing DB passwords untouched."""
+"""Create one schema-only Kuma service account; leave all existing DB passwords untouched.
+
+The new account is validated independently, without exposing its
+password in argv.
+"""
 
 import argparse
 import base64
@@ -188,7 +192,6 @@ def main() -> None:
                 "--patch-file=/dev/stdin",
                 stdin_text=json.dumps(patch),
             )
-            # Validate the NEW account independently without exposing its password in argv.
             k(
                 "exec",
                 "-i",

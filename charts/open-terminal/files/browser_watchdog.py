@@ -21,8 +21,11 @@ class JsonFormatter(logging.Formatter):
 
     @override
     def format(self, record: logging.LogRecord) -> str:
-        """Render a log record as JSON, omitting exception text."""
-        # Do not render exception text/tracebacks: they can contain process arguments.
+        """Render a log record as JSON, omitting exception text.
+
+        Exception text and tracebacks are never rendered: they can
+        contain process arguments.
+        """
         event = getattr(record, "event", "watchdog_error")
         result = {
             "ts": datetime.now(UTC).isoformat().replace("+00:00", "Z"),
@@ -94,10 +97,13 @@ def is_test_browser(process: Process) -> bool:
 
 
 def signal_process(identity: ProcessIdentity, sig: int) -> bool:
-    """Signal one process through its pidfd after revalidating the identity."""
+    """Signal one process through its pidfd after revalidating the identity.
+
+    The deployment host always exposes the Linux-only pidfd
+    syscalls; the optional-attribute lookup keeps strict mypy on
+    other platforms.
+    """
     pid, start = identity
-    # The deployment host always exposes the Linux-only pidfd syscalls;
-    # the optional-attribute lookup keeps strict mypy on other platforms.
     try:
         open_pidfd = getattr(os, "pidfd_open", None)
         if open_pidfd is None:

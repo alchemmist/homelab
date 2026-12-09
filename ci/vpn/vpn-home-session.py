@@ -214,8 +214,12 @@ def add_udp_probe(
     original: dict[str, object],
     endpoint: str,
 ) -> None:
-    """Add the owned userspace WireGuard probe binding when requested."""
-    # S607: the reviewed host wireguard key tools on fixed operands.
+    """Add the owned userspace WireGuard probe binding when requested.
+
+    Uses the reviewed host wireguard key tools on fixed
+    operands for both the private key and the pubkey
+    derivation for the probe peer.
+    """
     private = subprocess.check_output(["wg", "genkey"], text=True).strip()
     public = subprocess.check_output(["wg", "pubkey"], input=private + "\n", text=True).strip()
     context["client"].update(privateKey=private, publicKey=public, allowedIPsByInbound={})
@@ -232,7 +236,6 @@ def add_udp_probe(
             str(rows[port]["id"])
         ] = [candidate]
         context["inbound_ids"].append(rows[port]["id"])
-        # S607: the reviewed host wireguard pubkey derivation for the probe peer.
         server_public = subprocess.check_output(
             ["wg", "pubkey"], input=cast("str", server["secretKey"]) + "\n", text=True
         ).strip()

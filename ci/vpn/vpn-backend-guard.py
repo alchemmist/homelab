@@ -124,7 +124,13 @@ def expected() -> list[dict[str, object]]:
 
 
 def validate(objects: list[dict[str, object]]) -> None:
-    """Require the observed table to contain exactly this owner's reviewed rules."""
+    """Require the observed table to contain exactly this owner's reviewed rules.
+
+    NetBird inserts one exact private-interface accept into the
+    input hook chains: it cannot match eth0 and is redundant with
+    this chain's accept policy, so it is preserved while allowing no
+    other foreign rule, duplicate, interface or verdict.
+    """
     data = stable(objects)
     if not isinstance(data, list):
         reason = "Unexpected nftables objects projection"
@@ -135,9 +141,6 @@ def validate(objects: list[dict[str, object]]) -> None:
             if comment not in (None, OWNER):
                 msg = "Foreign table owner"
                 raise ValueError(msg)
-    # NetBird inserts this exact private-interface accept into input hook chains.
-    # It cannot match eth0 and is redundant with this chain's accept policy.
-    # Preserve it; allow no other foreign rule, duplicate, interface or verdict.
     private_allow = {
         "rule": {
             "family": "inet",

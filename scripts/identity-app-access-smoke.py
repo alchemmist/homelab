@@ -153,11 +153,14 @@ def _evaluate(context: _FixtureContext, name: str) -> object:
 
 
 def _admitted(context: _FixtureContext, group_pk: object) -> list[str]:
-    """List app slugs whose ANY-lane binds exactly this group."""
+    """List app slugs whose ANY-lane binds exactly this group.
+
+    The test guarantees only the simple ANY group lanes in
+    this inventory.
+    """
     slugs = []
     for app in context.apps:
         subset = [b for b in context.bindings if b["target"] == app["pk"]]
-        # Test guarantees only the simple ANY group lanes in this inventory.
         if not subset:
             msg = "Application must keep at least one binding"
             raise RuntimeError(msg)
@@ -194,7 +197,11 @@ def _verify_projected(
 
 
 def _run_cases(context: _FixtureContext) -> None:
-    """Walk every mapping case, recording the verified receipt at the end."""
+    """Walk every mapping case, recording the verified receipt at the end.
+
+    Projection aliases exist only in this client's token,
+    never in IdP membership.
+    """
     cases = [
         (
             "app-litellm-user",
@@ -248,7 +255,6 @@ def _run_cases(context: _FixtureContext) -> None:
             raise RuntimeError(msg)
         actual = cast("dict[str, object]", _evaluate(context, mapping))
         _verify_projected(actual, slug, expected, context.fixture["uuid"])
-        # Projection aliases exist only in this client's token, not in IdP membership.
         if _check_fixture(context)["groups"] != [group_pk]:
             msg = "Fixture membership must not drift away from the single group"
             raise RuntimeError(msg)

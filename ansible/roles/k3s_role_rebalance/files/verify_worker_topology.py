@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
 try:
     from etcd_members import require_members
-except ImportError:  # sibling helper not importable (e.g. unit tests)
+except ImportError:
 
     def require_members(members: object, names: object) -> None:
         """Refuse unless members is exactly names with no learner members."""

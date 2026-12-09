@@ -1,4 +1,8 @@
-"""Check a local v3.7.19 /api/rawdata sample; never query a controller or app."""
+"""Check a local v3.7.19 /api/rawdata sample; never query a controller or app.
+
+INTERNAL contains only loopback management objects from the
+disposable v3.7.19 invocation.
+"""
 
 import argparse
 import json
@@ -8,7 +12,6 @@ OWNERS = {
     "blog": ("blog-www", "blog-native", "www.alchemmist.xyz", "blog"),
     "monori": ("monori-frontend", "monori-frontend", "monori.alchemmist.xyz", "monori"),
 }
-# Only loopback management objects from the disposable v3.7.19 invocation.
 INTERNAL = {
     "routers": {"api@internal", "dashboard@internal"},
     "services": {"api@internal", "dashboard@internal", "noop@internal"},

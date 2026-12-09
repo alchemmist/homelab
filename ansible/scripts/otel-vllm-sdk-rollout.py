@@ -3,6 +3,7 @@
 Requires early-bootstrap, privacy, same-instance renewal and backend receipts.
 Preserves long-request drain, requires observed idle running/waiting gauges,
 never kills draining pods, never reduces retention or edits application keys.
+The _JSON alias denotes a decoded Kubernetes/JSON document node.
 """
 
 import argparse
@@ -26,7 +27,6 @@ BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 ENDPOINT = "https://10.250.0.3:44318/v1/traces"
 
-# A decoded Kubernetes/JSON document node.
 type _JSON = dict[str, object]
 
 
@@ -40,9 +40,7 @@ def source_data() -> dict[str, str]:
     """Return the pinned privacy-guard and sitecustomize source texts keyed by filename."""
     return {
         "source_privacy.py": (ROOT / "scripts/otel-sdk-source-privacy.py").read_text(),
-        "sitecustomize.py": (
-            ROOT / "deploy/monitoring/otel/vllm-sitecustomize.py"
-        ).read_text(),
+        "sitecustomize.py": (ROOT / "deploy/monitoring/otel/vllm-sitecustomize.py").read_text(),
     }
 
 
@@ -50,9 +48,7 @@ def source_configmap_name() -> str:
     """Return the content-addressed ConfigMap name for the pinned SDK sources."""
     return (
         "vllm-otel-source-"
-        + hashlib.sha256(
-            json.dumps(source_data(), sort_keys=True).encode()
-        ).hexdigest()[:16]
+        + hashlib.sha256(json.dumps(source_data(), sort_keys=True).encode()).hexdigest()[:16]
     )
 
 
@@ -81,9 +77,7 @@ def sdk_environment() -> dict[str, str]:
 
 def trace_arguments(original: list[str]) -> list[str]:
     """Return deployment args with exactly the pinned native traces endpoint appended."""
-    flags = [
-        i for i, arg in enumerate(original) if arg.startswith("--otlp-traces-endpoint")
-    ]
+    flags = [i for i, arg in enumerate(original) if arg.startswith("--otlp-traces-endpoint")]
     if flags:
         if len(flags) != 1 or original[flags[0] : flags[0] + 2] != [
             "--otlp-traces-endpoint",
@@ -100,9 +94,7 @@ def renewal_gate_passed(renewal: _JSON) -> bool:
     return bool(
         renewal["sameInstanceSameExporterNativeLeafRenewalVerified"]
         and len(cast("list[object]", renewal["backend"])) == 2
-        and all(
-            cast("bool", x["success"]) for x in cast("list[_JSON]", renewal["backend"])
-        )
+        and all(cast("bool", x["success"]) for x in cast("list[_JSON]", renewal["backend"]))
     )
 
 
@@ -118,15 +110,11 @@ def source_gate_passed(security: _JSON, bootstrap: _JSON) -> bool:
     )
 
 
-def require_healthy_baseline(
-    deployment: _JSON, container: _JSON, security: _JSON
-) -> None:
+def require_healthy_baseline(deployment: _JSON, container: _JSON, security: _JSON) -> None:
     """Fail unless the live vLLM runtime is the pinned single healthy replica."""
     if (
         cast("str", container["image"]).split("@")[-1]
-        != cast("str", cast("_JSON", security["installedRuntime"])["image"]).split("@")[
-            -1
-        ]
+        != cast("str", cast("_JSON", security["installedRuntime"])["image"]).split("@")[-1]
     ):
         msg = "Pinned runtime image differs from tested SDK image"
         raise ValueError(msg)
@@ -152,9 +140,7 @@ def require_no_volume_conflicts(
     deployment: _JSON, container: _JSON, desired: tuple[list[_JSON], list[_JSON]]
 ) -> None:
     """Fail if an existing volume or mount would conflict with the SDK additions."""
-    spec = cast(
-        "_JSON", cast("_JSON", cast("_JSON", deployment["spec"])["template"])["spec"]
-    )
+    spec = cast("_JSON", cast("_JSON", cast("_JSON", deployment["spec"])["template"])["spec"])
     pairs: list[tuple[list[_JSON], list[object]]] = [
         (desired[0], cast("list[object]", spec.get("volumes", []))),
         (desired[1], cast("list[object]", container.get("volumeMounts", []))),
@@ -181,29 +167,29 @@ def reconciled_state(
     current_env = {cast("str", e["name"]): e for e in entries}
     spec = cast("_JSON", template["spec"])
     return bool(
-        cast(
-            "_JSON", cast("_JSON", template.get("metadata", {})).get("annotations", {})
-        ).get("homelab.alchemmist.xyz/sdk-configuration-sha256")
+        cast("_JSON", cast("_JSON", template.get("metadata", {})).get("annotations", {})).get(
+            "homelab.alchemmist.xyz/sdk-configuration-sha256"
+        )
         == fingerprint
         and container["args"] == args
         and all(
             current_env.get(name) == {"name": name, "value": value}
             for name, value in environment.items()
         )
+        and all(entry in cast("list[object]", spec.get("volumes", [])) for entry in volumes)
         and all(
-            entry in cast("list[object]", spec.get("volumes", [])) for entry in volumes
-        )
-        and all(
-            entry in cast("list[object]", container.get("volumeMounts", []))
-            for entry in mounts
+            entry in cast("list[object]", container.get("volumeMounts", [])) for entry in mounts
         )
         and cast("int", spec.get("terminationGracePeriodSeconds", 0)) >= 7200
     )
 
 
 def observe_idle(kube: _Kube, receipt: _JSON, record: Callable[[], None]) -> None:
-    """Sample native running/waiting gauges three times, refusing active traffic."""
-    # Read only numeric native running/waiting gauges, never prompts or keys.
+    """Sample native running/waiting gauges three times, refusing active traffic.
+
+    Only numeric native running/waiting gauges are read, never
+    prompts or keys.
+    """
     code = """import urllib.request,re,json
 text=urllib.request.urlopen('http://127.0.0.1:8000/metrics',timeout=4).read(8388609)
 if len(text)>8388608:raise ValueError('Metric budget exceeded')
@@ -236,9 +222,7 @@ def ready_sdk_pods(pods: list[_JSON], fingerprint: str) -> list[_JSON]:
         == fingerprint
         and any(
             cast("str", c["type"]) == "Ready" and c["status"] == "True"
-            for c in cast(
-                "list[_JSON]", cast("_JSON", p.get("status", {})).get("conditions", [])
-            )
+            for c in cast("list[_JSON]", cast("_JSON", p.get("status", {})).get("conditions", []))
         )
     ]
 
@@ -256,9 +240,7 @@ def wait_sdk_rollout(kube: _Kube, receipt: _JSON, fingerprint: str) -> bool:
     """Poll until the new SDK pod is ready; return True on success, False on timeout."""
     deadline = time.monotonic() + 600
     while time.monotonic() < deadline:
-        live = cast(
-            "_JSON", kube("-n", "llm", "get", "deployment", "vllm", "-o", "json")
-        )
+        live = cast("_JSON", kube("-n", "llm", "get", "deployment", "vllm", "-o", "json"))
         pods = cast(
             "list[_JSON]",
             cast(
@@ -272,8 +254,7 @@ def wait_sdk_rollout(kube: _Kube, receipt: _JSON, fingerprint: str) -> bool:
                 {
                     "newSdkPodReady": True,
                     "sdkPods": [
-                        cast("str", cast("_JSON", p["metadata"])["name"])
-                        for p in matching
+                        cast("str", cast("_JSON", p["metadata"])["name"]) for p in matching
                     ],
                 }
             )
@@ -294,18 +275,14 @@ def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> N
         (evidence / "vllm-native-sdk-security-canaries-20261101.json").read_text()
     )
     renewal = json.loads((evidence / "vllm-sdk-leaf-renewal-20261101.json").read_text())
-    bootstrap = json.loads(
-        (evidence / "vllm-sdk-early-bootstrap-20261101.json").read_text()
-    )
+    bootstrap = json.loads((evidence / "vllm-sdk-early-bootstrap-20261101.json").read_text())
     if not (renewal_gate_passed(renewal) and source_gate_passed(security, bootstrap)):
         msg = "Pinned source privacy/bootstrap/renewal/backend gates have not passed"
         raise ValueError(msg)
     kube = BOOTSTRAP.kube
     deployment = kube("-n", "llm", "get", "deployment", "vllm", "-o", "json")
     container = next(
-        c
-        for c in deployment["spec"]["template"]["spec"]["containers"]
-        if c["name"] == "vllm"
+        c for c in deployment["spec"]["template"]["spec"]["containers"] if c["name"] == "vllm"
     )
     require_healthy_baseline(deployment, container, security)
     environment = sdk_environment()
@@ -335,9 +312,7 @@ def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> N
         "spec": {
             "template": {
                 "metadata": {
-                    "annotations": {
-                        "homelab.alchemmist.xyz/sdk-configuration-sha256": fingerprint
-                    }
+                    "annotations": {"homelab.alchemmist.xyz/sdk-configuration-sha256": fingerprint}
                 },
                 "spec": {
                     "terminationGracePeriodSeconds": max(
@@ -363,9 +338,7 @@ def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> N
         },
     }
     output.mkdir(mode=0o700)
-    (output / "deployment-before-private.json").write_text(
-        json.dumps(deployment, indent=2)
-    )
+    (output / "deployment-before-private.json").write_text(json.dumps(deployment, indent=2))
     receipt = {
         "applied": False,
         "configurationSHA256": fingerprint,
@@ -382,9 +355,7 @@ def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> N
     if not apply:
         print(json.dumps(receipt))
         return
-    current_cm = kube(
-        "-n", "llm", "get", "configmap", cm_name, "--ignore-not-found", "-o", "json"
-    )
+    current_cm = kube("-n", "llm", "get", "configmap", cm_name, "--ignore-not-found", "-o", "json")
     if current_cm:
         if current_cm.get("data") != source_data() or not current_cm.get("immutable"):
             msg = "Immutable privacy bootstrap ConfigMap mismatch"
@@ -405,9 +376,7 @@ def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> N
             },
         )
     template = deployment["spec"]["template"]
-    if reconciled_state(
-        template, container, args, volumes, mounts, environment, fingerprint
-    ):
+    if reconciled_state(template, container, args, volumes, mounts, environment, fingerprint):
         receipt.update(alreadyReconciled=True, newSdkPodReady=True)
         record()
         print(json.dumps(receipt))

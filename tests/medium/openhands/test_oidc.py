@@ -150,7 +150,11 @@ class NativeOIDC(unittest.TestCase):
 def test_read_only_plan_and_stale_approval_stop_before_delivery(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """Use only a temporary journal directory and a synthetic, read-only API."""
+    """Use only a temporary journal directory and a synthetic, read-only API.
+
+    Separate temp directories model separate operator
+    invocations.
+    """
     calls: list[bool] = []
 
     def api(path: Path, *, write: bool = False) -> object:
@@ -168,7 +172,6 @@ def test_read_only_plan_and_stale_approval_stop_before_delivery(
     monkeypatch.setattr(m.subprocess, "run", forbidden)
     state = tmp_path / "journal"
     argv = ["fixture", "--credentials", str(tmp_path / "unused"), "--state-dir", str(state)]
-    # Separate temp directories model separate operator invocations.
     locks = []
     flock = m.fcntl.flock
 

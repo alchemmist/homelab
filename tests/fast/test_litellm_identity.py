@@ -113,22 +113,25 @@ class LiteLLMIdentityTests(unittest.TestCase):
         assert account["litellmUserId"] == "socrat-admin"
 
     def test_native_pkce_and_capacity_gate_are_not_bypassed(self) -> None:
-        """Require PKCE and the user cap, and keep the local-password boundary unchanged."""
+        """Require PKCE and the user cap, and keep the local-password boundary unchanged.
+
+        The free-tier capacity gate stays literal: value and
+        comparison are both pinned. The 'password' assert
+        checks the non-owner local-password boundary and does
+        not reset it.
+        """
         source = ast.unparse(
             ast.parse(
                 (ROOT / "ansible/roles/identity_integrations/files/litellm_oidc.py").read_text()
             )
         )
         assert "'GENERIC_CLIENT_USE_PKCE': 'true'" in source
-        # The free-tier capacity gate stays literal: value and comparison are both pinned.
         assert "len(users) > FREE_TIER_USERS" in source
         assert "FREE_TIER_USERS = 5" in source
         assert "LITELLM_LICENSE" not in source
         assert "set_password" not in source
         assert "verify=False" not in source
-        assert (
-            "'password'" in source
-        )  # Checks non-owner local-password boundary, does not reset it.
+        assert "'password'" in source
 
     def test_helm_replay_uses_optional_secret_refs(self) -> None:
         """Reference the Authentik secret optionally and disable env credential login."""

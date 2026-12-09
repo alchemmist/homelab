@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Exercise watchdog CRI withdrawal and real SSH coordinator on an isolated Lima voter.
 
 Fixture preparation: chart-rendered direct-owner Deployment with synthetic route,
@@ -91,9 +92,7 @@ def coordinator_probe(key: bytes, addr: str) -> None:
         sock.sendall(nonce)
         with sock.makefile("rb") as stream:
             require(
-                hmac.compare_digest(
-                    stream.read(NONCE_LEN), hmac.digest(key, nonce, "sha256")
-                ),
+                hmac.compare_digest(stream.read(NONCE_LEN), hmac.digest(key, nonce, "sha256")),
                 "native path must echo the keyed digest of our fresh nonce",
             )
 
@@ -101,7 +100,11 @@ def coordinator_probe(key: bytes, addr: str) -> None:
 def withdraw_controller(
     c: r.Controller, old: str, *, same: bool
 ) -> tuple[dict[str, object], dict[str, object]]:
-    """Withdraw the direct workload, waiting for the held replacement if pinned."""
+    """Withdraw the direct workload, waiting for the held replacement if pinned.
+
+    The wait is exclusively for the held replacement, never for
+    successful traffic.
+    """
     former: dict[str, object] = {}
     waiting: dict[str, object] = {}
     c.save(mode="hostport-withdrawal")
@@ -112,7 +115,6 @@ def withdraw_controller(
         c.save(serving_identity=former)
         operator.attrgetter("revoke_direct")(c)()
         r.run(["k3s", "crictl", "stop", str(former["cid"])])
-        # Wait exclusively for the held replacement, not for successful traffic.
         deadline = time.monotonic() + 60
         while True:
             try:
@@ -160,12 +162,9 @@ def main() -> None:
         "--kubeconfig=/var/tmp/real-writer.snNve0nj/k",
         "--request-timeout=8s",
     ]
-    nodes = row_list(
-        field_map(r.run([*k, "get", "nodes", "-o", "json"]).stdout)["items"]
-    )
+    nodes = row_list(field_map(r.run([*k, "get", "nodes", "-o", "json"]).stdout)["items"])
     require(
-        [str(field_map(n["metadata"])["name"]) for n in nodes]
-        == [socket.gethostname()],
+        [str(field_map(n["metadata"])["name"]) for n in nodes] == [socket.gethostname()],
         "fixture cluster must contain exactly the voter node",
     )
     c = r.Controller()
@@ -239,17 +238,12 @@ def main() -> None:
                 "authenticated readmission"
             )
         require(
-            r.run(
-                [*k, "get", "cm", "cri-native-write", "-o", "jsonpath={.data.value}"]
-            ).stdout
+            r.run([*k, "get", "cm", "cri-native-write", "-o", "jsonpath={.data.value}"]).stdout
             == "native-active",
             "the native-phase write must be visible through the API",
         )
         require(
-            r.run(
-                ["systemctl", "show", unit, "-p", "MainPID", "--value"]
-            ).stdout.strip()
-            == pid,
+            r.run(["systemctl", "show", unit, "-p", "MainPID", "--value"]).stdout.strip() == pid,
             "lab relay-voter unit must survive with the same pid",
         )
         report(

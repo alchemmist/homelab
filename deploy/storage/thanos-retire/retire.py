@@ -231,7 +231,14 @@ p=Path('/var/lib/socrat-thanos');print(json.dumps([json.loads(f.read_bytes()) fo
 
 
 def main() -> None:
-    """Run the single approved retirement entry point."""
+    """Run the single approved retirement entry point.
+
+    The audit-cluster preflight is read-only (no release or
+    filesystem changes). Otherwise the final comparison and unlink
+    happen in the same remote process, where only names from the
+    fully restored archive may be removed and the directory itself
+    is preserved.
+    """
     if sys.flags.optimize:
         msg = "safety checks need standard Python"
         raise RuntimeError(msg)
@@ -248,9 +255,7 @@ def main() -> None:
     remote = _read_bucket_blocks()
     _verify_cold_coverage(remote)
     if argv == ["--audit-cluster"]:
-        return  # Read-only preflight: no release or filesystem changes.
-    # Final comparison and unlink happen in the same remote process. Only names from
-    # the fully restored archive can be removed; the directory itself is preserved.
+        return
     prog = (
         (D / "tree.py").read_text()
         + """\nimport socket,shutil,os

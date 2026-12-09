@@ -1,4 +1,8 @@
-"""Tests for traffic light quality gating."""
+"""Tests for traffic light quality gating.
+
+AI_BLOCK_PANEL_ID and friends name dashboard panel ids owned
+by the quality column.
+"""
 
 import copy
 import importlib.util
@@ -16,7 +20,6 @@ SPEC = importlib.util.spec_from_file_location(
 )
 Q = importlib.util.module_from_spec(SPEC)
 
-# Dashboard panel ids owned by the quality column.
 AI_BLOCK_PANEL_ID = 930
 STORAGE_TRAFFIC_PANEL_ID = 931
 REGISTRY_TRAFFIC_PANEL_ID = 932
@@ -120,7 +123,11 @@ class QualityPanelsTest(unittest.TestCase):
             assert "NOT object or OCI counts" in p["description"]
 
     def test_one_compact_ai_block_replaces_http_errors(self) -> None:
-        assert AI_BLOCK_PANEL_ID not in self.p  # Owner removed this TV block.
+        """Verify one compact AI block replaces http errors.
+
+        The owner removed the former TV block outright.
+        """
+        assert AI_BLOCK_PANEL_ID not in self.p
         p = Q.ai_quality()
         assert p["type"] == "stat"
         assert p["options"]["graphMode"] == "none"

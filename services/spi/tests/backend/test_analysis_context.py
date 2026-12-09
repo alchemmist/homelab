@@ -1,4 +1,8 @@
-"""Offline model-only projection: originals/references/budgets never rewritten."""
+"""Offline model-only projection: originals/references/budgets never rewritten.
+
+Pinned context-projection budgets are exercised by these
+tests.
+"""
 
 import copy
 import json
@@ -12,7 +16,6 @@ from analysis_context import compact_analysis_context, project_metric_series
 from core import REPORT_SCHEMA, Failure, digest
 from integrations import Model
 
-# Pinned context-projection budgets exercised by these tests.
 FIXTURE_SERIES_COUNT = 100
 TRUNCATED_SERIES_COUNT = 7
 METADATA_BUDGET_CAP = 30000
@@ -169,13 +172,16 @@ class AnalysisContextProjectionTests(unittest.TestCase):
                 project_metric_series(context(), limit)
 
     def test_adaptive_projection_uses_complete_budget_and_calls_model_only_once(self) -> None:
-        """One bounded call per analysis, originals never rewritten."""
+        """One bounded call per analysis, originals never rewritten.
+
+        Label fixtures are small scalar fields/cardinality,
+        not one huge excerptable string.
+        """
         data = context()
         http = Mock()
         model = cast("CapturedCallModel", Model(http, "unused"))
         captured: list[object] = []
         for row in series_rows(data):
-            # Small scalar fields/cardinality, not one huge excerptable string.
             cast("dict[str, object]", row["labels"]).update(
                 {f"label_{i}": "fixture-value-" + str(i) * 4 for i in range(15)}
             )

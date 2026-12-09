@@ -216,12 +216,15 @@ def test_release_selects_only_existing_webhook_owner() -> None:
 
 
 def _assert_server_only_service(docs: list[dict]) -> None:
-    """Evaluate the Service selector against pod labels, not CronJob metadata."""
+    """Evaluate the Service selector against pod labels, not CronJob metadata.
+
+    An empty selector is not a server-only contract.
+    """
     service = next(d for d in docs if d and d["kind"] == "Service")
     server = next(d for d in docs if d and d["kind"] == "Deployment")
     job = next(d for d in docs if d and d["kind"] == "CronJob")
     selector = service["spec"]["selector"]
-    assert selector  # An empty selector is not a server-only contract.
+    assert selector
 
     def selected(template: dict) -> bool:
         labels = template.get("metadata", {}).get("labels", {})
@@ -229,25 +232,30 @@ def _assert_server_only_service(docs: list[dict]) -> None:
 
     assert selected(server["spec"]["template"])
     assert not selected(job["spec"]["jobTemplate"]["spec"]["template"])
-    assert service["spec"]["ports"] == [
-        {"name": "http", "port": 80, "targetPort": "http"}
-    ]
+    assert service["spec"]["ports"] == [{"name": "http", "port": 80, "targetPort": "http"}]
     ports = server["spec"]["template"]["spec"]["containers"][0]["ports"]
     assert {"name": "http", "containerPort": 3000} in ports
 
 
 def test_service_selects_server_not_redelivery_pods() -> None:
-    """Render locally; never execute the job or send webhook traffic."""
-    docs = list(yaml.safe_load_all(subprocess.check_output(
-        ["helm", "template", "pr-agent", str(CHART), "-n", "pr-agent"], text=True
-    )))
+    """Render locally; never execute the job or send webhook traffic.
+
+    Top-level labels are harmless; only the nested pod labels
+    affect routing.
+    """
+    docs = list(
+        yaml.safe_load_all(
+            subprocess.check_output(
+                ["helm", "template", "pr-agent", str(CHART), "-n", "pr-agent"], text=True
+            )
+        )
+    )
     _assert_server_only_service(docs)
     job = next(d for d in docs if d and d["kind"] == "CronJob")
-    # Top-level labels are harmless; only the nested pod labels affect routing.
     job["metadata"]["labels"] = {"app": "pr-agent"}
     _assert_server_only_service(docs)
-    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})[
-        "labels"
-    ] = {"app": "pr-agent"}
+    job["spec"]["jobTemplate"]["spec"]["template"].setdefault("metadata", {})["labels"] = {
+        "app": "pr-agent"
+    }
     with pytest.raises(AssertionError):
         _assert_server_only_service(docs)

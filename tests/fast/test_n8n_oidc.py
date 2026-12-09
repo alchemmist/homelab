@@ -78,10 +78,13 @@ def _script(name: str) -> str:
     ],
 )
 def test_scripts_share_the_iam_rails(name: str) -> None:
-    """Both n8n identity scripts keep the plan/backup/privacy rails visible."""
+    """Both n8n identity scripts keep the plan/backup/privacy rails visible.
+
+    Credentials are never printed: reporting is digest/hash
+    only.
+    """
     text = _script(name)
     assert "client_secret" in text
-    # Never print credentials: reporting is digest/hash only.
     assert "sha256" in text
     assert "print" in text
     assert "kubectl" in text
@@ -98,12 +101,13 @@ def test_provisioner_needs_hash_and_backup() -> None:
 
 
 def test_activation_is_single_shot_and_private() -> None:
+    """Require the activation script to refuse a second apply and run one transaction."""
     text = _script("activate-n8n-oidc.py")
     assert "features.oidc" in text
     assert "userManagement.authenticationMethod" in text
-    assert "already present" in text  # refuses a second apply
+    assert "already present" in text
     assert "os.umask(0o077)" in text
-    assert "BEGIN;" in text and "COMMIT;" in text  # one transaction
+    assert "BEGIN;" in text and "COMMIT;" in text
     assert "private(" in text
 
 

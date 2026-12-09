@@ -5,6 +5,15 @@ wire frame the service sends, then asserts the verdict the checker derives from
 it. The fixtures are strict on purpose: a probe that asks for a different URL,
 follows a redirect, or drops ``--resolve`` fails inside the fixture instead of
 reporting a misleading verdict.
+
+Module-shape notes owned here because the shapes are module-level: the checker
+builds argv as plain strings and reads curl's stdout as bytes, and a fixture
+replies with a completed process (one test substitutes a stub carrying only
+stdout and returncode, which is all the checker reads). The verdict and DNS
+aliases are the checker's own spellings, so a fixture can never drift from
+what it reads; every probe is pinned to the TEST-NET-1 entrance address
+FIXED_PEER, never to DNS. The checker-pinned constants below are spelled out
+individually so each fixture can say why its reply matches.
 """
 
 from __future__ import annotations
@@ -20,11 +29,8 @@ import pytest
 from ci.quality import public_advertised_routes as checks
 from ci.quality.public_web_catalog import CATALOG
 
-# The checker builds argv as plain strings and reads curl's stdout as bytes.
 Argv = list[str]
 CurlStdout = bytes | str
-# A fixture replies with a completed process; one test substitutes a stub that
-# carries only stdout and returncode, which is all the checker reads.
 Completed = subprocess.CompletedProcess[CurlStdout] | SimpleNamespace
 
 
@@ -49,17 +55,13 @@ class Runner(Protocol):
     ) -> Completed: ...
 
 
-# Verdicts and DNS observations exchanged with the checker. These are the
-# checker's own spellings, so a fixture can never drift from what it reads.
 Verdict = checks.Verdict
 DnsAnswers = checks.DnsAnswers
 DnsObservation = checks.DnsObservation
 DnsRead = tuple[str, DnsObservation]
 
-# Every probe is pinned to this TEST-NET-1 entrance address, never to DNS.
 FIXED_PEER = "192.0.2.1"
 
-# Values the checker pins, spelled out here so a fixture says why it matches.
 CHECK_TIMEOUT_SECONDS = 9
 OPENHANDS_AUTHORIZE_CALL = 3
 STATUS_ROUTE_COUNT = 2
@@ -76,10 +78,7 @@ class RunArgs(TypedDict, total=False):
     check: bool
 
 
-# The argv prefix every probe must start with: proxy bypass and no ambient
-# configuration, so a fixture reply is attributable to the pinned peer alone.
 CURL_BASE_ARGV = ["curl", "--disable", "--noproxy", "*"]
-# Flags that would turn an anonymous read into a stateful or write request.
 STATEFUL_FLAGS = frozenset(
     {"--location", "--insecure", "--cookie", "--data", "--request", "--user"}
 )
@@ -88,8 +87,12 @@ STATEFUL_FLAGS = frozenset(
 def assert_anonymous_read(args: Argv, host: str) -> None:
     """Assert ``args`` is a pinned, anonymous, non-following HTTPS read of ``host``.
 
-    Split into separate assertions so a failure names the single property that
-    broke, rather than pointing at the whole conjunction as the old fixtures did.
+    The required prefix is CURL_BASE_ARGV: proxy bypass and no ambient
+    configuration, so a fixture reply is attributable to the pinned peer
+    alone. STATEFUL_FLAGS lists the flags that would turn an anonymous read
+    into a stateful or write request. Split into separate assertions so a
+    failure names the single property that broke, rather than pointing at the
+    whole conjunction as the old fixtures did.
     """
     assert args[:4] == CURL_BASE_ARGV
     assert args[args.index("--resolve") + 1] == f"{host}:443:{FIXED_PEER}"
@@ -459,9 +462,12 @@ def test_webhook_pin_is_separate_from_three_working_web_paths() -> None:
 
     ips = {"home": FIXED_PEER, "nl": "192.0.2.2", "moscow": "192.0.2.3"}
     values = {"telegram": {"webhookURL": bot.URL, "webhookIP": ips["nl"]}}
+    """Pin the webhook URL alongside one working wire path out of three.
+
+    The negative rounds below hold because a webhook pointing elsewhere, or an
+    address no single site owns, must not silently select a site.
+    """
     assert bot.pin(ips, values, (bot.URL, ips["nl"])) == "nl"
-    # A webhook pointing elsewhere, or an address no single site owns, must not
-    # silently select a site.
     for settings in [(bot.URL, ips["home"]), ("https://other.invalid", ips["nl"])]:
         with pytest.raises(ValueError, match="unverified bot configuration"):
             bot.pin(ips, values, settings)
@@ -638,10 +644,14 @@ def test_lms_native_denial_then_relative_redirect(
 def test_lms_login_timeout_is_not_a_redirect_result(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Return code 28 must classify as "timeout" even with a redirect body.
+
+    The checker's own timeout/anonymous flags are pinned by
+    test_probe_argv_is_anonymous_and_pinned; this fixture grades the verdict a
+    timeout return code produces, so only the URL matters here.
+    """
+
     def run(args: Argv, **_process_options: object) -> Completed:
-        # The checker's own timeout/anonymous flags are pinned by
-        # test_probe_argv_is_anonymous_and_pinned; this fixture grades the verdict
-        # a timeout return code produces, so only the URL matters here.
         assert args[-1] == "https://lms.alchemmist.xyz/"
         return subprocess.CompletedProcess(args, 28, b"\n303 \n/auth/login?next=%2F")
 
@@ -700,10 +710,14 @@ def test_wishlist_static_controls_never_request_lists_or_metrics(
 ) -> None:
     import hashlib
 
+    """Sweep the pinned CSS digest, then a witness 404, never lists or metrics.
+
+    Each round is a tuple of (stylesheet bytes, second reply, expected verdict);
+    a digest mismatch on the first request must stop the sweep before the
+    witness file is ever requested.
+    """
     css = b"x" * WISHLIST_CSS_LENGTH
     monkeypatch.setattr(checks, "WISHLIST_CSS_SHA256", hashlib.sha256(css).hexdigest())
-    # (stylesheet bytes, second reply, expected verdict). A digest mismatch on the
-    # first request must stop the sweep before the witness file is ever requested.
     rounds: list[tuple[bytes, bytes | None, str]] = [
         (css, b'{"detail":"Not Found"}\n404 application/json', "matched"),
         (css, b"{}\n404 application/json", "unexpected-static-response"),
@@ -939,14 +953,24 @@ def test_status_policy_peer(
 def test_real_curl_location_framing_with_and_without_header(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Drive real curl against a loopback redirect server for write-out framing.
+
+    The options are spelled out in the fixture runner rather than absorbed: it
+    asserts what the checker asks for, and exercises curl's actual write-out
+    expansion on loopback, not external TLS.
+    """
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     from threading import Thread
 
     seen: list[str] = []
 
     class Redirect(BaseHTTPRequestHandler):
-        # BaseHTTPRequestHandler dispatches "do_<METHOD>" by name at runtime, so
-        # typeshed has no do_GET to mark; the handler contract still holds.
+        """Loopback redirect target whose dispatch typeshed does not mark.
+
+        BaseHTTPRequestHandler dispatches ``do_<METHOD>`` by name at runtime,
+        so typeshed has no ``do_GET`` to mark; the handler contract still holds.
+        """
+
         def do_GET(self) -> None:
             assert self.path == "/status/socrat"
             seen.append(self.path)
@@ -968,8 +992,7 @@ def test_real_curl_location_framing_with_and_without_header(
         def run(
             args: Argv, *, timeout: int, capture_output: bool, check: bool
         ) -> subprocess.CompletedProcess[bytes]:
-            # Spelled out, not absorbed: this fixture asserts what the checker asks for.
-            # Exercise curl's actual write-out expansion on loopback, not external TLS.
+            """Assert the runner options with real curl against the loopback server."""
             assert timeout == CHECK_TIMEOUT_SECONDS
             assert capture_output
             assert not check

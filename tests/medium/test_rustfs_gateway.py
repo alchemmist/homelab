@@ -71,7 +71,10 @@ class Tests(unittest.TestCase):
                 g.valid_key(BASE + tail)
 
     def test_sign_vector(self) -> None:
-        # Determinism and request binding; independent OpenSSL canonical vector below.
+        """Verify signature determinism and request binding.
+
+        The OpenSSL canonical vector below is independent.
+        """
         headers = g.sign(
             "GET",
             "http://rustfs:9000/spi-evidence/a",

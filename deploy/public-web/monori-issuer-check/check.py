@@ -19,8 +19,8 @@ HOST: Final = "auth.socrat.alchemmist.xyz"
 ISSUER: Final = "https://" + HOST + "/application/o/monori/"
 BASE: Final = "/application/o/monori/"
 LIMIT: Final = 131072
-HOME: Final = "10.43.218.222"
-BACK: Final = "10.43.154.155"
+HOME: Final = "traefik.kube-system.svc.cluster.local"
+BACK: Final = "authentik-server.identity.svc.cluster.local"
 
 HTTPS_PORT: Final = 443
 HTTP_PORT: Final = 80
@@ -57,7 +57,9 @@ def fetch(ip: str, path: str, *, tls: bool) -> JsonDoc:
     """Read exactly one approved JSON document over the pinned transport.
 
     The path allow-list is the only destination the probe will contact; a
-    non-200, a non-JSON body or an oversized/incomplete stream fails closed
+    non-200, a non-JSON body or an oversized/incomplete stream fails closed.
+    With tls=False the raw socket is reused, so the same object is
+    entered and closed twice, exactly as the original nested form did.
     before anything is parsed.
     """
     if path not in APPROVED_PATHS:
@@ -67,8 +69,6 @@ def fetch(ip: str, path: str, *, tls: bool) -> JsonDoc:
         (ip, HTTPS_PORT if tls else HTTP_PORT), timeout=CONNECT_TIMEOUT_SECONDS
     ) as raw:
         conn = ssl.create_default_context().wrap_socket(raw, server_hostname=HOST) if tls else raw
-        # tls=False reuses the raw socket, so the same object is entered and
-        # closed twice, exactly as the original nested form did.
         with raw, conn:
             scheme = "" if tls else "X-Forwarded-Proto: https\r\n"
             request = (
@@ -95,9 +95,12 @@ def fetch(ip: str, path: str, *, tls: bool) -> JsonDoc:
 
 
 def checked_endpoints(config: object) -> None:
-    """Require the four pinned OIDC destinations, ignoring other fields."""
-    # The pinned backend follows these metadata URLs. A matching issuer alone
-    # does not bind the destination of its client-authenticated token exchange.
+    """Require the four pinned OIDC destinations, ignoring other fields.
+
+    The pinned backend follows these metadata URLs; a matching issuer
+    alone does not bind the destination of its client-authenticated
+    token exchange.
+    """
     expected = {
         "issuer": ISSUER,
         "authorization_endpoint": "https://" + HOST + "/application/o/authorize/",
@@ -121,12 +124,15 @@ def sample(ip: str, tls: bool) -> tuple[JsonDoc, JsonDoc]:
 
 
 def native_service(fetch_sample: Sampler = sample) -> bool:
-    """Use exactly the trust a direct hostAliases switch would rely on."""
+    """Use exactly the trust a direct hostAliases switch would rely on.
+
+    An independently valid HOME after-control is required even on
+    rejection.
+    """
     before = fetch_sample(HOME, True)
     try:
         direct = fetch_sample(BACK, True)
     finally:
-        # An independently valid HOME after-control is required even on rejection.
         after = fetch_sample(HOME, True)
     return before == direct == after
 

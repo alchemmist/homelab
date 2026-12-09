@@ -1,4 +1,14 @@
-"""Tests for the SPI triage S3 storage engine."""
+"""Tests for the SPI triage S3 storage engine.
+
+Pinned expectations of the durable S3 publication contract: how many
+ensure calls the verified-before-primary and restart paths make, at which
+fake uploader attempt the single injected transient raises
+(_VERIFY_BEFORE_PRIMARY_CALLS, _TRANSIENT_ATTEMPT,
+_VERIFY_AFTER_RESTART_CALLS), and the cycle index at which the durable
+snapshot replacement budget is spent: cycles 0 and 1 each burn one
+replacement, so the first exhausted cycle is index
+SNAPSHOT_REPLACEMENT_BUDGET itself (0-based) (_WRITE_NEEDS_REVIEW_CYCLE).
+"""
 
 import hashlib
 import importlib.util
@@ -34,14 +44,8 @@ if TYPE_CHECKING:
         error: object
 
 
-# Pinned expectations of the durable S3 publication contract: how many ensure
-# calls the verified-before-primary and restart paths make, and at which fake
-# uploader attempt the single injected transient raises.
 _VERIFY_BEFORE_PRIMARY_CALLS = 2
 _TRANSIENT_ATTEMPT = 2
-# The cycle index at which the durable snapshot replacement budget is spent:
-# cycles 0 and 1 each burn one replacement, so the first exhausted cycle is
-# index SNAPSHOT_REPLACEMENT_BUDGET itself (0-based).
 _WRITE_NEEDS_REVIEW_CYCLE = SNAPSHOT_REPLACEMENT_BUDGET
 _VERIFY_AFTER_RESTART_CALLS = 3
 _MATCH_ANALYZE_CALLS = 3
@@ -109,7 +113,10 @@ class EngineStorageTests(unittest.TestCase):
         }
 
     def assert_public_links(self, body: str, objects: list[tuple[str, bytes]]) -> None:
-        """Assert the body links exactly the given objects."""
+        """Assert the body links exactly the given objects.
+
+        The historical bucket-qualified public URL must remain rejected.
+        """
         spec = importlib.util.spec_from_file_location(
             "public_link_gateway",
             Path(__file__).resolve().parents[2] / "services/rustfs_gateway/gateway.py",
@@ -132,7 +139,6 @@ class EngineStorageTests(unittest.TestCase):
             assert gateway.KEY.fullmatch(parsed.path) is not None
             assert parsed.path == "/" + key
             assert not parsed.path.startswith("/spi-evidence/")
-            # The historical bucket-qualified public URL must remain rejected.
             assert gateway.KEY.fullmatch("/spi-evidence/" + key) is None
 
     def test_renderer_all_objects_match_actual_gateway(self) -> None:
@@ -674,9 +680,12 @@ class EngineStorageTests(unittest.TestCase):
         )
 
     def test_ambiguous_storage_then_github_one_primary(self) -> None:
-        # An accepted PUT can lose its response. The next ensure reconciles it;
-        # an accepted primary can likewise lose its response, never POST twice.
-        """Verify ambiguous storage still yields one primary."""
+        """Verify ambiguous storage still yields one primary.
+
+        An accepted PUT can lose its response: the next ensure reconciles it.
+        An accepted primary can likewise lose its response, so the engine
+        never POSTs twice.
+        """
         stored: dict[str, bytes] = {}
         posts: list[object] = []
 

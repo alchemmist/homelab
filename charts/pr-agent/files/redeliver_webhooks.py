@@ -38,10 +38,10 @@ def token() -> str:
 
 
 def request(method: str, path: str, bearer: str):
+    """Deliver one GitHub App request, TLS-verified, never redirecting with the bearer."""
     if not path.startswith("/app/hook/deliveries") or "\r" in path or "\n" in path:
         message = "Only GitHub App delivery paths are allowed"
         raise ValueError(message)
-    # HTTPSConnection verifies TLS and never follows redirects with the bearer.
     connection = http.client.HTTPSConnection("api.github.com", timeout=30)
     try:
         connection.request(
@@ -65,8 +65,12 @@ def request(method: str, path: str, bearer: str):
 
 
 def main() -> None:
+    """Redeliver reviewed webhook deliveries, retrying only the read.
+
+    Only the read is retried and only on transient resolver
+    failures; a POST is never replayed.
+    """
     bearer = token()
-    # Retry only the read, and only transient resolver failures. Never replay a POST.
     for delay in (1, 3, 7, None):
         try:
             deliveries = request("GET", f"/app/hook/deliveries?per_page={LOOKBACK}", bearer)

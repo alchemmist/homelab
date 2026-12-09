@@ -25,6 +25,12 @@ MAX_REQUEST_BYTES = 32768
 
 
 class Renderer:
+    """Render Grafana PNGs for the bounded caller set.
+
+    The policy is generated from Git-owned graph inventory,
+    not alert input.
+    """
+
     _cache: OrderedDict[str, tuple[float, tuple[bytes, str]]]
     _inflight: dict[str, threading.Event]
 
@@ -37,7 +43,6 @@ class Renderer:
         clock: Callable[[], float] = time.monotonic,
         cache_bytes: int = 16 * 1024 * 1024,
     ) -> None:
-        # Policy is generated from Git-owned graph inventory, not alert input.
         if (
             not isinstance(token, str)
             or not token
@@ -100,15 +105,8 @@ class Renderer:
             return item[1]
         return None
 
-    def render(
-        self, request: Mapping[str, object], *, caller: str, seconds: float
-    ) -> tuple[bytes, str]:
-        if (
-            caller not in ("telegram", "spi")
-            or type(seconds) not in (int, float)
-            or not 0 < seconds <= 20
-        ):
-            raise GraphError()
+    def _render_target(self, request: Mapping[str, object]) -> tuple[str, str]:
+        """Validate the request digest and authorize the panel before any IO."""
         if not isinstance(request, dict) or len(canonical(request)) > MAX_REQUEST_BYTES:
             raise GraphError()
         if set(request) != {
@@ -146,6 +144,65 @@ class Renderer:
         if key not in self._policy or sorted(request["variables"]) != sorted(self._policy[key]):
             msg = "PANEL_NOT_ALLOWED"
             raise GraphError(msg)
+        return digest, path
+
+    def _fetch_png(self, path: str, deadline: float) -> bytes:
+        """Fetch within the remaining time and reject invalid upstream status or MIME."""
+        try:
+            remaining = deadline - self._clock()
+            if remaining <= 0:
+                raise TimeoutError
+            status, mime, body = (self._transport or self._wire)(path, remaining)
+            if self._clock() > deadline:
+                raise TimeoutError
+        except TimeoutError:
+            msg = "RENDER_TIMEOUT"
+            raise GraphError(msg) from None
+        except (OSError, ValueError, http.client.HTTPException):
+            msg = "RENDER_FAILED"
+            raise GraphError(msg) from None
+        if status != 200 or mime.split(";")[0].strip().lower() != "image/png":
+            msg = "RENDER_FAILED"
+            raise GraphError(msg)
+        return body
+
+    def _wait_for_render(
+        self, existing: threading.Event, digest: str, deadline: float
+    ) -> tuple[bytes, str]:
+        """Wait for the leader without holding the cache lock or extending the deadline."""
+        if not existing.wait(max(0, deadline - self._clock())):
+            msg = "RENDER_TIMEOUT"
+            raise GraphError(msg)
+        with self._lock:
+            cached = self._cached(digest)
+        if cached:
+            return cached
+        msg = "RENDER_FAILED"
+        raise GraphError(msg)
+
+    def _store_result(self, digest: str, result: tuple[bytes, str]) -> None:
+        """Publish the completed render and evict oldest entries under one lock."""
+        with self._lock:
+            self._cache[digest] = (self._clock(), result)
+            self._bytes += len(result[0])
+            while self._bytes > self._cache_limit:
+                _, (_, (old, _)) = self._cache.popitem(last=False)
+                self._bytes -= len(old)
+
+    def render(
+        self, request: Mapping[str, object], *, caller: str, seconds: float
+    ) -> tuple[bytes, str]:
+        """Render one PNG, storing immutable serialized metadata.
+
+        Callers receive an independent copy of the result.
+        """
+        if (
+            caller not in ("telegram", "spi")
+            or type(seconds) not in (int, float)
+            or not 0 < seconds <= 20
+        ):
+            raise GraphError()
+        digest, path = self._render_target(request)
         deadline = self._clock() + seconds
         with self._lock:
             cached = self._cached(digest)
@@ -159,15 +216,7 @@ class Renderer:
             else:
                 leader = False
         if not leader:
-            if not existing.wait(max(0, deadline - self._clock())):
-                msg = "RENDER_TIMEOUT"
-                raise GraphError(msg)
-            with self._lock:
-                cached = self._cached(digest)
-            if cached:
-                return cached
-            msg = "RENDER_FAILED"
-            raise GraphError(msg)
+            return self._wait_for_render(existing, digest, deadline)
         spi_slot = slot = False
         try:
             if caller == "spi":
@@ -179,22 +228,7 @@ class Renderer:
             if not slot:
                 msg = "BUSY"
                 raise GraphError(msg)
-            try:
-                remaining = deadline - self._clock()
-                if remaining <= 0:
-                    raise TimeoutError
-                status, mime, body = (self._transport or self._wire)(path, remaining)
-                if self._clock() > deadline:
-                    raise TimeoutError
-            except TimeoutError:
-                msg = "RENDER_TIMEOUT"
-                raise GraphError(msg) from None
-            except (OSError, ValueError, http.client.HTTPException):
-                msg = "RENDER_FAILED"
-                raise GraphError(msg) from None
-            if status != 200 or mime.split(";")[0].strip().lower() != "image/png":
-                msg = "RENDER_FAILED"
-                raise GraphError(msg)
+            body = self._fetch_png(path, deadline)
             metadata = validate_png(body)
             metadata.update(
                 {
@@ -204,14 +238,8 @@ class Renderer:
                     "mode": request["mode"],
                 }
             )
-            # Store immutable serialized metadata; callers receive an independent copy.
             result = (body, canonical(metadata))
-            with self._lock:
-                self._cache[digest] = (self._clock(), result)
-                self._bytes += len(body)
-                while self._bytes > self._cache_limit:
-                    _, (_, (old, _)) = self._cache.popitem(last=False)
-                    self._bytes -= len(old)
+            self._store_result(digest, result)
             return result
         finally:
             if slot:

@@ -258,8 +258,12 @@ def _fake_api(
 def _fake_get_obj(
     self: _FakeBody, kind: str, name: str, ns: str = n.NS, *, optional: bool = False
 ) -> object:
-    """Serve the reconciler's object lookups from in-memory fixtures."""
-    del ns, optional  # fixed namespace lookups only; optional secrets always exist
+    """Serve the reconciler's object lookups from in-memory fixtures.
+
+    Lookups use the fixed namespace only, and optional
+    secrets always exist.
+    """
+    del ns, optional
     if kind == "application":
         return {
             "metadata": {"labels": {"app.kubernetes.io/instance": "root"}},

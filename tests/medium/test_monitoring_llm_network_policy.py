@@ -50,7 +50,12 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
         return [doc for doc in yaml.safe_load_all(result.stdout) if isinstance(doc, dict)]
 
     def test_vllm_policy_selects_only_the_separately_owned_vllm_pod(self) -> None:
-        """The ingress policy matches the actual vLLM release label, not a guess."""
+        """The ingress policy matches the actual vLLM release label, not a guess.
+
+        The real Argo-owned prometheus release is rendered: its
+        Service selector is the operator-backed Pod label
+        contract, and no synthetic workload is used.
+        """
         policy_docs = self.render("monitoring-llm", "charts/monitoring-llm", "llm")
         vllm_docs = self.render("vllm", "charts/vllm", "llm")
         policy = next(
@@ -82,8 +87,6 @@ class MonitoringLlmNetworkPolicyTests(unittest.TestCase):
                 },
             }
         ]
-        # Render the real Argo-owned prometheus release. Its Service selector is
-        # the operator-backed Pod label contract; no synthetic workload is used.
         prometheus_docs = self.render(
             "kube-prometheus-stack",
             "charts/prometheus",

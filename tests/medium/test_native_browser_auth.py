@@ -39,7 +39,11 @@ def test_direct_route_and_reject_mislabeled_backend(
 
 
 def test_private_reader_has_only_pinned_idp_egress_and_storage_keeps_s3_iam() -> None:
-    """Require pinned IdP egress for the RustFS reader and S3 IAM on storage."""
+    """Require pinned IdP egress for the RustFS reader and S3 IAM on storage.
+
+    Concurrent main explicitly made RustFS private; anonymous
+    evidence is not restored.
+    """
     text = subprocess.check_output(
         [
             "helm",
@@ -58,7 +62,6 @@ def test_private_reader_has_only_pinned_idp_egress_and_storage_keeps_s3_iam() ->
         d for d in docs if d["kind"] == "Deployment" and d["metadata"]["name"] == "rustfs-gateway"
     )
     env = reader["spec"]["template"]["spec"]["containers"][0]["env"]
-    # Concurrent main explicitly made RustFS private; do not restore anonymous evidence.
     values = yaml.safe_load((ROOT / "charts/rustfs/values-foundation-live.yaml").read_text())
     assert values["browserRoutes"]["unifiedOrigin"] is True
     assert {e["name"] for e in env} == {"AUTH_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY"}

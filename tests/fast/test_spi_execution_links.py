@@ -35,10 +35,15 @@ class ExecutionLinks(unittest.TestCase):
         template = rule["annotations"]["n8n_url"]
         assert "if gt $values.B.Value 0.0" in template
         assert "/workflow/J9akzlydrf9XZiID/executions/" in template
-        assert "16473" not in template  # no hard-coded historical execution
+        assert "16473" not in template
 
     def test_native_workflow_accepts_all_current_safe_deferred_codes(self) -> None:
-        """Verify native workflow accepts all current safe deferred codes."""
+        """Verify native workflow accepts all current safe deferred codes.
+
+        No hard-coded historical execution id may survive in
+        the template. The production contract admits storage
+        retries only in Publish.
+        """
         workflow = json.loads((ROOT / "docs/n8n/spi/triage-workflow.json").read_text())
         code = next(
             n["parameters"]["jsCode"]
@@ -56,7 +61,6 @@ class ExecutionLinks(unittest.TestCase):
             "MATCH_PROGRESS_DEFERRED",
             "STORAGE_TRANSIENT",
         }
-        # Existing production contract admits storage retries ONLY in Publish.
         storage_retry_guard = (
             "if(x.status==='deferred' && x.code==='STORAGE_TRANSIENT'"
             " && x.stage!=='publish') throw new Error('INVALID_SPI_WAIT_CODE');"

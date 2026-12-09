@@ -4,6 +4,7 @@ Default is a credential-free desired-policy preview. Applying requires the exact
 preview hash and an operator-owned 0700 state directory containing credentials.json.
 Existing role/group/user names STOP instead of being adopted or overwritten.
 After any partial failure inspect the private progress receipt before retrying.
+Credentials are never stored in Git, and existing Secrets are never overwritten or adopted.
 """
 
 import argparse
@@ -205,7 +206,6 @@ print(
     },
 )
 
-# Store no credentials in Git. Existing Secrets are never overwritten/adopted.
 import base64
 import subprocess
 

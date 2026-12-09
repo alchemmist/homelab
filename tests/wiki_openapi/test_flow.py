@@ -1,4 +1,9 @@
-"""Tests for the wiki_openapi engine and workflow stage flow."""
+"""Tests for the wiki_openapi engine and workflow stage flow.
+
+Fixture pull-request numbers used by the create-pr / close-older stage
+flow: CREATED_PR_NUMBER, OLDER_PR_NUMBER, plus UNLISTED_PR_NUMBER — a PR
+number the model invents, which the stage must drop.
+"""
 
 import unittest
 from collections.abc import Iterable, Mapping
@@ -16,11 +21,9 @@ from scripts.wiki_openapi.workflow import stage
 
 SHA = "a" * 40
 
-# Fixture pull-request numbers used by the create-pr / close-older stage flow.
 CREATED_PR_NUMBER = 9
 OLDER_PR_NUMBER = 4
 BEFORE = "b" * 40
-# A PR number the model invents; the stage must drop it.
 UNLISTED_PR_NUMBER = 99
 
 OPENAPI_FIXTURE = (
@@ -47,14 +50,20 @@ class Bot:
         self.calls = 0
 
     def files(self, before: object, after: object) -> Iterable[object] | None:
-        """Count the read and return the scripted file list."""
-        del before, after  # the stub ignores the SHA pair
+        """Count the read and return the scripted file list.
+
+        The stub ignores the SHA pair.
+        """
+        del before, after
         self.calls += 1
         return self._files
 
     def text(self, sha: object, path: str) -> str:
-        """Return the fixture OpenAPI spec or renderer source."""
-        del sha  # one commit is scripted, the SHA is not inspected
+        """Return the fixture OpenAPI spec or renderer source.
+
+        One commit is scripted, the SHA is not inspected.
+        """
+        del sha
         if path.endswith("openapi.yaml"):
             return OPENAPI_FIXTURE
         return _render_wiki_source()
@@ -70,13 +79,19 @@ class Lab:
         self.page = "old"
 
     def read_page(self, ref: str = "main") -> tuple[str, str]:
-        """Return the scripted page and blob SHA."""
-        del ref  # one page revision is scripted
+        """Return the scripted page and blob SHA.
+
+        One page revision is scripted.
+        """
+        del ref
         return self.page, "blob"
 
     def propose(self, after: object, markdown: str) -> Mapping[str, object]:
-        """Record the proposal and report the created pull request."""
-        del after  # the stage already verified the SHA before calling
+        """Record the proposal and report the created pull request.
+
+        The stage already verified the SHA before calling.
+        """
+        del after
         self.written = markdown
         return {
             "status": "created",
@@ -85,8 +100,11 @@ class Lab:
         }
 
     def automation_prs(self, keep: object) -> list[Mapping[str, object]]:
-        """Return one older automation PR regardless of the survivor."""
-        del keep  # the survivor filtering is exercised through close()
+        """Return one older automation PR regardless of the survivor.
+
+        The survivor filtering is exercised through close().
+        """
+        del keep
         return [
             {
                 "number": OLDER_PR_NUMBER,
@@ -108,8 +126,11 @@ class Lab:
         *,
         token: str | None = None,
     ) -> object:
-        """Log API writes the same way close() logs its calls."""
-        del token  # the broker token is not asserted here
+        """Log API writes the same way close() logs its calls.
+
+        The broker token is not asserted here.
+        """
+        del token
         self.calls.append((method, path, body))
         return {}
 
@@ -147,7 +168,11 @@ class Flow(unittest.TestCase):
         assert created[0]["number"] == CREATED_PR_NUMBER
 
         def decide(prompt: str, data: object) -> object:
-            del prompt  # the prompt content is not asserted here
+            """Pick the closure candidates.
+
+            The prompt content is not asserted here.
+            """
+            del prompt
             assert isinstance(data, dict)
             candidates = data["candidates"]
             assert isinstance(candidates, list)

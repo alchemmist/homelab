@@ -1,5 +1,9 @@
 """Read-only issued-leaf witness for reviewed public routes (never reads Secrets).
 
+OWNERS queries only the reviewed frontend SNI; the blog
+certificate also covers apex.
+
+
 An Approved CertificateRequest is issuance evidence, NOT approval of writers or
 permission to provision a listener. A trusted TLS match alone is not HTTP, local
 socket ownership, or a continuous/atomic observation across entrances.
@@ -29,7 +33,6 @@ from services.public_entry.tls_issuance import (
 )
 from services.public_entry.tls_issued_refresh import IssuedLeaf
 
-# Query only the reviewed frontend SNI; the blog certificate also covers apex.
 OWNERS: dict[str, tuple[str, str, str, frozenset[str]]] = {
     "www": (
         "blog",

@@ -21,7 +21,12 @@ def _mapping(obj: object) -> dict[str, object]:
 
 
 def strict(schema: dict[str, object]) -> dict[str, object]:
-    """Close structured objects without closing dictionaries or preserved extension payloads."""
+    """Close structured objects without closing dictionaries or preserved extension payloads.
+
+    Union branches arrive as a list, so they are narrowed with
+    _sequence; using _mapping here would reject every CRD that
+    declares an anyOf/oneOf union.
+    """
     out = dict(schema)
     out.pop("description", None)
     for key in ("properties", "patternProperties"):
@@ -33,8 +38,6 @@ def strict(schema: dict[str, object]) -> dict[str, object]:
             out[key] = strict(field)
     for key in ("oneOf", "allOf", "anyOf"):
         if out.get(key):
-            # Union branches are a list, so narrow with _sequence; `_mapping`
-            # here rejected every CRD that declares an anyOf/oneOf union.
             out[key] = [strict(_mapping(part)) for part in _sequence(out[key])]
     if out.get("properties") and not out.get("x-kubernetes-preserve-unknown-fields"):
         out.setdefault("additionalProperties", False)
@@ -51,8 +54,12 @@ def _sequence(obj: object) -> list[object]:
 
 
 def _kubernetes_statements(out: dict[str, object]) -> dict[str, object] | None:
-    """Normalize invalid regexes as reviewed; wrap nullable unions when present."""
-    # PrometheusRule's RE2 flag after ^ is not legal JSON Schema regex syntax.
+    """Normalize invalid regexes as reviewed; wrap nullable unions when present.
+
+    PrometheusRule's RE2 flag after ^ is not legal JSON Schema regex
+    syntax, so that pattern is rewritten to its reviewed
+    case-insensitive equivalent.
+    """
     if out.get("pattern") == "^(?i)(abort|warn)?$":
         out["pattern"] = "^([Aa][Bb][Oo][Rr][Tt]|[Ww][Aa][Rr][Nn])?$"
     if out.get("x-kubernetes-int-or-string") and "type" not in out:
@@ -106,13 +113,17 @@ def _visit(value: object, components: dict[str, object], definitions: dict[str, 
 
 
 def openapi_projection(document: dict[str, object], component: str) -> dict[str, object]:
+    """Project one OpenAPI component offline for kubeconform.
+
+    OpenAPI describes the custom-marshaled Go unions in prose only,
+    so schema-valued branches stay recursive rather than accepting
+    arbitrary JSON.
+    """
     """Keep only transitive local components; preserve recursive references without expanding."""
     components = _mapping(_mapping(document["components"])["schemas"])
     definitions: dict[str, object] = {}
     result = strict(_mapping(components[component]))
     _visit(result, components, definitions)
-    # OpenAPI describes these custom-marshaled Go unions in prose only. Keep
-    # schema-valued branches recursive rather than accepting arbitrary JSON.
     base = "io.k8s.apiextensions-apiserver.pkg.apis.apiextensions.v1.JSONSchemaProps"
     recursive = {"$ref": "#/definitions/" + base}
     for suffix, alternate in {

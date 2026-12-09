@@ -1,4 +1,13 @@
-"""Independent durable-link retry loop; only the native internal bot API is called."""
+"""Independent durable-link retry loop; only the native internal bot API is called.
+
+Constant semantics: ``BASE`` targets the exact mesh endpoint the worker
+NetworkPolicy allows — the bot runs on hostNetwork pinned to socrat-2, so no
+redirect may ever be followed with the token attached. ``BACKOFF_MAX_WAIT`` /
+``BACKOFF_BASE`` / ``BACKOFF_SHIFT_CAP`` form the per-episode persisted backoff
+shared by card discovery and primary backfill. ``DISCOVERY_BUSY_WAIT`` /
+``DISCOVERY_IDLE_WAIT`` / ``LOOP_*`` / ``RETRY_WAIT`` pace the worker loops:
+roughly one request per tick and never a busy-spin.
+"""
 
 import json
 import sqlite3
@@ -13,8 +22,6 @@ from typing import IO, Protocol, cast
 
 from telegram_links import Links
 
-# Bot runs on hostNetwork, pinned to socrat-2. Use the exact mesh endpoint
-# allowed by the worker NetworkPolicy; do not send the token on redirects.
 BASE = "http://10.250.0.2:8082"
 CARDS_PATH_PREFIX = "/v1/cards"
 CARDS_LINKS_PATH = "/v1/cards/links"
@@ -22,11 +29,9 @@ DEFAULT_TIMEOUT = 30
 BODY_READ_LIMIT = 2_000_001
 BODY_SIZE_LIMIT = 2_000_000
 HTTP_OK = 200
-# Per-episode persisted backoff shared by discovery and primary backfill.
 BACKOFF_MAX_WAIT = 3600
 BACKOFF_BASE = 30
 BACKOFF_SHIFT_CAP = 7
-# Worker loop pacing; one request per tick, never busy-spin.
 DISCOVERY_BUSY_WAIT = 1
 DISCOVERY_IDLE_WAIT = 30
 LOOP_DEFAULT_WAIT = 60
@@ -98,11 +103,14 @@ class Delivery:
             )
 
     def request(self, method: str, path: str, json: object = None) -> tuple[int, object]:
-        """Call the native internal bot API with the reviewed path and limits."""
+        """Call the native internal bot API with the reviewed path and limits.
+
+        The ``json`` parameter shadows the module, so the codec import stays
+        local to this method.
+        """
         if not path.startswith(CARDS_PATH_PREFIX) or ".." in path or "://" in path:
             msg = MSG_INVALID_BOT_PATH
             raise ValueError(msg)
-        # The json parameter shadows the module; the codec import stays local.
         import json as codec
 
         body = codec.dumps(json).encode() if json is not None else None
@@ -154,8 +162,12 @@ class Delivery:
         return True
 
     def discover(self) -> bool:
-        """Find one eligible episode's original card without blocking the queue."""
-        # Separate loop, per-episode persisted backoff, at most one request/tick.
+        """Find one eligible episode's original card without blocking the queue.
+
+        Runs in a separate loop with per-episode persisted backoff, at most one
+        request per tick; a failed candidate is swallowed so one bad episode never
+        blocks unrelated eligible link deliveries.
+        """
         with self.store.db() as c:
             row = c.execute(
                 "SELECT l.episode,coalesce(d.attempts,0) attempts "
@@ -191,7 +203,7 @@ class Delivery:
                 if copies:
                     found = self.receipt({"episode": episode}, {**card, "copies": copies})
         except Exception:
-            pass  # Never block unrelated eligible link deliveries.
+            pass
         with self.store.db() as c:
             c.execute(
                 "INSERT INTO spi_card_discovery VALUES(?,?,?,?) "
@@ -211,9 +223,13 @@ class Delivery:
         return True
 
     def backfill(self) -> bool:
-        """Recover trusted primary permalinks for pre-migration completed jobs."""
-        # Repeated real alerts may reference pre-migration completed jobs. Recover
-        # ONLY their trusted primary permalink; never rerun model/publication.
+        """Recover trusted primary permalinks for pre-migration completed jobs.
+
+        Repeated real alerts may reference pre-migration completed jobs; recover
+        ONLY their trusted primary permalink and never rerun model/publication.
+        A failed candidate is swallowed so it never blocks the next pre-migration
+        recovery candidate.
+        """
         if self.github is None:
             return False
         with self.store.db() as c:
@@ -261,7 +277,7 @@ class Delivery:
             found = True
             self.signal()
         except Exception:
-            pass  # Never block the next pre-migration recovery candidate.
+            pass
         with self.store.db() as c:
             c.execute(
                 "INSERT INTO spi_primary_backfill VALUES(?,?,?,?) "

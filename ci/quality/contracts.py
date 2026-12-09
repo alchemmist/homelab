@@ -1,4 +1,10 @@
-"""Fail-closed integrity and coverage checks for the quality system itself."""
+"""Fail-closed integrity and coverage checks for the quality system itself.
+
+RETAINED_PUSH_TESTS lists the offline modules executed by the
+seven push gates at main181eca75. This is coverage
+preservation, not acceptance of findings or unscheduled
+work.
+"""
 
 from __future__ import annotations
 
@@ -80,8 +86,6 @@ def owned_test_files(names: list[str]) -> set[str]:
     }
 
 
-# Offline modules executed by the seven push gates at main181eca75.
-# This is coverage preservation, not acceptance of findings or unscheduled work.
 RETAINED_PUSH_TESTS = frozenset(
     {
         "tests/fast/test_alert_graph_panel_ids.py",
@@ -187,7 +191,9 @@ def require_suite_wiring() -> None:
     for suite in ("fast", "medium", "cluster"):
         node = checks["tests-" + suite]
         isolation = "" if suite == "cluster" else " --isolate-network"
-        recipe = f"tests-{suite}:\n\tuv run --locked python -m ci.quality.tests {suite}{isolation}\n"
+        recipe = (
+            f"tests-{suite}:\n\tuv run --locked python -m ci.quality.tests {suite}{isolation}\n"
+        )
         require(recipe in makefile, "Test suite execution contract drift")
         require(
             node["results"] == {"junit": f"reports/tests-{suite}.xml"}, "Test report contract drift"

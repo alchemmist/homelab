@@ -122,33 +122,41 @@ def wiki_findings(name: str, lines: list[str]) -> list[Finding]:
 
 
 def _document_encoding(data: bytes) -> str | None:
-    """Recognize a text BOM, refusing binary assets; utf-8-sig covers plain README text."""
+    """Recognize a text BOM, refusing binary assets; utf-8-sig covers plain README text.
+
+    Binary assets are not documentation text and yield None.
+    """
     if data.startswith((codecs.BOM_UTF32_LE, codecs.BOM_UTF32_BE)):
         return "utf-32"
     if data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
         return "utf-16"
     if b"\0" in data:
-        return None  # Binary assets are not documentation text.
+        return None
     return "utf-8-sig"
 
 
 def check(names: list[str]) -> tuple[list[Finding], int]:
-    """Check every matching tracked text file, not only changed lines or Markdown."""
+    """Check every matching tracked text file, not only changed lines or Markdown.
+
+    Plans, including their nested READMEs, may use any language;
+    JSON artifacts (n8n workflow exports, fixtures) are not
+    documentation prose; binary assets are not documentation text.
+    """
     findings = []
     count = 0
     for name in names:
         path = Path(name)
         if path.parts[:2] == ("docs", "plans"):
-            continue  # Plans, including nested READMEs, may use any language.
+            continue
         wiki = path.parts[:2] == ("wiki", "content") and path.suffix.lower() == ".md"
         if not wiki and "docs" not in path.parts[:-1] and not README.fullmatch(path.name):
             continue
         if "docs" in path.parts[:-1] and path.suffix.lower() == ".json":
-            continue  # JSON artifacts (n8n workflow exports, fixtures) are not documentation prose.
+            continue
         data = (ROOT / name).read_bytes()
         encoding = _document_encoding(data)
         if encoding is None:
-            continue  # Binary assets are not documentation text.
+            continue
         lines = data.decode(encoding).splitlines()
         count += 1
         if wiki:

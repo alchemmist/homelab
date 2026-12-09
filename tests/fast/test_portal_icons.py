@@ -7,7 +7,10 @@ import runpy
 import shutil
 import sys
 from pathlib import Path
-from typing import Literal, Self
+from typing import TYPE_CHECKING, Literal, Self, cast
+
+if TYPE_CHECKING:
+    import urllib.request
 from unittest.mock import patch
 from urllib.parse import urlsplit
 
@@ -57,14 +60,15 @@ def test_current_application_coverage_and_asset_checksums() -> None:
 class Response:
     """Minimal fake HTTP response carrying a JSON or byte body."""
 
-    def __init__(self, body) -> None:
+    def __init__(self, body: object) -> None:
+        """Encode the fixture body once as the bytes urlopen would yield."""
         self.body = body if isinstance(body, bytes) else json.dumps(body).encode()
 
     def __enter__(self) -> Self:
         """Return this response as the active context manager resource."""
         return self
 
-    def __exit__(self, *args) -> Literal[False]:
+    def __exit__(self, *args: object) -> Literal[False]:
         """Leave the response context without suppressing exceptions."""
         return False
 
@@ -82,6 +86,7 @@ class FakeAPI:
     content: dict[str, bytes]
 
     def __init__(self) -> None:
+        """Build the canned catalogue, media fixtures and patch ledger."""
         self.apps = {
             s: {
                 "slug": s,
@@ -102,6 +107,7 @@ class FakeAPI:
             "meta_icon": "keep.svg",
         }
         self.patches: list[str] = []
+        self.timeouts: list[object] = []
         self.files = []
         self.content = {}
         for filename, record in MANIFEST["files"].items():
@@ -115,10 +121,10 @@ class FakeAPI:
             self.files.append({"name": name, "url": url})
             self.content[url] = (ASSETS / filename).read_bytes()
 
-    def __call__(self, request, timeout=None) -> Response:
-        """Serve fixture media without API credentials."""
+    def __call__(self, request: "str | urllib.request.Request", timeout: object = None) -> Response:
+        """Serve fixture media without recording credentials or enforcing timeouts."""
+        self.timeouts.append(timeout)
         if isinstance(request, str):
-            # No API bearer token is sent when reading media.
             return Response(self.content[request])
         url = request.full_url
         path = urlsplit(url).path.split("/api/v3/", 1)[1]
@@ -129,7 +135,7 @@ class FakeAPI:
             return Response({"pagination": {"total_pages": 1}, "results": list(self.apps.values())})
         slug = path.removeprefix("core/applications/").strip("/")
         if request.get_method() == "PATCH":
-            payload = json.loads(request.data)
+            payload = json.loads(cast("bytes", request.data))
             assert set(payload) == {"meta_icon"}
             self.apps[slug].update(payload)
             self.patches.append(slug)
@@ -141,8 +147,8 @@ class FakeAPI:
         return Response(detail)
 
 
-def run(tmp_path: Path, api, expected=None) -> None:
-    """Test behavior for run."""
+def run(tmp_path: Path, api: "FakeAPI", expected: "list[dict[str, object]] | None" = None) -> None:
+    """Run the icons script end-to-end against the fake application API."""
     shutil.copytree(ASSETS, tmp_path / "service-icons")
     (tmp_path / "credentials.json").write_text(
         json.dumps({"AUTHENTIK_BOOTSTRAP_TOKEN": "fixture-only"})

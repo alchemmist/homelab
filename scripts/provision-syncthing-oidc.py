@@ -73,9 +73,12 @@ def as_list(payload: object) -> "list[object]":
 
 
 def encode_cookie_secret(raw: bytes) -> str:
-    """Encode the OAuth2-proxy cookie key with Go RawURLEncoding."""
+    """Encode the OAuth2-proxy cookie key with Go RawURLEncoding.
+
+    oauth2-proxy SecretBytes uses Go RawURLEncoding, not
+    standard base64.
+    """
     iam.require("Cookie key must contain exactly32 bytes", ok=len(raw) == COOKIE_SECRET_BYTES)
-    # oauth2-proxy SecretBytes uses Go RawURLEncoding, not standard base64.
     return base64.urlsafe_b64encode(raw).decode()
 
 
@@ -208,7 +211,12 @@ def validate(
 
 
 def main() -> None:
-    """Plan and apply the Syncthing-only OIDC client registration."""
+    """Plan and apply the Syncthing-only OIDC client registration.
+
+    The private journal already exists with mode 0600 and is
+    written without following symlinks. Credential delivery
+    is operator-only; never mount this Secret in Syncthing.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab/syncthing"
     p.add_argument("--credentials", type=Path, default=private / "authentik-api-token.json")
@@ -303,7 +311,6 @@ def main() -> None:
             },
         )
         journal.update(status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"])
-        # Private journal already exists with mode0600; do not follow symlinks.
         fd = os.open(file, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         with os.fdopen(fd, "w") as f:
             json.dump(journal, f)
@@ -312,7 +319,6 @@ def main() -> None:
         owner, settings, provider, app = inspect(api)
         validate(api, owner, settings, provider, app, journal)
         marker.unlink()
-    # Credential delivery is operator-only; never mount this Secret in Syncthing.
     old = subprocess.check_output(
         [
             "kubectl",

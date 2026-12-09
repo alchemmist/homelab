@@ -3,6 +3,8 @@
 This is an observer, not a DNS writer, a geographic outage test or a VPN probe. Connect
 only to the configured entrance addresses, never to a destination learned from
 a DNS answer. Unknown IPv4/IPv6 evidence is reported without following it.
+The verdict vocabulary is a closed set: every branch of ``probe_path`` and
+``verdict`` returns one of its strings, and the caller only ever compares them.
 """
 
 import hashlib
@@ -26,13 +28,9 @@ from ci.quality.public_web_catalog import CATALOG
 __all__ = ["Verdict", "check", "native_login", "probe_path", "subprocess", "timeout_phase"]
 
 
-# The verdict vocabulary this observer reports. Every branch of ``probe_path`` and
-# ``verdict`` returns one of these strings; the caller only ever compares them.
 Verdict = str
-# Answers for one host: family to advertised addresses.
 DnsAnswers = dict[str, list[str] | None]
 DnsObservation = Mapping[str, DnsAnswers]
-# Verdict of every reviewed entrance address, keyed by address.
 RouteVerdicts = Mapping[str, Verdict]
 
 REMARK = "remark42.alchemmist.xyz"
@@ -56,7 +54,6 @@ WISHLIST = "wishlist.alchemmist.xyz"
 WISHLIST_MISSING = "/static/ingress-witness-absent.css"
 WISHLIST_CSS_SHA256 = "fa73257adb71564865f5c71abaad4d5612cacbbf094c11e7382a44f39cd351f4"
 UMAMI = "umami.alchemmist.xyz"
-# Reviewed public asset bytes; version drift needs a fresh baseline.
 UMAMI_SCRIPT = "654f12c7548be726eba5b71d5ef8bffc2a41a39a0053e2a49a847869ccd7ac3f"
 LMS = "lms.alchemmist.xyz"
 N8N = "n8n.socrat.alchemmist.xyz"
@@ -93,7 +90,6 @@ ROOT_TITLES = {
     "cats.alchemmist.xyz": b"<title>Funny cats</title>",
     "fq.alchemmist.xyz": b"<title>FQ</title>",
 }
-# Only public reads and anonymous denials. No webhook, OAuth callback or model invocation.
 JSON_FIELDS = {
     (NETBIRD, "/api/users"): (b"401", {"message": "no valid authentication provided", "code": 401}),
     **{(h, "/v1/models"): (b"401", MODEL_DENIAL) for h in MODELS},
@@ -192,18 +188,11 @@ DENIALS = {
     MONORI: "Not authenticated",
 }
 LIMIT = 131072
-# curl exits 28 when ``--max-time`` elapses; the LMS login probe is expected to.
 CURL_TIMEOUT_STATUS = 28
-# The reviewed wishlist stylesheet size; drift needs a fresh baseline.
 WISHLIST_CSS_LENGTH = 23325
-# Every reviewed site is expected to advertise IPv4 only, with an empty AAAA set.
 EXPECTED_FAMILIES = ("A", "AAAA")
-# Every reviewed site is expected to differ per protocol, so each name is
-# observed over both UDP and TCP.
 DNS_PROTOCOLS = ("udp", "tcp")
-# The reviewed inventory is exactly these three entrance replicas.
 EXPECTED_SITES = {"home", "nl", "moscow"}
-# One worker per replica: the observer never parallelises beyond the entrances.
 ENTRANCE_WORKERS = 3
 
 
@@ -268,18 +257,22 @@ MAX_LOCATION_BYTES = 4096
 LOGIN_QUERY_FIELDS = 8
 
 
-# Separate stream: application bodies and redirect headers stay in the original frame.
 CURL_PHASES = (
     "%{stderr}wire-phase %{time_connect} %{time_appconnect} %{time_starttransfer} %{size_download}"
 )
 
 
 def timeout_phase(frame: object) -> str:
-    """Classify a curl timeout from its wire-phase timing frame."""
+    """Classify a curl timeout from its wire-phase timing frame.
+
+    The wire-phase frame arrives on a separate stream: application bodies and
+    redirect headers stay in their original frame.
+    """
     if not isinstance(frame, bytes):
         return "timeout"
     m = re.fullmatch(
-        rb"wire-phase ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,12})",
+        rb"wire-phase ([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,3}\.[0-9]{6}) "
+        rb"([0-9]{1,3}\.[0-9]{6}) ([0-9]{1,12})",
         frame,
     )
     if not m:
@@ -303,11 +296,23 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
     Connects only to the reviewed address (``--resolve``, never DNS), follows no
     redirect, and never sends a cookie, credential, or request body. The verdict
     names the closest matching review so a reader can tell "not published here"
-    from "answered something we did not review".
+    from "answered something we did not review". The pinned answers are only
+    public reads and anonymous denials: no webhook, OAuth callback or model
+    invocation. An HTTP failure and an invalid OIDC response require different
+    follow-ups, and Location, cookies, state, nonce, client data and response
+    bytes are never emitted. The reviewed asset digests and the wishlist
+    stylesheet size are baselines: version drift needs a fresh baseline. Curl
+    exit code 28 means ``--max-time`` elapsed, which the LMS login probe is
+    expected to.
     """
     site = os.environ.get("SITE")
-    full = os.environ.get("FULL_WIRE_CORRELATE") == "1" and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-    correlate = full or site in {"nl", "moscow"} and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    full = (
+        os.environ.get("FULL_WIRE_CORRELATE") == "1"
+        and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    )
+    correlate = (
+        full or site in {"nl", "moscow"} and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+    )
     url = f"https://{host}{path}"
     registry = host == HARBOR and path == "/v2/"
     login = host == LMS and path == "/"
@@ -329,17 +334,26 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         *(["--range", "0-31"] if host in PUBLIC_READERS else []),
         "--resolve",
         f"{host}:443:{ip}",
-        *(["--local-port", "48961"] if os.environ.get("SITE") == "moscow"
-          and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
-          and (host, ip, path) == ("alchemmist.xyz", "91.189.82.238", "/") else []),
+        *(
+            ["--local-port", "48961"]
+            if os.environ.get("SITE") == "moscow"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            and (host, ip, path) == ("alchemmist.xyz", "91.189.82.238", "/")
+            else []
+        ),
         "--header",
         "Accept-Encoding: identity",
         "--write-out",
         "\\n%{response_code} %{content_type}"
         + ("\\n%header{content-range}" if host in PUBLIC_READERS else "")
         + ("\\n%header{www-authenticate}" if registry or host == MCP else "")
-        + ("\\n%header{location}" if status_policy or login or host in (SPI, BOT, EVIDENCE, syncthing_browser_wire.HOST) else "")
-        + CURL_PHASES + (" local-port=%{local_port}" if correlate else ""),
+        + (
+            "\\n%header{location}"
+            if status_policy or login or host in (SPI, BOT, EVIDENCE, syncthing_browser_wire.HOST)
+            else ""
+        )
+        + CURL_PHASES
+        + (" local-port=%{local_port}" if correlate else ""),
         url,
     ]
     try:
@@ -352,9 +366,17 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
             phase, _, port = phase.partition(b" local-port=")
             if re.fullmatch(rb"[0-9]{1,5}", port):
                 if full:
-                    print(f"catalog-wire-failure host={host} peer={ip} source={int(port)} curl={r.returncode}", file=sys.stderr, flush=True)
+                    print(
+                        f"catalog-wire-failure host={host} peer={ip} source={int(port)} "
+                        f"curl={r.returncode}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
                 else:
-                    print(f"{site}-wire-failure host={host} source={int(port)} curl={r.returncode}", flush=True)
+                    print(
+                        f"{site}-wire-failure host={host} source={int(port)} curl={r.returncode}",
+                        flush=True,
+                    )
         return {
             7: "connect-failed",
             28: timeout_phase(phase),
@@ -370,7 +392,9 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
             return "invalid-response"
         if path in syncthing_browser_wire.GUI_PATHS:
             try:
-                ok = meta.startswith(b"302 ") and syncthing_browser_wire.valid_login(location.decode("ascii"))
+                ok = meta.startswith(b"302 ") and syncthing_browser_wire.valid_login(
+                    location.decode("ascii")
+                )
             except ValueError:
                 ok = False
         else:
@@ -395,8 +419,6 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
         elif host == SPI and path == "/":
             ok = meta.startswith(b"302 ") and header == b"/login"
         else:
-            # An HTTP failure and an invalid OIDC response require different follow-ups.
-            # Never emit Location, cookies, state, nonce, client data or response bytes.
             status, space, _mime = meta.partition(b" ")
             if not space or not re.fullmatch(rb"[1-5][0-9]{2}", status):
                 return "invalid-response"
@@ -621,8 +643,12 @@ def probe_path(host: str, ip: str, path: str) -> Verdict:
 def verdict(before: object, after: object, routes: RouteVerdicts) -> Verdict:
     """Compare two DNS reads of one name and grade the HTTPS verdicts they imply.
 
-    A name is only "advertised-paths-matched" when both reads agree, advertise
-    IPv4 with no IPv6, and every advertised address was verified.
+    Each DNS read maps family to the advertised addresses of one host, and
+    ``routes`` keys every reviewed entrance address to its verdict. Every
+    reviewed site is expected to advertise IPv4 only, with an empty AAAA set
+    (each name is additionally observed over both UDP and TCP). A name is only
+    "advertised-paths-matched" when both reads agree and every advertised
+    address was verified.
     """
     if before != after:
         return "dns-changed"
@@ -638,7 +664,9 @@ def verdict(before: object, after: object, routes: RouteVerdicts) -> Verdict:
 def main() -> int:
     """Observe DNS around a full HTTPS sweep and report the combined verdict.
 
-    Exits non-zero unless every reviewed path matched through every entrance and
+    The reviewed inventory is exactly the three entrance replicas, one worker
+    per replica: the observer never parallelises beyond the entrances. Exits
+    non-zero unless every reviewed path matched through every entrance and
     every name resolved to exactly those entrances on both reads.
     """
     catalog = yaml.safe_load(CATALOG.read_text())

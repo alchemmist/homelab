@@ -1,4 +1,9 @@
-"""Closed tests for the Harbor CI credential broker behind the image push job."""
+"""Closed tests for the Harbor CI credential broker behind the image push job.
+
+The broker file ships beside this suite; refuse to collect if
+it cannot load. ROBOT_USER is a synthetic stand-in identity,
+never a real one.
+"""
 
 import base64
 import importlib.util
@@ -15,7 +20,6 @@ import pytest
 
 SOURCE = Path(__file__).resolve().parents[1] / "scripts/harbor_ci_auth.py"
 spec = importlib.util.spec_from_file_location("harbor_ci_auth", SOURCE)
-# The broker file ships beside this suite; refuse to collect if it cannot load.
 assert spec is not None, "harbor_ci_auth source is missing"
 assert spec.loader is not None, "harbor_ci_auth source has no loader"
 auth = importlib.util.module_from_spec(spec)
@@ -25,7 +29,6 @@ DIR_MODE = 0o700
 FILE_MODE = 0o600
 TOKEN_BYTE_LIMIT = 65537
 TOKEN_TIMEOUT_SECONDS = 15
-# Synthetic robot identity for the broker; the value is a stand-in, never real.
 ROBOT_USER = "synthetic-robot"
 ROBOT_KEY = "synthetic-password-only"
 GRANTED_REPOSITORY = "homelab/socrat-bot"

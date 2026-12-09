@@ -73,7 +73,11 @@ class ReferenceContractTests(unittest.TestCase):
     def test_invalid_reference_fails_after_one_repair_and_logs_counts_not_content(
         self,
     ) -> None:
-        """Log the invalid-reference count and omit the private fact text."""
+        """Log the invalid-reference count and omit the private fact text.
+
+        Invalid evidence references trigger one retry, so the
+        model is called twice.
+        """
         m = self.model()
         result = f.report()
         result["facts"] = ["PRIVATE-FACT-TEXT [E002] and [E999]"]
@@ -85,7 +89,6 @@ class ReferenceContractTests(unittest.TestCase):
         ):
             m.call("analysis", self.data(), REPORT_SCHEMA, time.monotonic() + 20)
         assert caught.value.code == "LLM_INVALID_EVIDENCE_REFERENCE"
-        # Invalid evidence references trigger one retry, so the model is called twice.
         expected_model_calls = 2
         assert cast("Mock", m.http.request).call_count == expected_model_calls
         text = "\n".join(logs.output)

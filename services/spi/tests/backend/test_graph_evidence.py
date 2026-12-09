@@ -1,4 +1,8 @@
-"""Graph evidence snapshot contract tests over the mocked renderer client."""
+"""Graph evidence snapshot contract tests over the mocked renderer client.
+
+Both graphs of the mixed deadline fixture capture within the
+widened window.
+"""
 
 import copy
 import hashlib
@@ -17,7 +21,6 @@ from evidence_bundle import prepare_bundle, publish_parts, storage_objects
 from graph_contract import GraphError, validate_png
 from test_graph_contract import annotation, graph, png
 
-# Both graphs of the mixed deadline fixture capture within the widened window.
 GRAPH_CAPTURE_COUNT = 2
 
 
@@ -67,7 +70,11 @@ class GraphEvidenceTests(unittest.TestCase):
         assert graphs.read_artifact(first[0]["reference"]) == self.raw
 
     def test_model_context_and_binary_roundtrip(self) -> None:
-        """Attachment upgrades the bundle and round-trips exact PNG bytes."""
+        """Attachment upgrades the bundle and round-trips exact PNG bytes.
+
+        The external Reader contract already supports v3 and
+        must read exact bytes.
+        """
         captured, missing = graphs.collect(self.event, self.client)
         bundle = prepare_bundle(self.event, {}, [{"name": "logs.json", "content": "original text"}])
         original_context = copy.deepcopy(bundle["model_context"])
@@ -81,7 +88,6 @@ class GraphEvidenceTests(unittest.TestCase):
         assert objects[-1][0].endswith(".png")
         manifest = json.loads(objects[0][1])
         assert manifest["artifacts"][-1]["sha256"] == hashlib.sha256(self.raw).hexdigest()
-        # The external Reader contract already supports v3 and must read exact bytes.
         gateway_path = Path(__file__).resolve().parents[2] / "integrations/evidence/gateway.py"
         spec = importlib.util.spec_from_file_location("graph_reader_contract", gateway_path)
         if spec is None or spec.loader is None:

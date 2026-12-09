@@ -79,11 +79,14 @@ def remark_blockers(
     threads: "list[dict[str, object]]",
     blockers: "list[str]",
 ) -> None:
-    """Append a blocker for every bot remark lacking an evidenced disposition."""
+    """Append a blocker for every bot remark lacking an evidenced disposition.
+
+    Only protocol replies by the explicitly trusted handler
+    are audit records.
+    """
     for remark in remarks:
         author = _map(remark.get("author"))
         is_bot = author.get("__typename") == "Bot" or author.get("login") in reviewers
-        # Only protocol replies by the explicitly trusted handler are audit records.
         if not is_bot or (
             author.get("login") in handlers and "<!-- rtr:" in str(remark.get("body", ""))
         ):
@@ -155,7 +158,11 @@ def ci_blockers(checks: object, blockers: "list[str]") -> None:
 def assess(
     pr: "dict[str, object]", reviewers: "set[object]", handlers: "set[object]"
 ) -> "dict[str, object]":
-    """Audit a PR snapshot against the reviewed handoff rules."""
+    """Audit a PR snapshot against the reviewed handoff rules.
+
+    Review summaries are remarks too; general PR replies can
+    account for them.
+    """
     blockers = base_blockers(pr, reviewers, handlers)
     checks = _map(pr.get("statusCheckRollup")).get("contexts", {})
     ci_blockers(checks, blockers)
@@ -189,7 +196,6 @@ def assess(
         for t in threads
         for c in cast("list[dict[str, object]]", _map(t.get("comments")).get("nodes", []))
     ]
-    # Review summaries are remarks too; general PR replies can account for them.
     remarks = comments + [r for r in reviews if r.get("body")]
     commits = {
         cast("dict[str, object]", n["commit"])["oid"]

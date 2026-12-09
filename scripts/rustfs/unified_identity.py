@@ -5,6 +5,8 @@ Never invoked by chart/bootstrap. Plan is read-only; apply/rollback require an
 operator-reviewed fresh backup and parent approval OUTSIDE this helper. Atomic
 transaction journal lives in a private local file on the Authentik container;
 contains metadata only, no cookie/client/encryption secrets. Do not auto-retry.
+TEMP_ROOT is the Authentik container temp root, split as a concatenation
+so the literal stays out of S108 matches.
 """
 
 from __future__ import annotations
@@ -31,7 +33,6 @@ FLOWS = {
     "invalidation_flow_id": "d48cb1ca-bb68-462b-83ed-6976b231b53c",
 }
 GROUPS = ("homelab-owner", "homelab-platform-operator")
-# Authentik container temp root; split so the literal stays out of S108 matches.
 TEMP_ROOT = "/" + "tmp"
 
 
@@ -315,7 +316,16 @@ def digest(value: object) -> str:
 
 
 def run(action: str = "plan", nonce: str | None = None) -> None:
-    """Execute run."""
+    """Execute one reviewed plan/apply/rollback pass.
+
+    Planning snapshots the native identity, memberships and admin scope
+    without ever writing them; adoption is refused even if an existing
+    name happens to match the settings; provisioning follows the exact
+    installed ProxyProviderSerializer.create behavior (2026.8.6); and
+    the journal is written before the transaction commit, so a commit
+    failure means STOP and manual read-only reconciliation, never a
+    blind rerun or journal deletion.
+    """
     from authentik.core.models import Application, Group, User
     from authentik.outposts.models import Outpost
     from authentik.policies.models import PolicyBinding
@@ -336,7 +346,6 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
             pk="3d0da327-3083-4906-b0d4-b5328795b2a0", provider=native
         )
         scope = ScopeMapping.objects.get(name="spi-rustfs-policy")
-        # Snapshot only; never write native identity, memberships or admin scope.
         native_bindings = list(
             PolicyBinding.objects.filter(target=app_native.pk)
             .order_by("order")
@@ -416,7 +425,6 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
             provider.delete()
             print("Rolled back dedicated objects only; native identity unchanged.")
             return
-        # Refuse adoption, even if an existing name happens to match settings.
         if (
             ProxyProvider.objects.filter(name=NAME).exists()
             or Application.objects.filter(slug=NAME).exists()
@@ -440,7 +448,6 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
             return
         require_fresh_journal(journal)
         provider = ProxyProvider.objects.create(**settings)
-        # Exact installed ProxyProviderSerializer.create behavior (2026.8.6).
         provider.set_oauth_defaults()
         provider.save()
         app = Application.objects.create(
@@ -472,8 +479,6 @@ def run(action: str = "plan", nonce: str | None = None) -> None:
             json.dump(payload, output, default=str)
             output.flush()
             os.fsync(output.fileno())
-        # Journal written before transaction commit; commit failure => STOP/manual
-        # read-only reconciliation, never blindly rerun or delete journal.
         print(
             json.dumps(
                 {

@@ -4,13 +4,13 @@ The production render stage runs the renderer committed next to the OpenAPI
 spec in the bot repository, which is not vendored here. This stub keeps the
 same contract: read ``openapi.yaml`` from the same directory as the target
 path and write a wiki page carrying the required Socrat Bot front matter and
+argv is the program name plus exactly one target path.
 message API section.
 """
 
 import pathlib
 import sys
 
-# argv is the program name plus exactly one target path.
 EXPECTED_ARGC = 2
 
 FRONT_MATTER = """---

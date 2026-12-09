@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Audit first; change only the reviewed Grafana auth environment settings, never the stack."""
+"""Audit first; change only the reviewed Grafana auth environment settings, never the stack.
+
+The pod template must keep exact invariants apart from those
+reviewed env entries.
+"""
 
 from __future__ import annotations
 
@@ -178,7 +182,6 @@ def main() -> None:
                 env_plan(after)[1] == [],
                 "Precondition failed; stop and inspect privately",
             )
-            # Exact pod-template invariants apart from those reviewed env entries.
             old = json.loads(json.dumps(d["spec"]["template"]))
             new = json.loads(json.dumps(after["spec"]["template"]))
             for template in [old, new]:
