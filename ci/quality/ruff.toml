@@ -455,6 +455,22 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "PLR0912",
     "PLR0915",
 ]
+
+# The nl-coordinated-handback rehearsal is the same reviewed operator-run
+# family as nl-existing-pod-restart: asserts are the handback's pass/fail
+# script, prints narrate the synthetic SSH run to the operator, the
+# ssh/nc invocations own the pinned peer arguments, and the two long
+# procedures (peer spawn + witness handback) are one cohesive documented
+# sequence each.
+"tools/rehearsals/nl-coordinated-handback.py" = [
+    "S101",
+    "S603",
+    "S607",
+    "T201",
+    "PT018",
+    "C901",
+    "PLR0915",
+]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
