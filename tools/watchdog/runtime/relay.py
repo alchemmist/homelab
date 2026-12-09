@@ -1246,16 +1246,18 @@ class Controller:
             and isinstance(policy.get("sha256"), str)
             and re.fullmatch(r"[0-9a-f]{64}", policy["sha256"])
         ):
-            raise RuntimeError("Workload-only relay timer has no commissioned adapter")
+            adapter_refusal = "Workload-only relay timer has no commissioned adapter"
+            raise RuntimeError(adapter_refusal)
         from voter_admission import exclusive
         from voter_cycle import advance, native_owner
 
         witness = "/usr/local/sbin/homelab-vpn-fresh-tunnels"
         if not os.access(witness, os.X_OK):
-            raise RuntimeError("Fresh independent tunnel witness not installed")
+            witness_refusal = "Fresh independent tunnel witness not installed"
+            raise RuntimeError(witness_refusal)
 
         def authenticate() -> None:
-            """An unavailable witness never counts as successful authentication."""
+            """Never count an unavailable witness as successful authentication."""
             run([witness], timeout=15)
 
         advance(
@@ -1279,7 +1281,8 @@ class Controller:
         """
         if "timer_policy" in self.config:
             if self.config["timer_policy"] != "workload-only-v1":
-                raise RuntimeError("Unrecognized relay timer policy")
+                policy_refusal = "Unrecognized relay timer policy"
+                raise RuntimeError(policy_refusal)
             self._voter_tick()
             return
         if self.config.get("warm_return_enabled") and self.state["mode"] in (
