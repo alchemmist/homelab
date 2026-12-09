@@ -120,6 +120,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # value is sent through parameterized %s placeholders server-side.
 "scripts/lms-cpu-profile-verify.py" = ["S608"]
 
+# The authwall store imports boto3/botocore lazily (the local DirStore path
+# must import without the S3 SDK installed), keeps the reviewed /tmp/authwall
+# development fallback when no bucket is configured, and POSTs to the
+# operator-configured n8n webhook URL.
+"services/authwall/src/authwall/store.py" = ["PLC0415", "S108", "S310"]
+
 # The NL writer timer test asserts that the workload's _coordinated_writer
 # dispatch is never reached on incomplete evidence; the private attribute is
 # the whole point of the assertion, so the access stays explicit here.

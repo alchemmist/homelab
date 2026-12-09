@@ -368,7 +368,7 @@ def backup_database(path: Path, store: Preimages) -> Path:
     return target
 
 
-def migrate_database(path: Path, old: str, new: str, store: Preimages) -> Never:
+def migrate_database(_path: Path, _old: str, _new: str, _store: Preimages) -> Never:
     """Refuse the host migration: panel writes must go through the native API."""
     msg = "Production panel writes require native API; SQL migration prohibited"
     raise MigrationError(msg)
@@ -431,22 +431,24 @@ def wg_endpoint_changes(text: str, old: str, new: str) -> list[tuple[str, str]]:
 def required_services(changes: Sequence[Change]) -> list[str]:
     """Return the systemd units affected by the planned configuration changes."""
     paths = {str(p) for p, _, _ in changes}
-    return list(dict.fromkeys(
-        unit
-        for path, unit in (
-            (
-                "/etc/systemd/system/wireguard-tcp-transport-guard.service",
-                "wireguard-tcp-transport-guard.service",
-            ),
-            (
-                "/etc/wireguard-tcp-transport/config.yaml",
-                "wireguard-tcp-transport.service",
-            ),
-            ("/etc/public-coredns/Corefile", "public-coredns.service"),
-            ("/etc/public-coredns/listener.env", "public-coredns.service"),
+    return list(
+        dict.fromkeys(
+            unit
+            for path, unit in (
+                (
+                    "/etc/systemd/system/wireguard-tcp-transport-guard.service",
+                    "wireguard-tcp-transport-guard.service",
+                ),
+                (
+                    "/etc/wireguard-tcp-transport/config.yaml",
+                    "wireguard-tcp-transport.service",
+                ),
+                ("/etc/public-coredns/Corefile", "public-coredns.service"),
+                ("/etc/public-coredns/listener.env", "public-coredns.service"),
+            )
+            if path in paths
         )
-        if path in paths
-    ))
+    )
 
 
 def refresh_guard(old_text: str, new: str) -> None:
@@ -503,6 +505,34 @@ def refresh_guard(old_text: str, new: str) -> None:
         raise MigrationError(msg)
 
 
+def require_assigned_address(hostname: str, new: str) -> None:
+    """Refuse migration unless the VPS provider already assigned the new IPv4."""
+    if hostname != "socrat-2":
+        return
+    links = json.loads(run(["ip", "-j", "-4", "addr", "show"]))
+    assigned = [a["local"] for link in links for a in link.get("addr_info", [])]
+    if new not in assigned:
+        msg = "Provider has not assigned new IPv4 on this VPS"
+        raise MigrationError(msg)
+
+
+def collect_peer_and_guard_changes(
+    changes: "Sequence[Change]", old: str, new: str
+) -> list[tuple[str, str]]:
+    """Collect WireGuard endpoint updates and refuse unknown guard unit shapes."""
+    peers: list[tuple[str, str]] = []
+    for path, before, _ in changes:
+        if str(path) == "/etc/wireguard/wg-socrat.conf":
+            peers += wg_endpoint_changes(before, old, new)
+        if str(path).endswith("wireguard-tcp-transport-guard.service") and not re.search(
+            r"wireguard-tcp-transport-guard.py\s+\S+\s+" + re.escape(old) + r"\s+\d+",
+            before,
+        ):
+            msg = "Unknown guard unit format"
+            raise MigrationError(msg)
+    return peers
+
+
 def host(
     hostname: str,
     old: str,
@@ -523,12 +553,8 @@ def host(
         msg = "Unexpected host identity"
         raise MigrationError(msg)
     refuse_unfinished(backup_root, hostname + "-" + old + "-to-" + new)
-    if require_assigned and hostname == "socrat-2":
-        links = json.loads(run(["ip", "-j", "-4", "addr", "show"]))
-        assigned = [a["local"] for link in links for a in link.get("addr_info", [])]
-        if new not in assigned:
-            msg = "Provider has not assigned new IPv4 on this VPS"
-            raise MigrationError(msg)
+    if require_assigned:
+        require_assigned_address(hostname, new)
     paths = [Path(p) for p in COMMON_FILES + (VPS_FILES if hostname == "socrat-2" else ())]
     if not Path("/etc/wireguard/wg-socrat.conf").is_file():
         msg = "Required WireGuard configuration is missing"
@@ -540,16 +566,7 @@ def host(
     if dns_owner.is_file():
         validate_dns_anchor(dns_owner.read_text(), old, new)
     changes = file_plan(paths, old, new)
-    peers: list[tuple[str, str]] = []
-    for path, before, _ in changes:
-        if str(path) == "/etc/wireguard/wg-socrat.conf":
-            peers += wg_endpoint_changes(before, old, new)
-        if str(path).endswith("wireguard-tcp-transport-guard.service") and not re.search(
-            r"wireguard-tcp-transport-guard.py\s+\S+\s+" + re.escape(old) + r"\s+\d+",
-            before,
-        ):
-            msg = "Unknown guard unit format"
-            raise MigrationError(msg)
+    peers = collect_peer_and_guard_changes(changes, old, new)
     databases: dict[str, int] = {}
     if hostname == "socrat-2":
         if not Path(DATABASES[0]).is_file():
@@ -576,40 +593,57 @@ def host(
             msg = "Host apply requires root, private backup root and restart approval"
             raise MigrationError(msg)
         store = Preimages(backup_root, hostname + "-" + old + "-to-" + new)
-        report["preimages"] = str(store.path)
-        report["state"] = "applying"
-        store.receipt(report)
-        try:
-            write_changes(changes, store, lambda p: str(p).lstrip("/"))
-            report["database_address_rows_updated"] = {}
-            for db_path, count in databases.items():
-                if count:
-                    backup_database(Path(db_path), store)
-            for key, endpoint in peers:
-                run(["wg", "set", "wg-socrat", "peer", key, "endpoint", endpoint])
-            if "wireguard-tcp-transport-guard.service" in services:
-                run(["systemctl", "daemon-reload"])
-                if "wireguard-tcp-transport-guard.service" in restart_services:
-                    before = next(
-                        text
-                        for p, text, _ in changes
-                        if str(p).endswith("wireguard-tcp-transport-guard.service")
-                    )
-                    refresh_guard(before, new)
-            for service in restart_services:
-                run(["systemctl", "restart", service])
-            if hostname in HOSTS[:3] and any(
-                str(p).startswith("/usr/local/libexec/public") or str(p) == "/etc/hosts"
-                for p, _, _ in changes
-            ):
-                run(["/usr/local/libexec/public-dns-refresh"])
-            report.update(changed=True, state="host-phase-complete-not-acceptance")
-        except Exception:
-            report["state"] = "partial-failure-stop-and-investigate"
-            store.receipt(report)
-            raise
-        store.receipt(report)
+        apply_host_changes(
+            hostname, changes, databases, peers, restart_services, services, new, store, report
+        )
     return report
+
+
+def apply_host_changes(
+    hostname: str,
+    changes: Sequence[Change],
+    databases: Mapping[str, int],
+    peers: Sequence[tuple[str, str]],
+    restart_services: Sequence[str],
+    services: Sequence[str],
+    new: str,
+    store: Preimages,
+    report: dict[str, object],
+) -> None:
+    """Apply the planned file, peer and service changes, recording receipts at each step."""
+    report["preimages"] = str(store.path)
+    report["state"] = "applying"
+    store.receipt(report)
+    try:
+        write_changes(changes, store, lambda p: str(p).lstrip("/"))
+        report["database_address_rows_updated"] = {}
+        for db_path, count in databases.items():
+            if count:
+                backup_database(Path(db_path), store)
+        for key, endpoint in peers:
+            run(["wg", "set", "wg-socrat", "peer", key, "endpoint", endpoint])
+        if "wireguard-tcp-transport-guard.service" in services:
+            run(["systemctl", "daemon-reload"])
+            if "wireguard-tcp-transport-guard.service" in restart_services:
+                before = next(
+                    text
+                    for p, text, _ in changes
+                    if str(p).endswith("wireguard-tcp-transport-guard.service")
+                )
+                refresh_guard(before, new)
+        for service in restart_services:
+            run(["systemctl", "restart", service])
+        if hostname in HOSTS[:3] and any(
+            str(p).startswith("/usr/local/libexec/public") or str(p) == "/etc/hosts"
+            for p, _, _ in changes
+        ):
+            run(["/usr/local/libexec/public-dns-refresh"])
+        report.update(changed=True, state="host-phase-complete-not-acceptance")
+    except Exception:
+        report["state"] = "partial-failure-stop-and-investigate"
+        store.receipt(report)
+        raise
+    store.receipt(report)
 
 
 def main() -> int:
@@ -627,12 +661,12 @@ def main() -> int:
     parser.add_argument("--reviewed-service-states", type=json.loads, default={})
     args = parser.parse_args()
     os.umask(0o077)
+    if args.component == "repository" and args.root is None:
+        msg = "Repository root is required"
+        raise MigrationError(msg)
     try:
         addresses(args.old_ip, args.new_ip)
         if args.component == "repository":
-            if args.root is None:
-                msg = "Repository root is required"
-                raise MigrationError(msg)
             report = repository(
                 args.root, args.old_ip, args.new_ip, apply=args.apply, backup_root=args.backup_root
             )
