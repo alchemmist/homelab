@@ -7,7 +7,9 @@ spec:
   ingressClassName: traefik
   tls:
     - secretName: kosm-wildcard-tls
-      hosts: ["*.apps.socrat.alchemmist.xyz"]
+      hosts:
+        - kosm.apps.socrat.alchemmist.xyz
+        - kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz
   rules:
     - host: kosm.apps.socrat.alchemmist.xyz
       http:

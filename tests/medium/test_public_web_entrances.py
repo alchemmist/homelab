@@ -43,6 +43,11 @@ WATCH = set(cast("list[str]", _g(yaml.safe_load(VALUES.read_text()))["watchNames
 TLS_SOURCE_MAX_CHARS = 253
 DNS_LABEL_RE = r"[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?"
 
+KOSM_PUBLIC_API_HOSTS = {
+    "kosm.apps.socrat.alchemmist.xyz",
+    "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz",
+}
+
 HOME_ONLY = {
     ("mariadb", "phpmyadmin"): "mariadb.socrat.alchemmist.xyz",
     ("postgres", "pgadmin"): "pg.socrat.alchemmist.xyz",
@@ -112,8 +117,13 @@ def check_ingress(doc: Doc, fallback: str) -> None:
     metadata = _g(doc["metadata"])
     ns = metadata.get("namespace", fallback)
     spec = _g(doc["spec"])
-    if ns not in CAT:
-        key = (ns, metadata.get("name"))
+    key = (ns, metadata.get("name"))
+    if key == ("kosm-test", "kosm-public-api"):
+        allowed = KOSM_PUBLIC_API_HOSTS
+        (tls,) = _l(spec["tls"])
+        assert _g(tls)["secretName"] == "kosm-wildcard-tls"
+        assert set(_l(_g(tls)["hosts"])) == allowed
+    elif ns not in CAT:
         assert ns not in WATCH, ("undeclared ingress", key)
         assert key in HOME_ONLY, ("undeclared ingress", key)
         allowed = {HOME_ONLY[key]}
@@ -361,6 +371,7 @@ def test_public_https() -> None:
         if _g(policy).get("route", "web") == "web"
     }
     expected.update(HOME_ONLY.values())
+    expected.update(KOSM_PUBLIC_API_HOSTS)
     routes: set[str] = set()
     certificates: set[str] = set()
     errors: list[str] = []
