@@ -13,7 +13,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The closed-health fleet test is one exhaustive render-and-assert scenario per
 # case; the fixture socket's context-manager return is exercised through the
 # probe's own code path, so the type-stub style rules stay per-file ignored.
+# tests/medium/test_closed_health_fleet.py and tests/tavrik_smb_smoke.py drive one long,
+# deliberately linear operator scenario against real rendered objects; extracting
+# helpers would only scatter the reviewed narrative. The SMB smoke is a manual
+# disposable-Docker harness: asserts are its pass/fail report, the trailing print is
+# the operator summary, and the --tmpfs /tmp docker flag it writes is a mount spec
+# (the synthetic /tmp lives inside the disposable container, not on this host).
 "tests/medium/test_closed_health_fleet.py" = ["C901", "PLR0915", "PYI034"]
+"tests/tavrik_smb_smoke.py" = ["C901", "PLR0915", "S108", "T201"]
 # Pytest rewrites assertions in the tests tree (unchanged assertion policy).
 "**/tests/**" = ["S101"]
 # Tests load modules inside test functions to isolate runpy/importlib reloads
@@ -276,6 +283,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # without retries; the blind catch is the reviewed terminal handler of a one-shot
 # operator script, mirroring netbird-critical-transfer.py.
 "scripts/netbird-internal-activate.py" = ["BLE001"]
+# The nl-existing-pod-restart rehearsal stages the graceful-restart scenario from the
+# operator's terminal: asserts are the rehearsal's pass/fail script, prints narrate the
+# run to the operator, the REMOTE kubectl/stat invocations re-read reviewed state, and
+# the pinned /var/tmp writer lock path is the frozen sampled input under rehearsal.
+"tools/rehearsals/nl-existing-pod-restart.py" = ["S101", "S603", "S607", "T201", "PT018", "S108"]
 "tools/rehearsals/moscow-native-wire.py" = [
     "S101",
     "S603",
