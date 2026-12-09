@@ -35,7 +35,7 @@ def start_guard(site, port, deadline):
         os.close(fd)
 
 
-def guard(site, port, deadline, owner_fd):
+def guard(site, port, deadline, owner_fd, inner=False):
     if not math.isfinite(deadline) or not 1 < deadline - boot_elapsed() <= 60:
         raise ValueError("INVALID_SOURCE_DEADLINE")
     timer = os.timerfd_create(time.CLOCK_BOOTTIME)
@@ -59,16 +59,37 @@ def guard(site, port, deadline, owner_fd):
             if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
                 os._exit(125)
 
+        # Both levels arm the original deadline *before* starting a child.
+        # If either guard alone is stopped the other still expires the source.
+        command = (
+            ["coredns", "-conf", f"/proc/self/fd/{cfg}"]
+            if inner
+            else [
+                sys.executable,
+                "-m",
+                "tools.private_api_dns.source_guard",
+                site,
+                str(port),
+                repr(deadline),
+                str(owner_fd),
+                "--inner",
+            ]
+        )
         p = subprocess.Popen(
-            ["coredns", "-conf", f"/proc/self/fd/{cfg}"],
-            pass_fds=(cfg,),
+            command,
+            pass_fds=(cfg,) if inner else (owner_fd,),
             preexec_fn=die_with_guard,
         )
         child_fd = os.pidfd_open(p.pid)
         try:
             poll.register(child_fd, select.POLLIN)
             events = dict(poll.poll())
-            if child_fd in events and timer not in events and owner_fd not in events:
+            if (
+                child_fd in events
+                and timer not in events
+                and owner_fd not in events
+                and (inner or p.wait() != 0)
+            ):
                 raise RuntimeError("SOURCE_EXITED_BEFORE_DEADLINE")
         finally:
             os.close(child_fd)
@@ -86,5 +107,6 @@ if __name__ == "__main__":
     a.add_argument("port", type=int)
     a.add_argument("deadline", type=float)
     a.add_argument("owner_fd", type=int)
+    a.add_argument("--inner", action="store_true")
     v = a.parse_args()
-    guard(v.site, v.port, v.deadline, v.owner_fd)
+    guard(v.site, v.port, v.deadline, v.owner_fd, v.inner)
