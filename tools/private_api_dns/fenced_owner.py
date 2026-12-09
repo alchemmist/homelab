@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 import stat
 import tempfile
+import time
 
 from .renewal_owner import RenewalOwner
 from .leased_source import readback
@@ -46,7 +47,10 @@ def initialize(root):
 
 
 class FencedOwner:
-    def __init__(self, root, pins, *, anchor=None):
+    def __init__(self, root, pins, *, anchor=None, clock=time.monotonic):
+        self._clock = clock
+        self._not_before = None
+        self._eligible_nonce = None
         self._anchor = anchor
         self._root = Path(root)
         self._fd = os.open(root, os.O_NOFOLLOW | os.O_RDONLY | os.O_DIRECTORY)
@@ -74,7 +78,7 @@ class FencedOwner:
             if anchor is not None:
                 anchor.check(floor)
             self._boot_floor = self._floor = floor
-            self._owner = RenewalOwner(pins)
+            self._owner = RenewalOwner(pins, clock)
         except BaseException:
             self.close()
             raise
@@ -100,6 +104,9 @@ class FencedOwner:
             if self._anchor is not None:
                 if generation > self._floor:
                     self._anchor.advance(self._floor, generation)
+                    if self._not_before is None:
+                        # A prior owner may still serve its entire last admitted round.
+                        self._not_before = self._clock() + 60
                 else:
                     self._anchor.check(self._floor)
             if generation > self._floor:
@@ -113,10 +120,21 @@ class FencedOwner:
                     os.replace(tmp, self._root / "floor")
                     os.fsync(self._fd)
                 self._floor = generation
+            started = self._clock()
+            nonce = self._owner.begin(generation)
+            if self._anchor is not None:
+                # Bind the round start BEFORE the read: a paused caller cannot
+                # create a long-lived old challenge after a newer writer advances.
+                self._anchor.check(generation)
+            self._eligible_nonce = (
+                nonce
+                if self._not_before is None or started >= self._not_before
+                else None
+            )
+            return nonce
         except BaseException:
             self.close()
             raise
-        return self._owner.begin(generation)
 
     def record(self, *args):
         self._open()
@@ -124,6 +142,8 @@ class FencedOwner:
 
     def commit(self, nonce, stage, query=readback):
         self._open()
+        if self._anchor is not None and self._eligible_nonce != nonce:
+            raise ValueError("TAKEOVER_REQUIRES_FRESH_POST_DRAIN_ROUND")
         return self._owner.commit(nonce, stage, query)
 
     def current(self):
