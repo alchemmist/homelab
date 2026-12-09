@@ -6,41 +6,55 @@ For each of the [managed owners](../../../ansible/inventory/group_vars/public_zo
 
 See the [runtime and rollback guide](../../../tools/public_web_dns/README.md) and [production timing observations](../../records/handoffs/public-web-priority-20261206.md). The November notes below are historical, not the current managed-web selection policy.
 
-## CoreDNS migration: parallel validation only
+## Serving and restoring the authority
 
-Knot still owns public port 53. The [optional staging playbook](../../../ansible/playbooks/public-coredns-shadow.yml)
-runs a separate authoritative CoreDNS instance on one writer at `127.0.0.1:1053`.
-It reads that writer's existing zone and reloads on SOA serial changes. There is no
-forwarder, Kubernetes plugin, second zone writer, delegation change or boot enablement.
-Do not change the in-cluster CoreDNS deployment. Stage only with a reviewed single-host
-limit; do not download packages onto an unapproved production host.
+The public authority is **CoreDNS 1.14.7 on the hosts**, not the Kubernetes DNS deployment.
+`public-coredns.service` reads `/var/lib/public-authoritative-dns/alchemmist.xyz.zone` and
+reloads the zone on SOA serial changes. `public-dns-refresh.timer` still runs the original
+selector-backed renderer. The delegation, TTLs and address selection did not change.
 
-Before switching any listener, compare direct non-recursive UDP **and** TCP responses
-against Knot on the same writer at matching serials: SOA, NS/glue, MX, TXT, managed
-and fixed A records, ACME CNAMEs and child referrals, NXDOMAIN and NODATA. Compare
-response codes, authority flags, TTLs and record sets, not just IPs. Repeat across a
-normal zone refresh. Check any separately served child zones and DNSSEC requirements
-before cutover; the shadow Corefile serves the parent zone only. If parity fails,
-stop `public-coredns-shadow.service`; the live listener and selector remain unchanged.
-A port-53 cutover and its rollback are separate changes, one authority at a time.
+| Host | Exact listener | Notes |
+| --- | --- | --- |
+| socrat-0 / socrat-1 | `192.168.0.250:53` | HOME floating address; on cold standby the entrypoint waits for ownership. |
+| socrat-2 | `109.120.141.60:53`, `10.250.0.2:5354` | Public NL authority and existing private transit upstream. |
+| socrat-4 | `91.189.82.238:53` | Moscow public authority, separate from the private relay. |
 
-### Cutover blockers verified on 6 December 2026
+Use `dig +nsid +norecurse @ADDRESS alchemmist.xyz SOA` and repeat with `+tcp` from an
+independent observer. Check the AA flag, answering node, and an advancing serial across
+an ordinary refresh. Test managed A records against the Moscow decision, not a hardcoded
+expected IP. NL public reachability has varied by source since before the migration;
+local success is not a nationwide availability measurement.
 
-- **NL is path-dependent, not globally offline.** `socrat-3` received direct UDP and TCP SOA
-  replies from the public NS2 address. The workstation did not. Simultaneous captures of
-  the Moscow-to-NL test saw packets leave Moscow and none arrive on NL `eth0`. Preserve
-  both a working independent observer and the failing-path baseline during migration.
-- **HOME standby cannot start the proposed listener.** `socrat-0` held `192.168.0.250`;
-  `socrat-1` did not, and its `net.ipv4.ip_nonlocal_bind` was zero. CoreDNS 1.14.7 loaded
-  the actual zone on `127.0.0.1:15053` but failed with `cannot assign requested address`
-  on `192.168.0.250:15053` on that same standby. Knot retained its VIP listener. Starting
-  CoreDNS only on the current owner is not a failover solution. Before port 53 changes,
-  exercise VIP acquisition, loss, return, and a cold standby start in isolation. Do not
-  widen the listener to every interface or change host-wide bind policy as a shortcut.
-- **Removing the package is not the final step of a simple service rename.** The active
-  refresh wrapper still calls `chown knot:knot` and `knotc`; some rollout tools verify
-  answers using `knotc zone-read`. Migrate those consumers and verify a scheduled refresh
-  and an authoritative wire read before retiring the Knot account, files, or tools.
+For **one commissioned writer**, from `ansible/` use
+`ansible-playbook playbooks/public-authoritative-dns.yml --limit socrat-N --ask-become-pass`.
+The restore expects the existing priority state, SSH identity and validated fetch helper;
+it does not claim to provision a bare host. For the selector and writer credentials see
+[public web priority](../../../tools/public_web_dns/README.md). Never run the historical
+Knot-specific DNS mutation scripts against these writers.
+
+### Retirement and recovery
+
+All four writer nodes had the Knot daemon package removed on 7 December 2026.
+The previous package was removed only after the new authority, its timer, and a normal
+refresh had been verified. `/var/lib/public-dns-cutover/` is a private per-host rollback
+bundle (exact package, previous config and writer, original zone snapshot). Do not publish
+it or use an old zone snapshot as current DNS state. Reinstalling Knot is **not** necessary
+for normal recovery. If deliberately rolling back, first mask the *inactive* `knot.service`
+at runtime, restore the verified package offline without starting it, restore its saved
+configuration and drop-ins, unmask, then use `/opt/public-coredns/rollback` on one node only.
+This regenerates current zone contents and returns the listener to Knot. Verify both
+transports and the refresh timer before advancing; do not change the VIP or registrar.
+
+### Pre-cutover checks (6 December 2026)
+
+The pre-cutover procedure called for comparing Knot and the loopback-only CoreDNS shadow
+at matching SOA serials. For a future migration, compare non-recursive UDP and TCP answers, flags, TTLs
+and record sets across a refresh, including negative answers and child referrals.
+NL reachability differed by observer; one successful path did not establish general reachability.
+The HOME standby could not bind an unowned VIP with nonlocal bind disabled. Exercise VIP loss,
+return and cold start rather than widening the listener or changing host-wide bind policy.
+The old refresh and verification tools depended on the Knot account and knotc: verify the
+replacement timer and authoritative wire responses before retiring a writer implementation.
 
 ## Historical state on 12 November
 
