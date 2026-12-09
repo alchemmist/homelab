@@ -1,0 +1,137 @@
+rule_files:
+- home-leaf.rules.yml
+evaluation_interval: 1m
+tests:
+- name: healthy
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 600x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: 180x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts: []
+- name: warning
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 480x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: 180x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts: []
+- name: critical
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 240x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: 180x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: critical
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts: []
+- name: expired
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 179x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: 180x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: critical
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts: []
+- name: stale
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 100x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: '0x4'
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+- name: missing
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+- name: future
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 600x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: 300x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
