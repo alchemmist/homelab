@@ -1,5 +1,6 @@
 global
     maxconn 256
+    lua-load /etc/private-api/first-ready.lua
 
 defaults
     mode tcp
@@ -11,6 +12,7 @@ defaults
 frontend private_api
     bind {{ {'socrat-0': '10.250.0.1', 'socrat-2': '10.250.0.2', 'socrat-4': '10.250.0.40'}[inventory_hostname] | mandatory }}:16443
     tcp-request connection reject unless { src {{ {'socrat-3': '10.250.0.5/32', 'socrat-5': '10.250.0.41/32'}[private_api_canary_peer] | mandatory }} }
+    tcp-request content reject unless { lua.regional_first_ready -m int 1 }
     default_backend socrat_api
 
 backend socrat_api
