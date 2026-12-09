@@ -1,0 +1,16 @@
+---
+tcp:
+  routers:
+    kosm-sandbox:
+      entryPoints: [websecure]
+      rule: >-
+        HostSNIRegexp(`^[a-z]([a-z0-9-]{0,61}[a-z0-9])?[.]apps[.]socrat[.]alchemmist[.]xyz$`)
+      service: kosm-sandbox
+      tls:
+        passthrough: true
+  services:
+    kosm-sandbox:
+      loadBalancer:
+        servers:
+          - address: kosm-public-ingress.kube-system.svc.cluster.local:443
+...

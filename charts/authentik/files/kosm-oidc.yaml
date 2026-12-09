@@ -1,0 +1,61 @@
+version: 1
+metadata:
+  name: Socrat Kosm OIDC
+entries:
+  - model: authentik_core.group
+    id: developers
+    identifiers: {name: kosm-developers}
+    attrs:
+      is_superuser: false
+  - model: authentik_providers_oauth2.scopemapping
+    id: kosm-profile
+    identifiers: {name: kosm-profile}
+    attrs:
+      scope_name: profile
+      expression: |
+        return {"groups": [
+            group.name for group in request.user.ak_groups.all()
+            if group.name == "kosm-developers"
+        ]}
+  - model: authentik_providers_oauth2.oauth2provider
+    id: provider
+    identifiers: {name: homelab-kosm}
+    attrs:
+      client_id: kosm-cli
+      client_type: public
+      grant_types: [authorization_code]
+      authentication_flow: !Find [authentik_flows.flow, [slug, default-authentication-flow]]
+      authorization_flow: !Find
+        - authentik_flows.flow
+        - [slug, default-provider-authorization-explicit-consent]
+      invalidation_flow: !Find [authentik_flows.flow, [slug, default-provider-invalidation-flow]]
+      signing_key: !Find
+        - authentik_crypto.certificatekeypair
+        - [name, authentik Self-signed Certificate]
+      issuer_mode: per_provider
+      include_claims_in_id_token: true
+      access_token_validity: minutes=30
+      redirect_uris:
+        - matching_mode: strict
+          url: http://127.0.0.1:43873/callback
+      property_mappings:
+        - !Find
+          - authentik_providers_oauth2.scopemapping
+          - [managed, goauthentik.io/providers/oauth2/scope-openid]
+        - !KeyOf kosm-profile
+  - model: authentik_core.application
+    id: kosm
+    identifiers: {slug: kosm}
+    attrs:
+      name: Kosm
+      provider: !KeyOf provider
+      policy_engine_mode: all
+      meta_launch_url: blank://blank
+  - model: authentik_policies.policybinding
+    identifiers:
+      target: !KeyOf kosm
+      group: !KeyOf developers
+      order: 0
+    attrs:
+      enabled: true
+      failure_result: false

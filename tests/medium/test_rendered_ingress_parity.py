@@ -1,5 +1,6 @@
 """Compare actual frontend Helm inputs, not three copies of expected answers."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -10,7 +11,9 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/public-web/entrances.yaml"
 
 
-def frontend(name: str, key: str, router: str, entry: str) -> str:
+def frontend(
+    name: str, key: str, router: str, entry: str, *, kosm_wildcard: bool = False
+) -> str:
     """Render one frontend chart and return the SNI router rule it produces."""
     app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
     source = app["source"]
@@ -18,6 +21,7 @@ def frontend(name: str, key: str, router: str, entry: str) -> str:
     chart = ROOT / source["path"]
     assert helm["parameters"] == []
     assert [(chart / f).resolve() for f in helm["valueFiles"]] == [CATALOG]
+    values = {**helm["valuesObject"], "kosmWildcardSNI": True} if kosm_wildcard else helm["valuesObject"]
     result = subprocess.run(
         [
             "helm",
@@ -31,7 +35,7 @@ def frontend(name: str, key: str, router: str, entry: str) -> str:
             "-f",
             "-",
         ],
-        input=yaml.safe_dump(helm["valuesObject"]),
+        input=yaml.safe_dump(values),
         capture_output=True,
         text=True,
         check=True,
@@ -96,6 +100,35 @@ def test_rendered_entrance_parity() -> None:
             " || ".join(term for term in nl.split(" || ") if lost not in term),
             names,
         )
+
+
+def test_kosm_wildcard_staging_routes_match():
+    """The staged listeners accept exactly the same one-label Kosm suffix."""
+    catalog = yaml.safe_load(CATALOG.read_text())
+    rule = catalog["kosmWildcardSNIRule"]
+    stage = CATALOG.parent / "kosm-stage"
+    home, service, network = yaml.safe_load_all((stage / "transport.yaml").read_text())
+    tcp = yaml.safe_load((stage / "routes.yaml").read_text())["tcp"]
+
+    assert home["spec"]["routes"][0]["match"] == rule
+    assert tcp["routers"]["kosm-sandbox"]["rule"] == rule
+    assert service["spec"]["ports"][0]["targetPort"] == "websecure"
+    assert network["spec"]["egress"][0]["ports"] == [{"protocol": "TCP", "port": "websecure"}]
+
+    for name, key, router, entry in [
+        ("traefik-edge", "routes.yaml", "nl-managed", "nl-public"),
+        ("traefik-moscow", "monori.yaml", "managed-web", "sharedweb"),
+    ]:
+        baseline = frontend(name, key, router, entry)
+        staged = frontend(name, key, router, entry, kosm_wildcard=True)
+        assert set(staged.split(" || ")) - set(baseline.split(" || ")) == {rule}
+        assert set(baseline.split(" || ")) <= set(staged.split(" || "))
+
+    expression = rule.removeprefix("HostSNIRegexp(`").removesuffix("`)")
+    assert re.fullmatch(expression, "hello.apps.socrat.alchemmist.xyz")
+    assert re.fullmatch(expression, "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz")
+    assert not re.fullmatch(expression, "nested.hello.apps.socrat.alchemmist.xyz")
+    assert not re.fullmatch(expression, "hello.socrat.alchemmist.xyz")
 
 
 def test_observer_idp_alias_targets_the_private_entrance_service() -> None:

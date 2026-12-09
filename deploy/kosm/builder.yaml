@@ -1,0 +1,9 @@
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: kosm-builder
+  namespace: kosm-test
+data:
+  address: tcp://kosm-buildkit.kosm-test.svc.cluster.local:1234
+...
