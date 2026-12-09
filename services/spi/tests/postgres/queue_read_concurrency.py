@@ -51,7 +51,11 @@ class PostgresQueueReads(unittest.TestCase):
                 ):
                     reader.execute("DELETE FROM dispatch")
                 assert isinstance(failure.value.__cause__, psycopg.errors.ReadOnlySqlTransaction)
-            assert store.dispatch_status()["attempts"] == 1
+            try:
+                assert store.dispatch_status()["attempts"] == 1
+            finally:
+                with store.db() as cleanup:
+                    cleanup.execute("DELETE FROM dispatch WHERE singleton=1")
 
 
 if __name__ == "__main__":
