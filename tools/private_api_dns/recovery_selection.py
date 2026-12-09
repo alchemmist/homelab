@@ -65,7 +65,14 @@ def recover(root, region, pair=None):
             raise ValueError("RECOVERY_PIN_CONFLICT")
         if current not in (rejected, selected):
             raise ValueError("ACTIVE_GENERATION_CHANGED")
-        prior = root / f"previous-{selected}.pem"
+        mode = saved.get("mode", "recovery")
+        if mode not in ("accepted", "recovery"):
+            raise ValueError("UNKNOWN_SELECTION_MODE")
+        prior = root / (
+            f"accepted-{selected}.pem"
+            if mode == "accepted"
+            else f"previous-{selected}.pem"
+        )
         private(prior)
         if hashlib.sha256(prior.read_bytes()).hexdigest() != selected:
             raise ValueError("ROLLBACK_PREIMAGE_CHANGED")
