@@ -390,11 +390,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the identifier regex in q() and psycopg placeholders (%s), so the four
 # S608 hits are false positives. The broad conversion except folds every
 # possible cell failure into one operational ValueError diagnostic.
-# The live DNS convergence probe is an操作性 operational single-file CLI the operator runs
+# The live DNS convergence probe is an operator-run single-file CLI the operator runs
 # by hand with a snapshot on stdin (tools/public_web_dns/README): stdout is its
 # report contract and the reviewed fixed dig subcommand on the three pinned
 # authority addresses is its whole network surface.
 "tools/public_web_dns/verify.py" = ["INP001", "T201", "S603", "S607"]
+# The allowlisting fetch helper is the reviewed pinned-reader half of the
+# public-web priority seam: it shells out only the fixed read command against
+# the pinned Moscow SSH endpoint (S603/S607 same rationale as verify.py) and
+# lives outside any importable package because the playbook installs it as a
+# single libexec module next to the renderer.
+"tools/public_web_dns/fetch.py" = ["INP001", "S603", "S607"]
 # The moscow native-wire rehearsal is the operator-run private-namespace
 # acceptance procedure for the pinned eight-socket Xray owner: its asserts are
 # the sampling contract, its stdout line is the report, the fixed openssl/ss

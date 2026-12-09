@@ -3,12 +3,24 @@
 import json
 import subprocess
 from pathlib import Path
+from typing import NoReturn, cast
+
+IPS = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
 
 
-def answers(local, owners):
+def answers(local: "dict[str, str]", owners: "dict[str, str]") -> "dict[str, str]":
+    """Return the committed site choices for the requested owner cohort.
+
+    On any fetch failure the pinned decision cache is the fallback; with no
+    cache the local answers stand.
+    """
     base = Path("/var/lib/public-web-priority")
     cache = base / "sites.json"
-    ips = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
+
+    def reject() -> NoReturn:
+        message = "Invalid owner or site"
+        raise ValueError(message)
+
     try:
         raw = subprocess.check_output(
             [
@@ -34,14 +46,14 @@ def answers(local, owners):
             ],
             timeout=4,
         )
-        sites = json.loads(raw)
-        if set(sites) != set(owners) or not all(v in ips for v in sites.values()):
-            raise ValueError("Invalid owner or site")
+        sites = cast("dict[str, str]", json.loads(raw))
+        if set(sites) != set(owners) or not all(v in IPS for v in sites.values()):
+            reject()
         tmp = cache.with_suffix(".tmp")
         tmp.write_bytes(raw)
         tmp.replace(cache)
     except (subprocess.SubprocessError, ValueError, OSError, TypeError):
         if not cache.exists():
             return local
-        sites = json.loads(cache.read_text())
-    return {name: ips[sites[name]] for name in owners}
+        sites = cast("dict[str, str]", json.loads(cache.read_text()))
+    return {name: IPS[sites[name]] for name in owners}
