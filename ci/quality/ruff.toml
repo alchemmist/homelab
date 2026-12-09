@@ -205,6 +205,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # handler API names, bind_and_activate is the stdlib positional contract, the
 # bounded 0.0.0.0 listener is the reviewed container admission surface, and
 # urllib opens only the two fixed reviewed origins above.
+# The evidence downloader is a single-file operational tool deployed by copy:
+# it shells out only to the reviewed fixed gh CLI subcommand (the operator's own
+# gh login is the trust anchor, no untrusted data reaches argv) and prints its
+# one completion line to stdout as the CLI contract.
+"services/spi/integrations/evidence/download.py" = ["S603", "S607", "T201"]
 "services/spi/integrations/evidence/gateway.py" = ["TRY300", "TRY301", "PLR2004", "PLR0913", "PLR0911", "PLR0912", "PLR0915", "C901", "N815", "N803", "FBT001", "FBT002", "S104", "S310"]
 # Anonymous read-only Nature branding smoke script: its remaining literals are
 # HTTP status codes of the reviewed journey wire protocol, checked inline.
