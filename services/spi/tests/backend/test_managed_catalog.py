@@ -19,18 +19,33 @@ import hashlib
 import inspect
 import json
 import unittest
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import Failure, Store
-from evidence_bundle import prepare_bundle
-from integrations import GitHub
-from managed_catalog import ManagedCatalog
-from service import Engine, serve
 from test_wait_integration import IntegrationTests
 
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure, Store
+else:
+    from core import Failure, Store
+if TYPE_CHECKING:
+    from services.spi.backend.evidence_bundle import prepare_bundle
+else:
+    from evidence_bundle import prepare_bundle
+if TYPE_CHECKING:
+    from services.spi.backend.integrations import GitHub
+else:
+    from integrations import GitHub
+if TYPE_CHECKING:
+    from services.spi.backend.managed_catalog import ManagedCatalog
+else:
+    from managed_catalog import ManagedCatalog
+if TYPE_CHECKING:
+    from services.spi.backend.service import Engine, serve
+else:
+    from service import Engine, serve
 Doc = dict[str, object]
 
 CATALOG_ISSUE_COUNT = 20
@@ -51,7 +66,7 @@ class Catalog(Protocol):
 
     by_issue: dict[int, str]
 
-    def route(self, event: Doc, previous: int | None = None) -> Doc:
+    def route(self, event: Doc, previous: int = 0) -> Doc:
         """Route one event to its managed issue."""
         ...
 
@@ -104,11 +119,12 @@ class PolicyTests(unittest.TestCase):
         with pytest.raises(Failure):
             ManagedCatalog({})
         p = copy.deepcopy(ManagedCatalog().policy)
-        p["topics"]["bad"] = {"issue": 999, "members": [999], "title": "bad"}
+        bad_topic = {"issue": 999, "members": [999], "title": "bad"}
+        cast("dict[str, object]", p["topics"])["bad"] = bad_topic
         with pytest.raises(Failure):
             ManagedCatalog(p)
         p = copy.deepcopy(ManagedCatalog().policy)
-        p["topics"]["review"]["issue"] = 12
+        cast("dict[str, object]", cast("dict[str, object]", p["topics"])["review"])["issue"] = 12
         with pytest.raises(Failure):
             ManagedCatalog(p)
 
@@ -188,7 +204,7 @@ class ManagedFlowTests(IntegrationTests):
         assert self.posts[0][0] == "/issues/17/comments"
         assert "not proven root causes" in cast("str", self.posts[0][1]["body"])
         assert "A service symptom requires investigation." in cast("str", self.posts[0][1]["body"])
-        job = self.store.get(cast("str", self.key))
+        job = self.store.get(self.key)
         report = cast("Doc", cast("Doc", job["result"])["report"])
         assert report["issue_number"] == 0
         assert job["issue"] == REVIEW_ANCHOR_ISSUE
@@ -241,14 +257,14 @@ class ManagedFlowTests(IntegrationTests):
         self.github.request.side_effect = fail
         with pytest.raises(Failure):
             self.engine.run_v1("publish", self.data)
-        job = self.store.get(cast("str", self.key))
+        job = self.store.get(self.key)
         assert "17" in cast("str", job["intent"])
         self.model.analyze.assert_called_once()
 
     def test_high_impact_probe_is_promoted_without_another_analysis_call(self) -> None:
         """A high-impact report promotes the route without another paid analysis."""
         self.managed()
-        event = cast("Doc", self.store.get(cast("str", self.key))["event"])
+        event = cast("Doc", self.store.get(self.key)["event"])
         event["labels"] = {"alertname": "NewServiceFailure", "severity": "warning"}
         with self.store.db() as c:
             c.execute("UPDATE jobs SET event=? WHERE id=?", (json.dumps(event), self.key))
@@ -257,7 +273,7 @@ class ManagedFlowTests(IntegrationTests):
         self.model.analyze.return_value = report
         for stage in ("match", "collect", "analyze", "publish"):
             self.data = self.engine.run_v1(stage, self.data)
-        row = self.store.get(cast("str", self.key))
+        row = self.store.get(self.key)
         original_route = cast("Doc", cast("Doc", row["result"])["catalog_original_route"])
         assert original_route["issue"] == HIGH_IMPACT_PROMOTED_FROM
         assert row["issue"] == REVIEW_ANCHOR_ISSUE

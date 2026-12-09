@@ -18,9 +18,12 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from email.message import Message
-from typing import IO, Protocol, cast
+from typing import IO, TYPE_CHECKING, Protocol, cast
 
-from telegram_links import Links
+if TYPE_CHECKING:
+    from services.spi.backend.telegram_links import Links
+else:
+    from telegram_links import Links
 
 BASE = "http://10.250.0.2:8082"
 CARDS_PATH_PREFIX = "/v1/cards"

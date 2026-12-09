@@ -108,7 +108,7 @@ class Dispatcher:
             if not _DISPATCH_OK_MIN <= response.status < _DISPATCH_OK_EXCLUSIVE_MAX:
                 raise OSError(_DISPATCH_REJECTED_MESSAGE)
         finally:
-            if timer:
+            if timer is not None:
                 timer.cancel()
             connection.close()
 

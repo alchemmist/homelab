@@ -4,7 +4,12 @@ Call record_receipt with the ORIGINAL pre-redaction alert envelope. The ingress
 adapter must use the same source default and normalization as model enqueue.
 """
 
-from core import Failure, Store, normalize
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure, Store, normalize
+else:
+    from core import Failure, Store, normalize
 
 CODE_INVALID_RECEIPT = "INVALID_CARD_RECEIPT"
 CODE_INVALID_KEY = "INVALID_CARD_RECEIPT_KEY"

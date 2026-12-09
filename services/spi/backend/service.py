@@ -16,7 +16,10 @@ from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Protocol, cast, override
 
-from card_correlation import record_receipt
+if TYPE_CHECKING:
+    from services.spi.backend.card_correlation import record_receipt
+else:
+    from card_correlation import record_receipt
 
 if TYPE_CHECKING:
     from services.spi.backend.core import (
@@ -40,14 +43,28 @@ else:
         normalize,
         render,
     )
-from dispatcher import Dispatcher
-from evidence_bundle import (
-    index_markdown,
-    publish_parts,
-    storage_markdown,
-    storage_objects,
-)
-from grafana_links import repair_markdown_links
+if TYPE_CHECKING:
+    from services.spi.backend.dispatcher import Dispatcher
+else:
+    from dispatcher import Dispatcher
+if TYPE_CHECKING:
+    from services.spi.backend.evidence_bundle import (
+        index_markdown,
+        publish_parts,
+        storage_markdown,
+        storage_objects,
+    )
+else:
+    from evidence_bundle import (
+        index_markdown,
+        publish_parts,
+        storage_markdown,
+        storage_objects,
+    )
+if TYPE_CHECKING:
+    from services.spi.backend.grafana_links import repair_markdown_links
+else:
+    from grafana_links import repair_markdown_links
 
 if TYPE_CHECKING:
     from services.spi.backend.integrations import (
@@ -59,18 +76,32 @@ if TYPE_CHECKING:
     )
 else:
     from integrations import HTTP, REQUEST_DEADLINE, Evidence, GitHub, Model
-from s3_evidence import StorageConflict, StoragePermanent, StorageTransient
-from storage_runtime import load_storage
-from telegram_delivery import Delivery
-from telegram_links import primary_url
+if TYPE_CHECKING:
+    from services.spi.backend.s3_evidence import (
+        StorageConflict,
+        StoragePermanent,
+        StorageTransient,
+    )
+else:
+    from s3_evidence import StorageConflict, StoragePermanent, StorageTransient
+if TYPE_CHECKING:
+    from services.spi.backend.storage_runtime import load_storage
+else:
+    from storage_runtime import load_storage
+if TYPE_CHECKING:
+    from services.spi.backend.telegram_delivery import Delivery
+else:
+    from telegram_delivery import Delivery
+if TYPE_CHECKING:
+    from services.spi.backend.telegram_links import primary_url
+else:
+    from telegram_links import primary_url
 
 if TYPE_CHECKING:
     from collections.abc import Callable
     from email.message import Message
     from io import BufferedReader
     from socket import socket
-
-    from core import Store as ChartStore
 
     from services.spi.backend.managed_catalog import ManagedCatalog
 
@@ -1402,7 +1433,7 @@ class Handler(BaseHTTPRequestHandler):
     def post_telegram_receipt(self, data: dict[str, object]) -> dict[str, object]:
         """Record one reviewed external card receipt."""
         context = self.context_of()
-        result = record_receipt(cast("ChartStore", context.store), data)
+        result = record_receipt(context.store, data)
         receipt = data.get("receipt")
         if isinstance(receipt, dict) and not bool(receipt.get("error")):
             context.delivery.receipt({"episode": result["episode"]}, receipt)
@@ -1470,7 +1501,7 @@ def serve() -> None:
         os.environ.get("SPI_DATABASE", "/data/spi.sqlite"),
         minute_token_limit=int(os.environ.get("SPI_LLM_MINUTE_TOKENS", "30000")),
     )
-    model.store = cast("ChartStore", store)
+    model.store = store
     admin: QueueAdminApi | None = None
     queue_token = ""
     authorized_call: Callable[[Message, str], bool] | None = None

@@ -9,9 +9,12 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
-from core import Failure
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure
+else:
+    from core import Failure
 
 SAFE = re.compile(r"[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?\Z")
 ROOT = Path("/var/run/secrets/kubernetes.io/serviceaccount")

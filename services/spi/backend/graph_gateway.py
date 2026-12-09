@@ -13,8 +13,20 @@ import struct
 import threading
 from typing import TYPE_CHECKING, cast, override
 
-from graph_contract import GraphError, _object, canonical, parse_annotation, resolve
-from graph_renderer import MAX_REQUEST_BYTES, Renderer
+if TYPE_CHECKING:
+    from services.spi.backend.graph_contract import (
+        GraphError,
+        _object,
+        canonical,
+        parse_annotation,
+        resolve,
+    )
+else:
+    from graph_contract import GraphError, _object, canonical, parse_annotation, resolve
+if TYPE_CHECKING:
+    from services.spi.backend.graph_renderer import MAX_REQUEST_BYTES, Renderer
+else:
+    from graph_renderer import MAX_REQUEST_BYTES, Renderer
 
 if TYPE_CHECKING:
     from _socket import _RetAddress

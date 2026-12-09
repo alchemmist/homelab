@@ -13,13 +13,16 @@ import re
 import secrets
 from typing import TYPE_CHECKING
 
-from core import Failure
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure
+else:
+    from core import Failure
 
 if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Callable
 
-    from core import Store
+    from services.spi.backend.core import Store
 
 ABSOLUTE_SECONDS = 21600
 INFLIGHT_SECONDS = 1980
@@ -479,7 +482,10 @@ class WaitOwners:
         Legacy calls have no running v1 owner. Never mint a new claim, deadline,
         budget, or authority to replay an ambiguous publication.
         """
-        from core import OWNER_CONTEXT
+        if TYPE_CHECKING:
+            from services.spi.backend.core import OWNER_CONTEXT
+        else:
+            from core import OWNER_CONTEXT
 
         row = c.execute("SELECT * FROM workflow_wait_owner WHERE job_id=?", (key,)).fetchone()
         if not row or row["phase"] not in ("ready", "waiting", "running"):

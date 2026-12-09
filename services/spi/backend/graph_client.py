@@ -8,10 +8,22 @@ import json
 import re
 import time
 from collections.abc import Callable, Mapping
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from graph_contract import MAX_PNG_BYTES, GraphError, canonical, render_path, validate_png
-from s3_evidence import HTTPConnection
+if TYPE_CHECKING:
+    from services.spi.backend.graph_contract import (
+        MAX_PNG_BYTES,
+        GraphError,
+        canonical,
+        render_path,
+        validate_png,
+    )
+else:
+    from graph_contract import MAX_PNG_BYTES, GraphError, canonical, render_path, validate_png
+if TYPE_CHECKING:
+    from services.spi.backend.s3_evidence import HTTPConnection
+else:
+    from s3_evidence import HTTPConnection
 
 _Wire = Callable[[dict[str, object], float], tuple[int, Mapping[str, str], bytes]]
 

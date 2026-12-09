@@ -6,9 +6,12 @@ import re
 import time
 from collections.abc import Mapping
 from email.message import Message
-from typing import cast
+from typing import TYPE_CHECKING, cast
 
-from core import Failure, Store
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure, Store
+else:
+    from core import Failure, Store
 
 STATES = (
     "queued",

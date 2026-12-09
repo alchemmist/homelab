@@ -10,11 +10,17 @@ import os
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import UTC, datetime
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 from urllib.parse import quote, urlencode, urlsplit
 
-from core import ASSIGNMENT, SECRET_KEY, SECRET_VALUE, Failure
-from grafana_links import repair_markdown_links
+if TYPE_CHECKING:
+    from services.spi.backend.core import ASSIGNMENT, SECRET_KEY, SECRET_VALUE, Failure
+else:
+    from core import ASSIGNMENT, SECRET_KEY, SECRET_VALUE, Failure
+if TYPE_CHECKING:
+    from services.spi.backend.grafana_links import repair_markdown_links
+else:
+    from grafana_links import repair_markdown_links
 
 MAX_ARTIFACT = 90000
 MAX_BUNDLE = 360000
