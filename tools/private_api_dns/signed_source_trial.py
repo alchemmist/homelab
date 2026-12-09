@@ -5,10 +5,10 @@ import base64
 import json
 from pathlib import Path
 import sys
-import time
-import os
+from .lease_clock import boot_elapsed
+from .source_guard import start_guard
 
-from .leased_source import corefile, readback
+from .leased_source import readback
 from .witness_round import WitnessRound
 
 
@@ -34,6 +34,7 @@ def main():
     r = WitnessRound(
         a.generation,
         {k: bytes.fromhex(v) for k, v in json.loads(a.pins.read_text()).items()},
+        clock=boot_elapsed,
     )
     print(r.nonce, flush=True)
     for witness, out in json.loads(sys.stdin.readline(8192)).items():
@@ -44,25 +45,9 @@ def main():
     if not lease:
         print("denied", flush=True)
         return
-    fd = os.memfd_create("private-api-trial", 0)
-    os.write(fd, corefile(lease.site, a.port).encode())
-    os.lseek(fd, 0, os.SEEK_SET)
-    # Conservative startup margin, never restart from old signed input.
-    remaining = int(lease.deadline - time.monotonic()) - 1
-    if remaining < 1:
-        raise ValueError("LEASE_TOO_SHORT")
-    os.execvp(
-        "timeout",
-        [
-            "timeout",
-            "-s",
-            "KILL",
-            str(remaining),
-            "coredns",
-            "-conf",
-            f"/proc/self/fd/{fd}",
-        ],
-    )
+    guard = start_guard(lease.site, a.port, lease.deadline)
+    if guard.wait() != 0:
+        raise SystemExit("SOURCE_GUARD_FAILED")
 
 
 if __name__ == "__main__":
