@@ -1,0 +1,107 @@
+rule_files:
+- home-canary.rules.yml
+evaluation_interval: 1m
+tests:
+- name: active
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home"}
+    values: 1x5
+  - series: socrat_private_api_unit_observed_seconds{region="home"}
+    values: 180x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts: []
+- name: down
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home"}
+    values: '0x5'
+  - series: socrat_private_api_unit_observed_seconds{region="home"}
+    values: 180x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: Home private API systemd unit is not active
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts: []
+- name: stale
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home"}
+    values: '0x5'
+  - series: socrat_private_api_unit_observed_seconds{region="home"}
+    values: '0x5'
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No fresh Home private API systemd unit observation
+- name: future
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home"}
+    values: 1x5
+  - series: socrat_private_api_unit_observed_seconds{region="home"}
+    values: 600x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No fresh Home private API systemd unit observation
+- name: absent
+  interval: 1m
+  input_series: []
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No fresh Home private API systemd unit observation
+- name: partial
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_observed_seconds{region="home"}
+    values: 180x5
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No fresh Home private API systemd unit observation
