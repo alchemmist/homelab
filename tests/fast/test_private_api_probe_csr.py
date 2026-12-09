@@ -65,7 +65,7 @@ def test_slot_collision_and_public_leaf_metric():
         inspect("home", pem, slot, "receipt")
     now = datetime.now(UTC)
     end = now + timedelta(minutes=10)
-    cert = (
+    builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(subject)
@@ -76,9 +76,8 @@ def test_slot_collision_and_public_leaf_metric():
         .add_extension(
             x509.ExtendedKeyUsage([x509.ExtendedKeyUsageOID.CLIENT_AUTH]), False
         )
-        .sign(key, hashes.SHA256())
-        .public_bytes(serialization.Encoding.PEM)
     )
+    cert = builder.sign(key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM)
     assert expiry_metric("home", cert).endswith(f" {int(end.timestamp())}")
     with pytest.raises(ValueError, match="SUBJECT"):
         expiry_metric("moscow", cert)
@@ -89,3 +88,19 @@ def test_slot_collision_and_public_leaf_metric():
         inspect("home", pem, slot, "receipt")
         == "issued-needs-chain-expiry-and-wire-verification"
     )
+    unrelated = ec.generate_private_key(ec.SECP256R1())
+    replacement = (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(subject)
+        .public_key(unrelated.public_key())
+        .serial_number(2)
+        .not_valid_before(now)
+        .not_valid_after(end)
+        .sign(unrelated, hashes.SHA256())
+    )
+    slot["status"]["certificate"] = base64.b64encode(
+        replacement.public_bytes(serialization.Encoding.PEM)
+    ).decode()
+    with pytest.raises(ValueError, match="ISSUED_IDENTITY_MISMATCH"):
+        inspect("home", pem, slot, "receipt")
