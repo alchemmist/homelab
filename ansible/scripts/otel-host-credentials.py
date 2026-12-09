@@ -165,7 +165,7 @@ def mirror_grafana_sources(api: HostApi, namespace: str, grafana: "dict[str, obj
             "uid": name.lower(),
             "type": name.lower(),
             "access": "proxy",
-            "url": "https://10.250.0.3:" + str(port),
+            "url": f"https://otel-{name.lower()}.cattle-monitoring-system.svc.cluster.local:{port}",
             "isDefault": False,
             "editable": False,
             "jsonData": {

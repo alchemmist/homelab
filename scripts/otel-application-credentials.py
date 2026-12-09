@@ -29,6 +29,7 @@ DESTINATIONS = {
 }
 OBSERVED_PHASE = {"stage": "bootstrap", "application": None}
 CERTIFICATE_ANNOTATION = "homelab.alchemmist.xyz/client-certificate-sha256"
+TRACE_GATEWAY_HOST = "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local"
 HTTP2_PREFACE_BYTES = 9
 HTTP2_SETTINGS_FRAME_TYPE = 4
 
@@ -131,8 +132,8 @@ def run() -> None:
             native.set_alpn_protocols(["h2"])
             OBSERVED_PHASE["stage"] = "native-mtls-http2-handshake"
             with (
-                socket.create_connection(("10.250.0.1", 44317), timeout=10) as connection,
-                native.wrap_socket(connection, server_hostname="10.250.0.1") as secure,
+                socket.create_connection((TRACE_GATEWAY_HOST, 44317), timeout=10) as connection,
+                native.wrap_socket(connection, server_hostname=TRACE_GATEWAY_HOST) as secure,
             ):
                 secure.sendall(
                     b"PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n\x00\x00\x00\x04\x00\x00\x00\x00\x00"
