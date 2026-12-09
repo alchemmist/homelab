@@ -81,7 +81,7 @@ def test_public_controller_must_have_dropped_bootstrap_privileges(bad: "str | No
 )
 @pytest.mark.parametrize("nl", [False, True])
 def test_exit_requires_positive_exact_terminal_owner(
-    bad: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, nl: bool
+    bad: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, nl: bool
 ) -> None:
     verify = m["verify_nl_writer_exit" if nl else "verify_exit"]
     image = m["NL_WRITER_IMAGE" if nl else "IMAGE"]
@@ -156,7 +156,7 @@ def test_exit_requires_positive_exact_terminal_owner(
     ],
 )
 def test_verifier_requires_transaction_parent_to_hold_exact_barrier(
-    spec: str, expected: bool
+    spec: str, *, expected: bool
 ) -> None:
     import os
 
