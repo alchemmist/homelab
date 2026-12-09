@@ -39,7 +39,7 @@ def test_intact_rollback_and_uncertain_cas(tmp_path):
         return deepcopy(obj)
 
     a = ConfigMapAnchor("floor", "default", "original", lambda: deepcopy(obj), patch)
-    owner = FencedOwner(root, pins, anchor=a)
+    owner = FencedOwner(root, pins, anchor=a, clock=lambda: 0.0)
     owner.begin(83)
     old = (root / "floor").read_bytes()
     owner.begin(84)
@@ -47,20 +47,20 @@ def test_intact_rollback_and_uncertain_cas(tmp_path):
     owner.close()
     (root / "floor").write_bytes(old)
     with pytest.raises(ValueError, match="MISMATCH"):
-        FencedOwner(root, pins, anchor=a)
+        FencedOwner(root, pins, anchor=a, clock=lambda: 0.0)
     assert (root / "floor").read_bytes() == old and obj["data"]["generation"] == "84"
     (root / "floor").write_bytes(new)
-    x = FencedOwner(root, pins, anchor=a)
+    x = FencedOwner(root, pins, anchor=a, clock=lambda: 0.0)
     lost = True
     with pytest.raises(TimeoutError):
         x.begin(85)
     with pytest.raises(ValueError, match="CLOSED"):
         x.current()
     with pytest.raises(ValueError, match="MISMATCH"):
-        FencedOwner(root, pins, anchor=a)
+        FencedOwner(root, pins, anchor=a, clock=lambda: 0.0)
     obj["metadata"]["uid"] = "replacement"
     with pytest.raises(ValueError, match="IDENTITY_DRIFT"):
-        FencedOwner(root, pins, anchor=a)
+        FencedOwner(root, pins, anchor=a, clock=lambda: 0.0)
 
 
 def test_two_local_state_roots_no_overlapping_grants(tmp_path):
@@ -117,3 +117,11 @@ def test_two_local_state_roots_no_overlapping_grants(tmp_path):
     with pytest.raises(ValueError, match="MISMATCH"):
         first.begin(83)
     second.close()
+
+
+def test_anchored_writer_requires_suspend_aware_clock(tmp_path, monkeypatch):
+    from tools.private_api_dns import lease_clock
+
+    monkeypatch.delattr(lease_clock.time, "CLOCK_BOOTTIME", raising=False)
+    with pytest.raises(RuntimeError, match="SUSPEND_AWARE_CLOCK_REQUIRED"):
+        FencedOwner(tmp_path / "absent", {}, anchor=object())
