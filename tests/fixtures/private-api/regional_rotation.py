@@ -1,5 +1,6 @@
 """Exercise a rendered loopback regional HAProxy with disposable mTLS identities."""
 
+import argparse
 import csv
 import http.client
 import http.server
@@ -18,6 +19,7 @@ from pathlib import Path
 NAME = "api.socrat.alchemmist.xyz"
 seen = set()
 health_allowed = {}
+unready = set()
 
 
 def openssl(*args):
@@ -90,7 +92,12 @@ class Backend(http.server.BaseHTTPRequestHandler):
         if self.path == "/readyz":
             health_allowed[self.server.server_port].wait(8)
         seen.add((self.server.server_port, cn))
-        self.send_response(200)
+        self.send_response(
+            503
+            if self.path == "/readyz" and self.server.server_port in unready
+            else 200
+        )
+        self.send_header("X-Fixture-Backend", str(self.server.server_port))
         self.send_header("Content-Length", "2")
         self.end_headers()
         self.wfile.write(b"ok")
@@ -102,7 +109,7 @@ def port():
         return sock.getsockname()[1]
 
 
-def trial(template, gate):
+def trial(template, gate, survivor):
     openssl(
         "req",
         "-x509",
@@ -208,6 +215,7 @@ def trial(template, gate):
         r = http.client.HTTPResponse(s)
         r.begin()
         assert r.status == 200 and r.read() == b"ok"
+        return int(r.getheader("X-Fixture-Backend"))
 
     try:
         start("first")
@@ -232,16 +240,43 @@ def trial(template, gate):
             raise RuntimeError("routed client before first readiness proof")
 
         expect_cold_rejection()
-        health_allowed[ports[0]].set()
+        only = ports[survivor]
+        others = [p for p in ports if p != only]
+        health_allowed[only].set()
         deadline = time.monotonic() + 2
-        while time.monotonic() < deadline and states("first")[0] != "UP":
+        while time.monotonic() < deadline and states("first")[survivor] != "UP":
             time.sleep(0.05)
         partial = states("first")
-        assert partial[0] == "UP" and all(s.startswith("UP ") for s in partial[1:])
+        assert partial[survivor] == "UP" and all(
+            partial[i].startswith("UP ") for i in range(3) if i != survivor
+        )
         expect_cold_rejection()
-        for ready in health_allowed.values():
-            ready.set()
+        unready.update(others)
+        for p in others:
+            health_allowed[p].set()
+        expected = ["UP" if p == only else "DOWN" for p in ports]
+        deadline = time.monotonic() + 8
+        while states("first") != expected and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert states("first") == expected
+
+        def fresh_backend():
+            with ctx.wrap_socket(
+                socket.create_connection(("127.0.0.1", front), 2), server_hostname=NAME
+            ) as s:
+                return ping(s)
+
+        assert [fresh_backend() for _ in range(6)] == [only] * 6
+        unready.add(only)
+        await_state("first", "DOWN")
+        expect_cold_rejection()
+        unready.clear()
         await_state("first", "UP")
+        assert {fresh_backend() for _ in range(9)} == set(ports)
+        print(
+            f"single survivor slot {survivor}: 6/6 mTLS requests; all-down rejected; all slots rejoined",
+            flush=True,
+        )
         print("cold start: optimistic UP did not admit client TLS", flush=True)
         with ctx.wrap_socket(
             socket.create_connection(("127.0.0.1", front), 2), server_hostname=NAME
@@ -284,7 +319,10 @@ if __name__ == "__main__":
     gate = Path("ansible/files/private-kubernetes-api/first-ready.lua").resolve(
         strict=True
     )
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--survivor", type=int, choices=range(3), default=0)
+    args = parser.parse_args()
     os.umask(0o077)
     with tempfile.TemporaryDirectory() as d:
         os.chdir(d)
-        trial(template, gate)
+        trial(template, gate, args.survivor)
