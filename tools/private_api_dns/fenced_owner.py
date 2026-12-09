@@ -46,7 +46,8 @@ def initialize(root):
 
 
 class FencedOwner:
-    def __init__(self, root, pins):
+    def __init__(self, root, pins, *, anchor=None):
+        self._anchor = anchor
         self._root = Path(root)
         self._fd = os.open(root, os.O_NOFOLLOW | os.O_RDONLY | os.O_DIRECTORY)
         try:
@@ -70,6 +71,8 @@ class FencedOwner:
                 ):
                     raise ValueError("INVALID_FLOOR_FILE")
                 floor = _decode_floor(inp.read(129))
+            if anchor is not None:
+                anchor.check(floor)
             self._boot_floor = self._floor = floor
             self._owner = RenewalOwner(pins)
         except BaseException:
@@ -93,17 +96,26 @@ class FencedOwner:
             or generation < self._floor
         ):
             raise ValueError("STALE_GENERATION")
-        if generation > self._floor:
-            with tempfile.TemporaryDirectory(dir=self._root) as d:
-                tmp = Path(d) / "next"
-                fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-                with os.fdopen(fd, "wb") as f:
-                    f.write(_encode_floor(generation))
-                    f.flush()
-                    os.fsync(f.fileno())
-                os.replace(tmp, self._root / "floor")
-                os.fsync(self._fd)
-            self._floor = generation
+        try:
+            if self._anchor is not None:
+                if generation > self._floor:
+                    self._anchor.advance(self._floor, generation)
+                else:
+                    self._anchor.check(self._floor)
+            if generation > self._floor:
+                with tempfile.TemporaryDirectory(dir=self._root) as d:
+                    tmp = Path(d) / "next"
+                    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                    with os.fdopen(fd, "wb") as f:
+                        f.write(_encode_floor(generation))
+                        f.flush()
+                        os.fsync(f.fileno())
+                    os.replace(tmp, self._root / "floor")
+                    os.fsync(self._fd)
+                self._floor = generation
+        except BaseException:
+            self.close()
+            raise
         return self._owner.begin(generation)
 
     def record(self, *args):
