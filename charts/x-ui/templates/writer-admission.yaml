@@ -1,0 +1,71 @@
+{{- if not (has .Values.writerAdmission (list "disabled" "audit" "enforce")) }}
+{{- fail "Unknown writerAdmission mode" }}
+{{- end }}
+{{- if and (eq .Values.writerAdmission "enforce") (not .Values.writerInterlock) }}
+{{- fail "Cannot enforce writer admission before interlock commissioning" }}
+{{- end }}
+{{- if ne .Values.writerAdmission "disabled" }}
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata: {name: nl-xui-writer}
+spec:
+  failurePolicy: {{ if eq .Values.writerAdmission "enforce" }}Fail{{ else }}Ignore{{ end }}
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods, pods/ephemeralcontainers]
+  variables:
+    - name: paths
+      expression: >-
+        has(object.spec.volumes) ? object.spec.volumes.filter(v, has(v.hostPath)).filter(v,
+        v.hostPath.path in ['/', '/srv', '/srv/x-ui-lab', '/srv/x-ui-lab/db'] ||
+        v.hostPath.path.startsWith('/srv/x-ui-lab/db/') || v.hostPath.path.contains('//') ||
+        v.hostPath.path.matches('(^|/)[.]{1,2}(/|$)') ||
+        v.hostPath.path.endsWith('/')).map(v,v.name) : []
+    - name: writes
+      expression: >-
+        object.spec.containers.exists(c, has(c.volumeMounts) && c.volumeMounts.exists(m, m.name in
+        variables.paths && (!has(m.readOnly) || !m.readOnly))) ||
+        (has(object.spec.initContainers) && object.spec.initContainers.exists(c, has(c.volumeMounts)
+        && c.volumeMounts.exists(m, m.name in variables.paths && (!has(m.readOnly) ||
+        !m.readOnly)))) ||
+        (has(object.spec.ephemeralContainers) && object.spec.ephemeralContainers.exists(c,
+        has(c.volumeMounts) && c.volumeMounts.exists(m, m.name in variables.paths &&
+        (!has(m.readOnly) || !m.readOnly))))
+  validations:
+    - message: nl-writer-mount-requires-reviewed-gate
+      expression: >-
+        !variables.writes || (request.namespace == 'x-ui' && size(object.spec.containers) == 1 &&
+        (!has(object.spec.initContainers) || size(object.spec.initContainers) == 0) &&
+        (!has(object.spec.ephemeralContainers) || size(object.spec.ephemeralContainers) == 0) &&
+        object.spec.nodeSelector['kubernetes.io/hostname'] == 'socrat-2' &&
+        object.spec.containers.all(c, c.name == 'primary' && c.image ==
+        ('ghcr.io/mhsanaei/3x-ui@sha256:' +
+        '1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b') &&
+        has(c.command) && c.command == ['/bin/sh','-ec','until test -f /run/vpn-owner/cluster &&
+        test -f /run/vpn-owner/writer-cluster; do
+        sleep 0.2; done; exec /writer-gate cluster','--'] && (!has(c.args) || size(c.args) == 0) &&
+        c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr)) &&
+        c.volumeMounts.exists(m, m.name == 'writer-gate' && m.mountPath == '/writer-gate' &&
+        m.readOnly) &&
+        c.volumeMounts.exists(m, m.name == 'writer-lock' && m.mountPath ==
+        '/run/vpn-owner/writer.lock' && m.readOnly) &&
+        c.volumeMounts.exists(m, m.name == 'vpn-owner' && m.mountPath == '/run/vpn-owner' &&
+        m.readOnly) &&
+        c.volumeMounts.exists(m, m.name == 'primary-db' && m.mountPath == '/etc/x-ui')) &&
+        object.spec.volumes.exists(v, v.name == 'writer-gate' && v.hostPath.path ==
+        '/usr/local/libexec/vpn-writer-gate' && v.hostPath.type == 'File') &&
+        object.spec.volumes.exists(v, v.name == 'writer-lock' && v.hostPath.path ==
+        '/var/lib/homelab-vpn-owner/writer.lock' && v.hostPath.type == 'File') &&
+        object.spec.volumes.exists(v, v.name == 'vpn-owner' && v.hostPath.path ==
+        '/var/lib/homelab-vpn-owner' && v.hostPath.type == 'Directory') &&
+        object.spec.volumes.exists(v, v.name == 'primary-db' && v.hostPath.path ==
+        '/srv/x-ui-lab/db' && v.hostPath.type == 'Directory'))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata: {name: nl-xui-writer}
+spec: {policyName: nl-xui-writer, validationActions: [{{ if eq .Values.writerAdmission "enforce" }}Deny{{ else }}Audit{{ end }}]}
+{{- end }}

@@ -5,6 +5,7 @@ No rendering, download, live reconciliation or historical-document rewrites.
 External chart contents, web routes and Markdown fragments are not verified.
 """
 
+import hashlib
 import json
 import re
 import urllib.parse
@@ -64,11 +65,27 @@ def _local_chart_targets(context: _ScanContext, source: dict[str, object], path:
     return 1
 
 
+def _commissioned_source(context: _ScanContext, source: dict[str, object]) -> bool:
+    """Verify exact historical chart inputs without relying on checkout history."""
+    if context.name != "x-ui.yaml" or source.get("path") != "charts/x-ui":
+        return False
+    pins = json.loads((ROOT / "ci/x-ui-commissioning-pins.json").read_text())
+    files = pins.get(source.get("targetRevision"))
+    if not files:
+        return False
+    helm = {"releaseName": "x-ui", "parameters": []}
+    if "charts/x-ui/values-first-writer.yaml" in files:
+        helm["valueFiles"] = ["values-first-writer.yaml"]
+    if source.get("helm") != helm or set(source) != {"repoURL", "targetRevision", "helm", "path"}:
+        return False
+    return all(hashlib.sha256(inside(context.root, context.root / path).read_bytes()).hexdigest() == digest for path, digest in files.items())
+
+
 def _local_source_targets(context: _ScanContext, source: dict[str, object], path: object) -> int:
     """Validate a local source's chart directory or required ref form."""
     local = source["repoURL"] == context.repo
     if local:
-        if source.get("targetRevision") != "main":
+        if source.get("targetRevision") != "main" and not _commissioned_source(context, source):
             raise ValueError(
                 "Cannot verify non-main local source against current checkout: " + context.name
             )

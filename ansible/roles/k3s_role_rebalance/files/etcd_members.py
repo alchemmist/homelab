@@ -12,6 +12,7 @@ ENDPOINTS = {
     "socrat-1": "https://192.168.0.24:2379",
     "socrat-2": "https://10.250.0.2:2379",
     "socrat-3": "https://10.250.0.5:2379",
+    "socrat-4": "https://10.250.0.40:2379",
 }
 PEERS = {name: endpoint.replace(":2379", ":2380") for name, endpoint in ENDPOINTS.items()}
 FINAL = {"socrat-0", "socrat-2", "socrat-3"}

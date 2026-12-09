@@ -81,7 +81,7 @@ The frontend is **Authentik's stock Lit/Web Components**, not our own form with
 its own password validation. Pages have nested shadow roots; the flow executor
 receives a challenge from the server and loads the needed native stage. Our
 production frontend is Brand CSS + local static files + a few explicitly managed
-presentation fields. The synthetic offline prototype in `prototypes/authentik/`
+presentation fields. The [frozen offline reference](../../../deploy/authentik/quiet-mono/reference/05-typewriter.html)
 does not participate in authentication.
 
 Do not carry over a stale generic Redis recipe from some other version here: our

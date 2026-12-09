@@ -1,0 +1,17 @@
+{
+  "3a25b67e6e1d423b66359bdd566dadd1e9333df3": {
+    "charts/x-ui/Chart.yaml": "473911d04e133a88dfcfebdf8594e567fc4d949625bcab39cb7353c15156def8",
+    "charts/x-ui/templates/deployment.yaml": "67b9caa007962c69bb10a5419be483ffefbe0247dd5a918d6781fb976cecd9b9",
+    "charts/x-ui/templates/service.yaml": "00d9ca12a11cc007846de2ef8deff906edd1f855414c606300767f7c505bcb38",
+    "charts/x-ui/templates/writer-admission.yaml": "0e0f1e0aef528aa15155a1c17700c32cf01cd321d3bfde11b50f934dba90ce3c",
+    "charts/x-ui/values.yaml": "1b96b04442b18c07e9189b22b723cb1fc95ccf4b2d9bbe989736f00b4e3ce0cc"
+  },
+  "a1c192b221b4e1dda39e2a4e6280aede749cee80": {
+    "charts/x-ui/Chart.yaml": "473911d04e133a88dfcfebdf8594e567fc4d949625bcab39cb7353c15156def8",
+    "charts/x-ui/templates/deployment.yaml": "67b9caa007962c69bb10a5419be483ffefbe0247dd5a918d6781fb976cecd9b9",
+    "charts/x-ui/templates/service.yaml": "00d9ca12a11cc007846de2ef8deff906edd1f855414c606300767f7c505bcb38",
+    "charts/x-ui/templates/writer-admission.yaml": "0e0f1e0aef528aa15155a1c17700c32cf01cd321d3bfde11b50f934dba90ce3c",
+    "charts/x-ui/values-first-writer.yaml": "cb0ad1cebadcdb9f7478dfe88cc80490e8770348740ae2a5aba97ef455a182c4",
+    "charts/x-ui/values.yaml": "1b96b04442b18c07e9189b22b723cb1fc95ccf4b2d9bbe989736f00b4e3ce0cc"
+  }
+}

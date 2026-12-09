@@ -14,15 +14,17 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def module(name: str) -> types.ModuleType:
     """Test behavior for module."""
-    spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(
+        name, ROOT / (".agents" if name == "setup-official-mcp" else "scripts") / f"{name}.py"
+    )
     m = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(m)
     return m
 
 
-def test_optional_pi_example_has_no_inline_credentials_and_blocks_pending_clients() -> None:
+def test_agent_catalog_has_no_inline_credentials_and_blocks_pending_clients() -> None:
     """Require disabled pending clients and command-backed credential headers."""
-    config = json.loads((ROOT / "deploy/mcp/examples/pi-mcp.json").read_text())["mcpServers"]
+    config = json.loads((ROOT / ".agents/mcp.example.json").read_text())["servers"]
     assert set(config) == {
         "socrat-grafana",
         "argocd",
@@ -33,19 +35,18 @@ def test_optional_pi_example_has_no_inline_credentials_and_blocks_pending_client
     }
     for name in ("n8n", "umami", "github"):
         assert config[name]["enabled"] is False
-    assert config["n8n"]["exposure"] == "hidden"
-    assert set(config["n8n"]["toolExposure"]) == {
+    assert set(config["n8n"]["allowedTools"]) == {
         "search_workflows",
         "get_workflow_details",
     }
     for c in config.values():
-        for value in c.get("headers", {}).values():
-            assert value.startswith("!python3 scripts/mcp-credential.py ")
+        for value in c.get("headerCommands", {}).values():
+            assert value[:2] == ["python3", "scripts/mcp-credential.py"]
     assert config["socrat-grafana"]["url"].endswith("/mcp")
-    assert "/.pi/" in (ROOT / ".gitignore").read_text().splitlines()
+    assert "/.agents/local/" in (ROOT / ".gitignore").read_text().splitlines()
 
 
-def test_pi_opt_in_only_writes_ignored_private_config(tmp_path: Path) -> None:
+def test_agent_opt_in_only_writes_ignored_private_config(tmp_path: Path) -> None:
     """No network, credentials, global Pi config, or project trust is needed for this test."""
     setup = module("setup-official-mcp")
     project = tmp_path / "checkout"
@@ -55,14 +56,18 @@ def test_pi_opt_in_only_writes_ignored_private_config(tmp_path: Path) -> None:
     with pytest.raises(ValueError, match="unignored"):
         setup.configure_project_files(project, target=runtime, folder=private)
     assert not (project / ".pi").exists()
-    (project / ".gitignore").write_text("/.pi/\n")
+    (project / ".gitignore").write_text("/.agents/local/\n")
     setup.configure_project_files(project, target=runtime, folder=private)
-    local = project / ".pi/mcp.json"
-    servers = json.loads(local.read_text())["mcpServers"]
+    local = project / ".agents/local/mcp.json"
+    servers = json.loads(local.read_text())["servers"]
     assert servers["argocd"]["args"][0] == str(runtime / "bin/run-official-mcp.py")
     assert servers["n8n"]["enabled"] is False
+    assert not (project / ".pi").exists()
+    assert servers["socrat-grafana"]["headerCommands"]["Authorization"][1] == str(
+        runtime / "bin/mcp-credential.py"
+    )
     assert local.stat().st_mode & 0o777 == 0o600
-    subprocess.run(["git", "-C", str(project), "add", "-f", ".pi/mcp.json"], check=True)
+    subprocess.run(["git", "-C", str(project), "add", "-f", ".agents/local/mcp.json"], check=True)
     with pytest.raises(ValueError, match="tracked"):
         setup.configure_project_files(project, target=runtime, folder=private)
 

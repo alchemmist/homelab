@@ -36,7 +36,7 @@ spec:
           image: {{ $instance.image | quote }}
           {{- if $.Values.writerInterlock }}
           {{- if ne $name "primary" }}{{ fail "Writer interlock supports only the primary instance" }}{{ end }}
-          command: ["/bin/sh", "-ec", 'until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec /writer-gate cluster', "--"]
+          command: ["/bin/sh", "-ec", 'until test -f /run/vpn-owner/cluster && test -f /run/vpn-owner/writer-cluster; do sleep 0.2; done; exec /writer-gate cluster', "--"]
           {{- else if $.Values.warmReturnGate }}
           command: ["/bin/sh", "-ec", 'until test -f /run/vpn-owner/cluster; do sleep 0.2; done; exec /app/DockerEntrypoint.sh', "--"]
           {{- end }}

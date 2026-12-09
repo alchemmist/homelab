@@ -1,0 +1,8 @@
+[Unit]
+Description=Refresh public HTTPS entrance decisions
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=2s
+[Install]
+WantedBy=timers.target

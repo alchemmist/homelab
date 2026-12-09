@@ -609,3 +609,283 @@ attempt stopped before withdrawal because the temporary AWG binary had been
 removed by guest reboot. These are isolated proxy fixture measurements, not
 production elapsed times, commissioning of production units or a guaranteed
 rollback budget.
+
+On socrat-2 two transient private-network systemd services used an empty
+RootDirectory with no production database mount. The first executed the
+installed static `/writer-gate` without a role, deliberately exercising only
+its argument check (status 2), not acquiring the live lock. The second saw
+`/writer-gate` at `2049:139777` mode 0755 and `/run/vpn-owner/writer.lock`
+at `2049:140353` mode 0444 through the candidate read-only bind paths. The
+native primary remained inactive and Kubernetes x-ui PID 793121 was unchanged.
+This verifies systemd bind/exec behavior, not admission, workload handoff or
+traffic. Neither service used the active native unit or Pod template.
+
+First migration negative deployment experiment (isolated embedded voter,
+chart-pinned 3x-ui image, synthetic DB, hostNetwork/three scheduler-reserved
+ports and Recreate). With native masked, a separate admission binding denied
+recreation of the legacy writer; a deliberately invalid gated launcher role
+caused the replacement to exit 1. After verifying the new Pod UID, exact
+fault command and terminal status, one recovery patch tested Deployment UID,
+generation and failed command, replacing only that command with the valid
+lifetime-lock launcher. No rollback to the ungated binary. The same voter PID
+survived. Decision at +1.282 s; maximum successful-reply gaps 3.614 s each
+(WG and AWG); new peers and both payloads passed at +4.363 s. This fixture
+measures a known, pre-admission launcher failure and workload-local CAS, not
+Argo reconciliation latency, production masked-unit commissioning, a stuck
+terminating Pod, or a return after a writer already received its grant. It
+does not license replay of an uncertain production patch.
+
+Post-grant Recreate fault in the isolated embedded-voter VM: installed the
+valid gated Pod template on the synthetic DB. After observing the Pod writer
+holding the DB and lock, injected an OUTPUT drop matching only that writer's
+exact cgroup, the fixture backend /32 and its two UDP ports. Panel still
+answered; both client probes failed and the matching rule counted drops. Kept
+stale template creation denied, froze new Pod starts, scaled down once, required
+failed UID gone, old PID gone, DB idle, unchanged lock and checked prestart.
+Started the **gated native** writer, not the failed Pod template. Decision
++3.552 s, largest WG/AWG reply gaps 5.919/5.918 s; fresh independent peers and
+payloads accepted +6.613 s from original withdrawal. Same K3s PID. No host
+or production firewall change. This is a rollback measurement for an explicitly
+Pod-local fault only: path failure on an unknown hop is not evidence that a
+native takeover is appropriate. The production native prestart still requires
+whole-K3s fencing; this experiment does not authorize bypassing that guard.
+
+Post-grant local-listener-loss trial of `writer_postgrant.recover`: synthetic
+Recreate on an embedded voter; an empty Pod-local Xray runtime mount removed
+both UDP listeners while 3x-ui still served its panel and held DB and lifetime
+lock. Used fixture owner/admission, native startup and witness adapters with
+real processes, CRI, systemd and DB; coordinator liveness was a fixture, not a
+production SSH claim. The actual recovery function closed the pinned permit,
+issued one UID/resourceVersion-preconditioned API deletion and entered native
+recovery. Decision at +2.477 s; existing WG/AWG peers resumed with bounding
+reply gaps 4.763/4.764 s (only two successful samples each). Fresh acceptance
+in the transaction **failed**: testing only that `wgtest` disappeared raced
+with cleanup of the monitor's `uplink` veth. No success receipt or COMMIT.
+Later independent fresh WG/AWG payloads passed on the unchanged native PID;
+this cannot repair the transaction or establish an accepted cutover duration.
+For a new trial wait for the monitor process to exit successfully before
+reusing its namespace, as the coordinated handback fixture already does.
+
+Separate clean Lima machine and synthetic DB, post-grant recovery: same
+Pod-local missing-Xray fault, controller `writer_postgrant.recover`, actual
+UID/resourceVersion-conditional deletion and read-only stale admission veto.
+The monitoring shell published a completion marker only after waiting for a
+zero process exit, so the subsequent fresh peers did not race veth cleanup.
+A separate local process ran the actual coordinator `serve` protocol over pipes
+(not production SSH): retained the claim inode until the native writer held
+the DB and lifetime lock and fresh WG/AWG payloads passed, then acknowledged
+COMMIT/RELEASED at +6.574 s. Decision +3.553 s, successful reply gaps
+5.914/5.915 s; additional fresh peers passed by +6.915 s. The voter PID did
+not change. This is a timed acceptance for this fault and fixture adapters,
+not a production rollout. The prior failed guest was not replayed or used to
+supply evidence for this transaction.
+
+First joint timer trial did not reach the transfer: the generic dry-run Pod
+matched both denials and the API reported the stale-command veto, not the
+fixture freeze. The isolated qualified gate command was actually denied by the
+freeze. In a separate diagnostic transaction with the failed writer still
+running, both local listeners were absent, the timer obtained LOCKED, then
+failed on its first direct Pod inventory because it invoked standalone kubectl
+(which was not installed in the disposable guest). No permit movement, stop,
+release or failback occurred. The local coordinator claim and locked journal
+were left intact. The PATH dependency is removed for direct CLI uses; the
+production node does have kubectl, so this is not evidence of a production
+failure. Neither transaction supplies an accepted round-trip time.
+
+Fresh independent joint timer guest at 0007622d2: real Pod-local listener loss,
+real DB/lifetime lock, bounded client observations, fixture-specific adapters
+and local coordinator protocol. Activation accepted at +7.662 s from fixture
+withdrawal; WG/AWG bounding inter-reply gaps 7.072/7.072 s. An observer-file
+cross-device rename failed *between* transactions after acknowledged native
+release. The independent return used that exact acknowledged journal, without
+repeating activation or modifying the claim. With the fixture cooldown clock
+advanced, native precommit traffic passed and the waiter was granted once.
+Ready was projected before the granted PID held the DB and lock: acceptance
+refused. Native stopped, voter active, later WG/AWG replies from the Pod; no
+return COMMIT, no replay, retain claim. Bound passive owner observation before
+the single fresh acceptance; a new independent cycle is required to validate
+that change. Do not treat later replies as transaction success.
+
+At 6a9715bf9 a new independent Lima guest exercised both actual timer branches
+in sequence. Synthetic missing-Xray fault, isolated WG/AWG peers, real K3s
+voter/CRI/Pod, systemd native process, SQLite and lifetime flock. Local
+coordinator protocol, fixture paths and identity/witness adapters, shortened
+cooldown via fixture clock; this is not production SSH/Argo/WAN acceptance.
+Activation decision +3.539 s; accepted fresh tunnels and native ownership at
++7.689 s; bounding reply gaps WG/AWG 7.071/7.071 s. Return tick through fresh
+peers and acknowledged Kubernetes return 3.336 s including preflight, gaps
+1.309/1.305 s. Same voter PID, native inactive at end, no coordinator claim,
+return-released in archived journal. Guest stopped after inspection. Earlier
+uncertain guests were not replayed. Production has not been switched.
+
+Pre-withdrawal production baseline, unchanged NL Pod: six prescheduled HOME
+WG/AWG pairs ten seconds apart, alternating protocol order. Each peer was
+fresh and used the normal Moscow endpoint, 3-second HTTPS limit, TLS and NL
+egress/host checks. WG accepted 3/6; AWG 4/6. Both failed rounds 1 and 2;
+round 3 only AWG passed; both passed rounds 4–6. All five failed samples had
+no fresh handshake at inspection, no completed TCP connection, HTTP 000 and
+zero response bytes. Every accepted sample completed HTTPS 200 with NL egress.
+Last-round success is not a cutover gate. This isolates the observed failure
+stage, not the failing hop or owner. No service, route or policy change.
+
+Pre-withdrawal hop correlation from HOME: short-lived keyed UDP payload hashes
+(no packet captures or credentials saved), HOME physical uplink, Moscow eth0,
+Moscow and NL wg-socrat. First six-pair interval had only Ethernet captures
+(mesh link type is raw IP); next six-pair interval with all four taps passed
+12/12. Separate prescheduled 16-pair interval passed WG 9/16, AWG 10/16.
+For all 13 failed three-second probes the outbound HOME datagram fingerprints
+were present at Moscow eth0. In 12 failures none of these requests appeared
+on Moscow wg-socrat even searching the full capture for delayed delivery. In
+one failed AWG probe all eight reached Moscow mesh and six were observed at
+NL. This narrows the dominant observed loss to the Moscow ingress-to-mesh
+path; not proof of Traefik, Xray, conntrack, or any one cause. Port-only
+return counts are not witness-specific. No ownership or dataplane changes.
+
+Moscow inner-hop sample: 16 prescheduled WG/AWG pairs with HOME uplink,
+Moscow public interface, Xray Pod eth0 (endpoint and NL-directed filters),
+and Moscow mesh sampled together. The Service had one Ready local endpoint
+10.42.7.93 and Traefik owned the public WG socket. WG and AWG each passed
+13/16. In all six failed samples every outbound HOME fingerprint reached
+Moscow eth0 (one per failed WG, eight per failed AWG); none appeared on the
+Xray endpoint or Moscow mesh, even searching the full window. In the 26
+successful samples matching datagrams appeared inside Xray and on the mesh.
+This bounds these six failures before Xray's Pod interface, not necessarily
+inside Traefik: packet arrival on eth0 does not prove process receipt. No
+lines in the sampled direct-owner log; mounted Service target uses a DNS
+name, neither fact proves DNS failure. No restart, route or policy change.
+
+Moscow process boundary: separate 16-pair fixed window, stable direct Traefik
+PID/threads, public UDP FDs 8/9. A temporary PID-filtered tracefs instance
+observed successful UDP reads and connected writes to the Service IP/ports;
+only timestamps, role and byte counts retained. Removed instance verified.
+WG 11/16, AWG 13/16 accepted. Five failed WG requests (one datagram each)
+and three failed AWG requests (eight each): every observed public packet had
+a same-size read on the corresponding Traefik FD within 15 ms, zero same-size
+Service writes within 20 ms, zero matching payload fingerprints at the Xray
+Pod over the entire window. Read matching is timing/length correlation, not
+process-buffer inspection. Successful Service writes were observed in the
+same window. Strong evidence against loss before Traefik read or inside
+Xray in these eight failures, not yet proof of DNS, Go scheduling or a UDP
+session fault. Direct-owner resolver has four search suffixes, ndots:5, and
+the upstream Service name has no terminal dot; correlate actual DNS queries
+and replies before changing that configuration. No workload mutation.
+
+Resolver attribution window: 16 alternating WG/AWG pairs. PID-filtered
+Traefik DNS writes coincide in timing/length with UDP queries for the exact
+backend name. Source ports differ at the capture point; this is correlation,
+not per-client DNS transaction attribution. Each of four search forms had
+106 queries and 106 NXDOMAIN replies; the absolute form had 106 queries and
+106 NOERROR replies (A and AAAA combined). WG 13/16, AWG 9/16 accepted. Of
+ten failures, seven had no fresh handshake or observed matching-port Service
+write; first positive absolute A answers within those windows were already
+visible 0.466–0.836 s after probe start, before the three-second deadline.
+Three other AWG failures had Service writes; two had fresh handshakes, one
+had even completed TLS. Search amplification is real, but a missing DNS
+answer cannot explain the whole outage. Do not equate packet-level DNS reply
+with process acceptance, or assume a shorter upstream dial deadline without
+checking the deployed version. Production left unchanged.
+
+Inspected the serving Moscow executable: Traefik 3.7.19 (Go 1.27.4), no WG
+or AWG entrypoint timeout override. Upstream tag `v3.7.19/pkg/udp/proxy.go`
+uses `net.Dial("udp", target)` per session, not a configured short backend
+dial timeout. `pkg/udp/conn.go` separately checks session activity every
+`timeout/10`; default 3 s, thus 300 ms cadence. A new Conn has zero-valued
+lastActivity before the Read/Write path updates it. A DNS response visible
+before the client's 3 s timeout need not imply the listener session was still
+alive. This is a plausible mechanism, not a production per-flow verdict.
+
+Same serving executable, separate Moscow network/mount namespaces, loopback
+listeners and nonce echo only, no default route. Resolver relay used real
+cluster DNS for the exact Service name and its normal search forms, replacing
+only the backend IPv4 destination with loopback for the fixture. Twelve
+alternating pairs with distinct UDP clients: both 12/12. Search form issued
+8 suffix plus 2 exact questions every time, first reply 38–153 ms; absolute
+form issued only 2 exact questions, 7–20 ms. No delay injection; no failed
+session in this fixture. This validates removing suffix expansion, not a cure
+for every production failure. No live ConfigMap or owner mutation.
+
+Production Moscow `d6c59d81e`: live render diff exactly two backend strings,
+WG 32085 and AWG 32086 only. Argo Synced/Healthy; exact projected file hash
+observed under the serving PID 1527863; unchanged direct-owner Pod UID and
+zero restarts. Fixed post-change window, 16 pairs: WG 16/16 and AWG 15/16
+verified fresh handshake and complete NL-egress HTTPS 200. One AWG failure
+(round 12) had fresh handshake but no completed TCP connection or HTTP bytes
+within the original limit. Concurrent node-wide backend DNS included both
+absolute and suffix forms; it covers other routes too and is not per-flow
+proof of which config every session used. Not uninterrupted VPN acceptance
+or an NL owner migration. No timeout or firewall changes.
+
+Post-change NL egress correlation: fixed 16 fresh pairs, inner witness TCP
+header metadata, keyed outer UDP fingerprints HOME/NL mesh and NL IP egress
+TCP headers restricted to the test HTTPS destination. WG 15/16, AWG 14/16.
+For the AWG post-handshake failure, curl reported zero completed timing fields
+on timeout, but packet observation in the specific fresh TUN showed SYN,
+SYN-ACK, ACK and payload in both directions. The single candidate NL HTTPS
+flow that opened in this interval sent 1575 and received 3717 TCP payload
+bytes (time correlation, not an end-to-end tuple guarantee). Six of eleven
+NL return UDP fingerprints from the correlated relay tuple appeared at HOME;
+four unmatched were 1336 bytes at +0.403/+0.777/+1.177/+1.978 s, one was
+148 bytes. Absence of a whole-datagram fingerprint is not proof of on-wire
+loss versus fragmentation/offload at a capture point. No HTTP acceptance.
+Separately round 9 WG/AWG had no fresh handshake or matching outbound HOME
+fingerprints at the NL mesh, a distinct pre-NL failure. Do not treat zero curl
+time_connect on error as a packet-level absence of TCP establishment, and do
+not tune MTU on this evidence. Production ownership unchanged.
+
+Four-point return-path window with IPv4 reassembly before fingerprinting:
+16 pairs, WG 16/16, AWG 14/16. In the two failed AWG attempts every matched
+NL response reached the HOME physical interface (8/8 and 2/2). Observed 101
+reassembled datagrams on each mesh tap and none on public-interface taps;
+previous missing whole-packet fingerprints are not reliable loss evidence.
+The two attempts did not share handshake status. No MTU or policy changes.
+
+Return adapter audit: production panel/Trojan probes use host-network TCP,
+so native can answer while the Pod is still a blocked shell. Unlike the lab
+adapter, the prior production waiter required Ready=false even during native
+return. Readiness is now non-authoritative only on that return path, which
+still checks exact gated command, API/CRI/process/lock mounts, closed permit,
+and native ownership before stop. First commissioning remains strict, and
+post-grant readiness alone still cannot accept a writer.
+
+Fresh embedded voter fixture at de90b7647: actual chart-matching gated shell,
+node name, pinned image, host-network Ready=true while native serves, real
+API/CRI and production waiter implementation. Pod-to-native accepted at
++7.681 s (WG/AWG inter-reply gaps 7.070/7.069 s). Before any return transaction
+the strict first grant correctly refused Ready, but the native return check
+found `/proc/PID/root/bin/sh` dangling from the host view: the pinned image
+uses an absolute symlink to `/bin/busybox`. No return intent/claim existed;
+native was still holding the DB. Resolved that exact reviewed target inside
+the process root, refusing alternate symlinks or executable inode mismatch.
+A separate return then used the original acknowledged activation receipt,
+matched real waiter UID/CID/PID/start with Ready=true, used fresh WG/AWG,
+confirmed release and archived the journal. Return tick 3.413 s, reply gaps
+1.304/1.305 s, voter PID unchanged; guest stopped. Fixture adapters still
+cover the coordinator transport, cooldown, witness and synthetic DB paths.
+
+Separate ingress-source diagnostic, not independent off-HOME acceptance:
+12 fixed pairs of fresh AWG sessions, alternating order and keeping the
+same sealed HOME client, public Moscow listener and NL HTTPS egress check.
+Direct HOME-to-Moscow passed 12/12. For the other leg only encrypted AWG
+outer datagrams went across the mesh to a short-lived source-restricted,
+authenticated NL relay with fixed Moscow destination: 3/12 passed, four
+failures with a fresh handshake and five without. All nine discordant pairs
+favored direct. This leg adds both encapsulation and a different source/path;
+it neither isolates a faulty hop nor witnesses service during HOME loss. No
+profile or client key was copied. The temporary socket closed and no service
+or forwarding policy was installed. Do not select this leg as a replacement
+commissioning gate or infer a stable baseline from the direct successes.
+
+NL capacity inspection: all 16 guest memory blocks of 128 MiB are online;
+there is a virtio balloon device, not evidence that the guest can increase
+its own allocation. Physical MemAvailable near 359 MiB; swap in use and
+nonzero memory PSI despite Kubernetes Ready/MemoryPressure=False. A read-only
+smaps_rollup PSS census joined to local Pod UIDs (one sample, not additive
+with the kernel's MemAvailable estimate): K3s service group 508 MiB,
+x-ui 169 MiB, serving Traefik edge 166 MiB, node OTel service 145 MiB,
+Redis HAProxy 88 MiB. Shared-entry readers and the staged NL reader remain
+intentional. No safe idle 160+ MiB identified. No cgroup reclaim, forced
+swap, cache drop, service eviction or resource-limit change. Installed
+f6744ce59 inactive under root ownership; on the real guest require_capacity
+refused before claim or withdrawal. Restore physical reserve before the next
+voluntary transfer. A provider-side RAM increase is a proposed infrastructure
+change, not evidence of online resize or permission to reboot the voter.

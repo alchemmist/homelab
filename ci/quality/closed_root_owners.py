@@ -165,7 +165,7 @@ def eligible(
             (
                 "Deployment",
                 name,
-            ): "bb0ef4b596a4f0bb90a0fc72a7b87133ae738dababe15b620c653b516ef8e289",
+            ): "318bac4609c6859e35d4761bd62f47682dc6293882041ffbd84797e54a40e2da",
             (
                 "ConfigMap",
                 name + "-nginx",
@@ -181,7 +181,7 @@ def eligible(
                 (
                     "Deployment",
                     name,
-                ): "51dfa00f9ecbd05f2ee51de8ea31a5dc25adc162ab0a690aaacd4b8c3326a106",
+                ): "015ba505574bb08ebe6527dc3bc36e366c3ef0f62dd4c192a0b6706eab1211a8",
                 (
                     "ConfigMap",
                     name + "-service-vpn",

@@ -53,19 +53,19 @@ class WorkerTopologyTests(unittest.TestCase):
         client = FakeEtcd()
         result = module.verify(client)
         assert not result["changed"]
-        assert client.checked == ["socrat-0", "socrat-1", "socrat-2"]
+        assert client.checked == ["socrat-0", "socrat-2", "socrat-4"]
 
     def test_old_topology_is_rejected(self) -> None:
-        """Reject a member map that already contains the worker endpoint."""
+        """Reject a member map that still contains the retired voter."""
         client = FakeEtcd()
-        client.data["socrat-3"] = client.data.pop("socrat-1")
+        client.data["socrat-1"] = client.data.pop("socrat-4")
         with pytest.raises(RuntimeError):
             module.verify(client)
 
     def test_learner_is_not_a_completed_migration(self) -> None:
         """Refuse while any promoted member is still a learner."""
         client = FakeEtcd()
-        client.data["socrat-1"]["learner"] = True
+        client.data["socrat-4"]["learner"] = True
         with pytest.raises(RuntimeError):
             module.verify(client)
 

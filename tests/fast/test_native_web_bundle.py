@@ -57,7 +57,9 @@ def test_exact_owner_and_alias_set(owner: str) -> None:
         assert route["tls"] == {}
         assert route["entryPoints"] == ["websecure"]
         path = (
-            "(Path(`/mcp`) || PathPrefix(`/mcp/`))" if owner == "grafana-mcp" else "PathPrefix(`/`)"
+            "(Path(`/mcp`) || PathPrefix(`/mcp/`))"
+            if owner == "grafana-mcp"
+            else "PathPrefix(`/`)"
         )
         assert route["rule"] == f"Host(`{host}`) && {path}"
         if owner in {"grafana", "rancher"}:
@@ -106,7 +108,9 @@ def test_bot_root_does_not_absorb_other_paths() -> None:
         assert router["entryPoints"] == ["websecure"]
 
 
-def test_litellm_keeps_branding_exclusive_to_primary(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_litellm_keeps_branding_exclusive_to_primary(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     owner = litellm_fixture
     graph = _g(owner.render()["http"])
     rs = _g(graph["routers"])
@@ -256,7 +260,9 @@ def test_observed_idp_does_not_promote_pending_wall_or_shadow_password_owner() -
     routers = _g(http["routers"])
     assert len(routers) == IDP_ROUTER_COUNT
     assert str(_g(routers["idp-wall"])["rule"]).endswith("PathPrefix(`/authwall`)")
-    assert str(_g(routers["idp-theme"])["rule"]).endswith("PathPrefix(`/-/quiet-mono/v1/`)")
+    assert str(_g(routers["idp-theme"])["rule"]).endswith(
+        "PathPrefix(`/-/quiet-mono/v1/`)"
+    )
     assert _g(routers["idp-root"])["service"] == "idp-authentik-server"
     for key, path in [
         ("signup", "/signup"),
@@ -290,3 +296,21 @@ def test_staged_syncthing_gateway_has_no_public_bypass() -> None:
     assert "--code-challenge-method=S256" in args
     assert "--redirect-url=https://sync.socrat.alchemmist.xyz/oauth2/callback" in args
     assert not any(a.startswith("--skip-auth-") for a in args)
+
+
+def test_bot_owner_still_rejects_unreviewed_render_drift(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Refreshing an approved witness placement cannot relax the full owner pin."""
+    docs = deepcopy(bot_owner.render())
+    deployment = next(
+        obj
+        for obj in docs
+        if obj["kind"] == "Deployment"
+        and _g(obj["metadata"])["name"] == "socrat-telegram-path-control"
+    )
+    pod = _g(_g(_g(deployment["spec"])["template"])["spec"])
+    pod["nodeSelector"] = {"kubernetes.io/hostname": "unreviewed-node"}
+    monkeypatch.setattr(bot_owner, "render", lambda: docs)
+    with pytest.raises(ValueError, match=bundle.DRIFT):
+        bundle.bot_routes()

@@ -10,7 +10,7 @@ spec:
   project: default
   source:
     repoURL: https://github.com/alchemmist/homelab.git
-    targetRevision: main
+    targetRevision: 3a25b67e6e1d423b66359bdd566dadd1e9333df3
     path: charts/x-ui
     helm:
       releaseName: x-ui
@@ -19,9 +19,6 @@ spec:
     namespace: x-ui
     server: https://kubernetes.default.svc
   syncPolicy:
-    automated:
-      prune: false
-      selfHeal: true
     syncOptions:
       - CreateNamespace=true
 ...

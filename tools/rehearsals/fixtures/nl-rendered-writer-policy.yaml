@@ -38,7 +38,8 @@ spec:
         object.spec.containers.all(c, c.name == 'primary' && c.image ==
         ('ghcr.io/mhsanaei/3x-ui@sha256:' +
         '1628adbd9bed680d25d6f714bef4a20f132105f4612ea294952f6665dad32e5b') &&
-        has(c.command) && c.command == ['/bin/sh','-ec','until test -f /run/vpn-owner/cluster; do
+        has(c.command) && c.command == ['/bin/sh','-ec','until test -f /run/vpn-owner/cluster &&
+        test -f /run/vpn-owner/writer-cluster; do
         sleep 0.2; done; exec /writer-gate cluster','--'] && (!has(c.args) || size(c.args) == 0) &&
         c.volumeMounts.all(m, !has(m.subPath) && !has(m.subPathExpr)) &&
         c.volumeMounts.exists(m, m.name == 'writer-gate' && m.mountPath == '/writer-gate' &&

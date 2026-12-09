@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""Render the alchemmist.xyz zone from static records and ingress health.
-
-FAILOVER lists the names that currently publish both public entrances
-and can follow health. SELF_IP_BY_NODE is the renderer-shared mapping
-(Identical renderer on every authority; the operator cannot supply
-arbitrary IPs) for the exact, comma-separated cohort Systemd may opt in
-only after wire admission. SELF_IP_ONLY owners (sync.socrat) are never
-published via the legacy health/failover policy. STATIC_A names have a
-single published address and must not move. Existing LMS/OIDC
-primary/standby policy is preserved, the moscow canary owner stays a
-disposable HTTP-01 identity outside the health-driven set, and the
-explicit assume flags keep offline acceptance deterministic.
-"""
+"""Render the alchemmist.xyz zone from static records and ingress health."""
 
 import argparse
 import os
@@ -25,6 +13,7 @@ MOSCOW = "91.189.82.238"
 TTL = 60
 MOSCOW_CANARY = "ingress-canary-moscow"
 
+# Names that currently publish both public entrances and can follow health.
 FAILOVER = [
     "@",
     "www",
@@ -65,17 +54,20 @@ FAILOVER = [
     "wishlist",
 ]
 
+# Systemd may opt in an exact, comma-separated cohort only after wire admission.
+# Identical renderer on every authority; the operator cannot supply arbitrary IPs.
 SELF_IP_BY_NODE = {
     "socrat-0": HOME,
     "socrat-1": HOME,
     "socrat-2": VPS,
     "socrat-4": MOSCOW,
 }
+# Never publish this new owner via the legacy health/failover policy.
 SELF_IP_ONLY = {"sync.socrat"}
 SELF_IP_OWNERS = (frozenset(FAILOVER) - {"2.socrat", "3.socrat", "sso.socrat"}) | SELF_IP_ONLY
 
 
-def local_web_answers(cohort: str, node: str) -> "dict[str, str] | None":
+def local_web_answers(cohort, node):
     """Default/unset is the original publisher, including Monori's regional policy."""
     if not cohort:
         return None
@@ -89,6 +81,7 @@ def local_web_answers(cohort: str, node: str) -> "dict[str, str] | None":
     return dict.fromkeys(owners, SELF_IP_BY_NODE[node])
 
 
+# Names that have a single published address and must not move.
 STATIC_A = {
     "pg.socrat": [HOME],
     "mariadb.socrat": [HOME],
@@ -110,7 +103,7 @@ TXT = [
 ]
 
 
-def healthy_addresses(*, home_up: bool, vps_up: bool) -> "list[str]":
+def healthy_addresses(home_up, vps_up):
     """Execute healthy_addresses."""
     chosen = []
     if home_up:
@@ -122,7 +115,7 @@ def healthy_addresses(*, home_up: bool, vps_up: bool) -> "list[str]":
     return chosen
 
 
-def monori_addresses(*, home_ok: bool, moscow_ok: bool) -> "list[str]":
+def monori_addresses(home_ok, moscow_ok):
     """Never publish the regionally blocked NL entrance, including on probe failure."""
     return [ip for ip, ok in ((HOME, home_ok), (MOSCOW, moscow_ok)) if ok] or [
         HOME,
@@ -130,7 +123,7 @@ def monori_addresses(*, home_ok: bool, moscow_ok: bool) -> "list[str]":
     ]
 
 
-def monori_https(address: str, port: int, timeout: float) -> bool:
+def monori_https(address, port, timeout):
     """Bound the entire verified HTTPS exchange, including slow response headers."""
     host = "monori.alchemmist.xyz"
     try:
@@ -162,25 +155,22 @@ def monori_https(address: str, port: int, timeout: float) -> bool:
 
 
 def render(
-    serial: int,
+    serial,
+    home_up,
+    vps_up,
     *,
-    home_up: bool,
-    vps_up: bool,
-    monori_health: "tuple[bool, bool] | None" = None,
-    web_answers: "dict[str, str] | None" = None,
-    moscow_canary: bool = False,
-) -> str:
-    """Execute render.
-
-    The existing production LMS/OIDC primary/standby policy is
-    preserved. The moscow canary is a disposable HTTP-01 owner, never a
-    member of the health-driven set.
-    """
-    addresses = healthy_addresses(home_up=home_up, vps_up=vps_up)
+    monori_health=None,
+    web_answers=None,
+    moscow_canary=False,
+    private_gui_dns01=False,
+):
+    """Execute render."""
+    addresses = healthy_addresses(home_up, vps_up)
     lines = [
         "$ORIGIN alchemmist.xyz.",
         "$TTL %d" % TTL,
-        "@ IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. (%d 60 30 604800 60)" % serial,
+        "@ IN SOA ns1.alchemmist.xyz. hostmaster.alchemmist.xyz. (%d 60 30 604800 60)"
+        % serial,
         "@ IN NS ns1.alchemmist.xyz.",
         "@ IN NS ns2.alchemmist.xyz.",
         "@ IN NS ns3.alchemmist.xyz.",
@@ -189,15 +179,24 @@ def render(
         "ns3 IN A 91.189.82.238",
         "@ IN MX 10 mail.alchemmist.xyz.",
     ]
+    if private_gui_dns01:
+        lines.append("sync-validation IN NS ns3.alchemmist.xyz.")
+        for node in (0, 1):
+            lines.append(
+                f"_acme-challenge.{node}.socrat IN CNAME "
+                f"node{node}.sync-validation.alchemmist.xyz."
+            )
     for value in TXT:
         lines.append(f'@ IN TXT "{value}"')
     for name in FAILOVER:
         if web_answers and name in web_answers:
             continue
+        # Preserve the existing production LMS/OIDC primary/standby policy.
         selected = [HOME] if home_up and name in {"lms", "auth.socrat"} else addresses
         if name == "monori":
-            home_ok, moscow_ok = monori_health if monori_health is not None else (home_up, True)
-            selected = monori_addresses(home_ok=home_ok, moscow_ok=moscow_ok)
+            selected = monori_addresses(
+                *(monori_health if monori_health is not None else (home_up, True))
+            )
         for address in selected:
             lines.append(f"{name} IN A {address}")
     for name in sorted(STATIC_A):
@@ -209,6 +208,7 @@ def render(
             raise ValueError(msg)
         lines.append(f"{name} IN A {address}")
     if moscow_canary:
+        # A disposable HTTP-01 owner, never a member of the health-driven set.
         if any(
             fields[0].lower() == MOSCOW_CANARY
             for row in lines
@@ -221,7 +221,7 @@ def render(
     return "\n".join(lines)
 
 
-def probe(address: str, port: int, timeout: float) -> bool:
+def probe(address, port, timeout) -> bool | None:
     """Execute probe."""
     sock = socket.socket()
     sock.settimeout(timeout)
@@ -235,29 +235,42 @@ def probe(address: str, port: int, timeout: float) -> bool:
 
 
 def main() -> None:
-    """Execute main.
-
-    The explicit assume flags keep offline acceptance deterministic.
-    """
+    """Execute main."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--home-target", default=HOME)
     parser.add_argument("--vps-target", default=VPS)
-    parser.add_argument("--assume-moscow", choices=("probe", "up", "down"), default="probe")
+    parser.add_argument(
+        "--assume-moscow", choices=("probe", "up", "down"), default="probe"
+    )
     parser.add_argument("--port", type=int, default=443)
     parser.add_argument("--timeout", type=float, default=3)
-    parser.add_argument("--assume-home", choices=("probe", "up", "down"), default="probe")
-    parser.add_argument("--assume-vps", choices=("probe", "up", "down"), default="probe")
+    parser.add_argument(
+        "--assume-home", choices=("probe", "up", "down"), default="probe"
+    )
+    parser.add_argument(
+        "--assume-vps", choices=("probe", "up", "down"), default="probe"
+    )
     parser.add_argument(
         "--moscow-canary",
         action="store_true",
         help="Include only the fixed disposable Moscow HTTP-01 canary A record",
     )
+    parser.add_argument("--private-gui-dns01", action="store_true")
     args = parser.parse_args()
     overrides = local_web_answers(
         os.environ.get("PUBLIC_DNS_SELF_IP_OWNERS", ""), socket.gethostname()
     )
+    selection = os.environ.get("PUBLIC_DNS_WISHLIST_SITE")
+    if selection is not None:
+        if not overrides or "wishlist" not in overrides:
+            raise ValueError("Wishlist must belong to the managed cohort")
+        overrides["wishlist"] = {"home": HOME, "moscow": MOSCOW, "nl": VPS}[selection]
+    if overrides and Path("/var/lib/public-web-priority/enabled").is_file():
+        from public_web_priority_fetch import answers
+
+        overrides = answers(overrides, overrides)
     home_up = (
         True
         if args.assume_home == "up"
@@ -273,20 +286,22 @@ def main() -> None:
         else probe(args.vps_target, args.port, args.timeout)
     )
 
-    def checked(*, mode: str, up: bool, target: str) -> bool:
+    # Explicit assume flags keep offline acceptance deterministic.
+    def checked(mode, up, target):
         return up and (mode != "probe" or monori_https(target, args.port, args.timeout))
 
     monori_health = (
-        checked(mode=args.assume_home, up=home_up, target=args.home_target),
-        checked(mode=args.assume_moscow, up=args.assume_moscow != "down", target=MOSCOW),
+        checked(args.assume_home, home_up, args.home_target),
+        checked(args.assume_moscow, args.assume_moscow != "down", MOSCOW),
     )
     text = render(
         args.serial,
-        home_up=home_up,
-        vps_up=vps_up,
+        home_up,
+        vps_up,
         monori_health=monori_health,
         web_answers=overrides,
         moscow_canary=args.moscow_canary,
+        private_gui_dns01=args.private_gui_dns01,
     )
     args.output.parent.mkdir(parents=True, exist_ok=True)
     previous = args.output.read_text() if args.output.exists() else ""

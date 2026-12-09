@@ -32,6 +32,6 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: bash ci/witness/routes.sh
-      - name: Check authoritative self-IP for the complete managed catalog
+      - name: Check authoritative single-address agreement for the complete managed catalog
         if: ${{ !cancelled() }}
         run: /usr/bin/python3 -m ci.quality.production_witness dns

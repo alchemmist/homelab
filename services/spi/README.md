@@ -4,6 +4,29 @@ Edit `backend/` (worker, storage, broker) and `frontend/` (web UI and Python web
 
 `legacy/` holds the different, pinned pre-bundle implementation referenced by the Helm compatibility mode. Do not edit it to change the production site. `tokenizer/` preserves its standalone build recipe.
 
+## Release ownership during consolidation
+
+Make service changes here, not in two repositories. The standalone
+`alchemmist/spi-triage` publisher still owns production releases until a
+homelab-built image has been verified. A green homelab Quality Graph or a
+merged source change alone does not publish this service.
+
+Before deleting the old repository:
+
+- Port the relevant native image, PostgreSQL and frontend tests. The test image
+  currently copies a workflow from the standalone layout; its release contract
+  must exercise the actual monorepo workflow, not a stale fixture.
+- Reconcile standalone PR #1 with the existing homelab Quality Graph rather
+  than installing a second graph. Preserve or explicitly disposition open work.
+- Provision a protected publisher for this service, with project-scoped Harbor
+  access, main-only publication and an owner approval gate. Do not copy secret
+  values from the old repository. Build and verify an immutable amd64 digest.
+- Keep the existing SPI idle gate. Promote the digest by GitOps and verify the
+  live worker, UI and rollback digest before disabling the standalone publisher.
+- Preserve Git refs and export issues, reviews, release assets and operational
+  records separately. A Git bundle does not contain GitHub metadata. Update
+  active documentation links and verify no deployment depends on the old URL.
+
 ## Historical upstream notes
 
 # SPI triage service

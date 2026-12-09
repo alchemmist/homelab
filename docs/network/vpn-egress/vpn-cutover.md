@@ -266,3 +266,34 @@ install path is `/usr/local/libexec/amneziawg-go-witness`; provision only the
 verified digest above. The dedicated `awg.uapi` profile uses UAPI fields (no
 `set=1` header), one fixed Moscow endpoint and `allowed_ip=1.1.1.1/32`.
 Do not use a subscriber profile. This trial was not a public path receipt.
+
+Moscow's dedicated witness key uses the HOME `homelab-vpn-witness` SSH user,
+not root. The source-restricted forced command accepts only `verify-fresh-tunnels`
+and reads a single systemd socket response. No shell, sudo grant, forwarding
+or change to sshd root-login policy. The socket limits concurrency to one;
+only the exact positive response counts. A successful SSH exit with empty
+output is not evidence. The socket alone does not provision panel peers.
+
+Dedicated WG and AWG client profiles from the two individual 3x-ui rows were
+sealed in the browser to the HOME import public key. HOME stores private
+witness profiles root-only with the target /32, fixed Moscow endpoint and no
+host routing change. WG returned a fresh handshake and payload on the current
+owner. AWG requires the exported header-protection, padding, timer and boolean
+parameters in addition to J/S/H/I fields. Even after the userspace device
+accepted its full profile, the payload check failed. The combined witness
+correctly withheld success; no withdrawal or ownership claim was attempted.
+
+Public baseline on the current owner: direct invocation of the HOME verifier
+created fresh WG and AWG devices and received a complete TLS-verified HTTPS
+200 trace through each interface with the expected NL source 109.120.141.60.
+Neither DNS control qualified; an AWG HTTPS request for a larger page returned
+headers before timeout. The small response proves real data, not all payload
+sizes. The restricted Moscow invocation did not return the required receipt;
+do not start a handoff on the strength of the direct run alone.
+
+With failure-location logging enabled (protocol and source location only, no
+client material), the installed restricted request from Moscow returned zero
+on the unchanged Kubernetes owner. A failure immediately preceding this run
+remains unexplained. This is a positive baseline, not a transfer receipt or
+a reliability estimate. Do not retry a failed witness during a transaction to
+turn it into a commit.

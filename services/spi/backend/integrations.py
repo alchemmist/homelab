@@ -1597,7 +1597,8 @@ class Model:
             raise Failure(msg)
         if ids is not None:
             result = cast("dict[str, object]", report)
-            refs = set(re.findall(r"\[(E[0-9]+)\]", str(result["impact"])))
+            impact = result.get("impact")
+            refs = set(re.findall(r"\[(E[0-9]+)\]", impact)) if isinstance(impact, str) else set()
             if not refs or not refs.issubset(ids):
                 result["impact"] = "Service impact not established."
         return report

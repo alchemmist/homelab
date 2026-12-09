@@ -1,8 +1,48 @@
 # Public DNS alchemmist.xyz
 
-Updated **12 November 2026** (ns3 and the parent delegation check; the old acceptances are dated below). The current network summary: [network-access.md](../README.md). This is the scheme and the results of the performed acceptances, not a continuous healthcheck and not an instruction to repeat a migration apply.
+## Managed web names: HOME → Moscow → NL
 
-## Current state on 12 November
+For each of the [managed owners](../../../ansible/inventory/group_vars/public_zone_writers.yml), all three authorities publish the same single A once their refreshes converge. The Moscow selector uses service-specific HTTPS checks, not ping or NS order. Each owner independently falls back to Moscow, then NL. If no entrance passes, or the selector stops, an initialized writer retains its last decision. Fixed infrastructure, mail, VPN, delegation and external zones are not selected this way.
+
+See the [runtime and rollback guide](../../../tools/public_web_dns/README.md) and [production timing observations](../../records/handoffs/public-web-priority-20261206.md). The November notes below are historical, not the current managed-web selection policy.
+
+## CoreDNS migration: parallel validation only
+
+Knot still owns public port 53. The [optional staging playbook](../../../ansible/playbooks/public-coredns-shadow.yml)
+runs a separate authoritative CoreDNS instance on one writer at `127.0.0.1:1053`.
+It reads that writer's existing zone and reloads on SOA serial changes. There is no
+forwarder, Kubernetes plugin, second zone writer, delegation change or boot enablement.
+Do not change the in-cluster CoreDNS deployment. Stage only with a reviewed single-host
+limit; do not download packages onto an unapproved production host.
+
+Before switching any listener, compare direct non-recursive UDP **and** TCP responses
+against Knot on the same writer at matching serials: SOA, NS/glue, MX, TXT, managed
+and fixed A records, ACME CNAMEs and child referrals, NXDOMAIN and NODATA. Compare
+response codes, authority flags, TTLs and record sets, not just IPs. Repeat across a
+normal zone refresh. Check any separately served child zones and DNSSEC requirements
+before cutover; the shadow Corefile serves the parent zone only. If parity fails,
+stop `public-coredns-shadow.service`; the live listener and selector remain unchanged.
+A port-53 cutover and its rollback are separate changes, one authority at a time.
+
+### Cutover blockers verified on 6 December 2026
+
+- **NL is path-dependent, not globally offline.** `socrat-3` received direct UDP and TCP SOA
+  replies from the public NS2 address. The workstation did not. Simultaneous captures of
+  the Moscow-to-NL test saw packets leave Moscow and none arrive on NL `eth0`. Preserve
+  both a working independent observer and the failing-path baseline during migration.
+- **HOME standby cannot start the proposed listener.** `socrat-0` held `192.168.0.250`;
+  `socrat-1` did not, and its `net.ipv4.ip_nonlocal_bind` was zero. CoreDNS 1.14.7 loaded
+  the actual zone on `127.0.0.1:15053` but failed with `cannot assign requested address`
+  on `192.168.0.250:15053` on that same standby. Knot retained its VIP listener. Starting
+  CoreDNS only on the current owner is not a failover solution. Before port 53 changes,
+  exercise VIP acquisition, loss, return, and a cold standby start in isolation. Do not
+  widen the listener to every interface or change host-wide bind policy as a shortcut.
+- **Removing the package is not the final step of a simple service rename.** The active
+  refresh wrapper still calls `chown knot:knot` and `knotc`; some rollout tools verify
+  answers using `knotc zone-read`. Migrate those consumers and verify a scheduled refresh
+  and an authoritative wire read before retiring the Knot account, files, or tools.
+
+## Historical state on 12 November
 
 The NS3 NS/A are published on0/1/2/4; the REG.RU and parent .xyz delegation/glue
 were verified. All6Ready after a separate fix of the Moscow watchdog.
@@ -159,3 +199,5 @@ all three authorities gave that pair on both transports. None of the 432 A/AAAA
 queries for the complete 36-name inventory was unknown. Exact self-A and empty
 AAAA on both transports matched only Authentik and LMS at HOME, none at NL or
 Moscow. No reload, timer execution, zone write or canary publication was requested.
+
+For priority selector or writer replacement, follow the [Ansible restore procedure](../../../tools/public_web_dns/README.md#restore-the-automation-with-ansible), not the historical migration playbooks.

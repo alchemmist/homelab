@@ -1,6 +1,7 @@
 ---
 warmReturnGate: true
 writerInterlock: false
+writerAdmission: audit
 replicaCount: 1
 nodeName: socrat-2
 service:

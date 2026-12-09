@@ -22,7 +22,7 @@ from urllib.parse import parse_qsl, urlsplit
 import yaml
 
 from ci.quality import openhands_public_auth, syncthing_browser_wire
-from ci.quality.public_dns_snapshot import observe, questions
+from ci.quality.public_dns_snapshot import agreed_answer, observe, questions
 from ci.quality.public_web_catalog import CATALOG
 
 __all__ = ["Verdict", "check", "native_login", "probe_path", "subprocess", "timeout_phase"]
@@ -692,17 +692,18 @@ def main() -> int:
         }
         for site in ips
     }
-    self_ip = {
+    priority_dns = {
         site: {
-            key: before[site][key] == after[site][key] == {"A": [ip], "AAAA": []}
+            key: before[site][key] == after[site][key]
+            and agreed_answer(after[site][key], after["home"][key.rsplit("/", 1)[0] + "/udp"], ips.values())
             for key in cases[site]
         }
-        for site, ip in ips.items()
+        for site in ips
     }
     direct_pass = all(
         outcome == "matched" for answers in routes.values() for outcome in answers.values()
     )
-    target_pass = direct_pass and all(all(rows.values()) for rows in self_ip.values())
+    target_pass = direct_pass and all(all(rows.values()) for rows in priority_dns.values())
     print(
         json.dumps(
             {
@@ -710,7 +711,7 @@ def main() -> int:
                 "https": routes,
                 "after": after,
                 "cases": cases,
-                "selfIP": self_ip,
+                "priorityDNS": priority_dns,
                 "allDirectMatched": direct_pass,
                 "sampledTargetMatched": target_pass,
             },

@@ -5,6 +5,13 @@
   become: true
   any_errors_fatal: true
   pre_tasks:
+    - name: Inspect Moscow voting server unit before legacy worker operations
+      ansible.builtin.stat:
+        path: /etc/systemd/system/k3s.service
+      register: moscow_voting_server
+    - name: Refuse worker-only operations on the Moscow server
+      ansible.builtin.assert:
+        that: not moscow_voting_server.stat.exists
     - name: Never re-enroll a fenced native-primary gateway
       ansible.builtin.stat:
         path: /var/lib/homelab-vpn-transit/relay-failover/fallback.active

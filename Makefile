@@ -1,4 +1,4 @@
-.PHONY: check setup graph graph-generate graph-validate \
+.PHONY: check setup clean graph graph-generate graph-validate \
         canary-decision route-format dns-baseline route-content route-services route-assembly \
         route-health survivor-evidence reconciliation-evidence public-https \
         ownership yaml python-scopes scripts-q000 deploy-i001 rustfs-return-types \
@@ -23,6 +23,9 @@ observer-policy:
 
 public-https:
 	uv run --locked pytest -q tests/medium/test_public_web_entrances.py::test_public_https
+
+clean:
+	python3 scripts/clean-worktree.py
 
 setup:
 	uv sync --locked
@@ -88,6 +91,7 @@ workflow:
 
 shell:
 	uv run --locked python -m ci.quality.check_shell
+	uv run --locked pytest -q tests/fast/test_quality_graph_shell_policy.py
 
 docker:
 	uv run --locked pytest -q tests/fast/test_quality_source_admission.py -k docker

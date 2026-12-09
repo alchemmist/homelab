@@ -28,7 +28,8 @@ spec:
         {{- toYaml .Values.tolerations | nindent 8 }}
       containers:
         - name: nvidia-device-plugin
-          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          {{- $tagSuffix := ternary (printf "@%s" .Values.image.tag) (printf ":%s" (.Values.image.tag | toString)) (hasPrefix "sha256:" (.Values.image.tag | toString)) }}
+          image: "{{ .Values.image.repository }}{{ $tagSuffix }}"
           imagePullPolicy: {{ .Values.image.pullPolicy }}
           env:
             - name: FAIL_ON_INIT_ERROR

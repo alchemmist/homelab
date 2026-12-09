@@ -1,5 +1,8 @@
 # One public web replica contract
 
+**Production managed DNS:** [HOME-first per-name selection and cache behavior](../../docs/network/public-entry/public-dns.md). Replica-local DNS examples below describe staging or historical acceptance, not the current managed A-record policy.
+
+
 ## What is live after cutover
 
 `shared-candidate/` is the production Argo source despite its historical name.

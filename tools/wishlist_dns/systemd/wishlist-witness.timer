@@ -1,0 +1,10 @@
+[Unit]
+Description=Check public Wishlist entrances every thirty seconds
+
+[Timer]
+OnBootSec=30s
+OnUnitInactiveSec=30s
+AccuracySec=2s
+
+[Install]
+WantedBy=timers.target

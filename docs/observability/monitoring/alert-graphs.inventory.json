@@ -931,6 +931,37 @@
   },
   {
     "owner": "monitoring-k3s",
+    "resource": "socrat-authentik-redundancy",
+    "group": "authentik-redundancy",
+    "alert": "SocratAuthentikRedundancyLost",
+    "expr": "(max(kube_deployment_status_replicas_available{namespace=\"identity\",deployment=\"authentik-server\"}) or vector(0)) < 2",
+    "uid": null,
+    "graphs": {
+      "version": 1,
+      "graphs": [
+        {
+          "id": "primary",
+          "title": "SocratAuthentikRedundancyLost",
+          "dashboard_uid": "alerts-becd675a011e555f",
+          "panel_id": 1,
+          "variables": {},
+          "before_seconds": 1800,
+          "after_seconds": 300
+        },
+        {
+          "id": "condition",
+          "title": "SocratAuthentikRedundancyLost / rule evaluations",
+          "dashboard_uid": "alerts-becd675a011e555f",
+          "panel_id": 2,
+          "variables": {},
+          "before_seconds": 7200,
+          "after_seconds": 300
+        }
+      ]
+    }
+  },
+  {
+    "owner": "monitoring-k3s",
     "resource": "monitoring-k3s-shared-registry",
     "group": "socrat.containers.health",
     "alert": "SocratContainerOOMKilled",
@@ -1089,7 +1120,7 @@
     "resource": "socrat-control-plane-safety",
     "group": "socrat.control-plane.safety",
     "alert": "SocratEtcdQuorumHealthUnproven",
-    "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"}) > time() - 90))) or vector(0)) < 2",
+    "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90))) or vector(0)) < 2",
     "uid": null,
     "graphs": {
       "version": 1,
@@ -1120,7 +1151,7 @@
     "resource": "socrat-control-plane-safety",
     "group": "socrat.control-plane.safety",
     "alert": "SocratEtcdVoterHealthUnavailable",
-    "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[012]\"}) > time() - 90))) or vector(0)) < 3",
+    "expr": "(count(max by(node) ((etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"} == 1) and (timestamp(etcd_server_has_leader{job=\"kube-etcd\",node=~\"socrat-[024]\"}) > time() - 90))) or vector(0)) < 3",
     "uid": null,
     "graphs": {
       "version": 1,

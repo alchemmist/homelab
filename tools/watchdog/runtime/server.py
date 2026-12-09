@@ -3,6 +3,7 @@
 
 import argparse
 import base64
+from collections.abc import Callable
 import contextlib
 import fcntl
 import hashlib
@@ -15,15 +16,10 @@ import sqlite3
 import ssl
 import subprocess
 import time
-from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Final, Protocol, TypedDict, cast
 
 CONFIG_PATH: Final = "/etc/homelab-vpn-failover/config.json"
-KUBERNETES_UPDATED_BRANCHES: Final = 3
-WEBSOCKET_RESPONSE_LIMIT: Final = 16384
-HTTP_STATUS_MIN_FIELD_COUNT: Final = 2
-PROBE_NO_EVIDENCE_EXIT: Final = 255
 STATE_DIR: Final = "/var/lib/homelab-vpn-failover"
 NATIVE_UNITS: Final = (
     "homelab-vpn-primary.service",
@@ -73,6 +69,8 @@ class WatchdogConfig(TypedDict, total=False):
     native_unit_ports: dict[str, list[ListenPort]]
     preflight_files: list[str]
     timer_policy: str
+    writer_lock_device: int
+    writer_lock_inode: int
     writer_interlock: bool
     databases: list[str]
     tcp_endpoints: list[tuple[str, int]]
@@ -155,11 +153,11 @@ class Watchdog:
         target = self.state / name
         temporary = target.with_suffix(".tmp")
         with temporary.open("w") as stream:
-            temporary.chmod(0o600)
+            os.chmod(temporary, 0o600)
             stream.write(json.dumps(data))
             stream.flush()
             os.fsync(stream.fileno())
-        temporary.replace(target)
+        os.replace(temporary, target)
         descriptor = os.open(self.state, os.O_DIRECTORY)
         try:
             os.fsync(descriptor)
@@ -167,13 +165,11 @@ class Watchdog:
             os.close(descriptor)
 
     def command(self, *args: str) -> str:
-        """Run a configured-timeout command and return its stdout.
-
-        A rejoining etcd voter may need longer than ordinary unit operations.
-        """
+        # A rejoining etcd voter may need longer than ordinary unit operations.
+        """Run a command with the configured timeout and return its stdout."""
         timeout = (
             self.config.get("kubernetes_start_timeout_seconds", 180)
-            if len(args) == KUBERNETES_UPDATED_BRANCHES
+            if len(args) == 3
             and args[:2] == ("systemctl", "start")
             and args[2] in self.fenced_units
             else 40
@@ -219,10 +215,8 @@ class Watchdog:
 
     def terminate(self, pid: int, sig: int) -> None:
         """Signal a PID and wait for it to exit via pidfd."""
-        open_pidfd = cast("Callable[[int], int]", getattr(os, "pidfd_open"))
-        send_pidfd = cast("Callable[[int, int], None]", getattr(signal, "pidfd_send_signal"))
         try:
-            descriptor = open_pidfd(pid)
+            descriptor = os.pidfd_open(pid)
         except ProcessLookupError:
             return
         try:
@@ -234,7 +228,7 @@ class Watchdog:
                 msg = "Process cgroup changed while fencing"
                 raise RuntimeError(msg)
             with contextlib.suppress(ProcessLookupError):
-                send_pidfd(descriptor, sig)
+                signal.pidfd_send_signal(descriptor, sig)
         finally:
             os.close(descriptor)
 
@@ -271,16 +265,10 @@ class Watchdog:
             raise RuntimeError(msg)
 
     def verify_database_idle(self, proc: Path = Path("/proc")) -> None:
-        """Additional native-writer veto, never a substitute for admission fencing.
-
-        File descriptors may close while they are being enumerated; such
-        transient closures are skipped rather than treated as evidence of an
-        open database.
-        """
+        """Additional native-writer veto, never a substitute for admission fencing."""
         databases = self.config.get("databases", [])
         if not databases:
-            message = "No database identity configured"
-            raise RuntimeError(message)
+            raise RuntimeError("No database identity configured")
 
         def identities() -> set[tuple[int, int]]:
             result = set()
@@ -304,17 +292,14 @@ class Watchdog:
                     try:
                         target = descriptor.stat()
                     except FileNotFoundError:
-                        continue
+                        continue  # descriptor closed during enumeration
                     if (target.st_dev, target.st_ino) in expected:
-                        message = "VPN database is still open; native writer refused"
-                        raise RuntimeError(message)
-
+                        raise RuntimeError("VPN database is still open; native writer refused")
             except FileNotFoundError:
                 if process.exists():
                     raise
         if identities() != expected:
-            message = "VPN database identity changed during inspection"
-            raise RuntimeError(message)
+            raise RuntimeError("VPN database identity changed during inspection")
 
     def writer_guard(self) -> None:
         """Systemd pre-start: retain host fencing and reject residual DB handles."""
@@ -355,11 +340,7 @@ class Watchdog:
                     raise RuntimeError(msg)
 
     def health(self) -> dict[str, object]:
-        """Probe configured TCP endpoints and collect per-host failures.
-
-        Exception text is never logged because it may contain private paths
-        or URLs; only bounded diagnostics cross this boundary.
-        """
+        """Probe configured TCP endpoints and collect per-host failures."""
         errors: list[str] = []
         for host, port in self.config["tcp_endpoints"]:
             try:
@@ -379,18 +360,11 @@ class Watchdog:
                 stage = "tls_handshake"
                 with context.wrap_socket(raw, server_hostname=ws["host"]) as stream:
                     stage = "websocket_response"
-                    request = (
-                        f"GET {ws['path']} HTTP/1.1\r\n"
-                        f"Host: {ws['host']}\r\n"
-                        "Upgrade: websocket\r\n"
-                        "Connection: Upgrade\r\n"
-                        f"Sec-WebSocket-Key: {key}\r\n"
-                        "Sec-WebSocket-Version: 13\r\n\r\n"
-                    )
+                    request = f"GET {ws['path']} HTTP/1.1\r\nHost: {ws['host']}\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
                     stream.sendall(request.encode())
                     response = b""
                     deadline = time.monotonic() + self.timeout
-                    while b"\r\n\r\n" not in response and len(response) < WEBSOCKET_RESPONSE_LIMIT:
+                    while b"\r\n\r\n" not in response and len(response) < 16384:
                         stream.settimeout(max(0.01, deadline - time.monotonic()))
                         part = stream.recv(4096)
                         if not part or time.monotonic() >= deadline:
@@ -403,17 +377,9 @@ class Watchdog:
                             (key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()
                         ).digest()
                     ).decode()
-                    status_fields = lines[0].split()
-                    status = (
-                        status_fields[1]
-                        if len(status_fields) >= HTTP_STATUS_MIN_FIELD_COUNT
-                        else ""
-                    )
+                    status = lines[0].split()[1] if len(lines[0].split()) >= 2 else ""
                     diagnostics["http_status"] = int(status) if status.isdigit() else None
-                    if (
-                        len(status_fields) < HTTP_STATUS_MIN_FIELD_COUNT
-                        or status_fields[1] != "101"
-                    ):
+                    if len(lines[0].split()) < 2 or lines[0].split()[1] != "101":
                         msg = "WebSocket upgrade rejected"
                         raise ValueError(msg)
                     accept = next(
@@ -434,6 +400,7 @@ class Watchdog:
                 diagnostics["tls_verify_code"] = error.verify_code
             if isinstance(error, OSError) and error.errno is not None:
                 diagnostics["errno"] = error.errno
+            # Never log exception text: it may contain private paths or URLs.
             return {
                 "healthy": False,
                 "errors": errors,
@@ -464,12 +431,7 @@ class Watchdog:
         )
 
     def fencing_evidence(self, health: dict[str, object]) -> bool:
-        """Require loss of the workload, its traffic path and local self-repair.
-
-        An active or starting service can still repair the workload, and a
-        failed CRI request alone cannot establish absence, so surviving
-        containers are looked for explicitly.
-        """
+        """Require loss of the workload, its traffic path and local self-repair."""
         errors = cast("list[str]", health.get("errors", []))
         port = self.config.get("vpn_workload_port", 32087)
         if health["healthy"] or not {
@@ -477,6 +439,8 @@ class Watchdog:
             "Public VPN TLS/WebSocket handshake failed",
         }.issubset(errors):
             return False
+        # An active/starting service can still repair the workload. A failed CRI
+        # request alone cannot establish absence: look for surviving containers.
         if self.service_active(self.agent):
             return False
         for pid in self.processes():
@@ -505,11 +469,8 @@ class Watchdog:
         return max(0, cast("int", record["due"]) - uptime)
 
     def confirm_failure(self, *, fencing: bool = False) -> tuple[bool, dict[str, object]]:
-        """Re-check health before destructive action.
-
-        Samples are independent, taken under the existing lock, and always
-        completed before any destructive action runs.
-        """
+        # Independent samples, under the existing lock, before destructive action.
+        """Re-check health independently before any destructive action."""
         health: dict[str, object] = {"healthy": False, "errors": []}
         for _ in range(max(1, int(self.config.get("confirmation_checks", 2)))):
             time.sleep(max(0, self.config.get("confirmation_interval_seconds", 1)))
@@ -629,14 +590,8 @@ class Watchdog:
             *args,
         )
 
-    def guarded_workloads(self, *, running: bool = False) -> bool:
-        """Check whether the held VPN workloads are in the expected state.
-
-        In the recreate case the wait is for kubelet to acknowledge old
-        deletions: a terminating API object is not proof that a process
-        still exists, so it is accepted only after the node-local runtime
-        is verified fenced.
-        """
+    def guarded_workloads(self, running: bool = False) -> bool:
+        """Check whether the held VPN workloads are in the expected state."""
         for ns, name in (("x-ui", "primary"), ("traefik-edge", "traefik")):
             pods = json.loads(
                 self.cluster_query(
@@ -658,11 +613,10 @@ class Watchdog:
                     return False
                 pod = relevant[0]
                 spec = pod["spec"]
-                if not any(
-                    "running" in st["state"] for st in pod["status"].get("containerStatuses", [])
-                ):
-                    return False
             else:
+                # Recreate waits for kubelet to acknowledge old deletions. A
+                # terminating API object is not proof a process still exists.
+                # Accept it only after the node-local runtime is verified fenced.
                 if self.service_active(self.agent) or self.processes():
                     return False
                 if any(not p["metadata"].get("deletionTimestamp") for p in relevant):
@@ -681,22 +635,11 @@ class Watchdog:
                 target = "/writer-gate cluster"
                 for key, source, dest in (
                     ("writer-gate", "/usr/local/libexec/vpn-writer-gate", "/writer-gate"),
-                    (
-                        "writer-lock",
-                        "/var/lib/homelab-vpn-owner/writer.lock",
-                        "/run/vpn-owner/writer.lock",
-                    ),
+                    ("writer-lock", "/var/lib/homelab-vpn-owner/writer.lock", "/run/vpn-owner/writer.lock"),
                 ):
-                    if not any(
-                        v.get("name") == key
-                        and v.get("hostPath") == {"path": source, "type": "File"}
-                        for v in spec["volumes"]
-                    ):
+                    if not any(v.get("name") == key and v.get("hostPath") == {"path": source, "type": "File"} for v in spec["volumes"]):
                         return False
-                    if not any(
-                        v == {"name": key, "mountPath": dest, "readOnly": True}
-                        for v in c["volumeMounts"]
-                    ):
+                    if not any(v == {"name": key, "mountPath": dest, "readOnly": True} for v in c["volumeMounts"]):
                         return False
             if c.get("command") != [
                 "/bin/sh",
@@ -718,16 +661,16 @@ class Watchdog:
                 for v in c["volumeMounts"]
             ):
                 return False
+            if running and not any(
+                "running" in st["state"] for st in pod["status"].get("containerStatuses", [])
+            ):
+                return False
         return True
 
     def confirm_return_path(self, probe: str) -> None:
-        """Probe the external VPN path until it accepts a fresh connection.
-
-        A cold ingress may not accept the first connection, so the whole
-        acceptance window is bounded, not just the interval between samples.
-        A 255 probe exit is missing evidence: it neither condemns the serving
-        owner nor admits a new one.
-        """
+        """Probe the external VPN path until it accepts a fresh connection."""
+        # A cold ingress may not accept the first connection. Bound the whole
+        # acceptance window, not just the interval between samples.
         until = time.monotonic() + 8
         while time.monotonic() < until:
             try:
@@ -741,36 +684,50 @@ class Watchdog:
                 return
             except FileNotFoundError as error:
                 self.write("external-validation.json", {"status": "unavailable", "at": time.time()})
-                message = "External VPN witness unavailable"
-                raise RuntimeError(message) from error
+                raise RuntimeError("External VPN witness unavailable") from error
             except subprocess.CalledProcessError as error:
-                if error.returncode == PROBE_NO_EVIDENCE_EXIT:
+                # Missing evidence neither condemns the serving owner nor admits a new one.
+                if error.returncode == 255:
                     self.write(
                         "external-validation.json", {"status": "unavailable", "at": time.time()}
                     )
-                    message = "External VPN witness unavailable"
-                    raise RuntimeError(message) from error
+                    raise RuntimeError("External VPN witness unavailable") from error
                 time.sleep(0.2)
             except subprocess.TimeoutExpired:
                 time.sleep(0.2)
         msg = "External VPN acceptance deadline expired"
         raise RuntimeError(msg)
 
-    def coordinated_return(
-        self,
-        *,
-        workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None = None,
-    ) -> dict[str, object]:
+    def coordinated_return(self, *, workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None = None) -> dict[str, object]:
         """Defer the transfer on a witness outage or busy lock; never force it."""
         if workload_transfer is not None and not (
             self.config.get("timer_policy") == "workload-only-v1"
             and self.config.get("persistent_witness") is True
         ):
-            message = "Workload return requires a durable coordinator"
-            raise RuntimeError(message)
+            raise RuntimeError("Workload return requires a durable coordinator")
         if self.config.get("timer_policy") == "workload-only-v1" and workload_transfer is None:
-            message = "Legacy return forbidden by workload-only timer policy"
-            raise RuntimeError(message)
+            raise RuntimeError("Legacy return forbidden by workload-only timer policy")
+        return self._coordinated_writer(workload_transfer, activating=False)
+
+    def coordinated_activation(self, transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]]) -> dict[str, object]:
+        """Use a distinct completion contract for Kubernetes-to-native transfer."""
+        if not (callable(transfer) and self.config.get("timer_policy") == "workload-only-v1" and self.config.get("persistent_witness") is True):
+            raise RuntimeError("Workload activation requires a durable coordinator")
+        if any(type(self.config.get(key)) is not int or int(self.config.get(key, 0)) <= 0 for key in ("writer_lock_device", "writer_lock_inode")) or not os.access("/usr/local/sbin/homelab-vpn-fresh-tunnels", os.X_OK):
+            raise RuntimeError("Native writer acceptance not commissioned")
+        return self._coordinated_writer(transfer, activating=True)
+
+    def coordinated_first_cycle(self, k, old, lock_pin, permit_pin, journal, check_recovery):
+        """Hold the same persistent claim until first Pod or native recovery acceptance."""
+        from writer_first_cycle import first_cycle, commissioned_source
+        if self.config.get("timer_policy") != "workload-only-v1" or self.config.get("persistent_witness") is not True:
+            raise RuntimeError("First commissioning requires the workload coordinator")
+        def transfer(session):
+            return first_cycle(session,k,old,lock_pin,permit_pin,journal,commissioned_source,check_recovery)
+        return self._coordinated_writer(transfer, activating=False, first=True)
+
+    def _coordinated_writer(self, workload_transfer: Callable[[subprocess.Popen[bytes]], dict[str, object]] | None, *, activating: bool, first: bool = False) -> dict[str, object]:
+        """Only the SSH session that received LOCKED can finish this transfer."""
         with subprocess.Popen(
             [
                 "ssh",
@@ -792,18 +749,30 @@ class Watchdog:
             stdin = cast("IO[bytes]", lock.stdin)
             try:
                 if not select.select([stdout], [], [], 5)[0] or stdout.readline() != b"LOCKED\n":
+                    if first:
+                        return {"commissioning_deferred": True}
+                    if activating:
+                        return {"activation_deferred": True}
                     return {"mode": "fallback", "return_deferred": True}
-                result = (
-                    self.warm_return(lock) if workload_transfer is None else workload_transfer(lock)
-                )
+                if lock.poll() is not None:
+                    raise RuntimeError("Coordinator disconnected before transfer")
+                result = self.warm_return(lock) if workload_transfer is None else workload_transfer(lock)
                 completed = result.get("mode") == "kubernetes"
                 if self.config.get("persistent_witness"):
-                    if not (
+                    if activating:
+                        completed = result == {"mode": "native", "writer_verified": True, "fresh_tunnels_verified": True} and all(result.get(field) is True for field in ("writer_verified", "fresh_tunnels_verified"))
+                        if not completed:
+                            raise RuntimeError("Unknown writer activation outcome; retaining coordinator claim")
+                        from writer_acceptance import confirm
+
+                        confirm(lock, self.config["writer_lock_device"], self.config["writer_lock_inode"])
+                    elif first:
+                        completed = result == {"mode": "kubernetes", "warm_return": True} or result == {"mode": "native", "first_migration_recovered": True}
+                        if not completed or lock.poll() is not None:
+                            raise RuntimeError("Unknown first migration outcome; retaining coordinator claim")
+                    elif not (
                         (completed and result.get("warm_return") is True)
-                        or (
-                            result.get("mode") == "fallback"
-                            and result.get("return_deferred") is True
-                        )
+                        or (result.get("mode") == "fallback" and result.get("return_deferred") is True)
                     ):
                         msg = "Unknown backend return outcome; retaining coordinator claim"
                         raise RuntimeError(msg)
@@ -818,13 +787,9 @@ class Watchdog:
                 lock.terminate()
 
     def warm_return(self, lock: subprocess.Popen[bytes] | None = None) -> dict[str, object]:
-        """Re-activate Kubernetes when the cluster path is verified healthy.
-
-        The preflight must not remove a fence, and the external probe is a
-        provisioned, root-owned executable that makes a fresh authenticated
-        VPN request. A precommit witness failure is only a precommit: the
-        coordinated return will ABORT on the same live session.
-        """
+        """Re-activate Kubernetes when the cluster path is verified healthy."""
+        # Preflight must not remove a fence. The external probe is a provisioned,
+        # root-owned executable that makes a fresh authenticated VPN request.
         probe = "/usr/local/sbin/homelab-vpn-external-probe"
         mem = Path("/proc/meminfo").read_text().split("MemAvailable:")[1].split()[0]
         fs = os.statvfs("/var/lib/rancher/k3s")
@@ -839,11 +804,8 @@ class Watchdog:
         try:
             self.confirm_return_path(probe)
         except (RuntimeError, subprocess.SubprocessError, OSError):
-            return {
-                "mode": "fallback",
-                "return_deferred": True,
-                "reason": "native-witness-precommit-failed",
-            }
+            # Precommit only: coordinated_return will ABORT on the same live session.
+            return {"mode": "fallback", "return_deferred": True, "reason": "native-witness-precommit-failed"}
         self.owner_permit.unlink(missing_ok=True)
         self.write("warming", {"started": time.time()})
         try:
@@ -878,15 +840,16 @@ class Watchdog:
 
     def _voter_tick(self) -> dict[str, object]:
         """Never enter legacy whole-node activation through an incomplete rollout."""
-        message = "Workload-only writer timer has no commissioned adapter"
-        raise RuntimeError(message)
+        if self.config.get("writer_timer_adapter") != "locked-writer-v1" or self.config.get("persistent_witness") is not True:
+            raise RuntimeError("Workload-only writer timer has no commissioned adapter")
+        from writer_timer import tick
+        return tick(self)
 
     def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
         if "timer_policy" in self.config:
             if self.config["timer_policy"] != "workload-only-v1":
-                message = "Unrecognized writer timer policy"
-                raise RuntimeError(message)
+                raise RuntimeError("Unrecognized writer timer policy")
             return self._voter_tick()
         if (self.state / "warming").exists():
             return self.cancel_warm_return()
@@ -927,13 +890,8 @@ class Watchdog:
         return {"mode": "kubernetes", "failures": saved["failures"], **health}
 
     def rehearse_warm_failback(self, backend: RehearsalBackend) -> dict[str, object]:
-        """Exercise the staged protocol with an injected lab backend, never from tick.
-
-        Holding workloads must survive kubelet restarts, not just prevent
-        scheduling, and even a partial release or start must be undone: when
-        fencing fails a second writer is never started and the failure is
-        propagated for operator intervention.
-        """
+        """Exercise the staged protocol with an injected lab backend, never from tick."""
+        # Holding workloads must survive kubelet restarts, not just prevent scheduling.
         backend.hold_cluster_vpn_and_ingress()
         try:
             backend.start_cluster()
@@ -944,17 +902,15 @@ class Watchdog:
             backend.release_cluster_workloads()
             backend.verify_external_cluster_tunnel()
         except Exception:
+            # Even a partial release/start must be undone. Never start a second writer
+            # when fencing fails; propagate that failure for operator intervention.
             backend.fence_cluster_and_verify_release()
             backend.ensure_native_running()
             raise
         return {"mode": "kubernetes"}
 
     def failback(self) -> dict[str, object]:
-        """Exit fallback mode and restart the primary Kubernetes path.
-
-        After a failed failback the service is restored immediately rather
-        than waiting for the next timer.
-        """
+        """Exit fallback mode and restart the primary Kubernetes path."""
         if not (self.state / "active").exists():
             msg = "Fallback is not active"
             raise RuntimeError(msg)
@@ -990,6 +946,7 @@ class Watchdog:
         except Exception:
             self.write("active", {"activated_at": time.time(), "reason": "failback failed"})
             self.fence()
+            # Restore service immediately, rather than waiting for the next timer.
             self.activate()
             raise
         return {"mode": "kubernetes", "grace": True}
@@ -1006,15 +963,16 @@ class Watchdog:
 def main() -> int | None:
     """Execute the main operation."""
     parser = argparse.ArgumentParser()
-    parser.add_argument(
-        "action", choices=["tick", "check", "status", "guard", "writer_guard", "failback"]
-    )
+    parser.add_argument("action", choices=["tick", "check", "status", "guard", "writer_guard", "failback", "first-writer-once"])
     parser.add_argument("--config", default=CONFIG_PATH)
     args = parser.parse_args()
     try:
         config = cast("WatchdogConfig", json.loads(Path(args.config).read_text()))
         watchdog = Watchdog(config)
-        if args.action in ("tick", "failback"):
+        if args.action == "first-writer-once":
+            from writer_once import execute
+            result = execute(watchdog)
+        elif args.action in ("tick", "failback"):
             watchdog.state.mkdir(mode=0o700, parents=True, exist_ok=True)
             with (watchdog.state / "lock").open("w") as lock:
                 fcntl.flock(lock, fcntl.LOCK_EX)

@@ -1,6 +1,6 @@
 """Read the public DNS wire view at the three inventory addresses; never publish.
 
-Exit zero only for exact self-A and empty authoritative AAAA on every checked
+Exit zero only for one shared inventory A and empty authoritative AAAA on every checked
 ordinary name. A matching answer does not identify the process behind the IP,
 verify delegation, change an owner's policy or prove TLS or outage independence.
 """
@@ -10,6 +10,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 import yaml
@@ -189,6 +190,15 @@ def observe(
     return site, rows
 
 
+def agreed_answer(
+    row: Mapping[str, list[str] | None],
+    reference: Mapping[str, list[str] | None] | None,
+    allowed: Collection[str],
+) -> bool:
+    """Accept only the same single reviewed A and no AAAA across wire samples."""
+    return row == reference and any(row == {"A": [ip], "AAAA": []} for ip in allowed)
+
+
 def main() -> int:
     """Report the three replicas' wire views and exit non-zero on any drift.
 
@@ -209,8 +219,11 @@ def main() -> int:
         set(report) != set(ips)
         or any(
             set(report[site]) != expected_keys
-            or any(r != {"A": [ip], "AAAA": []} for r in report[site].values())
-            for site, ip in ips.items()
+            or any(
+                not agreed_answer(row, report["home"].get(key.rsplit("/", 1)[0] + "/udp"), ips.values())
+                for key, row in report[site].items()
+            )
+            for site in ips
         )
     )
 

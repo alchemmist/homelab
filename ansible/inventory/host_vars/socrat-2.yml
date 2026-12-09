@@ -22,4 +22,9 @@ vpn_failover_kubernetes_start_timeout_seconds: 600
 
 # Exact machine exception: relay HTTPS must reach Traefik, not human private web.
 wireguard_private_web_passthrough_sources: [10.250.0.40]
+vpn_failover_writer_gate_sha256: be3dc3382bc4cb76635138fef62d6d66dcdf53ec8dbbf9437e501c08f47a4fe9
+vpn_failover_writer_lock_device: 2049
+vpn_failover_writer_lock_inode: 140353
+vpn_failover_writer_permit_device: 2049
+vpn_failover_writer_permit_inode: 140386
 ...
