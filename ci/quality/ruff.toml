@@ -738,3 +738,8 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # templates rely on the cluster's Kyverno pipeline for escaping, and
 # enabling autoescape here would rewrite that wire text (S701).
 "tests/test_container_resource_rollout.py" = ["S701"]
+
+# The pidfd lifecycle APIs exist on the Linux runtime but are invisible to the
+# darwin-hosted mypy/typeshed pass, so the runner resolves them through
+# getattr-cast seams instead of attribute access (B009).
+"charts/open-terminal/files/browser_test_runner.py" = ["B009"]
