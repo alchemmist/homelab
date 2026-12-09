@@ -26,7 +26,8 @@ SLOTS = ("socrat-0", "socrat-1", "socrat-5")
 class UnitProcess:
     """Transient user unit, bounded even if the SSH observer disappears."""
 
-    def __init__(self, root, cfg, challenge, restart=False):
+    def __init__(self, root, cfg, challenge, restart=False, deny=False):
+        self.deny = deny
         self.unit = "private-api-home-trial-" + challenge + ".service"
         self.ctl = ["systemctl", "--user"]
         subprocess.run(
@@ -34,7 +35,7 @@ class UnitProcess:
                 "systemd-run",
                 "--user",
                 "--quiet",
-                "--collect",
+                *([] if deny else ["--collect"]),
                 "--unit",
                 self.unit,
                 "--property=Type=exec",
@@ -62,7 +63,7 @@ class UnitProcess:
             self.kill()
             raise
 
-    def crash_and_wait(self):
+    def crash_and_wait(self, deny=False):
         old = self.pid
         if self.main_pid() != old:
             raise ValueError("UNIT_PID_DRIFT")
@@ -73,6 +74,32 @@ class UnitProcess:
         )
         until = time.monotonic() + 15
         while time.monotonic() < until:
+            if deny:
+                props = dict(
+                    line.split("=", 1)
+                    for line in subprocess.check_output(
+                        self.ctl
+                        + [
+                            "show",
+                            "-p",
+                            "ActiveState,Result,MainPID,NRestarts",
+                            self.unit,
+                        ],
+                        text=True,
+                        timeout=4,
+                    ).splitlines()
+                )
+                if props["MainPID"] not in ("0", str(old)):
+                    raise ValueError("UNVERIFIED_PROXY_STARTED")
+                if (
+                    props["ActiveState"] == "failed"
+                    and props["Result"] in ("start-limit-hit", "exit-code")
+                    and props["MainPID"] == "0"
+                    and props["NRestarts"] == "2"
+                ):
+                    return
+                time.sleep(0.15)
+                continue
             new = self.main_pid()
             if new > 1 and new != old:
                 count = subprocess.check_output(
@@ -97,6 +124,17 @@ class UnitProcess:
         return None if self.main_pid() == self.pid else 1
 
     def kill(self):
+        if (
+            self.deny
+            and subprocess.run(
+                self.ctl + ["is-failed", "--quiet", self.unit]
+            ).returncode
+            == 0
+        ):
+            subprocess.run(
+                self.ctl + ["reset-failed", self.unit], check=True, timeout=5
+            )
+            return
         subprocess.run(self.ctl + ["stop", self.unit], check=True, timeout=10)
 
     def wait(self):
@@ -113,6 +151,7 @@ def generation(
     shadow=False,
     systemd=False,
     restart=False,
+    fault=None,
 ):
     port = 26444 if shadow else 26443
     if not re.fullmatch("[a-f0-9]{32}", challenge):
@@ -159,7 +198,7 @@ def generation(
         ):
             raise ValueError("EXPECTED_CANONICAL_UNIT_TRIAL")
         proc = (
-            UnitProcess(root, cfg, challenge, restart)
+            UnitProcess(root, cfg, challenge, restart, bool(fault))
             if systemd
             else subprocess.Popen(
                 ["haproxy", "-db", "-f", cfg]
@@ -262,6 +301,27 @@ def generation(
                 swap = w / "previous"
                 os.link(old, swap)
                 os.replace(swap, active)
+                if fault:
+                    selected = root / f"accepted-{decision['selected']}.pem"
+                    backup = w / "saved"
+                    selected.rename(backup)
+                    try:
+                        if fault == "wrong-bytes":
+                            os.link(old, selected)
+                        proc.crash_and_wait(deny=True)
+                        try:
+                            with socket.create_connection(
+                                ("127.0.0.1", port), timeout=2
+                            ):
+                                raise ValueError("REJECTED_START_OPENED_LISTENER")
+                        except ConnectionRefusedError:
+                            pass
+                        if digest(active) != decision["rejected"]:
+                            raise ValueError("UNEXPECTED_CANONICAL_SWITCH")
+                        yield proc, None
+                    finally:
+                        os.replace(backup, selected)
+                    return
                 proc.crash_and_wait()
                 if digest(active) != decision["selected"]:
                     raise ValueError("RESTART_BYPASSED_SELECTION")
@@ -388,7 +448,10 @@ if __name__ == "__main__":
     parser.add_argument("--crash-successor", action="store_true")
     parser.add_argument("--systemd-start", action="store_true")
     parser.add_argument("--auto-restart", action="store_true")
+    parser.add_argument("--restart-fault", choices=("missing", "wrong-bytes"))
     args = parser.parse_args()
+    if args.restart_fault and not args.auto_restart:
+        parser.error("requires --auto-restart")
     if args.auto_restart and not args.systemd_start:
         parser.error("requires --systemd-start")
     if args.systemd_start:
@@ -400,6 +463,7 @@ if __name__ == "__main__":
             args.challenge,
             systemd=True,
             restart=args.auto_restart,
+            fault=args.restart_fault,
         ) as (
             _,
             proof,
