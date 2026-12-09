@@ -726,3 +726,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # (SLF001).
 "services/spi/tests/postgres/queue_read_concurrency.py" = ["PLC0415"]
 "services/spi/tests/backend/test_queue_read_concurrency.py" = ["SLF001"]
+
+# reconcile_pods keeps its author-facing profile/selector refusals as
+# ValueError (the release wire contract the role's rescue block and
+# check_profiles.py catch by class), so the type-vs-value preference for
+# TypeError stays reviewed (TRY004).
+"ansible/roles/container_resource_policy/files/reconcile_pods.py" = ["TRY004"]
+
+# The rollout test renders the role's own policy templates through a plain
+# jinja2.Environment to compare the emitted expression text verbatim - the
+# templates rely on the cluster's Kyverno pipeline for escaping, and
+# enabling autoescape here would rewrite that wire text (S701).
+"tests/test_container_resource_rollout.py" = ["S701"]

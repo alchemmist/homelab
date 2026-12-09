@@ -43,10 +43,11 @@ def _verify_unprofiled_fallback(actual: dict[str, object]) -> None:
 
 def _verify_returned_pod(returned: Pod, container_type: str, profile: Profile) -> None:
     """Compare the dry-run-returned pod against the authoritative profile."""
-    for container in returned["spec"][container_type]:
+    spec = cast("dict[str, object]", returned["spec"])
+    for container in cast("list[Container]", spec[container_type]):
         actual = container["resources"]
         if container["name"] not in profile["containers"]:
-            _verify_unprofiled_fallback(actual)
+            _verify_unprofiled_fallback(cast("dict[str, object]", actual))
             continue
         expected = profile["containers"][container["name"]]
         for mode in RESOURCE_MODES:
