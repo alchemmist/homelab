@@ -21,7 +21,7 @@ def port():
         return s.getsockname()[1]
 
 
-def trial(root, rules):
+def trial(root, rules, leaf=False):
     unit = f"private-api-textfile-{secrets.token_hex(8)}.service"
     exp = port()
     prom = port()
@@ -66,22 +66,23 @@ scrape_configs:
         return {s["metric"]["alertname"] for s in query('ALERTS{alertstate="firing"}')}
 
     try:
-        sp.run(
-            [
-                "systemd-run",
-                "--user",
-                "--quiet",
-                "--collect",
-                "--unit",
-                unit,
-                "-p",
-                "RuntimeMaxSec=250",
-                "/usr/bin/sleep",
-                "245",
-            ],
-            check=True,
-        )
-        sample()
+        if not leaf:
+            sp.run(
+                [
+                    "systemd-run",
+                    "--user",
+                    "--quiet",
+                    "--collect",
+                    "--unit",
+                    unit,
+                    "-p",
+                    "RuntimeMaxSec=250",
+                    "/usr/bin/sleep",
+                    "245",
+                ],
+                check=True,
+            )
+            sample()
         for args in [
             [
                 "prometheus-node-exporter",
@@ -98,6 +99,58 @@ scrape_configs:
             ],
         ]:
             procs.append(sp.Popen(args, stdout=sp.DEVNULL, stderr=sp.DEVNULL))
+        if leaf:
+            from tools.private_api_dns.leaf_metrics import collect as leaf_collect
+            from datetime import UTC, datetime, timedelta
+
+            def issue(seconds):
+                end = (datetime.now(UTC) + timedelta(seconds=seconds)).strftime(
+                    "%Y%m%d%H%M%SZ"
+                )
+                key = root / "key"
+                crt = root / "crt"
+                bundle = root / "bundle"
+                sp.run(
+                    [
+                        "openssl",
+                        "req",
+                        "-new",
+                        "-x509",
+                        "-newkey",
+                        "ec",
+                        "-pkeyopt",
+                        "ec_paramgen_curve:prime256v1",
+                        "-nodes",
+                        "-subj",
+                        "/CN=socrat-api-readyz-home",
+                        "-not_after",
+                        end,
+                        "-keyout",
+                        key,
+                        "-out",
+                        crt,
+                    ],
+                    capture_output=True,
+                    check=True,
+                )
+                bundle.write_bytes(crt.read_bytes() + key.read_bytes())
+                leaf_collect(files, "home", bundle)
+
+            issue(205)
+            wait(lambda: firing() == {"SocratPrivateApiHomeProbeExpiryWarning"}, 20)
+            wait(lambda: firing() == {"SocratPrivateApiHomeProbeExpiryCritical"}, 40)
+            issue(600)
+            wait(
+                lambda: (
+                    query("socrat_private_api_probe_file:remaining_seconds > 300")
+                    and not firing()
+                ),
+                15,
+            )
+            print(
+                "Observed warning, clock-driven critical, then recovery after replacement"
+            )
+            return
         wait(
             lambda: (
                 query(
@@ -129,12 +182,14 @@ scrape_configs:
         for p in procs:
             p.terminate()
             p.wait(timeout=10)
-        sp.run(["systemctl", "--user", "stop", unit], check=False)
+        if not leaf:
+            sp.run(["systemctl", "--user", "stop", unit], check=False)
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("rules", type=Path)
+    p.add_argument("--leaf", action="store_true")
     args = p.parse_args()
     with tempfile.TemporaryDirectory() as d:
-        trial(Path(d), args.rules.resolve(strict=True))
+        trial(Path(d), args.rules.resolve(strict=True), args.leaf)
