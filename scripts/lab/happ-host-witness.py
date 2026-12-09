@@ -27,15 +27,18 @@ class Sample(HostState, total=False):
 
 
 def cmd(*args: str) -> str:
+    """Run one read-only local diagnostic command and return its stripped output."""
     return subprocess.check_output(args, text=True, timeout=3).strip()
 
 
 def route(ip: str) -> dict[str, str | int]:
+    """Return the gateway/dev/prefsrc/table slice of the live route lookup."""
     row = json.loads(cmd("ip", "-j", "-4", "route", "get", ip))[0]
     return {key: row[key] for key in ("gateway", "dev", "prefsrc", "table") if key in row}
 
 
 def digest(value: str) -> str:
+    """Hash one sensitive tuple member so samples can be compared without publishing it."""
     return hashlib.sha256(value.encode()).hexdigest()
 
 
@@ -60,12 +63,18 @@ def sample() -> Sample:
     }
 
 
+WINDOW_MIN_SECONDS = 5
+WINDOW_MAX_SECONDS = 600
+
+
 def main() -> None:
-    if socket.gethostname().split(".")[0] != "socrat-1" or len(sys.argv) != 2:
+    """Witness the host network state for a bounded acceptance window."""
+    cli_args_expected = 2
+    if socket.gethostname().split(".")[0] != "socrat-1" or len(sys.argv) != cli_args_expected:
         msg = "usage on socrat-1: happ-host-witness.py SECONDS (5..600)"
         raise SystemExit(msg)
     seconds = int(sys.argv[1])
-    if not 5 <= seconds <= 600:
+    if not WINDOW_MIN_SECONDS <= seconds <= WINDOW_MAX_SECONDS:
         msg = "bounded sample window required"
         raise SystemExit(msg)
 
@@ -105,7 +114,8 @@ def main() -> None:
         msg = f"mesh TCP failed in {mesh_failures} sample(s); acceptance failed"
         raise SystemExit(msg)
     print(
-        "witness passed: sampled host state and an original relay tuple persisted; guest VPN state must be verified independently"
+        "witness passed: sampled host state and an original relay tuple persisted; "
+        "guest VPN state must be verified independently"
     )
 
 

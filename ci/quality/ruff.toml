@@ -104,6 +104,22 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # scenario toggles; a settings object would obscure the promtool fixtures.
 "tests/medium/test_control_plane_safety_rules.py" = ["PLR0913"]
 
+# The fault-injection rehearsal imports the staged relay/voter modules right
+# after injecting /tmp/cri-stage into sys.path (the staged tree only exists on
+# the isolated Lima guest) and deliberately references the /tmp witness copy
+# of the UDP peer script; both are session-local stage paths, not temp files.
+"tools/rehearsals/moscow-voter-timer.py" = ["PLC0415", "S108"]
+
+# The admission rehearsal shells out to reviewed constant command lists (helm
+# template, limactl/kubectl against the disposable guest) and ends with one
+# deliberate verdict print; no untrusted input reaches the subprocess calls.
+"tools/rehearsals/nl-rendered-writer-policy.py" = ["S603", "T201"]
+
+# The canary verifier interpolates only its own fixed issuer URN and a fresh
+# UUID into the remote kubepython session/cleanup scripts; every user-shaped
+# value is sent through parameterized %s placeholders server-side.
+"scripts/lms-cpu-profile-verify.py" = ["S608"]
+
 # The NL writer timer test asserts that the workload's _coordinated_writer
 # dispatch is never reached on incomplete evidence; the private attribute is
 # the whole point of the assertion, so the access stays explicit here.
