@@ -352,6 +352,9 @@ def _verify_container_exit(
         raise ValueError(msg)
 
 
+PROC_LOCKS_FIELD_COUNT = 8
+
+
 def parent_owns_barrier(lines: "Iterable[str]", pid: int, dev: int, ino: int) -> bool:
     """Report whether the parent holds the exported write barrier.
 
@@ -361,7 +364,7 @@ def parent_owns_barrier(lines: "Iterable[str]", pid: int, dev: int, ino: int) ->
     for row in lines:
         fields = row.split()
         if (
-            len(fields) != 8
+            len(fields) != PROC_LOCKS_FIELD_COUNT
             or fields[1:5] != ["FLOCK", "ADVISORY", "WRITE", str(pid)]
             or fields[6:] != ["0", "EOF"]
         ):
