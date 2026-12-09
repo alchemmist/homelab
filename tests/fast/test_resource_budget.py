@@ -4,13 +4,14 @@ import copy
 import importlib.util
 import unittest
 from pathlib import Path
-from typing import NotRequired, TypedDict, cast
+from typing import NotRequired, TypedDict
 
 import pytest
 
 PATH = Path(__file__).resolve().parents[2] / "scripts/check-resource-budget.py"
 SPEC = importlib.util.spec_from_file_location("resource_budget", PATH)
 assert SPEC is not None
+assert SPEC.loader is not None
 BUDGET = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUDGET)
 
@@ -64,12 +65,14 @@ class _Profile(TypedDict):
     containers: dict[str, _ProfileContainer]
 
 
-def container(name="app", cpu="100m", memory="128Mi", **kwargs) -> _Container:
+def container(
+    name: str = "app", cpu: str = "100m", memory: str = "128Mi", **kwargs: object
+) -> _Container:
+    """Build one typed pod container with optionally pinned restartPolicy."""
     value: _Container = {
         "name": name,
         "resources": {"requests": {"cpu": cpu, "memory": memory}},
     }
-    value.update(cast("dict[str, object]", kwargs))
     if "restartPolicy" in kwargs:
         value["restartPolicy"] = str(kwargs["restartPolicy"])
     return value
@@ -135,8 +138,12 @@ class BudgetTests(unittest.TestCase):
             ("1u", "1000n"),
         ]:
             assert BUDGET.quantity(first) == BUDGET.quantity(second)
-        for invalid in ["-1", "abc", "3MM"]:
-            with pytest.raises(ValueError):
+        for invalid, message in [
+            ("-1", "Negative resource quantity"),
+            ("abc", "Invalid resource quantity"),
+            ("3MM", "Invalid resource quantity"),
+        ]:
+            with pytest.raises(ValueError, match=message):
                 BUDGET.quantity(invalid)
 
     def test_ordered_init_sidecars(self) -> None:
@@ -226,10 +233,14 @@ class BudgetTests(unittest.TestCase):
 
     def test_invalid_profile_requests_fail(self) -> None:
         """Reject negative, zero, and non-quantity profile requests."""
-        for invalid in ["-1", "0", "invalid"]:
+        for invalid, message in [
+            ("-1", "Negative resource quantity"),
+            ("0", "Profile requires positive"),
+            ("invalid", "Invalid resource quantity"),
+        ]:
             expected = profiles()
             expected[0]["containers"]["app"]["requests"]["cpu"] = invalid
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=message):
                 BUDGET.budget([pod()], nodes(), expected)
 
     def test_unknown_node_fails(self) -> None:
