@@ -1,0 +1,22 @@
+# Candidate only: load after Home commissioning, never infer expected regions from observations.
+groups:
+  - name: private-api-home-unit
+    rules:
+      - record: socrat_private_api_unit:fresh
+        expr: |
+          (time() - socrat_private_api_unit_observed_seconds{region="home"} >= 0)
+          and (time() - socrat_private_api_unit_observed_seconds{region="home"} < 120)
+      - alert: SocratPrivateApiHomeUnitUnavailable
+        expr: |
+          (socrat_private_api_unit_active{region="home"} == 0)
+          and socrat_private_api_unit:fresh{region="home"}
+        for: 1m
+        labels: {severity: warning}
+        annotations: {summary: "Home private API systemd unit is not active"}
+      - alert: SocratPrivateApiHomeUnitObservationMissing
+        expr: |
+          absent((socrat_private_api_unit_active{region="home"} >= 0)
+          and socrat_private_api_unit:fresh{region="home"})
+        for: 1m
+        labels: {severity: warning, region: home}
+        annotations: {summary: "No fresh Home private API systemd unit observation"}
