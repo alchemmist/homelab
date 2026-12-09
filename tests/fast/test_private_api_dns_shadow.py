@@ -35,3 +35,20 @@ def test_lease_expires_without_extending_replayed_evidence():
     assert admit(reports, 8, 7, answers, now=120, monotonic=31) is None
     assert admit(reports, 7, 7, answers, now=159, monotonic=70) is None
     assert admit({"home": reports["home"]}, 7, 7, answers, now=120, monotonic=31) is None
+
+
+def test_exact_home_expiry_does_not_mask_live_moscow_quorum():
+    from tools.private_api_dns.lease import admit
+
+    votes = {'home': report('home', 'moscow', at=40),
+             'moscow': report('home', 'moscow', at=95),
+             'nl': report('moscow', at=98)}
+    assert select(votes, 99.75) == 'home'
+    almost = admit(votes, 4, 4, (SITES['home'],), now=99.75, monotonic=8)
+    assert almost.deadline == 8.25
+    assert not almost.serves(4, (SITES['home'],), 8.25)
+    assert select(votes, 100) == 'moscow'
+    assert admit(votes, 4, 4, (SITES['home'],), now=100, monotonic=8.25) is None
+    grant = admit(votes, 5, 5, (SITES['moscow'],), now=100, monotonic=8.25)
+    assert grant and grant.deadline == 63.25
+    assert select(votes, 155) is None
