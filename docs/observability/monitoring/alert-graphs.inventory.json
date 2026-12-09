@@ -931,6 +931,37 @@
   },
   {
     "owner": "monitoring-k3s",
+    "resource": "socrat-authentik-redundancy",
+    "group": "authentik-redundancy",
+    "alert": "SocratAuthentikRedundancyLost",
+    "expr": "(max(kube_deployment_status_replicas_available{namespace=\"identity\",deployment=\"authentik-server\"}) or vector(0)) < 2",
+    "uid": null,
+    "graphs": {
+      "version": 1,
+      "graphs": [
+        {
+          "id": "primary",
+          "title": "SocratAuthentikRedundancyLost",
+          "dashboard_uid": "alerts-becd675a011e555f",
+          "panel_id": 1,
+          "variables": {},
+          "before_seconds": 1800,
+          "after_seconds": 300
+        },
+        {
+          "id": "condition",
+          "title": "SocratAuthentikRedundancyLost / rule evaluations",
+          "dashboard_uid": "alerts-becd675a011e555f",
+          "panel_id": 2,
+          "variables": {},
+          "before_seconds": 7200,
+          "after_seconds": 300
+        }
+      ]
+    }
+  },
+  {
+    "owner": "monitoring-k3s",
     "resource": "monitoring-k3s-shared-registry",
     "group": "socrat.containers.health",
     "alert": "SocratContainerOOMKilled",
