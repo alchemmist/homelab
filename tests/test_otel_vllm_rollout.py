@@ -69,6 +69,11 @@ class VllmRolloutTests(unittest.TestCase):
             (ROOT / "deploy/monitoring/otel-vllm-sdk-values.yaml").read_text()
         )["otel"]
         assert overlay["sourceConfigMap"] == helper.source_configmap_name()
+        assert overlay["endpoint"] == helper.ENDPOINT
+        assert overlay["endpoint"] == (
+            "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
+            "/v1/traces"
+        )
         assert overlay["environment"] == helper.sdk_environment()
 
     def test_sitecustomize_refuses_startup_without_dumping_failure_payload(
