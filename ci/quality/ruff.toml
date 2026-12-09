@@ -308,7 +308,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # once dispatch test walks end-to-end. The STATE_DIR import stays inside
 # execute() so the commissioned-state seam is resolved per run, mirroring the
 # runtime-loadable configuration the once dispatch test exercises.
+# The timer beat and the return-resume driver are wired to the server module
+# through the reviewed internal _coordinated_writer seam (the server module
+# itself documents the bare-underscore name as the shared operator entry, and
+# the timer module must import timer_return lazily to avoid the module cycle
+# timer_return -> timer -> timer_return).
+"tools/watchdog/runtime/writer_timer.py" = ["C901", "PLC0415", "SLF001"]
 "tools/watchdog/runtime/writer_once.py" = ["C901", "PLC0415"]
+# The return transfer keeps one ordered fail-stop procedure for the same
+# mutation-chain reason as the first-cycle driver; complexity mirrors the
+# reviewed recovery sequence, not incidental branching.
+"tools/watchdog/runtime/writer_timer_return.py" = ["C901", "PLR0915"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
