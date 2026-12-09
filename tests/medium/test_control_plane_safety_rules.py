@@ -28,7 +28,8 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
     )
     group = resource["spec"]["groups"][0]
     rules = {r["alert"]: r for r in group["rules"]}
-    assert len(rules) == 4
+    control_plane_rule_count = 4
+    assert len(rules) == control_plane_rule_count
     assert rules["SocratControlPlaneOnBattery"]["for"] == "2m"
     assert rules["SocratControlPlaneBatteryLow"]["for"] == "2m"
     assert rules["SocratEtcdVoterHealthUnavailable"]["for"] == "1m"
@@ -55,7 +56,9 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
                     "values": f"{online}x20",
                 },
                 {
-                    "series": 'node_power_supply_capacity{instance="node1:9100",power_supply="BATT"}',
+                    "series": (
+                        'node_power_supply_capacity{instance="node1:9100",power_supply="BATT"}'
+                    ),
                     "values": f"{capacity}x20",
                 },
                 {
@@ -67,17 +70,18 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
         voter_ids = (0, 2, 4)
         assert 0 <= voters <= len(voter_ids)
         assert not stale or voters == len(voter_ids), "staleness fixture requires the third voter"
-        for n in voter_ids[:voters]:
-            series.append(
-                {
-                    "series": f'etcd_server_has_leader{{job="kube-etcd",node="socrat-{n}"}}',
-                    "values": "1x20" if not stale or n != 4 else "1 1 1 1 1 _ _ _ _ _ _",
-                }
-            )
+        stale_values = "1 1 1 1 1 _ _ _ _ _ _"
+        stale_voter = 4
+        series.extend(
+            {
+                "series": f'etcd_server_has_leader{{job="kube-etcd",node="socrat-{n}"}}',
+                "values": (stale_values if stale and n == stale_voter else "1x20"),
+            }
+            for n in voter_ids[:voters]
+        )
         checks: list[dict[str, object]] = []
-        expected: list[dict[str, object]] = []
         for alert, rule in rules.items():
-            expected = []
+            expected: list[dict[str, object]] = []
             if alert in fire:
                 labels = copy.deepcopy(rule["labels"])
                 if "ControlPlane" in alert:
@@ -128,6 +132,7 @@ def test_power_and_quorum_with_native_promtool(tmp_path: Path) -> None:
         cwd=tmp_path,
         capture_output=True,
         text=True,
+        check=False,
     )
     assert run.returncode == 0, run.stdout + run.stderr
 

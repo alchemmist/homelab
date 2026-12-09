@@ -7,13 +7,11 @@ from unittest.mock import Mock
 import pytest
 
 
-@pytest.mark.parametrize(
-    "bad", ["one-present", "census-error", "claim-lost", "deadline"]
-)
-def test_postgrant_no_mutation_on_ambiguous_fault(monkeypatch, bad):
-    monkeypatch.syspath_prepend(
-        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
-    )
+@pytest.mark.parametrize("bad", ["one-present", "census-error", "claim-lost", "deadline"])
+def test_postgrant_no_mutation_on_ambiguous_fault(
+    monkeypatch: pytest.MonkeyPatch, bad: str
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
     m = importlib.import_module("writer_postgrant")
     move = Mock()
     monkeypatch.setattr(m, "withdraw", move)
