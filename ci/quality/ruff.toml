@@ -100,6 +100,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # bindings; the value never reaches a socket.
 "tests/fast/test_infrastructure_contracts.py" = ["S104"]
 
+# The control-plane fixture builder takes one name plus six keyword-only
+# scenario toggles; a settings object would obscure the promtool fixtures.
+"tests/medium/test_control_plane_safety_rules.py" = ["PLR0913"]
+
 # The NL writer timer test asserts that the workload's _coordinated_writer
 # dispatch is never reached on incomplete evidence; the private attribute is
 # the whole point of the assertion, so the access stays explicit here.
