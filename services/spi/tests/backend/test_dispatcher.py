@@ -62,7 +62,9 @@ class DispatchTests(unittest.TestCase):
 
     def test_empty(self) -> None:
         """An empty queue yields no reservation from one tick."""
-        d = Dispatcher(self.store, "unused", enabled=True, post=lambda: self.fail("network"))
+        d = Dispatcher(
+            self.store, "unused", enabled=True, post=lambda: self.fail("network")
+        )
         assert d.tick() is None
 
     def test_ambiguous_persists_and_ack_race(self) -> None:
@@ -78,6 +80,24 @@ class DispatchTests(unittest.TestCase):
         Dispatcher(self.store, "unused", enabled=True, post=post).tick()
         assert self.store.dispatch_status()["attempts"] == 0
         assert self.store.reserve_dispatch()[0] is None
+
+    def test_webhook_gap_does_not_consume_enqueued_event(self) -> None:
+        """Only a claim, not a rejected or accepted wake, consumes the reservation."""
+
+        def unavailable() -> None:
+            raise OSError("synthetic webhook unavailable")
+
+        with patch("core.time.time", return_value=CLAIM_NOW):
+            self.enqueue()
+            Dispatcher(self.store, "unused", enabled=True, post=unavailable).tick()
+        reopened = Store(self.store.path)
+        with patch("core.time.time", return_value=FIRST_WAKE_AT):
+            Dispatcher(reopened, "unused", enabled=True, post=lambda: None).tick()
+            assert reopened.dispatch_status()["attempts"] == 2
+            assert reopened.get("a")["attempts"] == 0
+            assert reopened.claim()["job_id"] == "a"
+            assert reopened.dispatch_status()["attempts"] == 0
+            assert not reopened.claim()["job_id"]
 
     def test_deadlines_recovery_and_terminal_lease(self) -> None:
         """Start-up recovery re-arms a lapsed wake after a fresh claim."""
