@@ -2,11 +2,11 @@
 set -euo pipefail
 
 case "${1:-}" in
-  nl|moscow) region=$1 ;;
-  *) printf 'Usage: %s nl|moscow\n' "$0" >&2; exit 2 ;;
+  home|moscow|nl) region=$1 ;;
+  *) printf 'Usage: %s home|moscow|nl\n' "$0" >&2; exit 2 ;;
 esac
 
-client=(kubectl --context Socrat --request-timeout=5s "--as=socrat-api-readyz-${region}" --as-group=system:authenticated)
+client=(kubectl --context Socrat --server=https://10.250.0.1:6443 --tls-server-name=api.socrat.alchemmist.xyz --request-timeout=5s "--as=socrat-api-readyz-${region}" --as-group=system:authenticated)
 expect_denied() {
   local answer rc=0
   answer=$("${client[@]}" auth can-i "$@") || rc=$?
