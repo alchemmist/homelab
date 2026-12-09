@@ -103,9 +103,12 @@ def contract(body: object) -> list[_Message]:
 
 
 def render(body: object) -> str:
-    """Render one validated body into the pinned chat template framing."""
+    """Render one validated body into the pinned chat template framing.
+
+    The bound is checked before trimming, concatenating, normalizing or
+    entering Rust BPE.
+    """
     messages = contract(body)
-    # Bound before trimming, concatenating, normalizing or entering Rust BPE.
     if any(len(message["content"]) > MAX_BYTES for message in messages):
         raise Failure(CODE_REQUEST_TOO_LARGE)
     if (

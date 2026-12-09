@@ -290,8 +290,8 @@ def _validate_object(value: object, schema: dict[str, object]) -> None:
 
 def _validate_array(value: object, schema: dict[str, object]) -> None:
     items = schema["items"]
-    limit = min(MAX_SCHEMA_ARRAY_ITEMS, schema.get("maxItems", MAX_SCHEMA_ARRAY_ITEMS))
-    if not isinstance(value, list) or len(value) > cast("int", limit):
+    limit = min(MAX_SCHEMA_ARRAY_ITEMS, cast("int", schema.get("maxItems", MAX_SCHEMA_ARRAY_ITEMS)))
+    if not isinstance(value, list) or len(value) > limit:
         msg = "INVALID_MODEL_SCHEMA"
         raise Failure(msg)
     if not isinstance(items, dict):
@@ -307,8 +307,8 @@ def _validate_string(value: object, schema: dict[str, object]) -> None:
     A non-English script fails closed as ``NON_ENGLISH_MODEL_OUTPUT`` rather
     than publishing untranslated prose.
     """
-    limit = min(MAX_SCHEMA_STRING, schema.get("maxLength", MAX_SCHEMA_STRING))
-    if not isinstance(value, str) or not value.strip() or len(value) > cast("int", limit):
+    limit = min(MAX_SCHEMA_STRING, cast("int", schema.get("maxLength", MAX_SCHEMA_STRING)))
+    if not isinstance(value, str) or not value.strip() or len(value) > limit:
         msg = "INVALID_MODEL_SCHEMA"
         raise Failure(msg)
     pattern = schema.get("pattern")
@@ -489,18 +489,29 @@ class Store:
             CREATE INDEX IF NOT EXISTS runnable ON jobs(state,available,lease);
             CREATE INDEX IF NOT EXISTS episode ON jobs(episode);
             """)
-        from durable_wait import WaitOwners
+        if TYPE_CHECKING:
+            from services.spi.backend.durable_wait import WaitOwners
+        else:
+            from durable_wait import WaitOwners
 
         self.owners: WaitOwners = WaitOwners(self)
 
     @contextmanager
     def read_db(self) -> Iterator[sqlite3.Connection]:
-        """Yield one read-only connection for status and reporting queries."""
-        if self.pg_url:
-            from pg_store import connection
+        """Yield one read-only connection for status and reporting queries.
 
-            with connection(self.pg_url, read_only=True) as c:
-                yield c
+        The PostgreSQL branch yields the reviewed SQLite-shaped driver
+        wrapper, certified at this seam; its statement surface answers the
+        same execute/executemany/executescript contract callers rely on.
+        """
+        if self.pg_url:
+            if TYPE_CHECKING:
+                from services.spi.backend.pg_store import connection
+            else:
+                from pg_store import connection
+
+            with connection(self.pg_url, read_only=True) as pg:
+                yield cast("sqlite3.Connection", pg)
             return
         with closing(sqlite3.connect(self.path, timeout=15)) as c:
             c.row_factory = sqlite3.Row
@@ -512,10 +523,13 @@ class Store:
     def db(self, *, intake: bool = False) -> Iterator[sqlite3.Connection]:
         """Yield one immediate-transaction connection with commit/rollback."""
         if self.pg_url:
-            from pg_store import connection
+            if TYPE_CHECKING:
+                from services.spi.backend.pg_store import connection
+            else:
+                from pg_store import connection
 
-            with connection(self.pg_url, intake=intake) as c:
-                yield c
+            with connection(self.pg_url, intake=intake) as pg:
+                yield cast("sqlite3.Connection", pg)
             return
         c = sqlite3.connect(self.path, timeout=15)
         c.row_factory = sqlite3.Row

@@ -6,6 +6,10 @@ reach the text. psycopg ships exclusively with the SPI release image
 (services/spi/Dockerfile pins psycopg[binary]==3.2.13), so the driver seams below
 are typed through the reviewed stubs in ci/quality/stubs/psycopg.
 
+The keyset cursor orders by an ASCII-folded alertname prefix. SQLite folds
+it with COLLATE NOCASE; PostgreSQL needs the fold written out so both
+engines return the same rows in the same order for the same cursor.
+
 The translated vocabulary below carries fixed semantics worth naming. Column and
 Params are the two driver-facing shapes: one positional column value as a row
 maker receives it, and the parameter tuple callers bind to one statement. The
@@ -94,9 +98,6 @@ SCALAR_REWRITES: Final = (
     ("max(available,lease)", "greatest(available,lease)"),
 )
 
-# The keyset cursor orders by an ASCII-folded alertname prefix. SQLite folds it
-# with COLLATE NOCASE; PostgreSQL needs the fold written out so both engines
-# return the same rows in the same order for the same cursor.
 ALERTNAME_PREFIX = "coalesce(substr(json_extract(j.event,'$.labels.alertname'),1,200),'')"
 
 ASCII_UPPER = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
@@ -177,16 +178,16 @@ class Conn:
     blank tail a trailing semicolon leaves behind.
     """
 
-    def __init__(self, db: Connection) -> None:
+    def __init__(self, db: Connection[Row]) -> None:
         """Wrap one open driver connection."""
         self.db = db
 
-    def execute(self, sql: str, params: Params = ()) -> Cursor:
+    def execute(self, sql: str, params: Params = ()) -> Cursor[Row]:
         """Run one translated statement with its values bound as parameters."""
         result = driver_call(lambda: self.db.execute(statement(sql), params or None))
-        return cast("Cursor", result)
+        return cast("Cursor[Row]", result)
 
-    def executemany(self, sql: str, rows: Sequence[Params]) -> Cursor:
+    def executemany(self, sql: str, rows: Sequence[Params]) -> Cursor[Row]:
         """Run one translated statement once per bound row."""
         return self.db.cursor().executemany(statement(sql), rows)
 
