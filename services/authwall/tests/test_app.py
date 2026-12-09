@@ -8,6 +8,8 @@ module name in sys.modules. HTTP calls go through http.client, which never
 follows redirects and keeps the audited URL surface explicit.
 """
 
+from __future__ import annotations
+
 import http.client
 import importlib.machinery
 import importlib.util
@@ -19,6 +21,7 @@ import tempfile
 import threading
 import unittest
 import uuid
+from http import HTTPStatus
 from http.client import HTTPMessage
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -145,7 +148,7 @@ class WallpaperTests(unittest.TestCase):
             body=body,
             headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         )
-        assert status == OK_STATUS
+        assert status == HTTPStatus.ACCEPTED
         ids = cast("list[str]", cast("dict[str, object]", json.loads(payload))["ids"])
         wallpaper_id = ids[0]
         self.app.optimize(wallpaper_id)
