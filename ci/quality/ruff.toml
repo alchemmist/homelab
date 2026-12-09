@@ -278,6 +278,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # so the acceptance seam stays replaceable per call, same reviewed rationale as
 # the first-cycle local driver imports above.
 "tools/watchdog/runtime/writer_first_grant.py" = ["PLR0913", "PLC0415"]
+# The exec-time admission gate keeps its six reviewed parameters positional (the
+# listener socket, coordinator Popen, retire target, lock pin pair, pinned exe
+# and deadline all travel together as one transaction identity, exactly like
+# the grant gate above); folding the pair into a dataclass would re-shape the
+# reviewed admit boundary the first-cycle driver calls positionally.
+"tools/watchdog/runtime/writer_native_admission.py" = ["PLR0913"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
