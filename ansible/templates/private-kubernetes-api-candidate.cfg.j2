@@ -18,7 +18,7 @@ backend socrat_api
     option httpchk
     http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host api.socrat.alchemmist.xyz
     http-check expect status 200
-    default-server inter 3s fall 2 rise 2 check check-ssl check-sni api.socrat.alchemmist.xyz verify required verifyhost api.socrat.alchemmist.xyz ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem
+    default-server inter 3s fall 2 rise 2 check check-ssl no-ssl-reuse check-sni api.socrat.alchemmist.xyz verify required verifyhost api.socrat.alchemmist.xyz ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem
     server socrat-0 10.250.0.1:6443
     server socrat-1 10.250.0.3:6443
     server socrat-5 10.250.0.41:6443

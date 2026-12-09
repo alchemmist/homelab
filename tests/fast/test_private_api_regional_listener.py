@@ -47,6 +47,7 @@ def test_source_restricted_passthrough(host, address, peer, source):
         "server socrat-5 10.250.0.41:6443",
     }
     check = next(line for line in lines if line.startswith("default-server "))
+    assert "no-ssl-reuse" in check.split()
     assert (
         "check-sni api.socrat.alchemmist.xyz verify required verifyhost api.socrat.alchemmist.xyz"
         in check
