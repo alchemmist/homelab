@@ -223,8 +223,9 @@ class Watchdog:
 
     def terminate(self, pid: int, sig: int) -> None:
         """Signal a PID and wait for it to exit via pidfd."""
+        pidfd_open = cast("Callable[[int], int]", getattr(os, "pidfd_open"))
+        pidfd_send_signal = cast("Callable[[int, int], None]", getattr(signal, "pidfd_send_signal"))
         try:
-            pidfd_open: Callable[[int], int] = os.pidfd_open
             descriptor = pidfd_open(pid)
         except ProcessLookupError:
             return
@@ -237,7 +238,6 @@ class Watchdog:
                 msg = "Process cgroup changed while fencing"
                 raise RuntimeError(msg)
             with contextlib.suppress(ProcessLookupError):
-                pidfd_send_signal: Callable[[int, int], None] = signal.pidfd_send_signal
                 pidfd_send_signal(descriptor, sig)
         finally:
             os.close(descriptor)
@@ -982,7 +982,7 @@ class Watchdog:
             raise RuntimeError(msg)
         from writer_timer import tick
 
-        return cast("dict[str, object]", tick(self))
+        return tick(self)
 
     def tick(self) -> dict[str, object]:
         """Run one supervision cycle and return the resulting mode summary."""
