@@ -31,6 +31,8 @@ def validate_service(service: dict[str, object], contract: dict[str, object] | N
     if (
         c.get("contract") != 1
         or ip not in ipaddress.ip_network("10.43.0.0/16")
+        or c.get("name") != "spi-triage"
+        or c.get("namespace") != "automation"
         or c.get("port") != 8080
         or any(m.get(k) != c[k] for k in ("namespace", "name", "uid"))
         or s.get("clusterIP") != str(ip)
@@ -40,7 +42,7 @@ def validate_service(service: dict[str, object], contract: dict[str, object] | N
     ):
         msg = "SPI_SERVICE_IDENTITY_MISMATCH"
         raise ValueError(msg)
-    return "http://" + str(ip) + ":8080"
+    return "http://spi-triage.automation.svc.cluster.local:8080"
 
 
 def validate_workflow(workflow: dict[str, object], base: str) -> bool:

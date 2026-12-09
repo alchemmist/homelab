@@ -1,5 +1,12 @@
 # SPI native RPC Service identity (18606 DNS correction)
 
+## Current endpoint and enrollment status
+
+The desired five native workflow URLs use `http://spi-triage.automation.svc.cluster.local:8080` with unchanged paths and credentials. Membership checks still verify the existing Service UID, selector, VIP and port; that identity check does not route calls by IP. Both n8n main pods and the worker completed eight native lookups each and TCP connection checks. An unpaid GET of `/healthz` from the worker returned 200. No stage POST was sent. The native management API read failed during enrollment preflight, so the active workflow was neither changed nor verified. Reconcile only the five URLs via the approved API, preserving execution snapshots, then verify the published definition before claiming live migration.
+
+## Historical IP workaround
+
+
 18606 failed before connecting: EAI_AGAIN resolving spi-triage.automation.svc.
 Bounded read-only probes from the actual n8n Pod reproduced5–10s libc lookups and
 intermittent direct CoreDNS timeouts. This is not model JSON truncation or a
