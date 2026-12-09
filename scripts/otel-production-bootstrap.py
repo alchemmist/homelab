@@ -104,7 +104,10 @@ def resources(
         ),
         resource("Issuer", "otel-ca", {"ca": {"secretName": "otel-root-ca"}}),
     ]
-    names: list[tuple[str, list[str], list[str]]] = [(node, [ip], []) for node, ip in NODES.items()]
+    names: list[tuple[str, list[str], list[str]]] = [
+        (node, [ip], [f"otel-application-ingress.{NS}.svc.cluster.local"] if node == "socrat-1" else [])
+        for node, ip in NODES.items()
+    ]
     names.append(
         ("cluster", [api_server, "127.0.0.1"], ["kube-prometheus-stack-prometheus." + NS + ".svc"])
     )
