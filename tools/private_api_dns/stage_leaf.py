@@ -80,6 +80,8 @@ def stage(root, region, expected, approved_sha256):
     rootfd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
         fcntl.flock(rootfd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.lexists(root / "recovery-selection.json"):
+            raise ValueError("RECOVERY_SELECTION_PINNED")
         active = root / "readyz-client.pem"
         old = None
         if os.path.lexists(active):
