@@ -29,7 +29,7 @@ spec:
   ports:
     - name: tls
       port: 443
-      targetPort: 8443
+      targetPort: websecure
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -54,5 +54,5 @@ spec:
               app.kubernetes.io/name: traefik
       ports:
         - protocol: TCP
-          port: 8443
+          port: websecure
 ...
