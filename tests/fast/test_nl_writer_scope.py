@@ -3,22 +3,18 @@
 import json
 import runpy
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 MODULE = runpy.run_path(
-    str(
-        Path(__file__).resolve().parents[2]
-        / "tools/rehearsals/nl-writer-scope-audit.py"
-    )
+    str(Path(__file__).resolve().parents[2] / "tools/rehearsals/nl-writer-scope-audit.py")
 )
 
 
+@pytest.mark.parametrize("container_type", ["containers", "initContainers", "ephemeralContainers"])
 @pytest.mark.parametrize(
-    "container_type", ["containers", "initContainers", "ephemeralContainers"]
-)
-@pytest.mark.parametrize(
-    "source,match",
+    ("source", "match"),
     [
         ("/", True),
         ("/srv", True),
@@ -28,8 +24,8 @@ MODULE = runpy.run_path(
     ],
 )
 def test_scope_uses_source_not_labels_or_mount_destination(
-    container_type, source, match
-):
+    container_type: str, source: str, match: bool
+) -> None:
     pod = {
         "kind": "Pod",
         "metadata": {"name": "unlabelled", "namespace": "other"},
@@ -45,12 +41,12 @@ def test_scope_uses_source_not_labels_or_mount_destination(
         },
     }
     out = MODULE["audit"]([pod])
-    assert bool(out["writable_candidates"]) == match and "not-output" not in json.dumps(
-        out
-    )
-    pod["spec"][container_type][0]["volumeMounts"][0]["readOnly"] = True
+    assert bool(out["writable_candidates"]) == match
+    assert "not-output" not in json.dumps(out)
+    spec = cast("dict[str, object]", pod["spec"])
+    containers = cast("list[dict[str, object]]", spec[container_type])
+    mounts = cast("list[dict[str, object]]", containers[0]["volumeMounts"])
+    mounts[0]["readOnly"] = True
     out = MODULE["audit"]([pod])
-    assert (
-        not out["writable_candidates"]
-        and bool(out["counts"].get("readonly-only")) == match
-    )
+    assert not out["writable_candidates"]
+    assert bool(out["counts"].get("readonly-only")) == match

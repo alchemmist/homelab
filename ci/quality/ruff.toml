@@ -32,6 +32,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # rationale as the vm105 batch tests).
 "tests/test_nl_once_dispatch.py" = ["PLR0915"]
 
+# The NL writer capacity boundary and scope projection tests keep their
+# boolean parametrize pairs positional because pytest feeds the ids
+# positionally (same reviewed FBT contract as the other NL pairs).
+"tests/test_nl_writer_capacity.py" = ["FBT001"]
+"tests/fast/test_nl_writer_scope.py" = ["FBT001"]
+
 # The writer-first-grant acceptance tests keep their boolean pairs
 # positional because pytest.mark.parametrize feeds the ids positionally
 # (same reviewed FBT contract as the spi-triage pairs).
