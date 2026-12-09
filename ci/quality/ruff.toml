@@ -672,3 +672,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # as an unrunnable tool instead of crashing the guard seam, so the blind
 # except Exception is reviewed behavior (BLE001).
 "charts/open-webui/files/tool_guard.py" = ["BLE001"]
+
+# The scoped publisher's except Exception boundary answers 503 for ANY
+# upstream/network failure so the caller never trusts a half-run action
+# (BLE001), and the 0.0.0.0 bind is the pod-internal publisher listener
+# behind the bearer-gated scoped-publisher Service (S104).
+"charts/openhands/files/steward/publisher.py" = ["BLE001", "S104"]

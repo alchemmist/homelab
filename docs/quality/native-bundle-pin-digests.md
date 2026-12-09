@@ -113,3 +113,16 @@ services/public_entry/native_bundle.py PINS; no owner, alias, host, route or
 service object changed. The sibling patch_tool_guard.py string folding in
 the same ConfigMap moves the digest once more, to
 222727d4d0fa051a19af81d6a1c416be3b44cfb2e0167939922e64c29c9993b1.
+
+## openhands scoped-publisher typing (quality pass)
+
+charts/openhands/files/steward/publisher.py was restored to full lint policy:
+the duplicate-marker scan moved verbatim into an existing_issue() helper,
+policy bounds became named constants, the payload bodies fold as adjacent
+literals with byte-identical text, changes() takes its qa flag keyword-only,
+and the prose anchors live in docstrings. The scoped-publisher ConfigMap
+content is the only chart delta; the openhands native HTTP owner render
+digest e23fc87599cfcddf6cf621dcb1209ce2ad0b028b4b44b07296e3d7feca317401 ->
+807195fbb1456adb5bb2377da35a0f84071bbf3628a67a4e20857f4d9bebb56f in
+services/public_entry/native_bundle.py PINS. Owners, aliases, hosts, routes
+and services unchanged; test_publisher contracts pass byte-identically.
