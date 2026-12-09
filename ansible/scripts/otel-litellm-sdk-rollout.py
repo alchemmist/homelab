@@ -36,7 +36,9 @@ def sdk_environment() -> dict[str, str]:
     """Return the reviewed native OpenTelemetry SDK deployment environment."""
     return {
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-        "OTEL_EXPORTER_OTLP_ENDPOINT": "https://10.250.0.3:44318",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": (
+            "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
+        ),
         "OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/otel-client/ca.crt",
         "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE": "/etc/otel-client/tls.crt",
         "OTEL_EXPORTER_OTLP_CLIENT_KEY": "/etc/otel-client/tls.key",
