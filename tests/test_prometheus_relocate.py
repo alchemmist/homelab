@@ -9,6 +9,8 @@ from types import ModuleType
 def load(relative: str) -> ModuleType:
     source = Path(__file__).resolve().parents[1] / relative
     spec = importlib.util.spec_from_file_location(source.stem, source)
+    assert spec is not None
+    assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -19,16 +21,20 @@ GUARD = load("ansible/roles/monitoring_k3s/files/prometheus_scrape_guard.py")
 
 
 def pod(node: str) -> dict[str, object]:
+    """Build one nodeName-selected pod fragment."""
     return {
         "metadata": {"name": "prometheus-kube-prometheus-stack-prometheus-0"},
         "spec": {"nodeName": node},
     }
 
 
-def volume(
-    node,
-    claim="prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0",
-) -> dict[str, object]:
+DEFAULT_CLAIM = (
+    "prometheus-kube-prometheus-stack-prometheus-db-prometheus-kube-prometheus-stack-prometheus-0"
+)
+
+
+def volume(node: str, claim: str = DEFAULT_CLAIM) -> dict[str, object]:
+    """Build one claim-selected volume fragment."""
     return {
         "spec": {
             "claimRef": {"name": claim},
@@ -129,7 +135,8 @@ class ScrapeGuardTests(unittest.TestCase):
                 }
             ]
         }
-        assert len(GUARD.problems(document)) == 2
+        guard_problems = 2
+        assert len(GUARD.problems(document)) == guard_problems
 
     def test_missing_prometheus_is_rejected(self) -> None:
         """Missing prometheus is rejected."""
@@ -144,7 +151,7 @@ class EffectiveMemoryGuardTests(unittest.TestCase):
     """Check the effective memory guard across spec and runtime limits."""
 
     def documents(
-        self, spec_limit="8Gi", runtime_limit="8Gi"
+        self, spec_limit: str = "8Gi", runtime_limit: str = "8Gi"
     ) -> tuple[dict[str, object], dict[str, object]]:
         """Build spec and runtime limit documents."""
         cr: dict[str, object] = {

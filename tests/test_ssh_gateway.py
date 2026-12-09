@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import patch
 
 import pytest
@@ -14,6 +15,8 @@ SOURCE = (
     Path(__file__).resolve().parents[1] / "ansible/roles/ssh_gateway/files/homelab_ssh_gateway.py"
 )
 SPEC = importlib.util.spec_from_file_location("ssh_gateway", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 GATEWAY = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GATEWAY)
 
@@ -21,6 +24,7 @@ SPEC.loader.exec_module(GATEWAY)
 class GatewayTests(unittest.TestCase):
     """Exercise the SSH gateway handler with temporary state."""
 
+    @override
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -42,10 +46,12 @@ class GatewayTests(unittest.TestCase):
             ],
         }
 
-    def response(self, output) -> subprocess.CompletedProcess[str]:
+    def response(self, output: str) -> subprocess.CompletedProcess[str]:
+        """Wrap one reviewed upnpc stdout payload."""
         return subprocess.CompletedProcess([], 0, output, "")
 
-    def listing(self, entry="") -> subprocess.CompletedProcess[str]:
+    def listing(self, entry: str = "") -> subprocess.CompletedProcess[str]:
+        """Wrap one reviewed port-mapping listing payload."""
         return self.response("ExternalIPAddress = 203.0.113.1\n" + entry)
 
     def test_existing_mapping_is_unchanged_and_recorded_when_router_rewrites_description(
@@ -80,9 +86,9 @@ class GatewayTests(unittest.TestCase):
         with (
             patch.object(GATEWAY, "ssh_port", return_value=2222),
             patch.object(GATEWAY.subprocess, "run", return_value=output) as run,
+            pytest.raises(RuntimeError, match="unmanaged"),
         ):
-            with pytest.raises(RuntimeError, match="unmanaged"):
-                GATEWAY.reconcile(self.config)
+            GATEWAY.reconcile(self.config)
         assert run.call_count == 1
 
     def test_backend_port_change_uses_persisted_ownership(self) -> None:
@@ -113,9 +119,9 @@ class GatewayTests(unittest.TestCase):
         with (
             patch.object(GATEWAY, "ssh_port", return_value=2222),
             patch.object(GATEWAY.subprocess, "run", side_effect=responses) as run,
+            pytest.raises(RuntimeError, match="timed out"),
         ):
-            with pytest.raises(RuntimeError):
-                GATEWAY.reconcile(self.config)
+            GATEWAY.reconcile(self.config)
         assert run.call_args_list[3].args[0][-6:] == [
             "-a",
             "192.168.0.23",
