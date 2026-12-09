@@ -3,9 +3,9 @@ set -euo pipefail
 
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp "$(dirname "$0")/../tests/fixtures/private-api-dns/socrat-1-split.conf" "$work/split.conf"
+cp "$(dirname "$0")/../tests/fixtures/private-api-dns/socrat-1-split.conf" "${work}/split.conf"
 before=$(sha256sum /etc/resolv.conf)
-unshare --user --map-root-user --mount --propagation private --net --fork bash -s -- "$work" <<'TRIAL'
+unshare --user --map-root-user --mount --propagation private --net --fork bash -s -- "${work}" <<'TRIAL'
 set -euo pipefail
 work=$1
 ip link set lo up
@@ -83,5 +83,6 @@ for _ in {1..5}; do [[ $(lookup "$name") == 192.0.2.41 ]]; done
 printf 'After explicit exclusion: five current answers; stale source still online\n'
 
 TRIAL
-[[ $(sha256sum /etc/resolv.conf) == "$before" ]]
+after=$(sha256sum /etc/resolv.conf)
+[[ ${after} == "${before}" ]]
 printf 'Native DNS split passed in private namespaces; host resolv.conf unchanged\n'
