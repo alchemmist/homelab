@@ -666,3 +666,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # imports graph_evidence back inside its own function: the cycle is the
 # reviewed seam both sides rely on (PLC0415).
 "services/spi/backend/graph_evidence.py" = ["C901", "PLR0912", "PLR0915", "TRY301", "PLC0415"]
+
+# validation_problem() must classify every jsonschema failure mode -- including
+# maliciously crafted schemas raising arbitrary exceptions from validators --
+# as an unrunnable tool instead of crashing the guard seam, so the blind
+# except Exception is reviewed behavior (BLE001).
+"charts/open-webui/files/tool_guard.py" = ["BLE001"]

@@ -100,3 +100,14 @@ The Helm charts embed prepare.py into their service-vpn ConfigMaps verbatim, so
 the pins are re-derived from the new render in the same pass; the JSON emitted
 by prepare() and every PROFILE_*/REALITY_IDENTITY/TLS_POLICY refusal code is
 byte-identical (fixture-diffed against the previous revision).
+
+## open-webui tool_guard typing (quality pass)
+
+charts/open-webui/files/tool_guard.py was restored to full lint/type policy
+(docstrings, message folding, TRY300 else-block, typed jsonschema seam,
+MAX_TRACKED_FAILURES constant). The ConfigMap content is the only chart delta
+and moves the open-webui native HTTP owner render digest
+abd5f657ff8f53c4350b609cc3ede70e8e807190b4bc75cc5226484950339fac ->
+7f1d5730265f9edf353a7503d1f475d8fb6239709e61d38aed1ad8eb1fb4e95d in
+services/public_entry/native_bundle.py PINS; no owner, alias, host, route or
+service object changed.
