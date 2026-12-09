@@ -1,0 +1,33 @@
+import hashlib
+
+import pytest
+from tools.private_api_dns import recovery_selection as recovery
+from tools.private_api_dns.stage_leaf import stage
+
+
+def test_restart_after_pin_before_restore(tmp_path, monkeypatch):
+    root = tmp_path
+    active = root / "readyz-client.pem"
+    digest = lambda b: hashlib.sha256(b).hexdigest()
+    rejected, selected = map(digest, (b"new", b"old"))
+    prior = root / f"previous-{selected}.pem"
+    for p, data in [(active, b"new"), (prior, b"old")]:
+        p.write_bytes(data)
+        p.chmod(0o600)
+
+    def fail(*_):
+        raise ValueError("expired")
+
+    monkeypatch.setattr(recovery, "check", fail)
+    with pytest.raises(ValueError, match="expired"):
+        recovery.recover(root, "home", (rejected, selected))
+    assert active.read_bytes() == b"new"
+    with pytest.raises(ValueError, match="PINNED"):
+        stage(root, "home", rejected, "ignored")
+    monkeypatch.setattr(recovery, "check", lambda *_: None)
+    prior.write_bytes(b"unknown")
+    with pytest.raises(ValueError, match="PREIMAGE_CHANGED"):
+        recovery.recover(root, "home")
+    prior.write_bytes(b"old")
+    assert recovery.recover(root, "home") == selected
+    assert recovery.recover(root, "home") == selected and active.read_bytes() == b"old"
