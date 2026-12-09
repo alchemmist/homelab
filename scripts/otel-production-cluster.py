@@ -188,7 +188,9 @@ def run(bundle: Path, output: Path, *, cutover: bool) -> None:
                 "OTEL_SCRAPE_CONFIG": "/etc/otel/config/scrape.yaml",
                 "OTEL_LOG_INGESTION_START_NS": boundary,
                 "OTEL_LOKI_ENDPOINT": "https://otel-loki.cattle-monitoring-system.svc:3100/otlp",
-                "OTEL_TRACE_GATEWAY_ENDPOINT": "10.250.0.1:44317",
+                "OTEL_TRACE_GATEWAY_ENDPOINT": (
+                    "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317"
+                ),
                 "GOMEMLIMIT": "768MiB",
                 "GOMAXPROCS": "2",
             }.items()
