@@ -707,3 +707,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # locked_sync boundary turns ANY failure into one logged ERROR line and
 # exit code 1 so the sidecar never sees a half-run reconcile (BLE001).
 "charts/grafana/charts/grafana/files/repository-sync.py" = ["BLE001", "S108"]
+
+# Both tavrik SMB contract files assert container-path literals straight out
+# of the rendered manifests - the `/tmp` emptyDir mount and the
+# `/tmp/tavrik-smb` client temp root live inside the pod, not on the test
+# host (S108), and PHOTO_SMB_PASSWORD_FILE names the env key that carries a
+# secret *path*, not a password (S105).
+"tests/medium/test_tavrik_smb.py" = ["S108"]
+"tests/medium/test_tavrik_smb_client.py" = ["S105", "S108"]
