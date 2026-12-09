@@ -26,12 +26,12 @@ def test_record_is_private_and_scoped():
 def test_lease_expires_without_extending_replayed_evidence():
     from tools.private_api_dns.lease import admit
 
-    reports = {'home': report('moscow', at=99), 'nl': report('moscow', at=107)}
-    answers = (SITES['moscow'],)
+    reports = {"home": report("moscow", at=99), "nl": report("moscow", at=107)}
+    answers = (SITES["moscow"],)
     grant = admit(reports, 7, 7, answers, now=109, monotonic=20)
     assert grant and grant.serves(7, answers, 69) and not grant.serves(7, answers, 70)
     assert admit(reports, 7, 7, answers, now=119, monotonic=30) == grant
-    assert not grant.serves(8, answers, 21) and not grant.serves(7, (SITES['home'],), 21)
+    assert not grant.serves(8, answers, 21) and not grant.serves(7, (SITES["home"],), 21)
     assert admit(reports, 8, 7, answers, now=120, monotonic=31) is None
     assert admit(reports, 7, 7, answers, now=159, monotonic=70) is None
-    assert admit({'home': reports['home']}, 7, 7, answers, now=120, monotonic=31) is None
+    assert admit({"home": reports["home"]}, 7, 7, answers, now=120, monotonic=31) is None

@@ -125,7 +125,7 @@ native_check wiki.socrat.alchemmist.xyz 192.0.2.10
 printf 'Native lookup: exact API private; sibling and child unchanged; no public fallback on loss\n'
 
 cat /records/home.conf >/tmp/stage.conf
-printf 'txt-record=%s,71\n' "$name" >>/tmp/stage.conf
+printf 'txt-record=%s,71\n' "${name}" >>/tmp/stage.conf
 start 15358 /tmp/stage.conf
 snapshot() {
   python3 - "$1" "$2" <<'PY'
@@ -135,16 +135,16 @@ report = {'at': int(time.time()) - int(sys.argv[2]), 'ready': {'home': True, 'mo
 Path('/tmp/trial.json').write_text(json.dumps({'generation': int(sys.argv[1]), 'reports': {'nl': report, 'home': report}}))
 PY
 }
-leased() { python3 -m tools.private_api_dns.leased_source /tmp/trial.json --stage 15358 --port 15359; }
+set -- python3 -m tools.private_api_dns.leased_source /tmp/trial.json --stage 15358 --port 15359
 snapshot 72 0
-if leased >/dev/null 2>&1; then exit 1; fi
+if "$@" >/dev/null 2>&1; then exit 1; fi
 snapshot 71 55
-leased >/tmp/lease.log 2>&1 & source_pid=$!
-sleep 1; [ "$(answer 15359)" = 10.250.0.1 ]; wait "$source_pid" || :
-if dig +tries=1 +time=1 @127.0.0.1 -p 15359 "$name" A >/dev/null; then exit 1; fi
+"$@" >/tmp/lease.log 2>&1 & source_pid=$!
+sleep 1; expect_answer 15359 10.250.0.1; wait "${source_pid}" || :
+if dig +tries=1 +time=1 @127.0.0.1 -p 15359 "${name}" A >/dev/null; then exit 1; fi
 sleep 2
-if leased >/dev/null 2>&1; then exit 1; fi
+if "$@" >/dev/null 2>&1; then exit 1; fi
 snapshot 71 55
-leased >/tmp/readmit.log 2>&1 & source_pid=$!
-sleep 1; [ "$(answer 15359)" = 10.250.0.1 ]; wait "$source_pid" || :
+"$@" >/tmp/readmit.log 2>&1 & source_pid=$!
+sleep 1; expect_answer 15359 10.250.0.1; wait "${source_pid}" || :
 printf 'Expired source withdrawn on wire; stale replay denied; fresh quorum readmitted\n'
