@@ -52,7 +52,7 @@
 <text x="419" y="466" font-family="system-ui,sans-serif" font-size="17" font-weight="450" fill="#edf4f6">socrat-0  •  .23</text>
 <rect x="602" y="441" width="184" height="39" rx="12" fill="url(#panel)" stroke="#77c8fc"/>
 <text x="614" y="466" font-family="system-ui,sans-serif" font-size="17" font-weight="450" fill="#edf4f6">socrat-1  •  .24</text>
-<text x="819" y="421" font-family="monospace" font-size="13" font-weight="650" fill="#f5b76d">PUBLICATION   /   KNOT WRITERS ON SOCRAT-0, 1, 2, 4</text>
+<text x="819" y="421" font-family="monospace" font-size="13" font-weight="650" fill="#f5b76d">PUBLICATION   /   COREDNS WRITERS ON SOCRAT-0, 1, 2, 4</text>
 <text x="819" y="451" font-family="system-ui,sans-serif" font-size="20" font-weight="450" fill="#edf4f6">All three authorities serve the selected A after refresh.</text>
 <text x="819" y="479" font-family="system-ui,sans-serif" font-size="17" font-weight="450" fill="#a7bcca">TTL 60 s; resolver caches may lag. NS, mail and VPN stay fixed.</text>
 <text x="42" y="550" font-family="monospace" font-size="13" font-weight="650" fill="#68e1be">02   COMPUTE FABRIC</text>

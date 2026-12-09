@@ -54,7 +54,7 @@ def replica_values(
     if any(host != ZONE and not host.endswith("." + ZONE) for host in managed):
         raise ValueError(MSG_MANAGED_OUTSIDE_ZONE)
     owners = {"@" if host == ZONE else host.removesuffix("." + ZONE) for host in managed}
-    # Pure offline baseline. Never probe, write or invoke the live Knot publisher.
+    # Pure offline baseline. Never probe, write or invoke the live CoreDNS publisher.
     home_up = True
     vps_up = True
     zone = runpy.run_path(str(ROOT / "ansible/scripts/public_dns_zone.py"))["render"](
