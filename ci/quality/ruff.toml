@@ -265,6 +265,23 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # report contract and the reviewed fixed dig subcommand on the three pinned
 # authority addresses is its whole network surface.
 "tools/public_web_dns/verify.py" = ["INP001", "T201", "S603", "S607"]
+# The moscow native-wire rehearsal is the operator-run private-namespace
+# acceptance procedure for the pinned eight-socket Xray owner: its asserts are
+# the sampling contract, its stdout line is the report, the fixed openssl/ss
+# subcommands are its whole tool surface, and the socket/TLS/Trojan walk is
+# one cohesive documented procedure (same family as the nl-wire-samples and
+# nl-writer-scope-audit rehearsals).
+"tools/rehearsals/moscow-native-wire.py" = [
+    "S101",
+    "S603",
+    "S607",
+    "T201",
+    "PT018",
+    "C901",
+    "PLR0913",
+    "PLR0912",
+    "PLR0915",
+]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
