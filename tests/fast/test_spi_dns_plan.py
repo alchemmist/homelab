@@ -58,6 +58,19 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
     )
     after["activeVersion"].update(versionId="new", nodes=deepcopy(after["nodes"]))
     requests = runpy.run_path(str(folder / "dns_save_request.py"))
+    publish = runpy.run_path(str(folder / "publish_dns.py"))["save"]
+    writes = []
+    gate = lambda: None
+    assert not publish(w, svc, lambda: w, writes.append, gate, apply=False)["applied"]
+    assert not writes
+    reads = iter([w, after])
+    assert publish(w, svc, lambda: next(reads), writes.append, gate, apply=True)[
+        "verifiedChanges"
+    ] == len(mod["PATHS"])
+    assert writes == [requests["forward"](w, svc)]
+    with pytest.raises(ValueError, match="PREIMAGE_DRIFT"):
+        publish(w, svc, lambda: after, writes.append, gate, apply=True)
+    assert len(writes) == 1
     assert requests["forward"](w, svc) == {
         "active": True,
         "versionId": "rev",
