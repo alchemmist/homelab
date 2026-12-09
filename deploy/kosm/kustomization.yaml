@@ -8,9 +8,9 @@ resources:
   - secret-creators.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
-    digest: sha256:6be2085a097aa29d3b8d83e61194b8d40faf50cd9e18a4b270275f034e0e3504
+    digest: sha256:d348fa064308ef85a8b161df18d75372464267b0d494f8570b3aa71642a074a0
   - name: harbor.socrat.alchemmist.xyz/kosm/api
-    digest: sha256:dc17714e8387636d2232f5bcde39ab74605ff0ad751f16aaf5816d9fbd38a2b1
+    digest: sha256:b8bd4055b4779512e4a4fc5ebdb0676e77790518420b11db1382996d5410d9e3
 patches:
   - target:
       kind: Deployment
