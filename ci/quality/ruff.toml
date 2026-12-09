@@ -231,7 +231,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The watchdog runtime keeps guarded_workloads(running) positional with a boolean
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
+# The watchdog server keeps guarded_workloads(running) positional with a boolean
+# default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
+# FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
 "tools/watchdog/runtime/server.py" = ["FBT001"]
+# The writer_retirement preflight compares the canonical UUID spelling against the
+# given UID string, a value normalization check rather than a type gate, so the
+# reviewed ValueError refusals stay (TRY004), and its k3s inventory reads run the
+# pinned /usr/local/bin/k3s node binary with literal argv (S603).
+"tools/watchdog/runtime/writer_retirement.py" = ["TRY004", "S603"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
