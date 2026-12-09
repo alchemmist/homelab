@@ -6,15 +6,12 @@ from pathlib import Path
 import pytest
 
 bind = runpy.run_path(
-    str(
-        Path(__file__).resolve().parents[2]
-        / "tools/rehearsals/nl-coordinated-handback.py"
-    )
+    str(Path(__file__).resolve().parents[2] / "tools/rehearsals/nl-coordinated-handback.py")
 )["bind_candidate"]
 OLD = ("uid", "a" * 64, 42, "100")
 
 
-def test_same_process_may_exec():
+def test_same_process_may_exec() -> None:
     assert bind("uid", None, OLD) == bind("uid", OLD, OLD) == OLD
 
 
@@ -28,8 +25,8 @@ def test_same_process_may_exec():
         ("uid", "", 0, "0"),
     ],
 )
-def test_changed_candidate_is_not_a_retry(row):
-    with pytest.raises(RuntimeError):
+def test_changed_candidate_is_not_a_retry(row: tuple[str, str, int, str]) -> None:
+    with pytest.raises(RuntimeError, match="Unexpected or replaced handback candidate"):
         bind("uid", OLD, row)
 
 

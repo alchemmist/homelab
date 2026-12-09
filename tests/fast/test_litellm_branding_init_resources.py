@@ -1,7 +1,7 @@
 """litellm-branding require-existing-branding init container has resource bounds."""
 
 import pathlib
-from typing import Any
+from typing import cast
 
 import yaml
 
@@ -11,7 +11,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "litellm-infra"
 
 
-def render() -> dict[str, Any]:
+def render() -> dict[str, object]:
+    """Render only the branding Deployment and return its pod spec."""
     output = command(
         [
             "helm",
@@ -26,22 +27,25 @@ def render() -> dict[str, Any]:
         timeout=180,
     )
     for doc in yaml.safe_load_all(output.stdout):
-        if (
-            doc
-            and doc.get("kind") == "Deployment"
-            and "branding" in doc["metadata"]["name"]
-        ):
-            return doc["spec"]["template"]["spec"]
-    raise AssertionError("branding Deployment not found")
+        if isinstance(doc, dict) and doc.get("kind") == "Deployment":
+            metadata = cast("dict[str, object]", doc["metadata"])
+            if "branding" in str(metadata["name"]):
+                template = cast(
+                    "dict[str, object]", cast("dict[str, object]", doc["spec"])["template"]
+                )
+                return cast("dict[str, object]", template["spec"])
+    missing_message = "branding Deployment not found"
+    raise AssertionError(missing_message)
 
 
-def test_require_existing_branding_init_container_has_cpu_and_memory():
+def test_require_existing_branding_init_container_has_cpu_and_memory() -> None:
     pod = render()
-    init = next(
-        c for c in pod["initContainers"] if c["name"] == "require-existing-branding"
-    )
-    resources = init["resources"]
-    assert "cpu" in resources["requests"]
-    assert "memory" in resources["requests"]
-    assert "cpu" in resources["limits"]
-    assert "memory" in resources["limits"]
+    init_containers = cast("list[dict[str, object]]", pod["initContainers"])
+    init = next(c for c in init_containers if c["name"] == "require-existing-branding")
+    resources = cast("dict[str, object]", init["resources"])
+    requests = cast("dict[str, object]", resources["requests"])
+    limits = cast("dict[str, object]", resources["limits"])
+    assert "cpu" in requests
+    assert "memory" in requests
+    assert "cpu" in limits
+    assert "memory" in limits

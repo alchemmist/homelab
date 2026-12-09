@@ -4,6 +4,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 from types import ModuleType
+from typing import cast
 
 import pytest
 
@@ -15,6 +16,8 @@ def module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "log_matrix", ROOT / "scripts/otel-log-delivery-matrix.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -45,13 +48,14 @@ class LogDeliveryMatrixTests(unittest.TestCase):
                 ],
             },
         }
-        assert helper.select_counts(document) == document["data"]["result"]
+        data = cast("dict[str, object]", document["data"])
+        assert helper.select_counts(document) == data["result"]
 
     def test_partial_results_and_non_finite_counts_rejected(self) -> None:
         """Reject partial responses and non-finite or negative counts."""
         helper = module()
         for value in ["NaN", "inf", "-1"]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match=r"Native count query|Invalid log count"):
                 helper.select_counts(
                     {
                         "status": "success",
@@ -61,7 +65,7 @@ class LogDeliveryMatrixTests(unittest.TestCase):
                         },
                     }
                 )
-        with pytest.raises(ValueError):
+        with pytest.raises(ValueError, match="partial"):
             helper.select_counts(
                 {
                     "status": "success",
@@ -76,7 +80,7 @@ class LogDeliveryMatrixTests(unittest.TestCase):
             {"body": "private"},
             {"service_name": "https://user:password@example.invalid"},
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="Unexpected metadata label or value"):
                 module().select_counts(
                     {
                         "status": "success",
