@@ -2,6 +2,7 @@
 
 import json
 import runpy
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -39,6 +40,29 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
     changes = plan(w, svc)["changes"]
     assert len(changes) == len(mod["PATHS"])
     assert all(set(c) == {"nodeId", "from", "to"} for c in changes)
+    verify_mod = runpy.run_path(str(folder / "verify_service_dns.py"))
+    w.update(
+        staticData=None,
+        pinData={},
+        activeVersion={
+            "versionId": "rev",
+            "nodes": deepcopy(w["nodes"]),
+            "connections": w["connections"],
+        },
+    )
+    after = deepcopy(w)
+    after.update(
+        nodes=verify_mod["expected_nodes"](w, svc),
+        versionId="new",
+        activeVersionId="new",
+    )
+    after["activeVersion"].update(versionId="new", nodes=deepcopy(after["nodes"]))
+    assert verify_mod["verify"](w, after, svc)["verifiedChanges"] == len(mod["PATHS"])
+    after["activeVersion"]["nodes"][0]["credentials"] = {
+        "unexpected": {"id": "fixture"}
+    }
+    with pytest.raises(ValueError, match="PUBLISHED_GRAPH_MISMATCH"):
+        verify_mod["verify"](w, after, svc)
     w["activeVersionId"] = "older"
     with pytest.raises(ValueError, match="VERSION_DRIFT"):
         plan(w, svc)
