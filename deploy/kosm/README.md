@@ -131,9 +131,10 @@ while leaving the previously applied public Ingress in the cluster.
    ready. Confirm the Ingress is still absent. With
    `kubectl -n kosm-test port-forward svc/kosm-api 18080:80` running, request
    `http://127.0.0.1:18080/healthz` and require HTTP `204`.
-4. While the private API is running, repeat the HTTPS check below for every
-   eligible external entrance (HOME, Moscow and NL as applicable). Use the
-   entrance IPs from the [managed DNS selector](../../tools/public_web_dns/round.py).
+4. While the private API is running, set `entrance_ip` to each eligible
+   external entrance IP (HOME, Moscow and NL as applicable) and run the
+   command once per IP. Get the addresses from the
+   [managed DNS selector](../../tools/public_web_dns/round.py).
    `--resolve` sends the real Host header and TLS SNI and bypasses DNS caching
    and failover.
 
