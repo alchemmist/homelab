@@ -30,6 +30,9 @@ class ApplicationCredentialTests(unittest.TestCase):
     def test_cross_namespace_or_ca_key_mirror_is_rejected(self) -> None:
         """Cross-namespace or CA-key mirrors are rejected."""
         module = load("otel-application-credentials")
+        assert module.TRACE_GATEWAY_HOST == (
+            "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local"
+        )
         good = {
             "application": "litellm",
             "namespace": "llm",
@@ -95,7 +98,9 @@ class ApplicationCredentialTests(unittest.TestCase):
         )
         assert set(config["service"]["pipelines"]) == {"traces"}
         assert "tail_sampling" not in config["processors"]
-        assert config["exporters"]["otlp/global-sampler"]["endpoint"] == "10.250.0.1:44317"
+        assert config["exporters"]["otlp/global-sampler"]["endpoint"] == (
+            "otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317"
+        )
         assert (
             config["exporters"]["otlp/global-sampler"]["sending_queue"]["queue_size"]
             == 64 * 1024**2

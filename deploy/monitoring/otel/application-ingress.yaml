@@ -53,7 +53,7 @@ processors:
     send_batch_max_size: 256
 exporters:
   otlp/global-sampler:
-    endpoint: 10.250.0.1:44317
+    endpoint: otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317
     tls:
       ca_file: /var/lib/homelab-otel/tls/ca.crt
       cert_file: /var/lib/homelab-otel/tls/client.crt

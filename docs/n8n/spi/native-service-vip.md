@@ -26,3 +26,9 @@ settings, static/pin data and immutable execution snapshots. No historical repla
 or paid probe. Later worker image rollout still requires NEW natural drain proof.
 
 Enrollment preflight subsequently reached the n8n main container directly using the existing management key in memory. `/healthz` returned 200, but an authenticated GET to `/api/v1/workflows?limit=1` returned 404 even on loopback. This is not evidence that the five SPI endpoints failed or that the key needs rotation. No mutation, replay, database edit or workflow activation was attempted. Verify the supported management route and its availability on the installed instance before updating the published workflow.
+
+### Why management reads return 404 on the deployed build
+
+On December 9 both main pods returned 404 for the unauthenticated loopback `/api/v1/openapi.yml` route and had the same installed `dist/license.js` hash prefix (`38f75373bd7e95a8`). In this build `isLicensed(_feature)` unconditionally returns true, including for the *negative* `API_DISABLED` feature. `isAPIDisabled()` therefore returns true, `isApiEnabled()` returns false, and `server.js` skips mounting the public API routers. Authentication is not reached. Key rotation, DNS and ingress changes will not mount these routes.
+
+Read-only inspection of the stored workflow definition still found all five HTTP nodes using the VIP. Do not edit the database, patch license checks, or deploy an untested replacement image. Use the existing authenticated editor with its normal publish and rollback controls, or separately qualify a supported image with working management routes and the existing SSO/queue configuration. Verify the published version and observe a naturally triggered run before declaring the migration complete.
