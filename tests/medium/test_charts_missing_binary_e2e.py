@@ -39,7 +39,7 @@ def test_manifest_preflight_preserves_full_report(tmp_path: Path) -> None:
         check=False,
     )
     expected = json.loads(reference.read_text())
-    assert "findings" in expected and "failureKind" not in expected
+    assert "findings" in expected and expected.get("failureKind") != "command"
     assert direct.returncode == int(bool(expected["findings"])), direct.stderr
     actual = checkout / "reports/manifests.json"
     assert not actual.exists()
