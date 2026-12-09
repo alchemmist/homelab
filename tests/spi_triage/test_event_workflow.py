@@ -104,9 +104,7 @@ class EventWorkflowTests(unittest.TestCase):
         ]:
             node = nodes[name]
             p = node["parameters"]
-            # The five native stage URLs use the reviewed Service VIP pinned by
-            # 52f0eb5e7 (DNS-independent fenced RPC, see docs/n8n/spi/native-service-vip.md).
-            assert p["url"] == "http://10.43.194.185:8080/" + endpoint
+            assert p["url"] == "http://spi-triage.automation.svc.cluster.local:8080/" + endpoint
             assert p["method"] == "POST"
             assert p["genericAuthType"] == "httpHeaderAuth"
             assert p["authentication"] == "genericCredentialType"
