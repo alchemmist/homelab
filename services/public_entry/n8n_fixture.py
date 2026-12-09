@@ -54,9 +54,6 @@ def render() -> "dict[str, object]":
         hashlib.sha256(
             json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        # The preceding b48d2162 pin included the backup CronJob image-helper
-        # repair (ab3701b8d); that image is unchanged. This render changes only
-        # the main container memory request (256Mi to 512Mi) and limit (1Gi to 2Gi).
         != "5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6"
     ):
         raise ValueError(DRIFT)
