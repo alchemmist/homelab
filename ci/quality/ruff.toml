@@ -247,9 +247,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # seam (tests syspath_prepend tools/watchdog/runtime and the deployed copies land
 # flat in /run); they are a deliberate module collection, not a package. They
 # also call only the site-local fixed binaries (/usr/local/bin/k3s, crictl,
-# /usr/bin/systemctl, /usr/bin/ss) with literal reviewed argv and no shell, so
-# the subprocess-audit reminder stays per-directory ignored.
-"tools/watchdog/runtime/*" = ["INP001", "S603"]
+# systemctl, /usr/bin/ss) with literal reviewed argv and no shell, so the
+# subprocess-audit reminders stay per-directory ignored; the once dispatch
+# test asserts the bare "systemctl" argv spelling, so S607 applies here as well.
+"tools/watchdog/runtime/*" = ["INP001", "S603", "S607"]
 # The watchdog server keeps guarded_workloads(running) positional with a boolean
 # default; FBT001/FBT002 are an unsatisfiable pair on the same parameter, so
 # FBT001 stays reviewed per-file exactly like the spi-triage FBT pairs.
@@ -300,6 +301,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # pin pairs, the shared journal logger and the deadline), matching the exact
 # positional call the first-cycle driver makes after a refused wire probe.
 "tools/watchdog/runtime/writer_postgrant.py" = ["PLR0913"]
+# The one-shot CLI executor keeps one cohesive procedure: every commissioning
+# veto (host, policy, mutex identity, source receipt, journal contents) reads
+# the exact same reviewed state in order before the first external write, so
+# splitting execute() into helpers would obscure the fail-stop ordering the
+# once dispatch test walks end-to-end. The STATE_DIR import stays inside
+# execute() so the commissioned-state seam is resolved per run, mirroring the
+# runtime-loadable configuration the once dispatch test exercises.
+"tools/watchdog/runtime/writer_once.py" = ["C901", "PLC0415"]
 # The native four-host metrics canary runs entirely inside one private
 # /var/tmp/otel-host-metrics-canary-* workspace it creates itself: run() first
 # requires root, a non-symlink path whose parent is exactly /var/tmp and whose
