@@ -1,45 +1,53 @@
 """Tests for the k3s-overlay-marks script."""
 
+import importlib.machinery
 import importlib.util
 from pathlib import Path
+from typing import cast
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location(
-    "overlay_marks", ROOT / "ansible/scripts/k3s-overlay-marks.py"
+spec = cast(
+    "importlib.machinery.ModuleSpec",
+    importlib.util.spec_from_file_location(
+        "overlay_marks", ROOT / "ansible/scripts/k3s-overlay-marks.py"
+    ),
 )
 m = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(m)
+cast("importlib.abc.Loader", spec.loader).exec_module(m)
+
+NFT_PROBE_CALLS = 2
 
 
 def test_scope_and_atomic_replacement() -> None:
     """Emit atomic table replacement scoped to the pod overlay."""
-    s = m.rules("flannel.1", "10.42.0.0/16", True)
+    s = m.rules("flannel.1", "10.42.0.0/16", exists=True)
     assert s.startswith("delete table inet homelab_k3s_overlay_marks\n")
     assert "flush ruleset" not in s
-    assert (
-        'iifname "flannel.1" ip saddr 10.42.0.0/16 ip daddr 10.42.0.0/16 meta mark != 0 counter meta mark set 0'
-        in s
+    expected_rule = (
+        'iifname "flannel.1" ip saddr 10.42.0.0/16 '
+        "ip daddr 10.42.0.0/16 meta mark != 0 counter meta mark set 0"
     )
+    assert expected_rule in s
     assert "priority -175" in s
     assert "nb-host" not in s
     assert "wg-socrat" not in s
 
 
 @pytest.mark.parametrize(
-    ("interface", "cidr"),
+    ("interface", "cidr", "refusal"),
     [
-        ('x"; flush ruleset', "10.42.0.0/16"),
-        ("flannel.1", "0.0.0.0/0"),
-        ("flannel.1", "109.120.141.0/24"),
-        ("flannel.1", "10.0.0.0/8"),
+        ('x"; flush ruleset', "10.42.0.0/16", "Invalid overlay interface"),
+        ("flannel.1", "0.0.0.0/0", "narrow private IPv4"),
+        ("flannel.1", "109.120.141.0/24", "narrow private IPv4"),
+        ("flannel.1", "10.0.0.0/8", "narrow private IPv4"),
     ],
 )
-def test_reject_broad_or_injected_scope(interface: str, cidr: str) -> None:
+def test_reject_broad_or_injected_scope(interface: str, cidr: str, refusal: str) -> None:
     """Reject injected or over-broad interface and CIDR scopes."""
-    with pytest.raises(ValueError):
-        m.rules(interface, cidr, False)
+    with pytest.raises(ValueError, match=refusal):
+        m.rules(interface, cidr, exists=False)
 
 
 def test_state_normalization_ignores_only_runtime_fields() -> None:
@@ -113,7 +121,7 @@ def test_default_cli_is_read_only(
 
     calls: list[tuple[str, ...]] = []
 
-    def fake(*args: str, **_kwargs) -> SimpleNamespace:
+    def fake(*args: str, **_kwargs: object) -> SimpleNamespace:
         """Return scripted nft outputs for the read-only default run."""
         calls.append(args)
         if args == ("nft", "-j", "list", "tables"):
@@ -126,7 +134,7 @@ def test_default_cli_is_read_only(
     monkeypatch.setattr(__import__("sys"), "argv", ["helper"])
     m.main()
     assert json.loads(capsys.readouterr().out)["changed"] is False
-    assert len(calls) == 2
+    assert len(calls) == NFT_PROBE_CALLS
 
 
 def test_cli_rejects_foreign_table_before_kernel_write(
@@ -137,7 +145,7 @@ def test_cli_rejects_foreign_table_before_kernel_write(
     import sys
     from types import SimpleNamespace
 
-    def fake(*args: str, **_kwargs) -> SimpleNamespace:
+    def fake(*args: str, **_kwargs: object) -> SimpleNamespace:
         """Return scripted nft outputs simulating a foreign table."""
         if args == ("nft", "-j", "list", "tables"):
             return SimpleNamespace(
