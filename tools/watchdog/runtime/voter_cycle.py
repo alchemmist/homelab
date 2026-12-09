@@ -153,6 +153,44 @@ def _transaction_marker(c: "r.Controller", boot: str) -> "dict[str, object]":
     return cast("dict[str, object]", marker)
 
 
+def _coordinated_return(
+    c: "r.Controller",
+    marker: "dict[str, object]",
+    readmit: "Callable[[Callable[[], None]], None]",
+    native_pid: "Callable[[], str]",
+) -> None:
+    """Keep the coordinator session and its precommit witness checks in a single transaction."""
+
+    def handoff(session: "subprocess.Popen[bytes]") -> None:
+        """Re-admit the direct workload, deferring return when the witness is unavailable.
+
+        The caller sends ABORT on the existing SSH session and
+        requires RELEASED.
+        """
+
+        def locked() -> None:
+            if session.poll() is not None:
+                msg = "lost coordinator"
+                raise RuntimeError(msg)
+
+        try:
+            readmit(locked)
+        except r.PrecommitWitnessUnavailableError:
+            locked()
+            if (
+                c.state["mode"] != "native"
+                or native_pid() != c.state["native_pid"]
+                or json.loads(c.marker.read_text()) != marker
+                or os.path.lexists(c.permit)
+                or os.path.lexists(c.direct_permit)
+            ):
+                msg = "Cannot confirm unchanged precommit owner"
+                raise RuntimeError(msg) from None
+            c.receipt("return-deferred", reason="voter-native-witness-unavailable")
+
+    c._coordinated_return(handoff)
+
+
 def advance(
     c: "r.Controller",
     barrier: "Callable[[], AbstractContextManager[None]]",
@@ -202,36 +240,12 @@ def advance(
             raise RuntimeError(msg)
         c.save(return_after=time.monotonic() + cooldown)
 
-        def handoff(session: "subprocess.Popen[bytes]") -> None:
-            """Re-admit the direct workload, deferring return when the witness is unavailable.
+        def readmit(locked: "Callable[[], None]") -> None:
+            c._readmit_direct_workload(
+                cast("str", old["sid"]), locked, barrier, authenticate, same_sandbox=True
+            )
 
-            The caller sends ABORT on the existing SSH session and
-            requires RELEASED.
-            """
-
-            def locked() -> None:
-                if session.poll() is not None:
-                    msg = "lost coordinator"
-                    raise RuntimeError(msg)
-
-            try:
-                c._readmit_direct_workload(
-                    cast("str", old["sid"]), locked, barrier, authenticate, same_sandbox=True
-                )
-            except r.PrecommitWitnessUnavailableError:
-                locked()
-                if (
-                    c.state["mode"] != "native"
-                    or native_pid() != c.state["native_pid"]
-                    or json.loads(c.marker.read_text()) != marker
-                    or os.path.lexists(c.permit)
-                    or os.path.lexists(c.direct_permit)
-                ):
-                    msg = "Cannot confirm unchanged precommit owner"
-                    raise RuntimeError(msg) from None
-                c.receipt("return-deferred", reason="voter-native-witness-unavailable")
-
-        c._coordinated_return(handoff)
+        _coordinated_return(c, marker, readmit, native_pid)
         return
     msg = "interrupted handoff: inspect, never replay"
     raise RuntimeError(msg)
