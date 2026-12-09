@@ -5,11 +5,12 @@ resources:
   - upstream/install-remote
   - ../kosm-buildkit
   - builder.yaml
+  - secret-creators.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
-    digest: sha256:79841c9244bc4344a36010148a1d84d9cfeaadbea8b0bbe272a1cfa83347e623
+    digest: sha256:8e684394ec884ffe828d95deec3254b0b9cad33815cf0ee80595bbf4827fe4b3
   - name: harbor.socrat.alchemmist.xyz/kosm/api
-    digest: sha256:2c27b3885a4b0d9d1ef1349a9ae87471e882d61728b9a675a9df4d37bc271f8e
+    digest: sha256:67c28f8d7b9fadb642ee9b9cf7362f7890c965d7c7b9a30aef890a0de961eefb
 patches:
   - target:
       kind: Deployment

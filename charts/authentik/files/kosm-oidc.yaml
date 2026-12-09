@@ -3,6 +3,11 @@ metadata:
   name: Socrat Kosm OIDC
 entries:
   - model: authentik_core.group
+    id: secret-creators
+    identifiers: {name: kosm-secret-creators}
+    attrs:
+      is_superuser: false
+  - model: authentik_core.group
     id: developers
     identifiers: {name: kosm-developers}
     attrs:
