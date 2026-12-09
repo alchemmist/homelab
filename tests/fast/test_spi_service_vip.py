@@ -1,4 +1,4 @@
-"""The native SPI RPC endpoint is the fixed Service, not Pod/public DNS/IP."""
+"""Pin Service identity separately from DNS-based SPI workflow transport."""
 
 import json
 import re
@@ -19,7 +19,7 @@ class SpiServiceVipTests(unittest.TestCase):
     ) -> None:
         """Require the VIP in values and only in the Service half of the worker chart."""
         values = (ROOT / "deploy/spi-triage/values.yaml").read_text()
-        assert re.search(r"(?m)^serviceClusterIP: 10\.43\.194\.185 ", values)
+        assert re.search(r"(?m)^serviceClusterIP: 10\.43\.194\.185$", values)
         worker = (ROOT / "charts/spi-triage/templates/worker.yaml").read_text()
         assert worker.count(".Values.serviceClusterIP") == VIP_TEMPLATE_REF_COUNT
         assert ".Values.serviceClusterIP" not in worker.split("kind: Service")[0]
@@ -27,11 +27,15 @@ class SpiServiceVipTests(unittest.TestCase):
     def test_five_native_stage_urls_no_post_retry(self) -> None:
         """Require five exact stage URLs and no HTTP Request retryOnFail."""
         w = json.loads((ROOT / "docs/n8n/spi/triage-workflow.json").read_text())
+        assert w == json.loads(
+            (ROOT / "services/spi/integrations/n8n/triage-workflow.json").read_text()
+        )
         found = []
         for n in w["nodes"]:
             if n["type"] == "n8n-nodes-base.httpRequest":
                 assert re.search(
-                    r"^http://10\.43\.194\.185:8080/(claim|match|collect|analyze|publish)$",
+                    r"^http://spi-triage\.automation\.svc\.cluster\.local:8080/"
+                    r"(claim|match|collect|analyze|publish)$",
                     n["parameters"]["url"],
                 )
                 assert not n.get("retryOnFail", False)
