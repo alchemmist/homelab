@@ -7,9 +7,9 @@ resources:
   - builder.yaml
 images:
   - name: harbor.socrat.alchemmist.xyz/kosm/controller
-    digest: sha256:79841c9244bc4344a36010148a1d84d9cfeaadbea8b0bbe272a1cfa83347e623
+    digest: sha256:881643f4db72a9f39ca654cd648cf7110e4d55edd7f4e4b4ad8f3c54c8f3337d
   - name: harbor.socrat.alchemmist.xyz/kosm/api
-    digest: sha256:2c27b3885a4b0d9d1ef1349a9ae87471e882d61728b9a675a9df4d37bc271f8e
+    digest: sha256:915d6f24bb85e9fb556d161a117c06f550d9b6057e9458c3414f16ad77e88496
 patches:
   - target:
       kind: Deployment
