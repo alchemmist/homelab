@@ -70,6 +70,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tests/test_nl_writer_capacity.py" = ["FBT001"]
 "tests/fast/test_nl_writer_scope.py" = ["FBT001"]
 
+# The NL writer timer test asserts that the workload's _coordinated_writer
+# dispatch is never reached on incomplete evidence; the private attribute is
+# the whole point of the assertion, so the access stays explicit here.
+"tests/test_nl_writer_timer.py" = ["SLF001"]
+
 # The writer-first-grant acceptance tests keep their boolean pairs
 # positional because pytest.mark.parametrize feeds the ids positionally
 # (same reviewed FBT contract as the spi-triage pairs).
