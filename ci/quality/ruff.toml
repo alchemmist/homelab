@@ -17,6 +17,14 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # render through datasource, proxy, persistence and scrape budgets; splitting it
 # would duplicate or cache render output across helper seams.
 "tests/medium/test_metrics_rescue.py" = ["PLR0915"]
+# The vm105 stateful-batch regression walks one genealogy per chart: pin the
+# historical render, overlay the reviewed post-handoff mutations in commit order,
+# then compare every document. The mutation chain is a single reviewed narrative
+# (each mutation names its owning revision and depends on the previous state),
+# and the render helper mirrors the underlying helm flags one-to-one, so carrying
+# that state across extracted seams would only re-hide the ordering the test
+# exists to assert.
+"tests/medium/test_vm105_stateful_batch.py" = ["C901", "PLR0912", "PLR0913", "PLR0915"]
 # tests/medium/test_closed_health_fleet.py and tests/tavrik_smb_smoke.py drive one long,
 # deliberately linear operator scenario against real rendered objects; extracting
 # helpers would only scatter the reviewed narrative. The SMB smoke is a manual
