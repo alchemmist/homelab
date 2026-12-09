@@ -47,7 +47,7 @@ PINS = {
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
     "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
     "cats": "d186471096f17ed57e9c5b656c26a9659c1e1cc24f3d59619f3e607f6ae5659c",
-    "open-webui": "7f1d5730265f9edf353a7503d1f475d8fb6239709e61d38aed1ad8eb1fb4e95d",
+    "open-webui": "222727d4d0fa051a19af81d6a1c416be3b44cfb2e0167939922e64c29c9993b1",
     "searxng": "61ace82b9edb1d80bef64255fc46b9178df04b6ab03e6dfd6241b0de0f9a6ef6",
     "schoolbot": "65f54105f2a2c9af5d8d6fa160ad4fbd053593fa38074cafb639b56b8a52c1f3",
 }
