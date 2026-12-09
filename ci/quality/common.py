@@ -462,7 +462,8 @@ MANIFEST_BINARIES = ("helm", "kube-linter", "kubeconform", "git")
 def missing_manifest_binaries(output: Path, missing: tuple[str, ...]) -> None:
     """Publish only names from the closed manifest tool inventory, never PATH or exception text."""
     if not missing or not set(missing).issubset(MANIFEST_BINARIES):
-        raise ValueError("Invalid missing manifest tool inventory")
+        message = "Invalid missing manifest tool inventory"
+        raise ValueError(message)
     _write_command_failure(output, "missing required binary: " + ", ".join(missing))
 
 
