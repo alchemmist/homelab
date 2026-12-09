@@ -121,10 +121,13 @@ def backup_direct_preimage(mode: str, text: str, original: bytes) -> None:
 
 
 def settle_endpoint(target: str, allowed_before: str) -> None:
-    """Set the peer endpoint and confirm the authenticated path settles."""
+    """Set the peer endpoint and confirm the authenticated path settles.
+
+    The symmetric authenticated path is established so peer
+    roaming cannot silently leave the far end pointing at the
+    previous transport.
+    """
     wg("set", "wg-socrat", "peer", PEER, "endpoint", target)
-    # Establish the symmetric authenticated path so peer roaming cannot
-    # silently leave the far end pointing at the previous transport.
     for _attempt in range(3):
         subprocess.run(
             ["ping", "-n", "-c", "10", "-i", "0.2", "-W", "1", "10.250.0.3"],

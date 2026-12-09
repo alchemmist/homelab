@@ -79,12 +79,16 @@ class ScannedSlot(Presentation):
         read_children: ReadChildren,
         pod_network: IPv4Network,
     ) -> bool:
-        """Scan the namespace now, then renew or revoke only this slot."""
-        """Begin before page one; a complete snapshot alone may confirm or revoke.
+        """Scan the namespace now, then renew or revoke only this slot.
 
-        The callbacks must perform new scoped reads, not return cached reports.
-        An interrupted read propagates after invalidating just its own ticket.
-        The lease of a prior success is neither refreshed nor reset on failure.
+        Begin before page one; a complete snapshot alone may
+        confirm or revoke. The callbacks must perform new
+        scoped reads, not return cached reports. An
+        interrupted read propagates after invalidating just its
+        own ticket. The lease of a prior success is neither
+        refreshed nor reset on failure; an abort after
+        completion is harmless and cannot cancel a newer
+        round.
         """
         ticket = self._lease.begin()
         try:
@@ -95,7 +99,6 @@ class ScannedSlot(Presentation):
             )
             return self._lease.complete(ticket, self.uid if _matches(self, snapshot) else None)
         finally:
-            # Harmless after completion; cannot cancel a newer round.
             self._lease.abort(ticket)
 
 
@@ -105,6 +108,7 @@ class NamespaceGate:
     Swap the whole table under the same lock used for request-side reads. A
     newer begin permanently supersedes an older round even if the newer scan
     subsequently fails. An interrupted scan never renews the current table.
+    A committed table is not proof that every slot is live.
     """
 
     def __init__(self, namespace: str, slots: tuple[Presentation, ...]) -> None:
@@ -150,7 +154,7 @@ class NamespaceGate:
                 if self._pending is not round_id:
                     return False
                 self._current = proposed
-                return True  # table committed, not proof every slot is live
+                return True
         finally:
             with self._lock:
                 if self._pending is round_id:

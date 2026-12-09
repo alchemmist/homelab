@@ -12,7 +12,15 @@ from ansible.module_utils.basic import AnsibleModule
 
 
 def main() -> None:
-    """Report success only when both the file and the manager are current."""
+    """Report success only when both the file and the manager are current.
+
+    Resolving the destination preserves the existing copy task's
+    follow semantics; a per-unit retry record is left before
+    publication so a failed or interrupted reload cannot look
+    converged on the next run just because the bytes match; and
+    after atomic_move (which applies directory defaults on creation)
+    ownership and mode are fixed to the reviewed values.
+    """
     module = AnsibleModule(
         argument_spec={
             "dest": {"type": "path", "required": True},
@@ -29,7 +37,7 @@ def main() -> None:
     try:
         gid = grp.getgrnam(module.params["group"]).gr_gid
         unit = Path(module.params["dest"])
-        dest = unit.resolve()  # Preserve the existing copy task's follow semantics.
+        dest = unit.resolve()
         pending = unit.with_name(f".{unit.name}.reload-pending")
         try:
             attrs = dest.stat()
@@ -46,8 +54,6 @@ def main() -> None:
             module.exit_json(**result)
         if module.check_mode:
             module.exit_json(changed=True)
-        # Leave a per-unit retry record before publication: a failed/interrupted
-        # reload must not look converged on the next run just because bytes match.
         pending.mkdir(mode=0o700, exist_ok=True)
         result["changed"] = True
         if install or metadata:
@@ -59,7 +65,6 @@ def main() -> None:
                 os.fchown(staged.fileno(), uid, gid)
                 os.fchmod(staged.fileno(), 0o644)
             module.atomic_move(staged.name, str(dest), keep_dest_attrs=False)
-            # atomic_move applies directory defaults on creation.
             os.chown(dest, uid, gid)
             dest.chmod(0o644)
         runtime = f"/run/user/{uid}"

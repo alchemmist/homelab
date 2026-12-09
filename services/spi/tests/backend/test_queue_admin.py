@@ -1,4 +1,9 @@
-"""Isolated temporary SQLite only. No live cancellation or model requests."""
+"""Isolated temporary SQLite only. No live cancellation or model requests.
+
+The pinned queue-contract budgets these tests exercise are module
+constants, and MAX_CANCEL_BATCH is the batch endpoint's own reviewed
+maximum, read from the loaded admin module.
+"""
 
 import hashlib
 import json
@@ -19,7 +24,6 @@ import test_triage as f
 from core import Failure, Store
 from queue_admin import QueueAdmin, authorized
 
-# Pinned queue-contract budgets exercised by these tests.
 TOKENS_PER_MINUTE_LIMIT = 30000
 FAILURE_BUDGET_SPENT = 3
 SEEDED_JOB_COUNT = 12
@@ -30,7 +34,6 @@ BULK_TOTAL_ROWS = 401
 BULK_SKIPPED_ROWS = 7
 HTTP_BODY_CAP = 512000
 
-# The batch endpoint's own reviewed maximum, read from the loaded admin module.
 MAX_CANCEL_BATCH = cast("int", vars(queue_admin)["MAX_CANCEL_BATCH"])
 
 
@@ -207,7 +210,11 @@ class QueueAdminTests(unittest.TestCase):
                     self.api.cancel({"job_id": self.key, "expected_updated": current["updated"]})
 
     def test_audit_failure_rolls_back_cancellation(self) -> None:
-        """An audit-trigger failure rolls the whole cancellation back."""
+        """An audit-trigger failure rolls the whole cancellation back.
+
+        An aborted audit insert surfaces as a database error mentioning
+        the fixture.
+        """
         postgres_url = cast("str | None", getattr(self.store, "pg_url", None))
         with self.store.db() as c:
             if postgres_url:
@@ -225,7 +232,6 @@ class QueueAdminTests(unittest.TestCase):
                     "queue_operator_actions BEGIN SELECT RAISE(ABORT,'blocked'); END"
                 )
         item = self.row()
-        # An aborted audit insert surfaces as a database error mentioning the fixture.
         with pytest.raises(Exception, match=r"blocked|fixture"):
             self.api.cancel({"job_id": self.key, "expected_updated": item["updated"]})
         assert self.store.get(self.key)["state"] == "queued"
@@ -396,10 +402,13 @@ class QueueAdminTests(unittest.TestCase):
             receipts = c.execute("SELECT count(*) FROM queue_operator_actions").fetchone()
             assert receipts is not None
             assert receipts[0] == BULK_CANCELLED
-        assert self.store.get(self.key)["state"] == "queued"  # unselected arrival untouched
+        assert self.store.get(self.key)["state"] == "queued"
 
     def test_bulk_skips_changed_owned_and_publication_rows_in_same_commit(self) -> None:
-        """Bulk cancel skips changed, owned, and publication rows within one commit."""
+        """Bulk cancel skips changed, owned, and publication rows within one commit.
+
+        Unselected arrivals stay untouched.
+        """
         self.store.claim()
         owner = self.store.owners.bind(self.key, "123", "durable-v1", "match", time.time())
         self.store.owners.defer(owner, "LLM_ADMISSION_DEFERRED", 61, time.time())
@@ -450,7 +459,6 @@ class QueueAdminTests(unittest.TestCase):
                     "CREATE TRIGGER block_batch_audit BEFORE INSERT ON queue_operator_actions "
                     "WHEN NEW.job_id='" + trigger_key + "' BEGIN SELECT RAISE(ABORT,'fixture'); END"
                 )
-        # A mid-batch audit abort surfaces as a database error mentioning the fixture.
         with pytest.raises(Exception, match=r"blocked|fixture"):
             self.api.cancel_batch({"items": batch})
         with self.store.db() as c:

@@ -26,6 +26,11 @@ def render(chart: str, release: str, namespace: str) -> list[dict]:
 
 
 def test_venice_api_has_dedicated_tokenless_service_account() -> None:
+    """Require a dedicated tokenless ServiceAccount for the venice API.
+
+    The application's required key/cookie inputs and readiness
+    contract stay intact.
+    """
     docs = render("charts/venice-api", "venice-api", "venice-review")
     resources = {(doc["kind"], doc["metadata"]["name"]): doc for doc in docs}
     service_account = resources[("ServiceAccount", "venice-api")]
@@ -35,7 +40,6 @@ def test_venice_api_has_dedicated_tokenless_service_account() -> None:
     assert pod["serviceAccountName"] == "venice-api"
     assert pod["automountServiceAccountToken"] is False
     assert all(doc["metadata"].get("namespace") == "venice-review" for doc in docs)
-    # Keep the application's required key/cookie inputs and readiness contract intact.
     app = pod["containers"][0]
     api_key = next(env for env in app["env"] if env["name"] == "API_KEY")
     assert api_key["valueFrom"]["secretKeyRef"] == {"name": "venice-api-env", "key": "API_KEY"}

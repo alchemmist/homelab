@@ -9,6 +9,7 @@ import tempfile
 from contextlib import closing
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NotRequired, TypedDict
 from urllib.parse import urlsplit
 
 HOSTNAME = "rancher.socrat.alchemmist.xyz"
@@ -25,16 +26,25 @@ DESIRED = {
 }
 
 
-def configure(db_path, check=False):
-    db_path = Path(db_path).resolve()
+class MonitorResult(TypedDict):
+    """Reconciliation outcome handed back to the operator as JSON."""
+
+    changed: bool
+    monitor_id: int
+    backup: NotRequired[str]
+
+
+def configure(db_path: "str | Path", *, check: bool = False) -> MonitorResult:
+    """Read (or migrate) the one Rancher monitor row to the pinned desired state."""
+    database = Path(db_path).resolve()
     mode = "ro" if check else "rw"
-    with closing(sqlite3.connect(f"{db_path.as_uri()}?mode={mode}", uri=True)) as connection:
+    with closing(sqlite3.connect(f"{database.as_uri()}?mode={mode}", uri=True)) as connection:
         connection.row_factory = sqlite3.Row
         columns = {row[1] for row in connection.execute("PRAGMA table_info(monitor)")}
         if not {"id", *DESIRED}.issubset(columns):
             message = "Unsupported monitor schema: required columns are missing"
             raise ValueError(message)
-        matches = []
+        matches: list[int] = []
         for row in connection.execute("SELECT id, url FROM monitor"):
             try:
                 hostname = urlsplit(row["url"] or "").hostname
@@ -51,10 +61,10 @@ def configure(db_path, check=False):
             f"SELECT {selection} FROM monitor WHERE id = ?", (monitor_id,)
         ).fetchone()
         changed = any(current[name] != value for name, value in DESIRED.items())
-        result = {"changed": changed, "monitor_id": monitor_id}
+        result: MonitorResult = {"changed": changed, "monitor_id": monitor_id}
         if check or not changed:
             return result
-        backup_dir = db_path.parent / "backups"
+        backup_dir = database.parent / "backups"
         backup_dir.mkdir(mode=0o700, exist_ok=True)
         backup_dir.chmod(0o700)
         timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%S%fZ")
@@ -80,12 +90,13 @@ def configure(db_path, check=False):
 
 
 def main() -> int:
+    """Reconcile the Rancher monitor and print the outcome as one JSON line."""
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", required=True)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     try:
-        result = configure(args.db, args.check)
+        result = configure(args.db, check=args.check)
     except (OSError, sqlite3.Error, ValueError) as error:
         print(str(error), file=sys.stderr)
         return 1

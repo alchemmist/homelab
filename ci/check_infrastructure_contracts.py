@@ -182,7 +182,10 @@ def _relay_hardening(root: Path, relay: _RelayContract) -> None:
 def _check_consumer(
     root: Path, route: _IssuerRoute, consumer: _IssuerConsumer, *, write: bool
 ) -> tuple[Path, str, tuple[int, int, str]] | None:
-    """Validate one registered consumer; return the scalar edit to be rendered."""
+    """Validate one registered consumer; return the scalar edit to be rendered.
+
+    The shared route must not accidentally redirect other hostnames.
+    """
     target = root / consumer["file"]
     if not target.resolve().is_relative_to(root.resolve()):
         msg = "Consumer escapes repository"
@@ -201,7 +204,6 @@ def _check_consumer(
     if len(matches) != 1:
         raise ValueError("Missing/duplicate issuer alias: " + consumer["file"])
     entry, node = matches[0]
-    # The shared route must not accidentally redirect other hostnames.
     if entry["hostnames"] != [route["hostname"]]:
         raise ValueError("Issuer alias scope widened: " + consumer["file"])
     ipaddress.ip_address(entry["ip"])
@@ -236,7 +238,12 @@ def _apply_renders(root: Path, pending: dict[Path, tuple[str, list[tuple[int, in
 
 
 def _issuer_aliases(root: Path, route: _IssuerRoute, *, write: bool) -> int:
-    """Validate (and optionally regenerate) registered issuer transport consumers."""
+    """Validate (and optionally regenerate) registered issuer transport consumers.
+
+    Every consumer is validated before any file is changed, so a
+    late scope error cannot leave a partly regenerated configuration
+    behind.
+    """
     ipaddress.ip_address(route["ip"])
     seen = set()
     pending: dict[Path, tuple[str, list[tuple[int, int, str]]]] = {}
@@ -246,8 +253,6 @@ def _issuer_aliases(root: Path, route: _IssuerRoute, *, write: bool) -> int:
             msg = "Duplicate registered consumer"
             raise ValueError(msg)
         seen.add(identity)
-        # Validate every consumer before changing any file. A late scope error
-        # must not leave a partly regenerated configuration behind.
         replacement = _check_consumer(root, route, consumer, write=write)
         if replacement is not None:
             target, text, edit = replacement

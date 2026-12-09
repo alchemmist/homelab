@@ -27,7 +27,12 @@ class InfrastructureContracts(unittest.TestCase):
         assert contract.check(ROOT) == 0
 
     def fixture(self, directory: str) -> Path:
-        """Copy every registered contract fixture into a temporary root."""
+        """Copy every registered contract fixture into a temporary root.
+
+        Legacy regeneration is exercised on synthetic consumers
+        only: production has no registered exceptions and it
+        must stay that way.
+        """
         root = Path(directory)
         c = json.loads((ROOT / "deploy/contracts/infrastructure.json").read_text())
         names = [
@@ -51,8 +56,6 @@ class InfrastructureContracts(unittest.TestCase):
             p = root / name
             p.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, p)
-        # Exercise legacy regeneration on synthetic consumers only. Production
-        # has no registered exceptions; it must stay that way.
         for name in ("fixture/first.yaml", "fixture/last.yaml"):
             path = root / name
             path.parent.mkdir(exist_ok=True)

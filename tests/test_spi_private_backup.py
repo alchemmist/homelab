@@ -74,7 +74,11 @@ class BackupDeadlineTests(unittest.TestCase):
     """Confirm backup failures correctly trigger their deadline kind."""
 
     def run_failure(self, kind: str) -> None:
-        """Exercise one deadline failure kind against a real child process."""
+        """Exercise one deadline failure kind against a real child process.
+
+        The child's stdout is deliberately never read before
+        exit, so it faces an actual full pipe.
+        """
         import time
 
         with tempfile.TemporaryDirectory() as d:
@@ -106,7 +110,6 @@ class BackupDeadlineTests(unittest.TestCase):
             try:
                 if kind == "broken":
                     child_stdout.close()
-                # Deliberately never read stdout before exit: actual full pipe.
                 status = proc.wait(timeout=4)
                 assert status != 0
                 assert time.monotonic() - started < MAX_READ_DEADLINE_SECONDS
@@ -137,8 +140,12 @@ class BackupDeadlineTests(unittest.TestCase):
         self.run_failure("open")
 
     def test_slow_integrity_deadline(self) -> None:
-        # Real subprocess and real SQLite VM; progress callback intentionally
-        # sleeps while integrity is running, not a mocked monotonic clock.
+        """Verify a slow integrity check against the deadline.
+
+        A real subprocess and a real SQLite VM run it; the
+        progress callback intentionally sleeps while integrity
+        is running, rather than mocking the monotonic clock.
+        """
         code = """import importlib.util,sqlite3,sys,time
 spec=importlib.util.spec_from_file_location('b',sys.argv[1]);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 original=sqlite3.connect

@@ -1,4 +1,8 @@
-"""Plain Chart.yaml appVersion scalars keep their version text."""
+"""Plain Chart.yaml appVersion scalars keep their version text.
+
+CHART_TEXT holds whole-file locks where only the appVersion
+quote style was allowed to change.
+"""
 
 from pathlib import Path
 
@@ -7,7 +11,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Whole-file locks. Only the appVersion quote style was allowed to change.
 CHART_TEXT = {
     "charts/open-terminal/Chart.yaml": (
         "---\napiVersion: v2\nname: open-terminal\nversion: 0.1.0\nappVersion: 0.17.22\n...\n"
@@ -34,12 +37,15 @@ CHART_TEXT = {
 
 
 def test_chart_app_versions_stay_plain_strings() -> None:
-    """Dotted appVersion values stay unquoted strings, byte-for-byte."""
+    """Dotted appVersion values stay unquoted strings, byte-for-byte.
+
+    For pyroscope the release is an independent owner input,
+    not a new format baseline; the original whole-file lock
+    stays for every other byte/field.
+    """
     for relative, expected in CHART_TEXT.items():
         text = (ROOT / relative).read_text(encoding="utf-8")
         if relative == "charts/pyroscope/Chart.yaml":
-            # Release is an independent owner input, not a new format baseline.
-            # Keep the original whole-file lock for every other byte/field.
             image = yaml.safe_load((ROOT / "charts/pyroscope/values.yaml").read_text())["image"]
             release = image.split("@", 1)[0].rsplit(":", 1)[1]
             assert yaml.safe_load(text)["appVersion"] == release

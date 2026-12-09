@@ -195,12 +195,15 @@ def _build_activation_plan(
 
 
 def _activate_policies(token: str, admin_id: str, plan: list[dict[str, object]]) -> list[str]:
-    """Create each reviewed policy once, journaling progress before continuing."""
+    """Create each reviewed policy once, journaling progress before continuing.
+
+    Each successful create is recorded before any subsequent
+    mutation.
+    """
     created = []
     for item in plan:
         response = cast("dict[str, object]", _api(token, "POST", "policies", item["body"]))
         created.append(cast("str", response["id"]))
-        # Record each successful create before any subsequent mutation.
         progress = ROOT / "internal-network-activation-progress.json"
         progress.write_text(json.dumps({"created_policy_ids": created}))
         progress.chmod(0o600)

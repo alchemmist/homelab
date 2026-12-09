@@ -2,6 +2,9 @@
 
 All OAuth client material remains in the private homelab-authentik cache and the
 Kubernetes argocd-secret. It is never written to stdout, Ansible output, or Git.
+The probe code runs in the Authentik server pod so the bootstrap
+token stays inside the pod environment and API traffic uses the
+cluster service, not public DNS/TLS.
 """
 
 from __future__ import annotations
@@ -24,8 +27,6 @@ STAGE: dict[str, str] = {"at": "startup"}
 APP_SLUG = "argocd"
 REDIRECT_URI = "https://argocd.socrat.alchemmist.xyz/auth/callback"
 
-# Runs in the Authentik server pod so the bootstrap token stays inside the pod
-# environment and API traffic uses the cluster service, not public DNS/TLS.
 PROBE_CODE = r"""import json, os, urllib.parse, urllib.request
 base="http://authentik-server.identity.svc/api/v3/"
 token=os.environ["AUTHENTIK_BOOTSTRAP_TOKEN"]
@@ -133,10 +134,13 @@ print(json.dumps({"ok":True,"changed":changed}))"""
 
 
 def run(args: list[str], *, input_text: str | None = None, check: bool = True) -> str:
-    """Run."""
+    """Run.
+
+    Never include subprocess output: it may contain authentication
+    material.
+    """
     result = subprocess.run(args, input=input_text, text=True, capture_output=True, check=False)
     if check and result.returncode:
-        # Never include subprocess output: it may contain authentication material.
         message = "secure OIDC reconciliation command failed"
         raise RuntimeError(message)
     return result.stdout.strip()

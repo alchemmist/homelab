@@ -12,6 +12,12 @@ because the resolver then could not pair a namespaced Service with namespace-fre
 objects in the same release. Same failure mode as ``deploy/wiki-runtime/chart``. So
 the load-bearing invariant here is *all or nothing*, and these tests pin that rather
 than a count.
+
+EXPECTED_KINDS counts every object the release renders, by kind, so a new
+object cannot dodge the namespace assertion by staying name-only.
+SELECTORLESS lists the two Services that legitimately have no selector and
+so stay invisible to any single-release linter (see
+test_selectorless_sync_services).
 """
 
 from pathlib import Path
@@ -26,8 +32,6 @@ ROOT = Path(__file__).resolve().parents[2]
 
 EXPECTED_NAMESPACE = "syncthing"
 
-# Every object the release renders, by kind. A new object has to be counted here, so
-# it cannot dodge the namespace assertion by staying name-only.
 EXPECTED_KINDS = {
     "ConfigMap": 2,
     "Deployment": 3,
@@ -37,8 +41,6 @@ EXPECTED_KINDS = {
     "Service": 5,
 }
 
-# The two Services that legitimately have no selector, and so stay invisible to any
-# single-release linter. See test_selectorless_sync_services.
 SELECTORLESS = ("syncthing-sync-0", "syncthing-sync-1")
 
 
@@ -101,14 +103,16 @@ def test_pinned_release_digest_covers_the_namespaced_object_set() -> None:
 
     Recomputed in this tree rather than carried over from a scratch checkout, because a
     pin derived elsewhere has already silently disagreed with the chart it claims.
+
+    The digest itself is not emitted, and neither is any object that
+    only gained a namespace line, so the reviewed route output cannot
+    depend on the pinning.
     """
     objects = _objects()
     assert all("namespace" in view(item["metadata"]) for item in objects)
     fragment = native_bundle.fragment(
         "syncthing", [dict(item) for item in objects], yaml.safe_load(CATALOG.read_text())
     )
-    # The digest itself is not emitted, and neither is any object that only gained a
-    # namespace line, so the reviewed route output cannot depend on the pinning.
     blob = str(fragment)
     assert native_bundle.PINS["syncthing"] not in blob
     for name in ("syncthing-oidc-bridge", "syncthing-basic-auth"):
@@ -127,9 +131,7 @@ def test_selectorless_sync_services_are_backed_by_matching_endpoints() -> None:
     """
     objects = _objects()
     services = {
-        _name(item): item
-        for item in _by_kind(objects, "Service")
-        if _name(item) in SELECTORLESS
+        _name(item): item for item in _by_kind(objects, "Service") if _name(item) in SELECTORLESS
     }
     assert set(services) == set(SELECTORLESS)
     endpoints = {_name(item): item for item in _by_kind(objects, "Endpoints")}

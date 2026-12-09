@@ -166,8 +166,11 @@ def run(mc: str, config: str, args: Sequence[str], stdin: bytes | None = None) -
 
 
 def validate_credentials(c: Credentials) -> None:
-    """Fail unless the parsed credentials match the private port-forward contract."""
-    # Use an operator port-forward, not a public root/admin endpoint.
+    """Fail unless the parsed credentials match the private port-forward contract.
+
+    An operator port-forward is required, never a public root/admin
+    endpoint.
+    """
     if c["endpoint"] != "http://127.0.0.1:19000":
         msg = "private port-forward required"
         raise ValueError(msg)
@@ -239,8 +242,11 @@ def verify_existing_users(
 
 
 def require_private_bucket(mc: Command) -> None:
-    """Verify the evidence bucket is absent of any anonymous access."""
-    # No anonymous policy is created. Verify it is private before granting credentials.
+    """Verify the evidence bucket is absent of any anonymous access.
+
+    No anonymous policy is created; the bucket is verified private
+    before any credentials are granted.
+    """
     anonymous = mc("anonymous", "get", "store/spi-evidence")
     if not anonymous or anonymous[0].get("permission") != "private":
         msg = "private bucket verification failed; stop"
@@ -250,7 +256,11 @@ def require_private_bucket(mc: Command) -> None:
 def attach_spi_users(
     mc: Command, names: set[str], accesses: dict[str, str], secrets: dict[str, str]
 ) -> None:
-    """Create the journaled users when absent and attach their prefix policy."""
+    """Create the journaled users when absent and attach their prefix policy.
+
+    Only the journaled users are attached, so creation is safe to
+    resume after an interruption.
+    """
     for role in ("reader", "writer"):
         if accesses[role] not in names:
             mc(
@@ -260,7 +270,6 @@ def attach_spi_users(
                 "store",
                 stdin=(accesses[role] + "\n" + secrets[role] + "\n").encode(),
             )
-        # Attach only our journaled users; safe to resume after interrupted creation.
         info = mc("admin", "user", "info", "store", accesses[role])[0]
         if not info.get("policyName"):
             mc(
@@ -275,7 +284,11 @@ def attach_spi_users(
 
 
 def main() -> None:
-    """Execute main."""
+    """Execute main.
+
+    Inventories must succeed before any mutation; a failure is never
+    interpreted as absence.
+    """
     p = argparse.ArgumentParser()
     p.add_argument("--credentials", type=Path, required=True)
     p.add_argument("--mc", required=True)
@@ -324,7 +337,6 @@ def main() -> None:
         def mc(*a: str, stdin: bytes | None = None) -> list[CommandRow]:
             return run(args.mc, tmp, list(a), stdin)
 
-        # Inventories must succeed before any mutation. No failure means 'absent'.
         users = mc("admin", "user", "list", "store")
         names = {r["accessKey"] for r in users}
         policies = mc("admin", "policy", "list", "store")

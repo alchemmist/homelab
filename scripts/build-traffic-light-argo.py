@@ -22,7 +22,17 @@ STATES = [
 
 
 def queries(*, include_root: bool = False) -> "tuple[str, list[tuple[str, str, str]], str]":
-    """Build the reviewed partition, per-state assertions and full strip query."""
+    """Build the reviewed partition, per-state assertions and full strip query.
+
+    Freshness gates discard old label sets lingering after a state
+    change in OTLP storage. The union is left-biased after aggregation
+    by name, so exactly one code per app survives. A partially stale
+    scrape must not silently become a smaller healthy total. One query
+    computes the partition once rather than five heavy copies on a
+    dashboard refreshing every 5s; numeric codes are display keys, not
+    severity scores. The per-state assertions are for isolated
+    per-category PromQL checks, not dashboard targets.
+    """
     selector = 'job="socrat-argocd"' + ("" if include_root else ',name!="root"')
     raw = f"argocd_app_info{{{selector}}}"
     newest = f"max by(name) (timestamp({raw}))"
@@ -30,7 +40,6 @@ def queries(*, include_root: bool = False) -> "tuple[str, list[tuple[str, str, s
     def latest(extra: str = "") -> str:
         """Return one freshness-gated metric expression for a label filter."""
         metric = f"argocd_app_info{{{selector}{',' + extra if extra else ''}}}"
-        # Discard old label sets lingering after a state change in OTLP storage.
         return (
             f"({metric} and (time() - timestamp({metric}) < 90) "
             f"and (timestamp({metric}) == on(name) group_left {newest}))"
@@ -42,7 +51,6 @@ def queries(*, include_root: bool = False) -> "tuple[str, list[tuple[str, str, s
         """Wrap one severity code with its freshest matching series maximum."""
         return f"({code} * max by(name) ({latest(extra)}))"
 
-    # Union is left-biased after aggregation by name: exactly one code per app.
     state_expr = (
         "("
         + " or ".join(
@@ -63,10 +71,7 @@ def queries(*, include_root: bool = False) -> "tuple[str, list[tuple[str, str, s
         '(max(up{job="socrat-argocd"} == 1 and '
         '(time() - timestamp(up{job="socrat-argocd"}) < 90)) == 1)'
     )
-    # A partially stale scrape must not silently become a smaller healthy total.
     complete = f"(count({apps}) == count(max by(name) ({raw})))"
-    # One query computes the partition once, rather than five heavy copies on a
-    # dashboard refreshing every5s. Numeric codes are display keys, not severity scores.
     counts = f'count_values("state", {state_expr})'
     zeros = [
         f'label_replace((0 * count({apps})), "state", "{code}", "", "")' for _, code, _ in STATES
@@ -74,7 +79,6 @@ def queries(*, include_root: bool = False) -> "tuple[str, list[tuple[str, str, s
     full_query = f"(({counts} or {' or '.join(zeros)}) and on() {gate}) and on() {complete}"
     result = []
     for name, code, color in STATES:
-        # Used for isolated per-category PromQL assertions, not dashboard targets.
         expr = (
             f'sum(({full_query}) and on(state) label_replace(vector(1), "state", "{code}", "", ""))'
         )
@@ -95,13 +99,17 @@ def application_query() -> str:
 
 
 def build() -> "dict[str, object]":
-    """Rebuild the dashboards strip panel while preserving owner geometry."""
+    """Rebuild the dashboards strip panel while preserving owner geometry.
+
+    Owner geometry is authoritative: the grid position snapshot is
+    restored verbatim.
+    """
     d = cast("dict[str, object]", copy.deepcopy(json.loads(SOURCE.read_text())))
     panels = cast("list[dict[str, object]]", d["panels"])
     panel = next(p for p in panels if p["id"] == PANEL_ID)
     field_config = cast("dict[str, object]", panel.get("fieldConfig", {}))
     had_overrides = "overrides" in field_config
-    grid = copy.deepcopy(panel["gridPos"])  # Owner geometry is authoritative.
+    grid = copy.deepcopy(panel["gridPos"])
     plugin_version = panel.get("pluginVersion")
     defaults = cast("dict[str, object]", field_config["defaults"])
     thresholds = copy.deepcopy(defaults.get("thresholds"))

@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """One fault-injection VM cycle. No production entrypoint or fallback to worker fencing."""
 
 import fcntl
@@ -8,62 +9,73 @@ import socket
 import sys
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING, ClassVar, cast, override
+
+if TYPE_CHECKING:
+    from contextlib import AbstractContextManager
 
 LAB = Path("/run/relay-timer-test")
 PUBLIC = "91.189.82.238"
+CHALLENGE_PORT = 31943
+WIRE_PORT = 32083
+WIRE_TIMEOUT_SECONDS = 3
+NONCE_BYTES = 32
+INTERRUPT_DEADLINE_SECONDS = 15
 
 
-def answer():
+def answer() -> None:
+    """Serve the HMAC echo challenge one Lima guest cycle listens to."""
     import socketserver
 
     class Challenge(socketserver.StreamRequestHandler):
-        timeout = 3
+        timeout: ClassVar[float | None] = 3.0
 
-        def handle(self):
-            nonce = self.rfile.read(32)
-            if len(nonce) == 32:
-                self.wfile.write(
-                    hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256")
-                )
+        @override
+        def handle(self) -> None:
+            nonce = self.rfile.read(NONCE_BYTES)
+            if len(nonce) == NONCE_BYTES:
+                self.wfile.write(hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256"))
 
     class Server(socketserver.ThreadingTCPServer):
         daemon_threads = True
         allow_reuse_address = True
 
-    with Server((PUBLIC, 31943), Challenge) as listener:
+    with Server((PUBLIC, CHALLENGE_PORT), Challenge) as listener:
         listener.serve_forever()
 
 
-def tick():
+def tick() -> None:
+    """Drive one staged voter-timer cycle on the isolated fault-injection VM."""
     sys.path.insert(0, "/tmp/cri-stage")
     import relay as r
     from voter_admission import exclusive
 
     class Cycle(r.Controller):
-        def _voter_tick(self):
+        def _voter_tick(self) -> None:
             from voter_cycle import advance
 
             advance(self, self.barrier, self.wire, self.native_pid, cooldown=12)
 
-        def barrier(self):
-            policy = self.config["direct_voter_gate"]
+        def barrier(self) -> "AbstractContextManager[None]":
+            policy = cast("dict[str, object]", self.config["direct_voter_gate"])
             return exclusive(
                 self.permit.with_name("admission.lock"),
                 (policy["device"], policy["inode"]),
             )
 
-        def wire(self):
-            nonce = secrets.token_bytes(32)
+        def wire(self) -> None:
+            nonce = secrets.token_bytes(NONCE_BYTES)
             with (
-                socket.create_connection((PUBLIC, 32083), 3) as sock,
+                socket.create_connection((PUBLIC, WIRE_PORT), WIRE_TIMEOUT_SECONDS) as sock,
                 sock.makefile("rb") as stream,
             ):
                 sock.sendall(nonce)
                 if not hmac.compare_digest(
-                    stream.read(32),
+                    stream.read(NONCE_BYTES),
                     hmac.digest((LAB / "secret").read_bytes(), nonce, "sha256"),
                 ):
-                    raise RuntimeError("challenge rejected")
+                    message = "challenge rejected"
+                    raise RuntimeError(message)
 
             if self.config.get("fixture_udp_witness") is True:
                 r.run(
@@ -80,28 +92,35 @@ def tick():
                 )
                 self.receipt("fixture-tunnels-verified", phase=self.state["mode"])
 
-        def _held_replacement(self, old):
+        @override
+        def _held_replacement(self, old: str) -> "dict[str, object]":
+            """Build the held replacement, honouring the interrupt markers.
+
+            In interrupt mode the run pauses after the actual
+            waiter proof, at the selected boundary.
+            """
             record = super()._held_replacement(old)
-            if (
-                self.state["mode"] == "native" and (LAB / "interrupt-held").is_file()
-            ) or (
+            if (self.state["mode"] == "native" and (LAB / "interrupt-held").is_file()) or (
                 self.state["mode"] == "voter-stopping-native"
                 and (LAB / "interrupt-stopped").is_file()
             ):
-                # Pause after the actual waiter proof, at the selected boundary.
                 (LAB / "held-ready").touch(exist_ok=False)
-                deadline = time.monotonic() + 15
-                while not (LAB / "held-release").exists():
+                deadline = time.monotonic() + INTERRUPT_DEADLINE_SECONDS
+                released = False
+                while not released:
                     if time.monotonic() >= deadline:
-                        raise RuntimeError("fault harness deadline")
+                        message = "fault harness deadline"
+                        raise RuntimeError(message)
                     time.sleep(0.05)
+                    released = (LAB / "held-release").exists()
             return record
 
-        def native_pid(self):
+        def native_pid(self) -> str:
+            """Return the host PID receipt the staged advance treats opaquely."""
             from voter_cycle import native_owner
 
             return native_owner(
-                self.config["direct_voter_gate"],
+                cast("dict[str, object]", self.config["direct_voter_gate"]),
                 "/run/cri-xray/app/bin/xray-linux-arm64",
                 PUBLIC,
             )
@@ -118,7 +137,8 @@ def tick():
 
 if __name__ == "__main__":
     if socket.gethostname() != "lima-ingress-cni-evening" or os.geteuid() != 0:
-        raise RuntimeError("isolated Lima root required")
+        message = "isolated Lima root required"
+        raise RuntimeError(message)
     if sys.argv[1:] == ["answer"]:
         answer()
     elif not sys.argv[1:]:

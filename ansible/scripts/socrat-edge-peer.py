@@ -98,7 +98,12 @@ def _require_runtime_peers(
 
 
 def main() -> None:
-    """Execute main."""
+    """Execute the reviewed edge peer repair rules.
+
+    A historical restricted admin-client ACL used .8 even though
+    its WG peer was retired; that ACL is never removed and no
+    server identity is granted to a client.
+    """
     os.umask(0o077)
     config = Path("/etc/wireguard/wg-socrat.conf")
     old = config.read_bytes()
@@ -110,8 +115,6 @@ def main() -> None:
         old, target=target, legacy_target=legacy_target, legacy_owned=legacy_owned
     )
 
-    # A historical restricted admin-client ACL used .8 even though its WG peer
-    # was retired. Do not remove that ACL or grant a server identity to a client.
     acl = Path("/usr/local/libexec/wg-socrat-admin-firewall")
     if acl.exists():
         _require_reserved_acl(acl)

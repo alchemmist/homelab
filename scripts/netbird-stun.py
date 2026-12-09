@@ -3,6 +3,8 @@
 
 No apply, secret, TURN allocation, firewall or VPN mutation.
 Host networking avoids kube-proxy externalIPs local-origin SNAT.
+The official binary carries the NET_BIND_SERVICE file capability;
+its bounding bit is retained even though 3478 is unprivileged.
 """
 
 import argparse
@@ -85,8 +87,6 @@ def manifests():
                                 "securityContext": {
                                     "allowPrivilegeEscalation": False,
                                     "readOnlyRootFilesystem": True,
-                                    # Official binary carries this file capability; retain
-                                    # its bounding bit even though 3478 is unprivileged.
                                     "capabilities": {
                                         "drop": ["ALL"],
                                         "add": ["NET_BIND_SERVICE"],

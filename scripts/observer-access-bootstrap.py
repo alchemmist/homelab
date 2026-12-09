@@ -5,6 +5,7 @@ Run on socrat-0 after reviewed Argo RBAC activation. Default audits only.
 Private credential JSON: authentikToken and either harborJobserviceSecret or
 harborUsername + harborPassword (explicit native machine vs admin mode).
 Kubernetes uses the existing local k3s admin certificate, never a copied token.
+A full fresh read before the first mutation always protects the approval scope.
 """
 
 import argparse
@@ -52,9 +53,12 @@ def private(*, path: Path, directory: bool = False, owner_uid: int | None = None
 
 
 def readiness_directory(path: Path) -> None:
-    """Check the readiness directory, allowing its foundation owner when running as root."""
-    # Foundation is deployed into the existing alchemmist-owned 0700 cache.
-    # Keep strict caller ownership everywhere else; do not chown that directory.
+    """Check the readiness directory, allowing its foundation owner when running as root.
+
+    The foundation is deployed into the existing alchemmist-owned
+    0700 cache; strict caller ownership is kept everywhere else and
+    that directory is never chowned.
+    """
     owner_uid = None
     if os.geteuid() == 0 and path == Path("/home/alchemmist/.cache/homelab-authentik"):
         owner_uid = pwd.getpwnam("alchemmist").pw_uid
@@ -315,9 +319,12 @@ def snapshot(client: Client, policy: dict[str, object]) -> dict[str, object]:
 
 
 def normalized(value: object) -> object:
-    """Remove volatile media URL fields recursively before hashing the snapshot."""
+    """Remove volatile media URL fields recursively before hashing the snapshot.
+
+    Computed signed media URLs do not define group membership or
+    access.
+    """
     if isinstance(value, dict):
-        # Computed signed media URLs do not define group membership or access.
         return {k: normalized(v) for k, v in value.items() if k != "meta_icon_url"}
     if isinstance(value, list):
         return [normalized(v) for v in value]
@@ -407,7 +414,6 @@ def main() -> None:
             )
             return
         planner.require(args.approve_plan_hash == approved, "Fresh reviewed plan hash required")
-        # Full fresh read before the first mutation protects the approval scope.
         fresh = snapshot(client, policy)
         planner.require(
             digest(fresh, policy, planner.build(fresh, policy)) == approved,

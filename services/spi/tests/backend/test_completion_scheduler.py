@@ -1,4 +1,9 @@
-"""Synthetic clocks/transports only; no live queue or inference."""
+"""Synthetic clocks/transports only; no live queue or inference.
+
+Wake/expiry windows and fill levels are pinned by these
+scheduler tests. Restart retains ledger and policy; a lost
+active request expires at the pinned tick.
+"""
 
 import tempfile
 import unittest
@@ -10,7 +15,6 @@ import test_triage as f
 from core import Failure, Store, digest
 from service import Engine
 
-# Wake/expiry windows and fill levels pinned by these scheduler tests.
 MAX_JITTER_SECONDS = 3
 LEDGER_FILL_TOKENS = 29929
 ANALYSIS_RESERVE_TOKENS = 28931
@@ -75,7 +79,7 @@ class CompletionSchedulerTests(unittest.TestCase):
         self.s.finish_llm(reservation)
         with patch("core.random.uniform", return_value=jitter):
             self.s.fail(key, "LLM_ADMISSION_DEFERRED", retry_after=61)
-        self.s = Store(self.s.path)  # restart retains ledger and policy
+        self.s = Store(self.s.path)
         for t in range(101, 161 + jitter):
             self.now = t
             self.add("arrival-" + str(t))
@@ -141,7 +145,7 @@ class CompletionSchedulerTests(unittest.TestCase):
         """Abandoned ledgers wake bounded and expire without blocking claims."""
         self.add("match")
         self.add("analysis", 2, "retry", 764, "LLM_ADMISSION_DEFERRED")
-        self.s.reserve_llm(MINUTE_TOKEN_LIMIT)  # lost on restart, expires at 761
+        self.s.reserve_llm(MINUTE_TOKEN_LIMIT)
         self.s = Store(self.s.path)
         self.now = 761
         assert self.s.reserve_dispatch() == (None, 764)

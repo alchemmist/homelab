@@ -1,5 +1,23 @@
 #!/usr/bin/env python3
-"""Offline-only NetBird pilot compiler. Never applies resources or calls production APIs."""
+"""Offline-only NetBird pilot compiler. Never applies resources or calls production APIs.
+
+A Document is a decoded input document or rendered Kubernetes object. The pilot
+only ever reads inputs and builds outputs; nothing here mutates a document in
+place. ROOT anchors the locked inputs (deploy/netbird/images.lock.json) but no
+rendered artifacts: every command writes its manifests into a fresh --out
+directory outside the Git worktree.
+
+The review-gate sets below shrink as the apply grows: REVIEWS is the full
+router-aware publication schema, CONTROL_REVIEWS drops router placement and the
+endpoint allowlist because a control-plane-only apply does not need them, and
+INTERNAL_REVIEWS keeps only what the first apply consumes since it publishes no
+DNS, STUN, or Ingress. The remaining module constants are reviewed bounds used
+by the compiler's validation rules. GRPC_PREFIXES name the v0.82.0 combined
+handler's native gRPC (HTTP/2) services; clients also use exact WebSocket paths.
+DENY_PREFIXES keep setup, public invite acceptance, and local authentication
+blocked at the edge — the exact authenticated GET invite list is dashboard
+metadata, not signup.
+"""
 
 from __future__ import annotations
 
@@ -20,10 +38,7 @@ if TYPE_CHECKING:
 
 import yaml
 
-# A decoded input document or rendered Kubernetes object. The pilot only ever
-# reads inputs and builds outputs; nothing here mutates a document in place.
 Document = dict[str, object]
-# Where the compiler writes its rendered manifests.
 ROOT = Path(__file__).resolve().parents[1]
 LOCK = ROOT / "deploy/netbird/images.lock.json"
 REVIEWS = {
@@ -39,7 +54,6 @@ REVIEWS = {
     "existing_node_router_mode_reviewed",
     "authentik_groups_claim_verified",
 }
-# Control-plane apply does not require router placement or an endpoint allowlist.
 CONTROL_REVIEWS = {
     "dns_tls_public_before_vpn",
     "stun_udp_3478_to_nodeport",
@@ -47,11 +61,9 @@ CONTROL_REVIEWS = {
     "storage_locality_reviewed",
     "management_node_reviewed",
 }
-# First apply does not publish DNS, STUN, or Ingress.
 INTERNAL_REVIEWS = {"storage_locality_reviewed", "management_node_reviewed"}
 NS = "netbird-pilot"
 EDGE = "netbird-edge"
-# Reviewed bounds used by the compiler's validation rules.
 FQDN_MAX_LENGTH = 254
 STUN_NODE_PORT_MIN = 30000
 STUN_NODE_PORT_MAX = 32767
@@ -65,10 +77,7 @@ PORT_FORWARD_SOURCES_MAX = 8
 SECRET_BYTE_LENGTH = 32
 DISTINCT_SECRET_COUNT = 3
 IPV4 = 4
-# v0.82.0 combined handler: native gRPC is HTTP/2; clients also use exact WebSocket paths.
 GRPC_PREFIXES = ("/management.ManagementService/", "/signalexchange.SignalExchange/")
-# Setup/public invite acceptance/local authentication stay blocked at the edge.
-# The exact authenticated GET invite list is dashboard metadata, not signup.
 DENY_PREFIXES = (
     "/api/setup",
     "/api/users/invites",
@@ -120,7 +129,13 @@ def existing_node_host(value: object) -> bool:
 
 
 def validate(c: object) -> Document:
-    """Validate the full pilot inputs document against the compiler schema."""
+    """Validate the full pilot inputs document against the compiler schema.
+
+    The overlay CIDR is bounded to IPv4 by the require() guard before use;
+    ipaddress.ip_network() itself returns either family, and require() is opaque to
+    mypy so the guard cannot narrow that union — subnet_of() needs a concrete
+    IPv4 receiver, hence the casts below.
+    """
     expected = {
         "schema_version",
         "management_fqdn",
@@ -151,15 +166,11 @@ def validate(c: object) -> Document:
         and STUN_NODE_PORT_MIN <= doc["stun_node_port"] <= STUN_NODE_PORT_MAX,
         "stun_node_port: reviewed free UDP NodePort required",
     )
-    # validate() bounds this to IPv4 before use; ip_network() itself returns
-    # either family, so the IPv4 narrowing is recorded for the type checker.
     overlay = ipaddress.ip_network(cast("str", doc["overlay_cidr"]), strict=True)
     require(
         overlay.version == IPV4 and OVERLAY_MIN_PREFIX <= overlay.prefixlen <= OVERLAY_MAX_PREFIX,
         "overlay_cidr: dedicated IPv4 /16 through /24 required",
     )
-    # `require()` is opaque to mypy, so the guard above cannot narrow the union that
-    # ipaddress.ip_network() returns; subnet_of() needs a concrete IPv4 receiver.
     overlay_network = cast("ipaddress.IPv4Network", overlay)
     for protected in [
         "10.250.0.0/24",
@@ -334,7 +345,8 @@ def server_config(c: Document, secrets: dict[str, str], auth_mode: str = "bootst
     auth.owner is intentionally absent: that field is stored as a bcrypt hash, not a
     password, and a configured local owner would remain a password login.
     localAuthDisabled cannot be true on the first boot: embedded Dex refuses to start
-    unless a non-local connector already exists.
+    unless a non-local connector already exists. The authStore file is a relative
+    path because buildEmbeddedIdPConfig joins it to dataDir.
     """
     require(auth_mode in ("bootstrap", "idp-only"), "auth mode invalid")
     management_host = c["management_fqdn"]
@@ -365,7 +377,6 @@ def server_config(c: Document, secrets: dict[str, str], auth_mode: str = "bootst
                 "cliRedirectURIs": ["http://localhost:53000/"],
             },
             "store": {"engine": "sqlite", "encryptionKey": secrets["NB_STORE_KEY"]},
-            # Relative auth DB path is joined to dataDir by buildEmbeddedIdPConfig.
             "authStore": {"engine": "sqlite3", "file": "idp.db"},
         }
     }
@@ -470,6 +481,11 @@ def manifests(
 
     Edge publication adds the STUN NodePort and the netbird-edge Ingress later.
     The runtime secret stays in netbird-pilot and is not added to the Traefik watch list.
+    For the server container the liveness probe is a plain TCP health socket: the
+    combined v0.82.0 image never calls relay Server.Listen, so its generic relay
+    checker permanently sees no listeners; discovery readiness exercises the
+    actual management + embedded IdP endpoints instead, and relay/STUN health
+    requires separate end-to-end acceptance before VPN use.
     """
     require(publication in ("internal", "edge"), "publication invalid")
 
@@ -550,10 +566,6 @@ def manifests(
                     "initialDelaySeconds": 5,
                     "periodSeconds": 10,
                 },
-                # Combined v0.82.0 never calls relay Server.Listen: its generic
-                # relay checker permanently sees no listeners. Discovery tests actual
-                # management + embedded IdP readiness, NOT relay/STUN health. Those
-                # require separate end-to-end acceptance before VPN use.
                 livenessProbe={
                     "tcpSocket": {"port": HEALTH_PORT},
                     "initialDelaySeconds": 20,
@@ -657,7 +669,12 @@ def manifests(
 
 
 def forwarder_files(_c: Document) -> dict[str, str]:
-    """In-namespace proxy. ipAllowList uses the socket address, not X-Forwarded-For."""
+    """In-namespace proxy. ipAllowList uses the socket address, not X-Forwarded-For.
+
+    The deny rule blocks /api/setup and its descendants without a prefix
+    collision; /api/setup-keys is an authenticated management API, not initial
+    signup, so it is not part of DENY_PREFIXES.
+    """
     server = "server." + NS + ".svc.cluster.local:80"
     dashboard = "dashboard." + NS + ".svc.cluster.local:80"
     static = {
@@ -676,8 +693,6 @@ def forwarder_files(_c: Document) -> dict[str, str]:
         "ping": {"entryPoint": "ping"},
         "log": {"level": "INFO"},
     }
-    # /api/setup-keys is an authenticated management API, not initial signup.
-    # Deny the setup route and descendants without a prefix collision.
     deny = " || ".join(
         "Path(`/api/setup`) || PathPrefix(`/api/setup/`)"
         if path == "/api/setup"
@@ -778,7 +793,15 @@ def forwarder_files(_c: Document) -> dict[str, str]:
 
 
 def edge_manifests(c: Document) -> list[Document]:
-    """Build the netbird-edge manifests: ConfigMap, Deployment, Services, and Ingresses."""
+    """Build the netbird-edge manifests: ConfigMap, Deployment, Services, and Ingresses.
+
+    Traefik reads the backend scheme from Service annotations, not Ingress
+    annotations, so the separate edge-forwarder-grpc Service keeps REST and
+    WebSocket on HTTP/1.1 while preserving native gRPC bidirectional streams
+    (Signal sends response headers before any request DATA). WebSocket and REST
+    stay on the lower-priority edge-forwarder ingress; native gRPC gets its own
+    higher-priority h2c ingress.
+    """
     files = forwarder_files(c)
     labels = {"app": "netbird-edge-forwarder"}
     docs = [obj_edge("ConfigMap", "edge-forwarder", data=files)]
@@ -839,9 +862,6 @@ def edge_manifests(c: Document) -> list[Document]:
             },
         )
     )
-    # Traefik reads backend scheme from Service annotations, NOT Ingress annotations.
-    # A separate Service keeps REST/WebSocket HTTP/1.1 while preserving native gRPC
-    # bidirectional streams (Signal sends response headers before any request DATA).
     grpc_service = obj_edge(
         "Service",
         "edge-forwarder-grpc",
@@ -854,7 +874,6 @@ def edge_manifests(c: Document) -> list[Document]:
         "traefik.ingress.kubernetes.io/service.serversscheme": "h2c"
     }
     docs.append(grpc_service)
-    # WebSocket and REST stay on HTTP/1.1. Native gRPC is a separate higher-priority h2c ingress.
     docs.append(
         ingress(
             c,
@@ -1160,8 +1179,11 @@ def access_requests(c: Document, bindings: Document, snapshot: Document) -> list
 
 
 def dump(path: Path, value: object, *, yaml_format: bool = False, private: bool = False) -> None:
-    """Write one value as YAML or JSON, refusing to overwrite existing files."""
-    # No overwrites or symlink following; runtime output must be on a protected local tmpfs.
+    """Write one value as YAML or JSON, refusing to overwrite existing files.
+
+    Creation is O_CREAT | O_EXCL with no symlink following, so runtime output
+    must land on a protected local tmpfs.
+    """
     flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY
     fd = os.open(path, flags, 0o600 if private else 0o644)
     with os.fdopen(fd, "w") as f:
@@ -1181,8 +1203,11 @@ def render_control_plane(c: Document, out: Path, port_forward_cidrs: Sequence[st
 
 
 def render(c: Document, out: Path) -> None:
-    """Write the edge manifests and derived artifacts into a fresh output directory."""
-    # Host-router generation is a separate artifact. router_compose stays the old interface.
+    """Write the edge manifests and derived artifacts into a fresh output directory.
+
+    Host-router generation is a separate artifact; router_compose keeps the old
+    interface for the SSH routing peer only.
+    """
     require(
         not any(existing_node_host(p["host"]) for p in cast("list[Document]", c["routing_peers"])),
         "existing-node router artifacts are generated separately; "
@@ -1264,7 +1289,11 @@ def verify_images() -> None:
 
 
 def main() -> None:
-    """Parse argv, run the selected compiler command, and emit the local artifact reports."""
+    """Parse argv, run the selected compiler command, and emit the local artifact reports.
+
+    The __main__ error handler never includes input values, server responses, or
+    environment secrets in error output.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "command",
@@ -1364,7 +1393,6 @@ if __name__ == "__main__":
     try:
         main()
     except (ValueError, KeyError, TypeError, OSError) as exc:
-        # Never include input values, server responses or environment secrets in errors.
         print(
             "BLOCKED: " + (str(exc) if isinstance(exc, ValueError) else type(exc).__name__),
             file=sys.stderr,

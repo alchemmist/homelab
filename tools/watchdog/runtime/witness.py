@@ -14,8 +14,11 @@ WITNESS_TLS_PORT = 443
 
 
 def probe() -> bool:
-    """Run the dedicated witness probe and report whether the tunnel answers."""
-    # Provisioned ONLY on the independent witness. Never use a customer's account.
+    """Run the dedicated witness probe and report whether the tunnel answers.
+
+    The credential is provisioned only on the independent
+    witness; a customer's account is never used.
+    """
     cfg = json.loads(Path("/etc/homelab-vpn-witness/client.json").read_text())
     (upstream,) = cfg["outbounds"]
     (server,) = upstream["settings"]["servers"]

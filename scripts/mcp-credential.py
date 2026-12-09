@@ -16,8 +16,11 @@ FILES = {
 
 
 def read_private(path: Path) -> str:
-    """Read a current-user-owned mode-0600 secret file without symlink races."""
-    # O_NOFOLLOW + fstat avoids a symlink/permission race for the secret file.
+    """Read a current-user-owned mode-0600 secret file without symlink races.
+
+    O_NOFOLLOW plus fstat avoids a symlink or permission race for
+    the secret file.
+    """
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
     with os.fdopen(fd) as stream:
         st = os.fstat(stream.fileno())

@@ -16,7 +16,11 @@ CHART = Path(__file__).resolve().parents[2] / "deploy/public-web/file-runtime"
 
 
 def render(site: str, *, allow_frontend: bool = False) -> str:
-    """Compile reviewed manifests without contacting a cluster."""
+    """Compile reviewed manifests without contacting a cluster.
+
+    Isolation policies are emitted before the workload for
+    first-time consumers.
+    """
     node = SITES[site]
     namespace = f"public-file-fixture-monori-{site}"
     routes = compose(
@@ -73,7 +77,6 @@ def render(site: str, *, allow_frontend: bool = False) -> str:
     if expected:
         message = "unexpected fixture resource"
         raise ValueError(message)
-    # Emit isolation policies before the workload for first-time consumers.
     checked.sort(
         key=lambda doc: {
             "NetworkPolicy": 0,

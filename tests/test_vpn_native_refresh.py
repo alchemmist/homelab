@@ -1,11 +1,14 @@
-"""Source contracts for staged native VPN image refresh and isolated promotion."""
+"""Source contracts for staged native VPN image refresh and isolated promotion.
+
+Intent and accepted receipts each fsync the receipt parent
+directory.
+"""
 
 from pathlib import Path
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# Intent and accepted receipts each fsync the receipt parent directory.
 RECEIPT_PARENT_DIRECTORY_OPENS = 2
 
 

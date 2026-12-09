@@ -61,7 +61,11 @@ class SafeNginxLoggingTests(unittest.TestCase):
                     assert "access_log /dev/stdout safe_json;" in config
 
     def test_private_gateway_renders_declared_resource_budget(self) -> None:
-        """The gateway Pod uses its chart's declared requests and limits."""
+        """The gateway Pod uses its chart's declared requests and limits.
+
+        The listener remains on the node's existing
+        address/ports.
+        """
         gateway = next(
             doc for doc in self.render("private-gateway") if doc and doc.get("kind") == "DaemonSet"
         )
@@ -70,14 +74,16 @@ class SafeNginxLoggingTests(unittest.TestCase):
             "requests": {"cpu": "50m", "memory": "128Mi"},
             "limits": {"memory": "512Mi"},
         }
-        # Listener remains on the node's existing address/ports.
         assert gateway["spec"]["template"]["spec"]["hostNetwork"] is True
         assert container["ports"][0]["containerPort"] == 18443
 
     def test_real_nginx_http_syntax(self) -> None:
-        """The rendered logging directives pass real nginx syntax checks."""
-        # Extract exact rendered logging directives; TLS/listen/upstream resources
-        # in full gateway configs depend on deployment-only IPs and secrets.
+        """The rendered logging directives pass real nginx syntax checks.
+
+        Exact rendered logging directives are extracted;
+        TLS/listen/upstream resources in full gateway configs
+        depend on deployment-only IPs and secrets.
+        """
         for chart in CHARTS:
             configs: list[str] = []
             for doc in self.render(chart):

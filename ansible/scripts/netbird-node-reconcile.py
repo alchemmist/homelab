@@ -204,7 +204,12 @@ def manifests(
     enrollment: bool = False,
     kernel_only: bool = False,
 ) -> Docs:
-    """Render the node Deployment and Service manifests for a reviewed host."""
+    """Render the node Deployment and Service manifests for a reviewed host.
+
+    In kernel-only mode a fresh Docker entrypoint would start an
+    interactive SSO `up` and race the one-off controller enrollment,
+    so only the service daemon runs.
+    """
     require(re.fullmatch(r"socrat-[0-9]+", host), "invalid node")
     name = "machine-" + host
     labels: Doc = {"app": name}
@@ -244,8 +249,6 @@ def manifests(
         ],
     }
     if kernel_only:
-        # A fresh Docker entrypoint starts an interactive SSO `up` and races
-        # the one-off controller enrollment. Run only the service daemon.
         container["command"] = ["netbird"]
         container["args"] = ["service", "run"]
         container["volumeMounts"] = [
@@ -549,8 +552,11 @@ class Runtime:
         )
 
     def restart_without_key(self, host: str, deployment: Doc) -> None:
-        # Operational acceptance restart only: never edit/create a workload spec.
-        """Restart the deployment pod so the node key is never persisted."""
+        """Restart the deployment pod so the node key is never persisted.
+
+        Operational acceptance restart only: never edit or create a
+        workload spec.
+        """
         pods = members(
             as_doc(
                 json.loads(
@@ -643,7 +649,12 @@ class Runtime:
     def enroll_argocd_agent(
         self, host: str, node: Doc, deployment: Doc, pvc: Doc
     ) -> tuple[Doc, Doc] | None:
-        """Enroll the node and record ownership before any restart."""
+        """Enroll the node and record ownership before any restart.
+
+        The setup key is passed over the authenticated exec stdin
+        stream, never argv, env, Git or a Secret: v0.82 reads
+        --setup-key-file using os.ReadFile, so /dev/stdin works.
+        """
         self.require_argocd(deployment)
         self.require_argocd(pvc)
         peers = as_docs(self.api("GET", "peers"))
@@ -702,8 +713,6 @@ class Runtime:
         state_nodes[host]["setup_key_id"] = key["id"]
         self.save()
         try:
-            # v0.82 reads --setup-key-file using os.ReadFile. Send bytes over the
-            # authenticated exec stdin stream, never argv, env, Git or a Secret.
             self.kub(
                 [
                     "-n",
@@ -1053,9 +1062,12 @@ class Runtime:
         )
 
     def _verify_mesh_ping(self, host: str, peer: Doc) -> None:
-        """Ping every Ready inventory node when this peer is not yet admitted."""
+        """Ping every Ready inventory node when this peer is not yet admitted.
+
+        Only Ready targets are required, so an offline node is not
+        mistaken for a broken mesh.
+        """
         nodes = members(json.loads(self.kub(["get", "nodes", "-o", "json"])), "items")
-        # Only Ready targets are required: an offline node is not mistaken for a broken mesh.
         ready = {
             as_str(member(node, "metadata")["name"], "node name")
             for node in nodes

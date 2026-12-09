@@ -50,8 +50,11 @@ def _mappings(value: object) -> list[dict[str, object]]:
 
 
 def query(selector: str, window: int) -> str:
-    """Build one bounded Loki metadata aggregation for the reviewed labels."""
-    # Extract structured metadata before aggregation, without returning any log lines.
+    """Build one bounded Loki metadata aggregation for the reviewed labels.
+
+    Structured metadata is extracted before aggregation, without
+    returning any log lines.
+    """
     label_format = (
         ' | label_format audit_pod="{{.k8s_pod_name}}", '
         'audit_container="{{.k8s_container_name}}", '
@@ -96,7 +99,11 @@ def validate(document: object) -> list[Observation]:
 def inventory(
     pods: object, workloads: object, hosts: list[dict[str, object]]
 ) -> list[dict[str, object]]:
-    """Assemble the full coverage denominator from pods, controllers and hosts."""
+    """Assemble the full coverage denominator from pods, controllers and hosts.
+
+    Controllers without pods must not disappear from the coverage
+    denominator.
+    """
     sources: list[dict[str, object]] = []
     for pod in _mappings(_mapping(pods).get("items", [])):
         meta, spec = _mapping(pod["metadata"]), _mapping(pod["spec"])
@@ -114,7 +121,6 @@ def inventory(
                 }
                 for container in _mappings(spec.get(kind, []))
             )
-    # Controllers without pods must not disappear from the coverage denominator.
     sources.extend(
         {
             "kind": "workload",
@@ -174,13 +180,16 @@ def host_registry(snapshots: object) -> list[dict[str, object]]:
 
 
 def canonical_identity(source: dict[str, object], labels: dict[str, object]) -> bool:
-    """Decide whether one observed point carries its canonical identity labels."""
+    """Decide whether one observed point carries its canonical identity labels.
+
+    Host unit attribution may use either structured systemd_unit or a
+    legacy service_name.
+    """
     required: tuple[str, ...] = ("host_name", "service_name")
     if source["kind"] == "container":
         required += ("k8s_namespace_name", "audit_pod", "audit_container")
     elif source["kind"] != "host":
         return False
-    # Host unit attribution may use structured systemd_unit or legacy service_name.
     return (
         matches(source, labels)
         and all(labels.get(k) for k in required)
@@ -212,7 +221,11 @@ def assess(
     recent: list[Observation],
     hour: list[Observation],
 ) -> list[dict[str, object]]:
-    """Classify every source against fresh and one-hour observation windows."""
+    """Classify every source against fresh and one-hour observation windows.
+
+    No logs cannot prove silence, absence, or a broken collector, so
+    workloads map to "exists" in that case.
+    """
     rows = []
     for source in sources:
         fresh = [p for p in recent if p["count"] > 0 and matches(source, p["labels"])]
@@ -231,7 +244,6 @@ def assess(
             if fresh
             else ("silent" if source.get("emission") == "silent" else "unknown")
         )
-        # No logs cannot prove silence, absence, or a broken collector.
         if source["kind"] == "workload":
             row["status"] = "exists"
         rows.append(row)
@@ -272,7 +284,13 @@ def fetch(base: str, context: ssl.SSLContext, selector: str, window: int) -> lis
 
 
 def main() -> None:
-    """Run the metadata-only acceptance and write its gate report."""
+    """Run the metadata-only acceptance and write its gate report.
+
+    Exactly four bounded queries are issued, at most two concurrent,
+    with no retries. On failure, exception text, HTTP errors and
+    kubectl stderr may contain sensitive data, so the process exits
+    without emitting any raw response or credential details.
+    """
     parser = argparse.ArgumentParser(description=__doc__)
     hosts = parser.add_mutually_exclusive_group(required=True)
     hosts.add_argument(
@@ -304,7 +322,6 @@ def main() -> None:
         )
         context = ssl.create_default_context(cafile=str(args.tls_dir / "ca.crt"))
         context.load_cert_chain(str(args.tls_dir / "client.crt"), str(args.tls_dir / "client.key"))
-        # Exactly four bounded queries, at most two concurrent. No retries.
         jobs: list[tuple[str, int]] = [
             (selector, seconds)
             for seconds in (600, 3600)
@@ -345,7 +362,6 @@ def main() -> None:
         subprocess.SubprocessError,
         http.client.HTTPException,
     ):
-        # Exception text, HTTP errors and kubectl stderr may contain sensitive data.
         parser.exit(2, "Coverage check failed; no raw response or credential details emitted.\n")
 
 

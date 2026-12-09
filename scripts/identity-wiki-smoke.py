@@ -82,7 +82,11 @@ opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), No
 
 
 def browser(url: str, data: object = None) -> "tuple[int, Message[str, str], bytes]":
-    """Perform the HTTP request and return its status, headers and body."""
+    """Perform the HTTP request and return its status, headers and body.
+
+    Challenge data, TOTP secrets and OAuth parameters stay in
+    memory.
+    """
     headers = {"Content-Type": "application/json", "Referer": base + "/"}
     for c in jar:
         if "csrf" in c.name and c.domain in [
@@ -157,7 +161,6 @@ try:
             for _inner in range(12):
                 component = challenge.get("component")
                 kind = challenge.get("type")
-                # Challenge data, TOTP secrets and OAuth parameters stay in memory.
                 if kind == "redirect" or component == "xak-flow-redirect":
                     target = urllib.parse.urljoin(base, challenge.get("to", ""))
                     break

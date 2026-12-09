@@ -46,7 +46,10 @@ class ClientTests(unittest.TestCase):
         return result
 
     def test_resolver_capacity_survives_sequential_timeouts(self) -> None:
-        """Verify the resolver capacity survives sequential timeouts."""
+        """Verify the resolver capacity survives sequential timeouts.
+
+        All slots are returned on actual completion, not caller timeout.
+        """
         release = threading.Event()
         workers = []
         slots = threading.BoundedSemaphore(s.MAX_RESOLVERS)
@@ -78,7 +81,6 @@ class ClientTests(unittest.TestCase):
                     worker.join(1)
             assert all(not worker.is_alive() for worker in workers)
             make_socket.assert_not_called()
-            # All slots are returned on actual completion, not caller timeout.
             for _ in range(s.MAX_RESOLVERS):
                 assert slots.acquire(blocking=False)
             assert not slots.acquire(blocking=False)
@@ -158,23 +160,29 @@ class ClientTests(unittest.TestCase):
                 )
 
     def test_retry_date(self) -> None:
-        """Verify retry-after HTTP dates are honored."""
+        """Verify retry-after HTTP dates are honored.
+
+        The Retry-After date minus parser clock skew lands within ~48-50
+        seconds, and retry hints from dates are capped at one day.
+        """
         date = (datetime.datetime.now(datetime.UTC) + datetime.timedelta(seconds=50)).strftime(
             "%a, %d %b %Y %H:%M:%S GMT"
         )
-        # The Retry-After date minus parser clock skew lands within ~48-50 seconds.
         retry_floor_seconds = 48
         retry_ceiling_seconds = 50
         hint = s.retry_after(date)
         assert hint is not None
         assert retry_floor_seconds <= hint <= retry_ceiling_seconds
-        # Retry hints from dates are capped at one day.
         retry_hint_cap = 86400
         assert s.retry_after("999999999") == retry_hint_cap
         assert s.retry_after("invalid") is None
 
     def test_signing(self) -> None:
-        """Verify request signatures match the canonical form."""
+        """Verify request signatures match the canonical form.
+
+        The signature is cross-checked against an independent reference
+        implementation already used by the private gateway.
+        """
         now = datetime.datetime(2025, 1, 2, tzinfo=datetime.UTC)
         h = s.sign(
             "PUT",
@@ -188,7 +196,6 @@ class ClientTests(unittest.TestCase):
         assert h["host"] == "rustfs.rustfs.svc.cluster.local:9000"
         assert "20250102/us-east-1/s3/aws4_request" in h["Authorization"]
         assert "SignedHeaders=host;x-amz-content-sha256;x-amz-date" in h["Authorization"]
-        # Independent reference implementation already used by private gateway.
         import importlib.util
 
         spec = importlib.util.spec_from_file_location(
@@ -210,7 +217,10 @@ class ClientTests(unittest.TestCase):
         )
 
     def test_close_body_deadline_and_cleanup(self) -> None:
-        """Verify body closes under deadline and cleans up sockets."""
+        """Verify body closes under deadline and cleans up sockets.
+
+        A full request/response round trip must stay well under a second.
+        """
         listener = socket.socket()
         listener.bind(("127.0.0.1", 0))
         listener.listen()
@@ -242,7 +252,6 @@ class ClientTests(unittest.TestCase):
             response.close()
             conn.close()
             listener.close()
-        # A full request/response round trip must stay well under a second.
         request_deadline_seconds = 0.8
         assert time.monotonic() - start < request_deadline_seconds
         conn.deadline_timer.join(0.3)

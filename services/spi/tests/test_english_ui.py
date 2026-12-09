@@ -4,16 +4,22 @@ import subprocess
 import unittest
 from html.parser import HTMLParser
 from pathlib import Path
+from typing import override
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class EnglishUITests(unittest.TestCase):
-    def test_all_owned_interface_assets_are_english(self):
+    """Offline checks that the reviewed queue UI stays English-only."""
+
+    def test_all_owned_interface_assets_are_english(self) -> None:
+        """Owned assets carry the fixed interface language and vocabulary."""
+
         class HTML(HTMLParser):
             language = None
 
-            def handle_starttag(self, tag, attrs):
+            @override
+            def handle_starttag(self, tag: str, attrs: "list[tuple[str, str | None]]") -> None:
                 if tag == "html":
                     self.language = dict(attrs).get("lang")
 
@@ -29,7 +35,10 @@ class EnglishUITests(unittest.TestCase):
         js = (ROOT / "frontend/app.js").read_text()
         assert "toLocaleString('en-GB'" in js
 
-    def test_render_confirmation_and_errors_are_english_but_data_is_preserved(self):
+    def test_render_confirmation_and_errors_are_english_but_data_is_preserved(
+        self,
+    ) -> None:
+        """Rendered English chrome never rewrites the incoming alert text."""
         script = r"""
 const assert=require('node:assert/strict'), path=require('node:path');
 const {createHarness,texts}=require(path.join(path.dirname(process.argv[1]),'../tests/ui_harness.js'));
@@ -61,7 +70,8 @@ catch(error){assert.ok(error.message.startsWith('Your session has expired.'));}}
             timeout=10,
         )
 
-    def test_selection_toolbar_does_not_participate_in_table_layout(self):
+    def test_selection_toolbar_does_not_participate_in_table_layout(self) -> None:
+        """The bulkbar floats fixed and keeps the paper clear of sticky rows."""
         css = (ROOT / "frontend/style.css").read_text()
         bar = css.split("#bulkbar {", 1)[1].split("}", 1)[0]
         assert "position: fixed" in bar
@@ -70,12 +80,14 @@ catch(error){assert.ok(error.message.startsWith('Your session has expired.'));}}
         assert ".selecting #bulkbar { pointer-events: none; }" in css
         assert "padding-bottom: 8rem" in css
 
-    def test_sort_scroll_selection_and_bulk_cancellation_contract(self):
+    def test_sort_scroll_selection_and_bulk_cancellation_contract(self) -> None:
+        """The interaction script must uphold sorting, scrolling and cancelling."""
         result = subprocess.run(
             ["node", str(ROOT / "tests/ui_interactions.js"), str(ROOT / "frontend/app.js")],
             capture_output=True,
             text=True,
             timeout=10,
+            check=False,
         )
         assert result.returncode == 0, result.stdout + result.stderr
 

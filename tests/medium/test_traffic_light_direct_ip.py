@@ -137,6 +137,12 @@ class DirectIpTest(unittest.TestCase):
     def test_actual_panel_expressions_down_pressure_stale_and_no_vpn_coupling(
         self,
     ) -> None:
+        """Verify the actual panel expressions under down, pressure and stale inputs.
+
+        Even firing old VPN/edge alerts cannot override a
+        direct green, and a legacy in-cluster probe alone
+        cannot falsely supply direct telemetry.
+        """
         cases = []
 
         def add(
@@ -201,7 +207,6 @@ class DirectIpTest(unittest.TestCase):
                 -2,
             )
             add(e, [], -2)
-            # Even firing old VPN/edge alerts cannot override a direct green.
             add(
                 e,
                 [
@@ -215,7 +220,6 @@ class DirectIpTest(unittest.TestCase):
                 ],
                 0,
             )
-            # Legacy in-cluster probe alone cannot falsely supply direct telemetry.
             add(
                 e,
                 [series("probe_success", 1, f'job="service-probes",service_id="{sid}"')],

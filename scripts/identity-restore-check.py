@@ -28,12 +28,15 @@ def _sqlite_member(tar: tarfile.TarFile, name: str) -> bytes:
 
 
 def _restore_webui_database(tar: tarfile.TarFile) -> None:
-    """Restore the SQLite WebUI snapshot into a private immutable copy."""
+    """Restore the SQLite WebUI snapshot into a private immutable copy.
+
+    SQLite backups may retain a WAL-mode header; read an
+    immutable private temp file rather than trying to open
+    WAL sidecars for an in-memory DB.
+    """
     import sqlite3
     import tempfile
 
-    # SQLite backups may retain a WAL-mode header; read an immutable private
-    # temp file rather than trying to open WAL sidecars for an in-memory DB.
     temporary = tempfile.TemporaryDirectory(prefix="identity-sqlite-restore-")
     __import__("atexit").register(temporary.cleanup)
     database = Path(temporary.name) / "webui.db"
@@ -68,11 +71,15 @@ def _restore_webui_database(tar: tarfile.TarFile) -> None:
 
 
 def _verify_database_dump(tar: tarfile.TarFile, service: str) -> tuple[bytes, int]:
-    """Peek the SQL dump and registry blobs without extracting host paths."""
+    """Peek the SQL dump and registry blobs without extracting host paths.
+
+    getmembers is enumerated but never extracted to host
+    paths.
+    """
     if service == "authentik":
         json.load(cast("io.BufferedReader", tar.extractfile("credentials.json")))
         with tarfile.open(fileobj=io.BytesIO(_sqlite_member(tar, "data.tar"))) as data:
-            data.getmembers()  # Never extract host paths.
+            data.getmembers()
         return _sqlite_member(tar, "database.dump"), 0
     import hashlib
 

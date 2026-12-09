@@ -1,4 +1,8 @@
-"""Apply the node disk-reserve policy to node configuration files."""
+"""Apply the node disk-reserve policy to node configuration files.
+
+Deploy targets may only have the stdlib XML parser for local
+files, so the import falls back to it.
+"""
 
 import argparse
 import importlib
@@ -16,7 +20,7 @@ from typing import cast
 
 try:
     from defusedxml.ElementTree import fromstring as xml_fromstring
-except ImportError:  # deploy targets may only have the stdlib parser for local files
+except ImportError:
     stdlib_tree = importlib.import_module("xml.etree.ElementTree")
     xml_fromstring = stdlib_tree.fromstring
 

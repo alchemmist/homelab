@@ -5,17 +5,19 @@ import importlib.util
 import json
 from pathlib import Path
 from types import ModuleType
-from typing import NotRequired, TypedDict
+from typing import NotRequired, TypedDict, cast
 
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+RECEIPT_MODE = 0o600
 
 
-def load(name) -> ModuleType:
+def load(name: str) -> ModuleType:
+    """Load one operator script module by file name from scripts/."""
     spec = importlib.util.spec_from_file_location(name, ROOT / "scripts" / (name + ".py"))
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    module = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", spec))
+    cast("importlib.machinery.SourceFileLoader", spec.loader).exec_module(module)
     return module
 
 
@@ -37,9 +39,10 @@ def test_swap_repair_accepts_existing_persistent_active_swap() -> None:
 
 @pytest.mark.parametrize("change", ["provider", "competitor", "inactive", "fstab", "size"])
 def test_swap_repair_refuses_unknown_conditions(change: str) -> None:
-    base, others, swaps, fstab, size = (
+    """Every refuted dimension must stay a hard failure."""
+    others: list[dict[str, object]] = []
+    base, swaps, fstab, size = (
         {"bootcmd": CLOUD.EXPECTED},
-        [],
         SWAPS,
         FSTAB,
         512 * 1024 * 1024,
@@ -62,7 +65,7 @@ def test_cloud_atomic_permissions_and_no_active_swap_mutation(tmp_path: Path) ->
     target = tmp_path / "receipt"
     CLOUD.atomic(target, CLOUD.OVERRIDE, 0o600)
     assert target.read_text() == CLOUD.OVERRIDE
-    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.stat().st_mode & 0o777 == RECEIPT_MODE
     source = (ROOT / "scripts/cloud-init-swap-repair.py").read_text()
     assert "['cloud-init', 'single', '--name', 'bootcmd', '--frequency', 'always']" in source
     assert source.index("require(result.returncode == 0") < source.index(
@@ -129,7 +132,7 @@ def test_only_prometheus_memory_scalars_change(indent: int) -> None:
         "[]",
     ],
 )
-def test_policy_drift_refused(expr) -> None:
+def test_policy_drift_refused(expr: str) -> None:
     with pytest.raises(RuntimeError):
         PROM.expression_change(expr)
 
@@ -275,11 +278,11 @@ def test_admission_cache_propagation_is_bounded_and_verified(
             {"requests": {"memory": "3Gi"}, "limits": {"memory": "8Gi"}},
         ]
     )
-    monkeypatch.setattr(PROM, "probe", lambda sts: {})
+    monkeypatch.setattr(PROM, "probe", lambda _sts: {})
     monkeypatch.setattr(
         PROM,
         "kubectl",
-        lambda *args: {"spec": {"containers": [{"resources": next(responses)}]}},
+        lambda *_args: {"spec": {"containers": [{"resources": next(responses)}]}},
     )
     monkeypatch.setattr(PROM.time, "sleep", lambda _: None)
     _, samples = PROM.wait_future_admission({})
@@ -290,11 +293,11 @@ def test_admission_cache_propagation_is_bounded_and_verified(
 
 
 def test_admission_nonconvergence_is_failure(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(PROM, "probe", lambda sts: {})
+    monkeypatch.setattr(PROM, "probe", lambda _sts: {})
     monkeypatch.setattr(
         PROM,
         "kubectl",
-        lambda *args: {
+        lambda *_args: {
             "spec": {
                 "containers": [
                     {

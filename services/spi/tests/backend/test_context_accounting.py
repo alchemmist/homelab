@@ -1,4 +1,8 @@
-"""Validated byte-bound contract; fixtures contain no production evidence."""
+"""Validated byte-bound contract; fixtures contain no production evidence.
+
+Byte-bound ledger budgets are exercised by these accounting
+tests.
+"""
 
 import copy
 import os
@@ -11,7 +15,6 @@ import test_triage as f
 from core import MATCH_SCHEMA, Failure
 from integrations import Model, _TokenCounter
 
-# Byte-bound ledger budgets exercised by these accounting tests.
 MINUTE_TOKEN_LIMIT = 30000
 ROUTE_PATHOLOGICAL_CHARS = 120000
 LONG_REPORT_DEPTH = 120

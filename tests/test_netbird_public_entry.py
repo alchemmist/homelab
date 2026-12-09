@@ -72,7 +72,12 @@ class PublicEntryTests(unittest.TestCase):
         assert rule["from"][0]["podSelector"]["matchLabels"] == {"app": "netbird-edge-forwarder"}
 
     def test_invite_list_read_does_not_enable_local_signup(self) -> None:
-        """Invite-list reads never enable local signup."""
+        """Invite-list reads never enable local signup.
+
+        No synthetic response or separate unauthenticated read
+        router exists: the existing native API middleware still
+        checks bearer identity and role.
+        """
         cm = next(d for d in entry.manifests() if d["kind"] == "ConfigMap")
         dynamic = yaml.safe_load(cm["data"]["dynamic.yaml"])
         deny = dynamic["http"]["routers"]["deny-setup"]
@@ -85,8 +90,6 @@ class PublicEntryTests(unittest.TestCase):
         assert deny["middlewares"] == ["deny-unclaimed-setup"]
         assert dynamic["http"]["routers"]["api"]["service"] == "management"
         assert "PathPrefix(`/api/`)" in dynamic["http"]["routers"]["api"]["rule"]
-        # No synthetic response or separate unauthenticated read router: the
-        # existing native API middleware still checks bearer identity and role.
         assert "invite-list" not in dynamic["http"]["routers"]
 
     def test_grpc_scheme_is_on_dedicated_service_not_ingress(self) -> None:

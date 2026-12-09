@@ -275,8 +275,11 @@ class QueueWebTests(unittest.TestCase):
         assert web.ROUTES["/queue/api/cancel"] == web.ROUTES["/api/cancel"]
 
     def test_exhausted_capacity_returns_http_503_not_a_proxy_bad_gateway(self) -> None:
-        """Exhausted admission slots answer SERVICE_BUSY, not a proxy bad gateway."""
-        # A dedicated server avoids racing cleanup of the previous test's request.
+        """Exhausted admission slots answer SERVICE_BUSY, not a proxy bad gateway.
+
+        A dedicated server avoids racing cleanup of the
+        previous test's request.
+        """
         server = web.Server(("127.0.0.1", 0), web.Handler)
         for _ in range(8):
             assert server.slots.acquire(blocking=False)

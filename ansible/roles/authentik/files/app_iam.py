@@ -41,8 +41,11 @@ def admission_groups(
     slug: str,
     service: dict[str, object],
 ) -> list[str]:
-    """Admission groups."""
-    # Legacy membership remains valid; this is admission, NOT native RBAC.
+    """Admission groups.
+
+    Legacy membership remains valid; this is admission, NOT native
+    RBAC.
+    """
     groups = cast("list[str]", service.get("groups", ["homelab-owner"]))
     app_roles = cast("dict[str, dict[str, object]]", service.get("appRoles", {}))
     access = cast("dict[str, object]", service.get("accessManagement", {}))
@@ -81,9 +84,12 @@ GROUP_MARKER = {"homelab_app_iam": 1}
 
 
 def validate_group(group: dict[str, object]) -> None:
-    """Validate group."""
-    # Authentik 2026.8.6 uses plural parents (M2M), not legacy parent.
-    # Missing/null/reduced responses are not evidence of absence of privilege.
+    """Validate group.
+
+    Authentik 2026.8.6 uses plural parents (M2M), not legacy parent.
+    Missing/null/reduced responses are not evidence of absence of
+    privilege.
+    """
     if (
         group.get("is_superuser") is not False
         or type(group.get("parents")) is not list

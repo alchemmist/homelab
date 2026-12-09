@@ -56,10 +56,13 @@ def private(path: Path) -> None:
 
 
 def cipher_encrypt(plain: str, key: str) -> str:
-    """Replicate n8n packages/core Cipher (CryptoJS-compatible)."""
+    """Replicate n8n packages/core Cipher (CryptoJS-compatible).
+
+    The derivation is CryptoJS-compatible; the digest is
+    interoperability, not security.
+    """
     salt = os.urandom(8)
     password = key.encode("latin-1") + salt
-    # CryptoJS-compatible derivation; the digest is interoperability, not security.
     hash1 = hashlib.md5(password, usedforsecurity=False).digest()
     hash2 = hashlib.md5(hash1 + password, usedforsecurity=False).digest()
     iv = hashlib.md5(hash2 + password, usedforsecurity=False).digest()

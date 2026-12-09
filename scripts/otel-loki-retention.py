@@ -35,7 +35,12 @@ def _g(value: object) -> "dict[str, object]":
 
 
 def rules(policy: "dict[str, object]") -> tuple[int, "list[tuple[int, str, int]]"]:
-    """Validate the retention policy and emit its bounded stream rules."""
+    """Validate the retention policy and emit its bounded stream rules.
+
+    Without representative per-level measurements there is no severity
+    discount: all observed growth is charged at the longest requested
+    retention.
+    """
     if policy.get("schemaVersion") != 1:
         message = "Unsupported policy schema"
         raise ValueError(message)
@@ -81,8 +86,6 @@ def rules(policy: "dict[str, object]") -> tuple[int, "list[tuple[int, str, int]]
                 not any(type(charged.get(k)) is not int or charged[k] <= 0 for k in fields),
                 "Capacity measurements and reserves must be positive integers",
             )
-            # No severity discount without representative per-level measurements:
-            # charge all observed growth at the longest requested retention.
             longest = max(
                 [
                     fallback,
@@ -155,17 +158,21 @@ def rules(policy: "dict[str, object]") -> tuple[int, "list[tuple[int, str, int]]
 
 
 def render(text: str, policy: "dict[str, object]") -> str:
-    """Stamp the validated retention rules into one Loki configuration text."""
+    """Stamp the validated retention rules into one Loki configuration text.
+
+    Only the limits retention stanza is replaced, preserving all
+    unrelated Loki settings; stream selectors keep the reviewed
+    yaml-lint double-quote style so rendering stays idempotent, and
+    the schema migration date stays quoted exactly as reviewed.
+    """
     fallback, streams = rules(policy)
     block = "  retention_period: " + str(fallback) + "h\n  retention_stream:\n"
     for priority, selector, period in streams:
-        # Match the reviewed yaml-lint double-quote style so rendering is idempotent.
         block += (
             "    - selector: "
             + json.dumps(selector)
             + f"\n      priority: {priority}\n      period: {period}h\n"
         )
-    # Replace only the limits retention stanza, preserving all unrelated Loki settings.
     text, count = re.subn(
         r"  retention_period:.*?\n(?=  allow_structured_metadata:)",
         block,
@@ -175,7 +182,6 @@ def render(text: str, policy: "dict[str, object]") -> str:
     if count != 1:
         message = "Expected one bounded limits retention stanza"
         raise ValueError(message)
-    # The reviewed config quotes the schema migration date; keep it verbatim.
     return text.replace("- from: '2026-01-01'", '- from: "2026-01-01"')
 
 

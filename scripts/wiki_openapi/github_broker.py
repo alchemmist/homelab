@@ -101,7 +101,11 @@ def request(
     body: object = None,
     context: ssl.SSLContext | None = None,
 ) -> object:
-    """Send one GitHub API request and decode the JSON reply."""
+    """Send one GitHub API request and decode the JSON reply.
+
+    The refused API path — never a token or key — labels which
+    phase failed.
+    """
     req = urllib.request.Request(
         url,
         data=json.dumps(body).encode() if body is not None else None,
@@ -119,7 +123,6 @@ def request(
         with urllib.request.urlopen(req, context=context, timeout=25) as response:
             return json.load(response)
     except urllib.error.HTTPError as exc:
-        # The refused API path (never a token or key) labels which phase failed.
         path = urllib.parse.urlparse(url).path
         msg = f"HTTP_{exc.code}@{path}"
         raise BrokerFailureError(msg) from None

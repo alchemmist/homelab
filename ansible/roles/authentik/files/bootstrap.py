@@ -1,4 +1,9 @@
-"""Stable runtime Secret; no credentials in Helm values or output."""
+"""Stable runtime Secret; no credentials in Helm values or output.
+
+Existing API consumers retain the historical key as a
+compatibility alias; the administrative machine token and old
+bootstrap password are never injected into pods.
+"""
 
 import json
 import os
@@ -46,8 +51,6 @@ if not path.exists():
         json.dump(values, f)
 values = json.loads(path.read_text())
 path.chmod(0o600)
-# Existing API consumers retain the historical key as a compatibility alias.
-# Never inject that administrative machine token or old bootstrap password into pods.
 runtime_values = dict(values)
 automation_path = root / "automation-api.json"
 if automation_path.exists():

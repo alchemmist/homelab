@@ -2,6 +2,8 @@
 
 BuildKit receives the ordinary Docker credential file, not an alternate token or
 public registry. Its isolated Go TLS setting is configured by the workflow.
+The __main__ failure path prints only the exception type name: no URLs, HTTP
+bodies, credential material or token text ever appear in tracebacks.
 """
 
 import argparse
@@ -20,7 +22,14 @@ HOST = "harbor.socrat.alchemmist.xyz"
 
 
 def configure(repository: str) -> None:
-    """Verify the scoped robot push grant and write a private Docker config."""
+    """Verify the scoped robot push grant and write a private Docker config.
+
+    The exchange uses normal DNS, native robot auth and certificate
+    verification; no redirects are involved in the native registry
+    machine endpoint. The parsed grant is only a sanity check of an
+    HTTPS-authenticated issuer response — registry signature
+    validation remains the registry's responsibility.
+    """
     if not re.fullmatch(r"homelab/[a-z0-9-]+", repository):
         msg = "INVALID_REPOSITORY"
         raise ValueError(msg)
@@ -40,8 +49,6 @@ def configure(repository: str) -> None:
         headers={"Authorization": "Basic " + auth},
     )
 
-    # Normal DNS, native robot auth and certificate verification. No redirects
-    # should be involved in the native registry machine endpoint.
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         @override
         def redirect_request(self, *_args: object, **_kwargs: object) -> None:
@@ -58,8 +65,6 @@ def configure(repository: str) -> None:
     if not isinstance(token, str):
         msg = "TOKEN_RESPONSE_INVALID"
         raise ValueError(msg)
-    # This is a grant sanity check of an HTTPS-authenticated issuer response;
-    # registry signature validation remains the registry's responsibility.
     part = token.split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(part + "=" * ((-len(part)) % 4)))
     grants = [
@@ -98,6 +103,5 @@ if __name__ == "__main__":
         OSError,
         http.client.HTTPException,
     ) as error:
-        # No URLs, HTTP bodies, credential material or token text in tracebacks.
         print("Harbor authentication preflight failed: " + type(error).__name__)
         raise SystemExit(1) from None

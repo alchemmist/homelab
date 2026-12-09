@@ -114,13 +114,16 @@ def destination_error(
     checks: "list[object]",
     window: EvidenceWindow,
 ) -> str | None:
-    """Return the blocking message for one unfresh or ambiguous destination."""
+    """Return the blocking message for one unfresh or ambiguous destination.
+
+    Ambiguous duplicate evidence fails closed rather than hiding
+    a failure.
+    """
     matching = [
         c
         for c in checks
         if isinstance(c, dict) and c.get("host") == host and c.get("destination") == destination
     ]
-    # Ambiguous duplicate evidence fails closed rather than hiding a failure.
     valid = len(matching) == 1
     if valid and isinstance(matching[0], dict):
         c = matching[0]

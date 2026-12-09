@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Build the importable pilot workflow. Does not activate or deploy anything."""
+"""Build the importable pilot workflow. Does not activate or deploy anything.
+
+The reviewed tool allowlist is computed from reviewed source only, never
+from untrusted queue rows. Only reviewed, plain-prose contracts are
+rebound; whitespace inside source listings, formatted templates or
+arbitrary statements is never normalized (SQL folds only single newline
+word wraps in the five explicitly reviewed source texts). A busy GPU
+blocks inference, not a previously checkpointed Docker verdict: that
+resume branch admits nothing new, and every subsequent LLM phase still
+has its own strict fresh-series check, including a transition from suite
+to repair.
+"""
 
 import json
 from itertools import pairwise
@@ -158,8 +169,11 @@ def pg(name: str, sql: str, args: str, x: int, y: int) -> str:
 
 
 def idle(prefix: str, x: int, y: int) -> tuple[str, str]:
-    """Register the two admission probes and return their node names."""
-    # Timestamp the original samples, not the Prometheus query evaluation.
+    """Register the two admission probes and return their node names.
+
+    The probe timestamps come from the original samples, not the
+    Prometheus query evaluation time.
+    """
     selector = '{__name__=~"vllm:num_requests_(running|waiting)",model_name="' + MODEL + '"}'
     values = http(prefix + " queue depth", PROM, x, y, query=selector)
     stamps = http(
@@ -250,7 +264,6 @@ start = node(
     0,
 )
 entry, gate = idle("Admission:", 220, 0)
-# One allowlist computed from reviewed source, never from untrusted queue rows.
 reviewed = sorted(
     {"differential_v1", "echo", "sum", "length", "parity", "sign", "leap"}
     | {spec[0] for spec in SPECS.values()}
@@ -259,9 +272,6 @@ if not all(name.isidentifier() and name.isascii() for name in reviewed):
     msg = "Reviewed allowlist must contain only plain ASCII identifiers"
     raise ValueError(msg)
 contract_list = ",".join(repr(name) for name in reviewed)
-# Only rebind reviewed, plain-prose contracts; do not normalize whitespace inside
-# source listings, formatted templates or arbitrary statements. SQL folds only
-# single newline word wraps in these five explicitly reviewed source texts.
 refill = pg(
     "Admit equivalent import if reviewed queue is empty",
     """WITH match AS (
@@ -341,9 +351,6 @@ skipped = pg(
     920,
     200,
 )
-# A busy GPU blocks inference, not a previously checkpointed Docker verdict.
-# No new admission from this branch. Every subsequent LLM phase still has its
-# own strict fresh-series check, including a transition from suite to repair.
 sandbox_claim = pg(
     "Resume sandbox-only checkpoint",
     f"""WITH candidate AS (

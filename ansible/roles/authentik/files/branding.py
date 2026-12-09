@@ -41,15 +41,12 @@ FIELDS = (
 )
 
 
-def brand_fields(
-    row: dict[str, object], *, creating: bool = False
-) -> dict[str, object]:
+def brand_fields(row: dict[str, object], *, creating: bool = False) -> dict[str, object]:
     """Inherit native settings on creation; never PATCH TLS bindings from a snapshot."""
     return {
         key: row[key]
         for key in FIELDS
-        if key in row
-        and (creating or key not in ("web_certificate", "client_certificates"))
+        if key in row and (creating or key not in ("web_certificate", "client_certificates"))
     }
 
 
@@ -63,9 +60,7 @@ def delete_unbound_brand(headers: dict[str, str], expected_uuid: object) -> None
         or latest["web_certificate"] is not None
         or latest.get("client_certificates") != []
     ):
-        message = (
-            "Brand identity or TLS ownership unconfirmed; refusing automatic deletion"
-        )
+        message = "Brand identity or TLS ownership unconfirmed; refusing automatic deletion"
         raise RuntimeError(message)
     api("DELETE", "core/brands/" + cast("str", expected_uuid) + "/", headers)
 
@@ -157,18 +152,18 @@ def _rollback(headers: dict[str, str], journal_path: Path, backup_arg: Path) -> 
             headers,
             {"allow_show_password": stage["allow_show_password"]},
         )
-    print(
-        "Brand and native display settings restored; no user/provider/session changes"
-    )
+    print("Brand and native display settings restored; no user/provider/session changes")
 
 
 def _collect_asset_urls(
     theme: Path,
 ) -> tuple[dict[str, str], dict[str, dict[str, object]]]:
-    """Verify every theme asset on the public edge and map it to its URL."""
-    assets = cast(
-        "dict[str, dict[str, object]]", json.loads((theme / "assets.json").read_text())
-    )
+    """Verify every theme asset on the public edge and map it to its URL.
+
+    Authentik media JWT URLs are never persisted in CSS, because
+    those expire.
+    """
+    assets = cast("dict[str, dict[str, object]]", json.loads((theme / "assets.json").read_text()))
     urls: dict[str, str] = {}
     for key, asset in assets.items():
         path = theme / cast("str", asset["path"])
@@ -176,7 +171,6 @@ def _collect_asset_urls(
         digest = hashlib.sha256(content).hexdigest()
         if digest != asset["sha256"]:
             raise RuntimeError("Asset checksum mismatch: " + key)
-        # Do not persist Authentik media JWT URLs in CSS: those expire.
         url = BASE + "/-/quiet-mono/v1/" + digest[:12] + "-" + path.name
         with urllib.request.urlopen(url, timeout=60) as response:
             if hashlib.sha256(response.read()).hexdigest() != digest:
@@ -250,9 +244,7 @@ def _resolve_native_stages(
     )
     password = cast(
         "list[dict[str, object]]",
-        api("GET", "stages/password/?name=default-authentication-password", headers)[
-            "results"
-        ],
+        api("GET", "stages/password/?name=default-authentication-password", headers)["results"],
     )
     if len(ident) != 1 or len(password) != 1:
         message = "Expected reviewed native identification/password stages"
@@ -312,14 +304,16 @@ def _apply_brand(
     urls: dict[str, str],
     css: str,
 ) -> None:
-    """Apply the reviewed domain brand and native combined form, with rollback."""
+    """Apply the reviewed domain brand and native combined form, with rollback.
+
+    An unrelated existing custom theme is never silently
+    overwritten.
+    """
     rows, current = exact_brand(headers)
     base = current or next(row for row in rows if row["default"])
     flows = cast(
         "list[dict[str, object]]",
-        api("GET", "flows/instances/?slug=default-authentication-flow", headers)[
-            "results"
-        ],
+        api("GET", "flows/instances/?slug=default-authentication-flow", headers)["results"],
     )
     if len(flows) != 1:
         message = "Expected one default authentication flow"
@@ -329,7 +323,6 @@ def _apply_brand(
     if ident.get("password_stage") not in (None, password["pk"]):
         message = "Unexpected inline password stage; refusing to replace it"
         raise RuntimeError(message)
-    # Do not silently overwrite an unrelated existing custom theme.
     if (
         current
         and current.get("branding_custom_css")
@@ -452,10 +445,7 @@ def main() -> None:
     credentials = cast(
         "dict[str, object]", json.loads((args.root / "credentials.json").read_text())
     )
-    headers = {
-        "Authorization": "Bearer "
-        + cast("str", credentials["AUTHENTIK_BOOTSTRAP_TOKEN"])
-    }
+    headers = {"Authorization": "Bearer " + cast("str", credentials["AUTHENTIK_BOOTSTRAP_TOKEN"])}
     if (
         args.action != "rollback"
         and api("GET", "admin/version/", headers).get("version_current") != "2026.8.6"

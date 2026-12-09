@@ -70,8 +70,11 @@ def build(source: dict[str, object] | None = None) -> dict[str, object]:
 
 
 def write(d: dict[str, object]) -> None:
-    """Recompact the models widget and owned widgets over the dashboard file."""
-    # Preserve existing owned-widget compaction and actual ConfigMap size budget.
+    """Recompact the models widget and owned widgets over the dashboard file.
+
+    Existing owned-widget compaction and the actual ConfigMap size
+    budget are preserved.
+    """
     quality = runpy.run_path(str(SOURCE.parents[3] / "scripts/build-traffic-light-quality.py"))
     quality["write"](d)
     text = SOURCE.read_text()

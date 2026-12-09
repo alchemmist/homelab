@@ -40,8 +40,8 @@ def digest(value: str) -> str:
 
 
 def sample() -> Sample:
+    """Fingerprint full policy and main table locally; never publish their contents."""
     rules = [cmd("ip", family, "rule", "show") for family in ("-4", "-6")]
-    # Fingerprint full policy and main table locally; never publish their contents.
     tables = [cmd("ip", family, "route", "show", "table", "all") for family in ("-4", "-6")]
     sessions = cmd("ss", "-Hnt", "state", "established", "dst", "91.189.82.238:51840")
     flows = [" ".join(line.split()[-2:]) for line in sessions.splitlines() if line.strip()]

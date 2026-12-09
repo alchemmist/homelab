@@ -8,6 +8,15 @@ path and it bounds how long a failed one-shot run stays diagnosable.
 
 The last check drives the gate's own kube-linter call so the rule cannot stop
 being enforced without a test failing.
+
+``ONE_SHOT_TTL_SECONDS`` is how long a finished one-shot Job stays readable
+before the control plane collects it: one hour covers a human-sized response
+to a failed run while still guaranteeing that nothing accumulates
+indefinitely. ``RULE`` is the gate rule this file exists to keep enforced.
+Each ``ONE_SHOT_RELEASES`` row is (release, chart, repo-relative values file,
+namespace, Jobs that must expire). Recurring thanos work belongs to
+CronJobs, which collect their own Jobs, so the ``THANOS_*`` constants render
+that chart for the CronJob contract.
 """
 
 from __future__ import annotations
@@ -24,16 +33,11 @@ from ci.quality import charts
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Seconds a finished one-shot Job stays readable before the control plane
-# collects it. One hour covers a human-sized response to a failed run while
-# still guaranteeing that nothing accumulates indefinitely.
 ONE_SHOT_TTL_SECONDS = 3600
 
-# Gate rule this file exists to keep enforced.
 RULE = "kube-linter-job-ttl-seconds-after-finished"
 KUBE_VERSION = "1.36.0"
 
-# release, chart, values (repo-relative), namespace, Jobs that must expire.
 ONE_SHOT_RELEASES = (
     (
         "monori",
@@ -51,7 +55,6 @@ ONE_SHOT_RELEASES = (
     ),
 )
 
-# Thanos recurring work belongs to CronJobs, which collect their own Jobs.
 THANOS_CHART = "charts/thanos"
 THANOS_VALUES = "charts/thanos/alert-graphs.values.yaml"
 THANOS_NAMESPACE = "cattle-monitoring-system"
@@ -124,13 +127,15 @@ def distinct_names(objects: list[dict[str, object]], kind: str) -> list[str]:
 
 
 def test_every_standalone_job_expires_after_finishing() -> None:
-    """No standalone Job may leave its finished object and Pods behind."""
+    """No standalone Job may leave its finished object and Pods behind.
+
+    ``by_kind`` would silently overwrite a repeated name, so the exact-set
+    assertion could still pass while a Job goes unchecked; uniqueness is
+    pinned first so a name collision fails loudly here.
+    """
     for release, chart, values, namespace, expected in ONE_SHOT_RELEASES:
         objects = render(release, chart, values, namespace)
         names = distinct_names(objects, "Job")
-        # by_kind would silently overwrite a repeated name, so the exact-set
-        # assertion below could still pass while a Job goes unchecked. Pin
-        # uniqueness first so a name collision fails loudly here.
         assert len(names) == len(set(names)), (release, names)
         jobs = by_kind(objects, "Job")
         assert tuple(sorted(jobs)) == tuple(sorted(expected)), release
@@ -139,14 +144,16 @@ def test_every_standalone_job_expires_after_finishing() -> None:
 
 
 def test_cronjob_managed_jobs_use_history_limits_instead_of_ttl() -> None:
-    """CronJob-owned Jobs are collected by history limits, so they must not set a TTL."""
+    """CronJob-owned Jobs are collected by history limits, so they must not set a TTL.
+
+    A TTL on the job template would race the history limits and remove failed
+    Jobs the operator still needs to read; kube-linter flags that case
+    separately from the standalone one.
+    """
     cron_jobs = by_kind(render("thanos", THANOS_CHART, THANOS_VALUES, THANOS_NAMESPACE), "CronJob")
     assert tuple(sorted(cron_jobs)) == THANOS_CRON_JOBS
     for name, cron_job in cron_jobs.items():
         job_template = path(cron_job, "spec", "jobTemplate", "spec")
-        # A TTL on the job template would race the history limits and remove
-        # failed Jobs the operator still needs to read; kube-linter flags that
-        # case separately from the standalone one.
         assert "ttlSecondsAfterFinished" not in job_template, name
         spec = mapping(cron_job["spec"])
         assert whole(spec["successfulJobsHistoryLimit"]) >= 1, name

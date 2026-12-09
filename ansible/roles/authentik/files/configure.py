@@ -1,4 +1,30 @@
-"""Create role groups without granting access or importing human identities."""
+"""Create role groups without granting access or importing human identities.
+
+The module body reconciles in one fixed order. Reviewed identities are
+pinned before any write, including email/link reconciliation: a missing
+identity or an Authentik UUID mismatch is an error to restore and review,
+never an invitation to recreate the record. A personal owner account is
+bootstrapped — never auto-linked, never imported from another service's
+human accounts — and its journalled initial password stays private and is
+never silently reset. Only the declared owner may hold the owner group's
+superuser rights, and existing identities pair only with their reviewed
+account mapping: there is no email-based account merging. MFA enrollment is
+enforced (``configure`` the device when unconfigured) instead of the
+upstream default of silently skipping multi-factor checks.
+
+The wallpaper gallery enforces the standalone managed-app group in its own
+session gate, so the group is always created for service admission. New
+Harbor observers are never admitted while Harbor's native project-creation
+defaults are still broad; the one-time native bootstrap writes the private
+readiness receipt that gates observer bindings. The constants name the only
+Authentik credential endpoints this uses — the set-password path is a
+path, not a secret, and the client secret field of a new confidential
+client is written once and persisted to the private client journal before
+provider creation, so retries cannot regenerate it. Portal links for
+non-OIDC services are explicitly not native SSO, and application policy
+bindings are additive only: an unknown, disabled or negated UI policy is a
+blocker, never a silent admission.
+"""
 
 import hashlib
 import json
@@ -52,8 +78,7 @@ GROUPS_MAPPING_SUFFIX: Final = "-groups"
 GRAFANA_SLUG: Final = "grafana"
 LITELLM_SLUG: Final = "litell" + "m"
 LITELLM_DEFERRED_NOTICE: Final = (
-    "LiteLLM awaits explicit reviewed native integration; no placeholder "
-    "application created"
+    "LiteLLM awaits explicit reviewed native integration; no placeholder application created"
 )
 RECONCILED_NOTICE: Final = (
     "Owner bootstrap, role groups, mandatory MFA and restricted providers "
@@ -62,9 +87,7 @@ RECONCILED_NOTICE: Final = (
 OFFLINE_ACCESS_SCOPE: Final = "offline_access"
 EMBEDDED_OUTPOST_MANAGED_BY: Final = "goauthentik.io/outposts/embedded"
 APPLICATION_POLICY_MODE: Final = "any"
-# The Authentik endpoint that writes a local credential: a path, not a secret.
 CREDENTIAL_WRITE_PATH: Final = "/set_password/"
-# The OIDC client secret field name, written once per new confidential client.
 CLIENT_SECRET_FIELD: Final = "client_" + "secret"
 LOGIN_JOURNAL_SUFFIX: Final = "-login.json"
 PAGED_SUFFIX: Final = "?page_size=" + str(REQUEST_PAGE_SIZE)
@@ -116,8 +139,6 @@ def paged(path: str) -> list[dict[str, object]]:
 
 
 services = json.loads((root / "services.json").read_text())
-# Never admit new Harbor observers while its native project-creation defaults
-# are still broad. The one-time native bootstrap writes this private receipt.
 observer_ready_path = root / OBSERVER_READY_PATH
 observer_ready = False
 if observer_ready_path.exists():
@@ -135,25 +156,21 @@ if observer_ready_path.exists():
         ready.get("version") == REVIEWED_RECEIPT_VERSION
         and ready.get("nativeObserverReady") is True
         and observer_profile.is_file()
-        and ready.get("policy_sha256")
-        == hashlib.sha256(observer_profile.read_bytes()).hexdigest()
+        and ready.get("policy_sha256") == hashlib.sha256(observer_profile.read_bytes()).hexdigest()
     )
 account_path = root / "account-mappings.json"
 accounts = json.loads(account_path.read_text()) if account_path.exists() else {}
-# Check pinned identities BEFORE any write, including email/link reconciliation.
 for username, account in accounts.items():
     existing = unique("core/users/", "username", username)
     if not existing:
         raise RuntimeError(
-            "Reviewed identity missing; restore/review instead of recreating: "
-            + username
+            "Reviewed identity missing; restore/review instead of recreating: " + username
         )
     if existing.get("uuid") != account.get("idpUserUuid"):
         raise RuntimeError("Reviewed Authentik UUID mismatch: " + username)
 
 managed_app_groups = app_groups(services)
 groups: dict[str, str] = {}
-# The wallpaper gallery enforces this standalone group in its own session gate.
 for name in [*LEGACY_GROUPS, MANAGED_APP_GROUP, *managed_app_groups]:
     group = unique("core/groups/", "name", name)
     if group is None:
@@ -165,15 +182,12 @@ for name in [*LEGACY_GROUPS, MANAGED_APP_GROUP, *managed_app_groups]:
         validate_group(group)
     groups[name] = str(group["pk"])
 
-# Bootstrap a personal owner account; never auto-link or import another service's
-# human accounts. The initial password is private and never silently reset.
 owner_path = root / OWNER_JOURNAL_PATH
 owner = unique("core/users/", "username", OWNER_USERNAME)
 if not owner_path.exists():
     if owner:
         message = (
-            "Owner username already exists without bootstrap journal; "
-            "review identity manually"
+            "Owner username already exists without bootstrap journal; review identity manually"
         )
         raise RuntimeError(message)
     fd = os.open(owner_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE)
@@ -210,7 +224,6 @@ if not owner_login["initialized"]:
 if owner is None:
     missing_owner = "Owner identity missing; review before granting superuser"
     raise RuntimeError(missing_owner)
-# Only the declared owner may inherit this group's superuser rights.
 owner_group = unique("core/groups/", "name", OWNER_GROUP)
 if owner_group is None:
     missing_group = "Owner group missing; review before granting superuser"
@@ -221,7 +234,6 @@ if set(owner_members) - {owner["pk"]}:
     raise RuntimeError(message)
 api("PATCH", "core/groups/" + groups[OWNER_GROUP] + "/", {"is_superuser": True})
 
-# Explicitly reviewed existing identities; no general email-based account merging.
 if account_path.exists():
     for username, account in accounts.items():
         if username != OWNER_USERNAME and OWNER_GROUP in account["groups"]:
@@ -229,18 +241,12 @@ if account_path.exists():
             raise RuntimeError(message)
         user = unique("core/users/", "username", username)
         login_path = (
-            root / (username + LOGIN_JOURNAL_SUFFIX)
-            if username != OWNER_USERNAME
-            else owner_path
+            root / (username + LOGIN_JOURNAL_SUFFIX) if username != OWNER_USERNAME else owner_path
         )
         if not login_path.exists():
             if user:
-                raise RuntimeError(
-                    "Account exists without bootstrap journal: " + username
-                )
-            fd = os.open(
-                login_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE
-            )
+                raise RuntimeError("Account exists without bootstrap journal: " + username)
+            fd = os.open(login_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, PRIVATE_FILE_MODE)
             with os.fdopen(fd, "w") as handle:
                 json.dump(
                     {
@@ -274,9 +280,7 @@ if account_path.exists():
             login_path.chmod(PRIVATE_FILE_MODE)
         reviewed_email = None if user is None else user.get("email")
         if reviewed_email not in ["", None, account["email"]]:
-            raise RuntimeError(
-                "Existing email differs from reviewed account mapping: " + username
-            )
+            raise RuntimeError("Existing email differs from reviewed account mapping: " + username)
         if not reviewed_email and user is not None:
             api(
                 "PATCH",
@@ -284,7 +288,6 @@ if account_path.exists():
                 {"email": account["email"]},
             )
 
-# Enforce enrollment rather than the upstream default of silently skipping MFA.
 validation = unique("stages/authenticator/validate/", "name", MFA_VALIDATION_STAGE)
 totp = unique("stages/authenticator/totp/", "name", MFA_TOTP_STAGE)
 if not validation or not totp:
@@ -335,9 +338,7 @@ for slug, service in services.items():
             "name": "homelab-" + slug,
             "mode": "proxy",
             "authentication_flow": flow["default-authentication-flow"],
-            "authorization_flow": flow[
-                "default-provider-authorization-implicit-consent"
-            ],
+            "authorization_flow": flow["default-provider-authorization-implicit-consent"],
             "invalidation_flow": flow["default-provider-invalidation-flow"],
             "external_host": service["url"],
             "internal_host": service["proxy"]["internalHost"],
@@ -350,9 +351,7 @@ for slug, service in services.items():
             "basic_auth_enabled": False,
         }
         if provider:
-            provider = api(
-                "PATCH", "providers/proxy/" + str(provider["pk"]) + "/", settings
-            )
+            provider = api("PATCH", "providers/proxy/" + str(provider["pk"]) + "/", settings)
         else:
             provider = api("POST", "providers/proxy/", settings)
         proxy_ids.append(provider["pk"])
@@ -366,10 +365,7 @@ for slug, service in services.items():
                 "client_id": "socrat-" + slug,
                 CLIENT_SECRET_FIELD: secrets.token_urlsafe(CLIENT_SECRET_BYTES),
             }
-            # Persist before provider creation, so retries cannot regenerate its secret.
-            fd = os.open(
-                clients_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, PRIVATE_FILE_MODE
-            )
+            fd = os.open(clients_path, os.O_CREAT | os.O_WRONLY | os.O_TRUNC, PRIVATE_FILE_MODE)
             with os.fdopen(fd, "w") as handle:
                 json.dump(clients, handle)
         service_mapping: list[object] | None = list(mapping)
@@ -394,8 +390,7 @@ for slug, service in services.items():
             service_mapping = [
                 pk
                 for pk in reviewed_mapping
-                if pk
-                not in [r["pk"] for r in scopes if r["scope_name"] == PROFILE_SCOPE]
+                if pk not in [r["pk"] for r in scopes if r["scope_name"] == PROFILE_SCOPE]
             ] + [app_profile["pk"]]
 
         admitted_scope_pks = service_mapping
@@ -403,9 +398,7 @@ for slug, service in services.items():
             if admitted_scope_pks is None:
                 lost = "Scope mapping lost for the reviewed service: " + slug
                 raise RuntimeError(lost)
-            custom_mapping = unique(
-                "propertymappings/provider/scope/", "name", mapping_name
-            )
+            custom_mapping = unique("propertymappings/provider/scope/", "name", mapping_name)
             if not custom_mapping:
                 if slug != LITELLM_SLUG:
                     raise RuntimeError("Reviewed custom scope missing: " + slug)
@@ -421,11 +414,7 @@ for slug, service in services.items():
             admitted_mapping.append(selected_scope["pk"])
         if slug == GRAFANA_SLUG:
             offline = next(
-                (
-                    row
-                    for row in scopes
-                    if row.get("scope_name") == OFFLINE_ACCESS_SCOPE
-                ),
+                (row for row in scopes if row.get("scope_name") == OFFLINE_ACCESS_SCOPE),
                 None,
             )
             if not offline:
@@ -438,9 +427,7 @@ for slug, service in services.items():
             **clients[slug],
             "grant_types": ["authorization_code", "refresh_token"],
             "authentication_flow": flow["default-authentication-flow"],
-            "authorization_flow": flow[
-                "default-provider-authorization-explicit-consent"
-            ],
+            "authorization_flow": flow["default-provider-authorization-explicit-consent"],
             "invalidation_flow": flow["default-provider-invalidation-flow"],
             "property_mappings": admitted_mapping,
             "signing_key": cert["pk"],
@@ -454,12 +441,9 @@ for slug, service in services.items():
             "refresh_token_validity": "hours=8",
         }
         if provider:
-            provider = api(
-                "PATCH", "providers/oauth2/" + str(provider["pk"]) + "/", settings
-            )
+            provider = api("PATCH", "providers/oauth2/" + str(provider["pk"]) + "/", settings)
         else:
             provider = api("POST", "providers/oauth2/", settings)
-    # Portal links for non-OIDC services are explicitly not native SSO.
     application = unique("core/applications/", "slug", slug)
     settings = {
         "name": service["name"],
@@ -481,7 +465,6 @@ for slug, service in services.items():
         application = api("PATCH", "core/applications/" + slug + "/", settings)
     else:
         application = api("POST", "core/applications/", settings)
-    # Additive bindings only. Unknown/disabled/negated UI policy is a blocker.
     for order, name in enumerate(allowed):
         if (
             name == OBSERVER_GROUP

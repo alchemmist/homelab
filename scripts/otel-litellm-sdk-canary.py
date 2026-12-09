@@ -54,7 +54,11 @@ def make_audit(audit: "dict[str, object]") -> "type":
 
 
 def run() -> None:
-    """Trace one synthetic mock completion through the installed LiteLLM SDK."""
+    """Trace one synthetic mock completion through the installed LiteLLM SDK.
+
+    The trailing sleep gives the library's bounded asynchronous
+    logging callback a chance to finish.
+    """
     logging.disable(logging.CRITICAL)
     with (
         contextlib.redirect_stdout(io.StringIO()),
@@ -97,7 +101,6 @@ def run() -> None:
                 api_key="otel-canary-not-a-real-credential",
                 metadata={"litellm_parent_otel_span": parent},
             )
-            # Give the library's bounded asynchronous logging callback a chance to finish.
             time.sleep(3)
         flushed = provider.force_flush(timeout_millis=10000)
     valid = (

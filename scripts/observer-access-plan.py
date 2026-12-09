@@ -206,6 +206,19 @@ def require_native_definitions_match(
 
 
 def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str, object]]:
+    """Build the observer onboarding migration plan.
+
+    Source RBAC must be activated/reviewed before enabling group
+    admission. Default User grants cluster creation and User Base grants
+    long-lived token minting, so neither is a safe fallback for a new
+    strict UI observer. Harbor's default can allow every logged-in user
+    to create projects; creation is restricted before enabling observer
+    admission while existing project push/pull robot memberships and the
+    owner OIDC admin group stay untouched. Only this group's Harbor
+    admission is closed (the Guest CLI cache is not revocable), and
+    admission is applied last while all existing groups/clients/native
+    identities stay put.
+    """
     require(
         all([policy["version"] == 1, policy["group"] == "homelab-observer"]),
         "Unreviewed profile",
@@ -279,7 +292,6 @@ def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str
         not unexpected,
         "Observer still admits unsupported apps; migrate legacy admission before rollout",
     )
-    # Source RBAC must be activated/reviewed before enabling group admission.
     login = cast("dict[str, object]", state["rancherLoginRole"])
     require(
         all(
@@ -391,8 +403,6 @@ def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str
     )
     require(not role.get("externalRules"), "Unexpected external role rules")
     ops: list[dict[str, object]] = []
-    # Default User grants cluster creation; User Base grants long-lived token
-    # minting. Neither is a safe fallback for a new strict UI observer.
     for raw_default in cast("list[object]", state["globalRoles"]):
         default = cast("dict[str, object]", raw_default)
         if (
@@ -424,9 +434,6 @@ def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str
                 {"value": "60"},
             )
         )
-    # Harbor's default can allow every logged-in user to create projects.
-    # Restrict creation before enabling observer admission. Existing project
-    # push/pull robot memberships and owner OIDC admin group are untouched.
     harbor = cast("dict[str, object]", policy["harbor"])
     require(
         harbor["groupType"] == GROUP_TYPE_OIDC
@@ -485,7 +492,6 @@ def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str
                 },
             )
         )
-    # Close only this group's Harbor admission; Guest CLI cache is not revocable.
     for gated in [
         binding_row
         for binding_row in (
@@ -513,7 +519,6 @@ def _build(state: dict[str, object], policy: dict[str, object]) -> list[dict[str
                 "body": None,
             }
         )
-    # Admission is last. All existing groups/clients/native identities stay put.
     native_admission_ops(ops, state, policy, group)
     return ops
 

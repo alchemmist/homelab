@@ -175,7 +175,11 @@ class DispatchTransportTests(unittest.TestCase):
     """Tests for dispatch transport interruption handling."""
 
     def test_trickling_headers_are_interrupted_without_body_read(self) -> None:
-        """Verify trickling-header requests abort without reading bodies."""
+        """Verify trickling-header requests abort without reading bodies.
+
+        The fake parser waits indefinitely for complete
+        headers.
+        """
         import http.client
         import socket
         import threading
@@ -192,7 +196,6 @@ class DispatchTransportTests(unittest.TestCase):
                 pass
 
             def getresponse(self) -> None:
-                # Simulates a parser waiting indefinitely for complete headers.
                 self.sock.recv(1)
                 close_reason = "remote end closed without headers"
                 raise http.client.RemoteDisconnected(close_reason)

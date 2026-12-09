@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from ci.quality import check_dependencies as lint
+from ci.quality.common import ROOT, command
 
 _LOCAL_AUDIT = ["pip-audit", "--local", "--strict", "--format", "json"]
 
@@ -331,3 +332,32 @@ def test_strict_python_decoder_preserves_native_report_contract(*, vulnerable: b
 def test_dependency_fixture_keeps_http_module_identity() -> None:
     """Temporary common aliases must not remove the transport module from sys.modules."""
     assert sys.modules["http.client"] is http.client
+
+
+@pytest.mark.parametrize("omit", [None, "tzdata", "typing-extensions"])
+def test_authwall_audits_every_platform_distribution(omit: str | None) -> None:
+    """Even a valid success report cannot omit packages gated on another OS or Python."""
+    import tomllib
+
+    path = ROOT / "services/authwall/uv.lock"
+    packages = tomllib.loads(path.read_text())["package"]
+    rows = [
+        {"name": p["name"], "version": p["version"], "vulns": []}
+        for p in packages
+        if "registry" in p["source"] and p["name"] != omit
+    ]
+
+    def audit(
+        argv: list[str], *, allowed: tuple[int, ...] = (0,), timeout: int = 120
+    ) -> subprocess.CompletedProcess[str]:
+        if argv[0] != "pip-audit":
+            return command(argv, allowed=allowed, timeout=timeout)
+        assert argv[1:5] == ["--strict", "--locked", "--format", "json"]
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({"dependencies": rows}))
+
+    with patch.object(lint, "command", side_effect=audit):
+        if omit:
+            with pytest.raises(ValueError, match="coverage"):
+                lint.audit_authwall_lock(path)
+        else:
+            assert lint.audit_authwall_lock(path) == ([], len(rows))

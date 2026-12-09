@@ -57,7 +57,11 @@ def running_core() -> str:
 
 
 def promote(candidate: Path, old_image: str, new_image: str) -> None:
-    """Atomically exchange the verified dormant image, stopping on any doubt."""
+    """Atomically exchange the verified dormant image, stopping on any doubt.
+
+    Durable intent is written before the atomic syscall, so any
+    uncertainty prohibits replay.
+    """
     if os.geteuid() != 0:
         msg = "Promotion must run as root"
         raise RuntimeError(msg)
@@ -143,7 +147,6 @@ def promote(candidate: Path, old_image: str, new_image: str) -> None:
         if (current / ".homelab-image").read_text().strip() != old_image:
             msg = "Live image label must still match the recorded old image"
             raise RuntimeError(msg)
-        # Durable intent before atomic syscall; any uncertainty prohibits replay.
         fd = os.open(RECEIPT, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as stream:
             json.dump(

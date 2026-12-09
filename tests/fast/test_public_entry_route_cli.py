@@ -1,4 +1,9 @@
-"""Exercise real owner inputs, not mocked adapter imports."""
+"""Exercise real owner inputs, not mocked adapter imports.
+
+REJECTED_OWNER_MESSAGES holds the exact reviewed rejection messages
+each owner adapter must emit when its Deployment appears under no
+namespace or a foreign one.
+"""
 
 import re
 
@@ -13,8 +18,6 @@ FRONTEND_CONTAINER_PORT = 8443
 FIXTURE_NETWORK_POLICY_COUNT = 2
 FIXTURE_EGRESS_RULE_COUNT = 2
 FIXTURE_DOCUMENT_COUNT = 6
-# The exact reviewed rejection messages each owner adapter must emit when its
-# Deployment appears under no namespace or a foreign one.
 REJECTED_OWNER_MESSAGES = (
     "blog owner drift",
     "Monori frontend owner contract not admitted",
@@ -185,6 +188,11 @@ def test_monori_fixture_egress_is_exact_and_requires_explicit_opt_in() -> None:
 
 
 def test_owner_deployment_must_match_the_service_namespace() -> None:
+    """Verify every owner rejects a Deployment outside its reviewed namespace.
+
+    The wiki-runtime native chart omits namespaces, so owner_render
+    itself verifies the Argo destination for it.
+    """
     import importlib
 
     from ci.quality.closed_root_backend import view
@@ -207,7 +215,6 @@ def test_owner_deployment_must_match_the_service_namespace() -> None:
             continue
         objects = owner_render(owner=owner)
         if owner == "wiki-runtime":
-            # Native chart omits namespaces; owner_render verifies the Argo destination.
             frontend = next(obj for obj in objects if obj["kind"] == "Deployment")
             view(frontend["metadata"])["namespace"] = "unreviewed"
             from services.public_entry.routes import wiki
@@ -267,9 +274,13 @@ def test_standalone_monori_fixture_has_no_external_route_config_or_implicit_name
 def test_fixture_rejects_an_unqualified_or_foreign_chart_resource(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """Reject chart render output that lacks a namespace or lands in a foreign one.
+
+    The actual Helm owner render is preserved; only the file-runtime
+    output changes.
+    """
     import subprocess
 
-    # Preserve the actual Helm owner render; change only the file-runtime output.
     from ci.quality.common import command
     from services.public_entry import monori_fixture as fixture
 

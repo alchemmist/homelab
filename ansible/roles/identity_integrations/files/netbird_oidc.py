@@ -1,6 +1,11 @@
 #!/usr/bin/env python3
 """Guarded Authentik OIDC provider for the NetBird pilot.
 
+JSON rows from the Authentik API have heterogeneous shapes: strict
+code narrows them with explicit isinstance checks instead of trusting
+the remote schema. Admission and pilot groups may include observers;
+full WG administration MUST NOT.
+
 NetBird v0.82.0 embedded IdP (idp/dex buildOIDCConnectorConfig) asks Authentik for
 openid, profile and email only. Generic OIDC and the authentik connector type do
 not add a groups scope and do not set userIDKey or getUserInfo. Dex then reads
@@ -43,8 +48,6 @@ DEX_OIDC_SHA256 = "39b2adbe048fbcbe2d2f531f33e0a2de867cbc0eb960eacc39297e5d64e63
 PROVIDER_NAME = "homelab-netbird"
 MIN_SECRET_LENGTH = 32
 
-# JSON rows from the Authentik API have heterogeneous shapes: strict code narrows
-# them with explicit isinstance checks instead of trusting the remote schema.
 Row = dict[str, object]
 Inventory = dict[str, list[Row]]
 APP_SLUG = "netbird-pilot"
@@ -59,7 +62,6 @@ GROUP_NAMES = (
     "netbird-pilot-grafana",
     "netbird-pilot-ssh-socrat-2",
 )
-# Admission/pilot groups may include observers; full WG administration MUST NOT.
 ADMIN_NETWORK_GROUP = "netbird-internal-admins"
 PROFILE_GROUP_NAMES = (*GROUP_NAMES, ADMIN_NETWORK_GROUP)
 ADMISSION_GROUP = "netbird-pilot-login"
@@ -140,14 +142,17 @@ def issuer_from_netbird_config(path: str | Path) -> str:
 
 
 def profile_expression() -> str:
-    """Document the profile expression operation."""
+    """Document the profile expression operation.
+
+    Authentik's expression serializer trims boundary whitespace on
+    save, so the trailing return line carries a leading space.
+    """
     approved = ", ".join(repr(name) for name in PROFILE_GROUP_NAMES)
     return (
         "approved = (" + approved + ",)\n"
         "names = sorted({group.name for group in request.user.ak_groups.all() "
         "if group.name in approved})\n"
         'return {"name": request.user.name, "preferred_username": request.user.username,\n'
-        # Authentik's expression serializer trims boundary whitespace on save.
         ' "nickname": request.user.username, "groups": names}'
     )
 
@@ -602,7 +607,12 @@ def _membership_operations(context: Row, operations: list[Row]) -> None:
 
 
 def build_plan(inventory: Inventory, issuer: str | None, journal: Row | None) -> Row:
-    """Build the reviewed, sealed NetBird OIDC plan for the recorded pilot."""
+    """Build the reviewed, sealed NetBird OIDC plan for the recorded pilot.
+
+    Creating the mapping and provider in one plan is valid before
+    either PK exists; a provider update that cannot name a mapping
+    yet is dropped, because the create covers it.
+    """
     context = _plan_context(inventory, issuer)
     _plan_adoption_blockers(inventory, context, journal or {})
     blockers = cast("list[str]", context["blockers"])
@@ -620,8 +630,6 @@ def build_plan(inventory: Inventory, issuer: str | None, journal: Row | None) ->
         _review_application_bindings(inventory, context, operations)
         if not blockers:
             _membership_operations(context, operations)
-    # Creating the mapping and provider in one plan is valid before either PK exists.
-    # Drop a provider update that cannot name a mapping yet; create covers it.
     if any(op["action"] == "create" and op["kind"] == "scope" for op in operations):
         operations = [
             op

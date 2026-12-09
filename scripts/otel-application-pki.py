@@ -149,7 +149,11 @@ def assess(
 
 
 def run(output: Path) -> None:
-    """Provision the application leaf certificates and verify the narrow role."""
+    """Provision the application leaf certificates and verify the narrow role.
+
+    The existing bootstrap wrapper deliberately suppresses wait
+    stdout and never logs keys.
+    """
     os.umask(0o077)
     if output.exists():
         msg = "Preserve existing application PKI observations"
@@ -182,7 +186,6 @@ def run(output: Path) -> None:
         "json",
         document={"apiVersion": "v1", "kind": "List", "items": cast("list[object]", desired)},
     )
-    # Existing bootstrap wrapper deliberately suppresses wait stdout, never logs keys.
     BOOTSTRAP.kube(
         "-n",
         NS,

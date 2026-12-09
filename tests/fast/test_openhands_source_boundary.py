@@ -256,7 +256,11 @@ def _pilot_fixture() -> dict[str, object]:
 
 
 def _assert_owner_canvas_extensions(documents: list[dict[str, object]]) -> None:
-    """Check the explicit owner canvas extensions without executing its source."""
+    """Check the explicit owner canvas extensions without executing its source.
+
+    Each required environment variable is checked for source and uniqueness: a
+    second literal URL must not override the Secret reference.
+    """
     pod = _pod(documents)
     fixture = _pilot_fixture()
     assert pod["volumes"] == fixture["canvasVolumes"], "Host or extra mounts enabled"
@@ -290,7 +294,6 @@ def _assert_owner_canvas_extensions(documents: list[dict[str, object]]) -> None:
         "Database CA mount boundary changed"
     )
     assert mounts[1:3] == overlay, "SDK overlay mount boundary changed"
-    # Check sources and uniqueness: a second literal URL must not override the Secret.
     required = {
         "AUTOMATION_DB_URL": {
             "valueFrom": {"secretKeyRef": {"name": "automations-postgres", "key": "url"}}
@@ -447,13 +450,20 @@ def _assert_owner_backup_declarations(documents: list[dict[str, object]]) -> Non
 
 
 def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> None:
-    """Check the explicit owner policy declarations without executing its source."""
-    # Compare static policy declarations independently of Helm, not frozen hashes.
-    # The literal policy YAML is wrapped by reviewed framing directives only:
-    # a release-scope guard, a backup-retirement guard, and one conditional on the
-    # public-entry policy. We resolve only the exact reviewed deny-all conditional
-    # (and the metadata header) below, so every policy body stays literal and is
-    # still compared field for field against the rendered documents.
+    """Check the explicit owner policy declarations without executing its source.
+
+    Static policy declarations are compared literally and independently of
+    Helm, not as frozen hashes. The literal policy YAML is wrapped by reviewed
+    framing directives only: a release-scope guard, a backup-retirement guard,
+    and one conditional on the public-entry policy. For each fragment only the
+    exact reviewed deny-all conditional is resolved, to the branch the deployed
+    values select (deny-all unless the peer grant is reviewed on); the framing
+    guards are then stripped, and each begins with a chomped ``{{- if }}``
+    directive whose trailing newline makes it a single replaceable unit (a bare
+    directive with no following line cannot be reached here); finally only the
+    reviewed metadata header is resolved. Every remaining line is literal YAML
+    compared field for field against the rendered documents.
+    """
     release_guard = (
         '{{- if and (eq .Release.Name "openhands") (eq .Release.Namespace "openhands") }}'
     )
@@ -467,10 +477,6 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
             if "\nkind: NetworkPolicy\n" not in fragment:
                 continue
             literal = fragment.rstrip() + "\n"
-            # Resolve the single reviewed conditional to the branch the deployed
-            # values select (deny-all unless the peer grant is reviewed on), then
-            # strip the reviewed framing directives and resolve the metadata
-            # header. Every remaining line is literal YAML compared below.
             deployed_values = _mapping(
                 yaml.safe_load((ROOT / "deploy/openhands/values.yaml").read_text())
             )
@@ -495,14 +501,10 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
                     "declaration before accepting a non-deny ingress"
                 )
                 literal = literal.replace(deny_block, "  ingress: []\n", 1)
-            # Each reviewed guard begins with a chomped {{- if }} directive, so the
-            # directive and its trailing newline are always a single replaceable
-            # unit; a bare directive with no following line cannot be reached here.
             for opening in (release_guard, "{{- if not .Values.retireFailedBackup }}"):
                 literal = literal.replace(opening + "\n", "", 1)
             while "{{- end }}" in literal:
                 literal = literal.replace("{{- end }}", "", 1)
-            # Resolve only the reviewed metadata header; policy bodies stay literal.
             literal = literal.replace(
                 "\nmetadata: {namespace: {{ $.Release.Namespace | quote }}, name:",
                 "\nmetadata: {namespace: openhands, name:",
@@ -537,11 +539,13 @@ def _assert_owner_policy_declarations(documents: list[dict[str, object]]) -> Non
 
 
 def _assert_owner_core_projection(documents: list[dict[str, object]]) -> None:
-    """Check the explicit owner core projection without executing its source."""
+    """Check the explicit owner core projection without executing its source.
+
+    Only explicitly checked extensions are projected out; the original core
+    function and every original assertion remain intact, including exact mounts.
+    """
     containers = [_mapping(c) for c in _list(_pod(documents)["containers"])]
     mounts = _list(containers[0]["volumeMounts"])
-    # Only explicitly checked extensions are projected out. The original core
-    # function and every original assertion remain intact, including exact mounts.
     core = copy.deepcopy(
         [
             d
@@ -698,11 +702,14 @@ def test_boundary_rejects_real_rendered_graph_mutations(
     violation: str,
     message: str,
 ) -> None:
-    """Each critical synthetic violation must fail the same compiled-graph guard."""
+    """Each critical synthetic violation must fail the same compiled-graph guard.
+
+    The helper functions copy mappings, so the relevant source resource is
+    replaced explicitly in the document list.
+    """
     _assert_boundary(rendered)
     documents = copy.deepcopy(rendered)
     pod = _pod(documents)
-    # Helpers copy mappings, so explicitly replace the relevant source resource.
     stateful = _one(documents, "StatefulSet")
     spec = _mapping(stateful["spec"])
     template = _mapping(spec["template"])

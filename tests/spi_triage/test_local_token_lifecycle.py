@@ -20,7 +20,11 @@ class Lifecycle(unittest.TestCase):
     """Tests for local token model retention and isolation."""
 
     def test_retained_models_and_request_isolation(self) -> None:
-        """Verify retained models are reused with strict request isolation."""
+        """Verify retained models are reused with strict request isolation.
+
+        Once the byte ceiling is crossed, the body claims the
+        full budget plus one.
+        """
         http = Mock()
         with patch.dict(os.environ, LOCAL_ACCOUNTING_MODE):
             models = [Model(http, "unused") for _ in range(24)]
@@ -64,7 +68,6 @@ class Lifecycle(unittest.TestCase):
         messages[1]["content"] = "a" * (MAX_BYTES - 128)
         reservation(models[0], body)
         messages[1]["content"] = str(messages[1]["content"]) + "a"
-        # Once the byte ceiling is crossed the body claims the full budget plus one.
         full_reservation = 30001
         assert reservation(models[0], body) == full_reservation
         http.request.assert_not_called()

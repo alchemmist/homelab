@@ -3,6 +3,9 @@
 Only small, content-addressed references enter job JSON. No base64 or image bytes
 are sent to the model or stored in its context. Existing S3 publication performs
 its ordinary immutable PUT/GET verification on the reconstructed exact bytes.
+The screenshot spool is bounded: it must not exhaust the queue PVC, and
+checkpointed historical files are never deleted to make room for a new
+screenshot.
 """
 
 from __future__ import annotations
@@ -31,11 +34,14 @@ HEX = re.compile(r"[0-9a-f]{64}\Z")
 
 
 def _private_fd(fd: int, directory: bool) -> os.stat_result:
+    """Tighten only service-owned, service-group, non-world-accessible objects.
+
+    Kubelet fsGroup can add group permissions on a previously private
+    PVC, so ownership and mode are asserted here. Never follow links,
+    chown foreign data, accept world access, or relax checks.
+    """
     info = os.fstat(fd)
     expected = stat.S_ISDIR(info.st_mode) if directory else stat.S_ISREG(info.st_mode)
-    # Kubelet fsGroup can add group permissions on a previously private PVC.
-    # Tighten only service-owned, service-group, non-world-accessible objects.
-    # Never follow links, chown foreign data, accept world access, or relax checks.
     if not expected or info.st_uid != os.getuid() or info.st_mode & 0o007:
         msg = "GRAPH_CHECKPOINT_INVALID"
         raise GraphError(msg)
@@ -163,8 +169,6 @@ def collect(
                     raise GraphError(msg)
                 data, meta = client.render(request, seconds=remaining)
                 validate_png(data)
-                # A bounded private spool must not exhaust the queue PVC. Never delete
-                # checkpointed historical files to make room for a new screenshot.
                 used = sum(
                     p.stat().st_size for p in ARTIFACT_ROOT.glob("*/*.png") if not p.is_symlink()
                 )
@@ -225,13 +229,16 @@ def attach(
     artifacts: list[dict[str, Any]],
     missing: Sequence[dict[str, Any]] = (),
 ) -> dict[str, Any]:
-    """Upgrade storage manifest only. Text/model context and legacy parts remain intact."""
+    """Upgrade storage manifest only. Text/model context and legacy parts remain intact.
+
+    Deepcopy preserves internal aliases, so the model's index is
+    detached deliberately before mutation.
+    """
     if not artifacts and not missing:
         return bundle
     import copy
 
     bundle = copy.deepcopy(bundle)
-    # Deepcopy preserves internal aliases: detach the model's index deliberately.
     bundle["model_context"] = copy.deepcopy(bundle["model_context"])
     manifest = bundle["manifest"]
     manifest["missing"] += list(missing)

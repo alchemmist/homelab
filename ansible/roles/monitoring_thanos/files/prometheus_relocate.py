@@ -46,8 +46,12 @@ def claim_name(volumes: "list[dict[str, object]]") -> "str | None":
 
 
 def decide(desired_node: "str | None", current_node: "str | None", *, _relocate: bool) -> str:
-    """Refuse relocation unless the live claim already matches the desired node."""
-    del _relocate  # relocation approval is a separate human gate, not a signal here
+    """Refuse relocation unless the live claim already matches the desired node.
+
+    Relocation approval is a separate human gate, not a signal
+    here.
+    """
+    del _relocate
     if current_node in (None, "", desired_node):
         return "proceed"
     return "refuse"

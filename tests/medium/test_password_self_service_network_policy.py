@@ -61,6 +61,11 @@ def _ports(rules: list[dict[str, object]]) -> set[tuple[object, object]]:
 
 
 def test_rendered_password_service_network_policy_is_minimal() -> None:
+    """Require the rendered password service NetworkPolicy to stay minimal.
+
+    No wildcard peer/range rule can silently grant
+    unrelated callers or destinations.
+    """
     documents = _render()
     policies = [doc for doc in documents if doc.get("kind") == "NetworkPolicy"]
     assert sorted(cast("str", _meta(d)["name"]) for d in policies) == [
@@ -106,7 +111,6 @@ def test_rendered_password_service_network_policy_is_minimal() -> None:
     assert _pairs(dns_targets[0], "podSelector") == {"k8s-app": "kube-dns"}
     assert _ports([dns]) == {("UDP", 53), ("TCP", 53)}
 
-    # No wildcard peer/range rule can silently grant unrelated callers or destinations.
     assert all("ipBlock" not in str(rule) for rule in ingress + egress)
     assert all("namespaceSelector" in str(rule) for rule in ingress + egress)
     assert all("podSelector" in str(rule) for rule in ingress + egress)
@@ -189,9 +193,13 @@ def test_anonymous_password_path_witness(
     from ci.quality import password_route_probe as probe
 
     def run(argv: list[str], *, allowed: range, timeout: int) -> subprocess.CompletedProcess[str]:
+        """Assert the reviewed dispatcher's probe invocation contract.
+
+        The dispatcher must accept non-zero curl exits so the
+        probe can classify them as transfer-unverified instead
+        of crashing.
+        """
         assert timeout == PROBE_TIMEOUT_SECONDS
-        # The reviewed dispatcher must accept non-zero curl exits so the probe
-        # can classify them as transfer-unverified instead of crashing.
         assert 0 in allowed
         assert 1 in allowed
         assert argv[-1] == "https://" + probe.HOST + path

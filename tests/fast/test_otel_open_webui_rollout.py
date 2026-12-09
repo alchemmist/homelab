@@ -30,7 +30,12 @@ def module() -> ModuleType:
 def test_stale_source_receipt_refuses_candidate_before_cluster_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, filename: str
 ) -> None:
-    """An offline candidate digest is not proof that the runtime may change."""
+    """An offline candidate digest is not proof that the runtime may change.
+
+    The positive control changes only the stale source bytes;
+    the same proof reaches the first (trapped) read, and
+    neither branch ever connects or applies.
+    """
     helper = module()
     candidate = helper.source_data()
     previous = {**candidate, filename: candidate[filename] + "# stale\n"}
@@ -75,8 +80,6 @@ def test_stale_source_receipt_refuses_candidate_before_cluster_access(
     trapped.assert_not_called()
     assert not output.exists()
 
-    # Positive control: change only the stale source bytes. The same proof now
-    # reaches the first (trapped) read; neither branch ever connects or applies.
     receipt = json.loads(bootstrap.read_text())
     receipt["sourceConfigMapData"] = candidate
     bootstrap.write_text(json.dumps(receipt))

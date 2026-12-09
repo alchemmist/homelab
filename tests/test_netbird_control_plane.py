@@ -297,7 +297,13 @@ class ControlPlaneTests(unittest.TestCase):
             assert "owner" not in disabled["server"]["auth"]
 
     def test_idp_only_cli_refuses_missing_witness_without_writing(self) -> None:
-        """The idp-only CLI refuses a missing witness without writing."""
+        """The idp-only CLI refuses a missing witness without writing.
+
+        Full validate is required by runtime-config; the dict built above
+        is incomplete for peers, so the complete pilot fixture shape is
+        reused. The stub env's NB_COOKIE_KEY literal is replaced with a
+        derived base64 value below.
+        """
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "inputs.json"
             target = Path(directory) / "config.yaml"
@@ -315,15 +321,13 @@ class ControlPlaneTests(unittest.TestCase):
                     }
                 )
             )
-            # Full validate is required by runtime-config; the dict above is
-            # incomplete for peers, so reuse the complete pilot fixture shape.
             from tests.test_netbird_pilot import inputs
 
             source.write_text(json.dumps(inputs()))
             env = {
                 **environ,
                 "NB_RELAY_SECRET": "relay-secret-" * 3,
-                "NB_COOKIE_KEY": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",  # replaced below
+                "NB_COOKIE_KEY": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                 "NB_STORE_KEY": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
             }
             import base64
@@ -436,7 +440,12 @@ class BootstrapTests(unittest.TestCase):
         "pinned source not present",
     )
     def test_native_owner_transfer_updates_an_existing_subject(self) -> None:
-        """PUT /api/users/{userId} moves owner to a subject without rewriting IDs."""
+        """PUT /api/users/{userId} moves owner to a subject without rewriting IDs.
+
+        A personal owner first login creates the account; the Authentik
+        subject must already exist because SaveUser refuses
+        addIfNotExists, and this test does not perform that login.
+        """
         source = (PINNED_REPO / "management/server/user.go").read_text().splitlines()
         owner_transfer = (
             "initiatorUser.Role == types.UserRoleOwner"
@@ -469,8 +478,6 @@ class BootstrapTests(unittest.TestCase):
         user_request = schema["components"]["schemas"]["UserRequest"]
         assert user_request["required"] == ["role", "auto_groups", "is_blocked"]
         assert "id" not in user_request["properties"]
-        # Personal owner first login creates the account. The Authentik subject must already
-        # exist because SaveUser refuses addIfNotExists. This test does not perform that login.
         assert "false means do not create user" in joined
 
 
@@ -478,7 +485,12 @@ class BackupTests(unittest.TestCase):
     """Ensure the NetBird backup plan is quiesced and read-only."""
 
     def test_plan_is_quiesced_readonly_and_does_not_call_kubectl(self) -> None:
-        """The backup plan is quiesced, read-only and never calls kubectl."""
+        """The backup plan is quiesced, read-only and never calls kubectl.
+
+        Direct module calls must not run kubectl; the launcher is
+        captured first because backup.subprocess is the shared Python
+        subprocess module.
+        """
         image = nb.image("server")
         body = backup.plan("test-node", image)
         assert body["quiesce_required"]
@@ -488,8 +500,6 @@ class BackupTests(unittest.TestCase):
         assert "hostNetwork" not in json.dumps(body["pod"])
         real_run = subprocess.run
         with tempfile.TemporaryDirectory() as directory:
-            # Direct module calls must not run kubectl; capture the launcher first
-            # because backup.subprocess is the shared Python subprocess module.
             with patch.object(
                 backup.subprocess, "run", side_effect=AssertionError("kubectl called")
             ):

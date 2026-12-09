@@ -1,4 +1,8 @@
-"""Select independently valid TLS sources for one completed private refresh."""
+"""Select independently valid TLS sources for one completed private refresh.
+
+Source names the namespace and Secret; it is not a flattened
+identifier.
+"""
 
 from collections import Counter
 from collections.abc import Mapping
@@ -7,7 +11,7 @@ from datetime import datetime
 
 from services.public_entry.tls_material import MaterialRejectedError, leaf_identity
 
-Source = tuple[str, str]  # Namespace and Secret name; not a flattened identifier.
+Source = tuple[str, str]
 
 
 @dataclass(frozen=True, repr=False)

@@ -122,11 +122,14 @@ def entry_status(
     now: int,
     max_age: int,
 ) -> str:
-    """Return the outcome for one entry, updating watermarks and streaks."""
+    """Return the outcome for one entry, updating watermarks and streaks.
+
+    Every required vantage must contribute a NEW timestamp,
+    not reused samples.
+    """
     if not fresh_evidence(candidates, now, max_age):
         reset_streak(nxt, entry)
         return "missing_stale_or_local"
-    # Every required vantage must contribute a NEW timestamp, not reused samples.
     if has_reused_evidence(entry, cast("list[dict[str, object]]", candidates), state):
         reset_streak(nxt, entry)
         return "reused_evidence"
@@ -178,9 +181,12 @@ def plan(
     max_age: int = 90,
     threshold: int = 3,
 ) -> dict[str, object]:
-    # The exact same accepted result must be distributed to ALL authorities;
-    # neither local loopback nor independent per-authority rendering is consensus.
-    """Plan one bounded offline decision round from reviewed observations."""
+    """Plan one bounded offline decision round from reviewed observations.
+
+    The exact same accepted result must be distributed to
+    ALL authorities; neither local loopback nor independent
+    per-authority rendering is consensus.
+    """
     require_valid_policy(now, max_age, threshold)
     require_valid_inputs(state, required)
     if (

@@ -1,4 +1,10 @@
-"""Test exact TLS ownership independently of controller placement and selected probe sites."""
+"""Test exact TLS ownership independently of controller placement and selected probe sites.
+
+The reviewed fixtures are heterogeneous YAML mappings; the narrow
+literal shapes are asserted in the tests themselves, so the
+containers stay object maps and each nested hop goes through the
+narrowing helpers in this module.
+"""
 
 import copy
 from collections.abc import Iterable, Iterator
@@ -9,9 +15,6 @@ import pytest
 
 from ci.quality.public_tls_sources import inventory
 
-# The reviewed fixtures are heterogeneous YAML mappings; the narrow literal
-# shapes are asserted in the tests themselves, so the containers stay object
-# maps and each nested hop goes through the narrowing helpers below.
 CAT: dict[str, object] = {
     "hosts": {
         "site": {"app.test": {"dns": "managed"}},
@@ -146,6 +149,11 @@ def test_duplicate_certificate_writer_is_an_independent_blocker() -> None:
 
 
 def test_healthy_observed_alias_cannot_redirect_a_reviewed_secret_pin() -> None:
+    """A healthy observed alias cannot redirect a reviewed secret pin.
+
+    The tampered catalog is internally consistent, just not
+    independently approved.
+    """
     from ci.quality.public_tls_pins import compare
 
     catalog = copy.deepcopy(CAT)
@@ -158,9 +166,7 @@ def test_healthy_observed_alias_cannot_redirect_a_reviewed_secret_pin() -> None:
     items_tls = _objects(_map(_map(items[0])["spec"])["tls"])
     _map(items_tls[0])["secretName"] = "unreviewed"
     _map(_map(items[2])["spec"])["secretName"] = "unreviewed"
-    assert not inventory(catalog, items)[
-        "errors"
-    ]  # Internally consistent, not independently approved.
+    assert not inventory(catalog, items)["errors"]
     assert compare(catalog, items) == {
         "sources": {},
         "errors": ["app.test: observed source differs from reviewed pin"],
@@ -266,7 +272,11 @@ def _release_tls_objects(app: str) -> Iterator[tuple[str, dict[str, object]]]:
 
 
 def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
-    """Verify each reference, route owner and unique issuance request independently."""
+    """Verify each reference, route owner and unique issuance request independently.
+
+    The external archive render is independently repeatable, not
+    fetched by CI.
+    """
     from collections import defaultdict
 
     import yaml
@@ -345,7 +355,6 @@ def test_reviewed_tls_pins_agree_with_separately_rendered_releases() -> None:
                     )
     from ci.quality.public_argocd_tls import owner
 
-    # The external archive render is independently repeatable, not fetched by CI.
     external = owner()
     assert refs | {external} == pinned
     ordinary = {

@@ -12,6 +12,13 @@ from pathlib import Path
 
 
 def main() -> None:
+    """Receive one archive and publish it.
+
+    The gzip CRC is fully validated before publishing,
+    remote paths are never extracted, and publication is
+    atomic, only after successful transfer and archive
+    validation.
+    """
     os.umask(0o077)
     if os.environ.get("SSH_ORIGINAL_COMMAND", "") not in ("", "receive-n8n-backup"):
         msg = "unsupported command"
@@ -41,7 +48,6 @@ def main() -> None:
         if size < 32:
             msg = "empty/truncated archive"
             raise ValueError(msg)
-        # Fully validate gzip CRC before publishing. Never extract remote paths.
         with gzip.open(partial, "rb") as compressed:
             expanded = 0
             while chunk := compressed.read(1024 * 1024):
@@ -54,7 +60,6 @@ def main() -> None:
             if not {"data/database.sqlite", "manifest.json", "encryption-key"} <= names:
                 msg = "missing recovery state"
                 raise ValueError(msg)
-        # Atomic publication only after successful transfer and archive validation.
         partial.rename(directory / name)
         with (directory / (name + ".sha256")).open("x") as out:
             out.write(digest.hexdigest() + "  " + name + "\n")

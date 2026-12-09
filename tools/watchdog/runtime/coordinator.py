@@ -9,7 +9,12 @@ from typing import BinaryIO
 
 
 def serve(directory: Path, owner: str, incoming: BinaryIO, outgoing: BinaryIO) -> int:
-    """Commit or abort a durable ownership hold, keeping it on any ambiguity."""
+    """Commit or abort a durable ownership hold, keeping it on any ambiguity.
+
+    Never clear ownership on EOF, timeout, crash or an
+    unknown verb; only the session that created the hold can
+    commit or abort it.
+    """
     if owner not in ("socrat-2", "socrat-4"):
         return 2
     with (directory / "transition.lock").open("a") as mutex:
@@ -31,8 +36,6 @@ def serve(directory: Path, owner: str, incoming: BinaryIO, outgoing: BinaryIO) -
             os.fsync(fd)
             outgoing.write(b"LOCKED\n")
             outgoing.flush()
-            # Never clear ownership on EOF, timeout, crash or an unknown verb.
-            # Only the session that created the hold can commit or abort it.
             if incoming.readline(16) not in (b"COMMIT\n", b"ABORT\n"):
                 return 2
             claim.unlink()

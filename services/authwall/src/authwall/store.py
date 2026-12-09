@@ -147,7 +147,6 @@ class S3Store(Store):
         """Download one object body whole."""
         """Read the driver body to EOF; bytes() pins one whole payload."""
         return bytes(self.client.get_object(Bucket=self.bucket, Key=key)["Body"].read())
-        # The driver hands back a readable body; bytes() pins it as one whole payload.
 
     @override
     def delete(self, key: str) -> None:

@@ -75,6 +75,11 @@ class N8nQueueMultimain(unittest.TestCase):
             assert c[probe]["httpGet"]["port"] == "healthcheck"
 
     def test_multimain_topology(self) -> None:
+        """Verify the multi-main topology drops the node-local PVC.
+
+        A node-local PVC cannot host two mains; queue mode uses
+        emptyDir instead.
+        """
         enabled = render([])
         main = next(
             d for d in enabled if d["kind"] == "Deployment" and d["metadata"]["name"] == "n8n"
@@ -91,7 +96,6 @@ class N8nQueueMultimain(unittest.TestCase):
         expr = node_aff["nodeSelectorTerms"][0]["matchExpressions"][0]
         assert expr["operator"] == "In"
         assert sorted(expr["values"]) == ["socrat-0", "socrat-5"]
-        # node-local PVC cannot host two mains; queue mode drops it for emptyDir.
         vols = {v["name"]: v for v in spec["volumes"]}
         assert "emptyDir" in vols["data"]
         assert "persistentVolumeClaim" not in vols["data"]

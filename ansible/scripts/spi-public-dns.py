@@ -70,7 +70,12 @@ def delta(old: types.ModuleType, new: types.ModuleType) -> None:
 
 
 def main() -> None:
-    """Add the reviewed spi.socrat records after a hash-approved, lock-guarded plan."""
+    """Add the reviewed spi.socrat records after a hash-approved, lock-guarded plan.
+
+    The public renderer is intentionally 0755: non-owner writes,
+    not reads/exec, violate integrity, and importlib does not apply
+    Unix setuid/setgid semantics.
+    """
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
@@ -86,8 +91,6 @@ def main() -> None:
         and not ROOT.stat().st_mode & 0o077,
     )
     proposed = ROOT / "proposed.py"
-    # Public renderer is intentionally 0755; non-owner writes, not reads/exec,
-    # violate integrity. importlib does not apply Unix setuid/setgid semantics.
     for path in [CURRENT, proposed]:
         require(
             message="Unsafe renderer",

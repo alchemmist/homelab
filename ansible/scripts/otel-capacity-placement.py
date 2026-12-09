@@ -1,4 +1,8 @@
-"""Pin Rancher Fleet controller pods to specific nodes for OTEL capacity."""
+"""Pin Rancher Fleet controller pods to specific nodes for OTEL capacity.
+
+The gitjob and helmops targets are Rancher Fleet controllers that
+stay while multi-cluster-management is enabled.
+"""
 
 import argparse
 import copy
@@ -8,8 +12,6 @@ import subprocess
 from pathlib import Path
 from typing import cast
 
-# gitjob and helmops are Rancher Fleet controllers. They stay while
-# multi-cluster-management is enabled.
 TARGETS = [
     ("cattle-fleet-system", "gitjob"),
     ("cattle-fleet-system", "helmops"),

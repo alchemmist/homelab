@@ -22,14 +22,25 @@ HOME_URI = "rels://netbird.socrat.alchemmist.xyz:443"
 
 
 def advertised_relays() -> dict[str, object]:
-    # Native simplified schema: root relay YAML is intentionally ignored by 0.82.
-    # Explicit endpoints suppress the combined relay; deploy both standalone pods.
-    """Return the native simplified-schema relay advertisement configuration."""
+    """Return the native simplified-schema relay advertisement configuration.
+
+    With the native simplified schema the root relay YAML is
+    intentionally ignored by 0.82; these explicit endpoints suppress
+    the combined relay, and both standalone pods are deployed.
+    """
     return {"addresses": [URI, HOME_URI], "credentialsTTL": "12h"}
 
 
 def manifests() -> list[dict[str, object]]:
-    """Render the pinned standalone relay Deployment and Service manifests."""
+    """Render the pinned standalone relay Deployment and Service manifests.
+
+    Native /health probes the relay's own advertised public TLS endpoint;
+    publishing this singleton before Ready via the native ClusterIP LB
+    would break that circular dependency. Traefik 3.7 filters
+    EndpointSlice Serving, so publishNotReadyAddresses alone is
+    insufficient. Relay HMAC authentication remains enforced for all
+    clients.
+    """
     image = json.loads((ROOT / "deploy/netbird/images.lock.json").read_text())["images"]["relay"]
     reference = image["repository"] + ":" + image["tag"] + "@" + image["digest"]
     labels = {"app": NAME}
@@ -111,10 +122,6 @@ def manifests() -> list[dict[str, object]]:
                 "namespace": NS,
                 "annotations": {"traefik.ingress.kubernetes.io/service.nativelb": "true"},
             },
-            # Native /health probes its own advertised public TLS endpoint. Publishing
-            # this singleton before Ready via native ClusterIP LB breaks the circular
-            # dependency. Traefik 3.7 filters EndpointSlice Serving, so PNRA alone is
-            # insufficient. Relay HMAC authentication remains enforced for all clients.
             "spec": {
                 "selector": labels,
                 "publishNotReadyAddresses": True,

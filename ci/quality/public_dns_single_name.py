@@ -2,7 +2,9 @@
 
 No SSH, DNS query, serial allocation, output zone or publisher. Input is only a
 serial and SHA256 of one atomic public zone-file read. A match is render parity,
-not writer approval or evidence the bytes reached a public socket.
+not writer approval or evidence the bytes reached a public socket. CATALOG and
+ROOT are re-exported here for this module's own importers (see the note in
+ci/quality/public_web.py).
 """
 
 import argparse
@@ -20,9 +22,7 @@ from ci.quality.public_dns_snapshot import EXPECTED_SITES
 from ci.quality.public_web import CATALOG, ROOT
 from services.public_entry.tls_issuance import _mapping
 
-# Re-exported for this module's own importers, see the note in
-# ci/quality/public_web.py.
-__all__ = ["CATALOG", "ROOT"]
+__all__ = ["CATALOG", "ROOT", "owner_render"]
 
 OWNER = "www"
 HOST = "www.alchemmist.xyz"
@@ -76,7 +76,13 @@ def delta(old: str, new: str, ip: str, serial: int, *, record: str = OWNER) -> d
 def rehearse(
     catalog: dict[str, object], site: str, serial: int, digest: str, *, record: str = OWNER
 ) -> dict[str, object]:
-    """Rehearse the offline one-name delta and return its matched legacy render states."""
+    """Rehearse the offline one-name delta and return its matched legacy render states.
+
+    The exact input witness is kept with the summary: a serial alone
+    cannot distinguish different legacy health states or identify the
+    target site. This is offline provenance, not a freshness or
+    publication assertion.
+    """
     if (
         type(serial) is not int
         or not 0 < serial < MAX_SERIAL
@@ -104,10 +110,10 @@ def rehearse(
     matches = 0
     for home, nl, mhome, mmoscow in itertools.product((False, True), repeat=4):
         kwargs = {"monori_health": (mhome, mmoscow)}
-        old = render(serial, home, nl, **kwargs)
+        old = render(serial, home_up=home, vps_up=nl, **kwargs)
         if hashlib.sha256(old.encode()).hexdigest() != digest:
             continue
-        candidate = render(serial, home, nl, **kwargs, web_answers={record: ip})
+        candidate = render(serial, home_up=home, vps_up=nl, **kwargs, web_answers={record: ip})
         d = delta(old, candidate, ip, serial, record=record)
         if matched_candidate is not None and matched_candidate != candidate:
             raise ValueError(MSG_AMBIGUOUS_CANDIDATE)
@@ -116,9 +122,6 @@ def rehearse(
         matches += 1
     if result is None:
         raise ValueError(MSG_DIGEST_NO_MATCH)
-    # Keep the exact input witness with the summary: a serial alone cannot
-    # distinguish different legacy health states or identify the target site.
-    # This is offline provenance, not a freshness or publication assertion.
     return {
         **result,
         "site": site,

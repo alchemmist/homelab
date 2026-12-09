@@ -1,4 +1,9 @@
-"""Internal worker. n8n forwards a signed GitHub push; this process checks the spec."""
+"""Internal worker. n8n forwards a signed GitHub push; this process checks the spec.
+
+The pod spec passes LISTEN_BIND; binding the container's
+configured interface is intentional and gated by
+NetworkPolicy plus the ingress edge reachability rules.
+"""
 
 from __future__ import annotations
 
@@ -16,8 +21,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
 MAX_BODY_BYTES = 2_000_000
-# The pod spec passes LISTEN_BIND; binding the container's configured interface is
-# intentional and NetworkPolicy plus the ingress edge gate reachability.
 LISTEN_BIND = os.environ["LISTEN_BIND"]
 LISTEN_PORT = 8080
 

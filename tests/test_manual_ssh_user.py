@@ -145,8 +145,11 @@ class ManualSSHTests(unittest.TestCase):
         assert len(validators) == 1
 
     def test_missing_inputs_stop_without_contacting_a_host(self) -> None:
-        """Missing inputs abort the play without contacting any host."""
-        # Fake local inventory: if the input guard fails, no account action runs.
+        """Missing inputs abort the play without contacting any host.
+
+        A fake local inventory is used: if the input guard
+        fails, no account action runs.
+        """
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "inventory.yml"
             path.write_text(

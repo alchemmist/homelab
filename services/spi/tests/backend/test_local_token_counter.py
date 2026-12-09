@@ -1,4 +1,8 @@
-"""Tests for the local token counter used by SPI triage."""
+"""Tests for the local token counter used by SPI triage.
+
+The fixture tokenizer reports PROXY_TOKENS raw proxy tokens
+per encode call.
+"""
 
 import os
 import sys
@@ -13,7 +17,6 @@ import pytest
 from core import Failure
 from local_token_counter import LocalCounter, configured_counter, render
 
-# The fixture tokenizer reports this many raw proxy tokens per encode call.
 PROXY_TOKENS = 10
 
 
@@ -83,8 +86,11 @@ class ProxyFloor(unittest.TestCase):
     """Tests for the proxy token-count floor."""
 
     def counter(self) -> LocalCounter:
-        """Build a local counter instance."""
-        # Test fixture: inject a fake tokenizer without running __init__.
+        """Build a local counter instance.
+
+        Test fixture: a fake tokenizer is injected without
+        running __init__.
+        """
         slot = "_tokenizer"
         counter = object.__new__(LocalCounter)
         fake = SimpleNamespace(encode=lambda *_args, **_kw: SimpleNamespace(ids=[1] * PROXY_TOKENS))
@@ -117,13 +123,16 @@ class ProxyFloor(unittest.TestCase):
                 assert actual == max(268, (len(text) + 4) // 4 + 256) + maximum
 
     def test_oversize_no_bpe_and_contract_not_masked(self) -> None:
-        """Verify oversized inputs skip BPE and surface contract errors."""
+        """Verify oversized inputs skip BPE and surface contract errors.
+
+        An oversize body claims the whole 30k-token budget
+        plus one; the fixture Mock replaces the tokenizer slot
+        unused.
+        """
         counter = self.counter()
-        # Test fixture: replace the tokenizer slot with an unused Mock.
         slot = "_tokenizer"
         setattr(counter, slot, Mock())
         body = self.body(" " * 600000)
-        # An oversize body claims the whole 30k-token budget plus one.
         full_reservation = 30001
         assert counter.reservation(body) == full_reservation
         cast("Mock", getattr(counter, slot)).encode.assert_not_called()

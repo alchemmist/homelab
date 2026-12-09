@@ -17,8 +17,11 @@ HOST = "auth.socrat.alchemmist.xyz"
 
 
 def route() -> list[dict[str, object]]:
-    # Constant destination: user-supplied next/username cannot select another account.
-    """Document the route operation."""
+    """Document the route operation.
+
+    The destination is constant: a user-supplied next or username
+    cannot select another account.
+    """
     flow = (
         "/if/flow/"
         + SLUG
@@ -166,7 +169,10 @@ def _verify_native(
 def _ensure(
     client: _Client, path: str, key: str, value: object, spec: dict[str, object]
 ) -> dict[str, object]:
-    """Create-or-verify one owned object additively, never touching shared ones."""
+    """Create-or-verify one owned object additively, never touching shared ones.
+
+    Absence is rechecked immediately before the additive create.
+    """
     matches = [r for r in client.all_rows(path) if r.get(key) == value]
     if len(matches) > 1:
         msg = "Ambiguous owned object"
@@ -177,7 +183,6 @@ def _ensure(
             msg = "Owned object drift: " + cast("str", value)
             raise RuntimeError(msg)
         return matches[0]
-    # Absence rechecked immediately before additive create.
     client.api("POST", path, spec)
     verified = [r for r in client.all_rows(path) if r.get(key) == value]
     if len(verified) != 1:
@@ -232,8 +237,12 @@ def _ensure_bindings(
 
 
 def _verify_shared_unchanged(client: _Client, snapshot: dict[str, list[dict[str, object]]]) -> None:
-    """Re-read every shared native object and compare it to the snapshot."""
-    # No updates to shared prompts, password policy, write stage, brand or login flow.
+    """Re-read every shared native object and compare it to the snapshot.
+
+    No updates to shared prompts, password policy, write stage,
+    brand or login flow; flow_set is a derived reverse reference to
+    the newly added flow and is excluded from the comparison.
+    """
     for path, name in [
         ("flows/instances/", "Change Password"),
         ("stages/prompt/stages/", "default-password-change-prompt"),
@@ -241,7 +250,6 @@ def _verify_shared_unchanged(client: _Client, snapshot: dict[str, list[dict[str,
     ]:
         current = next(r for r in client.all_rows(path) if r["name"] == name)
         before = _exact(snapshot, path, name)
-        # flow_set is a derived reverse reference to our newly added flow.
         if {k: v for k, v in current.items() if k != "flow_set"} != {
             k: v for k, v in before.items() if k != "flow_set"
         }:

@@ -1,6 +1,12 @@
 #!/usr/bin/env python3
 """Retire only excluded plaintext32063 after explicit owner cutover approval.
 
+The bare-subprocess S603/S607 calls are deliberate: systemd and
+reviewed host operations on fixed operands are this operational
+script's purpose (the same remnant class vpn-reality-apply keeps).
+Apply pauses only future timer dispatch and never stops a running
+watchdog, K3s or native unit.
+
 Update exact watchdog dependencies under its lock BEFORE native API disable.
 Never delete clients/keys/bindings or stop K3s/native recovery services.
 """
@@ -50,8 +56,6 @@ TIMER = "homelab-vpn-watchdog.timer"
 
 def run(args: list[str]) -> str:
     """Run one dependency operation, failing loudly on any nonzero exit."""
-    # S603/S607: systemd and reviewed host operations on fixed operands are
-    # this operational script's purpose (same remnant class vpn-reality-apply keeps).
     r = subprocess.run(args, check=False, capture_output=True, text=True, timeout=30)
     if r.returncode:
         msg = "Retirement dependency operation failed; inspect private receipt"
@@ -245,10 +249,14 @@ def stage_evidence(
 
 
 def wait_watchdog_drained() -> None:
-    """Pause only future dispatch; wait for the running watchdog job to drain."""
+    """Pause only future dispatch; wait for the running watchdog job to drain.
+
+    The systemd state inspection is the reviewed read-only S603/S607
+    subprocess this script exists to perform; it never stops a
+    running watchdog, K3s or native unit.
+    """
     run(["systemctl", "stop", TIMER])
     for attempt in range(DRAIN_ATTEMPTS):
-        # S603/S607: the reviewed read-only systemd state inspection.
         active = subprocess.run(
             ["systemctl", "is-active", "homelab-vpn-watchdog.service"],
             check=False,
@@ -293,7 +301,10 @@ def write_dependencies(next_w: dict[str, object], next_u: str) -> None:
 def disable_api_inbound(
     s: SessionLike, legacy: dict[str, object], original: dict[str, object]
 ) -> None:
-    """Perform the single supported native API disable after drift checks."""
+    """Perform the single supported native API disable after drift checks.
+
+    Exactly one supported native write is issued, with no retry.
+    """
     rows = s.call("GET", "/inbounds/list")
     matches = [r for r in rows if r["id"] == legacy["id"]]
     if len(matches) != 1:
@@ -316,9 +327,7 @@ def disable_api_inbound(
         raise ValueError(msg)
     dto["enable"] = False
     dto.pop("clientStats", None)
-    s.call(
-        "POST", "/inbounds/update/" + str(legacy["id"]), dto
-    )  # Exactly one supported native write, no retry.
+    s.call("POST", "/inbounds/update/" + str(legacy["id"]), dto)
     current = target.configuration(s.database)
     h.save(s.state / "proxy-after-private.json", current)
     if target.semantic(current) != target.semantic(desired(original)):
@@ -327,12 +336,15 @@ def disable_api_inbound(
 
 
 def wait_port_converged() -> None:
-    """Confirm the retired port stopped listening and the watchdog stayed healthy."""
+    """Confirm the retired port stopped listening and the watchdog stayed healthy.
+
+    The ss inspection is the reviewed read-only S603/S607 subprocess
+    on a fixed literal.
+    """
     for attempt in range(CONVERGE_ATTEMPTS):
         if guard.read_table() is None:
             msg = "Backend guard missing"
             raise ValueError(msg)
-        # S603/S607: the reviewed read-only ss inspection on a fixed literal.
         result = subprocess.run(
             ["ss", "-Hltn", "sport = :32063"],
             check=False,
@@ -377,7 +389,11 @@ def verify_publication_readback(
 
 
 def apply(state: Path, approval: str) -> dict[str, object]:
-    """Apply the owner-approved retirement of the excluded legacy inbound."""
+    """Apply the owner-approved retirement of the excluded legacy inbound.
+
+    Only future timer dispatch is paused; a running watchdog, K3s or
+    native unit is never stopped.
+    """
     require_vps_root()
     wanted = plan(state)
     if h.digest(wanted) != approval:
@@ -405,7 +421,6 @@ def apply(state: Path, approval: str) -> dict[str, object]:
             "approval": approval,
         }
         before, before_json = stage_evidence(s, stage)
-        # Pause only future timer dispatch, never stop a running watchdog/K3s/native unit.
         timer_paused = True
         wait_watchdog_drained()
         fd = os.open(

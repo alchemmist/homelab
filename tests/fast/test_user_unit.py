@@ -33,7 +33,6 @@ class PlayRunner(Protocol):
 @pytest.fixture
 def desktop(tmp_path: Path) -> "tuple[Path, PlayRunner]":
     """Execute the actual role task with a synthetic home and a fake manager."""
-    # Execute the actual role task with a synthetic home; not a repository play or inventory.
     (task,) = yaml.safe_load((ROLE / "tasks/caffeine.yml").read_text())
     user = pwd.getpwuid(os.geteuid()).pw_name
     assert task["become"]
@@ -42,8 +41,6 @@ def desktop(tmp_path: Path) -> "tuple[Path, PlayRunner]":
     try:
         expected_gid = grp.getgrnam(user).gr_gid
     except KeyError:
-        # The macOS development account has no same-name group. Keep the real
-        # role expression on Linux CI and only adapt this absent fixture group.
         expected_gid = os.getegid()
         task["homelab_user_unit"]["group"] = grp.getgrgid(expected_gid).gr_name
     (tmp_path / "files").symlink_to(ROLE / "files")

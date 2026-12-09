@@ -342,7 +342,13 @@ def audit_exit_code(*, configuration_ready: bool, source_clean: bool) -> int:
 
 
 def main() -> int:
-    """Collect a run-bound audit; findings exit1and incomplete evidence exits2."""
+    """Collect a run-bound audit; findings exit1and incomplete evidence exits2.
+
+    The latest index is replaced with an explicitly incomplete
+    current run before collection, so a crash cannot leave an older
+    clean summary posing as this run. Arbitrary exception values are
+    never logged because parsers may include source data.
+    """
     use_project_tools()
     start = source_snapshot()
     run_directory = create_evidence_directory(PRIVATE, start[0])
@@ -361,8 +367,6 @@ def main() -> int:
         "sourceClean": False,
         "pendingPartitions": ["scripts", "tests", "ansible", "manifests", "workflows"],
     }
-    # Replace the latest index with an explicitly incomplete current run before
-    # collection. A crash cannot leave an older clean summary posing as this run.
     write_private(run_directory / "summary.json", json.dumps(summary, indent=2) + "\n")
     write_private(PRIVATE / "summary.json", json.dumps(summary, indent=2) + "\n")
     sys.stdout.write(f"evidenceDirectory={run_directory}\n")
@@ -375,7 +379,6 @@ def main() -> int:
             "failureKind": "command",
             "blocking": None,
         }
-        # Never log arbitrary exception values: parsers may include source data.
         LOGGER.exception(
             "configuration: %s; report blocked",
             type(error).__name__,

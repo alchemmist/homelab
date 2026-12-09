@@ -266,12 +266,15 @@ def software_update_extension(document: _RenderedDoc) -> None:
 
 
 def _saturation_patch(document: _RenderedDoc) -> "dict[str, object]":
-    """Restore the one replaced upstream node saturation rule for comparison."""
+    """Restore the one replaced upstream node saturation rule for comparison.
+
+    The rule is reinserted from the frozen handoff fixture with the
+    upstream rule restored.
+    """
     result = copy.deepcopy(document)
     (group,) = result["spec"]["groups"]
     rules = cast("list[dict[str, object]]", group["rules"])
     assert not any(rule.get("alert") == "NodeSystemSaturation" for rule in rules)
-    # Restore the one replaced upstream rule for comparison with the frozen handoff.
     rules.insert(
         17, json.loads((ROOT / "tests/fixtures/upstream-node-saturation.json").read_text())
     )
@@ -458,7 +461,14 @@ def migration_payload(document: _RenderedDoc) -> dict[str, object]:
 
 
 def test_disjoint_complete_payload_identical_handoff() -> None:
-    """Test behavior for test_disjoint_complete_payload_identical_handoff."""
+    """Verify the disjoint complete payload produces the identical handoff.
+
+    The reviewed additive rule is pinned without refreshing the
+    historical fixture; the pin was refreshed only for the yamllint
+    line-length rewrap of the SocratScheduledJobStale expr, which was
+    whitespace-only with tokens and semantics unchanged
+    (promtool-verified).
+    """
     fixture = json.loads((ROOT / "tests/fixtures/prometheus-service-handoff.json").read_text())
     rescue = json.loads((ROOT / "tests/fixtures/metrics-rescue-extension.json").read_text())
     assert set(rescue).isdisjoint(fixture)
@@ -505,11 +515,7 @@ def test_disjoint_complete_payload_identical_handoff() -> None:
                     "SocratScheduledJobStale",
                     "SocratPrAgentWebhookRedeliveryFailed",
                 ]
-                # Pin the reviewed additive rule without refreshing the historical fixture.
                 payload = json.dumps(d, sort_keys=True, separators=(",", ":")).encode()
-                # Pin refreshed for the yamllint line-length rewrap of the
-                # SocratScheduledJobStale expr; whitespace-only, tokens and
-                # semantics unchanged (promtool-verified).
                 assert (
                     hashlib.sha256(payload).hexdigest()
                     == "d6adb0136f014dc02bd53a841a7c1644022ed4460d25b688b242901982e22769"

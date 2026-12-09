@@ -1,4 +1,8 @@
-"""Bounded, redacted evidence persisted as ordinary issue comments; no Contents grant."""
+"""Bounded, redacted evidence persisted as ordinary issue comments; no Contents grant.
+
+``SECRET_FIELD_PATTERN`` is the secret-bearing comment (header form) whose
+field names the redactor never learns dynamically.
+"""
 
 import hashlib
 import json
@@ -45,7 +49,6 @@ GRAFANA_ORIGIN = "https://grafana.socrat.alchemmist.xyz"
 PANEL_TS_MIN_MS = 0
 URL_PRINTABLE_MIN_ORDINAL = 33
 GAP_ROW_LIMIT = 24
-# Secret-bearing comment the redactor never learns dynamically (header form).
 SECRET_FIELD_PATTERN = re.compile(r"(?i)(token|credential|credentials|client_secret|set-cookie)")
 
 
@@ -118,7 +121,13 @@ def prepare_bundle(
     links: object = (),
     known: object = (),
 ) -> dict[str, object]:
-    """Chunk sanitized artifacts plus their manifest into bounded comment parts."""
+    """Chunk sanitized artifacts plus their manifest into bounded comment parts.
+
+    A chopped JSON string is never called a JSON snapshot: excerpts retain a
+    valid envelope with the original digest/size and an explicitly bounded
+    excerpt. The manifest itself is a first-class, partitioned artifact that
+    is never silently clipped.
+    """
     event_map = cast("dict[str, object]", event)
     evidence_map = cast("dict[str, object]", evidence)
     known_list = cast("Iterable[object]", known)
@@ -143,8 +152,6 @@ def prepare_bundle(
             continue
         stored = content[:take]
         if len(stored) < original:
-            # Never call a chopped JSON string a JSON snapshot. Retain a valid
-            # envelope with the original digest/size and an explicitly bounded excerpt.
             base: dict[str, object] = {
                 "representation": "bounded_json_excerpt",
                 "truncated": True,
@@ -220,7 +227,6 @@ def prepare_bundle(
         ),
     }
     manifest_text = encoded(manifest)
-    # Manifest itself is a first-class, partitioned artifact, never silently clipped.
     manifest_digest = hashlib.sha256(manifest_text.encode()).hexdigest()
     manifest_parts: list[dict[str, object]] = [
         {
@@ -278,7 +284,12 @@ def prepare_bundle(
 
 
 def index_markdown(bundle: object) -> str:
-    """Render the deterministic evidence index comment body."""
+    """Render the deterministic evidence index comment body.
+
+    Only generated Grafana origin links are listed, never alert-supplied
+    arbitrary URLs. The link repair pass also fixes bundles collected/saved
+    before the generator login correction.
+    """
     if not bundle:
         return ""
     manifest = cast("dict[str, object]", cast("dict[str, object]", bundle)["manifest"])
@@ -303,7 +314,6 @@ def index_markdown(bundle: object) -> str:
     link_budget = EXCERPT_BUDGET_CHARS
     for link in cast("list[dict[str, object]]", manifest.get("links", []))[:INDEX_LINK_LIMIT]:
         url = str(link.get("url", ""))
-        # Only generated Grafana origin links, never alert-supplied arbitrary URLs.
         if url.startswith(EXPLORE_PREFIX):
             if len(url) > link_budget:
                 continue
@@ -324,7 +334,6 @@ def index_markdown(bundle: object) -> str:
         + (" (TRUNCATED)" if artifact["truncated"] else "")
         for artifact in cast("list[dict[str, object]]", manifest["artifacts"])
     )
-    # Also fix bundles collected/saved before the generator login correction.
     return repair_markdown_links("\n".join(lines))
 
 
@@ -343,14 +352,17 @@ def index_marker(bundle: object) -> str:
 
 
 def trusted_comment(comment: Mapping[str, object]) -> bool:
-    """Accept only comments authored by this app or its immutable bot user."""
+    """Accept only comments authored by this app or its immutable bot user.
+
+    Issue responses may omit ``performed_via_github_app``; the bot user ID is
+    another immutable identity and is accepted as a fallback matcher.
+    """
     user = cast("dict[str, object]", comment.get("user", {}))
     app = cast("dict[str, object]", comment.get("performed_via_github_app") or {})
     if user.get("type") != "Bot":
         return False
     if app.get("id") is not None:
         return cast("int", app["id"]) == int(os.environ.get("GITHUB_APP_ID", DEFAULT_GITHUB_APP_ID))
-    # Issue responses may omit performed_via_github_app; bot user IDs are immutable too.
     return cast("int", user.get("id")) == int(
         os.environ.get("GITHUB_BOT_USER_ID", DEFAULT_GITHUB_BOT_USER_ID)
     )
@@ -399,8 +411,11 @@ def _clear_ambiguous(progress: dict[str, object], key: str, save: Callable[[], N
 
 
 def _part_body(part: Mapping[str, object]) -> str:
-    """Render one part comment: heading, checksum, fenced inert text, marker."""
-    # Four backticks cannot be closed by ordinary triple-backtick stack/log text.
+    """Render one part comment: heading, checksum, fenced inert text, marker.
+
+    The code fence uses one more backtick than any run in the payload, so four
+    backticks can never be closed by ordinary triple-backtick stack/log text.
+    """
     part_text = cast("str", part["text"])
     fence = "`" * (max([len(x) for x in re.findall(r"`+", part_text)] + [MIN_FENCE_LEN]) + 1)
     return (
@@ -507,7 +522,11 @@ def publish_parts(
     progress: dict[str, object],
     save: Callable[[], None],
 ) -> None:
-    """Persist before each POST; an unobservable ambiguous write requires review."""
+    """Persist before each POST; an unobservable ambiguous write requires review.
+
+    A deterministic index comment provides direct navigation without editing
+    human text.
+    """
     guest = cast("_CommentHost", github)
     if not bundle:
         return
@@ -518,7 +537,6 @@ def publish_parts(
     bundle_map = cast("dict[str, object]", bundle)
     for part in cast("list[dict[str, object]]", bundle_map["parts"]):
         _publish_part(ctx, part)
-    # A deterministic index comment provides direct navigation without editing human text.
     _publish_index(ctx, bundle_map)
 
 

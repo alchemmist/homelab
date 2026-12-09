@@ -53,7 +53,10 @@ class GitHubReadTimeoutTests(unittest.TestCase):
                 github.request("GET", "/issues")
 
     def test_durable_patient_restart_and_later_snapshot(self) -> None:
-        """Verify patient restarts stay durable and re-snapshot later."""
+        """Verify patient restarts stay durable and re-snapshot later.
+
+        The 60s retry backoff lands within 61-63s once jitter is added.
+        """
         with tempfile.TemporaryDirectory() as tmp:
             store = Store(Path(tmp) / "jobs.sqlite")
             key = str(store.enqueue(f.event())["job_id"])
@@ -108,7 +111,6 @@ class GitHubReadTimeoutTests(unittest.TestCase):
                 assert row["attempts"] == old["attempts"]
                 assert row["error"] == "GITHUB_READ_TIMEOUT"
                 assert row["state"] == "retry"
-                # The 60s retry backoff lands within 61-63s once jitter is added.
                 retry_delay_floor = 61
                 retry_delay_ceiling = 63
                 available = cast("float", row["available"])
@@ -144,11 +146,14 @@ class GitHubReadTimeoutTests(unittest.TestCase):
 
 
 class EngineReadRecoveryTests(unittest.TestCase):
-    """Tests for engine recovery from GitHub read timeouts."""
+    """Tests for engine recovery from GitHub read timeouts.
 
-    # Declared here so that a rebind inside a test body stays an attribute
-    # assignment. Without this mypy scopes self.store to the method and every
-    # later read fails with 'Cannot determine type of store'.
+    The attributes below are declared here so that a rebind inside a
+    test body stays an attribute assignment; without this mypy scopes
+    self.store to the method and every later read fails with 'Cannot
+    determine type of store'.
+    """
+
     tmp: tempfile.TemporaryDirectory[str]
     store: Store
     engine: Engine
@@ -160,7 +165,11 @@ class EngineReadRecoveryTests(unittest.TestCase):
     tearDown = f.EngineTests.tearDown
 
     def test_actual_analyze_resumes_after_read_deadline(self) -> None:
-        """Verify analysis resumes after a read deadline."""
+        """Verify analysis resumes after a read deadline.
+
+        Another job can acquire while the read patiently waits, and the
+        analysis stage is the third pipeline stage.
+        """
         import time
 
         from integrations import REQUEST_DEADLINE
@@ -187,7 +196,6 @@ class EngineReadRecoveryTests(unittest.TestCase):
                 del REQUEST_DEADLINE.at
         assert self.store.get(key)["result"] == old
         self.model.analyze.assert_not_called()
-        # Another job can acquire while the read patiently waits.
         other = str(self.store.enqueue(f.event(start="2026-11-03T15:00:00Z"))["job_id"])
         assert self.store.claim()["job_id"] == other
         self.store.fail(other, "HTTP_403")
@@ -198,6 +206,5 @@ class EngineReadRecoveryTests(unittest.TestCase):
         http.request.return_value = []
         self.engine.run("analyze", key)
         self.model.analyze.assert_called_once()
-        # The analysis stage is the third pipeline stage.
         analysis_stage = 3
         assert self.store.get(key)["stage"] == analysis_stage

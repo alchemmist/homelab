@@ -265,7 +265,11 @@ def actionable_metrics(alerts: object) -> bytes:
 
 
 def serve(state: State, port: int) -> None:
-    """Serve metrics and actionable-alert endpoints until the process stops."""
+    """Serve metrics and actionable-alert endpoints until the process stops.
+
+    Reviewed: the pod's service port intentionally publishes the
+    wildcard bind.
+    """
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -296,7 +300,6 @@ def serve(state: State, port: int) -> None:
         def log_message(self, _fmt: str, *_args: object) -> None:
             return
 
-    # Reviewed: the pod's service port intentionally publishes the wildcard bind.
     wildcard = socket.inet_ntoa(struct.pack("!L", socket.INADDR_ANY))
     server = ThreadingHTTPServer((wildcard, port), Handler)
     server.serve_forever()

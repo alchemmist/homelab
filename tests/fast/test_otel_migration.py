@@ -1,4 +1,9 @@
-"""Tests for the OpenTelemetry migration script."""
+"""Tests for the OpenTelemetry migration script.
+
+The operational policy was deliberately retired in 258374b6.
+Pure evaluator tests use its archived fixture, never
+restoring it to the production configuration path.
+"""
 
 import copy
 import importlib.util
@@ -17,8 +22,6 @@ SPEC = importlib.util.spec_from_file_location(
 PREFLIGHT = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(PREFLIGHT)
 GIB = 1024**3
-# The operational policy was deliberately retired in 258374b6. Pure evaluator tests
-# use its archived fixture, never restore it to the production configuration path.
 POLICY_FIXTURE = ROOT / "tests/fixtures/retired-otel/policy.json"
 
 
