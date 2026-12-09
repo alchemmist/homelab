@@ -36,6 +36,12 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # positional because pytest.mark.parametrize feeds the ids positionally
 # (same reviewed FBT contract as the spi-triage pairs).
 "tests/test_nl_first_grant.py" = ["FBT001"]
+
+# The voter-timer dispatch tests drive the private _voter_tick seam
+# deliberately (the rollout contract is exactly that tick dispatches there
+# and never to the legacy activate path) and pytest feeds the boolean
+# parametrize ids positionally, so FBT001/SLF001 stay reviewed per-file.
+"tests/test_voter_timer_dispatch.py" = ["FBT001", "SLF001"]
 # tests/medium/test_closed_health_fleet.py and tests/tavrik_smb_smoke.py drive one long,
 # deliberately linear operator scenario against real rendered objects; extracting
 # helpers would only scatter the reviewed narrative. The SMB smoke is a manual
