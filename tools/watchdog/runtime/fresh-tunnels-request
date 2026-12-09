@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+[ "${SSH_ORIGINAL_COMMAND:-}" = verify-fresh-tunnels ] || exit 2
+exec /usr/bin/socat -u UNIX-CONNECT:/run/homelab-fresh-tunnels.sock STDOUT

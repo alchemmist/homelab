@@ -33,15 +33,12 @@ class AlertGraphInventoryTests(unittest.TestCase):
         assert graphs.diagnostic("a != on(node) b")[0] == "a != on(node) b"
 
     def test_all_source_rules_have_real_panel_queries_and_priority(self) -> None:
-        """Every source variant links to a real panel containing its exact condition.
-
-        The count includes Service-path divergence and distinct
-        absent/down API scrapes.
-        """
+        """Every source variant links to a real panel containing its exact condition."""
         rows = json.loads(
             (ROOT / "docs/observability/monitoring/alert-graphs.inventory.json").read_text()
         )
-        expected_source_rule_count = 224
+        # Includes Service-path divergence and distinct absent/down API scrapes.
+        expected_source_rule_count = 225
         assert {r["alert"] for r in rows if r["group"] == "socrat.worker.power"} == {
             "Socrat3OnBattery",
             "Socrat3BatteryLow",
@@ -60,6 +57,9 @@ class AlertGraphInventoryTests(unittest.TestCase):
         assert [
             (r["owner"], r["group"]) for r in rows if r["alert"] == "SocratScheduledJobStale"
         ] == [("prometheus", "homelab-job-failures")]
+        assert [r["group"] for r in rows if r["alert"] == "SocratAuthentikRedundancyLost"] == [
+            "authentik-redundancy"
+        ]
         assert len(rows) == expected_source_rule_count
         expected_graph_spec_version = 1
         for row in rows:

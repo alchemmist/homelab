@@ -1,0 +1,22 @@
+global
+    maxconn 128
+
+defaults
+    mode tcp
+    timeout connect 3s
+    timeout client 1h
+    timeout server 1h
+    timeout check 3s
+
+frontend host_api_canary
+    bind 127.0.0.1:17443
+    default_backend regional_api
+
+backend regional_api
+    option httpchk
+    http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host kubernetes.default.svc
+    http-check expect status 200
+    default-server inter 3s fall 2 rise 2 check check-ssl check-sni kubernetes.default.svc verify required verifyhost kubernetes.default.svc ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem
+    server Home 10.250.0.1:6443
+    server Moscow 10.250.0.40:16443 backup
+    server NL 10.250.0.2:16443 backup

@@ -1,8 +1,4 @@
-"""Render a bounded mesh-only pair rehearsal. Does not call the Kubernetes API.
-
-PORTS binds no low ports, wildcards or public IPs, so no
-CAP_NET_BIND_SERVICE is needed.
-"""
+"""Render a bounded mesh-only pair rehearsal. Does not call the Kubernetes API."""
 
 import json
 from pathlib import Path
@@ -10,6 +6,7 @@ from pathlib import Path
 NAME = "moscow-private-direct-pair-check"
 NS = "traefik-moscow"
 MESH = "10.250.0.40"
+# No low ports, wildcard, or public IP. No CAP_NET_BIND_SERVICE needed.
 PORTS = {
     "web": ("tcp", 49580, 80),
     "sharedweb": ("tcp", 49543, 443),
@@ -26,7 +23,9 @@ def render():
     import yaml
 
     root = Path(__file__).resolve().parents[3]
-    image = yaml.safe_load((root / "charts/traefik-moscow/values.yaml").read_text())["image"]
+    image = yaml.safe_load((root / "charts/traefik-moscow/values.yaml").read_text())[
+        "image"
+    ]
     dynamic = {p: {"routers": {}, "services": {}} for p in ("tcp", "udp")}
     args = [
         "--global.checknewversion=false",
@@ -43,9 +42,12 @@ def render():
         d["routers"][name] = router
         if proto == "tcp":
             router["rule"] = "HostSNI(`*`)"
+        suffix = "." if name in ("wg", "awg") else ""
         d["services"][name] = {
             "loadBalancer": {
-                "servers": [{"address": f"vpn-transit.vpn-transit.svc.cluster.local:{upstream}"}]
+                "servers": [
+                    {"address": f"vpn-transit.vpn-transit.svc.cluster.local{suffix}:{upstream}"}
+                ]
             }
         }
     meta = {"name": NAME, "namespace": NS}
@@ -88,7 +90,9 @@ def render():
                             {
                                 "configMap": {
                                     "name": "moscow-local-sni",
-                                    "items": [{"key": "monori.yaml", "path": "web.yaml"}],
+                                    "items": [
+                                        {"key": "monori.yaml", "path": "web.yaml"}
+                                    ],
                                 }
                             },
                             {
@@ -112,7 +116,9 @@ def render():
                     "image": image,
                     "imagePullPolicy": "Never",
                     "args": args,
-                    "volumeMounts": [{"name": "config", "mountPath": "/entry", "readOnly": True}],
+                    "volumeMounts": [
+                        {"name": "config", "mountPath": "/entry", "readOnly": True}
+                    ],
                     "resources": {
                         "requests": {"cpu": "30m", "memory": "48Mi"},
                         "limits": {"memory": "192Mi"},

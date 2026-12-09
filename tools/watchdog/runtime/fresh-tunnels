@@ -1,4 +1,4 @@
 #!/bin/sh
 set -eu
 reply=$(/usr/bin/ssh -F /etc/homelab-vpn-failover/fresh-tunnels.ssh -nT -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes -o ClearAllForwardings=yes -o ForwardAgent=no -o ConnectTimeout=2 vpn-tunnel-witness verify-fresh-tunnels)
-[ "$reply" = fresh-wg-awg-ok ]
+[ "${reply}" = fresh-wg-awg-ok ]

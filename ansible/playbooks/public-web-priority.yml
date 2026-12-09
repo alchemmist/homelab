@@ -1,0 +1,178 @@
+---
+- name: Restore the public web selector on Moscow
+  hosts: socrat-4
+  tags: [selector]
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    selector_dir: /home/alchemmist/.local/share/web-priority
+    selector_sources:
+      - tools/public_web_dns/round.py
+      - tools/public_web_dns/publish_round.py
+      - ansible/inventory/group_vars/public_zone_writers.yml
+      - deploy/public-web/entrances.yaml
+      - ci/quality/common.py
+      - ci/quality/public_dns_snapshot.py
+      - ci/quality/public_web_catalog.py
+      - ci/quality/public_advertised_routes.py
+      - ci/quality/openhands_public_auth.py
+      - ci/quality/syncthing_browser_wire.py
+  tasks:
+    - name: Install selector runtime dependencies
+      ansible.builtin.apt:
+        name: [python3-yaml, curl, ca-certificates]
+        state: present
+    - name: Create the operator-owned runtime directories
+      ansible.builtin.file:
+        path: "{{ selector_dir }}/{{ item }}"
+        state: directory
+        owner: alchemmist
+        mode: "0755"
+      loop: "{{ selector_sources | map('dirname') | unique | list }}"
+    - name: Ensure the selector can atomically replace its decision
+      ansible.builtin.file:
+        path: "{{ selector_dir }}"
+        state: directory
+        owner: alchemmist
+        mode: "0755"
+    - name: Install the exact selector source closure
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../{{ item }}"
+        dest: "{{ selector_dir }}/{{ item }}"
+        mode: "0644"
+      loop: "{{ selector_sources }}"
+    - name: Install selector units
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../tools/public_web_dns/public-web-priority.{{ item }}"
+        dest: /etc/systemd/system/public-web-priority.{{ item }}
+        mode: "0644"
+      loop: [service, timer]
+    - name: Run a complete selector round before admitting readers
+      ansible.builtin.systemd_service:
+        name: public-web-priority.service
+        daemon_reload: true
+        state: started
+    - name: Enable the ongoing selector
+      ansible.builtin.systemd_service:
+        name: public-web-priority.timer
+        enabled: true
+        state: started
+
+- name: Restore read-only priority consumers on existing Knot writers
+  hosts: public_zone_writers
+  tags: [writers]
+  serial: 1
+  any_errors_fatal: true
+  gather_facts: false
+  become: true
+  vars:
+    state_dir: /var/lib/public-web-priority
+    lib: /usr/local/libexec
+    reader_options: "restrict,command=\"/usr/bin/cat \
+        /home/alchemmist/.local/share/web-priority/sites.json\""
+  tasks:
+    - name: Require existing refresh timer and managed cohort configuration
+      ansible.builtin.command:
+        argv: [systemctl, is-active, public-dns-refresh.timer]
+      changed_when: false
+    - name: Read current refresh wrapper
+      ansible.builtin.slurp:
+        src: /usr/local/libexec/public-dns-refresh
+      register: priority_wrapper
+    - name: Refuse writers without the reviewed owner list
+      ansible.builtin.assert:
+        that:
+          - "('PUBLIC_DNS_SELF_IP_OWNERS=' ~ (public_dns_self_ip_owners | sort | join(','))) in \
+              (priority_wrapper.content | b64decode)"
+    - name: Read current renderer digest
+      ansible.builtin.stat:
+        path: "{{ lib }}/public_dns_zone.py"
+        checksum_algorithm: sha256
+      register: existing_renderer
+    - name: Reject unreviewed live renderer drift
+      ansible.builtin.assert:
+        that:
+          - existing_renderer.stat.checksum in [tracked_digest, prior_digest]
+      vars:
+        tracked_digest: "{{ lookup('ansible.builtin.file', playbook_dir ~ \
+            '/../scripts/public_dns_zone.py', rstrip=false) | hash('sha256') }}"
+        prior_digest: a42f7756cab26c4738fad489d49f26932bbdd0c4603e395bb0313babf19016ad
+    - name: Create private writer state
+      ansible.builtin.file:
+        path: "{{ state_dir }}"
+        state: directory
+        owner: root
+        mode: "0700"
+    - name: Generate the writer identity locally without rotating it
+      ansible.builtin.command:
+        argv: [ssh-keygen, -q, -t, ed25519, -N, "", -f, "{{ state_dir }}/reader"]
+        creates: "{{ state_dir }}/reader"
+    - name: Read only the writer public key
+      ansible.builtin.slurp:
+        src: "{{ state_dir }}/reader.pub"
+      register: writer_pub
+    - name: Read Moscow host public key through authenticated inventory transport
+      ansible.builtin.slurp:
+        src: /etc/ssh/ssh_host_ed25519_key.pub
+      delegate_to: socrat-4
+      register: moscow_pub
+    - name: Pin the Moscow mesh endpoint
+      ansible.builtin.copy:
+        dest: "{{ state_dir }}/known_hosts"
+        mode: "0600"
+        content: "[10.250.0.40]:2222 {{ (moscow_pub.content | b64decode).split()[:2] | join(' ') \
+            }}\n"
+    - name: Install restricted key without replacing operator logins
+      ansible.builtin.lineinfile:
+        path: /home/alchemmist/.ssh/authorized_keys
+        line: "{{ reader_options }} {{ writer_pub.content | b64decode | trim }}"
+        state: present
+      delegate_to: socrat-4
+    - name: Fetch the decision using the restricted identity, not the operator login
+      ansible.builtin.command:
+        argv: [ssh, -F, /dev/null, -o, BatchMode=yes, -o, StrictHostKeyChecking=yes,
+               -o, "UserKnownHostsFile={{ state_dir }}/known_hosts", -o, IdentitiesOnly=yes,
+               -o, ConnectTimeout=4, -i, "{{ state_dir }}/reader", -p, "2222",
+               alchemmist@10.250.0.40, read]
+      changed_when: false
+      register: priority_wire
+    - name: Require complete validated decisions before enabling the renderer
+      ansible.builtin.assert:
+        that:
+          - (priority_wire.stdout | from_json).keys() | sort == public_dns_self_ip_owners | sort
+          - "(priority_wire.stdout | from_json).values() | difference(['home', 'moscow', 'nl']) \
+              | length == 0"
+    - name: Seed a missing cache without overwriting active state
+      ansible.builtin.copy:
+        dest: "{{ state_dir }}/sites.json"
+        content: "{{ priority_wire.stdout }}"
+        force: false
+        mode: "0600"
+    - name: Preserve the pre-install renderer once
+      ansible.builtin.copy:
+        remote_src: true
+        src: "{{ lib }}/public_dns_zone.py"
+        dest: "{{ state_dir }}/original.py"
+        force: false
+        mode: "0700"
+    - name: Install the allowlisting fetch helper
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../../tools/public_web_dns/fetch.py"
+        dest: "{{ lib }}/public_web_priority_fetch.py"
+        mode: "0644"
+    - name: Install the managed renderer
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../scripts/public_dns_zone.py"
+        dest: "{{ lib }}/public_dns_zone.py"
+        backup: true
+        mode: "0755"
+    - name: Enable priority without changing zone contents directly
+      ansible.builtin.copy:
+        dest: "{{ state_dir }}/enabled"
+        content: ""
+        mode: "0600"
+    - name: Verify that the normal refresh succeeds before advancing
+      ansible.builtin.systemd_service:
+        name: public-dns-refresh.service
+        state: started

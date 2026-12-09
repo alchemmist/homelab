@@ -54,3 +54,31 @@ def verify_window(
         require_stale_denied()
         if not after:
             require_idle()
+
+
+def local_inventory(kubeconfig, cri_config):
+    """Read all API Pods and this node's running containers without a shell or cache."""
+    import json
+    import subprocess
+
+    def read(args):
+        proc = subprocess.run(
+            ["/usr/local/bin/k3s", *args],
+            capture_output=True,
+            timeout=8,
+            check=False,
+        )
+        if proc.returncode:
+            raise RuntimeError("Cannot establish current NL writer inventory")
+        return json.loads(proc.stdout)
+
+    return read(
+        [
+            "kubectl",
+            "--kubeconfig=" + kubeconfig,
+            "--request-timeout=5s",
+            "get",
+            "--raw",
+            "/api/v1/pods",
+        ]
+    ), read(["crictl", "--config=" + cri_config, "ps", "-o", "json"])

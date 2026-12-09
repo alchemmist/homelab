@@ -180,3 +180,114 @@ ticks. On an ownership hold `previous_owner_exit` distinguishes a confirmed
 terminal CRI record from missing/unverified evidence. This field is diagnostic
 only: a dead old container says nothing about a waiting or newly serving
 replacement. Observer failure cannot add credit to `direct_refusals`.
+
+NL partial commissioning: the inactive primary has the drop-in recorded in
+`ansible/files/nl-writer-commissioning/20-writer-interlock.conf`. It adds the
+verified DB-idle prestart without clearing the original full-fence prestart,
+and executes the lifetime gate with the commissioned read-only bind paths.
+Its prestart references a root-owned pinned release: do not clean this release
+or enable the role's final interlock independently. The watchdog timer was
+paused around the unit installation only and resumed after verifying the same
+Pod process and K3s PID. This does not admit native with K3s running. Do not
+start this unit to test the installation. Do not roll out the Pod command
+until stale replacement denial, local withdrawal and rollback are ready.
+
+The NL activation coordinator uses `/usr/local/sbin/homelab-vpn-fresh-tunnels`
+on **socrat-2**, not the separately installed Moscow copy. NL now has its own
+0600 Ed25519 key, created on NL; HOME admits that public key only from the
+NL mesh address, with `restrict` and the fixed request executable. The client
+pins the HOME host key and accepts only `fresh-wg-awg-ok`. Invoking the actual
+installed NL client verified both fresh HOME-to-Moscow tunnels with NL HTTPS
+egress on the unchanged Kubernetes owner. This is a prerequisite for native
+acceptance, not a handshake after ownership transfer. Do not copy the Moscow
+identity, allow root SSH, or infer ownership from this return code alone.
+
+NL writer-only withdrawals must not unlink the legacy `cluster` file: it also
+controls the public Traefik entry and the staged TLS reader's health check.
+The interlocked writer template additionally waits for `writer-cluster` in
+the same read-only directory. This second permit applies only to x-ui. Do not
+create it as an installation side effect or infer a grant from its absence.
+It is an admission signal, not the lifetime flock or coordinator. Existing
+ungated Pods ignore it and must be positively retired before native starts.
+
+First migration: a closed permit (`writer-cluster.held`, NL `2049:140386`)
+was created exclusively by `ansible/scripts/nl-prepare-held-writer-permit.py`.
+No open `writer-cluster` grant exists. The legacy Pod still owns the live DB;
+the legacy and staged executable SHA-256 matched. The held file is not proof
+of old-owner exit. Do not remove/recreate it or use the ordinary native-to-Pod
+return as the initial grant. A Git change enabling the interlock on the existing
+Recreate Deployment alone would take down the old Pod before the gated Pod
+can pass readiness. Stage an exact retirement and bounded recovery executor
+before changing that Deployment. Never withdraw the shared Traefik signal.
+
+The first granted Pod must be accepted as the exact waiter (UID, CRI ID,
+PID, process start) with unchanged database and lifetime-lock identity on
+both sides of the installed dual-tunnel probe. Its timeout is capped by the
+remaining decision margin; no second grant on a timeout or changed identity.
+Live NL Pod API inspection shows real scheduler host-port reservations on
+18082/12096/32087, node selector socrat-2, and 30 s termination grace. A
+RollingUpdate surge of the unchanged Pod cannot pre-schedule a replacement
+there while the original still occupies those ports. Do not count unscheduled
+Pods as rollback capacity or infer a 60 s WAN bound from readiness alone.
+
+First migration Argo maintenance hold: the parent-owned `x-ui` Application is
+pinned to the full serving revision beginning `3a25b67e6`, with **no**
+automated sync. The parent still reconciles the Application definition; the
+child will not automatically roll its Deployment on new main commits. The
+observed serving Deployment generation was 64, one Ready replica, unchanged
+Pod UID and zero container restarts. `charts/x-ui/values-first-writer.yaml`
+is an opt-in commissioning input, not selected by the live Application.
+Keep the hold until explicit reconciliation and wire receipts agree with the
+intended owner. Do not manually sync the pinned old template after granting
+the replacement. Recovery must keep native fenced, deny stale templates, and
+target only the reviewed Deployment revision. Restore normal Git tracking and
+automated policy explicitly after acceptance (or cancellation before transfer).
+
+NL exec-time admission, partial isolated test on socrat-2: systemd serializes
+`BindReadOnlyPaths` with an explicit `:rbind` suffix. Normalize only that
+suffix without dropping either path check. With synthetic retirement evidence,
+the temporary service reached the exec authorization, but its synthetic binary
+under `/run` could not execute (permission denied); the PID disappeared and
+the controller refused ownership. A subsequent fixture with a separately bound
+executable did not pass unit commissioning before start. Neither test is a
+successful end-to-end handoff. No production Pod, permit or database used.
+
+Follow-up: the original fixture name remained failed (`Result=exit-code`)
+after removal, not a clean inactive unit. A new uniquely named service and
+private executable `/var/tmp` root completed the controller-to-systemd test:
+SO_PEERCRED, MainPID/start, pinned gate and exclusive flock before EXEC;
+same process, synthetic DB descriptor and lifetime flock after EXEC. The
+service and root were removed. The coordinator liveness and old Pod retirement
+inputs were fixtures, not a production ownership claim.
+
+Installed the separate static `homelab-vpn-workload-primary.service` on NL;
+the legacy fenced service and watchdog do not reference or start it. The
+controller requires the legacy unit masked before commissioning an actual
+workload start. No boot target, automatic restart or native admission socket
+was enabled. This systemd ignored ConditionPathIsSocket: the initial negative
+test instead failed at 226/NAMESPACE before executing the launcher. Replaced
+that directive with ConditionPathExists; a missing socket now skips the unit
+(ConditionResult=no, inactive, MainPID=0). The mandatory socket bind and the
+launcher's lock/peer protocol still apply; existence is not an exec grant.
+
+Commissioning on NL: the legacy unit is a real fragment in `/etc/systemd/system`,
+not a vendor unit that can simply be overlaid with `systemctl mask`. Under the
+watchdog mutex with its timer paused, exchanged the checksum- and inode-pinned
+inactive legacy fragment with a `/dev/null` symlink via `RENAME_EXCHANGE`,
+fsynced the directory, and verified masked LoadState and UnitFileState. Restored
+the exact inode and gated ExecStart, confirmed both native units inactive, same
+Pod and K3s PID, then resumed the timer. The hold was not left in place. A
+broad job-list precheck stopped before any exchange; inspection of the specific
+watchdog, writer, caddy and timer Job properties preceded the actual operation.
+No workload withdrawal or permit publication occurred.
+
+First migration fence applied: one selective Argo operation, at the pinned
+candidate revision, reconciled only the policy and binding. Held the NL node
+transaction mutex and received LOCKED from its configured SSH coordinator.
+After Argo Succeeded, server-side Pod creates denied the exact old chart
+(`nl-writer-mount-requires-reviewed-gate`) and accepted the exact gated chart.
+COMMIT/RELEASED concluded the policy operation only. Deployment generation 64
+and the serving Pod UID remained unchanged. While this fence is enforced a
+new Pod from the old ReplicaSet cannot be scheduled as a replacement. Do not
+leave this maintenance state unattended; cancel to the verified audit policy
+if the bounded rollout cannot proceed. No native handoff or voter change.

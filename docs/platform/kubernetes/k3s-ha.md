@@ -1,6 +1,59 @@
 # Socrat control plane and home ingress HA
 
-## Current voting and control-plane topology (2026-11-01)
+## Current production topology (2026-12-07)
+
+| Node | Kubernetes role | Embedded etcd |
+| --- | --- | --- |
+| `socrat-0` | Control plane | Voter |
+| `socrat-1` | Control plane | None |
+| `socrat-2` | Etcd-only server with workload agent | Voter |
+| `socrat-3` | Worker | None |
+| `socrat-4` | Etcd-only server with workload agent; cordoned | Voter |
+| `socrat-5` | Control plane | None |
+
+API servers run on **0/1/5**; embedded etcd needs two communicating voters
+out of **0/2/4**. A surviving API must be able to reach quorum, and clients
+must be able to reach that API. If 2 and 4 are isolated together they can
+keep quorum but neither provides a local API. If 4 fails, 0 and 2 must
+communicate; peer interruptions on that link have been observed. This is
+not a guarantee of application, VPN or site-level failover. Client endpoint
+resilience is tracked in [issue #900](https://github.com/alchemmist/homelab/issues/900).
+
+On December 7, after verifying an off-node snapshot and transferring leadership
+to 0, only `k3s.service` on 4 was restarted with `disable-apiserver`,
+`disable-controller-manager` and `disable-scheduler`. The voter kept its member
+ID; no member or data directory was removed. All 16 API write canaries during
+the change passed. The agent and VPN remained in place, the stale control-plane
+label was removed, and the cordon was retained. At 67 minutes the K3s RSS was
+632 MiB (previously 2.49 GiB), with 2260 MiB available. The WG/AWG and external
+path checks passed; no physical node-loss or automatic VPN cutover was tested.
+Leadership can move back to 4: etcd leadership does not require an API server.
+
+### Verifying voter coverage
+
+[Monitoring change #894](https://github.com/alchemmist/homelab/pull/894)
+tracks voters, not API nodes. `monitoring-etcd-metrics` in
+`cattle-monitoring-system` should expose `10.250.0.1`, `.2` and `.40` on TCP
+9238. Verify the actual addresses after Argo recreation: this Endpoints object
+has previously disappeared while the Application reported Healthy. The
+`socrat-[024]` safety rule counts distinct voters reporting
+`etcd_server_has_leader == 1` with samples less than 90 seconds old.
+`SocratEtcdVoterHealthUnavailable` and `SocratEtcdQuorumHealthUnproven`
+indicate missing evidence, not proof that members have left the cluster.
+
+```sh
+kubectl --context Socrat get nodes
+kubectl --context Socrat -n cattle-monitoring-system get endpoints monitoring-etcd-metrics -o wide
+kubectl --context Socrat -n default get endpointslice -l kubernetes.io/service-name=kubernetes -o wide
+```
+
+Compare telemetry with direct member observations, applied-index progress and
+an authenticated API write/read check. A successful scrape or a `Ready` node
+alone is not a quorum test. For the preceding voter transfer see the
+[December 6 record](#production-voter-transfer-2026-12-06); earlier topologies
+below are historical, not instructions for restoring current membership.
+
+## Historical topology after retiring the socrat-3 voter (2026-11-01)
 
 Socrat-3 is now an ordinary worker. The HDD/Wi-Fi host no longer runs embedded
 etcd, the API server, scheduler or controller manager. Existing workload storage
@@ -13,8 +66,7 @@ and containers were preserved; desktop and OTel were not reconfigured.
 | `socrat-2` | etcd-only server with workload agent | Voter |
 | `socrat-3` | Worker agent only | None |
 
-Quorum is two of socrat-0/1/2. **Whole-home failure now removes both home votes
-and loses quorum**; the previous two-external-voters property no longer applies.
+At that time quorum was two of socrat-0/1/2, so whole-home failure would remove both home votes.
 Socrat-3 no longer provides an API endpoint at `10.250.0.5:6443`.
 
 Migration order: snapshot on socrat-0; promote socrat-1 and verify its healthy,
@@ -469,3 +521,16 @@ lifetime flock. Fresh synthetic WG/AWG peers reached the backends in namespace
 promotion and after isolating both HOME interfaces. The Xray PID, executable,
 lock and socket owners were checked. This does not certify existing sessions,
 production credentials, WAN routing or the production watchdog installation.
+
+### Production voter transfer, 2026-12-06
+
+Embedded etcd voters are now **0/2/4**, not 0/1/2. Moscow runs `k3s.service`
+(server with agent); its API binds to 10.250.0.40. Node 1 runs a nonvoting API
+with `disable-etcd: true`, retired DB retained as `server/db.retired-vote`.
+Before removal, 4 completed learner promotion and all four endpoints committed
+proposals. Removed only member 7a9ae48d307cebdd. All three final endpoints
+committed; API write on 4 read through 1. Pre-change snapshot on 0:
+`before-move-vote-1-to-4-socrat-0-1796583532.zip`. Do not reapply the legacy
+Moscow worker role or enable its agent-oriented transit watchdog timer: both
+remain disabled; workload-only automation is a separate cutover. No HOME
+partition was performed in this operation.

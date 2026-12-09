@@ -8,13 +8,17 @@ Rancher/Fleet components. Supporting automation is not turned into one MCP per P
 
 ## Project connections
 
-No agent is required to contribute. A fresh clone contains no active Pi project
-configuration. [The optional Pi example](../../../deploy/mcp/examples/pi-mcp.json)
-documents reviewed connections; it does not install or enable anything. To opt in
-after installing the runtime, copy it to `.pi/mcp.json` in a trusted checkout
-(`mkdir -p .pi && cp -n deploy/mcp/examples/pi-mcp.json .pi/mcp.json`). Do not
-commit local settings. Other clients should configure their own credential
-transport; Pi's `!command` headers are not portable MCP configuration syntax.
+No agent is required to contribute. The [connection catalog](../../../.agents/mcp.example.json)
+contains reviewed endpoints and launch commands, not active client settings. To install
+and write a private catalog with resolved paths, authorized operators can run
+`python3 .agents/setup-official-mcp.py --configure-project .` in a trusted checkout.
+The output (`.agents/local/mcp.json`) is ignored. No client or global configuration is changed.
+
+This is a repository format, not a universal MCP client configuration file. Configure your
+client explicitly: map stdio `command`/`args` or HTTP `url`; `headerCommands` are argv arrays
+for private credential providers, not literal HTTP headers. Never print their output. Do not
+import disabled servers, and do not enable a restricted server unless the client enforces its
+`allowedTools` list. Pi does not auto-discover this file.
 
 | Name | Upstream / connection | State / purpose |
 | --- | --- | --- |
@@ -38,7 +42,7 @@ to socrat-0 for the initial credential copy. macOS arm64/x86_64 and Linux
 amd64/arm64 artifacts are explicitly checksum-pinned.
 
 ```sh
-python3 scripts/setup-official-mcp.py
+python3 .agents/setup-official-mcp.py
 ```
 
 This installs npm packages using `deploy/mcp/clients/package-lock.json`, verifies
@@ -193,7 +197,7 @@ extracted wholesale. Private original-profile rollback metadata is under
 ## MCP for Homelab agents — 2026-11-07
 
 The agent entry point is `AGENTS.md`; Pi is optional; see the example
-`deploy/mcp/examples/pi-mcp.json` — local settings are not in Git.
+`.agents/mcp.example.json` — local settings are not in Git.
 Initial connection protocol: [runbook](official-mcp.md),
 [audit-time registry of all services](../../../deploy/mcp/service-audit.json).
 The later local n8n enablement is described below; the earlier blocker in the
@@ -227,10 +231,9 @@ and running systemd units of the four nodes, not only the Helm catalog apps.
   is needed, not the DB password.
 - The global wiki MCP is preserved; GitHub remains disabled in the project.
 
-`python3 scripts/setup-official-mcp.py` installs verified upstream binaries
+`python3 .agents/setup-official-mcp.py` installs verified upstream binaries
 and reuses the existing Grafana credentials without rotation; private copies
-stay out of Git. A new agent/MCP reconnection will load the project config
-after the repository is trusted. Do not run the credential helper manually to
+stay out of Git. Client configuration is a separate opt-in step. Do not run the credential helper manually to
 print the token. Other machines/clients need their own setup; do not promise
 that this commit configured them automatically.
 
@@ -284,9 +287,8 @@ need to move them into permanent Pods for the count. Umami is an optional
 follow-up if agents need traffic analytics: first a separate authorized
 analytics API key.
 
-It is important to distinguish local vs shared config: n8n is enabled in the
-private `/Users/antonmoss/code/homelab/.pi/mcp.json`; the example
-`deploy/mcp/examples/pi-mcp.json` still contains the conservative
+It is important to distinguish local vs shared config: n8n was enabled on the previously verified operator client; the example
+`.agents/mcp.example.json` still contains the conservative
 `enabled: false`. This wiki-only update does not change the shared config,
 runbook, audit or settings on other machines. On a new checkout, verify the
 entry's state, your own authorized token and the protocol handshake, then

@@ -6,16 +6,20 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("bad", ["endpoint", "previous", "payload", "stale", None])
-def test_fresh_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: str | None) -> None:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
+@pytest.mark.parametrize(
+    "bad", ["endpoint", "previous", "payload", "stale", "wrong-exit", None]
+)
+def test_fresh_payload(monkeypatch, tmp_path, bad):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
     m = importlib.import_module("fresh_tunnels")
     monkeypatch.setattr(m, "ROOT", tmp_path)
     monkeypatch.setattr(m, "protected", lambda *_: None)
     (tmp_path / "awg.address").write_text("198.18.11.2/32")
     calls = []
 
-    def run(*args: str) -> str:
+    def run(*args):
         calls.append(args)
         if args[-1] == "endpoints":
             return "pub 91.189.82.238:" + ("32085" if bad == "endpoint" else "32086")
@@ -23,9 +27,12 @@ def test_fresh_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: str
             if sum(c[-1] == "latest-handshakes" for c in calls) == 1:
                 return "pub " + ("1" if bad == "previous" else "0")
             return "pub " + ("1" if bad == "stale" else str(int(m.time.time())))
-        if "/usr/bin/ping" in args and bad == "payload":
-            flurry = "no payload"
-            raise RuntimeError(flurry)
+        if "/usr/bin/curl" in args:
+            if bad == "payload":
+                raise RuntimeError("incomplete body")
+            return "h=one.one.one.one\nstatus=200\nip=" + (
+                "192.0.2.1" if bad == "wrong-exit" else "109.120.141.60"
+            )
         return ""
 
     monkeypatch.setattr(m, "run", run)
@@ -46,10 +53,10 @@ def test_fresh_payload(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: str
         "listen_port=443",
     ],
 )
-def test_userspace_profile_refuses_extra_or_replaced_fields(
-    monkeypatch: pytest.MonkeyPatch, bad: str
-) -> None:
-    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime"))
+def test_userspace_profile_refuses_extra_or_replaced_fields(monkeypatch, bad):
+    monkeypatch.syspath_prepend(
+        str(Path(__file__).resolve().parents[1] / "tools/watchdog/runtime")
+    )
     m = importlib.import_module("fresh_tunnels")
     cfg = (
         "private_key="

@@ -105,12 +105,20 @@ class ReferenceContractTests(unittest.TestCase):
         cast("Mock", m.http.request).assert_not_called()
         cast("Mock", m.store).reserve_llm.assert_not_called()
 
+    def test_missing_and_empty_evidence_indexes_are_distinct(self) -> None:
+        """An explicit empty index permits no citations, unlike legacy requests."""
+        assert Model.analysis_reference_ids({"evidence": {}}) is None
+        assert Model.analysis_reference_ids(self.data(())) == []
+
     def test_impact_requires_a_known_artifact(self) -> None:
         """Keep impact claims only when their evidence identifiers are indexed."""
         evidence = {"bundle": {"model_context": self.data()["evidence"]["artifact_context"]}}
         for impact, supported in (
+            ("", False),
+            ("Service impact not established.", True),
             ("Publication delayed.", False),
             ("Publication delayed [E999].", False),
+            ("Publication delayed [E007] [E999].", False),
             ("Oldest pending job exceeded the threshold [E007].", True),
         ):
             model = self.model()

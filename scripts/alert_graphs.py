@@ -385,6 +385,19 @@ def build(
                 "legend": {"displayMode": "table", "placement": "bottom"},
             },
         }
+        if (owner, name) == ("monitoring-k3s", "SocratAuthentikRedundancyLost"):
+            # Comparisons without bool preserve matching replica counts, including zero.
+            defaults = cast(
+                "dict[str, object]", cast("dict[str, object]", panel["fieldConfig"])["defaults"]
+            )
+            defaults["color"] = {"mode": "thresholds"}
+            defaults["thresholds"] = {
+                "mode": "absolute",
+                "steps": [
+                    {"color": "red", "value": None},
+                    {"color": "green", "value": 2},
+                ],
+            }
         if (owner, name) == ("monitoring-k3s", "SocratWireGuardMeshProbesIncomplete"):
             field_config = cast("dict[str, object]", panel["fieldConfig"])
             cast("dict[str, object]", field_config["defaults"]).pop("thresholds")

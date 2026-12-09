@@ -229,7 +229,7 @@ def test_no_dns_derived_connection_or_partial_acceptance() -> None:
         assert checks.verdict(answers, answers, routes) != "advertised-paths-matched"
 
 
-def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(
+def test_shared_home_dns_must_not_skip_direct_monori_checks(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     import json
@@ -257,7 +257,7 @@ def test_legacy_home_only_dns_must_not_skip_direct_monori_checks(
             },
         ),
     )
-    assert checks.main() == 1
+    assert checks.main() == 0
     assert {ip for host, ip in called if host == checks.MONORI} == ips
     assert set(json.loads(capsys.readouterr().out)["https"][checks.MONORI]) == ips
 
@@ -294,7 +294,7 @@ def test_wiki_anonymous_contract(
 
 
 @pytest.mark.parametrize("broken", [False, True])
-def test_selfip_requires_all_direct_routes(
+def test_priority_dns_requires_all_direct_routes(
     monkeypatch: pytest.MonkeyPatch, *, broken: bool
 ) -> None:
     monkeypatch.setattr(
@@ -305,9 +305,9 @@ def test_selfip_requires_all_direct_routes(
     monkeypatch.setattr(
         checks,
         "observe",
-        lambda site, ip, hosts: (
+        lambda site, _ip, hosts: (
             site,
-            {h + "/" + p: {"A": [ip], "AAAA": []} for h in hosts for p in ("tcp", "udp")},
+            {h + "/" + p: {"A": ["91.189.82.238"], "AAAA": []} for h in hosts for p in ("tcp", "udp")},
         ),
     )
     assert checks.main() == int(broken)

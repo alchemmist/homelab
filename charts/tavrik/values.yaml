@@ -3,14 +3,14 @@ replicaCount: 1
 nodeName: socrat-5
 image:
   repository: harbor.socrat.alchemmist.xyz/tavrik/backend
-  tag: 79283154a3fcc4c72c4a9e73ab1375841049635a
-  digest: sha256:46c47e9af0e06a69f3c198860f68cb42b2790a5bb20c76683184225a349b6133
+  tag: 6b00c1799527377f264f9b14beafe627f8ea405e
+  digest: sha256:dd3be2825ec8e4255657f989498a0a048196e90e8977f4dd895bdc38c2b079c8
   pullPolicy: IfNotPresent
 frontend:
   image:
     repository: harbor.socrat.alchemmist.xyz/tavrik/frontend
-    tag: 79283154a3fcc4c72c4a9e73ab1375841049635a
-    digest: sha256:0645f876634beb1f32e94f569325328a2f8dfa1c6476ca326543d54474763d86
+    tag: 6b00c1799527377f264f9b14beafe627f8ea405e
+    digest: sha256:5b27ee0428ab8babf49195604e052ef2615135f66325ded1f9a76796cbe624b7
     pullPolicy: IfNotPresent
 database:
   host: mariadb-common-primary.mariadb.svc.cluster.local
@@ -61,4 +61,12 @@ resources:
   migration:
     requests: {cpu: 50m, memory: 64Mi, ephemeral-storage: 64Mi}
     limits: {cpu: 500m, memory: 256Mi, ephemeral-storage: 256Mi}
+smb:
+  clientEnabled: false
+  enabled: false
+  secretName: tavrik-smb
+  storage: 20Gi
+  image:
+    repository: ghcr.io/servercontainers/samba
+    digest: sha256:31b90ea7fe3258d30fccd971c85743b92694605f4b43dc8a4df23a202fced06a
 ...

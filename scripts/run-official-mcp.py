@@ -70,7 +70,7 @@ def main() -> None:
     except (OSError, ValueError):
         msg = (
             "Official MCP prerequisite missing/unsafe; "
-            "run scripts/setup-official-mcp.py (no tokens in logs)."
+            "run .agents/setup-official-mcp.py (no tokens in logs)."
         )
         raise SystemExit(msg) from None
 

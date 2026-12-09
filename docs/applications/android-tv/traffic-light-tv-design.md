@@ -259,7 +259,7 @@ Native stacked state counts: Ready, Git drift, Progressing/paused, Unknown,
 Unhealthy. These are applications, not Pod counts or rollout events. One category
 per app, root excluded,15s query step. lineWidth0 avoids a zero-height red layer
 looking like many unhealthy apps at the stack's cumulative boundary. Full
-semantics/maintenance/retirement: `prototypes/traffic-light/README.md`.
+semantics/maintenance/retirement: [Traffic Light panel history](traffic-light-panel-history.md).
 
 Maintain with `scripts/build-traffic-light-argo.py`; TMP sources/template retired.
 Prune remains false; cleanup is only the exact obsolete TMP ConfigMap, with atomic

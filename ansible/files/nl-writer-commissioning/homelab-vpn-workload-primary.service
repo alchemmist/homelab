@@ -1,0 +1,27 @@
+[Unit]
+Description=NL workload-only native 3x-ui (live exec admission required)
+After=network-online.target
+ConditionPathExists=/var/lib/homelab-vpn-owner/native-admission.sock
+ConditionPathExists=!/var/lib/homelab-vpn-owner/writer-cluster
+ConditionPathExists=/var/lib/homelab-vpn-owner/writer-cluster.held
+
+[Service]
+Type=simple
+RootDirectory=/opt/homelab-vpn-failover/primary
+MountAPIVFS=yes
+BindPaths=/srv/x-ui-lab/db:/etc/x-ui
+BindPaths=/srv/x-ui-lab/cert:/root/cert
+BindPaths=/srv/x-ui-lab/acme:/root/.acme.sh
+BindReadOnlyPaths=/etc/resolv.conf
+BindReadOnlyPaths=/usr/local/libexec/vpn-writer-native-gate:/writer-native-gate
+BindReadOnlyPaths=/var/lib/homelab-vpn-owner/native-admission.sock:/run/vpn-owner/native-admission.sock
+BindReadOnlyPaths=/var/lib/homelab-vpn-owner/writer.lock:/run/vpn-owner/writer.lock
+WorkingDirectory=/app
+Environment=XRAY_VMESS_AEAD_FORCED=false
+Environment=XUI_ENABLE_FAIL2BAN=false
+Environment=TZ=Asia/Tehran
+ExecStart=/writer-native-gate
+Restart=no
+TimeoutStopSec=30s
+KillMode=control-group
+UMask=0077
