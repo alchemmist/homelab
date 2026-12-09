@@ -66,6 +66,9 @@ class LiteLLMRolloutTests(unittest.TestCase):
     def test_sdk_does_not_create_second_metrics_or_log_owner(self) -> None:
         """Keep metrics and log exporters disabled on the SDK environment."""
         environment = load().sdk_environment()
+        assert environment["OTEL_EXPORTER_OTLP_ENDPOINT"] == (
+            "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
+        )
         assert environment["OTEL_TRACES_SAMPLER"] == "always_on"
         assert environment["OTEL_METRICS_EXPORTER"] == "none"
         assert environment["OTEL_LOGS_EXPORTER"] == "none"
