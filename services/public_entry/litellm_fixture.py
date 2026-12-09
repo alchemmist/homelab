@@ -32,7 +32,7 @@ RENDERS = (
         "litellm-infra",
         "charts/litellm-infra",
         None,
-        "11389a8fe87472f67b588a6625626bb1f2437ad01054890908facf1c6feb822d",
+        "210c1a55c1a7b4e2900a55574b5e7dae5f7f546a77c1fcd86211d78510a12d69",
     ),
 )
 
