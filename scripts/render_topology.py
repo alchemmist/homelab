@@ -5,11 +5,22 @@ import collections
 import html
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import cast
 
 import yaml
 
+NARROW_PANEL_MAX_WIDTH = 500
+APP_ROW_JOIN_LIMIT = 42
+
 
 def main() -> None:
+    """Render the atlas as one ordered sequence of shared drawing-closure calls.
+
+    Cutaways A-C are stylized illustrations (GPU board, router table, storage
+    layout) and the lower deck packs the Argo CD inventory into dynamic
+    columns; every section reads the same helper closures and scalar cursor
+    state defined above it.
+    """
     s = [
         """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2240 2120" role="img" aria-labelledby="t d"><title id="t">Socrat • infrastructure atlas</title><desc id="d">Per-host HTTPS selection: HOME, then Moscow, then NL. Logical map of web entrances, the home ingress VIP, six WireGuard nodes and selected service dependencies.</desc><defs><pattern id="grid" width="18" height="18" patternUnits="userSpaceOnUse"><circle cx="1" cy="1" r="1" fill="#273743"/></pattern><linearGradient id="panel" x2="1" y2="1" gradientUnits="objectBoundingBox"><stop stop-color="#192a35"/><stop offset="1" stop-color="#101923"/></linearGradient></defs><rect width="2240" height="2120" fill="#09121b"/><rect width="2240" height="2120" fill="url(#grid)"/>"""
     ]
@@ -21,35 +32,50 @@ def main() -> None:
     white = "#edf4f6"
     grey = "#a7bcca"
 
-    def text(x, y, v, n=17, c=white, b=450, mono=False):
+    def text(
+        x: float,
+        y: float,
+        v: str,
+        n: int = 17,
+        c: str = white,
+        b: int = 450,
+        *,
+        mono: bool = False,
+    ) -> None:
         w(
             f'<text x="{x}" y="{y}" font-family="{("monospace" if mono else "system-ui,sans-serif")}" font-size="{n}" font-weight="{b}" fill="{c}">{html.escape(v)}</text>'
         )
 
-    def label(x, y, v, c=grey):
-        text(x, y, v, 13, c, 650, True)
+    def label(x: float, y: float, v: str, c: str = grey) -> None:
+        text(x, y, v, 13, c, 650, mono=True)
 
-    def rect(x, y, a, h, c="#395061", f="url(#panel)", r=12):
-        w(
-            f'<rect x="{x}" y="{y}" width="{a}" height="{h}" rx="{r}" fill="{f}" stroke="{c}"/>'
-        )
+    def rect(
+        x: float,
+        y: float,
+        a: float,
+        h: float,
+        c: str = "#395061",
+        f: str = "url(#panel)",
+        r: float = 12,
+    ) -> None:
+        w(f'<rect x="{x}" y="{y}" width="{a}" height="{h}" rx="{r}" fill="{f}" stroke="{c}"/>')
 
-    def wire(d, c, dash=""):
+    def wire(d: str, c: str, dash: str = "") -> None:
         w(
             f'<path d="{d}" fill="none" stroke="{c}" stroke-width="3" stroke-linejoin="round" stroke-dasharray="{dash or "none"}"/>'
         )
 
-    def port(x, y, c):
+    def port(x: float, y: float, c: str) -> None:
         rect(x - 9, y - 5, 18, 10, c, "#09121b", 2)
 
-    def logo(x, y, k, size=28):
+    def logo(x: float, y: float, k: str, size: float = 28) -> None:
         p = Path("assets/service-icons/" + k + ".svg")
         data = base64.b64encode(p.read_bytes()).decode()
         w(
             f'<image x="{x}" y="{y}" width="{size}" height="{size}" href="data:image/svg+xml;base64,{data}"/>'
         )
 
-    def section(x, y, v, c):
+    def section(x: float, y: float, v: str, c: str) -> None:
         label(x, y, v, c)
         wire(f"M{x} {y + 10} h58", c)
 
@@ -74,7 +100,9 @@ def main() -> None:
         text(62, y + 29, v, 16)
     text(62, 481, "Lines are logical, not physical cables.", 15, grey)
     sites = yaml.safe_load(Path("deploy/public-web/entrances.yaml").read_text())["replicas"]
-    owners = yaml.safe_load(Path("ansible/inventory/group_vars/public_zone_writers.yml").read_text())["public_dns_self_ip_owners"]
+    owners = yaml.safe_load(
+        Path("ansible/inventory/group_vars/public_zone_writers.yml").read_text()
+    )["public_dns_self_ip_owners"]
     rect(401, 146, 1154, 83, gold)
     label(421, 172, f"PUBLIC WEB DNS   /   {len(owners)} MANAGED NAMES", gold)
     text(421, 206, "One A per hostname", 24, white, 700)
@@ -182,7 +210,7 @@ def main() -> None:
         port(x + 118, 651, c)
         label(x + 16, 678, "NODE / 0" + idx, c)
         text(x + 16, 710, "socrat-" + idx, 27, white, 700)
-        text(x + 16, 735, "10.250.0." + ip, 15, mint, 500, True)
+        text(x + 16, 735, "10.250.0." + ip, 15, mint, 500, mono=True)
         text(x + 16, 766, title, 19, white, 650)
         text(x + 16, 790, sub, 15, grey)
         text(x + 16, 819, rows[0], 16)
@@ -224,7 +252,7 @@ def main() -> None:
         rect(x, y, width, 240, pink)
         label(x + 18, y + 28, k, pink)
         text(x + 18, y + 60, title, 26, white, 690)
-        cols = 1 if width < 500 else 3
+        cols = 1 if width < NARROW_PANEL_MAX_WIDTH else 3
         for j, (icon, name, detail) in enumerate(items):
             a = x + 16 + j % cols * ((width - 28) // cols)
             b = y + 78 + j // cols * 51
@@ -273,11 +301,11 @@ def main() -> None:
     cyan = "#73d7de"
     x = 1590
 
-    def head(x, y, k, v, c):
+    def head(x: float, y: float, k: str, v: str, c: str) -> None:
         label(x, y, k, c)
         text(x, y + 36, v, 27, white, 700)
 
-    def bar(x, y, a, h, c):
+    def bar(x: float, y: float, a: float, h: float, c: str) -> None:
         rect(x, y, a, h, c, c, 2)
 
     head(x, 54, "TECHNICAL CUTAWAYS   /   A—C", "Inside the platform", mint)
@@ -305,7 +333,7 @@ def main() -> None:
             15,
             gold,
             500,
-            True,
+            mono=True,
         )
         text(
             x + 186,
@@ -314,13 +342,12 @@ def main() -> None:
             15,
             white,
             500,
-            True,
+            mono=True,
         )
         text(x + 403, y + 18, r["name"].removeprefix("socrat-"), 15)
     text(x + 20, 493, "Managed rules only • not a scan of open ports.", 15, grey)
     rect(x, 540, 610, 322, mint)
     head(x + 22, 574, "B  /  SOCRAT-0     •     GPU WORKER", "Inference engine", mint)
-    # stylized GPU board with fan and contact pads
     rect(x + 22, 643, 164, 103, mint, "#18332f", 7)
     for xx in (x + 67, x + 142):
         w(f'<circle cx="{xx}" cy="692" r="29" fill="#0c1a21" stroke="{mint}"/>')
@@ -334,12 +361,12 @@ def main() -> None:
     text(x + 211, 690, "1 NVIDIA GPU  /  bfloat16 compute", 17)
     text(x + 211, 716, "FP8 KV cache  /  114,688-token context", 17)
     text(x + 211, 742, "40 Gi model cache  /  local-path", 17)
-    for j, (a, b) in enumerate(
+    for j, (spec_label, spec_value) in enumerate(
         [("CPU", "2 → 8 cores"), ("MEMORY", "10 → 24 Gi"), ("SEQUENCES", "1 at a time")]
     ):
         rect(x + 21 + j * 194, 780, 183, 59, "#32514d")
-        label(x + 32 + j * 194, 801, a, mint)
-        text(x + 32 + j * 194, 827, b, 18)
+        label(x + 32 + j * 194, 801, spec_label, mint)
+        text(x + 32 + j * 194, 827, spec_value, 18)
     rect(x, 894, 610, 504, ice)
     head(
         x + 22,
@@ -360,20 +387,26 @@ def main() -> None:
         text(x + 170, y + 25, path, 17)
     label(x + 22, 1123, "STATIC PV   /   SOCrat-5".upper(), ice)
     label(x + 492, 1123, "CAPACITY", ice)
-    pv = []
-    for f in sorted(Path("deploy/storage").glob("*socrat5.yaml")):
-        for d in yaml.safe_load_all(f.read_text()):
-            if d and d.get("kind") == "PersistentVolume":
-                pv.append((d["metadata"]["name"], d["spec"]["capacity"]["storage"]))
+    pv: list[tuple[str, str]] = [
+        (
+            str(cast("dict[str, object]", doc["metadata"])["name"]),
+            str(
+                cast(
+                    "dict[str, object]",
+                    cast("dict[str, object]", doc["spec"])["capacity"],
+                )["storage"]
+            ),
+        )
+        for f in sorted(Path("deploy/storage").glob("*socrat5.yaml"))
+        for doc in cast("list[dict[str, object]]", list(yaml.safe_load_all(f.read_text())))
+        if doc and doc.get("kind") == "PersistentVolume"
+    ]
     for j, (k, v) in enumerate(pv):
         y = 1148 + j * 28
         bar(x + 23, y - 10, 4, 12, ice)
         text(x + 39, y, k, 16)
-        text(x + 496, y, v, 16, ice, 650, True)
-    text(
-        x + 22, 1390, "Declared capacity, not disk usage or backup coverage.", 16, grey
-    )
-    # Lower deck: applications grouped by actual destination namespace, with dynamic column packing.
+        text(x + 496, y, v, 16, ice, 650, mono=True)
+    text(x + 22, 1390, "Declared capacity, not disk usage or backup coverage.", 16, grey)
     apps = collections.defaultdict(list)
     for f in Path("deploy/argocd/apps").glob("*.yaml"):
         d = yaml.safe_load(f.read_text())
@@ -395,39 +428,39 @@ def main() -> None:
         pink,
         600,
     )
-    cols = [[] for _ in range(5)]
+    deck_cols: list[list[tuple[str, list[str], int]]] = [[] for _ in range(5)]
     height = [0] * 5
-    for ns, items in sorted(apps.items(), key=lambda t: (-len(t[1]), t[0])):
+    for ns, group_items in sorted(apps.items(), key=lambda t: (-len(t[1]), t[0])):
         i = height.index(min(height))
-        rows = []
-        for a in sorted(items):
-            if rows and len(rows[-1]) + len(a) < 42:
-                rows[-1] += " · " + a
+        deck_rows: list[str] = []
+        for app_name in sorted(group_items):
+            if deck_rows and len(deck_rows[-1]) + len(app_name) < APP_ROW_JOIN_LIMIT:
+                deck_rows[-1] += " · " + app_name
             else:
-                rows.append(a)
-        h = 48 + len(rows) * 23
-        cols[i].append((ns, rows, h))
+                deck_rows.append(app_name)
+        h = 48 + len(deck_rows) * 23
+        deck_cols[i].append((ns, deck_rows, h))
         height[i] += h + 9
-    for i, col in enumerate(cols):
+    for i, col in enumerate(deck_cols):
         x = 40 + 436 * i
         y = 1585
         c = [pink, ice, mint, gold, cyan][i]
-        for ns, rows, h in col:
+        for ns, deck_rows, h in col:
             rect(x, y, 416, h, "#384b5c")
             bar(x + 1, y + 12, 3, 20, c)
             text(x + 14, y + 27, ns, 19, c, 660)
-            for j, row in enumerate(rows):
+            for j, row in enumerate(deck_rows):
                 text(x + 14, y + 54 + 23 * j, row, 15)
             y += h + 9
-    H = 1585 + max(height) + 80
+    atlas_height = 1585 + max(height) + 80
     s[0] = (
         s[0]
-        .replace("2240 2120", f"2240 {H}")
-        .replace('width="2240" height="2120"', f'width="2240" height="{H}"')
+        .replace("2240 2120", f"2240 {atlas_height}")
+        .replace('width="2240" height="2120"', f'width="2240" height="{atlas_height}"')
     )
     label(
         42,
-        H - 30,
+        atlas_height - 30,
         "SOURCE INDEX   /   ansible/vars/router-static-mappings.yml     •     deploy/vllm/profiles     •     deploy/storage     •     deploy/argocd/apps",
     )
     w(
