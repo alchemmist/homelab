@@ -20,13 +20,23 @@ from urllib.parse import parse_qs, urlsplit
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "backend"))
 import graph_evidence as graphs
 import pytest
-import test_graph_evidence as fixture
-from core import Failure
-from evidence_bundle import (
-    prepare_bundle,
-    storage_markdown,
-    storage_objects,
-)
+
+if TYPE_CHECKING:
+    import services.spi.tests.backend.test_graph_evidence as fixture
+    from services.spi.backend.core import Failure
+    from services.spi.backend.evidence_bundle import (
+        prepare_bundle,
+        storage_markdown,
+        storage_objects,
+    )
+else:
+    import test_graph_evidence as fixture
+    from core import Failure
+    from evidence_bundle import (
+        prepare_bundle,
+        storage_markdown,
+        storage_objects,
+    )
 
 if TYPE_CHECKING:
     from services.spi.backend.evidence_bundle import (

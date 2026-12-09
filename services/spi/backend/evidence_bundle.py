@@ -666,11 +666,12 @@ def navigation_markdown(manifest: object) -> str:
     budget = NAVIGATION_BUDGET_CHARS
     seen: set[str] = set()
     omitted = 0
-    for link in cast("list[dict[str, object]]", manifest.get("links", []))[:NAVIGATION_LINK_LIMIT]:
+    manifest_map = cast("dict[str, object]", manifest)
+    for link in cast("list[dict[str, object]]", manifest_map.get("links", []))[
+        :NAVIGATION_LINK_LIMIT
+    ]:
         url = cast("str", link.get("url", ""))
-        if not isinstance(url, str) or any(
-            ord(c) < URL_PRINTABLE_MIN_ORDINAL or c in "<>()[]\\" for c in url
-        ):
+        if any(ord(c) < URL_PRINTABLE_MIN_ORDINAL or c in "<>()[]\\" for c in url):
             omitted += 1
             continue
         try:
@@ -708,7 +709,7 @@ def navigation_markdown(manifest: object) -> str:
         )
     if not seen:
         lines.append("- No validated Explore link was collected; this is not evidence of health.")
-    gaps = cast("list[dict[str, object]]", manifest.get("missing", []))
+    gaps = cast("list[dict[str, object]]", manifest_map.get("missing", []))
     if gaps:
         lines.extend(
             [
@@ -740,11 +741,7 @@ def grafana_panel_url(source: object) -> str:
     ):
         raise Failure(CODE_STORAGE_INTEGRITY)
     low, high = source_map.get("from_ms"), source_map.get("to_ms")
-    if (
-        type(low) is not int
-        or type(high) is not int
-        or not PANEL_TS_MIN_MS <= cast("int", low) < cast("int", high)
-    ):
+    if type(low) is not int or type(high) is not int or not PANEL_TS_MIN_MS <= low < high:
         raise Failure(CODE_STORAGE_INTEGRITY)
     params: list[tuple[str, str]] = [
         ("orgId", "1"),
@@ -759,4 +756,4 @@ def grafana_panel_url(source: object) -> str:
             raise Failure(CODE_STORAGE_INTEGRITY)
         values = value if isinstance(value, list) else [value]
         params.extend(("var-" + key, str(item)) for item in values)
-    return GRAFANA_ORIGIN + "/d/" + quote(cast("str", uid), safe="") + "/_?" + urlencode(params)
+    return GRAFANA_ORIGIN + "/d/" + quote(uid, safe="") + "/_?" + urlencode(params)
