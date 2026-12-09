@@ -64,7 +64,7 @@ KUBE_VERSION = "1.36.0"
 REQUIRED_TOOLS = ("helm", "kube-linter", "kubeconform", "git")
 
 
-def missing_required_tools() -> tuple[str, ...]:
+def missing_required_tools(*, validate: bool) -> tuple[str, ...]:
     """Return this harness's bare-name binaries that are absent from PATH.
 
     The manifest gate shells out to helm, kube-linter, kubeconform and git by
@@ -80,7 +80,8 @@ def missing_required_tools() -> tuple[str, ...]:
     it, so the rendered findings and their count stay unchanged whenever every
     binary is pinned.
     """
-    return tuple(name for name in REQUIRED_TOOLS if shutil.which(name) is None)
+    required = (name for name in REQUIRED_TOOLS if validate or name != "kubeconform")
+    return tuple(name for name in required if shutil.which(name) is None)
 
 
 API_VERSIONS = [
@@ -668,7 +669,7 @@ def main() -> int:
     parser.add_argument("--schema-inventory", action="store_true")
     args = parser.parse_args()
     output = ROOT / "reports/manifests.json"
-    missing = missing_required_tools()
+    missing = missing_required_tools(validate=not args.schema_inventory)
     if missing:
         reason = f"missing required binary: {', '.join(missing)}; no fallback or live access"
         failure(output, FileNotFoundError(reason))
