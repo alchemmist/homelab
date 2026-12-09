@@ -126,3 +126,19 @@ digest e23fc87599cfcddf6cf621dcb1209ce2ad0b028b4b44b07296e3d7feca317401 ->
 807195fbb1456adb5bb2377da35a0f84071bbf3628a67a4e20857f4d9bebb56f in
 services/public_entry/native_bundle.py PINS. Owners, aliases, hosts, routes
 and services unchanged; test_publisher contracts pass byte-identically.
+
+## openhands steward encoder typing (quality pass)
+
+charts/openhands/files/steward/qa_video.py and install_ffmpeg.py were
+restored to full lint policy: policy bounds became named constants
+(MIN/MAX_FRAMES, MAX_FRAME_B64, viewport window, MIN/MAX_OUTPUT_BYTES),
+encode() gained `frames: object`/`binary: str`/`-> bytes` types with a
+docstring, the subprocess seams were narrowed with typing casts over the
+single reviewed encode pipeline, and the install_ffmpeg docstring now
+carries the restart-safe atomic-replacement note. The
+monori-publisher-code ConfigMap content is the only chart delta; the
+openhands native HTTP owner render digest
+807195fbb1456adb5bb2377da35a0f84071bbf3628a67a4e20857f4d9bebb56f ->
+c850787e45a0528cb95828399342a2149abd093227b078614aa2459697ec349a in
+services/public_entry/native_bundle.py PINS. Owners, aliases, hosts,
+routes and services unchanged; boundary/embedding contracts pass.
