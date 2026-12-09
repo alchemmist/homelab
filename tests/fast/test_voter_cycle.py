@@ -2,6 +2,8 @@
 
 import importlib
 import json
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -145,3 +147,54 @@ def test_exact_native_socket_owner(
     row = f'LISTEN 0 64 {local} 0.0.0.0:* users:(("xray",{pids}))'
     assert v.native_socket_owned([row], 42, "91.189.82.238", 443) is ok
     assert not v.native_socket_owned([row, row], 42, "91.189.82.238", 443)
+
+
+def test_held_replacement_starts_only_inside_recovery_barrier(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The held-owner proof, marker, start and PID confirmation share one barrier."""
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[2] / "tools/watchdog/runtime"))
+    voter = importlib.import_module("voter_cycle")
+    controller = Mock()
+    controller.config = {"observe_direct_exit": True}
+    controller.state = {
+        "mode": "voter-waiting-for-held-replacement",
+        "serving_identity": {"sid": "held"},
+        "voter_boot": "fixture",
+        "voter_generation": "generation",
+    }
+    controller.marker = tmp_path / "marker"
+    controller.recovery_scope.return_value = {"recover_local": True}
+    trace = Mock()
+    trace.attach_mock(controller, "controller")
+    monkeypatch.setattr(voter.r, "boot_id", lambda: "fixture")
+    trace.active.return_value = False
+    for name in ("active", "atomic", "run"):
+        monkeypatch.setattr(voter.r, name, getattr(trace, name))
+
+    @contextmanager
+    def barrier() -> Iterator[None]:
+        trace.enter()
+        try:
+            yield
+        finally:
+            trace.leave()
+
+    voter.advance(controller, barrier, trace.authenticate, trace.pid)
+    observed = [name for name, _, _ in trace.mock_calls]
+    assert observed[observed.index("enter") :] == [
+        "enter",
+        "controller.recovery_scope",
+        "controller._held_replacement",
+        "controller.released",
+        "active",
+        "controller.save",
+        "atomic",
+        "run",
+        "pid",
+        "controller.save",
+        "leave",
+    ]
+    controller._held_replacement.assert_called_once_with("held")
+    trace.run.assert_called_once_with(["systemctl", "start", voter.r.NATIVE])
+    trace.authenticate.assert_not_called()
