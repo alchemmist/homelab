@@ -1,8 +1,10 @@
 # Kosm sandbox
 
 The `kosm` Argo CD Application manages the controller, API and rootless
-BuildKit worker in `kosm-test`. The worker manifests live in
-[`deploy/kosm-buildkit`](../kosm-buildkit) and are included in both overlays.
+BuildKit worker in `kosm-test`. The [base kustomization](kustomization.yaml)
+includes the worker manifests from [`deploy/kosm-buildkit`](../kosm-buildkit).
+The [activation overlay](../kosm-active/kustomization.yaml) includes the base
+and inherits those worker resources.
 Kubernetes schedules the worker on an amd64 node.
 The worker uses bounded resources and an ephemeral build cache.
 
