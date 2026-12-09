@@ -4,7 +4,6 @@ import argparse
 import base64
 import json
 import sys
-import uuid
 
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
@@ -33,7 +32,7 @@ def manifest(region: str, pem: bytes) -> dict:
     return {
         "apiVersion": "certificates.k8s.io/v1",
         "kind": "CertificateSigningRequest",
-        "metadata": {"name": f"{cn}-{uuid.uuid4().hex}"},
+        "metadata": {"name": cn},
         "spec": {
             "request": base64.b64encode(
                 req.public_bytes(serialization.Encoding.PEM)

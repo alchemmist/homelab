@@ -20,6 +20,9 @@ expect_denied list nodes
 expect_denied list pods --all-namespaces
 expect_denied get secrets --all-namespaces
 expect_denied create certificatesigningrequests.certificates.k8s.io
+expect_denied update certificatesigningrequests.certificates.k8s.io --subresource=approval
+expect_denied patch certificatesigningrequests.certificates.k8s.io --subresource=approval
+expect_denied approve signers.certificates.k8s.io/kubernetes.io/kube-apiserver-client
 for address in 10.250.0.1 10.250.0.3 10.250.0.41; do
   result=$("${client[@]}" --server="https://${address}:6443" get --raw=/readyz)
   [[ ${result} == ok ]] || { printf 'Readiness failed: %s\n' "${address}" >&2; exit 1; }
