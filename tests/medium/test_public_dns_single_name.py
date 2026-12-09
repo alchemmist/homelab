@@ -120,16 +120,15 @@ def test_same_summary_but_different_candidate_bytes_is_ambiguous(
     digest = hashlib.sha256(old.encode()).hexdigest()
 
     def render(
-        _serial: int,
-        _home_up: bool,
-        _vps_up: bool,
-        /,
+        serial: int,
         *,
+        home_up: bool,
+        vps_up: bool,
         monori_health: "tuple[bool, bool]",
         web_answers: "dict[str, str] | None" = None,
     ) -> str:
         if web_answers is None:
-            return old
+            return old if home_up and vps_up else ""
         owner = "monori IN A " + web_answers["monori"] + "\n"
         other = "@ IN MX 10 mail\n"
         return owner + other if monori_health[1] else other + owner
