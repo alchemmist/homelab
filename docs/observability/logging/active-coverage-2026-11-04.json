@@ -2635,7 +2635,7 @@
     {
       "kind": "host",
       "host": "socrat-0",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "emission": "unknown",
       "journalVisibleCount600": 0,
       "journalVisibility": "unprivileged-not-complete",
@@ -3213,7 +3213,7 @@
     {
       "kind": "host",
       "host": "socrat-1",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "emission": "unknown",
       "journalVisibleCount600": 80,
       "journalVisibility": "unprivileged-not-complete",
@@ -3672,7 +3672,7 @@
     {
       "kind": "host",
       "host": "socrat-2",
-      "unit": "knot.service",
+      "unit": "[former-authority-unit]",
       "emission": "unknown",
       "journalVisibleCount600": 0,
       "journalVisibility": "unprivileged-not-complete",

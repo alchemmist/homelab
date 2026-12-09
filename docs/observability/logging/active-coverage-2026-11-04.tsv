@@ -153,7 +153,7 @@ host	socrat-0	homelab-private-dns.service					0	0	False	0	no-receipt-emission-un
 host	socrat-0	iscsid.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-0	k3s.service					408.0	1308.0	True	0	canonical-receipt
 host	socrat-0	keepalived.service					0	0	False	0	no-receipt-emission-unproven
-host	socrat-0	knot.service					0	21.0	False	0	hour-receipt-not-fresh
+host	socrat-0	[former-authority-unit]					0	21.0	False	0	hour-receipt-not-fresh
 host	socrat-0	low-memory-monitor.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-0	ModemManager.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-0	NetworkManager.service					23.0	41.0	True	0	canonical-receipt
@@ -187,7 +187,7 @@ host	socrat-1	homelab-private-dns.service					0	0	False	0	no-receipt-emission-un
 host	socrat-1	iwd.service					0	21.0	False	4	journal-emission-without-fresh-matched-receipt-investigate-labels-checkpoint
 host	socrat-1	k3s.service					229.0	887.0	True	106	canonical-receipt
 host	socrat-1	keepalived.service					936.0	5656.0	True	936	canonical-receipt
-host	socrat-1	knot.service					0	0	False	80	journal-emission-without-fresh-matched-receipt-investigate-labels-checkpoint
+host	socrat-1	[former-authority-unit]					0	0	False	80	journal-emission-without-fresh-matched-receipt-investigate-labels-checkpoint
 host	socrat-1	NetworkManager.service					0	46.0	False	8	journal-emission-without-fresh-matched-receipt-investigate-labels-checkpoint
 host	socrat-1	polkit.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-1	power-profiles-daemon.service					0	0	False	0	no-receipt-emission-unproven
@@ -214,7 +214,7 @@ host	socrat-2	homelab-otel-node-exporter.service					0	0	False	0	no-receipt-emis
 host	socrat-2	homelab-private-dns.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-2	iscsid.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-2	k3s.service					45.0	281.0	True	0	canonical-receipt
-host	socrat-2	knot.service					28.0	187.0	True	0	canonical-receipt
+host	socrat-2	[former-authority-unit]					28.0	187.0	True	0	canonical-receipt
 host	socrat-2	qemu-guest-agent.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-2	rpc-statd.service					0	0	False	0	no-receipt-emission-unproven
 host	socrat-2	rpcbind.service					0	0	False	0	no-receipt-emission-unproven

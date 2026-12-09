@@ -150,7 +150,7 @@ No apply attempted, no source/DB/zone/service mutations by this audit.
 Read-only direct SSH established:
 - Persistent /etc/network/interfaces already has NEW, netmask255.255.255.0 and
   gateway109.120.141.1; this is readback, not an assistant NIC change or reboot test.
-- knot active/running; backend guard active/exited.
+- former DNS authority active/running; backend guard active/exited.
 - wireguard-tcp-transport activating/auto-restart; guard inactive/dead.
 - k3s/k3s-agent inactive/dead; / and /srv on same40G volume,15G available.
 

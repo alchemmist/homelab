@@ -32,7 +32,7 @@ Agent ExecCondition blocks Pod restart in fallback. Explicit failback stops nati
 before releasing fence; on bounded Pod recovery failure it restores native mode.
 Only socrat-4 worker agent can be stopped, no control-plane unit or etcd mutation.
 
-NL already has dnsmasq on mesh:53; private authoritative Knot must use mesh:5354.
+NL already has dnsmasq on mesh:53; private authoritative former DNS authority must use mesh:5354.
 Do not steal dnsmasq's socket or restart the mesh. Old channel only retired after
 native+Pod+fallback actual data/DNS/management proofs; receipts private0700/0600.
 
@@ -79,7 +79,7 @@ remove transitional .1, stop/archive dedicated interface and update current wiki
 
 ### Resolved implementation failures (not a seamless operation)
 
-Initial diagnostic `kdig` missing after successful Knot change: inspected actual
+Initial diagnostic `kdig` missing after successful former DNS authority change: inspected actual
 state and used native DNS wire queries, did not replay writes. Xray rejects
 extensionless candidate filenames even with explicit format; stopped before live
 writes, validated a `.json` candidate after exact preimage checks.

@@ -3,7 +3,7 @@
 > [Current network audit](network-dependency-audit-20261112.md) supersedes dated
 > pending/NotReady/uncommitted observations retained below as history.
 
-> **Live update, 12 November 2026 11:28 UTC:** staged Knot is installed and enabled.
+> **Live update, 12 November 2026 11:28 UTC:** staged former DNS authority is installed and enabled.
 > Exact additive ns3 NS/A publication was applied on0/1/2/4 with per-host
 > preimages and common approved plan23877b32aeda112b0a0eb9c25d593045a2428e8704c95390ed529ab34902ceaf.
 > REG.RU explicitly confirmed that the DNS servers had been changed on the second attempt,
@@ -28,9 +28,9 @@ pytest environment lacked pytest; final successful run used isolated uv packages
 
 ## Existing dependencies and access
 
-- Moscow91.189.82.238 has no Knot package and no public53 listener. Existing
+- Moscow91.189.82.238 has no former DNS authority package and no public53 listener. Existing
   TCP/UDP10.250.0.40:53 is the fixed NL DNS relay and must remain untouched.
-- New Knot must bind **only91.189.82.238:53**, serve a local zone from disk,
+- New former DNS authority must bind **only91.189.82.238:53**, serve a local zone from disk,
   and run as host systemd, not a Kubernetes pod or query-time NL forwarder.
 - Existing renderer periodically probes HOME/NL443 and independently chooses
   addresses. Its known partition/freshness limitations remain; staging does not
@@ -53,11 +53,11 @@ pytest environment lacked pytest; final successful run used isolated uv packages
 `ansible/playbooks/moscow-authoritative-dns-stage.yml` is a **one-time fresh-host
 stage**, not an existing-authority reconciliation command. Default read-only;
 explicit apply flag plus exact current local renderer SHA256 are required.
-Preflight refuses existing Knot, public/wildcard53 collision, missing internal
+Preflight refuses existing former DNS authority, public/wildcard53 collision, missing internal
 relay, wrong host/OS/public IP. Shared role adds optional package-autostart
 suppression, configuration validation and backup; defaults preserve old behavior.
 Debian `policy_rc_d=101` prevents package post-install starting an unconfigured
-wildcard listener. Config is validated before installation; only Knot is started
+wildcard listener. Config is validated before installation; only former DNS authority is started
 or restarted. Existing internal relay, WG, Kubernetes, DNS delegation, original
 zone renderer records and web-address selection are not changed.
 
@@ -65,7 +65,7 @@ The play does not change firewall rules. If an existing host/provider firewall
 blocks public53, investigate and prepare a narrow separately reviewed rule;
 do not flush rules or broadly replay firewall roles. A failed/partial install is
 **not** safe to blindly replay: inspect package, service, listener and candidate
-state first, because the fresh-host guard intentionally refuses existing Knot.
+state first, because the fresh-host guard intentionally refuses existing former DNS authority.
 
 ## Reproduce read-only preflight
 
@@ -103,11 +103,11 @@ ansible-playbook playbooks/moscow-authoritative-dns-stage.yml \
 
 ## Acceptance BEFORE registrar mutation
 
-1. Knot config/zone status, active internal relay, explicit public listener only;
+1. former DNS authority config/zone status, active internal relay, explicit public listener only;
    review boot enablement/dependencies and service resource use.
 2. Authoritative SOA/NS/A and NXDOMAIN over UDP **and TCP53** from HOME and a
    genuinely external vantage; no recursion/open-resolver behavior. Test after
-   scoped Knot restart only once independently managed access is available.
+   scoped former DNS authority restart only once independently managed access is available.
 3. Verify answers are served locally, not forwarded to NL; existing relay unchanged.
 4. Separately prepare exact additive ns3 NS and A changes for all authorities,
    preserving every other record for all four existing health states, with fresh
@@ -131,12 +131,12 @@ REG.RU write has occurred.
 - NL-to-Moscow TCP53 passed; NL-to-Moscow UDP53 timed out. This partial path
   problem is unresolved, not a claimed global DNS acceptance. No firewall policy
   was weakened. Native nft executable absent; iptables INPUT policy inspected.
-- Knot/public-dns-refresh.timer enabled; Knot memory approximately5.7MB. Explicit
+- former DNS authority/public-dns-refresh.timer enabled; former DNS authority memory approximately5.7MB. Explicit
   public IP listener and local zone: no WG/Kubernetes startup dependency added.
 - Guarded fleet addition used ansible/scripts/ns3-public-dns.py and
   ansible/playbooks/ns3-public-dns.yml. Only the two exact records may differ
   across all four existing health combinations. Fresh approved hash validated on
-  every host before serial apply;0/1/2/4 receipts confirm NS and A in Knot.
+  every host before serial apply;0/1/2/4 receipts confirm NS and A in former DNS authority.
 - Google and Cloudflare DoH both returned three in-zone NS names; this does NOT
   prove parent glue is updated. Parent was still two names at11:24UTC.
 - Source tests:24passed+10subtests. Ansible syntax passed. No web-A addition.
