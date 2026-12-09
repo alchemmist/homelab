@@ -18,3 +18,11 @@ Forty 1-second rounds, independent concurrent small ICMP probes from each guest,
 | 5 | WG address of 0 | 94 / 186 |
 
 Loopback p95 was below 1 ms on both guests, all ping samples returned and neither guest-facing NIC accumulated RX/TX drops during this window. On 5 the paired gateway/WG RTT correlation was 0.993 and the median paired difference was 7.3 ms. RTT did not track the same-second guest byte rate well. This bounds the investigation to a delay already visible on the guest-to-first-gateway round trip; it does not identify a direction, physical link, ICMP prioritization or queue owner. Before modifying WG, SQL or a router, compare VM105-to-host-bridge, host-to-gateway and an independent LAN client-to-gateway concurrently; collect bridge/uplink queue, shaping and NIC deltas. Guest privileges are not hypervisor privileges.
+
+### December 9: restore rehearsal and planned primary relocation
+
+Restored the encrypted off-cluster physical copy to an isolated, network-disabled PostgreSQL 18.7 instance. Ciphertext SHA-256 matched the source, `pg_verifybackup` passed, the database started outside recovery with the expected system identifier, and read-only checks returned 17 flows and 15 users. No row contents were exported. This is a point-in-time restore receipt, not continuous PITR coverage.
+
+At 08:24:18 UTC the CNPG 1.30.2 plugin requested a planned switchover from `pg-critical-2` (node 5) to `pg-critical-1` (node 1). Before the operation both replicas were streaming in quorum without replay lag, all nodes Ready and API readyz OK. At 08:24:51 CNPG was Healthy 3/3; the RW EndpointSlice targeted instance 1. Former primary 2 and instance 3 were streaming in quorum with zero replay lag in the follow-up sample. TLS, `synchronous_commit=on`, ANY 1, and the RW hostname were unchanged. Do not treat 33 seconds of operator reconciliation as measured client downtime.
+
+Raw compaction remains fenced. The initial local flow page from nodes 0/1/5 took 1.294/0.364/6.957 s respectively. The 30-minute acceptance window is distinct from this initial sample. No automatic rollback or compactor activation: verify the current primary, API health, standby catch-up, alert state, and client results before another role change.
