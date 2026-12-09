@@ -72,3 +72,56 @@ time.sleep(30)"""
     (root / "floor").unlink()
     with pytest.raises(FileNotFoundError):
         FencedOwner(root, pins)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "missing",
+        "empty",
+        "legacy",
+        "lower-digit",
+        "checksum",
+        "truncated",
+        "trailing",
+        "world-readable",
+        "symlink",
+    ],
+)
+def test_failed_restart_never_reinitializes(tmp_path, fault):
+    root = tmp_path / "owner"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins)
+    first.begin(84)
+    first.close()
+    p = root / "floor"
+    good = p.read_bytes()
+    if fault == "missing":
+        p.unlink()
+    elif fault == "symlink":
+        target = tmp_path / "other"
+        p.rename(target)
+        p.symlink_to(target)
+    elif fault == "world-readable":
+        p.chmod(0o644)
+    else:
+        bad = {
+            "empty": b"",
+            "legacy": b"84\n",
+            "lower-digit": good.replace(b":84:", b":64:"),
+            "checksum": good[:-3] + (b"00" if good[-3:-1] != b"00" else b"11") + b"\n",
+            "truncated": good[:-5],
+            "trailing": good + b"x" * 256,
+        }[fault]
+        p.write_bytes(bad)
+    before = p.read_bytes() if p.exists() else None
+    with pytest.raises((ValueError, OSError)):
+        FencedOwner(root, pins)
+    with pytest.raises(FileExistsError):
+        initialize(root)
+    assert (p.read_bytes() if p.exists() else None) == before
+    if fault == "symlink":
+        assert p.is_symlink()
