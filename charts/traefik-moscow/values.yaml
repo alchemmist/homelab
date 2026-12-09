@@ -2,6 +2,7 @@
 rehearsal: false
 localMonoriPassthrough: false
 managedWebFront: false
+kosmWildcardSNI: false
 # Offline handoff candidate. Never enable while the legacy relay owns these ports.
 publicHostPorts: false
 # Separate, tokenless direct-socket owner. Park explicitly before removing it.

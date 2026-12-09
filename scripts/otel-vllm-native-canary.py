@@ -283,7 +283,10 @@ def run() -> None:
         from vllm.tracing.otel import get_span_exporter
         from vllm.v1.engine.output_processor import OutputProcessor
 
-        endpoint = "https://10.250.0.3:44318/v1/traces"
+        endpoint = (
+            "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
+            "/v1/traces"
+        )
         probe_exporter = get_span_exporter(endpoint)
         if not isinstance(probe_exporter, OTLPSpanExporter):
             msg = "Installed vLLM selected a non-HTTP exporter"

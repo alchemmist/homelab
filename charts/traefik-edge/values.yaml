@@ -4,6 +4,7 @@ image:
 warmReturnGate: true
 nlPublicTCP: {stage: false, publish: false, stageReader: false}
 nlLoopback: {enabled: false, port: 19443}
+kosmWildcardSNI: false
 nodeName: socrat-2
 publicIP: 109.120.141.60
 backendIP: 10.250.0.2
