@@ -2,7 +2,8 @@
 
 The `kosm` Argo CD Application manages the controller, API and rootless
 BuildKit worker in `kosm-test`. The worker manifests live in
-[`deploy/kosm-buildkit`](../kosm-buildkit) and are included in both overlays. Kubernetes schedules the worker on an amd64 node.
+[`deploy/kosm-buildkit`](../kosm-buildkit) and are included in both overlays.
+Kubernetes schedules the worker on an amd64 node.
 The worker uses bounded resources and an ephemeral build cache.
 
 BuildKit uses an internal ClusterIP Service. The network policy allows
@@ -41,7 +42,8 @@ resuming the API.
    private address, add a narrowly scoped TCP/443 rule for the verified
    registry endpoint.
 4. Remove the zero-replica patch once these prerequisites are ready. Verify
-   the API over the private cluster route.
+   the API over the private cluster route. If the activation overlay was
+   previously synced, complete the deactivation procedure below first.
 
 ## Public entrance admission
 
@@ -107,3 +109,42 @@ Harbor credential.
    accepted. The publisher checks both reserved names before selecting an
    entrance. The wildcard has no static fallback. Publish through the managed
    DNS procedure and compare authoritative answers across the fleet.
+
+### Deactivate the public API
+
+Keep automated pruning disabled. Returning to the base scales the API to zero
+while leaving the previously applied public Ingress in the cluster.
+
+1. Point the `kosm` Application back to `deploy/kosm` through Git. Wait for
+   Argo CD to sync that revision and confirm the API Deployment has zero
+   replicas and no running API Pods.
+2. Remove only the stale API Ingress and wait for its deletion. Confirm the
+   final command prints no resource. A failed command does not confirm absence.
+
+   ```sh
+   kubectl -n kosm-test delete ingress kosm-public-api --ignore-not-found --wait=true --timeout=60s
+   kubectl -n kosm-test get ingress kosm-public-api --ignore-not-found -o name
+   ```
+
+3. After confirming the Ingress is absent, use a Git change to set the base
+   API replica patch to `1`. Wait for Argo CD to sync and the API to become
+   ready. Confirm the Ingress is still absent. With
+   `kubectl -n kosm-test port-forward svc/kosm-api 18080:80` running, request
+   `http://127.0.0.1:18080/healthz` and require HTTP `204`.
+4. While the private API is running, repeat the HTTPS check below for every
+   eligible external entrance (HOME, Moscow and NL as applicable). Use the
+   entrance IPs from the [managed DNS selector](../../tools/public_web_dns/round.py).
+   `--resolve` sends the real Host header and TLS SNI and bypasses DNS caching
+   and failover.
+
+   ```sh
+   curl --noproxy '*' --max-time 10 --include \
+     --resolve "kosm.apps.socrat.alchemmist.xyz:443:${entrance_ip}" \
+     https://kosm.apps.socrat.alchemmist.xyz/healthz
+   ```
+
+   Confirm each entrance has no route to the Kosm backend for that hostname.
+   Expect the entrance's unrouted response. If TLS fails or the entrance
+   cannot be reached, inspect its route configuration and retest before
+   accepting the result. A timeout, a backend error or a probe performed
+   while the API is scaled to zero does not establish that the route is gone.
