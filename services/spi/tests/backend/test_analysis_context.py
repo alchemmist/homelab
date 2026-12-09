@@ -7,15 +7,27 @@ tests.
 import copy
 import json
 import unittest
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 from unittest.mock import Mock
 
 import pytest
 import test_triage as fixture
-from analysis_context import compact_analysis_context, project_metric_series
-from core import REPORT_SCHEMA, Failure, digest
-from integrations import Model
 
+if TYPE_CHECKING:
+    from services.spi.backend.analysis_context import (
+        compact_analysis_context,
+        project_metric_series,
+    )
+else:
+    from analysis_context import compact_analysis_context, project_metric_series
+if TYPE_CHECKING:
+    from services.spi.backend.core import REPORT_SCHEMA, Failure, digest
+else:
+    from core import REPORT_SCHEMA, Failure, digest
+if TYPE_CHECKING:
+    from services.spi.backend.integrations import Model
+else:
+    from integrations import Model
 FIXTURE_SERIES_COUNT = 100
 TRUNCATED_SERIES_COUNT = 7
 METADATA_BUDGET_CAP = 30000
@@ -167,7 +179,8 @@ class AnalysisContextProjectionTests(unittest.TestCase):
         )
         cast("dict[str, object]", query["result"])["series"] = []
         assert project_metric_series(data, 1) is data
-        for limit in [0, 17, True, 1.5]:
+        for raw_limit in [0, 17, True, 1.5]:
+            limit = cast("int", raw_limit)
             with pytest.raises(ValueError, match="limit"):
                 project_metric_series(context(), limit)
 

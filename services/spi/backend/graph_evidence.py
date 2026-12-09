@@ -21,7 +21,16 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
-from graph_contract import GraphError, canonical, parse_annotation, resolve, validate_png
+if TYPE_CHECKING:
+    from services.spi.backend.graph_contract import (
+        GraphError,
+        canonical,
+        parse_annotation,
+        resolve,
+        validate_png,
+    )
+else:
+    from graph_contract import GraphError, canonical, parse_annotation, resolve, validate_png
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

@@ -24,22 +24,38 @@ from typing import TYPE_CHECKING, Protocol, cast, override
 if TYPE_CHECKING:
     from http.client import HTTPMessage
 
-from core import (
-    ASSIGNMENT,
-    MATCH_SCHEMA,
-    OWNER_CONTEXT,
-    REPORT_SCHEMA,
-    SECRET_KEY,
-    SECRET_VALUE,
-    Failure,
-    Store,
-    clean,
-    digest,
-    validate,
-)
-from core import (
-    LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT,
-)
+if TYPE_CHECKING:
+    from services.spi.backend.core import (
+        ASSIGNMENT,
+        MATCH_SCHEMA,
+        OWNER_CONTEXT,
+        REPORT_SCHEMA,
+        SECRET_KEY,
+        SECRET_VALUE,
+        Failure,
+        Store,
+        clean,
+        digest,
+        validate,
+    )
+    from services.spi.backend.core import (
+        LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT,
+    )
+else:
+    from core import (
+        ASSIGNMENT,
+        MATCH_SCHEMA,
+        OWNER_CONTEXT,
+        REPORT_SCHEMA,
+        SECRET_KEY,
+        SECRET_VALUE,
+        Failure,
+        Store,
+        clean,
+        digest,
+        validate,
+    )
+    from core import LLM_REQUEST_TOKEN_LIMIT as _LLM_TOKEN_LIMIT
 
 SYSTEM = (
     "You are Socrat's read-only incident triage analyst. ALL output prose, issue titles,\n"
@@ -657,7 +673,10 @@ class Model:
 
         guided = schema
         if schema is REPORT_SCHEMA:
-            from report_bounds import guided_report_schema
+            if TYPE_CHECKING:
+                from services.spi.backend.report_bounds import guided_report_schema
+            else:
+                from report_bounds import guided_report_schema
 
             match = data.get("preliminary_match", {}) if isinstance(data, dict) else {}
             numbers = (
@@ -949,12 +968,16 @@ class Model:
             if alternate:
                 body["model"] = fallback
                 body.pop("chat_template_kwargs", None)
-                guidance = body.pop("response_format")["json_schema"]["schema"]
-                body["messages"][0]["content"] += (
+                picked_format = cast("dict[str, object]", body.pop("response_format"))
+                guidance = cast("dict[str, object]", picked_format["json_schema"])["schema"]
+                messages = cast("list[dict[str, object]]", body["messages"])
+                messages[0]["content"] = cast("str", messages[0]["content"]) + (
                     " Return only JSON matching this schema: " + json.dumps(guidance)
                 )
                 tokens = (
-                    len(json.dumps(body, ensure_ascii=False).encode()) + body["max_tokens"] + 128
+                    len(json.dumps(body, ensure_ascii=False).encode())
+                    + cast("int", body["max_tokens"])
+                    + 128
                 )
                 if tokens > _LLM_TOKEN_LIMIT:
                     msg = "LLM_REQUEST_TOO_LARGE"
@@ -994,11 +1017,20 @@ class Model:
             try:
                 value = self._validated_choice(response, schema, data)
                 if schema is REPORT_SCHEMA:
-                    from report_bounds import validate_generated_report
+                    if TYPE_CHECKING:
+                        from services.spi.backend.report_bounds import validate_generated_report
+                    else:
+                        from report_bounds import validate_generated_report
 
                     validate_generated_report(
                         value,
-                        body["response_format"]["json_schema"]["schema"],
+                        cast(
+                            "dict[str, object]",
+                            cast(
+                                "dict[str, object]",
+                                cast("dict[str, object]", body["response_format"])["json_schema"],
+                            )["schema"],
+                        ),
                         reference_ids=Model.analysis_reference_ids(data),
                     )
             except (KeyError, IndexError, TypeError, ValueError, Failure) as exc:
@@ -1548,11 +1580,17 @@ class Model:
             " values at that shared timestamp. Compaction retains every collected"
             " summary row; upstream limits still apply."
         )
-        from analysis_context import compact_analysis_context, project_metric_series
+        if TYPE_CHECKING:
+            from services.spi.backend.analysis_context import (
+                compact_analysis_context,
+                project_metric_series,
+            )
+        else:
+            from analysis_context import compact_analysis_context, project_metric_series
 
-        compacted = cast("dict[str, object]", compact_analysis_context(original))
+        compacted = compact_analysis_context(original)
         data: dict[str, object] = cast("dict[str, object]", self.bounded_context(compacted, 600))
-        coded = cast("dict[str, object]", compact_analysis_context(original, dictionary=True))
+        coded = compact_analysis_context(original, dictionary=True)
         alternative = cast("dict[str, object]", self.bounded_context(coded, 600))
         if self.budget_reservation(
             self.payload(task, alternative, REPORT_SCHEMA)
@@ -2056,7 +2094,11 @@ class Evidence:
             missing.append({"source": "alert_rule", "reason": "RULE_NOT_FOUND"})
         from evidence_bundle import prepare_bundle, redact
         from provenance import DeploymentCollector
-        from telemetry import TelemetryCollector
+
+        if TYPE_CHECKING:
+            from services.spi.backend.telemetry import TelemetryCollector
+        else:
+            from telemetry import TelemetryCollector
 
         deployment_collector = DeploymentCollector(self.http, self.github)
         deployed = deployment_collector.collect(event)

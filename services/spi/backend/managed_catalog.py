@@ -6,9 +6,15 @@ import copy
 import json
 import re
 from pathlib import Path
-from typing import Protocol, cast
+from typing import TYPE_CHECKING, Protocol, cast
 
-from core import Failure
+if TYPE_CHECKING:
+    from services.spi.backend.core import Failure
+else:
+    from core import Failure
+
+MAX_OPEN_TOPICS = 20
+TOPIC_TITLE_MAX = 160
 
 
 class GitHubApi(Protocol):
@@ -20,18 +26,20 @@ class GitHubApi(Protocol):
 
 
 class ManagedCatalog:
+    """The reviewed fixed routing table; every topic alias is bound to one durable issue."""
+
     def __init__(self, policy: dict[str, object] | None = None) -> None:
+        """Load and fully validate the sealed policy (or the shipped default)."""
         self.policy = (
             copy.deepcopy(policy)
             if policy is not None
             else json.loads(Path(__file__).with_suffix(".json").read_text())
         )
-        p = self.policy
+        p: dict[str, object] = self.policy
         if (
-            not isinstance(p, dict)
-            or type(p.get("version")) is not int
+            type(p.get("version")) is not int
             or p.get("version") != 1
-            or p.get("max_open") != 20
+            or p.get("max_open") != MAX_OPEN_TOPICS
             or p.get("automatic_create") is not False
         ):
             msg = "INVALID_CATALOG_POLICY"
@@ -61,27 +69,31 @@ class ManagedCatalog:
             "observer",
             "metricsapi",
         }
-        if not isinstance(self.topics, dict) or set(self.topics) != expected:
+        if set(self.topics) != expected:
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
         if (
-            not isinstance(self.topics, dict)
-            or not 1 <= len(self.topics) <= 20
-            or not {"review", "probes", "spi"} <= self.topics.keys()
+            not 1 <= len(self.topics) <= MAX_OPEN_TOPICS
+            or not {
+                "review",
+                "probes",
+                "spi",
+            }
+            <= self.topics.keys()
         ):
             msg = "INVALID_CATALOG_POLICY"
             raise Failure(msg)
         self.aliases: dict[int, int] = {}
         self.by_issue: dict[int, str] = {}
         for key, topic in self.topics.items():
-            if not isinstance(topic, dict) or not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key):
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
             title = topic.get("title")
             if (
                 not isinstance(topic.get("members"), list)
                 or not isinstance(title, str)
-                or not 1 <= len(title) <= 160
+                or not 1 <= len(title) <= TOPIC_TITLE_MAX
             ):
                 msg = "INVALID_CATALOG_POLICY"
                 raise Failure(msg)
@@ -220,6 +232,7 @@ class ManagedCatalog:
         }
 
     def banner(self, route: dict[str, object], original_number: int) -> str:
+        """Render the fixed workstream banner line for the routed report."""
         return (
             "## Managed workstream\n\nFiled under **"
             + cast("str", self.topics[cast("str", route["topic"])]["title"])

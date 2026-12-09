@@ -9,16 +9,35 @@ import copy
 import json
 import time
 import unittest
-from collections.abc import Callable
-from typing import Protocol, cast
+from collections.abc import Callable, Collection
+from typing import TYPE_CHECKING, Protocol, cast
 from unittest.mock import Mock, patch
 
 import pytest
 import test_triage as f
-from core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
-from integrations import Model
-from report_bounds import ARRAY_LIMITS, TEXT_LIMITS, guided_report_schema, validate_generated_report
 
+if TYPE_CHECKING:
+    from services.spi.backend.core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
+else:
+    from core import MATCH_SCHEMA, REPORT_SCHEMA, Failure, validate
+if TYPE_CHECKING:
+    from services.spi.backend.integrations import Model
+else:
+    from integrations import Model
+if TYPE_CHECKING:
+    from services.spi.backend.report_bounds import (
+        ARRAY_LIMITS,
+        TEXT_LIMITS,
+        guided_report_schema,
+        validate_generated_report,
+    )
+else:
+    from report_bounds import (
+        ARRAY_LIMITS,
+        TEXT_LIMITS,
+        guided_report_schema,
+        validate_generated_report,
+    )
 ANALYSIS_MAX_TOKENS = 2500
 MATCH_MAX_TOKENS = 768
 WORST_CASE_BYTE_CAP = 2200
@@ -300,7 +319,9 @@ class TrailingCitationCompletenessTests(unittest.TestCase):
             value = f.report()
             value["hypotheses"] = ["Capacity is constrained. [E001]"]
             with pytest.raises(Failure):
-                validate_generated_report(value, guided_report_schema(), ids)
+                validate_generated_report(
+                    value, guided_report_schema(), cast("Collection[str]", ids)
+                )
 
     def test_real_model_path_accepts_allowed_citations_in_one_call(self) -> None:
         """The real model path accepts allowed citations in one call."""
