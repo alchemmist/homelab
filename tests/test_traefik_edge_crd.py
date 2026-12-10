@@ -197,7 +197,9 @@ class EdgeCrdTests(unittest.TestCase):
         check = reader["readinessProbe"]["exec"]["command"][-1]
         controller_address = "127.0.0.1:19123"
         reader_address = "127.0.0.1:19447"
-        assert f"--entrypoints.health.address={controller_address}/tcp" in pods["traefik-edge"]["args"]
+        assert (
+            f"--entrypoints.health.address={controller_address}/tcp" in pods["traefik-edge"]["args"]
+        )
         assert f"--entrypoints.health.address={reader_address}/tcp" in reader["args"]
         urls = [word for word in check.split() if word.startswith("http://")]
         assert urls == [f"http://{controller_address}/ping", f"http://{reader_address}/ping"]

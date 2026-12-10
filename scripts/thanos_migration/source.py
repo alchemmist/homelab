@@ -37,13 +37,7 @@ class Client(Protocol):
 
     meta: Meta
 
-    def get_object(
-        self,
-        *,
-        Bucket: str,
-        Key: str,
-        IfMatch: str
-    ) -> "dict[str, object]":
+    def get_object(self, *, Bucket: str, Key: str, IfMatch: str) -> "dict[str, object]":
         """Fetch the object on the exact reviewed version."""
         ...
 

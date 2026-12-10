@@ -21,9 +21,7 @@ def trust_files(host: str, expected: str) -> tuple[str, str]:
         for line in sp.check_output(["ssh", "-G", host], text=True).splitlines()
         if " " in line
     )
-    alias = (
-        settings.get("hostkeyalias") or f"[{settings['hostname']}]:{settings['port']}"
-    )
+    alias = settings.get("hostkeyalias") or f"[{settings['hostname']}]:{settings['port']}"
     if alias != expected:
         raise ValueError(f"{host}: unexpected SSH identity")
     for name in shlex.split(settings["userknownhostsfile"]):

@@ -38,11 +38,7 @@ def test_real_combined_pem_never_written_to_textfile(tmp_path):
     collect(out, "home", bundle)
     (metrics,) = out.iterdir()
     before = metrics.read_text()
-    assert (
-        len(before.splitlines()) == 2
-        and "PRIVATE" not in before
-        and "CERTIFICATE" not in before
-    )
+    assert len(before.splitlines()) == 2 and "PRIVATE" not in before and "CERTIFICATE" not in before
     with pytest.raises(ValueError, match="SUBJECT"):
         collect(out, "nl", bundle)
     bundle.write_bytes(b"broken")

@@ -140,7 +140,8 @@ def unregistered_issuer_consumers(root: Path) -> list[str]:
         text = (root / name).read_text()
         loader = (
             BlueprintLoader
-            if name in {
+            if name
+            in {
                 "charts/authentik/files/wishlist-signup.yaml",
                 "charts/authentik/files/kosm-oidc.yaml",
             }

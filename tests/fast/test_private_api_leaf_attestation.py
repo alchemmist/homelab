@@ -13,11 +13,7 @@ def test_attestation_before_regular_readyz():
         "    http-check expect status 201",
         f"    http-check expect string X509SHA256={sha}",
     ]
-    assert (
-        steps[0]
-        == steps[-1]
-        == "    http-check connect ssl sni api.socrat.alchemmist.xyz"
-    )
+    assert steps[0] == steps[-1] == "    http-check connect ssl sni api.socrat.alchemmist.xyz"
 
 
 @pytest.mark.parametrize("value", ["", "00" * 31, "ff" * 32 + "\n", "." * 64])
