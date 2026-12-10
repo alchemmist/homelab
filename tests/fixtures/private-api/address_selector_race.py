@@ -122,15 +122,7 @@ def signed_step(
     batch = finish(PORT, stage)
     target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
     if step == 1:
-        with (directory / "pending").open("x") as out:
-            json.dump([previous, target], out)
-            out.flush()
-            os.fsync(out.fileno())
-        fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
-        try:
-            os.fsync(fd)
-        finally:
-            os.close(fd)
+        persist_intent(directory, "pending", previous, target)
         if delayed:
             link.send(batch)
         if before or delayed:
@@ -141,9 +133,22 @@ def signed_step(
     link.send(target)
 
 
-def observe_commit(directory, link):
+def persist_intent(directory, name, previous, target):
+    """Publish an exclusive intent before allowing its one-shot transaction."""
+    with (directory / name).open("x") as out:
+        json.dump([previous, target], out)
+        out.flush()
+        os.fsync(out.fileno())
+    fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def observe_commit(directory, link, name="pending"):
     """Read one kernel table snapshot, never replay the interrupted transaction."""
-    previous, target = json.loads((directory / "pending").read_text())
+    previous, target = json.loads((directory / name).read_text())
     if marker(previous) == marker(target):
         raise ValueError("INVALID_INTENT")
     rows = json.loads(sp.check_output(["nft", "-j", "list", "table", *TABLE.split()]))[
@@ -160,6 +165,26 @@ def observe_commit(directory, link):
     if owners != [marker(target)]:
         raise ValueError("COMMIT_NOT_CONFIRMED")
     link.send(target)
+
+
+def withdrawal_batch(previous, target):
+    return "\n".join(
+        (
+            f"delete set {TABLE} {marker(previous)}",
+            create_marker(target),
+            f"flush chain {TABLE} out",
+            f"add rule {TABLE} out udp sport {PORT} drop",
+            f"add rule {TABLE} out tcp sport {PORT} drop",
+        )
+    )
+
+
+def interrupted_withdrawal(directory, previous):
+    """Keep the new token local to the writer until its intent is durable."""
+    target = secrets.token_hex(8)
+    persist_intent(directory, "withdrawal", previous, target)
+    nft(withdrawal_batch(previous, target))
+    os.kill(os.getpid(), signal.SIGKILL)
 
 
 def held_query(s):
@@ -244,9 +269,10 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                     )
                                 assert not recv.poll()
 
-                                def snapshot():
+                                def snapshot(name="pending"):
                                     observer = ctx.Process(
-                                        target=observe_commit, args=(Path(work), send)
+                                        target=observe_commit,
+                                        args=(Path(work), send, name),
                                     )
                                     observer.start()
                                     observer.join(4)
@@ -262,18 +288,25 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                         dig(PORT, tcp, expected=SITES["home"])
                                         for tcp in (False, True)
                                     )
-                                    withdrawn = secrets.token_hex(8)
-                                    withdrawal = "\n".join(
-                                        (
-                                            f"delete set {TABLE} {marker(prev)}",
-                                            create_marker(withdrawn),
-                                            f"flush chain {TABLE} out",
-                                            f"add rule {TABLE} out udp sport {PORT} drop",
-                                            f"add rule {TABLE} out tcp sport {PORT} drop",
-                                        )
-                                    )
                                     if cancel_first:
-                                        nft(withdrawal)
+                                        writer = ctx.Process(
+                                            target=interrupted_withdrawal,
+                                            args=(Path(work), prev),
+                                        )
+                                        writer.start()
+                                        writer.join(5)
+                                        if writer.is_alive():
+                                            writer.kill()
+                                            writer.join()
+                                            raise TimeoutError(
+                                                "WITHDRAWAL_DID_NOT_FINISH"
+                                            )
+                                        assert (
+                                            writer.exitcode == -signal.SIGKILL
+                                            and not recv.poll()
+                                        )
+                                        withdrawn = snapshot("withdrawal")
+                                        assert withdrawn is not None
                                         reject_stale(pending, prev)
                                         assert all(p.poll() is None for p in procs)
                                         assert not any(
@@ -320,7 +353,9 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                         prev = withdrawn
                                         continue
                                     stale_withdrawal = stack.enter_context(
-                                        held_transaction(withdrawal)
+                                        held_transaction(
+                                            withdrawal_batch(prev, secrets.token_hex(8))
+                                        )
                                     )
                                     os.kill(pending.pid, signal.SIGCONT)
                                     assert pending.wait(timeout=3) == 0
