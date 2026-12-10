@@ -39,4 +39,21 @@ data:
           loadBalancer:
             servers:
               - address: local-entrance.public-entry-private.svc.cluster.local.:443
+{{- if .Values.vpnWishlistRootTrial }}
+    http:
+      routers:
+        vpn-wishlist-root:
+          entryPoints: [vpn-wishlist]
+          rule: 'Host(`wishlist.alchemmist.xyz`) && Method(`GET`) && Path(`/`)'
+          tls: {options: vpn-wishlist-root}
+          service: vpn-wishlist-root
+      services:
+        vpn-wishlist-root:
+          loadBalancer:
+            passHostHeader: true
+            servers: [{url: 'http://wishlist.wishlist.svc.cluster.local:80'}]
+    tls:
+      options:
+        vpn-wishlist-root: {minVersion: VersionTLS12}
+{{- end }}
 {{- end }}
