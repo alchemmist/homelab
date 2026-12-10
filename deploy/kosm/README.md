@@ -92,7 +92,7 @@ authorized Socrat kubeconfig and the configured Ansible inventory. Set up
 For a sudo password prompt once at startup, run:
 
 ```sh
-uv run --locked python -m tools.public_web_dns.activate_kosm --ask-become-pass
+./tools/public_web_dns/activate_kosm.py --ask-become-pass
 ```
 
 Omit `--ask-become-pass` if Ansible already has sudo access. The command

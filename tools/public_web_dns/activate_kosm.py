@@ -1,3 +1,4 @@
+#!/usr/bin/env -S uv run --locked python
 """Activate the merged Kosm pilot on Socrat and verify public DNS and HTTPS."""
 
 import argparse
@@ -7,6 +8,10 @@ import shlex
 import subprocess
 import sys
 import time
+from pathlib import Path
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from ci.quality.public_advertised_routes import check
 from tools.public_web_dns.round import KOSM_CANARY, KOSM_SUFFIX_CANARY, ROOT, SITES
