@@ -3,9 +3,9 @@
   "purpose": "Pinned legacy compatibility inputs; remove after first full bundle activation. Five locally patched modules are Homelab-owned for quality checks (see docs/quality/frozen-inputs.md).",
   "backend_sha256": {
     "card_correlation.py": "85cf8243afe353ef83d5b690403527fe5c8d102a42879656c05ad65de9b4f823",
-    "core.py": "e853e9cc4dc6595544debf374a318ba77f11374737ed8b05b287e615f2db9914",
+    "core.py": "5448ffb0a23f14eb8f3524b6918465ac9ad98463460fe84b7becebe7ba3ae88a",
     "dispatcher.py": "946d15e5896cd0c35a47326aba5508ce68a7a29b350fe9fbe246eddcdb2745d3",
-    "durable_wait.py": "ffc5b0b44eaed2265ed713b119b25f88655b1d546dfdaf2da5511aeb5a5983cf",
+    "durable_wait.py": "bf41bb89777e8b25e5c32535163f1c1f588693fd85e00f171fccc39363968263",
     "evidence_bundle.py": "7f5cc34887fe2f1dd20f8c338a48162c837874d2d33ebc61901375230e0a7176",
     "github_broker.py": "c6cc4b6c4d80441e4c87b80063051ce4c2a2b839498258f588850a6f513a4a55",
     "grafana_links.py": "f51e0068d60bcd663d6677e5004f7b11dddc78828a3f7a6d5890c461b73a9775",

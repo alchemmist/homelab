@@ -18,8 +18,24 @@ from core import Failure
 if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Callable
+    from contextlib import AbstractContextManager
+    from typing import Protocol
 
-    from core import Store
+    class _WaitStore(Protocol):
+        """Structural shape of the Store ledger surface this module needs."""
+
+        def db(self) -> AbstractContextManager[sqlite3.Connection]: ...
+
+        def reconcile_owners(self, c: sqlite3.Connection, now: float) -> None: ...
+
+        def owned_priority_until(
+            self, c: sqlite3.Connection, stage: int, now: float, exclude: str | None = ...
+        ) -> float: ...
+
+        def schedule(
+            self, c: sqlite3.Connection, now: float
+        ) -> tuple[sqlite3.Row | None, float | None]: ...
+
 
 ABSOLUTE_SECONDS = 21600
 INFLIGHT_SECONDS = 1980
@@ -36,7 +52,7 @@ STAGES = ("match", "collect", "analyze", "publish")
 class WaitOwners:
     """Durable workflow-owner ledger mounted on one Store instance."""
 
-    def __init__(self, store: Store) -> None:
+    def __init__(self, store: _WaitStore) -> None:
         """Create the owner, tombstone and empty-claim tables on the store."""
         self.store = store
         with store.db() as c:
