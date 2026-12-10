@@ -3,6 +3,8 @@
 import json
 from pathlib import Path
 import subprocess as sp
+import tempfile
+import time
 
 import yaml
 
@@ -161,16 +163,66 @@ def main():
                 binding,
             )
         review(False)
-        # Valid successor patch, built from the last authorized read, not a replay.
-        try:
-            ConfigMapAnchor(cm["name"], ns, cm["uid"], lambda: accepted, patch).advance(
-                1, 2
+        # Issue one PATCH with no kubectl resource pre-read. No TCP listener.
+        path = f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}"
+        with tempfile.TemporaryDirectory(dir="/tmp") as work:
+            sock = Path(work) / "api.sock"
+            proxy = sp.Popen(
+                [*client, "proxy", f"--unix-socket={sock}", f"--accept-paths=^{path}$"],
+                stdout=sp.DEVNULL,
             )
-        except sp.CalledProcessError as exc:
-            if "(Forbidden)" not in exc.stderr or "cannot get resource" not in exc.stderr:
-                raise
-        else:
-            raise AssertionError("WITHDRAWN_WRITER_PATCH_ACCEPTED")
+            try:
+                for _ in range(100):
+                    if proxy.poll() is not None:
+                        raise RuntimeError("PROXY_EXITED")
+                    if sock.exists():
+                        break
+                    time.sleep(0.05)
+                ops = [
+                    {"op": "test", "path": "/metadata/uid", "value": cm["uid"]},
+                    {
+                        "op": "test",
+                        "path": "/metadata/resourceVersion",
+                        "value": accepted["metadata"]["resourceVersion"],
+                    },
+                    {"op": "test", "path": "/data/generation", "value": "1"},
+                    {"op": "replace", "path": "/data/generation", "value": "2"},
+                ]
+                reply = sp.check_output(
+                    [
+                        "curl",
+                        "-q",
+                        "--noproxy",
+                        "*",
+                        "--unix-socket",
+                        str(sock),
+                        "--max-time",
+                        "6",
+                        "-sS",
+                        "-X",
+                        "PATCH",
+                        "-H",
+                        "Content-Type: application/json-patch+json",
+                        "--data-binary",
+                        "@-",
+                        "-w",
+                        "\n%{http_code}",
+                        "http://localhost" + path,
+                    ],
+                    input=json.dumps(ops),
+                    text=True,
+                    timeout=8,
+                )
+                body, status = reply.rsplit("\n", 1)
+                error = json.loads(body)
+                assert status == "403" and error["reason"] == "Forbidden"
+                assert (
+                    "cannot patch resource" in error["message"]
+                    and f"system:serviceaccount:{ns}:{name}" in error["message"]
+                )
+            finally:
+                proxy.terminate()
+                proxy.wait(timeout=5)
         final = get([*CLIENT, "-n", ns])
         assert final["metadata"]["uid"] == cm["uid"] and final["data"] == {
             "generation": "1"
