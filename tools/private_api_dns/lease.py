@@ -19,7 +19,7 @@ class Lease:
         return generation == self.generation and answers == (SITES[self.site],) and monotonic < self.deadline
 
 
-def admit(reports: Mapping, generation: int, observed_generation: int, answers: tuple[str, ...], *, now: int, monotonic: float) -> Lease | None:
+def admit(reports: Mapping, generation: int, observed_generation: int, answers: tuple[str, ...], *, now: float, monotonic: float) -> Lease | None:
     """Never extend source lifetime merely by replaying the same quorum evidence."""
     site = select(reports, now)
     if site is None or generation != observed_generation or answers != (SITES[site],):

@@ -53,7 +53,7 @@ tests:
         region: home
         severity: warning
       exp_annotations:
-        summary: No fresh Home private API systemd unit observation
+        summary: No unique fresh Home private API systemd unit observation
 - name: future
   interval: 1m
   input_series:
@@ -72,7 +72,7 @@ tests:
         region: home
         severity: warning
       exp_annotations:
-        summary: No fresh Home private API systemd unit observation
+        summary: No unique fresh Home private API systemd unit observation
 - name: absent
   interval: 1m
   input_series: []
@@ -87,7 +87,7 @@ tests:
         region: home
         severity: warning
       exp_annotations:
-        summary: No fresh Home private API systemd unit observation
+        summary: No unique fresh Home private API systemd unit observation
 - name: partial
   interval: 1m
   input_series:
@@ -104,4 +104,107 @@ tests:
         region: home
         severity: warning
       exp_annotations:
-        summary: No fresh Home private API systemd unit observation
+        summary: No unique fresh Home private API systemd unit observation
+- name: two-healthy-sources
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home",instance="a"}
+    values: 1x6
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  - series: socrat_private_api_unit_active{region="home",instance="b"}
+    values: 1x6
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="b"}
+    values: 180x6
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No unique fresh Home private API systemd unit observation
+- name: orphan-second-value
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home",instance="a"}
+    values: '0x6'
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  - series: socrat_private_api_unit_active{region="home",instance="b"}
+    values: 1x6
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No unique fresh Home private API systemd unit observation
+- name: orphan-second-time
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home",instance="a"}
+    values: '0x6'
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="b"}
+    values: 180x6
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No unique fresh Home private API systemd unit observation
+- name: split-source
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home",instance="a"}
+    values: '0x6'
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="b"}
+    values: 180x6
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No unique fresh Home private API systemd unit observation
+- name: non-binary-activity
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_unit_active{region="home",instance="a"}
+    values: 2x6
+  - series: socrat_private_api_unit_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  alert_rule_test:
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitUnavailable
+    exp_alerts: []
+  - eval_time: 4m
+    alertname: SocratPrivateApiHomeUnitObservationMissing
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+      exp_annotations:
+        summary: No unique fresh Home private API systemd unit observation

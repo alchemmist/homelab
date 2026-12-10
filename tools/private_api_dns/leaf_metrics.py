@@ -2,21 +2,41 @@
 
 import argparse
 from pathlib import Path
+import ssl
 import subprocess
 import time
 
-from .probe_slot import expiry_metric
 from .unit_metrics import REGIONS, write_metrics
 
 
 def collect(directory, region, bundle):
-    # x509 emits only the public leaf; never hand the combined PEM to a metrics writer.
-    leaf = subprocess.check_output(
-        ["openssl", "x509", "-in", bundle, "-outform", "PEM"],
+    # Read subject and expiry together from the same openssl invocation/inode.
+    fields = subprocess.check_output(
+        [
+            "openssl",
+            "x509",
+            "-in",
+            bundle,
+            "-noout",
+            "-subject",
+            "-nameopt",
+            "RFC2253",
+            "-enddate",
+        ],
+        text=True,
         stderr=subprocess.DEVNULL,
         timeout=4,
+    ).splitlines()
+    values = dict(line.split("=", 1) for line in fields)
+    if (
+        region not in REGIONS
+        or values.get("subject") != f"CN=socrat-api-readyz-{region}"
+    ):
+        raise ValueError("UNEXPECTED_LEAF_SUBJECT")
+    end = ssl.cert_time_to_seconds(values["notAfter"])
+    expiry = (
+        f'socrat_private_api_probe_file_not_after_seconds{{region="{region}"}} {end}'
     )
-    expiry = expiry_metric(region, leaf)
     write_metrics(
         directory,
         "private-api-probe-expiry.prom",

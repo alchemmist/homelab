@@ -1,6 +1,6 @@
 rule_files:
 - home-leaf.rules.yml
-evaluation_interval: 1m
+evaluation_interval: 30s
 tests:
 - name: healthy
   interval: 1m
@@ -43,7 +43,7 @@ tests:
   interval: 1m
   input_series:
   - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
-    values: 240x4
+    values: 360x4
   - series: socrat_private_api_probe_file_observed_seconds{region="home"}
     values: 180x4
   alert_rule_test:
@@ -122,6 +122,114 @@ tests:
     values: 600x4
   - series: socrat_private_api_probe_file_observed_seconds{region="home"}
     values: 300x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+- name: one second before critical
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home"}
+    values: 361x4
+  - series: socrat_private_api_probe_file_observed_seconds{region="home"}
+    values: 180x4
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts: []
+- name: two-healthy-sources
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home",instance="a"}
+    values: 600x6
+  - series: socrat_private_api_probe_file_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home",instance="b"}
+    values: 600x6
+  - series: socrat_private_api_probe_file_observed_seconds{region="home",instance="b"}
+    values: 180x6
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+- name: orphan-second-value
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home",instance="a"}
+    values: 600x6
+  - series: socrat_private_api_probe_file_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home",instance="b"}
+    values: 600x6
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+- name: orphan-second-time
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home",instance="a"}
+    values: 600x6
+  - series: socrat_private_api_probe_file_observed_seconds{region="home",instance="a"}
+    values: 180x6
+  - series: socrat_private_api_probe_file_observed_seconds{region="home",instance="b"}
+    values: 180x6
+  alert_rule_test:
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryWarning
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryCritical
+    exp_alerts: []
+  - eval_time: 3m
+    alertname: SocratPrivateApiHomeProbeExpiryUnknown
+    exp_alerts:
+    - exp_labels:
+        region: home
+        severity: warning
+- name: split-source
+  interval: 1m
+  input_series:
+  - series: socrat_private_api_probe_file_not_after_seconds{region="home",instance="a"}
+    values: 600x6
+  - series: socrat_private_api_probe_file_observed_seconds{region="home",instance="b"}
+    values: 180x6
   alert_rule_test:
   - eval_time: 3m
     alertname: SocratPrivateApiHomeProbeExpiryWarning

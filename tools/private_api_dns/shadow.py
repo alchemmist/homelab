@@ -9,14 +9,14 @@ SITES = {'home': '10.250.0.1', 'moscow': '10.250.0.40', 'nl': '10.250.0.2'}
 NAME = 'api.socrat.alchemmist.xyz'
 
 
-def fresh_reports(reports: Mapping, now: int):
+def fresh_reports(reports: Mapping, now: float):
     """Yield at most one complete timely observation per known witness."""
     for witness in SITES:
         report = reports.get(witness)
         if not isinstance(report, dict):
             continue
         at, ready = report.get('at'), report.get('ready')
-        if type(at) is not int or not 0 <= now - at <= 60:
+        if type(at) is not int or not 0 <= now - at < 60:
             continue
         if not isinstance(ready, dict) or set(ready) != set(SITES):
             continue
@@ -25,7 +25,7 @@ def fresh_reports(reports: Mapping, now: int):
         yield report
 
 
-def select(reports: Mapping, now: int) -> str | None:
+def select(reports: Mapping, now: float) -> str | None:
     """Require two distinct regional witnesses with complete, fresh observations."""
     votes = dict.fromkeys(SITES, 0)
     for report in fresh_reports(reports, now):
@@ -44,7 +44,7 @@ def main() -> int:
     reports = json.load(sys.stdin)
     if not isinstance(reports, dict):
         raise ValueError('Expected observations indexed by witness')
-    site = select(reports, int(time.time()))
+    site = select(reports, time.time())
     if site is None:
         print('No fresh quorum; do not replace the previous record', file=sys.stderr)
         return 2

@@ -7,11 +7,13 @@ groups:
           (socrat_private_api_probe_file_not_after_seconds{region="home"} - time())
           and (time() - socrat_private_api_probe_file_observed_seconds{region="home"} >= 0)
           and (time() - socrat_private_api_probe_file_observed_seconds{region="home"} < 120)
+          and on(region) (count by (region) (socrat_private_api_probe_file_not_after_seconds{region="home"}) == 1)
+          and on(region) (count by (region) (socrat_private_api_probe_file_observed_seconds{region="home"}) == 1)
       - alert: SocratPrivateApiHomeProbeExpiryWarning
-        expr: (socrat_private_api_probe_file:remaining_seconds <= 300) and (socrat_private_api_probe_file:remaining_seconds > 60)
+        expr: (socrat_private_api_probe_file:remaining_seconds <= 300) and (socrat_private_api_probe_file:remaining_seconds > 180)
         labels: {severity: warning}
       - alert: SocratPrivateApiHomeProbeExpiryCritical
-        expr: socrat_private_api_probe_file:remaining_seconds <= 60
+        expr: socrat_private_api_probe_file:remaining_seconds <= 180
         labels: {severity: critical}
       - alert: SocratPrivateApiHomeProbeExpiryUnknown
         expr: absent(socrat_private_api_probe_file:remaining_seconds{region="home"})
