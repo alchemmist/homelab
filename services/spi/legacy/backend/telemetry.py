@@ -23,13 +23,29 @@ import re
 import time
 import urllib.parse
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, TypedDict, cast
+from typing import TYPE_CHECKING, Protocol, TypedDict, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 from core import SECRET_KEY, Failure
-from integrations import HTTP, REQUEST_DEADLINE
+from integrations import REQUEST_DEADLINE
+
+if TYPE_CHECKING:
+
+    class _Http(Protocol):
+        """Structural shape of the bounded JSON request seam this module uses."""
+
+        def request(
+            self,
+            method: str,
+            url: str,
+            headers: dict[str, str] | None = None,
+            body: object | None = None,
+            timeout: float = 30,
+            limit: int = 2000000,
+        ) -> object: ...
+
 
 PUBLIC_GRAFANA_URL = "https://grafana.socrat.alchemmist.xyz"
 DATASOURCE_UIDS = ("loki", "prometheus", "tempo")
@@ -732,7 +748,7 @@ class TelemetryCollector:
 
     def __init__(
         self,
-        http: HTTP,
+        http: _Http,
         grafana_url: object,
         grafana_token: object,
         public_grafana_url: object = PUBLIC_GRAFANA_URL,
