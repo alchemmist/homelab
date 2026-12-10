@@ -76,15 +76,15 @@
           _acme-challenge.apps.socrat.alchemmist.xyz:53 {
               bind {{ addresses[inventory_hostname] }}
               errors
-              forward . 10.43.212.53 {
+              forward . {{ public_dns_kosm_challenge_service_ip }} {
                   max_fails 0
               }
           }
           {% if inventory_hostname == 'socrat-2' %}
-          _acme-challenge.apps.socrat.alchemmist.xyz:5354 {
-              bind 10.250.0.2
+          _acme-challenge.apps.socrat.alchemmist.xyz:{{ public_dns_nl_transit_port }} {
+              bind {{ public_dns_nl_transit_address }}
               errors
-              forward . 10.43.212.53 {
+              forward . {{ public_dns_kosm_challenge_service_ip }} {
                   max_fails 0
               }
           }
@@ -99,8 +99,8 @@
               }
           }
           {% if inventory_hostname == 'socrat-2' %}
-          alchemmist.xyz:5354 {
-              bind 10.250.0.2
+          alchemmist.xyz:{{ public_dns_nl_transit_port }} {
+              bind {{ public_dns_nl_transit_address }}
               errors
               nsid {{ inventory_hostname }}
               file /var/lib/public-authoritative-dns/alchemmist.xyz.zone {

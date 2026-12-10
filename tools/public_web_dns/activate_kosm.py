@@ -12,6 +12,8 @@ import tempfile
 import time
 from pathlib import Path
 
+import yaml
+
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
@@ -26,7 +28,7 @@ WRITERS = {
     "socrat-4": SITES["moscow"],
 }
 CHALLENGE = "_acme-challenge.apps.socrat.alchemmist.xyz"
-CHALLENGE_SERVICE = "10.43.212.53"
+WRITER_INVENTORY = ROOT / "ansible/inventory/group_vars/public_zone_writers.yml"
 PARENT = "alchemmist.xyz"
 
 
@@ -115,12 +117,18 @@ def has_soa(text, host):
     )
 
 
-def configure_challenge(ansible_env):
+def configure_challenge(ansible_env, inventory):
     """Advance one authority only after its upstream and current DNS answer."""
     for node, address in WRITERS.items():
         print(f"Configure the ACME challenge on {node}", flush=True)
         for transport in ("+notcp", "+tcp"):
-            remote_soa(node, CHALLENGE_SERVICE, CHALLENGE, transport, ansible_env)
+            remote_soa(
+                node,
+                inventory["public_dns_kosm_challenge_service_ip"],
+                CHALLENGE,
+                transport,
+                ansible_env,
+            )
             if not has_soa(query(address, PARENT, "SOA", transport), PARENT):
                 raise RuntimeError(
                     f"Existing DNS at {address} failed its preflight over {transport}"
@@ -164,7 +172,12 @@ def configure_challenge(ansible_env):
             for host in (CHALLENGE, PARENT):
                 for transport in ("+notcp", "+tcp"):
                     remote_soa(
-                        node, "10.250.0.2", host, transport, ansible_env, port=5354
+                        node,
+                        inventory["public_dns_nl_transit_address"],
+                        host,
+                        transport,
+                        ansible_env,
+                        port=inventory["public_dns_nl_transit_port"],
                     )
 
 
@@ -271,7 +284,20 @@ def activate(ansible_env):
     for deployment in ("kosm-acme-dns", "kosm-api", "kosm-buildkit"):
         kubectl("rollout", "status", f"deployment/{deployment}", "--timeout=5m")
 
-    configure_challenge(ansible_env)
+    inventory = yaml.safe_load(WRITER_INVENTORY.read_text())
+    service_ip = kubectl(
+        "get",
+        "service",
+        "kosm-acme-dns",
+        "-o",
+        "jsonpath={.spec.clusterIP}",
+        capture=True,
+    )
+    if service_ip != inventory["public_dns_kosm_challenge_service_ip"]:
+        raise RuntimeError(
+            "The live Kosm ACME Service IP differs from the DNS writer inventory"
+        )
+    configure_challenge(ansible_env, inventory)
     kubectl(
         "wait",
         "certificate/kosm-wildcard-tls",
