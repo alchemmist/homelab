@@ -675,3 +675,7 @@ In the isolated signed selector trial, a second CoreDNS stage for each generatio
 ### Consume the challenge even on incomplete wire staging
 
 A mismatched first TXT or exception during readback previously escaped before `WitnessRound.finish`, leaving the evidence reusable. `admit_stage` now always discards the round on exit. Both Home namespace orderings rejected a corrected real CoreDNS stage with the original nonce after an initial wrong generation, then progressed only with fresh signed challenges. A local timeout test and 17 focused tests passed. This changes trial admission only; it neither revokes an existing serving grant nor establishes production witness availability.
+
+### Supersession while staged readback is in progress
+
+The serialized renewal owner consumes the pending slot before calling the stage reader. A reader callback can start a successor in the meantime, even complete it and leave the pending slot empty again. The owner now checks the latest issued nonce after readback and before publishing the lease. Four offline callback interleavings covered a same-generation or higher-generation successor, pending or already committed; stale Home never displaced or preempted Moscow. All 21 focused tests passed. This exercises reentrancy, not multithreaded safety, production renewal, or a new kernel transaction.
