@@ -1,14 +1,13 @@
 """In-memory renewal state for one serialized DNS writer; no socket or persisted grants."""
 
-import time
-
+from .lease_clock import boot_elapsed
 from .signed_source_trial import admit_stage
 from .leased_source import readback
 from .witness_round import WitnessRound
 
 
 class RenewalOwner:
-    def __init__(self, pins, clock=time.monotonic):
+    def __init__(self, pins, clock=boot_elapsed):
         self._pins = dict(pins)
         self._clock = clock
         self._pending = None

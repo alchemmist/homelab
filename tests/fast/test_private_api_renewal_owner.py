@@ -85,3 +85,35 @@ def test_supersession_inside_stage_readback(complete_successor, successor_genera
         assert owner.commit(successor[0], 0, successor_read)
     assert owner.current().site == "moscow"
     assert owner.current().generation == successor_generation
+
+
+def test_default_round_and_renewal_age_over_simulated_suspend(monkeypatch):
+    from tools.private_api_dns import lease_clock
+    from tools.private_api_dns.witness_round import WitnessRound
+
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: k.public_key().public_bytes_raw() for w, k in keys.items()}
+    now = [100.0]
+    monkeypatch.setattr(lease_clock.time, "CLOCK_BOOTTIME", 777, raising=False)
+
+    def elapsed(clock):
+        assert clock == 777
+        return now[0]
+
+    monkeypatch.setattr(lease_clock.time, "clock_gettime", elapsed)
+    pending = WitnessRound(1, pins)
+    owner = RenewalOwner(pins)
+    nonce = owner.begin(1)
+    ready = {s: s == "home" for s in SITES}
+    for w in ("home", "moscow"):
+        owner.record(nonce, w, ready, keys[w].sign(statement(w, 1, nonce, ready)))
+    assert owner.commit(
+        nonce, 0, lambda _, kind: ('"1"',) if kind == "TXT" else (SITES["home"],)
+    )
+    now[0] += 60
+    assert owner.current() is None
+    with pytest.raises(ValueError, match="CLOSED_OR_EXPIRED"):
+        pending.finish(1, (SITES["home"],))
+    monkeypatch.delattr(lease_clock.time, "CLOCK_BOOTTIME")
+    with pytest.raises(RuntimeError, match="SUSPEND_AWARE_CLOCK_REQUIRED"):
+        owner.begin(2)
