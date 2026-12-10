@@ -4,15 +4,14 @@ import argparse
 import base64
 import json
 import os
-from pathlib import Path
 import subprocess as sp
 import tempfile
 import time
+from pathlib import Path
 
 import yaml
 
 from tools.private_api_dns.generation_anchor import ConfigMapAnchor
-
 
 CLIENT = [
     "kubectl",
