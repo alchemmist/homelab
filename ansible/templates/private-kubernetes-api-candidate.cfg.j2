@@ -1,5 +1,6 @@
 global
     maxconn 256
+    lua-load /etc/private-api/first-ready.lua
 
 defaults
     mode tcp
@@ -9,16 +10,17 @@ defaults
     timeout check 3s
 
 frontend private_api
-    bind {{ {'socrat-2': '10.250.0.2', 'socrat-4': '10.250.0.40'}[inventory_hostname] }}:16443
-    tcp-request connection reject unless { src {{ {'socrat-5': '10.250.0.41/32'}[private_api_canary_peer] | mandatory }} }
+    bind {{ {'socrat-0': '10.250.0.1', 'socrat-2': '10.250.0.2', 'socrat-4': '10.250.0.40'}[inventory_hostname] | mandatory }}:16443
+    tcp-request connection reject unless { src {{ {'socrat-3': '10.250.0.5/32', 'socrat-5': '10.250.0.41/32'}[private_api_canary_peer] | mandatory }} }
+    tcp-request content reject unless { lua.regional_first_ready -m int 1 }
     default_backend socrat_api
 
 backend socrat_api
     balance roundrobin
     option httpchk
-    http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host kubernetes.default.svc
+    http-check send meth GET uri /readyz ver HTTP/1.1 hdr Host api.socrat.alchemmist.xyz
     http-check expect status 200
-    default-server inter 3s fall 2 rise 2 check check-ssl check-sni kubernetes.default.svc verify required verifyhost kubernetes.default.svc ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem
+    default-server inter 3s fall 2 rise 2 check check-ssl no-ssl-reuse check-sni api.socrat.alchemmist.xyz verify required verifyhost api.socrat.alchemmist.xyz ca-file /etc/private-api/cluster-ca.pem crt /etc/private-api/readyz-client.pem
     server socrat-0 10.250.0.1:6443
     server socrat-1 10.250.0.3:6443
     server socrat-5 10.250.0.41:6443

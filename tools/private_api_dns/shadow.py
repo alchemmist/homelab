@@ -14,7 +14,7 @@ FRESH_SECONDS = 60
 QUORUM_VOTES = 2
 
 
-def fresh_reports(reports: "Mapping[str, object]", now: int) -> "Iterator[dict[str, object]]":
+def fresh_reports(reports: "Mapping[str, object]", now: float) -> "Iterator[dict[str, object]]":
     """Yield at most one complete timely observation per known witness."""
     for witness in SITES:
         report = reports.get(witness)
@@ -22,7 +22,7 @@ def fresh_reports(reports: "Mapping[str, object]", now: int) -> "Iterator[dict[s
             continue
         node = cast("dict[str, object]", report)
         at, ready = node.get("at"), node.get("ready")
-        if type(at) is not int or not 0 <= now - at <= FRESH_SECONDS:
+        if type(at) is not int or not 0 <= now - at < FRESH_SECONDS:
             continue
         if not isinstance(ready, dict) or set(ready) != set(SITES):
             continue
@@ -31,7 +31,7 @@ def fresh_reports(reports: "Mapping[str, object]", now: int) -> "Iterator[dict[s
         yield node
 
 
-def select(reports: "Mapping[str, object]", now: int) -> "str | None":
+def select(reports: "Mapping[str, object]", now: float) -> "str | None":
     """Require two distinct regional witnesses with complete, fresh observations."""
     votes: dict[str, int] = dict.fromkeys(SITES, 0)
     for report in fresh_reports(reports, now):
@@ -52,7 +52,7 @@ def main() -> int:
     if not isinstance(reports, dict):
         message = "Expected observations indexed by witness"
         raise ValueError(message)
-    site = select(reports, int(time.time()))
+    site = select(reports, time.time())
     if site is None:
         print("No fresh quorum; do not replace the previous record", file=sys.stderr)
         return 2

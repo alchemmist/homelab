@@ -48,7 +48,7 @@ class N8nOidcCatalogTests(unittest.TestCase):
         assert "no JIT" in n8n["accessManagement"]["reason"]
         assert n8n["admission"] == "native-oidc"
         assert n8n["redirect"] == ("https://n8n.socrat.alchemmist.xyz/rest/sso/oidc/callback")
-        assert n8n["groups"] == ["homelab-owner"]
+        assert n8n["groups"] == ["homelab-owner", "app-n8n-user"]
 
 
 def _pod_spec() -> dict[str, object]:

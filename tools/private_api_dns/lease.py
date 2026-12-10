@@ -32,7 +32,7 @@ def admit(
     observed_generation: int,
     answers: "tuple[str, ...]",
     *,
-    now: int,
+    now: float,
     monotonic: float,
 ) -> "Lease | None":
     """Never extend source lifetime merely by replaying the same quorum evidence."""

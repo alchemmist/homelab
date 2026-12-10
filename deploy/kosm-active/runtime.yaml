@@ -1,0 +1,23 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosm-controller
+  namespace: kosm-test
+spec:
+  template:
+    spec:
+      containers:
+        - name: controller
+          env:
+            - name: KOSM_WILDCARD_CERTIFICATE
+              value: kosm-wildcard-tls
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosm-api
+  namespace: kosm-test
+spec:
+  replicas: 1
+...

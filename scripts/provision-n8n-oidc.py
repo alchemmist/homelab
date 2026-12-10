@@ -53,7 +53,10 @@ PROVIDER = {
     "refresh_token_validity": "hours=8",
     "issuer_mode": "per_provider",
     "redirect_uris": [
-        {"matching_mode": "strict", "url": "https://" + HOST + "/rest/sso/oidc/callback"}
+        {
+            "matching_mode": "strict",
+            "url": "https://" + HOST + "/rest/sso/oidc/callback",
+        }
     ],
 }
 
@@ -103,7 +106,8 @@ def inspect(
     for key, value in iam.FLOWS.items():
         entry = iam.one(api, "flows/instances/", "slug", value)
         iam.require(
-            "Existing authentication/consent/invalidation flow missing", ok=entry is not None
+            "Existing authentication/consent/invalidation flow missing",
+            ok=entry is not None,
         )
         flows[key] = cast("dict[str, object]", entry)
     signing_entry = iam.one(
@@ -147,12 +151,12 @@ def validate(
     provider: "dict[str, object] | None",
     app: "dict[str, object] | None",
     journal: "dict[str, object] | None",
-) -> None:
+) -> bool:
     """Compare the live identity against the reviewed plan or refuse."""
     refusal = "Partial identity or missing private journal; no adoption/reset"
     if provider is None or app is None or journal is None:
         iam.require(refusal, ok=False)
-        return
+        return False
     iam.require(refusal, ok=journal.get("status") == "active")
     for key, value in settings.items():
         actual: object = provider.get(key)
@@ -166,35 +170,47 @@ def validate(
         iam.require("OIDC provider drift: " + key, ok=actual == expected_value)
     iam.require(
         "Identity ownership drift",
-        ok=provider["pk"] == journal["provider_pk"] and str(app["pk"]) == str(journal["app_pk"]),
+        ok=provider["pk"] == journal["provider_pk"]
+        and str(app["pk"]) == str(journal["app_pk"]),
     )
     drift = "Client-secret drift; no rotation"
     provider_secret = provider.get("client_secret", "")
     journal_secret = journal.get("client_secret", "")
-    iam.require(drift, ok=isinstance(provider_secret, str) and isinstance(journal_secret, str))
+    iam.require(
+        drift, ok=isinstance(provider_secret, str) and isinstance(journal_secret, str)
+    )
     iam.require(
         drift,
-        ok=secrets.compare_digest(cast("str", provider_secret), cast("str", journal_secret)),
+        ok=secrets.compare_digest(
+            cast("str", provider_secret), cast("str", journal_secret)
+        ),
     )
     iam.require(
         "Application drift",
-        ok=app.get("provider") == provider["pk"] and all(app.get(k) == v for k, v in APP.items()),
+        ok=app.get("provider") == provider["pk"]
+        and all(app.get(k) == v for k, v in APP.items()),
     )
     bindings = api.rows("policies/bindings/?target=" + str(app["pk"]))
+    group = iam.one(api, "core/groups/", "name", "app-n8n-user")
+    iam.require("Existing n8n group missing", ok=group is not None)
+    expected = {owner["pk"], group["pk"]}
+    actual = {b.get("group") for b in bindings}
     iam.require(
         "Unexpected application bindings",
-        ok=len(bindings) == 1,
+        ok=len(bindings) == len(actual)
+        and owner["pk"] in actual
+        and actual <= expected,
     )
-    b = bindings[0]
-    iam.require(
-        "Owner-only admission binding drift",
-        ok=b.get("group") == owner["pk"]
-        and not b.get("user")
-        and not b.get("policy")
-        and b.get("enabled") is True
-        and not b.get("negate")
-        and not b.get("failure_result"),
-    )
+    for b in bindings:
+        iam.require(
+            "Admission binding drift",
+            ok=not b.get("user")
+            and not b.get("policy")
+            and b.get("enabled") is True
+            and not b.get("negate")
+            and not b.get("failure_result"),
+        )
+    return actual == expected
 
 
 def main() -> None:
@@ -207,9 +223,13 @@ def main() -> None:
     """
     p = argparse.ArgumentParser(description=__doc__)
     private = Path.home() / ".config/homelab/n8n-oidc"
-    p.add_argument("--credentials", type=Path, default=private / "authentik-api-token.json")
+    p.add_argument(
+        "--credentials", type=Path, default=private / "authentik-api-token.json"
+    )
     p.add_argument("--state-dir", type=Path, default=private / "oidc")
-    p.add_argument("--backup-receipt", type=Path, default=private / "oidc-backup-receipt.json")
+    p.add_argument(
+        "--backup-receipt", type=Path, default=private / "oidc-backup-receipt.json"
+    )
     p.add_argument("--apply", action="store_true")
     p.add_argument("--approve-plan-hash")
     a = p.parse_args()
@@ -238,8 +258,11 @@ def main() -> None:
         journal = json.loads(file.read_text())
     api = iam.API(a.credentials)
     owner, settings, provider, app = inspect(api)
+    group = iam.one(api, "core/groups/", "name", "app-n8n-user")
+    iam.require("Existing n8n group missing", ok=group is not None)
+    admitted = False
     if provider or app:
-        validate(api, owner, settings, provider, app, journal)
+        admitted = validate(api, owner, settings, provider, app, journal)
     else:
         iam.require(
             "Private journal without live identity; stop",
@@ -249,6 +272,9 @@ def main() -> None:
         "application": APP,
         "provider": settings,
         "owner_group": owner["pk"],
+        "app_group": group["pk"],
+        "admitted": admitted,
+        "app_pk": app["pk"] if app else None,
         "existing": bool(provider),
         "tool_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
     }
@@ -258,8 +284,8 @@ def main() -> None:
             json.dumps(
                 {
                     "plan_hash": digest,
-                    "creates": 0 if provider else 3,
-                    "allowed_group": "homelab-owner",
+                    "creates": int(not admitted) if provider else 4,
+                    "allowed_groups": ["homelab-owner", "app-n8n-user"],
                     "existing_identities_modified": False,
                 }
             )
@@ -269,10 +295,12 @@ def main() -> None:
         "Exact fresh plan approval required",
         ok=a.approve_plan_hash == digest,
     )
-    if not provider:
+    if not admitted:
         iam.private(a.backup_receipt)
         receipt = json.loads(a.backup_receipt.read_text())
-        age = (datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])).total_seconds()
+        age = (
+            datetime.now(UTC) - datetime.fromisoformat(receipt["observedAt"])
+        ).total_seconds()
         backup = Path(receipt["encryptedBackup"])
         iam.private(backup)
         iam.require(
@@ -281,6 +309,8 @@ def main() -> None:
             and hashlib.sha256(backup.read_bytes()).hexdigest() == receipt["sha256"],
         )
         write_private(marker, {"plan_hash": digest})
+        api = iam.API(a.credentials, write=True)
+    if not provider:
         journal = {
             "status": "pending",
             "client_secret": secrets.token_urlsafe(48),
@@ -292,12 +322,17 @@ def main() -> None:
             "providers/oauth2/",
             {**settings, "client_secret": journal["client_secret"]},
         )
-        iam.require("Provider creation response malformed", ok=isinstance(created_provider, dict))
+        iam.require(
+            "Provider creation response malformed",
+            ok=isinstance(created_provider, dict),
+        )
         provider_record = cast("dict[str, object]", created_provider)
         created_app = api.call(
             "POST", "core/applications/", {**APP, "provider": provider_record["pk"]}
         )
-        iam.require("Application creation response malformed", ok=isinstance(created_app, dict))
+        iam.require(
+            "Application creation response malformed", ok=isinstance(created_app, dict)
+        )
         app_record = cast("dict[str, object]", created_app)
         api.call(
             "POST",
@@ -311,18 +346,42 @@ def main() -> None:
                 "failure_result": False,
             },
         )
-        journal.update(status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"])
+        journal.update(
+            status="active", provider_pk=provider_record["pk"], app_pk=app_record["pk"]
+        )
         fd = os.open(file, os.O_WRONLY | os.O_TRUNC | os.O_NOFOLLOW)
         with os.fdopen(fd, "w") as f:
             json.dump(journal, f)
             f.flush()
             os.fsync(f.fileno())
+        app = app_record
+    if not admitted:
+        api.call(
+            "POST",
+            "policies/bindings/",
+            {
+                "target": app["pk"],
+                "group": group["pk"],
+                "order": 10,
+                "enabled": True,
+                "negate": False,
+                "failure_result": False,
+            },
+        )
         owner, settings, provider, app = inspect(api)
-        validate(api, owner, settings, provider, app, journal)
+        iam.require(
+            "Group admission verification failed",
+            ok=validate(api, owner, settings, provider, app, journal),
+        )
         marker.unlink()
+        if context["existing"]:
+            print("Verified n8n group admission")
+            return
     old = subprocess.check_output(
         [
             "kubectl",
+            "--context",
+            "Socrat",
             "-n",
             "automation",
             "get",
@@ -340,7 +399,9 @@ def main() -> None:
             ok=old["metadata"].get("labels", {}).get("homelab-app") == "n8n",
         )
     if not isinstance(journal, dict):
-        iam.require(ok=False, message="Private client journal required before Secret delivery")
+        iam.require(
+            ok=False, message="Private client journal required before Secret delivery"
+        )
         return
     string_data: dict[str, str] = {
         "client-id": CLIENT,
@@ -357,7 +418,7 @@ def main() -> None:
         "type": "Opaque",
         "stringData": string_data,
     }
-    apply = ["kubectl", "apply", "-f", "-"]
+    apply = ["kubectl", "--context", "Socrat", "apply", "-f", "-"]
     subprocess.run(apply, input=json.dumps(payload).encode(), check=True)
     print(
         json.dumps(

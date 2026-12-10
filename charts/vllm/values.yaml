@@ -51,7 +51,8 @@ resources:
 # Activate only through the proof-gated SDK playbook/maintained overlay.
 otel:
   enabled: false
-  endpoint: https://10.250.0.3:44318/v1/traces
+  endpoint: >-
+    https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318/v1/traces
   sourceConfigMap: ""
   environment: {}
 ...

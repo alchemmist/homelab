@@ -115,6 +115,27 @@ JSON_FIELDS = {
     (WEBUI, "/health"): (b"200", {"status": True}),
     (WEBUI, "/api/models"): (b"401", {"detail": "Not authenticated"}),
 }
+KOSM_PILOT = {
+    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
+    "canary.apps.socrat.alchemmist.xyz": "/healthz",
+    "hello.apps.socrat.alchemmist.xyz": "/",
+}
+KOSM_RESPONSES = {
+    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
+}
+
+KOSM_PILOT = {
+    "kosm.apps.socrat.alchemmist.xyz": "/healthz",
+    "canary.apps.socrat.alchemmist.xyz": "/healthz",
+    "hello.apps.socrat.alchemmist.xyz": "/",
+}
+KOSM_RESPONSES = {
+    ("kosm.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("canary.apps.socrat.alchemmist.xyz", "/healthz"): (b"204", b"", b""),
+    ("hello.apps.socrat.alchemmist.xyz", "/"): (b"200", b"text/html", b"Hello world"),
+}
 PATHS = {
     syncthing_browser_wire.HOST: "/",
     SPI: "/",
@@ -204,7 +225,8 @@ def check(host: str, ip: str) -> Verdict:
     """
     if host == openhands_public_auth.HOST:
         return openhands_public_auth.check(ip)
-    for path in (PATHS[host], *ADDITIONAL.get(host, ())):
+    primary = KOSM_PILOT[host] if host in KOSM_PILOT else PATHS[host]
+    for path in (primary, *ADDITIONAL.get(host, ())):
         outcome = probe_path(host, ip, path)
         if outcome != "matched":
             return outcome
@@ -562,13 +584,25 @@ def _status_static_verdict(host: str, path: str, code: bytes, mime: bytes) -> Ve
     return None
 
 
+def _kosm_pilot_verdict(
+    host: str, path: str, code: bytes, mime: bytes, body: bytes
+) -> Verdict | None:
+    """Grade the reviewed Kosm pilot health and hello responses."""
+    if host not in KOSM_PILOT:
+        return None
+    expected = KOSM_RESPONSES.get((host, path))
+    return "matched" if (code, mime, body) == expected else "unexpected-application-response"
+
+
 def _second_families_verdict(
     host: str, path: str, code: bytes, mime: bytes, body: bytes
 ) -> Verdict | None:
-    """Classify the status, remark, root, umami and Harbor contract families."""
-    status_verdict = _status_static_verdict(host, path, code, mime)
-    if status_verdict is not None:
-        return status_verdict
+    """Classify the Kosm, status, remark, root, umami and Harbor families."""
+    family_verdict = _kosm_pilot_verdict(host, path, code, mime, body) or _status_static_verdict(
+        host, path, code, mime
+    )
+    if family_verdict is not None:
+        return family_verdict
     if host == REMARK:
         return _remark_verdict(path, code, mime, body)
     if (

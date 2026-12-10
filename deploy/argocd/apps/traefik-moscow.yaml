@@ -16,6 +16,7 @@ spec:
       releaseName: traefik-moscow
       valueFiles: [../../deploy/public-web/entrances.yaml]
       valuesObject:
+        kosmWildcardSNI: true
         rehearsal: true
         localMonoriPassthrough: true
         managedWebFront: true

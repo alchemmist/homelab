@@ -18,7 +18,8 @@ prometheus:
           - name: OTEL_LOKI_ENDPOINT
             value: https://otel-loki.cattle-monitoring-system.svc:3100/otlp
           - name: OTEL_TRACE_GATEWAY_ENDPOINT
-            value: 10.250.0.1:44317
+            value: >-
+              otel-trace-gateway.cattle-monitoring-system.svc.cluster.local:44317
           - name: GOMEMLIMIT
             value: 768MiB
           - name: GOMAXPROCS

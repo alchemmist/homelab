@@ -107,13 +107,12 @@ def resources(
         ),
         resource("Issuer", "otel-ca", {"ca": {"secretName": "otel-root-ca"}}),
     ]
+    receiver_dns = {
+        "socrat-0": [f"otel-trace-gateway.{NS}.svc.cluster.local"],
+        "socrat-1": [f"otel-application-ingress.{NS}.svc.cluster.local"],
+    }
     names: list[tuple[str, list[str], list[str]]] = [
-        (
-            node,
-            [ip],
-            [f"otel-application-ingress.{NS}.svc.cluster.local"] if node == "socrat-1" else [],
-        )
-        for node, ip in NODES.items()
+        (node, [ip], receiver_dns.get(node, [])) for node, ip in NODES.items()
     ]
     names.append(
         ("cluster", [api_server, "127.0.0.1"], ["kube-prometheus-stack-prometheus." + NS + ".svc"])

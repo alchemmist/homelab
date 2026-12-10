@@ -126,12 +126,13 @@ def _check_monori_tcp_config(docs: list[dict[str, object]]) -> None:
         for h, row in entries.items()
         if row["dns"] == "managed"
     }
+    rules = {f"HostSNI(`{host}`)" for host in hosts} | {cat["kosmWildcardSNIRule"]}
     routers = _child(tcp, "routers")
     assert routers.pop("managed-web") == {
         "entryPoints": ["sharedweb"],
         "tls": {"passthrough": True},
         "service": "local-monori",
-        "rule": " || ".join(sorted(f"HostSNI(`{h}`)" for h in hosts)),
+        "rule": " || ".join(sorted(rules)),
     }
     assert routers.pop("vpn-sni") == {
         "entryPoints": ["sharedweb"],

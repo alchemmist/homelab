@@ -2,7 +2,9 @@
 
 ## Current endpoint and enrollment status
 
-The desired five native workflow URLs use `http://spi-triage.automation.svc.cluster.local:8080` with unchanged paths and credentials. Membership checks still verify the existing Service UID, selector, VIP and port; that identity check does not route calls by IP. Both n8n main pods and the worker completed eight native lookups each and TCP connection checks. An unpaid GET of `/healthz` from the worker returned 200. No stage POST was sent. The native management API read failed during enrollment preflight, so the active workflow was neither changed nor verified. Reconcile only the five URLs via the approved API, preserving execution snapshots, then verify the published definition before claiming live migration.
+On 2026-12-09 at 18:01 UTC, production published revision `d71af0a2-5575-4b4f-9c25-e5641ca62750`. Independent readback verified all five SPI POST URLs use `http://spi-triage.automation.svc.cluster.local:8080`; credentials, paths, graph, settings, pin and static data match the previous revision. The pinned Service VIP remains an identity check, not the client transport. Worker `/healthz` returned 200. Publication is not execution evidence. Use `scripts/n8n/check_spi_dns_execution.sql` with psql variable `revision` to inspect the last 20 natural webhook executions without emitting payloads. An empty result means no matching retained snapshot in that window. Count `dns_nodes` separately from `successful_stages`: a branch may skip a configured stage. Do not replay a workflow to fill missing evidence.
+
+Natural webhook execution `144777` started at 18:19:01 UTC on 2026-12-09 and succeeded on that published revision. Its retained snapshot contains five DNS URLs and successful executions of claim, match, collect, analyze and publish. No replay was needed. This verifies one end-to-end execution, not long-term DNS availability.
 
 ## Historical IP workaround
 

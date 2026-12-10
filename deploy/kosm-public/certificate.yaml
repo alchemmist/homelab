@@ -1,0 +1,12 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: kosm-wildcard-tls
+spec:
+  secretName: kosm-wildcard-tls
+  dnsNames: ["*.apps.socrat.alchemmist.xyz"]
+  issuerRef:
+    name: kosm-public-dns01
+    kind: Issuer
+...

@@ -1,6 +1,6 @@
 ---
 blueprints:
-  configMaps: [authentik-wishlist-signup]
+  configMaps: [authentik-wishlist-signup, authentik-kosm-oidc]
 additionalObjects:
   - apiVersion: v1
     kind: ConfigMap

@@ -1,5 +1,6 @@
-"""Compare actual frontend Helm inputs, not three copies of expected answers."""
+"""Compare the rendered Argo CD frontend routes against the entrance catalog."""
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -10,7 +11,26 @@ ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/public-web/entrances.yaml"
 
 
-def frontend(name: str, key: str, router: str, entry: str) -> str:
+@pytest.fixture(scope="module")
+def shared_entry_documents():
+    """Render the Kustomize source of the shared-entry Argo CD Application."""
+    app_path = ROOT / "deploy/argocd/apps/shared-entry-private.yaml"
+    spec = yaml.safe_load(app_path.read_text())["spec"]
+    source = spec.get("source")
+    assert isinstance(source, dict) and not spec.get("sources"), (
+        "shared-entry-private must declare a single spec.source"
+    )
+    path = source.get("path")
+    assert isinstance(path, str) and path.strip(), (
+        "shared-entry-private must declare a Kustomize directory in spec.source.path"
+    )
+    rendered = subprocess.check_output(["kubectl", "kustomize", str(ROOT / path)], text=True)
+    return [doc for doc in yaml.safe_load_all(rendered) if doc]
+
+
+def frontend(
+    name: str, key: str, router: str, entry: str, *, kosm_wildcard: bool | None = None
+) -> str:
     """Render one frontend chart and return the SNI router rule it produces."""
     app = yaml.safe_load((ROOT / f"deploy/argocd/apps/{name}.yaml").read_text())["spec"]
     source = app["source"]
@@ -18,6 +38,9 @@ def frontend(name: str, key: str, router: str, entry: str) -> str:
     chart = ROOT / source["path"]
     assert helm["parameters"] == []
     assert [(chart / f).resolve() for f in helm["valueFiles"]] == [CATALOG]
+    values = dict(helm["valuesObject"])
+    if kosm_wildcard is not None:
+        values["kosmWildcardSNI"] = kosm_wildcard
     result = subprocess.run(
         [
             "helm",
@@ -31,7 +54,7 @@ def frontend(name: str, key: str, router: str, entry: str) -> str:
             "-f",
             "-",
         ],
-        input=yaml.safe_dump(helm["valuesObject"]),
+        input=yaml.safe_dump(values),
         capture_output=True,
         text=True,
         check=True,
@@ -60,7 +83,7 @@ def check(site: str, rule: str, names: "set[str]") -> None:
     )
 
 
-def test_rendered_entrance_parity() -> None:
+def test_rendered_entrance_parity(shared_entry_documents) -> None:
     """All managed web entrances must serve the same host set across frontends."""
     catalog = yaml.safe_load(CATALOG.read_text())
     names = {
@@ -71,20 +94,23 @@ def test_rendered_entrance_parity() -> None:
     }
     assert names, "Public entrance catalog has no managed web hosts"
 
-    home = next(
-        yaml.safe_load_all((CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text())
-    )["spec"]
+    (home_route,) = (
+        doc
+        for doc in shared_entry_documents
+        if doc["kind"] == "IngressRouteTCP" and doc["metadata"]["name"] == "home-local-web"
+    )
+    home = home_route["spec"]
     assert home["tls"] == {"passthrough": True}
     assert home["entryPoints"] == ["sharedweb"]
     assert home["routes"][0]["services"] == [
         {"name": "local-entrance", "port": 443, "nativeLB": True}
     ]
     check("HOME", home["routes"][0]["match"], names)
-    nl = frontend("traefik-edge", "routes.yaml", "nl-managed", "nl-public")
+    nl = frontend("traefik-edge", "routes.yaml", "nl-managed", "nl-public", kosm_wildcard=False)
     check("NL", nl, names)
     check(
         "Moscow",
-        frontend("traefik-moscow", "monori.yaml", "managed-web", "sharedweb"),
+        frontend("traefik-moscow", "monori.yaml", "managed-web", "sharedweb", kosm_wildcard=False),
         names,
     )
     lost = "sync.socrat.alchemmist.xyz"
@@ -94,6 +120,47 @@ def test_rendered_entrance_parity() -> None:
             " || ".join(term for term in nl.split(" || ") if lost not in term),
             names,
         )
+
+
+def test_kosm_wildcard_staging_routes_match(shared_entry_documents):
+    """The staged listeners accept exactly the same one-label Kosm suffix."""
+    catalog = yaml.safe_load(CATALOG.read_text())
+    rule = catalog["kosmWildcardSNIRule"]
+    resources = {(doc["kind"], doc["metadata"]["name"]): doc for doc in shared_entry_documents}
+    home = resources["IngressRouteTCP", "home-kosm-sandbox"]
+    service = resources["Service", "kosm-public-ingress"]
+    network = resources["NetworkPolicy", "shared-entry-kosm-transport"]
+    deployment = resources["Deployment", "shared-entry-green"]
+    pod_spec = deployment["spec"]["template"]["spec"]
+    graph = next(volume for volume in pod_spec["volumes"] if volume["name"] == "graph")
+    config_names = [
+        item["configMap"]["name"] for item in graph["projected"]["sources"] if "configMap" in item
+    ]
+    assert len(config_names) == 1, "shared-entry-green graph must mount one ConfigMap"
+    config = resources["ConfigMap", config_names[0]]
+    assert config["metadata"]["namespace"] == deployment["metadata"]["namespace"]
+    assert "kosm.yaml" in config["data"], "shared-entry-green graph is missing the Kosm routes"
+    tcp = yaml.safe_load(config["data"]["kosm.yaml"])["tcp"]
+
+    assert home["spec"]["routes"][0]["match"] == rule
+    assert tcp["routers"]["kosm-sandbox"]["rule"] == rule
+    assert service["spec"]["ports"][0]["targetPort"] == "websecure"
+    assert network["spec"]["egress"][0]["ports"] == [{"protocol": "TCP", "port": "websecure"}]
+
+    for name, key, router, entry in [
+        ("traefik-edge", "routes.yaml", "nl-managed", "nl-public"),
+        ("traefik-moscow", "monori.yaml", "managed-web", "sharedweb"),
+    ]:
+        baseline = frontend(name, key, router, entry, kosm_wildcard=False)
+        staged = frontend(name, key, router, entry)
+        assert set(staged.split(" || ")) - set(baseline.split(" || ")) == {rule}
+        assert set(baseline.split(" || ")) <= set(staged.split(" || "))
+
+    expression = rule.removeprefix("HostSNIRegexp(`").removesuffix("`)")
+    assert re.fullmatch(expression, "hello.apps.socrat.alchemmist.xyz")
+    assert re.fullmatch(expression, "canary.apps.socrat.alchemmist.xyz")
+    assert not re.fullmatch(expression, "nested.hello.apps.socrat.alchemmist.xyz")
+    assert not re.fullmatch(expression, "hello.socrat.alchemmist.xyz")
 
 
 def test_observer_idp_alias_targets_the_private_entrance_service() -> None:
