@@ -15,6 +15,8 @@ SOURCE = (
     Path(__file__).resolve().parents[1] / "ansible/roles/debian_laptop/files/load_guarded_wifi.py"
 )
 SPEC = importlib.util.spec_from_file_location("guarded_wifi", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 GUARD = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GUARD)
 

@@ -2,6 +2,7 @@
 
 import subprocess
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -51,19 +52,24 @@ def test_private_gateway_pods_use_dedicated_non_automounting_service_account() -
     assert service_account["automountServiceAccountToken"] is False
 
     daemon_set = next(item for item in objects if item["kind"] == "DaemonSet")
-    pod = daemon_set["spec"]["template"]["spec"]
+    pod = _pod(daemon_set)
     assert pod["serviceAccountName"] == "private-gateway"
     assert pod["automountServiceAccountToken"] is False
+    assert pod["hostNetwork"] is True
+    assert pod["dnsPolicy"] == "Default"
 
     assert not [item for item in objects if item["kind"] in {"Role", "RoleBinding"}]
 
-    assert pod["hostNetwork"] is True
-    assert pod["dnsPolicy"] == "Default"
-    container = pod["containers"][0]
+    container = _containers(pod)[0]
     assert container["name"] == "private-gui"
-    assert "livenessProbe" in container and "readinessProbe" in container
-    mounts = {item["name"] for item in container["volumeMounts"]}
-    assert "private-nginx-config" in mounts and "basic-auth" in mounts
+    assert "livenessProbe" in container
+    assert "readinessProbe" in container
+    mounts = {
+        cast("str", item["name"])
+        for item in cast("list[dict[str, object]]", container["volumeMounts"])
+    }
+    assert "private-nginx-config" in mounts
+    assert "basic-auth" in mounts
 
 
 def _containers(pod: dict[str, object]) -> list[dict[str, object]]:
