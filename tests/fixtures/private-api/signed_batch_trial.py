@@ -3,7 +3,7 @@
 import tempfile
 from pathlib import Path
 
-from address_selector_race import signed_batch
+from address_selector_race import signed_batch, start_bound_round
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from tools.private_api_dns.shadow import SITES
@@ -44,6 +44,37 @@ def main():
         for gen, site, ip in [(83, "home", "127.0.0.2"), (84, "moscow", "127.0.0.3")]:
             batch = prepare(gen, site, site, gen, 11, both)
             assert batch.count(f"ct mark set {gen} dnat ip to {ip}:") == 2
+
+        for epoch, late in [(85, False), (86, True)]:
+            previous = "2" * 16
+            armed = []
+            now = [100]
+
+            def apply(script):
+                armed.append(script)
+                now[0] += 5
+
+            nonce, record, finish = start_bound_round(
+                previous, root, epoch, epoch, pins, lambda: now[0], apply
+            )
+            target = armed[0].split(" w_", 1)[1][:16]
+            assert armed[0].count("create set ") == 2
+            ready = {s: s == "moscow" for s in SITES}
+            for w in both:
+                record(w, ready, keys[w].sign(statement(w, epoch, nonce, ready)))
+            now[0] = 160 if late else 159
+
+            def readback(_, kind):
+                return (f'"{epoch}"',) if kind == "TXT" else (SITES["moscow"],)
+
+            try:
+                batch = finish(12345, readback)
+            except ValueError as exc:
+                assert late and str(exc) == "PREARM_WINDOW_EXPIRED"
+            else:
+                assert not late and f"owner_{previous}" in batch
+                assert f"@w_{target}" in batch and f"@a_{target}" in batch
+            assert (root / f"mark-{epoch:08x}").exists()
 
 
 if __name__ == "__main__":
