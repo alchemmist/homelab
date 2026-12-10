@@ -12,7 +12,6 @@ from tools.private_api_dns.generation_anchor import ConfigMapAnchor
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_statement import statement
 
-
 BACKENDS = ("10.250.0.1", "10.250.0.3", "10.250.0.41")
 
 
