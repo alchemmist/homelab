@@ -470,6 +470,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # public_auth mirrors the socket.getaddrinfo signature one more time for
 # the branding acceptance smoke; same reviewed A002 mirror as above.
 "scripts/identity-branding-smoke.py" = ["A002"]
+# The typed playwright async_api stub mirrors the real API whose coroutine
+# methods take a timeout keyword argument; the ASYNC109 rule targets
+# application code that should use asyncio timeouts, not API mirrors, so it
+# is pinned for the reviewed stub and its timeout-parameter surfaces.
+"ci/quality/stubs/playwright/async_api.pyi" = ["ASYNC109"]
+# The rustfs identity helper keeps collections.abc.Iterable as a direct
+# import: a TYPE_CHECKING-only Iterable breaks mypy's protocol-member
+# conformance for the HandleProvider member of ProviderLike (the lazily
+# referenced protocol no longer matches structurally), so TC003 is pinned
+# here with the direct import kept.
+"scripts/rustfs/unified_identity.py" = ["TC003"]
 # The durable workflow error type is named Failure across the reviewed
 # worker API boundary: its fixed non-sensitive codes are the documented wire
 # contract asserted by the spi_triage suite and produced by every chart

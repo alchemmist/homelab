@@ -8,6 +8,7 @@ the same light-DOM template as Permission denied. Its HTTP 400 is expected.
 """
 
 import argparse
+from typing import cast
 
 from playwright.sync_api import sync_playwright
 
@@ -36,7 +37,9 @@ with sync_playwright() as pw:
     page.locator("input[name=uidField]").wait_for()
     for width in [1440, 390]:
         page.set_viewport_size({"width": width, "height": 960})
-        result = page.evaluate("""async () => {
+        result = cast(
+            "dict[str, object]",
+            page.evaluate("""async () => {
             const host=document.querySelector('ak-flow-executor');
             await customElements.whenDefined('ak-stage-authenticator-validate-code');
             const stage=document.createElement('ak-stage-authenticator-validate-code');
@@ -55,7 +58,8 @@ with sync_playwright() as pw:
                     focused:stage.shadowRoot.activeElement===button,required:input.required,
                     autocomplete:input.autocomplete,part:stage.getAttribute('part')};
             } finally {stage.remove()}
-        }""")
+        }"""),
+        )
         if result["bg"] != "rgba(0, 0, 0, 0)":
             msg = "Continue button background must stay transparent"
             raise RuntimeError(msg)
@@ -68,7 +72,7 @@ with sync_playwright() as pw:
         if result["arrow"] != '"→"':
             msg = "Continue button must keep the reviewed arrow glyph"
             raise RuntimeError(msg)
-        if "QuietMono" not in result["font"]:
+        if "QuietMono" not in cast("str", result["font"]):
             msg = "Continue button must use the reviewed QuietMono face"
             raise RuntimeError(msg)
         if not result["focused"]:
@@ -95,9 +99,12 @@ with sync_playwright() as pw:
         page.set_viewport_size({"width": width, "height": 960})
         page.wait_for_timeout(150)
         button = page.locator("#ak-back-home")
-        result = button.evaluate(
-            """e=>({bg:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color,
+        result = cast(
+            "dict[str, object]",
+            button.evaluate(
+                """e=>({bg:getComputedStyle(e).backgroundColor,color:getComputedStyle(e).color,
             height:e.getBoundingClientRect().height,arrow:getComputedStyle(e,'::after').content})"""
+            ),
         )
         if result["height"] != BUTTON_HEIGHT_PX:
             msg = "Back-home button must stay 43px tall"
@@ -115,7 +122,8 @@ with sync_playwright() as pw:
         if card is None:
             msg = "Login card must exist on the denial page"
             raise RuntimeError(msg)
-        if abs(card["x"] + card["width"] / 2 - width / 2) >= 1:
+        bounds = cast("dict[str, float]", card)
+        if abs(bounds["x"] + bounds["width"] / 2 - width / 2) >= 1:
             msg = "Login card must stay horizontally centered"
             raise RuntimeError(msg)
         if not page.evaluate("document.documentElement.scrollWidth <= innerWidth"):
