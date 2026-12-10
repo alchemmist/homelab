@@ -14,6 +14,17 @@ from .shadow import NAME, SITES
 from .witness_statement import statement
 
 
+def ready_response(response):
+    """Only a complete, unambiguously framed 200/ok can become a vote."""
+    lengths = response.headers.get_all("Content-Length", [])
+    encodings = response.headers.get_all("Transfer-Encoding", [])
+    if lengths and (lengths != ["2"] or encodings):
+        return False
+    if encodings and [v.lower() for v in encodings] != ["chunked"]:
+        return False
+    return response.status == 200 and response.read(3) == b"ok"
+
+
 def probe(ctx, ip, nonce):
     try:
         with (
@@ -26,7 +37,7 @@ def probe(ctx, ip, nonce):
             )
             response = http.client.HTTPResponse(tls)
             response.begin()
-            return response.status == 200 and response.read(3) == b"ok"
+            return ready_response(response)
     except (OSError, http.client.HTTPException):
         return False
 
