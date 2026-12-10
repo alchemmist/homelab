@@ -8,10 +8,23 @@ from pathlib import Path
 import stat
 import tempfile
 import time
+from weakref import WeakSet
 
 from .lease_clock import boot_elapsed
 from .renewal_owner import RenewalOwner
 from .leased_source import readback
+
+
+_open_owners = WeakSet()
+
+
+def _drop_inherited_descriptors():
+    """Close child copies without unlocking the parent's shared file description."""
+    for owner in tuple(_open_owners):
+        owner.close()
+
+
+os.register_at_fork(after_in_child=_drop_inherited_descriptors)
 
 
 def _encode_floor(floor):
@@ -60,6 +73,7 @@ class FencedOwner:
         self._pid = os.getpid()
         self._fd = os.open(root, os.O_NOFOLLOW | os.O_RDONLY | os.O_DIRECTORY)
         try:
+            _open_owners.add(self)
             info = os.fstat(self._fd)
             if info.st_uid != os.getuid() or info.st_mode & 0o077:
                 raise ValueError("PRIVATE_STATE_REQUIRED")
@@ -92,6 +106,7 @@ class FencedOwner:
         if self._fd is not None:
             os.close(self._fd)
             self._fd = None
+            _open_owners.discard(self)
 
     def _open(self):
         if os.getpid() != self._pid:
