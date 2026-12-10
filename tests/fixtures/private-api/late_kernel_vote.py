@@ -24,9 +24,12 @@ TABLE = "inet private_api_trial"
 
 
 def window(tag: str, seconds: int) -> str:
-    """Render the armed kernel window and admission sets for one selector tag."""
-    # Window creation completes BEFORE issuing the round challenge. Only the
-    # selector changes on admission; never refresh this window for an old tag.
+    """Render the armed kernel window and admission sets for one selector tag.
+
+    Window creation completes before issuing the round challenge; only the
+    selector changes on admission, and the window is never refreshed for an
+    old tag.
+    """
     lines = [
         f"add set {TABLE} w_{tag} {{ type inet_service; flags timeout; }}",
         f"add set {TABLE} a_{tag} {{ type inet_service; }}",

@@ -1,4 +1,10 @@
-"""Bounded Home rehearsal: separate signed evidence validation from timed nft window creation."""
+"""Bounded Home rehearsal: separate signed evidence validation from timed nft window creation.
+
+Verification never accepts an instruction, tag, duration, or even a bare
+approval from the helper; only the original batch and the locally held
+round recheck. A stale bit update, even a successful one, no longer
+participates in the output chain after the reviewed switch.
+"""
 
 import argparse
 import base64
@@ -33,7 +39,10 @@ SAMPLE_FLOOR = 10
 
 
 def verifier() -> None:
-    """Recheck one staged batch under dropped capabilities, approving nothing else."""
+    """Recheck one staged batch under dropped capabilities, approving nothing else.
+
+    The nft read is a negative permission test in the trial namespace only.
+    """
     fields = dict(
         line.split(":", 1)
         for line in Path("/proc/self/status").read_text().splitlines()
@@ -41,7 +50,6 @@ def verifier() -> None:
     )
     assert all(int(fields[k], 16) == 0 for k in ("CapEff", "CapPrm", "CapBnd", "CapAmb"))
     assert int(fields["NoNewPrivs"]) == 1
-    # Negative permission test in the trial namespace only.
     assert (
         sp.run(
             ["nft", "list", "table", "inet", "private_api_trial"],
@@ -153,8 +161,6 @@ def manager(site: str, generation: int, *, renew: bool = False) -> None:
             fresh = validate(r.nonce, reports)
             assert fresh.returncode == 0
             assert fresh.stdout.strip() in SITES
-            # Never accept an instruction, tag, duration, or even a bare approval
-            # from the helper. Recheck the original batch and locally held round.
             for w, out in reports.items():
                 r.record(
                     w,
@@ -230,7 +236,11 @@ def manager(site: str, generation: int, *, renew: bool = False) -> None:
                         )
 
                         def chain() -> str:
-                            """Render the current output chain rules without counters."""
+                            """Render the output chain rules without counters.
+
+                            Counters can increase under probes, so the reviewer
+                            compares rule selectors, not counters.
+                            """
                             return sp.check_output(
                                 ["nft", "list", "chain", *TABLE.split(), "out"],
                                 text=True,
@@ -240,7 +250,6 @@ def manager(site: str, generation: int, *, renew: bool = False) -> None:
                         assert "w_" + next_tag in before
                         assert "w_" + tag not in before
                         reject_stale(delayed, bootstrap)
-                        # Counters can increase under probes; compare rule selectors, not counters.
                         after = chain()
                         assert "w_" + next_tag in after
                         assert "w_" + tag not in after
@@ -261,7 +270,6 @@ def manager(site: str, generation: int, *, renew: bool = False) -> None:
                             ).returncode
                             != 0
                         )
-                    # Even a successful stale bit update no longer participates in output.
                     nft(admission(tag))
                     time.sleep(max(0, armed + ARM_SECONDS - boot_elapsed()))
                     old = sp.run(

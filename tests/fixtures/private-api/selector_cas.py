@@ -46,9 +46,11 @@ def switch(previous: str, target: str) -> str:
 
 @contextmanager
 def held_transaction(script: str) -> Iterator[sp.Popen[str]]:
-    """Capture the entire prepared mutation before a concurrent commit."""
-    # Capture the entire prepared mutation before a concurrent commit. No rebuild
-    # or retry on resume. This child retains its real namespace nft permissions.
+    """Capture the entire prepared mutation before a concurrent commit.
+
+    No rebuild or retry on resume; this child retains its real namespace
+    nft permissions.
+    """
     p = sp.Popen(
         ["sh", "-c", "kill -STOP $$; exec nft -f -"],
         stdin=sp.PIPE,
