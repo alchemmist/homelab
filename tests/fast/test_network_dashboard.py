@@ -23,6 +23,11 @@ def _list(value: object) -> list[object]:
     return value
 
 
+NODE_GRAPH_PANELS = 2
+PROBE_PANEL_ID = 4
+PLACEMENT_PANEL_ID = 5
+
+
 def dashboard() -> dict[str, object]:
     value: object = json.loads(PATH.read_text())
     return _mapping(value)
@@ -55,7 +60,7 @@ def test_graphs_have_native_edge_schema_and_instant_tables() -> None:
     graphs = [
         _mapping(p) for p in _list(dashboard_doc["panels"]) if _mapping(p)["type"] == "nodeGraph"
     ]
-    assert len(graphs) == 2
+    assert len(graphs) == NODE_GRAPH_PANELS
     for p in graphs:
         t = _mapping(_list(p["targets"])[0])
         assert t["refId"] == "edges"
@@ -78,7 +83,9 @@ def test_graphs_have_native_edge_schema_and_instant_tables() -> None:
 def test_probe_color_requires_real_fresh_success_or_failure() -> None:
     """Require probe color to reflect fresh real success or failure."""
     doc = dashboard()
-    p = _mapping(next(page for page in _list(doc["panels"]) if _mapping(page)["id"] == 4))
+    p = _mapping(
+        next(page for page in _list(doc["panels"]) if _mapping(page)["id"] == PROBE_PANEL_ID)
+    )
     q = _mapping(_list(p["targets"])[0])["expr"]
     assert isinstance(q, str)
     assert "probe_success" in q
@@ -95,7 +102,9 @@ def test_probe_color_requires_real_fresh_success_or_failure() -> None:
 def test_placement_is_not_colored_as_connectivity() -> None:
     """Keep pod placement distinct from connectivity coloring."""
     doc = dashboard()
-    p = _mapping(next(page for page in _list(doc["panels"]) if _mapping(page)["id"] == 5))
+    p = _mapping(
+        next(page for page in _list(doc["panels"]) if _mapping(page)["id"] == PLACEMENT_PANEL_ID)
+    )
     q = _mapping(_list(p["targets"])[0])["expr"]
     assert isinstance(q, str)
     assert "kube_pod_info" in q

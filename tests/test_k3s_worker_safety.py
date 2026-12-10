@@ -49,6 +49,7 @@ class WorkerAdmissionSafetyTests(unittest.TestCase):
             config = directory / "ansible.cfg"
             config.write_text("[defaults]\n")
             environment = dict(os.environ, ANSIBLE_NOCOLOR="1", ANSIBLE_CONFIG=str(config))
+            assert ANSIBLE is not None
             result = subprocess.run(
                 [ANSIBLE, "-i", str(inventory), str(playbook), "--check"],
                 cwd=temporary,
@@ -56,6 +57,7 @@ class WorkerAdmissionSafetyTests(unittest.TestCase):
                 capture_output=True,
                 text=True,
                 timeout=30,
+                check=False,
             )
             output = result.stdout + result.stderr
             assert result.returncode != 0, output

@@ -7,6 +7,7 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
+OTEL_RUN_UID = 10001
 
 
 class LokiMarkerScratchTests(unittest.TestCase):
@@ -40,7 +41,7 @@ class LokiMarkerScratchTests(unittest.TestCase):
             assert c["securityContext"]["readOnlyRootFilesystem"]
             assert not c["securityContext"]["allowPrivilegeEscalation"]
             assert spec["securityContext"]["runAsNonRoot"]
-            assert spec["securityContext"]["runAsUser"] == 10001
+            assert spec["securityContext"]["runAsUser"] == OTEL_RUN_UID
             mounts = {v["name"]: v for v in c["volumeMounts"]}
             volumes = {v["name"]: v for v in spec["volumes"]}
             assert mounts["data"]["mountPath"] == "/var/lib/otel"

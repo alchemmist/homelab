@@ -7,6 +7,7 @@ import re
 import shutil
 import subprocess
 import sys
+from pathlib import Path
 
 name = sys.argv[1]
 user = pwd.getpwnam(name)
@@ -21,14 +22,15 @@ settings = {}
 for key in ["pubkeyauthentication", "usepam"]:
     match = re.search(r"\b" + key + r"\s+(yes|no)\b", result.stdout.lower())
     settings[key] = match.group(1) if match else None
-key_path = user.pw_dir + "/.ssh/authorized_keys"
-with open(key_path) as f:
+key_path = Path(user.pw_dir) / ".ssh/authorized_keys"
+with key_path.open() as f:
     keys = [line for line in f if line.strip() and not line.lstrip().startswith("#")]
 policy = subprocess.run(
     ["sudo", "-n", "-l", "-U", name],
     text=True,
     capture_output=True,
     env={**os.environ, "LC_ALL": "C"},
+    check=False,
 )
 if policy.returncode not in [0, 1]:
     message = "Cannot inspect effective sudo policy"
@@ -39,7 +41,8 @@ if not denied and "may run the following commands" not in policy.stdout:
     raise SystemExit(message)
 admin_read = (
     subprocess.run(
-        ["runuser", "-u", name, "--", "test", "-r", "/etc/rancher/k3s/k3s.yaml"]
+        ["runuser", "-u", name, "--", "test", "-r", "/etc/rancher/k3s/k3s.yaml"],
+        check=False,
     ).returncode
     == 0
 )

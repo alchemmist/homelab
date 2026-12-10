@@ -725,6 +725,31 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tools/rehearsals/moscow-voter-timer-fault.py" = ["S603", "S607"]
 "tools/rehearsals/nl-wire-samples.py" = ["S101", "S603"]
 "tools/rehearsals/nl-writer-scope-audit.py" = ["S603", "S607", "T201"]
+
+# The X-ray gateway manifest builder mounts the nginx scratch volume at
+# the container's own /tmp: the container view is unrelated to a host
+# /tmp and no host path is ever written (S108).
+"scripts/build-xui-auth-gateway.py" = ["S108"]
+
+# The marker adoption observer reads reviewed resource manifests through
+# the operator's fixed literal kubectl argv bound to the pinned Socrat
+# context (S603/S607); every argument is a repo-reviewed literal.
+"ci/quality/moscow_marker_adoption.py" = ["S603", "S607"]
+
+# Three more single-host rehearsals follow the reviewed lab argv pattern:
+# the etcd WAL window guards fixture state with asserts and narrates the
+# measurement to the operator's terminal; the NL fixture prestart and
+# quorum-site-loss runs execute fixed literal kubectl/systemd argv on
+# the rehearsal host only.
+"tools/rehearsals/etcd-wal-window.py" = ["S101", "T201"]
+"tools/rehearsals/nl-fixture-prestart.py" = ["S603"]
+"tools/rehearsals/quorum-site-loss.py" = ["S603"]
+
+# The Loki scratch-policy contract test asserts the reviewed in-container
+# marker emptyDir is mounted at the container's own /tmp: the assertion
+# target is a container path in a rendered manifest, not a host /tmp
+# (S108).
+"tests/test_loki_marker_tmp.py" = ["S108"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 # socrat-sudo exists to exec the broker-approved argv unchanged after the

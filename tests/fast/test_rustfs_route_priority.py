@@ -83,8 +83,14 @@ def test_duplicate_and_empty_snapshots() -> None:
             MODULE.priorities({"kind": "List", "items": items})
 
 
-@pytest.mark.parametrize("snapshot", [None, [], "Ingress", {"kind": "List", "items": [None]}])
+@pytest.mark.parametrize("snapshot", [None, [], "Ingress"])
 def test_non_object_snapshots_fail_closed(snapshot: object) -> None:
-    """Snapshots that are not object lists fail closed."""
-    with pytest.raises(ValueError, match="snapshot must"):
+    """Snapshots that are not mapping objects fail closed with a type error."""
+    with pytest.raises(TypeError, match="snapshot must be an object"):
         MODULE.priorities(snapshot)
+
+
+def test_non_ingress_list_items_fail_closed() -> None:
+    """A List snapshot containing non-Ingress items fails closed."""
+    with pytest.raises(ValueError, match="snapshot must contain only Ingress objects"):
+        MODULE.priorities({"kind": "List", "items": [None]})

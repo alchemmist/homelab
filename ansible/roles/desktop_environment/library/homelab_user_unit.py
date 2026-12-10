@@ -7,8 +7,11 @@ import pwd
 import stat
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import cast
 
 from ansible.module_utils.basic import AnsibleModule
+
+UNIT_FILE_MODE = 0o644
 
 
 def main() -> None:
@@ -30,13 +33,13 @@ def main() -> None:
         },
         supports_check_mode=True,
     )
-    result = {"changed": False}
+    result: dict[str, object] = {"changed": False}
     uid = os.geteuid()
     if pwd.getpwuid(uid).pw_name != module.params["owner"]:
         module.fail_json(msg="Run this task as the unit owner", **result)
     try:
-        gid = grp.getgrnam(module.params["group"]).gr_gid
-        unit = Path(module.params["dest"])
+        gid = grp.getgrnam(cast("str", module.params["group"])).gr_gid
+        unit = Path(cast("str", module.params["dest"]))
         dest = unit.resolve()
         pending = unit.with_name(f".{unit.name}.reload-pending")
         try:
@@ -45,10 +48,12 @@ def main() -> None:
             attrs = None
         if attrs and not stat.S_ISREG(attrs.st_mode):
             module.fail_json(msg=f"Not a regular unit file: {dest}", **result)
-        content = module.params["content"].encode("utf-8")
+        content = cast("str", module.params["content"]).encode("utf-8")
         install = not attrs or dest.read_bytes() != content
         metadata = attrs and (
-            attrs.st_uid != uid or attrs.st_gid != gid or stat.S_IMODE(attrs.st_mode) != 0o644
+            attrs.st_uid != uid
+            or attrs.st_gid != gid
+            or stat.S_IMODE(attrs.st_mode) != UNIT_FILE_MODE
         )
         if not (install or metadata or pending.exists()):
             module.exit_json(**result)
