@@ -667,3 +667,7 @@ The fixture opens only the two expected slot names, without following a final sy
 ### Wire staging during signed selector recovery
 
 The signed restart fixture now checks immutable loopback CoreDNS stages for Home/83, Moscow/84 and Home/85, not an in-process answer adapter. Build `tests/fixtures/private-api/stage_readback.go` as `./stage_readback` for the trial Linux architecture. A `dig` attempt failed parsing the host resolver configuration; the explicit loopback Go dialer worked without changing it. Each manager rejected another stage's generation before proceeding with matching TXT/A/TXT. Both `--cancel-first` and `--delayed-commit` passed in isolated Home namespaces with real kernel selection, fresh UDP/TCP checks and old flow fencing. Witness readiness and signatures still originate in the test harness; staging is not independent regional observation.
+
+### Correct generation with the opposite staged address
+
+In the isolated signed selector trial, a second CoreDNS stage for each generation now returns the other site's A with the same TXT generation. Even with both fixture signatures and matching bracketing TXT reads, the opposite A returned no batch and no flow mark was reserved. The manager then used a fresh window, nonce and signatures for the matching stage. Both withdrawal-first recovery and delayed Moscow commitment passed on Home in separate loopback netns, including the original-flow fence on return. No live DNS publication or claim of real regional witness availability.
