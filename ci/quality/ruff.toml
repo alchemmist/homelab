@@ -284,6 +284,16 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The anchor fault-matrix test walks one reviewed linear scenario (fault
 # branches fold into it); extracting helpers would scatter the narrative.
 "tests/fast/test_private_api_generation_anchor.py" = ["C901"]
+# The guard-loss driver stops controllers through the lazy pidfd getattr
+# seam (B009 pin, darwin CI host), keeps its one reviewed fault matrix in
+# run() (C901/PLR0915) and prints the parsed receipt (T201), family style.
+"tests/fixtures/private-api/guard_loss.py" = [
+    "B009",
+    "C901",
+    "INP001",
+    "PLR0915",
+    "T201",
+]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
