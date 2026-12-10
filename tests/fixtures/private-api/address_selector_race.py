@@ -3,8 +3,8 @@
 import json
 import multiprocessing as mp
 import os
-import signal
 import secrets
+import signal
 import socket
 import struct
 import subprocess as sp
