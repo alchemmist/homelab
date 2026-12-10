@@ -155,6 +155,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # parametrize ids positionally, so FBT001/SLF001 stay reviewed per-file.
 "tests/test_voter_timer_dispatch.py" = ["FBT001", "SLF001"]
 
+# The voter-cycle deferral tests stub the controller mock's private
+# _coordinated_return/_readmit_direct_workload seams directly: those
+# dispatched internals are exactly the reviewed contract under test
+# (SLF001).
+"tests/fast/test_voter_cycle.py" = ["SLF001"]
+
+# The openhands source-boundary test pins the reviewed container paths
+# ("/tmp", "/tmp/untrusted") of rendered manifests and env fixtures; they
+# are pinned mount values, not local temporary file usage (S108).
+"tests/fast/test_openhands_source_boundary.py" = ["S108"]
+
 # The deeperseeker identity test spells the reviewed Kubernetes mountPath
 # values ("/tmp", "/dev/shm") of the rendered manifest; they are pinned
 # container paths, not local temporary file usage, so S108 stays per-file.
