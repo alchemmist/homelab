@@ -13,12 +13,13 @@ import threading
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from kernel_expiry import PORT, nft, require_private_netns
-from late_kernel_vote import TABLE, arm, admission, window, select_rules
+from late_kernel_vote import TABLE, arm, admission, window
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.witness_round import WitnessRound
 from tools.private_api_dns.signed_source_trial import admit_stage
 from tools.private_api_dns.shadow import NAME, SITES
+from selector_cas import create_marker, switch, held_transaction, reject_stale
 from kernel_expiry import dig
 from tools.private_api_dns.witness_statement import statement
 
@@ -60,7 +61,9 @@ def manager(site, generation, renew=False):
     )
     pins = json.loads(sys.stdin.readline(1024))
     tag = secrets.token_hex(8)
+    bootstrap = secrets.token_hex(8)
     arm(tag, 14)
+    nft(create_marker(bootstrap))
     r = WitnessRound(83, {k: bytes.fromhex(v) for k, v in pins.items()}, boot_elapsed)
     with tempfile.TemporaryDirectory() as work:
         cfg = Path(work) / "Corefile"
@@ -144,7 +147,8 @@ def manager(site, generation, renew=False):
                 return
             if grant.site != fresh.stdout.strip():
                 raise RuntimeError("VERIFIER_SITE_MISMATCH")
-            nft(admission(tag))
+            initial = switch(bootstrap, tag)
+            nft(initial)
             assert dig(PORT, expected=SITES[grant.site]) and dig(
                 PORT, True, expected=SITES[grant.site]
             )
@@ -186,15 +190,40 @@ def manager(site, generation, renew=False):
                     new_grant = admit_stage(nxt, stage, readback)
                     if new_grant is None or new_grant.site != grant.site:
                         raise ValueError("NOT_A_SAME_SITE_RENEWAL")
-                    nft(
-                        "\n".join(
-                            (
-                                admission(next_tag),
-                                select_rules(next_tag),
-                                f"delete element {TABLE} a_{tag} {{ {PORT} }}",
-                            )
+                    with held_transaction(initial) as delayed:
+                        nft(
+                            switch(tag, next_tag)
+                            + f"\ndelete element {TABLE} a_{tag} {{ {PORT} }}"
                         )
-                    )
+
+                        def chain():
+                            return sp.check_output(
+                                ["nft", "list", "chain", *TABLE.split(), "out"],
+                                text=True,
+                            )
+
+                        before = chain()
+                        assert "w_" + next_tag in before and "w_" + tag not in before
+                        reject_stale(delayed, bootstrap)
+                        # Counters can increase under probes; compare rule selectors, not counters.
+                        after = chain()
+                        assert "w_" + next_tag in after and "w_" + tag not in after
+                        assert (
+                            sp.run(
+                                [
+                                    "nft",
+                                    "get",
+                                    "element",
+                                    *TABLE.split(),
+                                    "a_" + tag,
+                                    "{",
+                                    str(PORT),
+                                    "}",
+                                ],
+                                capture_output=True,
+                            ).returncode
+                            != 0
+                        )
                     # Even a successful stale bit update no longer participates in output.
                     nft(admission(tag))
                     time.sleep(max(0, armed + 14 - boot_elapsed()))
