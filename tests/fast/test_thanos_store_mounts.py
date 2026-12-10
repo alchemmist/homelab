@@ -27,7 +27,7 @@ def test_only_store_gateways_mount_the_shelf_read_only(phase: str) -> None:
             continue
         container = doc["spec"]["template"]["spec"]["containers"][0]
         mounts = {mount["name"]: mount for mount in container["volumeMounts"]}
-        store = container["args"][0] == "store"
+        store = name.startswith("thanos-store-")
         assert mounts["shelf"].get("readOnly", False) is store
         if store:
             assert f"--data-dir={mounts['data']['mountPath']}" in container["args"]
