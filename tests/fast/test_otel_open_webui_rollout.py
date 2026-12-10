@@ -18,6 +18,8 @@ def module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "webui_rollout", ROOT / "ansible/scripts/otel-open-webui-sdk-rollout.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result

@@ -93,7 +93,7 @@ def renewal_gate_passed(renewal: _JSON) -> bool:
     """Return True only when the pinned same-instance leaf renewal receipts passed."""
     return bool(
         renewal["sameInstanceSameExporterNativeLeafRenewalVerified"]
-        and len(cast("list[object]", renewal["backend"])) == 2
+        and len(cast("list[object]", renewal["backend"])) == RENEWAL_BACKENDS
         and all(cast("bool", x["success"]) for x in cast("list[_JSON]", renewal["backend"]))
     )
 
@@ -180,7 +180,7 @@ def reconciled_state(
         and all(
             entry in cast("list[object]", container.get("volumeMounts", [])) for entry in mounts
         )
-        and cast("int", spec.get("terminationGracePeriodSeconds", 0)) >= 7200
+        and cast("int", spec.get("terminationGracePeriodSeconds", 0)) >= GRACE_PERIOD_SECONDS
     )
 
 
@@ -263,7 +263,11 @@ def wait_sdk_rollout(kube: _Kube, receipt: _JSON, fingerprint: str) -> bool:
     return False
 
 
-def run(output: Path, *, apply: bool, switcher_receipt: Path | None = None) -> None:
+RENEWAL_BACKENDS = 2
+GRACE_PERIOD_SECONDS = 7200
+
+
+def run(output: Path, *, apply: bool) -> None:
     """Verify pinned gates, then patch (or dry-run) the vLLM deployment for the OTel SDK."""
     os.umask(0o077)
     controller = Path.home() / "Library/Application Support/homelab/otel-controller"
@@ -424,6 +428,5 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--switcher-receipt", type=Path)
     args = parser.parse_args()
-    run(args.output, apply=args.apply, switcher_receipt=args.switcher_receipt)
+    run(args.output, apply=args.apply)

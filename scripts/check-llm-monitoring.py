@@ -10,6 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "monitoring_checks", ROOT / "scripts/check-monitoring.py"
 )
+if SPEC is None or SPEC.loader is None:
+    msg = "missing script loader for scripts/check-monitoring.py"
+    raise ValueError(msg)
 MONITORING = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MONITORING)
 HOST = "socrat-0"

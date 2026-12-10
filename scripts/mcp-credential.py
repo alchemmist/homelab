@@ -13,6 +13,7 @@ FILES = {
     "umami": ".config/homelab/mcp/umami-api-key",
     "grafana-viewer": ".config/homelab/mcp/grafana-viewer-token",
 }
+CRED_MAX_BYTES = 16384
 
 
 def read_private(path: Path) -> str:
@@ -27,8 +28,8 @@ def read_private(path: Path) -> str:
         if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
             msg = "Credential must be a current-user-owned regular file with mode 0600"
             raise ValueError(msg)
-        value = stream.read(16385).strip()
-    if not value or len(value) > 16384 or "\n" in value or "\r" in value:
+        value = stream.read(CRED_MAX_BYTES + 1).strip()
+    if not value or len(value) > CRED_MAX_BYTES or "\n" in value or "\r" in value:
         msg = "Invalid credential file format"
         raise ValueError(msg)
     return value

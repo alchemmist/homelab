@@ -3,7 +3,7 @@
 from tools.public_web_dns.priority import decisions
 
 
-def test_site_loss_and_partial_application_failure():
+def test_site_loss_and_partial_application_failure() -> None:
     report = {
         "wishlist": {"moscow": True, "nl": True},
         "wiki": {"nl": True},

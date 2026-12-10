@@ -31,12 +31,13 @@ def first_choice(host: str, sites: dict[str, str]) -> dict[str, object]:
 
 
 def main() -> int:
-    """A certificate failure on the first address fails the sample even if another works."""
+    """Fail the sample when the first address fails even if another works."""
     catalog = yaml.safe_load(CATALOG.read_text())
     replicas = catalog["replicas"]
     sites = {str(ipaddress.IPv4Address(v["publicIP"])): s for s, v in replicas.items()}
     if set(sites.values()) != EXPECTED_SITES or set(replicas) != EXPECTED_SITES:
-        raise ValueError("unexpected entrance inventory")
+        msg = "unexpected entrance inventory"
+        raise ValueError(msg)
     names = questions(catalog)
     with ThreadPoolExecutor(3) as pool:
         rows = dict(

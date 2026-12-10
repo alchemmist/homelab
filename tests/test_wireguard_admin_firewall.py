@@ -67,7 +67,7 @@ class WireGuardAdminFirewallTests(unittest.TestCase):
         assert SCRIPT.index('ipt -A "$new_input_chain"') < SCRIPT.index("ipt -I INPUT 1")
 
     def test_transit_is_scoped_and_nat_is_reversible(self) -> None:
-        env = Environment()
+        env = Environment(autoescape=True)
         env.filters["quote"] = shlex.quote
         env.filters["bool"] = bool
         env.filters["dict2items"] = lambda value: [{"key": k, "value": v} for k, v in value.items()]
@@ -90,7 +90,10 @@ class WireGuardAdminFirewallTests(unittest.TestCase):
         )
         subprocess.run(["sh", "-n"], input=script, text=True, check=True)
         forward = "-s 10.250.0.7/32 -d 10.250.0.5/32 -p tcp --dport 2222"
-        reverse = "-s 10.250.0.5/32 -d 10.250.0.7/32 -p tcp --sport 2222 -m conntrack --ctstate ESTABLISHED"
+        reverse = (
+            "-s 10.250.0.5/32 -d 10.250.0.7/32 -p tcp --sport 2222"
+            " -m conntrack --ctstate ESTABLISHED"
+        )
         assert forward in script
         assert reverse in script
         assert "-j SNAT --to-source 10.250.0.1" in script
