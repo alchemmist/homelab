@@ -123,10 +123,18 @@ def test_kosm_wildcard_staging_routes_match(shared_entry_documents):
     home = resources["IngressRouteTCP", "home-kosm-sandbox"]
     service = resources["Service", "kosm-public-ingress"]
     network = resources["NetworkPolicy", "shared-entry-kosm-transport"]
-    (config,) = (
-        doc for doc in shared_entry_documents
-        if doc["kind"] == "ConfigMap" and "kosm.yaml" in doc.get("data", {})
-    )
+    deployment = resources["Deployment", "shared-entry-green"]
+    pod_spec = deployment["spec"]["template"]["spec"]
+    graph = next(volume for volume in pod_spec["volumes"] if volume["name"] == "graph")
+    config_names = [
+        item["configMap"]["name"]
+        for item in graph["projected"]["sources"]
+        if "configMap" in item
+    ]
+    assert len(config_names) == 1, "shared-entry-green graph must mount one ConfigMap"
+    config = resources["ConfigMap", config_names[0]]
+    assert config["metadata"]["namespace"] == deployment["metadata"]["namespace"]
+    assert "kosm.yaml" in config["data"], "shared-entry-green graph is missing the Kosm routes"
     tcp = yaml.safe_load(config["data"]["kosm.yaml"])["tcp"]
 
     assert home["spec"]["routes"][0]["match"] == rule
