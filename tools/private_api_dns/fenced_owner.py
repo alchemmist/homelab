@@ -7,7 +7,6 @@ import os
 from pathlib import Path
 import stat
 import secrets
-import time
 from weakref import WeakSet, finalize
 
 from .lease_clock import boot_elapsed
@@ -82,7 +81,7 @@ def initialize(root):
 class FencedOwner:
     def __init__(self, root, pins, *, anchor=None, clock=None):
         if clock is None:
-            clock = boot_elapsed if anchor is not None else time.monotonic
+            clock = boot_elapsed
         clock()  # Fail before touching either store if this platform lacks the clock.
         self._clock = clock
         self._not_before = None

@@ -237,7 +237,7 @@ def durable_unannounced_round(anchor, pins, keys):
     with tempfile.TemporaryDirectory() as work:
         root = Path(work) / "owner"
         initialize(root)
-        seed = FencedOwner(root, pins)
+        seed = FencedOwner(root, pins, clock=time.monotonic)
         try:
             seed.begin(88)
         finally:
