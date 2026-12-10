@@ -40,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DISTINCT_ID_COUNT = 2
 CHART_TARGET_MINIMUM = 58
 MISSING_BINARY_EXIT = 2
+WALL_BUDGET_EXIT = 2
 FROZEN_FILE_COUNT = 0
 """Pinned compatibility inputs minus the locally patched Homelab-owned
 modules (telegram_delivery, telegram_links, core, durable_wait, service,
@@ -461,6 +462,25 @@ def test_network_namespace_preserves_locked_tool_path(
     else:
         assert argv[:2] == ["/usr/bin/sandbox-exec", "-p"]
         assert "(deny network*)" in argv[2]
+
+
+def test_wall_budget_timeout_exits_without_traceback_or_report(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A budgeted-out suite must surface a clean failure, never a traceback."""
+    runner = _system_test_runner()
+    monkeypatch.setattr(runner, "ROOT", tmp_path)
+    monkeypatch.setattr(runner.platform, "system", lambda: "Darwin")
+    monkeypatch.setattr(sys, "argv", ["tests.py", "medium", "--isolate-network"])
+
+    def _explode(argv: object, **_kw: object) -> object:
+        raise subprocess.TimeoutExpired(str(argv), 0)
+
+    monkeypatch.setattr(runner.subprocess, "run", _explode)
+    assert runner.main() == WALL_BUDGET_EXIT
+    captured = capsys.readouterr()
+    assert "wall budget" in captured.err
+    assert not (tmp_path / "reports/tests-medium.xml").exists()
 
 
 @pytest.mark.parametrize(
