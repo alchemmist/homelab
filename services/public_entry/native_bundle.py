@@ -43,7 +43,7 @@ PINS = {
     "openhands": "c850787e45a0528cb95828399342a2149abd093227b078614aa2459697ec349a",
     "spi-triage": "86d0ec815aa0e9a11adcebeefecbd8fe9b35c4925e19900fd048abedb7a57c02",
     "grafana": "51f516e4852992cc34adabb4801a6d3ce733b2d29fc2ffdffd35ee8b11f3e5b3",
-    "rancher": "3f6c1e85fba7a24dc7ec9918de85b23a353143263be306471e10d0e9316198bc",
+    "rancher": "4ff364e20d92e5ff237b144100eefb9da034349ed6fe90ead2d4a30f82837f31",
     "grafana-mcp": "2930ef66c220f26fc85b21df95136da71512f1ee8826e0206fe4db4377e6cddf",
     "syncthing": "6f1516c31ae6e051ff1d821bdfd587e915f0f7cfe2c31fa7ab652b63e5d557e0",
     "cats": "d186471096f17ed57e9c5b656c26a9659c1e1cc24f3d59619f3e607f6ae5659c",
@@ -223,7 +223,7 @@ def bot_routes() -> "dict[str, object]":
     digest = hashlib.sha256(
         json.dumps(docs, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    if digest != "7219f6d95905ffdea7a207137576bf343429bc57311935232520be59775b5cb9":
+    if digest != "f13134a55602e42c9a1e2bcb513afc7233bc84fdfe50781c19cca07ff7955463":
         raise ValueError(DRIFT)
     graph = bot_owner.fixture(docs, yaml.safe_load(CATALOG.read_text()), strict=False)
     http = cast("dict[str, object]", graph["http"])

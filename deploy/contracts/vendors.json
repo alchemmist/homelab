@@ -238,7 +238,7 @@
       "files": {
         "Chart.yaml": "3da852d1b8b108c6d95b5485ceaa5fe2dfdfcb7ce83e075f5bfbd2f3b32a6f1b",
         "README.md": "2ac117441cdb7d59241dcdd462f447bb1b7eac3183430952c65713eb91f2b810",
-        "files/observer_membership.py": "e7a3806e41f88af5a5c5a7f7f10ecc9b30a00a1d7b18fbc6ea5b47b4d503af15",
+        "files/observer_membership.py": "fe4d7ddc17b796539724d4cd1ed0a7574a9cda5dbcaa347cb4a837a8d4d9742e",
         "files/observer_oidc.py": "cc716e7a60c68010610a07092678d7da1652af3c49f6184613f2cf819b912b01",
         "templates/_helpers.tpl": "156c1eb1f18643779370c8bb893f13ce779da5b64fe241040b5294b38d371134",
         "templates/configmap.yaml": "510dc1017dfca73e63b8e9d63a669c2d2e2759c4c06348ccb4b327c7bdf81534",
