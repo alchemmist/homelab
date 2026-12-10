@@ -715,3 +715,7 @@ The anchored pilot owner now checks the candidate generation again after success
 ### Final anchor validation through a different API backend
 
 Repeated the disposable publication trial with explicit verified TLS name and Socrat credentials: create/delete through `.1:6443`, UID/RV/generation-tested patch through `.3:6443`, anchor reads including the publication check through `.41:6443` (all `10.250.0.0/24`). Matching 83 passed; the writer reading through `.41` refused Home/83 after the last stage read advanced the anchor via `.3`. Separate reads of all three backends confirmed the same UID and generation 84, then absence after UID-preconditioned cleanup. Direct backend addresses are diagnostic controls, not proposed client endpoints. This is one sampled cross-backend sequence, not independent datastore quorum, DNS failover, or a permanent listener check.
+
+### Metadata-only contention does not authorize stale generation CAS
+
+On the generated-name trial ConfigMap, a writer prepared a conditional 84→85 patch using a read through `.41`. Before submission an independently preconditioned annotation update via `.1` changed resourceVersion but retained UID and generation 84. The original patch through `.3` was refused, with no reread-and-retry. All three authenticated backend reads still showed the same UID, the new annotation and generation 84; UID-bound cleanup and absence checks passed. This is a controlled interleaving on a disposable object, not evidence of production contention rates or an API outage.

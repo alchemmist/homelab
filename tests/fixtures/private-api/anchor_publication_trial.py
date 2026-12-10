@@ -30,10 +30,64 @@ def run(*args, body=None, backend=BACKENDS[0]):
             "--request-timeout=6s",
             *args,
         ],
+        stderr=sp.PIPE,
         input=body,
         text=True,
         timeout=9,
     )
+
+
+def metadata_only_race(anchor):
+    """Change only metadata after the writer prepares its conditional patch."""
+
+    def intervene(ops):
+        saved = ops[1]["value"]
+        annotation = {
+            "op": "add",
+            "path": "/metadata/annotations/private-api-trial",
+            "value": "observed",
+        }
+        obj = anchor.get()
+        if "annotations" not in obj["metadata"]:
+            annotation.update(
+                path="/metadata/annotations", value={"private-api-trial": "observed"}
+            )
+        changed = json.loads(
+            run(
+                "patch",
+                "cm",
+                anchor.name,
+                "--type=json",
+                "-p",
+                json.dumps([*ops[:3], annotation]),
+                "-o",
+                "json",
+                backend=BACKENDS[0],
+            )
+        )
+        assert changed["metadata"]["resourceVersion"] != saved
+        assert changed["data"] == {"generation": "84"}
+        try:
+            anchor.patch(ops)
+        except sp.CalledProcessError as exc:
+            if not any(
+                msg in exc.stderr.lower()
+                for msg in ("invalid", "conflict", "test failed")
+            ):
+                raise
+        else:
+            raise AssertionError("STALE_VERSION_ACCEPTED")
+        raise ValueError("STALE_PATCH_REFUSED")
+
+    competing = ConfigMapAnchor(
+        anchor.name, anchor.namespace, anchor.uid, anchor.get, intervene
+    )
+    try:
+        competing.advance(84, 85)
+    except ValueError as exc:
+        assert str(exc) == "STALE_PATCH_REFUSED"
+    else:
+        raise AssertionError("STALE_PATCH_CONFIRMED")
 
 
 def main():
@@ -117,11 +171,16 @@ def main():
                         assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
                     else:
                         raise AssertionError("DISPLACED_GRANT_ACCEPTED")
+                    metadata_only_race(anchor)
                     for backend in BACKENDS:
                         observed = json.loads(
                             run("get", "cm", name, "-o", "json", backend=backend)
                         )
                         assert observed["metadata"]["uid"] == uid
+                        assert (
+                            observed["metadata"]["annotations"]["private-api-trial"]
+                            == "observed"
+                        )
                         assert observed["data"] == {"generation": "84"}
             finally:
                 owner.close()
