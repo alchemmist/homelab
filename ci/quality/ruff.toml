@@ -203,6 +203,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tests/fixtures/private-api/late_kernel_vote.py" = ["INP001", "PLR0915", "T201"]
 "tests/fixtures/private-api/kernel_expiry.py" = ["B009", "INP001", "T201"]
 "tests/fixtures/private-api/selector_cas.py" = ["INP001"]
+# The regional HAProxy rotation trial is one long fail-closed rehearsal: the
+# trial() walk keeps its single reviewed stage sequence (C901/PLR0912/
+# PLR0915) and its stdout receipts are parsed by the driving tests (T201)
+# exactly like the selector_trial family.
+"tests/fixtures/private-api/regional_rotation.py" = [
+    "C901",
+    "INP001",
+    "PLR0912",
+    "PLR0915",
+    "T201",
+]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
