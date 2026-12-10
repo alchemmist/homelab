@@ -13,8 +13,18 @@ from urllib.request import ProxyHandler, build_opener
 from tools.private_api_dns.leaf_metrics import collect
 from tools.private_api_dns.unit_metrics import REGIONS
 
+FOREIGN_REGION_ACCEPTED = "FOREIGN_REGION_ACCEPTED"
+FAILED_SAMPLE_REFRESHED = "FAILED_SAMPLE_REFRESHED"
+EXPORTER_EXITED = "EXPORTER_EXITED"
+EXPORTER_UNAVAILABLE = "EXPORTER_UNAVAILABLE"
+EXPECTED_SAMPLE_COUNT = 2
+OPENER_TIMEOUT_SECONDS = 2
+EXPORTER_START_BUDGET_SECONDS = 6
+EXPORTER_STOP_TIMEOUT_SECONDS = 5
 
-def trial(root, region):
+
+def trial(root: Path, region: str) -> None:
+    """Scrape the isolated exporter and refuse foreign-region or stale samples."""
     out = root / "metrics"
     out.mkdir()
     key = root / "key"
@@ -54,9 +64,9 @@ def trial(root, region):
         if str(exc) != "UNEXPECTED_LEAF_SUBJECT":
             raise
     else:
-        raise RuntimeError("FOREIGN_REGION_ACCEPTED")
+        raise RuntimeError(FOREIGN_REGION_ACCEPTED)
     if f.read_bytes() != before or f.stat().st_mtime_ns != mtime:
-        raise RuntimeError("FAILED_SAMPLE_REFRESHED")
+        raise RuntimeError(FAILED_SAMPLE_REFRESHED)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -72,32 +82,39 @@ def trial(root, region):
         stderr=subprocess.DEVNULL,
     )
     try:
+        lines: list[str] = []
         http = build_opener(ProxyHandler({}))
-        end = time.monotonic() + 6
+        end = time.monotonic() + EXPORTER_START_BUDGET_SECONDS
         while time.monotonic() < end:
             if proc.poll() is not None:
-                raise RuntimeError("EXPORTER_EXITED")
+                raise RuntimeError(EXPORTER_EXITED)
             try:
-                with http.open(f"http://127.0.0.1:{port}/metrics", timeout=2) as r:
+                with http.open(
+                    f"http://127.0.0.1:{port}/metrics", timeout=OPENER_TIMEOUT_SECONDS
+                ) as r:
                     lines = r.read().decode().splitlines()
                     break
             except URLError:
                 time.sleep(0.1)
         else:
-            raise TimeoutError("EXPORTER_UNAVAILABLE")
+            raise TimeoutError(EXPORTER_UNAVAILABLE)
         samples = [s.split() for s in lines if s.startswith("socrat_private_api_")]
         expected = dict(s.split() for s in before.decode().splitlines())
-        assert len(samples) == len(expected) == 2
+        assert len(samples) == len(expected) == EXPECTED_SAMPLE_COUNT
         for label, value in samples:
             assert float(value) == float(expected.pop(label))
-        assert not expected and "node_textfile_scrape_error 0" in lines
+        assert not expected
+        assert "node_textfile_scrape_error 0" in lines
         assert all(word not in before for word in (b"CERTIFICATE", b"PRIVATE KEY"))
-        print(
-            f"{region}: both public expiry samples matched; foreign-region collection refused without refreshing the file"
+
+        matched = (
+            f"{region}: both public expiry samples matched; foreign-region collection "
+            "refused without refreshing the file"
         )
+        print(matched)
     finally:
         proc.terminate()
-        proc.wait(timeout=5)
+        proc.wait(timeout=EXPORTER_STOP_TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":
