@@ -305,12 +305,20 @@ def main():
                     if not displace:
                         assert owner.commit(nonce, 0, query)
                         continue
+                    floor = (root / "floor").read_bytes()
                     try:
                         owner.commit(nonce, 0, query)
                     except ValueError as exc:
                         assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
                     else:
                         raise AssertionError("DISPLACED_GRANT_ACCEPTED")
+                    assert (root / "floor").read_bytes() == floor
+                    try:
+                        owner.current()
+                    except ValueError as exc:
+                        assert str(exc) == "OWNER_CLOSED"
+                    else:
+                        raise AssertionError("DISPLACED_OWNER_STILL_OPEN")
                     metadata_only_race(anchor)
                     for backend in BACKENDS:
                         observed = json.loads(
