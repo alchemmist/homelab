@@ -1,6 +1,10 @@
-import hashlib, json
+import hashlib
+import json
+
 import pytest
-from tools.private_api_dns import recovery_exit as ex, recovery_selection as sel
+
+from tools.private_api_dns import recovery_exit as ex
+from tools.private_api_dns import recovery_selection as sel
 
 
 def test_exit_commits_only_after_attestation_then_startup_resumes(
