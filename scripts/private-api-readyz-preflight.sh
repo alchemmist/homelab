@@ -6,6 +6,18 @@ case "${1:-}" in
   *) printf 'Usage: %s home|moscow|nl\n' "$0" >&2; exit 2 ;;
 esac
 
+if (( $# != 1 && $# != 3 )); then
+  printf 'Usage: %s REGION [ANCHOR_NAMESPACE ANCHOR_NAME]\n' "$0" >&2
+  exit 2
+fi
+namespace=${2-default}
+anchor=${3-private-api-publication-trial-authz}
+label='[a-z0-9]([-a-z0-9]*[a-z0-9])?'
+if [[ ! ${namespace} =~ ^${label}$ || ! ${anchor} =~ ^${label}(\.${label})*$ || ${#namespace} -gt 63 || ${#anchor} -gt 253 ]]; then
+  printf 'Invalid anchor namespace or name\n' >&2
+  exit 2
+fi
+
 client=(kubectl --context Socrat --server=https://10.250.0.1:6443 --tls-server-name=api.socrat.alchemmist.xyz --request-timeout=5s "--as=socrat-api-readyz-${region}" --as-group=system:authenticated)
 expect_denied() {
   local answer rc=0
@@ -21,9 +33,9 @@ expect_denied list pods --all-namespaces
 expect_denied get secrets --all-namespaces
 # The disposable anchor uses a generated name in default. Check both collection
 # create and named operations; never create an anchor to test authorization.
-expect_denied create configmaps --namespace=default
+expect_denied create configmaps "--namespace=${namespace}"
 for verb in get patch update delete; do
-  expect_denied "${verb}" configmap/private-api-publication-trial-authz --namespace=default
+  expect_denied "${verb}" "configmap/${anchor}" "--namespace=${namespace}"
 done
 expect_denied create certificatesigningrequests.certificates.k8s.io
 expect_denied update certificatesigningrequests.certificates.k8s.io --subresource=approval
