@@ -1,6 +1,6 @@
 ---
 image:
-  repository: harbor.socrat.alchemmist.xyz/homelab/wishlist
+  repository: harbor.socrat.alchemmist.xyz/wishlist/wishlist
   tag: 074dec4253f569cb882d9668a92eda75dd213e9a
   digest: sha256:113ae7d06e4e1527ec3d0eef454b3d770c5c72098acc1e453ab8de85596217ed
   pullPolicy: IfNotPresent
