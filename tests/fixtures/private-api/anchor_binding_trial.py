@@ -11,8 +11,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from tools.private_api_dns.fenced_owner import FencedOwner, initialize
 from tools.private_api_dns.generation_anchor import ConfigMapAnchor
+from tools.private_api_dns.shadow import SITES
 
 CLIENT = [
     "kubectl",
@@ -345,7 +348,19 @@ def trial(work, use_token):
         )
         try:
             review(True)
-            anchor.advance(0, 1)
+            root = Path(work) / "writer-floor"
+            initialize(root)
+            pins = {
+                site: Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+                for site in SITES
+            }
+            # macOS operator fixture; this is not the Linux production clock.
+            owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+            try:
+                owner.begin(1)
+                assert owner.current() is None
+            finally:
+                owner.close()
             if use_token:
                 previous = client
                 client, _ = token_client(work, ns, name, sa, "second")
@@ -400,7 +415,20 @@ def trial(work, use_token):
                         print(
                             f"{ip}: retired last success={last_ok}, first denial={denied}s after DELETE response; successor read OK"
                         )
-                anchor.advance(1, 2)
+                owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+                try:
+                    assert owner.current() is None
+                    try:
+                        owner.begin(1)
+                    except ValueError as exc:
+                        if str(exc) != "STALE_GENERATION":
+                            raise
+                    else:
+                        raise AssertionError("ROTATION_REUSED_FLOOR")
+                    owner.begin(2)
+                    assert owner.current() is None
+                finally:
+                    owner.close()
                 # Same object name is not the same token binding. Issue a control
                 # credential against the replacement UID, not the retired one.
                 replacement, receipt2 = token_client(
