@@ -1,6 +1,9 @@
 """One disposable Socrat ConfigMap; no DNS listeners or real witness identities."""
 
 import json
+import multiprocessing as mp
+import os
+import signal
 import subprocess as sp
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -178,6 +181,55 @@ def competing_advances(anchor, previous, proposals, pins):
     return winners[0]
 
 
+def interrupted_advance(anchor, pins):
+    """Kill the writer after API success but before it can persist the new floor."""
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work) / "owner"
+        initialize(root)
+        seed = FencedOwner(root, pins, clock=lambda: 0)
+        try:
+            seed.begin(87)
+        finally:
+            seed.close()
+        original = (root / "floor").read_bytes()
+
+        def writer():
+            def applied(ops):
+                result = anchor.patch(ops)
+                assert result["metadata"]["uid"] == anchor.uid
+                assert result["data"] == {"generation": "88"}
+                os.kill(os.getpid(), signal.SIGKILL)
+
+            proxy = ConfigMapAnchor(
+                anchor.name, anchor.namespace, anchor.uid, anchor.get, applied
+            )
+            FencedOwner(root, pins, anchor=proxy, clock=lambda: 0).begin(88)
+
+        child = mp.get_context("fork").Process(target=writer)
+        child.start()
+        child.join(25)
+        if child.is_alive():
+            child.kill()
+            child.join()
+            raise TimeoutError("WRITER_DID_NOT_REACH_CRASH_POINT")
+        assert child.exitcode == -signal.SIGKILL
+        for backend in BACKENDS:
+            observed = json.loads(
+                run("get", "cm", anchor.name, "-o", "json", backend=backend)
+            )
+            assert observed["metadata"]["uid"] == anchor.uid and observed["data"] == {
+                "generation": "88"
+            }
+        try:
+            recovered = FencedOwner(root, pins, anchor=anchor, clock=lambda: 0)
+        except ValueError as exc:
+            assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
+        else:
+            recovered.close()
+            raise AssertionError("INTERRUPTED_ADVANCE_ADOPTED")
+        assert (root / "floor").read_bytes() == original
+
+
 def main():
     obj = json.loads(
         run(
@@ -272,6 +324,7 @@ def main():
                         assert observed["data"] == {"generation": "84"}
                     winner = competing_advances(anchor, 84, (85, 86), pins)
                     competing_advances(anchor, winner, (87, 87), pins)
+                    interrupted_advance(anchor, pins)
             finally:
                 owner.close()
     finally:
