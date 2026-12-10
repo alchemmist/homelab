@@ -1,4 +1,5 @@
 import pytest
+
 from tools.private_api_dns.natural_textfile_readback import observe
 
 

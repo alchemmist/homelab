@@ -3,24 +3,24 @@
 import argparse
 import base64
 import json
-from pathlib import Path
 import secrets
 import subprocess as sp
 import sys
 import tempfile
-import time
 import threading
+import time
+from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
-from kernel_expiry import PORT, nft, require_private_netns
-from late_kernel_vote import TABLE, arm, admission, window
+from kernel_expiry import PORT, dig, nft, require_private_netns
+from late_kernel_vote import TABLE, admission, arm, window
+from selector_cas import create_marker, held_transaction, reject_stale, switch
+
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.leased_source import corefile
-from tools.private_api_dns.witness_round import WitnessRound
-from tools.private_api_dns.signed_source_trial import admit_stage
 from tools.private_api_dns.shadow import NAME, SITES
-from selector_cas import create_marker, switch, held_transaction, reject_stale
-from kernel_expiry import dig
+from tools.private_api_dns.signed_source_trial import admit_stage
+from tools.private_api_dns.witness_round import WitnessRound
 from tools.private_api_dns.witness_statement import statement
 
 

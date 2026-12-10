@@ -2,14 +2,14 @@
 
 import multiprocessing as mp
 import os
-from pathlib import Path
 import signal
 import subprocess
 import time
+from pathlib import Path
 
-from tools.private_api_dns.source_guard import start_guard
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.shadow import NAME
+from tools.private_api_dns.source_guard import start_guard
 
 
 def owner(ch, port):
