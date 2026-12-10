@@ -333,6 +333,25 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # source is repo-internal, never dynamic input (S102).
 "tests/medium/test_public_dns_zone.py" = ["S102"]
 
+# The observer diagnostics boundary deliberately catches EVERY failure of
+# the wrapped reconciliation (both the transport read and the controller
+# pass) to log one bounded metadata event and never the exception text
+# (BLE001).
+"deploy/platform/rancher/public-entry/files/observer_runner.py" = ["BLE001"]
+
+# The membership refresher fails closed at three boundaries on purpose:
+# an unavailable identity read, a failed admission check inside the wiki
+# session guard, and the terminal CronJob wrap; each reports only one
+# fixed sentence and never provider detail (BLE001), and the malformed-cache
+# type gate stays RuntimeError because the test contract latches it (TRY004).
+"deploy/platform/rancher/public-entry/files/observer_membership.py" = ["BLE001", "TRY004"]
+
+# The n8n log bridge answers one fixed 502 for every event failure on
+# purpose: n8n only needs the status code and no payload detail may
+# reach the sidecar log (BLE001).
+"scripts/n8n-otel-log-bridge.py" = ["BLE001"]
+"charts/n8n/scripts/n8n-otel-log-bridge.py" = ["BLE001"]
+
 # All three paths are operator-known fixed locations inside the reviewed
 # containers or test fixtures, not attacker-controlled temp names: the
 # identity backup copies the pre-OIDC state to a known in-container path,

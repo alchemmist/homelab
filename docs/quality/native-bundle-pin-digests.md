@@ -142,3 +142,36 @@ openhands native HTTP owner render digest
 c850787e45a0528cb95828399342a2149abd093227b078614aa2459697ec349a in
 services/public_entry/native_bundle.py PINS. Owners, aliases, hosts,
 routes and services unchanged; boundary/embedding contracts pass.
+
+## observer access-controller typing pass
+
+The Rancher public-entry observer scripts (observer_runner.py, fully
+retyped to a Protocol-based controller surface, and observer_membership.py,
+docstring/comment policy restored with the TRY004 keep-RuntimeError
+contract kept) plus their wiki-runtime mirror, charts/n8n bridge and the
+socrat-bot egress probe were restored to full lint/type policy. The
+Pod/ConfigMap script bodies are the only chart deltas; every refusal
+message, stage label, fail-closed boundary and rendered object set is
+byte-identical outside those script bodies:
+
+- rancher native HTTP owner render,
+  3f6c1e85fba7a24dc7ec9918de85b23a353143263be306471e10d0e9316198bc ->
+  4ff364e20d92e5ff237b144100eefb9da034349ed6fe90ead2d4a30f82837f31
+  (native_bundle.py PINS, observer Membership scripts ConfigMap only)
+- socrat-bot owner render (bot_routes gate),
+  7219f6d95905ffdea7a207137576bf343429bc57311935232520be59775b5cb9 ->
+  f13134a55602e42c9a1e2bcb513afc7233bc84fdfe50781c19cca07ff78554630
+  (native_bundle.py bot_routes; telegram-egress-probe ConfigMap only)
+- wiki-runtime owner render admission pin,
+  20bb35f665d882e01bb67b75ac774f9c7e7e83a9f40c4bae9d6ae6529c15521b ->
+  df3fb3c1b22b6545bf14497a4a1eedc79e3999f7b9da0c14e77605cc05b85bb5
+  (routes/wiki.py; observer-membership ConfigMap only, vendors.json
+  reviewed receipt updated in the same pass)
+- n8n release render,
+  5e1f726a4757ae3697d352f5543759aef6cea32d7f8ef2b23b73f30e767043c6 ->
+  22150d817dab36ec38c2ee28d8c66607b6fc99fedfc3dd72a6591a6545fcc4d9
+  (n8n_fixture.py; n8n-otel-log-bridge ConfigMap only, chart copy
+  byte-identical to scripts/n8n-otel-log-bridge.py)
+
+Owners, aliases, hosts, routes, services and refusal codes are unchanged;
+membership/bridge/probe behavior tests pass byte-identically.

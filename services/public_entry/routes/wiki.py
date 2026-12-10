@@ -46,7 +46,7 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     ).encode()
     if (
         hashlib.sha256(payload).hexdigest()
-        != "20bb35f665d882e01bb67b75ac774f9c7e7e83a9f40c4bae9d6ae6529c15521b"
+        != "df3fb3c1b22b6545bf14497a4a1eedc79e3999f7b9da0c14e77605cc05b85bb5"
     ):
         message = "unsupported wiki owner semantics"
         raise ValueError(message)

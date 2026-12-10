@@ -28,40 +28,50 @@ ORIGIN = "https://auth.socrat.alchemmist.xyz/api/v3/"
 PRINCIPAL = "genericoidc_group://homelab-observer"
 PREFIX = "genericoidc_user://"
 OWNER = "9e33877a-3eaa-4541-98eb-8cdc10088ef6"
-# A membership reply is read whole, so anything larger is a broken or hostile
-# identity provider rather than a large deployment.
 MAX_RESPONSE_BYTES: Final = 8 * 1024 * 1024
+(
+    "A membership reply is read whole, so anything larger is a broken"
+    " or hostile identity provider rather than a large deployment."
+)
 PAGE_SIZE: Final = 100
-# Both identity providers page at most PAGE_SIZE rows, so this bounds the sweep
-# far past any real deployment while still refusing to spin forever.
 MAX_PAGES: Final = 200
-# Rancher's own collection listing page size; the identity providers use PAGE_SIZE.
+(
+    "Both identity providers page at most PAGE_SIZE rows, so this bounds"
+    " the sweep far past any real deployment while still refusing to spin forever."
+)
 NATIVE_PAGE_SIZE: Final = 100
+("Rancher's own collection listing page size; the identity providers use PAGE_SIZE.")
 REQUEST_TIMEOUT_SECONDS: Final = 5
-# The one group whose members may hold the native observer cache grant.
 OBSERVER_GROUP: Final = "homelab-observer"
-# The native provider whose UserAttributes cache this tool owns.
+("The one group whose members may hold the native observer cache grant.")
 PROVIDER: Final = "genericoidc"
+("The native provider whose UserAttributes cache this tool owns.")
 
 if TYPE_CHECKING:
-    # A document exactly as it arrives from Authentik or the native API: no field
-    # has been proven present or correctly typed yet, which is what the guards do.
     Document = dict[str, object]
-    # The two identity spaces this module resolves against each other: a group pk
-    # and name from Authentik, a subject (user uuid) as the native cache stores it.
+    (
+        "A document exactly as it arrives from Authentik or the native"
+        " API: no field has been proven present or correctly typed yet,"
+        " which is what the guards do."
+    )
     GroupPk = str
+    (
+        "The two identity spaces this module resolves against each other:"
+        " a group pk and name from Authentik, a subject (user uuid) as"
+        " the native cache stores it."
+    )
     GroupName = str
     Subject = str
-    # One native UserAttributes object and one JSON-Patch operation on it.
     Attribute = Document
     PatchOp = Document
-    # A planned write: the UserAttributes name and the patch to send it.
+    ("One native UserAttributes object and one JSON-Patch operation on it.")
     Operation = tuple[str, list[PatchOp]]
-    # The membership question this module asks of Authentik per candidate subject.
+    ("A planned write: the UserAttributes name and the patch to send it.")
     Admitted = Callable[[Subject, set[GroupName]], bool]
-    # A wiki session/token factory, and the rows read from one identity endpoint.
+    ("The membership question this module asks of Authentik per candidate subject.")
     Session = Callable[[str], Document | None]
     Rows = list[Document]
+    ("A wiki session/token factory, and the rows read from one identity endpoint.")
 
     class WikiStatement(Protocol):
         """A prepared statement narrowed to the one lookup the guard makes."""
@@ -179,8 +189,10 @@ class MembershipReader:
             except Exception:
                 message = "Membership read unavailable; no stale-access extension"
                 raise RuntimeError(message) from None
-            # Measured after the read, before anything is trusted: an over-long
-            # body must fail closed whether or not it happens to parse.
+            (
+                "Measured after the read, before anything is trusted: an"
+                " over-long body must fail closed whether or not it happens to parse."
+            )
             if len(raw) > MAX_RESPONSE_BYTES:
                 message = "Membership response bound exceeded"
                 raise RuntimeError(message)
@@ -276,9 +288,12 @@ def cached_items(
     """
     provider_cache = sub_document(sub_document(attr, "ExtraByProvider"), PROVIDER)
     if provider_cache.get("principalid") != [PREFIX + subject]:
-        # Historical orphan identities can have no live provider cache. They
-        # are not ours to adopt/repair. Never let one block unrelated viewers;
-        # a mismatched cache carrying our grant remains a fail-closed error.
+        (
+            "Historical orphan identities can have no live provider cache."
+            " They are not ours to adopt/repair. Never let one block"
+            " unrelated viewers; a mismatched cache carrying our grant"
+            " remains a fail-closed error."
+        )
         items = cache.get("Items") if isinstance(cache, dict) else None
         if not items:
             return None, None
@@ -391,7 +406,7 @@ def install_wiki_guard(store: WikiStore) -> None:
                     (issuer, user.get("id")),
                 )
                 account = statement.fetchone()
-            # Existing unlinked machine credentials are not an observer grant.
+            ("Existing unlinked machine credentials are not an observer grant.")
             if account is None:
                 return auth
             subject = account["subject"]
@@ -400,10 +415,13 @@ def install_wiki_guard(store: WikiStore) -> None:
             try:
                 return auth if reader.admitted(subject, groups) else None
             except Exception as exc:
-                # Fail closed, and stay closed: a membership read that cannot be
-                # completed is "not admitted", never "keep the old grant". Swallowed
-                # on purpose, because the alternative lets an IdP outage drop the
-                # sessions of readers who never held the observer grant at all.
+                (
+                    "Fail closed, and stay closed: a membership read that"
+                    ' cannot be completed is "not admitted", never "keep the'
+                    ' old grant". Swallowed on purpose, because the'
+                    " alternative lets an IdP outage drop the sessions of"
+                    " readers who never held the observer grant at all."
+                )
                 del exc
                 return None
 
@@ -416,7 +434,8 @@ def install_wiki_guard(store: WikiStore) -> None:
 def reconcile_rancher() -> None:
     """Bring the native observer caches in line with Authentik, then report counts."""
     reader = MembershipReader(os.environ["OBSERVER_IDP_READ_TOKEN_FILE"])
-    reader.refresh()  # Complete, validated identity snapshot BEFORE any writes.
+    ("reader.refresh() completes the validated identity snapshot before any writes.")
+    reader.refresh()
     base = (
         "https://"
         + os.environ["KUBERNETES_SERVICE_HOST"]
@@ -486,8 +505,11 @@ if __name__ == "__main__":
     try:
         reconcile_rancher()
     except Exception as exc:
-        # Reported as one fixed sentence on purpose: a provider or API detail must
-        # never reach the CronJob log, and the cause is already written in full to
-        # the standard error of the job that runs this script.
+        (
+            "Reported as one fixed sentence on purpose: a provider or API"
+            " detail must never reach the CronJob log, and the cause is"
+            " already written in full to the standard error of the job that"
+            " runs this script."
+        )
         message = "Observer membership reconciliation failed safely; inspect native state"
         raise SystemExit(message) from exc
