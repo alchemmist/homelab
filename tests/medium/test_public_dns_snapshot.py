@@ -1,10 +1,17 @@
 """Exact wire-view controls for the public authority observation (no DNS in CI)."""
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+
+    class RenderZone(Protocol):
+        """The typed seam used by the legacy SOA identity comparison."""
+
+        def __call__(self, serial: int, *, home_up: bool, vps_up: bool) -> str:
+            """Render the zone for the legacy SOA identity comparison."""
+
+
 from types import SimpleNamespace
 from typing import cast
 
@@ -166,7 +173,7 @@ def test_soa_identity_matches_legacy_zone_renderer() -> None:
     from pathlib import Path
 
     render = cast(
-        "Callable[[int, bool, bool], str]",
+        "RenderZone",
         runpy.run_path(
             str(Path(__file__).resolve().parents[2] / "ansible/scripts/public_dns_zone.py")
         )["render"],
@@ -174,7 +181,7 @@ def test_soa_identity_matches_legacy_zone_renderer() -> None:
 
     home_up = True
     vps_up = True
-    zone = render(123, home_up, vps_up)
+    zone = render(123, home_up=home_up, vps_up=vps_up)
     (soa,) = [line.split() for line in zone.splitlines() if line.startswith("@ IN SOA ")]
     assert soa[3:5] == ["ns1.alchemmist.xyz.", "hostmaster.alchemmist.xyz."]
 
