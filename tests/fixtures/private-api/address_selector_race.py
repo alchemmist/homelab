@@ -15,6 +15,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
@@ -89,7 +90,7 @@ def signed_step(
     site, step, previous, directory, keys, link, before, delayed, single=False
 ):
     """Disposable child manager, with synthetic regional signers and real loopback stage readback."""
-    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    pins = {w: key.public_key().public_bytes(serialization.Encoding.Raw, serialization.PublicFormat.Raw) for w, key in keys.items()}
     generation = 83 + step
     if step:
         try:
@@ -149,7 +150,7 @@ def signed_step(
             return
         raise RuntimeError("SINGLE_WITNESS_ADMITTED")
     try:
-        finish(stage_port + 3, readback)
+        finish(stage_port + 8, readback)
     except ValueError as exc:
         if str(exc) != "NO_STAGED_QUORUM":
             raise
@@ -347,14 +348,18 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
         procs = []
         counts = dict.fromkeys(ENDS, 0)
         try:
-            sequence = ("home", "moscow", "home") if signed else ("home", "moscow", "nl", "home")
+            sequence = ("home", "moscow", "home") if cancel_first else ("home", "moscow", "nl", "home")
             for site in dict.fromkeys(sequence):
                 ip = ENDS[site]
                 cfg = Path(work) / site
                 config = corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
                 if signed:
-                    for step, staged in enumerate(("home", "moscow", "home")):
-                        stage_port = PORT + step + 1 + (0 if staged == site else 3)
+                    sites = list(dict.fromkeys(sequence))
+                    for step, staged in enumerate(sequence):
+                        wrong_site = sites[(sites.index(staged) + 1) % len(sites)]
+                        if site not in (staged, wrong_site):
+                            continue
+                        stage_port = PORT + step + 1 + (0 if staged == site else 8)
                         config += f'''{NAME}:{stage_port} {{
  bind 127.0.0.1
  hosts {{
