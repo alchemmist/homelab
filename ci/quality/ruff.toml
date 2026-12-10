@@ -230,6 +230,18 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "PLR0915",
     "T201",
 ]
+# The HTTP pool handoff driver runs both transports through one reviewed
+# fail-closed stage sequence: main() keeps the pooled transport walk whole
+# (C901/PLR0915), the get()/command() closures are consumed inside the same
+# client iteration that binds the pooled process (B023), and stdout lines
+# are the receipts the driving tests parse (T201).
+"tests/fixtures/private-api/http_pool_handoff.py" = [
+    "B023",
+    "C901",
+    "INP001",
+    "PLR0915",
+    "T201",
+]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
