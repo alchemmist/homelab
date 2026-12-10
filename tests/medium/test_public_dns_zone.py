@@ -340,7 +340,7 @@ def test_kosm_wildcard_probes_api_canary(monkeypatch):
     assert attempted == [
         ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["home"]),
         ("kosm.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
-        (priority.KOSM_SUFFIX_CANARY, priority.SITES["moscow"]),
+        ("canary.apps.socrat.alchemmist.xyz", priority.SITES["moscow"]),
     ]
 
 

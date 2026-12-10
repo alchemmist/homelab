@@ -159,7 +159,7 @@ def test_kosm_wildcard_staging_routes_match(shared_entry_documents):
 
     expression = rule.removeprefix("HostSNIRegexp(`").removesuffix("`)")
     assert re.fullmatch(expression, "hello.apps.socrat.alchemmist.xyz")
-    assert re.fullmatch(expression, "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz")
+    assert re.fullmatch(expression, "canary.apps.socrat.alchemmist.xyz")
     assert not re.fullmatch(expression, "nested.hello.apps.socrat.alchemmist.xyz")
     assert not re.fullmatch(expression, "hello.socrat.alchemmist.xyz")
 

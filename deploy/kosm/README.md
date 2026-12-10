@@ -97,7 +97,8 @@ Harbor credential.
    API to become ready and for `Certificate/kosm-wildcard-tls` to report
    `Ready=True`. On reactivation, also confirm Argo recreated
    `Ingress/kosm-public-api` in `kosm-test`.
-3. Check both reserved HTTPS names on each eligible entrance using its
+3. Check `kosm.apps.socrat.alchemmist.xyz` and
+   `canary.apps.socrat.alchemmist.xyz` on each eligible entrance using its
    fixed IP and the hostname as TLS SNI. Both health probes must return
    `204`. Stage the test app for the full preflight and require
    `hello.apps.socrat.alchemmist.xyz` to return its own response. Check an
