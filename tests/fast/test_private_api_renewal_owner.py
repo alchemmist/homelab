@@ -1,5 +1,6 @@
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from tools.private_api_dns.renewal_owner import RenewalOwner
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_statement import statement

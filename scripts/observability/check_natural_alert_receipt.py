@@ -4,7 +4,6 @@ import json
 import secrets
 import subprocess
 
-
 # Ephemeral salted copy handles stay in the operator process. Do not log them.
 SPI = """
 WITH recent AS MATERIALIZED (SELECT episode,max(created) created FROM jobs

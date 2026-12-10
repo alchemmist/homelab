@@ -10,6 +10,7 @@ import time
 from pathlib import Path
 
 from kernel_expiry import PORT, dig, nft, require_private_netns
+
 from tools.private_api_dns.leased_source import corefile
 
 TABLE = "inet private_api_trial"
