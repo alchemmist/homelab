@@ -49,7 +49,7 @@
 - name: Verify the API is reachable through WireGuard
   ansible.builtin.wait_for:
     host: "{{ k3s_worker_server | urlsplit('hostname') }}"
-    port: 6443
+    port: "{{ k3s_worker_server | urlsplit('port') | default(443, true) }}"
     timeout: 30
 
 - name: Install worker networking and storage utilities
