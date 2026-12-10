@@ -691,3 +691,7 @@ An open-file-description lock and in-memory lease are inherited by `fork`. The f
 ### Idle Python fork no longer pins the local writer lock
 
 A single Python after-fork hook closes the child copies of live fenced-owner descriptors, without an explicit flock unlock. In a bounded test the forked child stayed alive and never invoked the owner API. The parent still excluded a contender, then closed its owner; before releasing the idle child, a successor acquired the same state directory with no grant, refused 83 and began 84. The prior inherited-API test and all 26 focused tests passed. This covers the serialized Python fork path, not native forks bypassing Python callbacks, separately duplicated descriptors, or production failover timing.
+
+### Abandoned local owner cannot leak its writer descriptor after collection
+
+The fork registry intentionally keeps weak references; losing the last owner reference previously left its raw directory fd locked until process exit. Explicit close and object collection now use the same one-shot descriptor finalizer. Two local tests collected an unclosed owner and an explicitly closed owner with a successor already holding the lock. In both paths the successor excluded a third contender, inherited no lease, refused 83 and began 84. All 28 focused tests passed. Explicit close remains the deterministic handoff; collection timing is not a failover deadline.
