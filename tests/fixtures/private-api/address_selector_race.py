@@ -1,13 +1,16 @@
 """One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
 
+import multiprocessing as mp
 import secrets
 import socket
 import struct
 import subprocess as sp
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
 from renewal_wire import QUESTION
@@ -18,7 +21,7 @@ from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
-from tools.private_api_dns.witness_round import WitnessRound
+from tools.private_api_dns.witness_round import WitnessRound, statement
 
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
 
@@ -67,12 +70,44 @@ def start_bound_round(previous, directory, epoch, generation, pins, clock, apply
     round_ = WitnessRound(generation, pins, clock)
 
     def finish(port, query):
-        batch = signed_batch(round_, port, query, directory, epoch, previous, target, clock)
+        batch = signed_batch(
+            round_, port, query, directory, epoch, previous, target, clock
+        )
         if not 0 <= clock() - start < 60:
             raise ValueError("PREARM_WINDOW_EXPIRED")
         return batch
 
     return round_.nonce, round_.record, finish
+
+
+def signed_step(site, step, previous, directory, keys, link):
+    """Disposable child manager, with synthetic regional signers and stage adapter."""
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    generation = 83 + step
+    if step:
+        try:
+            reserve_mark(directory, generation - 1)
+        except FileExistsError:
+            pass
+        else:
+            raise RuntimeError("PREDECESSOR_MARK_REUSED")
+    nonce, record, finish = start_bound_round(
+        previous, directory, generation, generation, pins, time.monotonic, nft
+    )
+    ready = {s: s == site for s in SITES}
+    for witness in ("home", "moscow"):
+        record(
+            witness,
+            ready,
+            keys[witness].sign(statement(witness, generation, nonce, ready)),
+        )
+
+    def stage(_, kind):
+        return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
+
+    batch = finish(PORT, stage)
+    nft(batch)
+    link.send(batch.split("create set " + TABLE + " owner_", 1)[1][:16])
 
 
 def held_query(s):
@@ -91,7 +126,7 @@ def held_query(s):
     return read(struct.unpack("!H", read(2))[0])
 
 
-def main():
+def main(*, signed=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -117,13 +152,36 @@ def main():
             from itertools import count
 
             epochs = count(1)
+            keys = {w: Ed25519PrivateKey.generate() for w in SITES} if signed else {}
             with (
                 socket.socket(type=socket.SOCK_STREAM) as held,
                 socket.socket(type=socket.SOCK_DGRAM) as udp,
             ):
                 for step, site in enumerate(("home", "moscow", "home")):
                     tag = secrets.token_hex(8)
-                    nft(window(tag, 30) + "\n" + select(prev, tag, site, next(epochs)))
+                    if signed:
+                        ctx = mp.get_context("fork")
+                        with ExitStack() as stack:
+                            recv, send = ctx.Pipe(False)
+                            stack.callback(recv.close)
+                            stack.callback(send.close)
+                            child = ctx.Process(
+                                target=signed_step,
+                                args=(site, step, prev, Path(work), keys, send),
+                            )
+                            child.start()
+                            child.join(8)
+                            if child.is_alive():
+                                child.kill()
+                                child.join()
+                            assert child.exitcode == 0 and recv.poll(1)
+                            tag = recv.recv()
+                    else:
+                        nft(
+                            window(tag, 30)
+                            + "\n"
+                            + select(prev, tag, site, next(epochs))
+                        )
                     prev = tag
                     assert dig(PORT, expected=SITES[site]) and dig(
                         PORT, True, expected=SITES[site]
@@ -156,6 +214,8 @@ def main():
                 "Home -> Moscow -> Home: old TCP and UDP flows denied on return; fresh flows served Home",
                 flush=True,
             )
+            if signed:
+                return
             for _ in range(12):
                 tags = [secrets.token_hex(8) for _ in ENDS]
                 nft("\n".join(window(t, 30) for t in tags))
@@ -187,4 +247,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--signed-restart", action="store_true")
+    main(signed=parser.parse_args().signed_restart)
