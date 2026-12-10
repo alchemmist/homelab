@@ -1,4 +1,4 @@
-"""Compare actual frontend Helm inputs, not three copies of expected answers."""
+"""Compare the rendered Argo CD frontend routes against the entrance catalog."""
 
 import re
 import subprocess
@@ -9,6 +9,17 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 CATALOG = ROOT / "deploy/public-web/entrances.yaml"
+
+
+@pytest.fixture(scope="module")
+def shared_entry_documents():
+    """Render the Kustomize source of the shared-entry Argo CD Application."""
+    app_path = ROOT / "deploy/argocd/apps/shared-entry-private.yaml"
+    source = yaml.safe_load(app_path.read_text())["spec"]["source"]
+    rendered = subprocess.check_output(
+        ["kubectl", "kustomize", str(ROOT / source["path"])], text=True
+    )
+    return [doc for doc in yaml.safe_load_all(rendered) if doc]
 
 
 def frontend(
@@ -66,7 +77,7 @@ def check(site: str, rule: str, names: "set[str]") -> None:
     )
 
 
-def test_rendered_entrance_parity() -> None:
+def test_rendered_entrance_parity(shared_entry_documents) -> None:
     """All managed web entrances must serve the same host set across frontends."""
     catalog = yaml.safe_load(CATALOG.read_text())
     names = {
@@ -77,11 +88,11 @@ def test_rendered_entrance_parity() -> None:
     }
     assert names, "Public entrance catalog has no managed web hosts"
 
-    home = next(
-        yaml.safe_load_all(
-            (CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text()
-        )
-    )["spec"]
+    (home_route,) = (
+        doc for doc in shared_entry_documents
+        if doc["kind"] == "IngressRouteTCP" and doc["metadata"]["name"] == "home-local-web"
+    )
+    home = home_route["spec"]
     assert home["tls"] == {"passthrough": True}
     assert home["entryPoints"] == ["sharedweb"]
     assert home["routes"][0]["services"] == [
@@ -104,13 +115,19 @@ def test_rendered_entrance_parity() -> None:
         )
 
 
-def test_kosm_wildcard_staging_routes_match():
+def test_kosm_wildcard_staging_routes_match(shared_entry_documents):
     """The staged listeners accept exactly the same one-label Kosm suffix."""
     catalog = yaml.safe_load(CATALOG.read_text())
     rule = catalog["kosmWildcardSNIRule"]
-    stage = CATALOG.parent / "kosm-stage"
-    home, service, network = yaml.safe_load_all((stage / "transport.yaml").read_text())
-    tcp = yaml.safe_load((stage / "routes.yaml").read_text())["tcp"]
+    resources = {(doc["kind"], doc["metadata"]["name"]): doc for doc in shared_entry_documents}
+    home = resources["IngressRouteTCP", "home-kosm-sandbox"]
+    service = resources["Service", "kosm-public-ingress"]
+    network = resources["NetworkPolicy", "shared-entry-kosm-transport"]
+    (config,) = (
+        doc for doc in shared_entry_documents
+        if doc["kind"] == "ConfigMap" and "kosm.yaml" in doc.get("data", {})
+    )
+    tcp = yaml.safe_load(config["data"]["kosm.yaml"])["tcp"]
 
     assert home["spec"]["routes"][0]["match"] == rule
     assert tcp["routers"]["kosm-sandbox"]["rule"] == rule
