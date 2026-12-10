@@ -1069,7 +1069,7 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # the process via timeout+dnsmasq with the literal reviewed flag list, so
 # S603/S606/S607 stay per-file. The file lives in the tools/private_api_dns
 # namespace package on purpose (INP001), same as lease.py and shadow.py.
-"tools/private_api_dns/leased_source.py" = ["INP001", "S603", "S606", "S607"]
+"tools/private_api_dns/leased_source.py" = ["B009", "INP001", "S603", "S606", "S607"]
 
 # Same reviewed boundary as leased_source.py in this namespace-package
 # family: INP001 for the tools/private_api_dns layout, T201 for the stderr

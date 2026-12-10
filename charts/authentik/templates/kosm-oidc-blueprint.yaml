@@ -1,0 +1,9 @@
+{{- if has "authentik-kosm-oidc" .Values.blueprints.configMaps }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: authentik-kosm-oidc
+data:
+  kosm-oidc.yaml: |
+{{ .Files.Get "files/kosm-oidc.yaml" | indent 4 }}
+{{- end }}

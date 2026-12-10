@@ -211,6 +211,28 @@ def test_fresh_anonymous_fixed_peer(
     assert path_verdict(host, checks.PATHS[host]) == want
 
 
+@pytest.mark.parametrize(
+    ("path", "frame", "want"),
+    [
+        ("/healthz", b"\n204 ", "matched"),
+        ("/healthz", b"unexpected\n204 ", "unexpected-application-response"),
+        ("/unreviewed", b"\n204 ", "unexpected-application-response"),
+    ],
+)
+def test_kosm_health_contract(
+    monkeypatch: pytest.MonkeyPatch, path: str, frame: bytes, want: str
+) -> None:
+    """Require a reviewed path and an exact response from the pinned HTTPS peer."""
+    host = "kosm.apps.socrat.alchemmist.xyz"
+
+    def run(args: Argv, **_process_options: object) -> Completed:
+        assert_anonymous_read(args, host)
+        return completed(args, frame)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert path_verdict(host, path) == want
+
+
 def test_no_dns_derived_connection_or_partial_acceptance() -> None:
     routes = {FIXED_PEER: "matched", "192.0.2.2": "tls-handshake-failed"}
     good = {"A": [FIXED_PEER], "AAAA": []}

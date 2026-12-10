@@ -172,6 +172,36 @@ class EdgeCrdTests(unittest.TestCase):
         assert container["readinessProbe"]["httpGet"]["port"] == "health"
         assert container["livenessProbe"]["httpGet"]["port"] == "health"
 
+    def test_staged_reader_probes_the_configured_controller_listener(self) -> None:
+        output = subprocess.check_output(
+            [
+                "helm",
+                "template",
+                "traefik-edge",
+                str(ROOT / "charts/traefik-edge"),
+                "-f",
+                str(ROOT / "deploy/public-web/entrances.yaml"),
+                "--set",
+                "nlLoopback.enabled=true,nlPublicTCP.stage=true,nlPublicTCP.stageReader=true",
+                "--set",
+                "healthPort=19123",
+            ],
+            text=True,
+        )
+        pods = {
+            doc["metadata"]["name"]: doc["spec"]["template"]["spec"]["containers"][0]
+            for doc in yaml.safe_load_all(output)
+            if doc and doc["kind"] == "Deployment"
+        }
+        reader = pods["nl-staged-reader"]
+        check = reader["readinessProbe"]["exec"]["command"][-1]
+        controller_address = "127.0.0.1:19123"
+        reader_address = "127.0.0.1:19447"
+        assert f"--entrypoints.health.address={controller_address}/tcp" in pods["traefik-edge"]["args"]
+        assert f"--entrypoints.health.address={reader_address}/tcp" in reader["args"]
+        urls = [word for word in check.split() if word.startswith("http://")]
+        assert urls == [f"http://{controller_address}/ping", f"http://{reader_address}/ping"]
+
     def test_provider_is_namespace_and_label_scoped(self) -> None:
         d = cast("DeploymentDoc", next(d for d in self.resources if d["kind"] == "Deployment"))
         args = d["spec"]["template"]["spec"]["containers"][0]["args"]

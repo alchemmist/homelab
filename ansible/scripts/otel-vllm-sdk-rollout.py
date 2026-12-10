@@ -25,7 +25,8 @@ if SPEC is None or SPEC.loader is None:
     raise RuntimeError(msg)
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
-ENDPOINT = "https://10.250.0.3:44318/v1/traces"
+OTLP_BASE = "https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318"
+ENDPOINT = OTLP_BASE + "/v1/traces"
 
 type _JSON = dict[str, object]
 
@@ -60,7 +61,7 @@ def sdk_environment() -> dict[str, str]:
         "HOMELAB_VLLM_TRACE_ENDPOINT": ENDPOINT,
         "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL": "http/protobuf",
         "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
-        "OTEL_EXPORTER_OTLP_ENDPOINT": "https://10.250.0.3:44318",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": OTLP_BASE,
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": ENDPOINT,
         "OTEL_EXPORTER_OTLP_CERTIFICATE": "/etc/otel-client/ca.crt",
         "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE": "/etc/otel-client/tls.crt",

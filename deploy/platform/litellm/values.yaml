@@ -19,6 +19,9 @@ envVars:
 environmentSecrets:
   - litellm-env
 extraEnvVars:
+  # Transport only; does not enable the SDK callback.
+  - name: OTEL_EXPORTER_OTLP_ENDPOINT
+    value: https://otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318
   - name: COORDINATION_REDIS_URL
     valueFrom: {secretKeyRef: {name: redis-common-litellm, key: url}}
   - name: VENICE_BRIDGE_API_KEY

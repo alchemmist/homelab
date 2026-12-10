@@ -11,6 +11,7 @@
         mode: "0700"
 
 - name: Maintain private native OTLP HTTP traces without restarting existing owners
+  tags: [application_ingress]
   hosts: socrat-1
   gather_facts: false
   become: true
@@ -42,10 +43,26 @@
         path: /var/lib/homelab-otel/application-ingress-queue
         state: directory
         mode: "0700"
+    - name: Verify the gateway Service address resolves through cluster DNS from the host
+      ansible.builtin.command:
+        argv: [dig, +time=2, +tries=1, +short, "@10.43.0.10",
+               otel-trace-gateway.cattle-monitoring-system.svc.cluster.local, A]
+      register: application_gateway_dns
+      changed_when: false
+      failed_when: >-
+        application_gateway_dns.rc != 0 or not
+        (application_gateway_dns.stdout_lines | select('match', '^10[.]250[.]0[.][0-9]+$') | list)
+    - name: Install DNS configuration private to the receiver service
+      ansible.builtin.copy:
+        src: ../../deploy/monitoring/otel/application-ingress-resolv.conf
+        dest: /etc/homelab-otel/application-ingress-resolv.conf
+        mode: "0644"
+      register: application_ingress_resolver
     - name: Maintain client-mTLS HTTP-only traces with privacy before durable queueing
       ansible.builtin.copy:
         src: ../../deploy/monitoring/otel/application-ingress.yaml
         dest: /etc/homelab-otel/application-ingress.yaml
+        backup: true
         mode: "0600"
       register: application_ingress_configuration
     - name: Validate the configuration using the unchanged stock Collector
@@ -61,6 +78,7 @@
       ansible.builtin.copy:
         src: ../../deploy/monitoring/otel/homelab-otel-application-ingress.service
         dest: /etc/systemd/system/homelab-otel-application-ingress.service
+        backup: true
         mode: "0644"
       register: application_ingress_unit
     - name: Start only the new receiver; never restart metrics, logs or global tail sampling
@@ -70,7 +88,7 @@
         daemon_reload: "{{ application_ingress_unit.changed }}"
         state: >-
           {{ 'restarted' if application_ingress_configuration.changed or
-          application_ingress_unit.changed else 'started' }}
+          application_ingress_unit.changed or application_ingress_resolver.changed else 'started' }}
     - name: Wait for the new loopback-only native health endpoint
       ansible.builtin.wait_for:
         host: 127.0.0.1

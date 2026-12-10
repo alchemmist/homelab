@@ -1,0 +1,36 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - upstream/install-remote
+  - ../kosm-buildkit
+  - builder.yaml
+  - secret-creators.yaml
+  - secret-reader.yaml
+  - secret-deleter.yaml
+images:
+  - name: harbor.socrat.alchemmist.xyz/kosm/controller
+    digest: sha256:3cea1445fff5188326b57008558e8077a10ce0594cc665957631a3d6b9676333
+  - name: harbor.socrat.alchemmist.xyz/kosm/api
+    digest: sha256:9032ec0dc43c14a78efdcf409b25e3cc19d95c21e2863d6811191a492a7c07e9
+patches:
+  - target:
+      kind: Deployment
+      namespace: kosm-test
+      name: kosm-api
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+  - target:
+      kind: Ingress
+      namespace: kosm-test
+      name: kosm-api
+    patch: |-
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata:
+        name: kosm-api
+        namespace: kosm-test
+      $patch: delete
+...
