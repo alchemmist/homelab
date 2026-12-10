@@ -12,6 +12,11 @@ MAX_LEASE_AGE_SECONDS = 10
 INVALID_LEASE_CONFIGURATION = "invalid lease configuration"
 
 
+def _as_seconds(value: object) -> float:
+    """Narrow one observed JSON scalar through float(), raising as documented."""
+    return float(cast("float | str | bytes", value))
+
+
 class HealthLease:
     """Callable health gate: True only while a fresh matching affirmative lease exists."""
 
@@ -35,7 +40,7 @@ class HealthLease:
         """Return True only while the observed lease is fresh, matching and affirmative."""
         try:
             lease = cast("dict[str, object]", json.loads(self.path.read_bytes()))
-            age = self.clock() - float(lease["observed_at"])  # type: ignore[arg-type]
+            age = self.clock() - _as_seconds(lease["observed_at"])
             return (
                 lease["run_id"] == self.run_id
                 and lease["healthy"] is True

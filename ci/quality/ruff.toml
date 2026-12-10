@@ -320,6 +320,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # (PLR0915) from sample refusal through the isolated exporter scrape and
 # prints its single matched report (T201).
 "tests/fixtures/private-api/regional_leaf_export.py" = ["PLR0915", "T201"]
+
+# The thanos warm-source Client Protocol keeps the exact S3 wire keyword
+# names (Bucket/Key/IfMatch) because boto3 matches them positionally by
+# name; renaming them would diverge from the reviewed conditional GET.
+"scripts/thanos_migration/source.py" = ["N803"]
+
+# The regional-listener template test renders the reviewed raw haproxy
+# configuration: no markup passes through jinja, so autoescape stays off.
+"tests/fast/test_private_api_regional_listener.py" = ["S701"]
 # The resolver-recovery driver keeps its one reviewed netns rehearsal in
 # main() (C901/PLR0915), prints each observed round as the parsed
 # receipt (T201), and the fixture package layout is reviewed.

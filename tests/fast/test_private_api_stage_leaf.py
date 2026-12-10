@@ -11,8 +11,6 @@ from tools.private_api_dns import stage_leaf
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pytest import MonkeyPatch  # noqa: PT013 - annotation-only import
-
 
 READINESS_FAILED = "READINESS_FAILED"
 
@@ -23,7 +21,7 @@ def digest(data: bytes) -> str:
 
 
 def test_switch_requires_exact_preimage_and_readiness(
-    tmp_path: Path, monkeypatch: "MonkeyPatch"
+    tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
 ) -> None:
     leaf = tmp_path / "candidate.crt"
     key = tmp_path / "candidate.key"

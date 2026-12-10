@@ -40,9 +40,9 @@ class Client(Protocol):
     def get_object(
         self,
         *,
-        Bucket: str,  # noqa: N803 - S3 wire names
-        Key: str,  # noqa: N803 - S3 wire names
-        IfMatch: str,  # noqa: N803 - S3 wire names
+        Bucket: str,
+        Key: str,
+        IfMatch: str
     ) -> "dict[str, object]":
         """Fetch the object on the exact reviewed version."""
         ...

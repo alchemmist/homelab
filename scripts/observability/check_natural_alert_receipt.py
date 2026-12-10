@@ -1,11 +1,13 @@
-"""Read-only evidence: join a recent natural SPI receipt to applied Telegram copies."""
+"""Read-only evidence: join a recent natural SPI receipt to applied Telegram copies.
+
+Ephemeral salted copy handles stay in the operator process and are never logged.
+"""
 
 import json
 import secrets
 import subprocess as sp
 from typing import cast
 
-# Ephemeral salted copy handles stay in the operator process. Do not log them.
 SPI = """
 WITH recent AS MATERIALIZED (SELECT episode,max(created) created FROM jobs
  WHERE created > extract(epoch FROM now()-interval '48 hours') GROUP BY episode

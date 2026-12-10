@@ -3,11 +3,15 @@
 import hashlib
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 from tools.private_api_dns import recovery_exit as ex
 from tools.private_api_dns import recovery_selection as sel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
 
 
 def digest(data: bytes) -> str:
@@ -35,9 +39,11 @@ def test_exit_commits_only_after_attestation_then_startup_resumes(
     monkeypatch.setattr(ex, "check", lambda *_args: None)
     monkeypatch.setattr(sel, "check", lambda *_args: None)
 
-    def promote(observe: object) -> str:
+    def promote(
+        observe: "Callable[[str, Path, str, str], Mapping[str, object] | None]",
+    ) -> str:
         """Promote through the witness seam with the given observe callable."""
-        return ex.promote(root, "home", digest(raw), digest(new), observe)  # type: ignore[arg-type]
+        return ex.promote(root, "home", digest(raw), digest(new), observe)
 
     with pytest.raises(ValueError, match="NOT_ATTESTED"):
         promote(lambda *_args: None)

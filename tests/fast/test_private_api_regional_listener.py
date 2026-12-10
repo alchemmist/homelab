@@ -13,7 +13,7 @@ TEMPLATE = (
 
 def render(**variables: str) -> str:
     """Use strict undefined handling to exercise the exact inventory allowlists."""
-    env = Environment(autoescape=False, undefined=StrictUndefined)  # noqa: S701 - haproxy cfg
+    env = Environment(autoescape=False, undefined=StrictUndefined)
     env.filters["mandatory"] = str
     return env.from_string(TEMPLATE.read_text()).render(**variables)
 
