@@ -26,6 +26,11 @@ The play refuses an unexpected renderer or cohort, fetches and validates the who
 
 ## Publish the Kosm ACME challenge
 
+For the complete operator sequence, run the
+[activation command](../../deploy/kosm/README.md#commission-the-shared-wildcard).
+The sections below describe the same DNS stages for manual recovery.
+
+
 The public CoreDNS writers forward only
 `_acme-challenge.apps.socrat.alchemmist.xyz` to the internal `kosm-acme-dns`
 authority. The parent zone keeps its existing public nameservers. The internal

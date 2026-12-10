@@ -86,6 +86,22 @@ Harbor credential.
 
 ### Commission the shared wildcard
 
+After the activation PR merges, run the rollout from the Homelab root with an
+authorized Socrat kubeconfig and the configured Ansible inventory. Set up
+`kosm-acme-update` first and deploy the Kosm release that reserves `canary`.
+For a sudo password prompt once at startup, run:
+
+```sh
+uv run --locked python -m tools.public_web_dns.activate_kosm --ask-become-pass
+```
+
+Omit `--ask-become-pass` if Ansible already has sudo access. The command
+checks readiness, applies CoreDNS on one writer at a time, waits for the
+wildcard certificate, verifies both reserved hosts on every entrance, then
+publishes and verifies DNS. It stops at the first failed stage. Use the
+steps below to locate the failure before rerunning.
+
+
 1. Create the `kosm-acme-update` Secret once in `kosm-test`. The
    TSIG key authorizes only TXT updates at the Kosm challenge name.
    Generate it directly into the Secret using an authorized cluster context.
