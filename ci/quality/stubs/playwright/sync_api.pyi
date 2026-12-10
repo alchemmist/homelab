@@ -82,6 +82,9 @@ class APIRequestResponse:
 class APIRequest:
     def get(self, url: str, **kwargs: object) -> APIRequestResponse: ...
     def post(self, url: str, **kwargs: object) -> APIRequestResponse: ...
+    def fetch(
+        self, url: str, *, method: str = ..., data: object = ..., **kwargs: object
+    ) -> APIRequestResponse: ...
 
 class BrowserContext:
     request: APIRequest
