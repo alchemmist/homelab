@@ -7,6 +7,7 @@ import os
 import subprocess as sp
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
@@ -52,13 +53,24 @@ def delete(path, receipt):
     )
 
 
-def token_client(work, ns, name):
-    sa = create(
+def create_account(ns, name):
+    return create(
         {
             "apiVersion": "v1",
             "kind": "ServiceAccount",
             "metadata": {"name": name, "namespace": ns},
             "automountServiceAccountToken": False,
+        }
+    )
+
+
+def token_client(work, ns, name, sa, slot, *, marker_name=None):
+    marker = create(
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "type": "Opaque",
+            "metadata": {"name": marker_name or name + "-" + slot, "namespace": ns},
         }
     )
     ca = sp.check_output(
@@ -75,11 +87,22 @@ def token_client(work, ns, name):
         timeout=9,
     )
     token = sp.check_output(
-        [*CLIENT, "-n", ns, "create", "token", name, "--duration=10m"],
+        [
+            *CLIENT,
+            "-n",
+            ns,
+            "create",
+            "token",
+            name,
+            "--duration=10m",
+            "--bound-object-kind=Secret",
+            f"--bound-object-name={marker['name']}",
+            f"--bound-object-uid={marker['uid']}",
+        ],
         text=True,
         timeout=9,
     ).strip()
-    config = Path(work) / "kubeconfig"
+    config = Path(work) / slot
     with open(
         config, "x", opener=lambda path, flags: os.open(path, flags, 0o600)
     ) as stream:
@@ -113,14 +136,19 @@ def token_client(work, ns, name):
             stream,
         )
     client = ["kubectl", "--kubeconfig", str(config), "--request-timeout=6s"]
+    require_identity(client, ns, name, sa["uid"])
+    return client, marker
+
+
+def require_identity(client, ns, name, uid):
     identity = json.loads(
         sp.check_output([*client, "auth", "whoami", "-o", "json"], timeout=9)
     )["status"]["userInfo"]
-    assert (
-        identity["username"] == f"system:serviceaccount:{ns}:{name}"
-        and identity["uid"] == sa["uid"]
-    )
-    return client
+    if (identity.get("username"), identity.get("uid")) != (
+        f"system:serviceaccount:{ns}:{name}",
+        uid,
+    ):
+        raise ValueError("WRITER_IDENTITY_DRIFT")
 
 
 def main():
@@ -162,7 +190,9 @@ def trial(work, use_token):
         ]
 
         if use_token:
-            client = token_client(work, ns, name)
+            sa = create_account(ns, name)
+            approved_uid = sa["uid"]
+            client, marker = token_client(work, ns, name, sa, "first")
 
         def review(bound):
             for verb, obj in [
@@ -206,6 +236,8 @@ def trial(work, use_token):
             )
 
         def patch(ops):
+            if use_token:
+                require_identity(client, ns, name, approved_uid)
             return json.loads(
                 sp.check_output(
                     [
@@ -243,8 +275,130 @@ def trial(work, use_token):
         try:
             review(True)
             anchor.advance(0, 1)
+            if use_token:
+                previous = client
+                client, _ = token_client(work, ns, name, sa, "second")
+                anchor.check(1)
+                delete(f"/api/v1/namespaces/{ns}/secrets/{marker['name']}", marker)
+                started = time.monotonic()
+
+                def observe(ip):
+                    last_ok = None
+                    deadline = started + 120
+                    while True:
+                        response = sp.run(
+                            [
+                                *previous,
+                                f"--server=https://{ip}:6443",
+                                "get",
+                                "--raw",
+                                f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}",
+                            ],
+                            capture_output=True,
+                            text=True,
+                            timeout=9,
+                        )
+                        if response.returncode == 1 and any(
+                            msg in response.stderr
+                            for msg in (
+                                "Unauthorized",
+                                "You must be logged in",
+                                "provide credentials",
+                            )
+                        ):
+                            denied = time.monotonic() - started
+                            fresh = get([*client, f"--server=https://{ip}:6443"])
+                            assert fresh["metadata"]["uid"] == cm["uid"] and fresh[
+                                "data"
+                            ] == {"generation": "1"}
+                            return ip, last_ok, round(denied, 2)
+                        if response.returncode != 0 or time.monotonic() >= deadline:
+                            raise RuntimeError(
+                                f"RETIRED_TOKEN_NOT_EXPLICITLY_UNAUTHENTICATED: {ip} rc={response.returncode}"
+                            )
+                        assert (
+                            json.loads(response.stdout)["metadata"]["uid"] == cm["uid"]
+                        )
+                        last_ok = round(time.monotonic() - started, 2)
+                        time.sleep(2)
+
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    for ip, last_ok, denied in pool.map(
+                        observe, ("10.250.0.1", "10.250.0.3", "10.250.0.41")
+                    ):
+                        print(
+                            f"{ip}: retired last success={last_ok}, first denial={denied}s after DELETE response; successor read OK"
+                        )
+                anchor.advance(1, 2)
+                # Same object name is not the same token binding. Issue a control
+                # credential against the replacement UID, not the retired one.
+                replacement, receipt2 = token_client(
+                    work, ns, name, sa, "replacement", marker_name=marker["name"]
+                )
+                assert (
+                    receipt2["name"] == marker["name"]
+                    and receipt2["uid"] != marker["uid"]
+                )
+                for ip in ("10.250.0.1", "10.250.0.3", "10.250.0.41"):
+                    server = f"--server=https://{ip}:6443"
+                    fresh = get([*replacement, server])
+                    assert (
+                        fresh["data"] == {"generation": "2"}
+                        and fresh["metadata"]["uid"] == cm["uid"]
+                    )
+                    old = sp.run(
+                        [
+                            *previous,
+                            server,
+                            "get",
+                            "--raw",
+                            f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=9,
+                    )
+                    if old.returncode != 1 or not any(
+                        msg in old.stderr
+                        for msg in (
+                            "Unauthorized",
+                            "You must be logged in",
+                            "provide credentials",
+                        )
+                    ):
+                        raise RuntimeError(
+                            "REPLACEMENT_DID_NOT_FENCE_RETIRED_CREDENTIAL"
+                        )
+                delete(f"/api/v1/namespaces/{ns}/secrets/{receipt2['name']}", receipt2)
+                # RoleBinding subjects identify a namespace/name, not an SA UID.
+                delete(f"/api/v1/namespaces/{ns}/serviceaccounts/{name}", sa)
+                next_sa = create_account(ns, name)
+                assert next_sa["uid"] != sa["uid"]
+                client, _ = token_client(work, ns, name, next_sa, "new-account")
+                review(True)
+                before = get(client)
+                try:
+                    anchor.advance(2, 3)
+                except ValueError as exc:
+                    if str(exc) != "WRITER_IDENTITY_DRIFT":
+                        raise
+                else:
+                    raise AssertionError("REPLACEMENT_ACCEPTED_WITH_OLD_PIN")
+                after = get([*CLIENT, "-n", ns])
+                assert (
+                    after["metadata"]["resourceVersion"]
+                    == before["metadata"]["resourceVersion"]
+                )
+                assert (
+                    after["data"] == {"generation": "2"}
+                    and after["metadata"]["uid"] == cm["uid"]
+                )
+                # Explicit fixture approval from the operator's create receipt.
+                approved_uid = next_sa["uid"]
+                anchor.advance(2, 3)
+            generation = 3 if use_token else 1
             accepted = get(client)
-            anchor.check(1)
+            anchor.check(generation)
         finally:
             delete(
                 f"/apis/rbac.authorization.k8s.io/v1/namespaces/{ns}/rolebindings/{name}",
@@ -273,8 +427,16 @@ def trial(work, use_token):
                         "path": "/metadata/resourceVersion",
                         "value": accepted["metadata"]["resourceVersion"],
                     },
-                    {"op": "test", "path": "/data/generation", "value": "1"},
-                    {"op": "replace", "path": "/data/generation", "value": "2"},
+                    {
+                        "op": "test",
+                        "path": "/data/generation",
+                        "value": str(generation),
+                    },
+                    {
+                        "op": "replace",
+                        "path": "/data/generation",
+                        "value": str(generation + 1),
+                    },
                 ]
                 reply = sp.check_output(
                     [
@@ -313,7 +475,7 @@ def trial(work, use_token):
                 proxy.wait(timeout=5)
         final = get([*CLIENT, "-n", ns])
         assert final["metadata"]["uid"] == cm["uid"] and final["data"] == {
-            "generation": "1"
+            "generation": str(generation)
         }
         assert (
             final["metadata"]["resourceVersion"]
