@@ -13,13 +13,16 @@ from .witness_round import WitnessRound
 
 
 def admit_stage(round_, port, query=readback):
-    marker = (f'"{round_.generation}"',)
-    if query(port, "TXT") != marker:
-        raise ValueError("STAGE_GENERATION_MISMATCH")
-    answers = query(port, "A")
-    if query(port, "TXT") != marker:
-        raise ValueError("STAGE_CHANGED")
-    return round_.finish(round_.generation, answers)
+    try:
+        marker = (f'"{round_.generation}"',)
+        if query(port, "TXT") != marker:
+            raise ValueError("STAGE_GENERATION_MISMATCH")
+        answers = query(port, "A")
+        if query(port, "TXT") != marker:
+            raise ValueError("STAGE_CHANGED")
+        return round_.finish(round_.generation, answers)
+    finally:
+        round_.discard()
 
 
 def main():
