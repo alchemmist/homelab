@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
 from renewal_wire import QUESTION
-from selector_cas import create_marker, held_transaction, marker
+from selector_cas import create_marker, held_transaction, marker, reject_stale
 from selector_race import race_batches
 
 from tools.private_api_dns.flow_mark import reserve_mark
@@ -167,7 +167,7 @@ def held_query(s):
     return read(struct.unpack("!H", read(2))[0])
 
 
-def main(*, signed=False, before=False, delayed=False):
+def main(*, signed=False, before=False, delayed=False, cancel_first=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -251,8 +251,35 @@ def main(*, signed=False, before=False, delayed=False):
                                         dig(PORT, tcp, expected=SITES["home"])
                                         for tcp in (False, True)
                                     )
+                                    withdrawal = "\n".join(
+                                        (
+                                            f"delete set {TABLE} {marker(prev)}",
+                                            create_marker(secrets.token_hex(8)),
+                                            f"flush chain {TABLE} out",
+                                            f"add rule {TABLE} out udp sport {PORT} drop",
+                                            f"add rule {TABLE} out tcp sport {PORT} drop",
+                                        )
+                                    )
+                                    if cancel_first:
+                                        nft(withdrawal)
+                                        reject_stale(pending, prev)
+                                        assert all(p.poll() is None for p in procs)
+                                        assert not any(
+                                            dig(PORT, tcp, expected=SITES[s])
+                                            for tcp in (False, True)
+                                            for s in ENDS
+                                        )
+                                        print(
+                                            "Withdrawal won: delayed submission rejected, neither candidate A sampled",
+                                            flush=True,
+                                        )
+                                        return
+                                    stale_withdrawal = stack.enter_context(
+                                        held_transaction(withdrawal)
+                                    )
                                     os.kill(pending.pid, signal.SIGCONT)
                                     assert pending.wait(timeout=3) == 0
+                                    reject_stale(stale_withdrawal, prev)
                                 tag = snapshot()
                             else:
                                 assert child.exitcode == 0 and recv.poll(1)
@@ -347,9 +374,14 @@ if __name__ == "__main__":
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--before-commit", action="store_true")
     mode.add_argument("--delayed-commit", action="store_true")
+    mode.add_argument("--cancel-first", action="store_true")
     args = parser.parse_args()
     main(
-        signed=args.signed_restart or args.before_commit or args.delayed_commit,
+        signed=args.signed_restart
+        or args.before_commit
+        or args.delayed_commit
+        or args.cancel_first,
         before=args.before_commit,
-        delayed=args.delayed_commit,
+        delayed=args.delayed_commit or args.cancel_first,
+        cancel_first=args.cancel_first,
     )
