@@ -299,7 +299,13 @@ def terminate(signum, _frame):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument(
+        "--authz-only",
+        action="store_true",
+        help="check readiness identities against this generated anchor without starting writers",
+    )
+    modes.add_argument(
         "--cancel-control",
         action="store_true",
         help="wait for SIGTERM after create receipt, without starting writers",
@@ -333,6 +339,22 @@ def main():
             print(f"Awaiting SIGTERM: {name} {uid}", flush=True)
             time.sleep(20)
             raise TimeoutError("NO_CONTROL_SIGNAL")
+        if args.authz_only:
+            script = (
+                Path(__file__).resolve().parents[3]
+                / "scripts/private-api-readyz-preflight.sh"
+            )
+            for region in SITES:
+                sp.run(
+                    ["bash", script, region, "default", name], check=True, timeout=160
+                )
+            observed = json.loads(run("get", "cm", name, "-o", "json"))
+            assert observed["metadata"]["uid"] == uid
+            assert (
+                observed["metadata"]["resourceVersion"]
+                == obj["metadata"]["resourceVersion"]
+            )
+            return
         anchor = ConfigMapAnchor(
             name,
             "default",
