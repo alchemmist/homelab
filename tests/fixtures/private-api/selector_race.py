@@ -8,6 +8,7 @@ import tempfile
 import time
 from contextlib import ExitStack
 from pathlib import Path
+from typing import IO, cast
 
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, window
@@ -15,26 +16,29 @@ from selector_cas import create_marker, marker, switch
 
 from tools.private_api_dns.leased_source import corefile
 
+MARK_HITS = 2
 
-def cleanup(p):
+
+def cleanup(p: sp.Popen[str]) -> None:
+    """Kill a stopped dispenser child and drain its diagnostic pipe."""
     if p.poll() is None:
         p.kill()
     p.wait(timeout=3)
-    p.stderr.close()
+    cast("IO[str]", p.stderr).close()
 
 
-def race(previous, tags):
+def race(previous: str, tags: "list[str]") -> int:
+    """Render both switch batches and race them for one predecessor."""
     batches = [switch(previous, t) for t in tags]
     return race_batches(previous, batches)
 
 
-def race_batches(previous, batches):
+def race_batches(previous: str, batches: "list[str]") -> int:
+    """Race pre-checked batches through stopped dispensers; one commit wins."""
     for batch in batches:
-        sp.run(
-            ["nft", "--check", "-f", "-"], input=batch, text=True, check=True, timeout=3
-        )
+        sp.run(["nft", "--check", "-f", "-"], input=batch, text=True, check=True, timeout=3)
     with ExitStack() as stack:
-        workers = []
+        workers: list[sp.Popen[str]] = []
         for batch in batches:
             p = sp.Popen(
                 ["sh", "-c", "kill -STOP $$; exec nft -f -"],
@@ -46,26 +50,31 @@ def race_batches(previous, batches):
             )
             stack.callback(cleanup, p)
             pid, status = os.waitpid(p.pid, os.WUNTRACED)
-            assert pid == p.pid and os.WIFSTOPPED(status)
-            p.stdin.write(batch + "\n")
-            p.stdin.close()
+            assert pid == p.pid
+            assert os.WIFSTOPPED(status)
+            stdin = cast("IO[str]", p.stdin)
+            stdin.write(batch + "\n")
+            stdin.close()
             workers.append(p)
         os.killpg(workers[0].pid, signal.SIGCONT)
         outcomes = [p.wait(timeout=4) for p in workers]
         assert outcomes.count(0) == 1, outcomes
         i = outcomes.index(0)
-        assert marker(previous) in workers[1 - i].stderr.read()
+        assert marker(previous) in cast("IO[str]", workers[1 - i].stderr).read()
         return i
 
 
-def main():
+def main() -> None:
+    """Run twelve selector batch races in the disposable namespace."""
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     previous = secrets.token_hex(8)
     nft(
-        f"add table {TABLE}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
+        f"add table {TABLE}\n"
+        f"add chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
         + create_marker(previous)
-        + f"\nadd rule {TABLE} out udp sport {PORT} drop\nadd rule {TABLE} out tcp sport {PORT} drop"
+        + f"\nadd rule {TABLE} out udp sport {PORT} drop\n"
+        f"add rule {TABLE} out tcp sport {PORT} drop"
     )
     with tempfile.TemporaryDirectory() as work:
         cfg = Path(work) / "Corefile"
@@ -74,39 +83,34 @@ def main():
         counts = [0, 0]
         try:
             time.sleep(0.5)
-            assert not dig(PORT) and not dig(PORT, True)
+            assert not dig(PORT)
+            assert not dig(PORT, tcp=True)
             for _ in range(12):
                 tags = [secrets.token_hex(8) for _ in range(2)]
                 nft("\n".join(window(t, 15) for t in tags))
                 i = race(previous, tags)
                 win, lose = tags[i], tags[1 - i]
                 counts[i] += 1
-                rules = sp.check_output(
-                    ["nft", "list", "chain", *TABLE.split(), "out"], text=True
-                )
-                assert (
-                    rules.count("@w_" + win) == 2
-                    and rules.count("@a_" + win) == 2
-                    and lose not in rules
-                )
-                sets = sp.check_output(
-                    ["nft", "list", "sets", *TABLE.split()], text=True
-                )
-                assert (
-                    marker(win) in sets
-                    and marker(lose) not in sets
-                    and marker(previous) not in sets
-                )
-                for tag, expected in [(win, True), (lose, False)]:
+                rules = sp.check_output(["nft", "list", "chain", *TABLE.split(), "out"], text=True)
+                assert rules.count("@w_" + win) == MARK_HITS
+                assert rules.count("@a_" + win) == MARK_HITS
+                assert lose not in rules
+                sets = sp.check_output(["nft", "list", "sets", *TABLE.split()], text=True)
+                assert marker(win) in sets
+                assert marker(lose) not in sets
+                assert marker(previous) not in sets
+                for tag, expected in ((win, True), (lose, False)):
                     # Both prearmed window sets exist: only the winner's bit may be set.
                     result = sp.check_output(
                         ["nft", "list", "set", *TABLE.split(), "a_" + tag], text=True
                     )
                     assert ("elements = { " + str(PORT) + " }" in result) == expected
-                assert dig(PORT) and dig(PORT, True)
+                assert dig(PORT)
+                assert dig(PORT, tcp=True)
                 previous = win
             print(
-                f"12 races: one committed batch each, loser had no partial effects; wins by launch position: {counts}",
+                "12 races: one committed batch each, loser had no partial effects; "
+                f"wins by launch position: {counts}",
                 flush=True,
             )
         finally:
