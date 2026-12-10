@@ -2,27 +2,29 @@
 set -euo pipefail
 umask 077
 mode=${1:-backends}
-case "$mode" in
-  backends) port=6443; addresses=(10.250.0.1 10.250.0.3 10.250.0.41) ;;
-  candidates) port=16443; addresses=(10.250.0.1 10.250.0.40 10.250.0.2) ;;
-  *) printf 'Usage: %s [backends|candidates]\n' "$0" >&2; exit 2 ;;
-esac
-host=api.socrat.alchemmist.xyz
+source_host=${2:-operator}
+if [[ $# -gt 2 || ( "$source_host" != operator && "$source_host" != socrat-3 ) ]]; then
+  echo 'Expected optional source: operator or socrat-3' >&2; exit 2
+fi
+case "$mode" in backends|candidates) ;; *) echo 'Expected backends or candidates' >&2; exit 2 ;; esac
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 kubectl --context Socrat --request-timeout=5s -n default get configmap kube-root-ca.crt \
   -o 'jsonpath={.data.ca\.crt}' >"$work/ca"
 openssl x509 -in "$work/ca" -noout -checkend 0 >/dev/null
-failed=0
-for address in "${addresses[@]}"; do
-  if code=$(curl -qsS --noproxy '*' --cacert "$work/ca" --proto '=https' \
-      --resolve "$host:$port:$address" --connect-timeout 2 --max-time 5 \
-      --max-filesize 65536 -o "$work/body" -w '%{http_code}' "https://$host:$port/cacerts") \
-      && [[ $code == 200 ]] && cmp -s "$work/ca" "$work/body"; then
-    printf '%s:%s hostname TLS and /cacerts bytes match\n' "$address" "$port"
-  else
-    printf '%s:%s FAILED (HTTP %s)\n' "$address" "$port" "${code:-unknown}" >&2
-    failed=1
-  fi
-done
-exit "$failed"
+if [[ "$source_host" == socrat-3 ]]; then
+  remote_script=$(cat <<'REMOTE'
+set -euo pipefail
+umask 077
+work=$(mktemp -d)
+trap 'rm -rf -- "$work"' EXIT
+cat >"$work/ca"
+REMOTE
+  )
+  remote_script+=$'\n'"$(cat "$(dirname "$0")/private-api-cacerts-wire.sh")"
+  printf -v remote_command 'timeout 40 bash -c %q -- %q' "$remote_script" "$mode"
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ForwardAgent=no -o ConnectTimeout=5 \
+    socrat-3 "$remote_command" <"$work/ca"
+else
+  bash "$(dirname "$0")/private-api-cacerts-wire.sh" "$mode" "$work"
+fi
