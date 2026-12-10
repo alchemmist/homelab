@@ -695,3 +695,7 @@ A single Python after-fork hook closes the child copies of live fenced-owner des
 ### Abandoned local owner cannot leak its writer descriptor after collection
 
 The fork registry intentionally keeps weak references; losing the last owner reference previously left its raw directory fd locked until process exit. Explicit close and object collection now use the same one-shot descriptor finalizer. Two local tests collected an unclosed owner and an explicitly closed owner with a successor already holding the lock. In both paths the successor excluded a third contender, inherited no lease, refused 83 and began 84. All 28 focused tests passed. Explicit close remains the deterministic handoff; collection timing is not a failover deadline.
+
+### Generation floor stays in the actually locked directory
+
+Floor staging and atomic replacement now resolve relative to the locked directory descriptor, not its mutable pathname. An offline test renamed the directory and created a different state root at the same path immediately before replace. The write landed only in the displaced locked directory; the replacement floor remained byte-identical and the old owner closed without returning the challenge. All 29 focused tests passed. This prevents a local cross-directory write, not commissioning of an untrusted replacement state root or coordinated rollback of the independent anchor.

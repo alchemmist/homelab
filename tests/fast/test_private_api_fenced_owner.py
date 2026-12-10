@@ -296,3 +296,33 @@ def test_collected_owner_releases_only_its_own_descriptor(tmp_path, explicit_clo
     finally:
         if second is not None:
             second.close()
+
+
+def test_floor_replace_cannot_cross_directory_swap(tmp_path, monkeypatch):
+    import os
+
+    root = tmp_path / "owner"
+    moved = tmp_path / "displaced"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins)
+    first.begin(83)
+    replace = os.replace
+    original = (root / "floor").read_bytes()
+    replacement = []
+
+    def swap(src, dst, **kwargs):
+        root.rename(moved)
+        initialize(root)
+        replacement.append((root / "floor").read_bytes())
+        return replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(os, "replace", swap)
+    with pytest.raises(ValueError, match="OWNER_DIRECTORY_CHANGED"):
+        first.begin(84)
+    assert (root / "floor").read_bytes() == replacement[0]
+    assert (moved / "floor").read_bytes() != original
+    with pytest.raises(ValueError, match="OWNER_CLOSED"):
+        first.current()
