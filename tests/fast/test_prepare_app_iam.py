@@ -166,18 +166,30 @@ class _Plan(TypedDict):
 class PreparationTests(unittest.TestCase):
     """Run the frozen app IAM preparation tool against the fake API."""
 
+    services: dict[str, dict[str, object]]
+
     @override
     def setUp(self) -> None:
         """Freeze the historical catalog and reviewed app state.
 
         The tool under test is the frozen historical migration
         tool, not the current dynamic reconciler; its hard
-        allowlist must keep rejecting the expanded live catalog.
+        allowlist must keep rejecting the expanded live catalog, so
+        the seed keeps only the legacy admission groups and drops
+        any dynamically created app-* groups the live catalog now
+        also lists.
         """
         current = json.loads((ROOT / "deploy/identity/services.json").read_text())
         self.services = {
             slug: {
-                "groups": current.get(slug, {}).get("groups", ["homelab-owner"]),
+                "groups": cast(
+                    "list[str]",
+                    [
+                        name
+                        for name in current.get(slug, {}).get("groups", ["homelab-owner"])
+                        if not name.startswith("app-")
+                    ],
+                ),
                 "appRoles": {role: {"assignable": True} for role in roles},
             }
             for slug, roles in prep.ALLOWLIST.items()
@@ -339,7 +351,7 @@ class PreparationTests(unittest.TestCase):
             with pytest.raises(RuntimeError):
                 self.plan()
         self.api.data = baseline
-        self.services["grafana"]["appRoles"]["admin"] = {}
+        cast("dict[str, object]", self.services["grafana"]["appRoles"])["admin"] = {}
         with pytest.raises(RuntimeError, match="allowlist"):
             self.plan()
         assert self.api.writes == 0
