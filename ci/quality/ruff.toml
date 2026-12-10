@@ -288,6 +288,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The drill bucket container is replicate-on-purpose stateless; its RustFS
 # observability logs go to the container-local /tmp scratch directory.
 "deploy/storage/thanos-warm-drill/network.py" = ["S108"]
+
+# Same scratch-directory rationale as network.py: every /tmp path in the
+# drill Job belongs to the memory-backed scratch emptyDir inside the
+# read-only-root pod; the pinned image digest line stays unfolded.
+"deploy/storage/thanos-warm-drill/job.py" = ["E501", "S108"]
 # The census payload is a single reviewed python -c program folded into one
 # line and must stay byte-identical for the exec'd pod contract.
 "deploy/storage/thanos-warm-drill/inventory.py" = ["E501"]
@@ -647,7 +652,23 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "C901",
     "PLR0915",
 ]
+
+# The moscow-admission-race rehearsal stages the fenced gate scenario from the
+# operator's terminal inside the throwaway VM: the mount/ip/traceroute
+# invocations own their literal reviewed argv (S603/S607), mounting private
+# tmpfs roots over /usr/local/bin and /entry is the point of the scenario.
+"tools/rehearsals/moscow-admission-race.py" = ["S603", "S607"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
+
+# socrat-sudo exists to exec the broker-approved argv unchanged after the
+# recorded decision; the proc-exec without shell is its reviewed contract.
+"ansible/files/socrat_sudo/**" = ["S606"]
+
+# The STUN renderer mounts a memory-backed emptyDir at /tmp inside the
+# no-relay coturn pod (read-only root filesystem, all capabilities
+# dropped); the only paths there are the reviewed turnserver pidfile and
+# the tmpfs mount itself.
+"scripts/netbird-stun.py" = ["S108"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
 "deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
