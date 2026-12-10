@@ -2,13 +2,13 @@
 
 import argparse
 import os
-from pathlib import Path
 import socket
 import subprocess
 import tempfile
 import time
+from pathlib import Path
 from urllib.error import URLError
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import ProxyHandler, build_opener
 
 from tools.private_api_dns.leaf_metrics import collect
 from tools.private_api_dns.unit_metrics import REGIONS

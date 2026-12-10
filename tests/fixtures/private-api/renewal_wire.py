@@ -1,10 +1,10 @@
 """Loopback-only wire fixture, not a general DNS resolver or deployable authority."""
 
-from contextlib import contextmanager, ExitStack
 import socket
 import socketserver
 import struct
 import threading
+from contextlib import ExitStack, contextmanager
 
 from tools.private_api_dns.shadow import NAME, SITES
 
