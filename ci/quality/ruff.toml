@@ -716,6 +716,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # pinned Socrat context via the operator's kubectl and narrates the
 # summarized endpoints to the same operator's terminal.
 "tools/rehearsals/k3s-registration-inventory.py" = ["S607", "T201"]
+
+# Four single-use lab rehearsals follow the reviewed kubectl/sshd argv
+# pattern over the pinned Socrat context and the fixed lab binaries: the
+# literal argument lists own every invocation, rehearsal asserts guard
+# throwaway VM state, and the audit's stdout IS the operator report.
+"tools/rehearsals/dual-return-coordinator.py" = ["S603"]
+"tools/rehearsals/moscow-voter-timer-fault.py" = ["S603", "S607"]
+"tools/rehearsals/nl-wire-samples.py" = ["S101", "S603"]
+"tools/rehearsals/nl-writer-scope-audit.py" = ["S603", "S607", "T201"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 # socrat-sudo exists to exec the broker-approved argv unchanged after the

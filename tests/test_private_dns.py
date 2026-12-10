@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 import yaml
 
@@ -18,6 +19,7 @@ ROLE = ROOT / "ansible/roles/homelab_private_dns"
 class PrivateDnsRoleTests(unittest.TestCase):
     """Validate the private DNS Ansible role defaults."""
 
+    @override
     def setUp(self) -> None:
         """Load the role defaults, tasks and template."""
         self.defaults = (ROLE / "defaults/main.yml").read_text()
@@ -136,7 +138,7 @@ class PrivateDnsRoleTests(unittest.TestCase):
         )
         assert result.returncode != 0
 
-    def run_validation(self, variables: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    def run_validation(self, variables: dict[str, object]) -> subprocess.CompletedProcess[str]:
         """Run the role validation with variables."""
         playbook = """
 - hosts: localhost

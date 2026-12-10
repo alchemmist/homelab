@@ -13,6 +13,8 @@ sys.path.insert(0, str(HELPERS))
 spec = importlib.util.spec_from_file_location(
     "verify_worker_topology", HELPERS / "verify_worker_topology.py"
 )
+assert spec is not None
+assert spec.loader is not None
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 

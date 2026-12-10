@@ -4,23 +4,40 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from ci.quality import charts
+from ci.quality.charts import RenderTarget
+
 ROOT = Path(__file__).resolve().parents[2]
 
-from ci.quality import charts
 
-
-def render(release: str, chart: str, *values: str) -> list[dict]:
+def render(release: str, chart: str, *values: str) -> list[dict[str, object]]:
     """Render one actual owning chart in its Argo destination namespace."""
-    target = {
-        "release": release,
-        "chart": ROOT / chart,
-        "namespace": "llm",
-        "values": [ROOT / value for value in values],
-        "parameters": [],
-    }
+    target = RenderTarget(
+        id=release,
+        source=chart,
+        release=release,
+        chart=ROOT / chart,
+        namespace="llm",
+        values=[ROOT / value for value in values],
+        parameters=[],
+    )
     result = charts.render(target)
     assert result, f"empty or failed Helm render for {chart}"
     return result
+
+
+def _mapping(doc: dict[str, object], key: str) -> dict[str, object]:
+    """Narrow one nested mapping out of the render without loosening types."""
+    value = doc[key]
+    assert isinstance(value, dict)
+    return value
+
+
+def _sequence(doc: dict[str, object], key: str) -> list[dict[str, object]]:
+    """Narrow one nested list of mappings out of the render."""
+    value = doc[key]
+    assert isinstance(value, list)
+    return [item for item in value if isinstance(item, dict)]
 
 
 def test_gateway_and_monitoring_policies_select_real_cross_release_workloads() -> None:
@@ -32,35 +49,45 @@ def test_gateway_and_monitoring_policies_select_real_cross_release_workloads() -
     composed = vllm + litellm + monitoring + infra
 
     workload_labels = [
-        obj["spec"]["template"]["metadata"]["labels"]
+        _mapping(_mapping(_mapping(_mapping(obj, "spec"), "template"), "metadata"), "labels")
         for obj in composed
         if obj.get("kind") == "Deployment"
     ]
     policies = [obj for obj in composed if obj.get("kind") == "NetworkPolicy"]
-    gateway_policy = next(obj for obj in policies if obj["metadata"]["name"] == "vllm-gateway-only")
-    monitor_policy = next(obj for obj in policies if obj["metadata"]["name"] == "vllm-monitoring")
-
+    gateway_policy = next(
+        obj for obj in policies if _mapping(obj, "metadata")["name"] == "vllm-gateway-only"
+    )
+    monitor_policy = next(
+        obj for obj in policies if _mapping(obj, "metadata")["name"] == "vllm-monitoring"
+    )
+    gateway_spec = _mapping(gateway_policy, "spec")
+    gateway_match = _mapping(_mapping(gateway_spec, "podSelector"), "matchLabels")
+    gateway_ingress = _sequence(gateway_spec, "ingress")[0]
     assert any(
-        labels.get("app") == "vllm"
-        and gateway_policy["spec"]["podSelector"]["matchLabels"].items() <= labels.items()
+        labels.get("app") == "vllm" and gateway_match.items() <= labels.items()
         for labels in workload_labels
+    )
+    gateway_peer_match = _mapping(
+        _mapping(_sequence(gateway_ingress, "from")[0], "podSelector"), "matchLabels"
     )
     assert any(
         labels.get("app.kubernetes.io/name") == "litellm"
         and labels.get("app.kubernetes.io/instance") == "litellm"
-        and gateway_policy["spec"]["ingress"][0]["from"][0]["podSelector"]["matchLabels"].items()
-        <= labels.items()
+        and gateway_peer_match.items() <= labels.items()
         for labels in workload_labels
     )
-    assert gateway_policy["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8000}]
+    assert _sequence(gateway_ingress, "ports") == [{"protocol": "TCP", "port": 8000}]
+    monitor_spec = _mapping(monitor_policy, "spec")
     assert any(
         labels.get("app") == "vllm"
-        and monitor_policy["spec"]["podSelector"]["matchLabels"].items() <= labels.items()
+        and _mapping(_mapping(monitor_spec, "podSelector"), "matchLabels").items() <= labels.items()
         for labels in workload_labels
     )
-    monitor_peer = monitor_policy["spec"]["ingress"][0]["from"][0]
+    monitor_peer = _sequence(_sequence(monitor_spec, "ingress")[0], "from")[0]
     assert (
-        monitor_peer["namespaceSelector"]["matchLabels"]["kubernetes.io/metadata.name"]
+        _mapping(_mapping(monitor_peer, "namespaceSelector"), "matchLabels")[
+            "kubernetes.io/metadata.name"
+        ]
         == "cattle-monitoring-system"
     )
     prometheus = render(
@@ -72,9 +99,11 @@ def test_gateway_and_monitoring_policies_select_real_cross_release_workloads() -
         obj
         for obj in prometheus
         if obj.get("kind") == "Service"
-        and obj["metadata"]["name"] == "kube-prometheus-stack-prometheus"
+        and _mapping(obj, "metadata")["name"] == "kube-prometheus-stack-prometheus"
     )
-    assert monitor_peer["podSelector"]["matchLabels"] == prometheus_service["spec"]["selector"]
+    assert _mapping(prometheus_service, "spec")["selector"] == _mapping(
+        _mapping(monitor_peer, "podSelector"), "matchLabels"
+    )
 
 
 def test_branding_runtime_probes_and_read_only_contract_render() -> None:
@@ -83,19 +112,22 @@ def test_branding_runtime_probes_and_read_only_contract_render() -> None:
     deployment = next(
         obj
         for obj in objects
-        if obj.get("kind") == "Deployment" and obj["metadata"]["name"] == "litellm-branding"
+        if obj.get("kind") == "Deployment"
+        and _mapping(obj, "metadata")["name"] == "litellm-branding"
     )
-    pod = deployment["spec"]["template"]["spec"]
+    pod = _mapping(_mapping(_mapping(deployment, "spec"), "template"), "spec")
     init = next(
         container
-        for container in pod["initContainers"]
+        for container in _sequence(pod, "initContainers")
         if container["name"] == "require-existing-branding"
     )
-    nginx = next(container for container in pod["containers"] if container["name"] == "nginx")
+    nginx = next(
+        container for container in _sequence(pod, "containers") if container["name"] == "nginx"
+    )
 
-    assert init["securityContext"]["readOnlyRootFilesystem"] is True
-    assert init["volumeMounts"][0]["readOnly"] is True
-    assert nginx["securityContext"]["readOnlyRootFilesystem"] is True
+    assert _mapping(init, "securityContext")["readOnlyRootFilesystem"] is True
+    assert _sequence(init, "volumeMounts")[0]["readOnly"] is True
+    assert _mapping(nginx, "securityContext")["readOnlyRootFilesystem"] is True
     assert nginx["livenessProbe"] == {
         "httpGet": {"path": "/health", "port": "http"},
         "periodSeconds": 30,

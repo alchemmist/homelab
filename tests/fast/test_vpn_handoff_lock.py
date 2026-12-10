@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+REFUSED_EXIT_CODE = 42
+
 
 def test_writer_gate_survives_contender_restart_and_releases_on_owner_exit(tmp_path: Path) -> None:
     gate = tmp_path / "vpn-owner.lock"
@@ -28,13 +30,17 @@ with open(sys.argv[1], 'rb') as gate:
         stdout=subprocess.PIPE,
     ) as process:
         try:
-            assert process.stdout.readline() == b"ready\n"
+            stdout = process.stdout
+            assert stdout is not None
+            assert stdout.readline() == b"ready\n"
             for _ in range(3):
                 assert (
                     subprocess.run(
-                        [sys.executable, "-c", contender, str(gate)], timeout=5
+                        [sys.executable, "-c", contender, str(gate)],
+                        timeout=5,
+                        check=False,
                     ).returncode
-                    == 42
+                    == REFUSED_EXIT_CODE
                 )
         finally:
             process.kill()
