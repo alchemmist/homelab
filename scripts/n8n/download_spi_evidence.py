@@ -11,6 +11,9 @@ from pathlib import Path
 from typing import TypedDict
 
 _PartKey = tuple[str, str, str, int]
+GITHUB_APP_ID = 5569869
+LEGACY_BOT_USER_ID = 351189559
+MAX_PART_COUNT = 100
 
 
 class _Comment(TypedDict, total=False):
@@ -28,14 +31,17 @@ def _artifact_pieces(comments: list[_Comment], event_key: str) -> dict[_PartKey,
         actor = comment.get("user", {})
         app = comment.get("performed_via_github_app") or {}
         if actor.get("type") != "Bot" or (
-            app.get("id") != 5569869 if app.get("id") is not None else actor.get("id") != 351189559
+            app.get("id") != GITHUB_APP_ID
+            if app.get("id") is not None
+            else actor.get("id") != LEGACY_BOT_USER_ID
         ):
             continue
         body = comment.get("body") or ""
         if "<!-- socrat-spi-artifact:" + event_key + ":" not in body:
             continue
         header = re.match(
-            r"## Evidence ([A-Z0-9]+) — ([A-Za-z0-9_.-]+) \(part ([0-9]+)/([0-9]+)\)\n\nSHA-256: `([a-f0-9]{64})`",
+            r"## Evidence ([A-Z0-9]+) — ([A-Za-z0-9_.-]+) "
+            r"\(part ([0-9]+)/([0-9]+)\)\n\nSHA-256: `([a-f0-9]{64})`",
             body,
         )
         block = re.search(r"\n\n(?P<fence>`{4,})text\n(?P<data>.*?)\n(?P=fence)\n", body, re.DOTALL)
@@ -45,7 +51,7 @@ def _artifact_pieces(comments: list[_Comment], event_key: str) -> dict[_PartKey,
         aid, name, part, total, checksum = header.groups()
         key = (aid, name, checksum, int(total))
         number = int(part)
-        if not 1 <= number <= int(total) <= 100 or name in (".", ".."):
+        if not 1 <= number <= int(total) <= MAX_PART_COUNT or name in (".", ".."):
             msg = "INVALID_PART"
             raise ValueError(msg)
         pieces = grouped.setdefault(key, {})
@@ -88,6 +94,7 @@ def _validate_manifest(output: dict[str, bytes], event_key: str) -> None:
 
 
 def reconstruct(comments: list[_Comment], event_key: str) -> dict[str, bytes]:
+    """Rebuild the evidence archive for one event from verified comment parts."""
     grouped = _artifact_pieces(comments, event_key)
     output = _assemble_artifacts(grouped)
     if not output:
@@ -98,6 +105,7 @@ def reconstruct(comments: list[_Comment], event_key: str) -> dict[str, bytes]:
 
 
 def main() -> None:
+    """Fetch and verify the SPI evidence archive into the requested directory."""
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--issue", type=int, required=True)
     p.add_argument("--event", required=True)
