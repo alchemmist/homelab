@@ -75,7 +75,7 @@ for key, spec in SPECS.items():
         prereqs = ["xmas-tree"] + (["xmas-tree-2"] if contract == "xmas3" else [])
         data["statement"] = "\n\n".join(
             [(path.parent / name / "statement.md").read_text() for name in prereqs]
-            + [data["statement"]]
+            + [cast("str", data["statement"])]
         )
         data["targetedCases"] = [
             {"input": x, "output": "НЕ ГОРИ\n"}
@@ -112,15 +112,20 @@ for key, spec in SPECS.items():
         data["coverageHints"] = "Проверь сохранение ведущих и завершающих пробелов каждой строки."
     if contract == "heights":
         data["coverageHints"] = (
-            "Для отличия строковой сортировки от числовой используй 99, 100, 101 в разных порядках; для потери повторов — одинаковые значения."
+            "Для отличия строковой сортировки от числовой используй 99, "
+            "100, 101 в разных порядках; для потери повторов — одинаковые "
+            "значения."
         )
     if contract == "temperature":
         data["coverageHints"] = "Проверь ровно 15.5, ровно 28, а также 15.4, 15.6 и 28.1."
-    print(
+    statement = (
         "INSERT INTO lms_certification.pilot(id,phase,data) VALUES ("
         + sql("basics/" + key)
         + ",'solve',"
         + sql(json.dumps(data, ensure_ascii=False))
-        + "::jsonb) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data WHERE pilot.phase='solve' AND pilot.data->>'contract'='draft_stdin' AND coalesce((pilot.data->>'calls')::int,0)=0;"
+        + "::jsonb) ON CONFLICT(id) DO UPDATE SET data=EXCLUDED.data"
+        " WHERE pilot.phase='solve' AND pilot.data->>'contract'='draft_stdin'"
+        " AND coalesce((pilot.data->>'calls')::int,0)=0;"
     )
+    print(statement)
 print("COMMIT;")

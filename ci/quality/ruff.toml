@@ -120,6 +120,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # value is sent through parameterized %s placeholders server-side.
 "scripts/lms-cpu-profile-verify.py" = ["S608"]
 
+# The certifiers emit deterministic SQL scripts from reviewed test-contract
+# literals; every quoted value passes through sql() escaping, and the
+# statement text is the artifacts these scripts exist to print (S608).
+
 # The authwall store imports boto3/botocore lazily (the local DirStore path
 # must import without the S3 SDK installed), keeps the reviewed /tmp/authwall
 # development fallback when no bucket is configured, and POSTs to the
@@ -362,10 +366,13 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # problem statements are authored in Russian and are compared byte-for-byte
 # against what the LMS echoes back, so a Latin homoglyph anywhere in them turns
 # a correct answer into a wrong one. RUF001 would "fix" those bytes into
-# incorrect ones, exactly as it would in the builder above.
+# incorrect ones, exactly as it would in the builder above. The seeders also
+# emit deterministic SQL scripts from the same reviewed literals, with every
+# quoted value passed through sql() escaping - the statement text is the
+# artifact these scripts exist to print (S608).
 "scripts/n8n/lms_certify/lms_reviewed_batch.py" = ["RUF001"]
-"scripts/n8n/lms_certify/seed_lms_certify_batch.py" = ["RUF001"]
-"scripts/n8n/lms_certify/seed_lms_certify_queue.py" = ["RUF001"]
+"scripts/n8n/lms_certify/seed_lms_certify_batch.py" = ["RUF001", "S608"]
+"scripts/n8n/lms_certify/seed_lms_certify_queue.py" = ["RUF001", "S608"]
 # public_auth mirrors the socket.getaddrinfo signature (including the
 # builtin-shadowing "type" argument) so it can replace it process-locally.
 # Same reviewed mirror as identity-argocd-refresh-smoke.py.
@@ -677,6 +684,13 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # Rehearsal-only fenced VM fixture: wg/ip/ping/unshare invocations use the
 # fixed lab binaries inside the disposable Lima namespace by design.
 "tools/rehearsals/moscow-wireguard-peer.py" = ["S603", "S607"]
+
+# The hosted worker-relay rehearsal launches the deployed fixture helper and
+# the unbuffered coordinator from the fixed workspace path with reviewed
+# literal argv inside the disposable VM (S603); it drives the controller's
+# private handoff surface directly, which is the point of the rehearsal
+# (SLF001).
+"ci/rehearsal/worker-relay-controller.py" = ["S603", "SLF001"]
 
 # The real-source canary stages its copies under the root-owned
 # /var/tmp/otel-real-source-canary workspace inside the operator's VM;

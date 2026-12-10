@@ -205,7 +205,7 @@ def pairs_fingerprint(values: Mapping[str, object] | None) -> str:
     return compact(sorted((values or {}).items(), key=lambda item: item[0]))
 
 
-def rule_hash(rule: Rule, primary: bool = False) -> str:
+def rule_hash(rule: Rule, *, primary: bool = False) -> str:
     """Fingerprint one loaded rule, optionally ignoring its query text.
 
     `primary` mirrors Grafana's alertingPrometheusRulesPrimary toggle: when it
@@ -222,7 +222,7 @@ def rule_hash(rule: Rule, primary: bool = False) -> str:
     return str(js_hash(compact(fingerprint)))
 
 
-def rule_url(group: Group, rule: Rule, primary: bool = False) -> str:
+def rule_url(group: Group, rule: Rule, *, primary: bool = False) -> str:
     """Build the Grafana alert page path for one rule."""
     parts = [
         "pri",
@@ -230,7 +230,7 @@ def rule_url(group: Group, rule: Rule, primary: bool = False) -> str:
         group["file"],
         group["name"],
         rule["name"],
-        rule_hash(rule, primary),
+        rule_hash(rule, primary=primary),
     ]
     identifier = "$".join(
         part.replace("$", "_DOLLAR_").replace("/", "\x1f").replace("\\", "\x1e") for part in parts
@@ -302,7 +302,7 @@ def resolve(
                 links.append(
                     {
                         "title": name + (" · " + severity if severity else ""),
-                        "url": rule_url(group, rule, primary),
+                        "url": rule_url(group, rule, primary=primary),
                         "targetBlank": False,
                     }
                 )
