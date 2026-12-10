@@ -25,18 +25,14 @@ def inspect(region: str, pem: bytes, stored: dict, uid: str) -> str:
     if any(stored.get("spec", {}).get(k) != v for k, v in expected["spec"].items()):
         raise ValueError("CSR_SLOT_REQUEST_CONFLICT")
     status = stored.get("status", {})
-    conditions = {
-        c["type"] for c in status.get("conditions", []) if c.get("status") == "True"
-    }
+    conditions = {c["type"] for c in status.get("conditions", []) if c.get("status") == "True"}
     if conditions - {"Approved"}:
         raise ValueError("CSR_SLOT_FAILED_OR_DENIED")
     if not status.get("certificate"):
         return "approved-awaiting-signer" if conditions else "pending-review"
     if "Approved" not in conditions:
         raise ValueError("UNEXPECTED_CERTIFICATE")
-    cert = x509.load_pem_x509_certificate(
-        base64.b64decode(status["certificate"], validate=True)
-    )
+    cert = x509.load_pem_x509_certificate(base64.b64decode(status["certificate"], validate=True))
     req = x509.load_pem_x509_csr(pem)
     if (
         cert.subject != req.subject

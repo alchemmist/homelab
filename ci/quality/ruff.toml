@@ -1077,6 +1077,42 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # for the unindexed snapshot on stdin.
 "tools/private_api_dns/shadow.py" = ["INP001", "TRY004", "T201"]
 
+# The Kosm/private-API trial family joined the namespace package from main:
+# every module lives under tools/private_api_dns on purpose (INP001). The
+# witness statement is the canonical signed message builder, the round keeps
+# the single challenge lifetime, renewal owner the in-memory lease state, the
+# generation anchor the ConfigMap high-water seam and the lease clock the
+# suspend-aware boot clock — all pure library surfaces.
+"tools/private_api_dns/lease_clock.py" = ["INP001"]
+"tools/private_api_dns/witness_statement.py" = ["INP001"]
+"tools/private_api_dns/witness_round.py" = ["INP001"]
+"tools/private_api_dns/renewal_owner.py" = ["INP001"]
+"tools/private_api_dns/generation_anchor.py" = ["INP001"]
+
+# The restart fence raises its floor-drift refusals inside the guarded block
+# on purpose: the surrounding except folds them into close(), releasing the
+# exclusive lock before the refusal leaves begin()/commit(), so TRY301 stays
+# per-file. INP001 is the shared tools/private_api_dns namespace-package pin.
+"tools/private_api_dns/fenced_owner.py" = ["INP001", "TRY301"]
+
+# The signed-source trial driver prints the nonce receipt and the denial
+# verdict to stdout by design (T201), like the sibling trial drivers.
+"tools/private_api_dns/signed_source_trial.py" = ["INP001", "T201"]
+
+# The source guard is the reviewed Linux-only watchdog: pidfd/timerfd/memfd
+# are the fixed syscall seams behind getattr (B009, reviewed like
+# leased_source.py), the exec surfaces are the pinned command list (S603),
+# preexec_fn is the single-threaded pdeathsig seam (PLW1509) and the inner
+# flag is the reviewed recursion switch (FBT001/FBT002).
+"tools/private_api_dns/source_guard.py" = [
+    "B009",
+    "FBT001",
+    "FBT002",
+    "INP001",
+    "PLW1509",
+    "S603",
+]
+
 # lease.py shares the same namespace-package family and keeps admit()'s
 # six-field reviewed signature: one admission seam, no partial commits.
 "tools/private_api_dns/lease.py" = ["INP001", "PLR0913"]

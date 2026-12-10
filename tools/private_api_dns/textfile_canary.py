@@ -25,9 +25,7 @@ def valid(token):
 def publish(directory, token, hold=time.sleep):
     name = directory / f"private-api-canary-{valid(token)}.prom"
     value = f'{METRIC}{{region="home",trial="{token}"}} 1\n'
-    with tempfile.NamedTemporaryFile(
-        dir=directory, prefix=".private-api-canary-"
-    ) as tmp:
+    with tempfile.NamedTemporaryFile(dir=directory, prefix=".private-api-canary-") as tmp:
         tmp.write(value.encode())
         tmp.flush()
         os.fchmod(tmp.fileno(), 0o644)
@@ -66,9 +64,7 @@ def observe(token):
     host = 'node_uname_info{nodename="socrat-0",job="node-exporter"}'
 
     def source(row):
-        return {
-            k: row["metric"][k] for k in ("instance", "job", "namespace", "service")
-        }
+        return {k: row["metric"][k] for k in ("instance", "job", "namespace", "service")}
 
     baseline = query(host)
     if len(baseline) != 1 or query(expr):
@@ -92,9 +88,7 @@ def observe(token):
             seen = True
         elif seen:
             # Disappearance during a scrape outage does not establish withdrawal.
-            health = query(
-                'time()-timestamp(node_textfile_scrape_error{job="node-exporter"} == 0)'
-            )
+            health = query('time()-timestamp(node_textfile_scrape_error{job="node-exporter"} == 0)')
             fresh = [
                 r
                 for r in health

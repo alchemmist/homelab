@@ -7,9 +7,7 @@ from .textfile_canary import query
 
 HOST_FILE = "/var/lib/node_exporter/textfile_collector/wg-socrat-mesh.prom"
 EXPR = (
-    'node_textfile_mtime_seconds{job="node-exporter",file="/host/root'
-    + HOST_FILE
-    + '"}'
+    'node_textfile_mtime_seconds{job="node-exporter",file="/host/root' + HOST_FILE + '"}'
     ' and on(instance,job) node_uname_info{nodename="socrat-0",job="node-exporter"}'
 )
 

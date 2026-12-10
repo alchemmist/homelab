@@ -53,9 +53,7 @@ def reconcile(root, region, get, active_der, observe, now=lambda: datetime.now(U
         identity = {
             "region": region,
             "uid": captured["metadata"]["uid"],
-            "request_sha256": hashlib.sha256(
-                (slot / "request.pem").read_bytes()
-            ).hexdigest(),
+            "request_sha256": hashlib.sha256((slot / "request.pem").read_bytes()).hexdigest(),
             "der_sha256": leaf,
         }
 
@@ -93,10 +91,7 @@ def reconcile(root, region, get, active_der, observe, now=lambda: datetime.now(U
         from tools.private_api_dns.probe_slot import inspect
 
         if (
-            inspect(
-                region, (slot / "request.pem").read_bytes(), current, identity["uid"]
-            )
-            != state
+            inspect(region, (slot / "request.pem").read_bytes(), current, identity["uid"]) != state
             or current["status"]["certificate"] != captured["status"]["certificate"]
         ):
             raise ValueError("ISSUANCE_STATE_DRIFT")

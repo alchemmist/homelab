@@ -34,9 +34,7 @@ def manifest(region: str, pem: bytes) -> dict:
         "kind": "CertificateSigningRequest",
         "metadata": {"name": cn},
         "spec": {
-            "request": base64.b64encode(
-                req.public_bytes(serialization.Encoding.PEM)
-            ).decode(),
+            "request": base64.b64encode(req.public_bytes(serialization.Encoding.PEM)).decode(),
             "signerName": "kubernetes.io/kube-apiserver-client",
             "expirationSeconds": 600,
             "usages": ["client auth"],

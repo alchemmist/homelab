@@ -58,8 +58,7 @@ def promote(root, region, expected_pin, candidate_digest, observe):
             or proof.get("challenge") != nonce
             or not isinstance(proof.get("generation"), str)
             or not proof["generation"]
-            or proof.get("slots")
-            != {s: leaf for s in ("socrat-0", "socrat-1", "socrat-5")}
+            or proof.get("slots") != {s: leaf for s in ("socrat-0", "socrat-1", "socrat-5")}
         ):
             raise ValueError("EXIT_NOT_ATTESTED")
         if candidate.read_bytes() != data or pin.read_bytes() != raw:
