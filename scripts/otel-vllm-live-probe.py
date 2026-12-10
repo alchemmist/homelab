@@ -11,9 +11,15 @@ import json
 import logging
 import os
 import urllib.request
+from typing import Final
+
+MAX_BODY_BYTES = 65536
+HTTP_OK = 200
+SYNTHETIC_SPAN_FLAG: Final = True
 
 
 def run() -> None:
+    """Issue one synthetic inference and emit a forced-flush W3C trace."""
     logging.disable(logging.CRITICAL)
     with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
         from opentelemetry.exporter.otlp.proto.http.trace_exporter import (
@@ -34,7 +40,7 @@ def run() -> None:
             ),
             timeout=10,
         ) as response:
-            document = json.loads(response.read(65537))
+            document = json.loads(response.read(MAX_BODY_BYTES + 1))
         models = document.get("data", [])
         if len(models) != 1:
             msg = "Expected one already loaded model; never switch models"
@@ -45,7 +51,7 @@ def run() -> None:
         provider.add_span_processor(BatchSpanProcessor(OTLPSpanExporter()))
         tracer = provider.get_tracer("homelab.synthetic.production-vllm-validation")
         with tracer.start_as_current_span("homelab.synthetic.production-vllm-request") as parent:
-            parent.set_attribute("homelab.synthetic", True)
+            parent.set_attribute("homelab.synthetic", SYNTHETIC_SPAN_FLAG)
             parent.set_status(
                 Status(
                     StatusCode.ERROR,
@@ -77,8 +83,8 @@ def run() -> None:
             )
             with urllib.request.urlopen(request, timeout=180) as response:
                 status = response.status
-                raw = response.read(65537)
-            if len(raw) > 65536:
+                raw = response.read(MAX_BODY_BYTES + 1)
+            if len(raw) > MAX_BODY_BYTES:
                 msg = "Response inspection budget exceeded"
                 raise ValueError(msg)
             result = json.loads(raw)
@@ -87,7 +93,7 @@ def run() -> None:
         flushed = provider.force_flush(timeout_millis=10000)
         provider.shutdown()
     report = {
-        "success": status == 200 and valid_response and flushed is True,
+        "success": status == HTTP_OK and valid_response and flushed is True,
         "httpStatus": status,
         "traceId": trace_id,
         "parentSpanId": parent_id,

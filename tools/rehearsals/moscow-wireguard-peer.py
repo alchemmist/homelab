@@ -23,31 +23,52 @@ def command(*args: str, data: bytes | None = None) -> bytes:
     return subprocess.check_output(args, input=data, stderr=subprocess.PIPE, timeout=10)
 
 
+def uapi(name: str, payload: str) -> list[bytes]:
+    """Send one UAPI request over the AWG control socket and return the reply."""
+    with socket.socket(socket.AF_UNIX) as sock:
+        sock.settimeout(3)
+        sock.connect(f"/run/amneziawg/{name}.sock")
+        sock.sendall((payload + "\n\n").encode())
+        data = b""
+        while not data.endswith(b"\n\n"):
+            part = sock.recv(2048)
+            if not part:
+                failure = "incomplete AWG control response"
+                raise RuntimeError(failure)
+            data += part
+        if b"errno=0\n" not in data:
+            failure = "AWG configuration rejected"
+            raise RuntimeError(failure)
+        return data.splitlines()
+
+
 def awg_exchange(
     public: str, client: list[str], observe: Callable[[list[str]], None] | None = None
 ) -> None:
     """Use new userspace devices and keys for each mode; never print UAPI payloads."""
 
-    def uapi(name: str, payload: str) -> list[bytes]:
-        with socket.socket(socket.AF_UNIX) as sock:
-            sock.settimeout(3)
-            sock.connect(f"/run/amneziawg/{name}.sock")
-            sock.sendall((payload + "\n\n").encode())
-            data = b""
-            while not data.endswith(b"\n\n"):
-                part = sock.recv(2048)
-                if not part:
-                    failure = "incomplete AWG control response"
-                    raise RuntimeError(failure)
-                data += part
-            if b"errno=0\n" not in data:
-                failure = "AWG configuration rejected"
+    def await_socket(name: str, proc: subprocess.Popen[bytes], timeout: float) -> None:
+        """Block until the AWG control socket exists or the device dies."""
+        deadline = time.monotonic() + timeout
+        while not Path(f"/run/amneziawg/{name}.sock").is_socket():
+            if proc.poll() is not None or time.monotonic() > deadline:
+                failure = "AWG device unavailable"
                 raise RuntimeError(failure)
-            return data.splitlines()
+            time.sleep(0.02)
 
-    params = (
-        "jc=3\njmin=30\njmax=60\ns1=17\ns2=23\nh1=10101\nh2=20202\nh3=30303\nh4=40404"
-    )
+    def build_payload(index: int, listen: str, allowed: str) -> str:
+        """Assemble one UAPI set request bound to the generated keys."""
+        value = (
+            f"set=1\n"
+            f"private_key={base64.b64decode(priv[index]).hex()}\n"
+            f"params_placeholder\n"
+            f"listen_port={listen}\n"
+            f"public_key={pub[1 - index]}\n"
+            f"allowed_ip={allowed}"
+        )
+        return value.replace("params_placeholder", params)
+
+    params = "jc=3\njmin=30\njmax=60\ns1=17\ns2=23\nh1=10101\nh2=20202\nh3=30303\nh4=40404"
     priv = [command("wg", "genkey") for _ in range(2)]
     pub = [base64.b64decode(command("wg", "pubkey", data=k)).hex() for k in priv]
     with contextlib.ExitStack() as stack:
@@ -59,20 +80,8 @@ def awg_exchange(
             )
             stack.callback(proc.wait, 5)
             stack.callback(proc.terminate)
-            deadline = time.monotonic() + 3
-            while not Path(f"/run/amneziawg/{name}.sock").is_socket():
-                if proc.poll() is not None or time.monotonic() > deadline:
-                    failure = "AWG device unavailable"
-                    raise RuntimeError(failure)
-                time.sleep(0.02)
-            payload = (
-                f"set=1\n"
-                f"private_key={base64.b64decode(priv[i]).hex()}\n"
-                f"{params}\n"
-                f"listen_port={31902 if i == 0 else 0}\n"
-                f"public_key={pub[1 - i]}\n"
-                f"allowed_ip=198.18.12.{2 - i}/32"
-            )
+            await_socket(name, proc, 3)
+            payload = build_payload(i, "31902" if i == 0 else "0", f"198.18.12.{2 - i}/32")
             if i:
                 payload += f"\nendpoint={public}:32086"
             uapi(name, payload)
@@ -82,8 +91,7 @@ def awg_exchange(
         for name in ("awgs", "awgc"):
             require(
                 any(
-                    line.startswith(b"last_handshake_time_sec=")
-                    and int(line.split(b"=")[1]) > 0
+                    line.startswith(b"last_handshake_time_sec=") and int(line.split(b"=")[1]) > 0
                     for line in uapi(name, "get=1")
                 ),
                 f"peer {name} should complete a live AWG handshake",
@@ -96,9 +104,9 @@ def awg_exchange(
 @contextlib.contextmanager
 def peer(public: str) -> Iterator[Callable[[], None]]:
     """Yield a probe inside a private disposable Lima network namespace."""
-    if socket.gethostname() != "lima-ingress-cni-evening" or Path(
-        "/proc/self/ns/net"
-    ).samefile("/proc/1/ns/net"):
+    if socket.gethostname() != "lima-ingress-cni-evening" or Path("/proc/self/ns/net").samefile(
+        "/proc/1/ns/net"
+    ):
         failure = "private Lima namespace required"
         raise RuntimeError(failure)
     proc = subprocess.Popen(["unshare", "--net", "sleep", "300"])
@@ -110,9 +118,7 @@ def peer(public: str) -> Iterator[Callable[[], None]]:
                 raise RuntimeError(failure)
             time.sleep(0.01)
         client = ["nsenter", "-t", str(proc.pid), "-n", "--"]
-        command(
-            "ip", "link", "add", "uplink", "type", "veth", "peer", "name", "downlink"
-        )
+        command("ip", "link", "add", "uplink", "type", "veth", "peer", "name", "downlink")
         command("ip", "link", "set", "downlink", "netns", str(proc.pid))
         command("ip", "addr", "add", "192.0.2.1/30", "dev", "uplink")
         command("ip", "link", "set", "uplink", "up")
@@ -164,8 +170,7 @@ def peer(public: str) -> Iterator[Callable[[], None]]:
             )
             command(*client, "ping", "-n", "-c", "1", "-W", "3", "198.18.11.1")
             require(
-                int(command("wg", "show", "wgtest", "latest-handshakes").split()[-1])
-                > 0,
+                int(command("wg", "show", "wgtest", "latest-handshakes").split()[-1]) > 0,
                 "the WireGuard peer should complete a live handshake",
             )
             awg_exchange(public, client, observe)

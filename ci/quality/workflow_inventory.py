@@ -29,7 +29,8 @@ def main() -> None:
         if p.suffix.lower() in {".yaml", ".yml"}
     }
     if diff := seen ^ (GENERATED | LEGACY):
-        raise SystemExit(f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml")
+        msg = f"Workflow inventory drift: {sorted(diff)}; declare CI in qg.yaml"
+        raise SystemExit(msg)
 
     for name in LEGACY:
         data = yaml.load((ROOT / ".github/workflows" / name).read_text(), Loader=yaml.BaseLoader)
@@ -39,7 +40,8 @@ def main() -> None:
         if name == "entrance-renewal-wire.yml":
             expected.add("schedule")
         if events != expected:
-            raise SystemExit(f"Non-QG event trigger drift in {name}: {sorted(events)}")
+            msg = f"Non-QG event trigger drift in {name}: {sorted(events)}"
+            raise SystemExit(msg)
 
 
 if __name__ == "__main__":

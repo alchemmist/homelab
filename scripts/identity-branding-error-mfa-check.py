@@ -30,7 +30,7 @@ with sync_playwright() as pw:
         args=["--host-resolver-rules=MAP auth.socrat.alchemmist.xyz " + a.public_edge]
     )
     page = browser.new_page(viewport={"width": 1440, "height": 960})
-    errors = []
+    errors: list[str] = []
     page.on("pageerror", lambda e: errors.append(type(e).__name__))
     page.goto(BASE + "/if/flow/default-authentication-flow/")
     page.locator("input[name=uidField]").wait_for()
@@ -87,7 +87,7 @@ with sync_playwright() as pw:
     response = page.goto(
         BASE + "/application/o/authorize/?client_id=quiet-mono-ui-probe&response_type=code"
     )
-    assert_status = response.status if response else None
+    assert_status = response.status
     if assert_status != HTTP_CLIENT_ERROR:
         msg = "Invalid-client request must produce HTTP 400"
         raise RuntimeError(msg)

@@ -29,7 +29,7 @@ import json
 from pathlib import Path
 from typing import cast
 
-from playwright.sync_api import Page, Response, Route, sync_playwright
+from playwright.sync_api import Page, Response, sync_playwright
 
 root = Path(__file__).resolve().parents[1] / "deploy/authentik/quiet-mono"
 assets = json.loads((root / "assets.json").read_text())
@@ -242,11 +242,11 @@ with sync_playwright() as p:
                 + "%3Fclient_id%3Dlayout-only%26state%3Djourney-"
                 + str(i)
             )
-            r = context.request.get(
+            first = context.request.get(
                 BASE + "/-/quiet-mono/v1/nature/scene.css", headers={"Referer": ref}
             )
-            scene = r.headers["x-quiet-mono-scene"]
-            scene_ids.add(scene)
+            sampled = first.headers["x-quiet-mono-scene"]
+            scene_ids.add(sampled)
             for slug in [
                 "default-authentication-flow",
                 "default-provider-authorization-implicit-consent",
@@ -255,11 +255,11 @@ with sync_playwright() as p:
                     BASE + "/-/quiet-mono/v1/nature/scene.css",
                     headers={"Referer": ref.replace("default-authentication-flow", slug)},
                 )
-                if repeated.headers["x-quiet-mono-scene"] != scene:
+                if repeated.headers["x-quiet-mono-scene"] != sampled:
                     msg_0 = "Repeated request within one journey must keep its sampled scene"
                     raise RuntimeError(msg_0)
             fallback = context.request.get(BASE + "/-/quiet-mono/v1/nature/scene.css")
-            if fallback.headers["x-quiet-mono-scene"] != scene:
+            if fallback.headers["x-quiet-mono-scene"] != sampled:
                 msg = "Referer-less fallback must keep the working journey scene"
                 raise RuntimeError(msg)
         if not (len(scene_ids) >= 4):
@@ -269,18 +269,18 @@ with sync_playwright() as p:
             if context.request.post(BASE + "/-/quiet-mono/v1/nature/" + path).status != 403:
                 msg = "Scene or fallback POST must be denied with HTTP 403"
                 raise RuntimeError(msg)
-        r = context.request.get(
+        mobile = context.request.get(
             BASE + "/-/quiet-mono/v1/nature/mobile",
             headers={"Accept": "image/webp"},
             max_redirects=0,
         )
-        if r.status != 302:
+        if mobile.status != 302:
             msg = "Non-AVIF fallback must redirect to pinned WebP"
             raise RuntimeError(msg)
-        if r.headers["cache-control"] != "no-store":
+        if mobile.headers["cache-control"] != "no-store":
             msg = "Fallback redirect must be served no-store"
             raise RuntimeError(msg)
-        fallback = context.request.get(BASE + r.headers["location"])
+        fallback = context.request.get(BASE + mobile.headers["location"])
         if fallback.status != 200:
             msg = "Fallback WebP must be HTTP 200"
             raise RuntimeError(msg)
@@ -307,6 +307,7 @@ with sync_playwright() as p:
 if args.delay_hq:
     import asyncio
 
+    from playwright.async_api import Route as AsyncRoute
     from playwright.async_api import async_playwright
 
     async def preview_only() -> None:
@@ -324,7 +325,7 @@ if args.delay_hq:
                     pending: list[bool] = []
 
                     async def hold(
-                        route: Route,
+                        route: AsyncRoute,
                         pending: list[bool] = pending,
                         release: asyncio.Event = release,
                     ) -> None:

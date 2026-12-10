@@ -659,6 +659,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # tmpfs roots over /usr/local/bin and /entry is the point of the scenario.
 "tools/rehearsals/moscow-admission-race.py" = ["S603", "S607"]
 
+# Rehearsal-only fenced VM fixture: wg/ip/ping/unshare invocations use the
+# fixed lab binaries inside the disposable Lima namespace by design.
+"tools/rehearsals/moscow-wireguard-peer.py" = ["S603", "S607"]
+
 # The k3s registration inventory rehearsal reads node annotations from the
 # pinned Socrat context via the operator's kubectl and narrates the
 # summarized endpoints to the same operator's terminal.
@@ -679,6 +683,30 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # shell with umask 077 and traps its own removal; every /tmp path there
 # belongs to that bounded ephemeral test inside the pod.
 "scripts/test-public-syncthing-paths.py" = ["S108"]
+
+# The sampler contract is exercised positionally by the endpoint tests
+# (their lambdas accept only positional args), so the tls flag stays a
+# positional boolean by design; callers use the named SAMPLE_* constants.
+"deploy/public-web/monori-issuer-check/check.py" = ["FBT001"]
+
+# Execvpe of the pinned official MCP server binary replaces this process
+# by design; the audited argv allowlist already constrains which servers
+# may reach the exec stage.
+"scripts/run-official-mcp.py" = ["S606"]
+
+# The copy Job's /tmp mount is the pod-local memory-backed emptyDir the
+# dump lives in; it never touches the node's /tmp and is dropped with
+# the Job.
+"scripts/lms-ha-copy.py" = ["S108"]
+
+# Workflow trigger keys are read with the all-strings BaseLoader on
+# purpose: safe_load would turn the YAML 1.1 `on` key into a boolean
+# and lose the trigger map.
+"ci/quality/workflow_inventory.py" = ["S506"]
+
+# The public-auth probe shells out to the pinned system curl with a fully
+# literal, reviewed argv; no external input reaches the invocation.
+"ci/quality/openhands_public_auth.py" = ["S603"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
 "deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
