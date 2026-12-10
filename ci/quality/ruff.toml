@@ -1095,6 +1095,50 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # per-file. INP001 is the shared tools/private_api_dns namespace-package pin.
 "tools/private_api_dns/fenced_owner.py" = ["INP001", "TRY301"]
 
+# The activation/recovery transaction trio keeps each step as one reviewed
+# fail-closed state machine (C901/PLR0913/PLR0915 for reconcile/recover/
+# promote), the exit trial exposes its wrong-leaf boolean through the
+# driver CLI (FBT001), and both pinning and exit drivers print their
+# digest receipts to stdout (T201).
+"tools/private_api_dns/activation_journal.py" = [
+    "C901",
+    "INP001",
+    "PLR0913",
+    "PLR0915",
+]
+"tools/private_api_dns/recovery_selection.py" = [
+    "INP001",
+    "PLR0915",
+    "T201",
+]
+"tools/private_api_dns/recovery_exit.py" = ["INP001", "PLR0915"]
+"tools/private_api_dns/home_recovery_exit_trial.py" = ["FBT001", "INP001", "T201"]
+"tools/private_api_dns/proxy_leaf_attestation.py" = ["INP001", "T201"]
+"tools/private_api_dns/flow_mark.py" = ["INP001"]
+"tools/private_api_dns/recovery_start.py" = ["INP001"]
+
+# The Home activation-trial driver is the largest rehearsed fault matrix:
+# it drives the reviewed systemd-run/systemctl/curl command seams
+# (S603/S607), keeps its boolean fault flags explicit in the driver CLI
+# (FBT001/FBT002), stays one reviewed trial state machine per function
+# (C901/PLR0912/PLR0913/PLR0915), probes is-failed by returncode
+# (PLW1510), and reads SO_PEERCRED through the lazy getattr syscall seam
+# (B009, pinned like source_guard for the darwin CI host).
+"tools/private_api_dns/home_activation_trial.py" = [
+    "B009",
+    "C901",
+    "FBT001",
+    "FBT002",
+    "INP001",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PLW1510",
+    "S603",
+    "S607",
+    "T201",
+]
+
 # The readiness-slot probe family keeps its reviewed kubectl submit/GET
 # paths pinned to the API server endpoint (S603/S607), prints driver
 # receipts to stdout (T201) and lives in the namespace package (INP001).

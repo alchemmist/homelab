@@ -1,8 +1,8 @@
 """Fail-closed ExecStartPre for the pinned recovery path, never bootstrap or unpin."""
 
 import argparse
-from pathlib import Path
 import sys
+from pathlib import Path
 
 # Isolated-mode service invocation: load only siblings in the trusted install directory.
 if __package__:
@@ -12,7 +12,8 @@ else:
     from recovery_selection import recover
 
 
-def main():
+def main() -> None:
+    """Parse the fixed unit arguments and run the fail-closed recovery entry."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("region", choices=("home", "moscow", "nl"))
