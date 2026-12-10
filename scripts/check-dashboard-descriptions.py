@@ -4,6 +4,7 @@ import argparse
 import json
 import subprocess
 from pathlib import Path
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 REMOTE_AUDIT = """
@@ -11,25 +12,28 @@ import concurrent.futures
 import json
 import subprocess
 
-command = ['env', 'K3S_CONFIG_FILE=/dev/null', 'k3s', 'kubectl', '--kubeconfig', '/etc/rancher/k3s/k3s.yaml', 'get', '--raw']
-base = '/api/v1/namespaces/cattle-monitoring-system/services/http:kube-prometheus-stack-grafana:80/proxy/api/'
+command = ['env', 'K3S_CONFIG_FILE=/dev/null', 'k3s', 'kubectl',
+           '--kubeconfig', '/etc/rancher/k3s/k3s.yaml', 'get', '--raw']
+base = ('/api/v1/namespaces/cattle-monitoring-system/services/'
+        'http:kube-prometheus-stack-grafana:80/proxy/api/')
 
 def get(path):
     return json.loads(subprocess.check_output(command + [base + path], timeout=60))
 
-uids = [entry['uid'] for entry in get('search?limit=1000') if entry['type'] == 'dash-db']
+uids = [entry['uid'] for entry in get('search?limit=1000')
+        if entry['type'] == 'dash-db']
 with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
     dashboards = list(pool.map(lambda uid: get('dashboards/uid/' + uid)['dashboard'], uids))
 print(json.dumps(dashboards))
 """
 
 
-def panel_descriptions(dashboard):
-    """Perform the panel descriptions operation."""
-    result = {}
-    for panel in dashboard.get("panels", []):
+def panel_descriptions(dashboard: dict[str, object]) -> dict[str, str]:
+    """Collect one panel description per non-layout dashboard panel."""
+    result: dict[str, str] = {}
+    for panel in cast("list[dict[str, object]]", dashboard.get("panels", [])):
         if panel.get("type") not in {"row", "text"}:
-            result[str(panel["id"])] = panel.get("description", "")
+            result[cast("str", panel["id"])] = cast("str", panel.get("description", ""))
         result.update(panel_descriptions(panel))
     return result
 
@@ -52,24 +56,27 @@ def main() -> None:
         timeout=180,
         check=True,
     )
-    dashboards = json.loads(result.stdout)
-    actual = {dashboard["uid"]: panel_descriptions(dashboard) for dashboard in dashboards}
+    dashboards = cast("list[dict[str, object]]", json.loads(result.stdout))
+    actual = {
+        cast("str", dashboard["uid"]): panel_descriptions(dashboard) for dashboard in dashboards
+    }
     if actual.keys() != expected.keys():
         message = f"Dashboard catalog differs: {sorted(actual.keys() ^ expected.keys())}"
         raise RuntimeError(message)
     total = 0
     for dashboard in dashboards:
-        uid = dashboard["uid"]
+        uid = cast("str", dashboard["uid"])
         if actual[uid] != expected[uid]:
             message = f"Descriptions differ from the repository: {dashboard['title']}"
             raise RuntimeError(message)
         for panel_id, description in actual[uid].items():
-            if not isinstance(description, str) or not description.strip():
+            if not description.strip():
                 message = f"Missing description: {uid}, panel {panel_id}"
                 raise RuntimeError(message)
         total += len(actual[uid])
     print(
-        f"PASS: {total} panels across {len(dashboards)} dashboards have provisioned descriptions matching the repository"
+        f"PASS: {total} panels across {len(dashboards)} dashboards "
+        "have provisioned descriptions matching the repository"
     )
 
 

@@ -658,6 +658,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # invocations own their literal reviewed argv (S603/S607), mounting private
 # tmpfs roots over /usr/local/bin and /entry is the point of the scenario.
 "tools/rehearsals/moscow-admission-race.py" = ["S603", "S607"]
+
+# The k3s registration inventory rehearsal reads node annotations from the
+# pinned Socrat context via the operator's kubectl and narrates the
+# summarized endpoints to the same operator's terminal.
+"tools/rehearsals/k3s-registration-inventory.py" = ["S607", "T201"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 # socrat-sudo exists to exec the broker-approved argv unchanged after the
@@ -669,6 +674,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # dropped); the only paths there are the reviewed turnserver pidfile and
 # the tmpfs mount itself.
 "scripts/netbird-stun.py" = ["S108"]
+
+# The loopback-only nginx acceptance clone runs inside the throwaway pod
+# shell with umask 077 and traps its own removal; every /tmp path there
+# belongs to that bounded ephemeral test inside the pod.
+"scripts/test-public-syncthing-paths.py" = ["S108"]
 
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
 "deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
