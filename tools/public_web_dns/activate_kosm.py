@@ -82,20 +82,24 @@ def query(address, host, rrtype, transport):
 
 def remote_soa(node, address, host, transport, ansible_env, port=53):
     """Check a DNS path from the writer itself."""
-    with tempfile.TemporaryDirectory() as results:
-        run(
-            "ansible",
-            node,
-            "--tree",
-            results,
-            "-m",
-            "ansible.builtin.command",
-            "-a",
-            shlex.join(dig_args(address, host, "SOA", transport, port)),
-            capture=True,
-            ansible_env=ansible_env,
-        )
-        result = json.loads((Path(results) / node).read_text())["stdout"]
+    try:
+        with tempfile.TemporaryDirectory() as results:
+            run(
+                "ansible",
+                node,
+                "--tree",
+                results,
+                "-m",
+                "ansible.builtin.command",
+                "-a",
+                shlex.join(dig_args(address, host, "SOA", transport, port)),
+                ansible_env=ansible_env,
+            )
+            result = json.loads((Path(results) / node).read_text()).get("stdout", "")
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        raise RuntimeError(
+            f"{node}: DNS probe failed for {host} at {address}:{port} over {transport}"
+        ) from error
     if not has_soa(result, host):
         raise RuntimeError(
             f"{node}: no authoritative SOA for {host} at {address}:{port} over {transport}"
