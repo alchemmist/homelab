@@ -15,10 +15,16 @@ CATALOG = ROOT / "deploy/public-web/entrances.yaml"
 def shared_entry_documents():
     """Render the Kustomize source of the shared-entry Argo CD Application."""
     app_path = ROOT / "deploy/argocd/apps/shared-entry-private.yaml"
-    source = yaml.safe_load(app_path.read_text())["spec"]["source"]
-    rendered = subprocess.check_output(
-        ["kubectl", "kustomize", str(ROOT / source["path"])], text=True
+    spec = yaml.safe_load(app_path.read_text())["spec"]
+    source = spec.get("source")
+    assert isinstance(source, dict) and not spec.get("sources"), (
+        "shared-entry-private must declare a single spec.source"
     )
+    path = source.get("path")
+    assert isinstance(path, str) and path.strip(), (
+        "shared-entry-private must declare a Kustomize directory in spec.source.path"
+    )
+    rendered = subprocess.check_output(["kubectl", "kustomize", str(ROOT / path)], text=True)
     return [doc for doc in yaml.safe_load_all(rendered) if doc]
 
 
