@@ -3,9 +3,9 @@ replicaCount: 1
 nodeSelector:
   kubernetes.io/hostname: socrat-1
 image:
-  repository: harbor.socrat.alchemmist.xyz/homelab/format-quorum
-  tag: 74b7e85886ab1d299c5083369c738fed2f807f9e
-  digest: sha256:2c7127c13aa1ea1efd1ab6e59d4f0a043d19a46ec70462d2ddf876dc351eb153
+  repository: harbor.socrat.alchemmist.xyz/format-quorum/format-quorum
+  tag: 70e558c48b7a6a6d720f9c57e53e89112357ddf8
+  digest: sha256:37e595aeed2f0112f23fd924375b2c310a5d9b4e8c52296dc7727c528d3138cc
   pullPolicy: IfNotPresent
 service:
   port: 80
@@ -37,7 +37,7 @@ resources:
   limits: {memory: 1Gi}
 
 imagePullSecrets:
-  - format-quorum-harbor-pull
+  - format-quorum-project-pull
   - ghcr-pull
 
 requireExistingData: false
