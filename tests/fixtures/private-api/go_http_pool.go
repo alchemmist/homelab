@@ -27,6 +27,13 @@ func main() {
 			panic("region")
 		}
 		s := http.Server{Addr: ip + ":16443", ReadHeaderTimeout: 2 * time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == "GET" && r.URL.Path == "/fixture-watch" {
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintln(w, site)
+				w.(http.Flusher).Flush()
+				<-r.Context().Done()
+				return
+			}
 			if r.Method != "GET" || r.URL.Path != "/readyz" {
 				http.NotFound(w, r)
 				return
@@ -47,10 +54,60 @@ func main() {
 		panic("ca")
 	}
 	tr := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}, ForceAttemptHTTP2: os.Args[1] == "h2"}
-	defer tr.CloseIdleConnections()
+	defer func() { tr.CloseIdleConnections() }()
 	client := http.Client{Transport: tr, Timeout: 4 * time.Second}
 	in := bufio.NewScanner(os.Stdin)
+	var cancelWatch context.CancelFunc
+	var watchBody io.ReadCloser
 	for in.Scan() {
+		if in.Text() == "watch" {
+			if watchBody != nil {
+				panic("watch already open")
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+			cancelWatch = cancel
+			req, err := http.NewRequestWithContext(ctx, "GET", "https://"+host+":16443/fixture-watch", nil)
+			if err != nil {
+				panic(err)
+			}
+			wc := http.Client{Transport: tr}
+			res, err := wc.Do(req)
+			if err != nil {
+				panic(err)
+			}
+			if res.ProtoMajor != 2 || res.StatusCode != 200 || len(res.TLS.VerifiedChains) == 0 {
+				panic("watch transport")
+			}
+			watchBody = res.Body
+			line, err := bufio.NewReader(watchBody).ReadString('\n')
+			if err != nil {
+				panic(err)
+			}
+			fmt.Print("watch " + line)
+			continue
+		}
+		if in.Text() == "cancel-watch" {
+			if watchBody == nil {
+				panic("no watch")
+			}
+			cancelWatch()
+			watchBody.Close()
+			watchBody = nil
+			fmt.Println("watch canceled")
+			continue
+		}
+
+		if in.Text() == "new-pool" {
+			if watchBody != nil {
+				panic("watch still active")
+			}
+			old := tr
+			tr = old.Clone()
+			client.Transport = tr
+			old.CloseIdleConnections()
+			fmt.Println("new pool")
+			continue
+		}
 		if in.Text() == "close-idle" {
 			tr.CloseIdleConnections()
 			fmt.Println("closed-idle")
