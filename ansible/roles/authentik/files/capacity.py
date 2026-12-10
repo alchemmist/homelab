@@ -8,10 +8,11 @@ import json
 import os
 import subprocess
 from decimal import Decimal
+from pathlib import Path
 
 
-def quantity(x):
-    """Quantity."""
+def quantity(x: str | int) -> int:
+    """Convert one Kubernetes quantity string or plain count into a byte count."""
     for unit, mul in [
         ("Ki", 1024),
         ("Mi", 1024**2),
@@ -35,7 +36,8 @@ pods = json.loads(
         text=True,
     )
 )
-mem = dict(x.split(":", 1) for x in open("/proc/meminfo"))
+with Path("/proc/meminfo").open() as sources:
+    mem = dict(x.split(":", 1) for x in sources)
 available = int(mem["MemAvailable"].split()[0]) * 1024
 requests = 0
 for pod in pods["items"]:
