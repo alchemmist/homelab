@@ -13,10 +13,19 @@ from weakref import WeakSet, finalize
 
 from .lease_clock import boot_elapsed
 from .leased_source import readback
+from .generation_anchor import ConfigMapAnchor
 from .renewal_owner import RenewalOwner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
+    from typing import Protocol
+
+    class _Anchor(Protocol):
+        """Anchor seam: any two-method check/advance floor ledger."""
+
+        def check(self, expected: int) -> object: ...
+
+        def advance(self, previous: int, next_floor: int) -> object: ...
 
     from .generation_anchor import ConfigMapAnchor
     from .lease import Lease
@@ -98,7 +107,7 @@ class FencedOwner:
         root: "str | Path",
         pins: "Mapping[str, bytes]",
         *,
-        anchor: "ConfigMapAnchor | None" = None,
+        anchor: "_Anchor | None" = None,
         clock: "Callable[[], float] | None" = None,
     ) -> None:
         """Open the exclusive owner lock on a private, owner-checked directory."""
