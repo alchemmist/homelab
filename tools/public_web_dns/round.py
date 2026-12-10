@@ -11,7 +11,7 @@ from ci.quality.public_advertised_routes import check
 ROOT = Path(__file__).resolve().parents[2]
 KOSM_WILDCARD = "*.apps.socrat"
 KOSM_CANARY = "kosm.apps.socrat.alchemmist.xyz"
-KOSM_SUFFIX_CANARY = "kosm-wildcard-entrance-admission-canary-probe.apps.socrat.alchemmist.xyz"
+KOSM_SUFFIX_CANARY = "canary.apps.socrat.alchemmist.xyz"
 SITES = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141.60"}
 
 

@@ -19,8 +19,10 @@ def test_staged_selector_imports_and_has_checks_for_all_owners(tmp_path):
         shutil.copyfile(ROOT / rel, dest)
     code = """
 from tools.public_web_dns import publish_round as p
-from ci.quality.public_advertised_routes import PATHS
+from tools.public_web_dns.round import probe_host
+from ci.quality.public_advertised_routes import KOSM_PILOT, PATHS
+ROUTES = PATHS | KOSM_PILOT
 owners = p.yaml.safe_load((p.ROOT/'ansible/inventory/group_vars/public_zone_writers.yml').read_text())['public_dns_self_ip_owners']
-assert all(('alchemmist.xyz' if name == '@' else name+'.alchemmist.xyz') in PATHS for name in owners)
+assert all(probe_host(name) in ROUTES for name in owners)
 """
     subprocess.run([sys.executable, "-Ec", code], cwd=tmp_path, check=True)

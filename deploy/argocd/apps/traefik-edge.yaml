@@ -16,6 +16,7 @@ spec:
       releaseName: traefik-edge
       valueFiles: [../../deploy/public-web/entrances.yaml]
       valuesObject:
+        kosmWildcardSNI: true
         nlLoopback: {enabled: true, port: 19443}
         nlPublicTCP: {stage: true, publish: true, stageReader: true, useReader: true}
       parameters: []

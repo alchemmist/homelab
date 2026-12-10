@@ -49,7 +49,7 @@ resuming the API.
 
 ## Public entrance admission
 
-The public API Ingress is staged out of the overlay. Admit the exact API
+The public API Ingress is present only in the activation overlay. Admit the exact API
 hostname `kosm.apps.socrat.alchemmist.xyz` through the
 [managed public-web procedure](../../tools/public_web_dns/README.md).
 Verify the expected backend response and hostname/TLS on every eligible
@@ -66,9 +66,7 @@ do not affect admission.
 uv run --locked python -m tools.public_web_dns.kosm_preflight
 ```
 
-The probe does not turn on the public Ingress or write the DNS zone. When
-admission is reviewed, add the two exact names to the managed selector
-cohort and regenerate the private DNS fleet bundle as part of publication.
+The probe does not turn on the public Ingress or write the DNS zone. The managed wildcard supplies the pilot hostnames and subsequent service names.
 
 For general app deployment, admit the sandbox suffix once. Publish the
 managed wildcard `*.apps.socrat.alchemmist.xyz` only after a common sandbox
@@ -88,32 +86,55 @@ Harbor credential.
 
 ### Commission the shared wildcard
 
-1. Configure the namespaced ACME Issuer `kosm-public-dns01` in `kosm-test`.
-   Use DNS-01 with update authority limited to the validation name
-   `_acme-challenge.apps.socrat.alchemmist.xyz`, or delegate that name to a
-   dedicated validation zone. Keep its credentials outside Git. The existing
-   HTTP-01 issuer cannot issue this wildcard.
-2. After private readiness, point the Kosm Application at
-   [the activation overlay](../kosm-active). It adds the wildcard Certificate
-   and API Ingress, enables the API, and selects the shared certificate for
-   application Ingresses. Use this same overlay switch to reactivate after
-   deactivation. Argo CD recreates `Ingress/kosm-public-api` from the
-   activation overlay when it syncs. Wait for the activation revision to
-   sync and confirm the Ingress exists in `kosm-test` before proceeding.
-3. Stage the shared-entry Application using
-   [the suffix routing overlay](../public-web/kosm-stage). It sends the
-   one-label SNI suffix from the shared entrance to the existing k3s Traefik
-   through an internal Service. Enable `kosmWildcardSNI: true` in the
-   reviewed production values for the Moscow and NL fronts. Their defaults
-   leave the existing public routes unchanged.
-4. Run the preflight against the fixed IP of each eligible entrance. Both
-   reserved Kosm HTTPS names must return `204`, and the test application must
-   return its own response on its own hostname. Check the wildcard certificate
-   and verify unrelated names stay on their existing routes.
-5. Add `*.apps.socrat` to the managed writer cohort only after the route is
-   accepted. The publisher checks both reserved names before selecting an
-   entrance. The wildcard has no static fallback. Publish through the managed
-   DNS procedure and compare authoritative answers across the fleet.
+After the activation PR merges, run the rollout from the Homelab root with an
+authorized Socrat kubeconfig and the configured Ansible inventory. Set up
+`kosm-acme-update` first and deploy the Kosm release that reserves `canary`.
+For a sudo password prompt once at startup, run:
+
+```sh
+./tools/public_web_dns/activate_kosm.py --ask-become-pass
+```
+
+Omit `--ask-become-pass` if Ansible already has sudo access. The command
+checks readiness, applies CoreDNS on one writer at a time, waits for the
+wildcard certificate, verifies both reserved hosts on every entrance, then
+publishes and verifies DNS. It stops at the first failed stage. Use the
+steps below to locate the failure before rerunning.
+
+
+1. Create the `kosm-acme-update` Secret once in `kosm-test`. The
+   TSIG key authorizes only TXT updates at the Kosm challenge name.
+   Generate it directly into the Secret using an authorized cluster context.
+
+   ```sh
+   openssl rand -base64 32 | tr -d '\n' |
+     kubectl -n kosm-test create secret generic kosm-acme-update --from-file=secret=/dev/stdin
+   ```
+
+2. Argo CD syncs `kosm` from [the activation overlay](../kosm-active) and
+   `shared-entry-private` from [the suffix routing overlay](../public-web/kosm-stage).
+   The Moscow and NL fronts have the same suffix enabled. Argo also applies
+   the namespaced Issuer and the internal RFC2136 Service. Confirm its
+   ClusterIP `10.43.212.53` is available before rollout. After sync, wait
+   for the Service to have a ready endpoint and follow the
+   [challenge routing procedure](../../tools/public_web_dns/README.md#publish-the-kosm-acme-challenge).
+   Wait for the API to become ready and for `Certificate/kosm-wildcard-tls`
+   to report `Ready=True`. On reactivation, confirm Argo recreated
+   `Ingress/kosm-public-api` in `kosm-test`.
+3. Check `kosm.apps.socrat.alchemmist.xyz` and
+   `canary.apps.socrat.alchemmist.xyz` on each eligible entrance using its
+   fixed IP and the hostname as TLS SNI. Verify that the served certificate
+   is trusted and covers both names through the wildcard SAN
+   `*.apps.socrat.alchemmist.xyz`. Both health probes must return `204`.
+   Stage the test app for the full preflight and require
+   `hello.apps.socrat.alchemmist.xyz` to return its own response. Check an
+   unrelated hostname to confirm it retains its route.
+4. After admission, apply the reviewed managed cohort to the selector and
+   all authoritative writers using the
+   [managed DNS procedure](../../tools/public_web_dns/README.md).
+   The cohort is tracked in Git, and the authority rollout is an operator
+   step. Verify the wildcard and unrelated exact names on every authority
+   before handing the API URL to CLI users.
 
 ### Deactivate the public API
 
