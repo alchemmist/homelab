@@ -350,6 +350,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # purpose: n8n only needs the status code and no payload detail may
 # reach the sidecar log (BLE001).
 "scripts/n8n-otel-log-bridge.py" = ["BLE001"]
+
+# The branding renderer mounts the sandboxed nginx scratch directory at
+# the fixed container path /tmp; that rendered mount value is pinned by
+# the reviewed pod contracts, not a local temporary file (S108).
+"ansible/roles/authentik/files/branding_static.py" = ["S108"]
 "charts/n8n/scripts/n8n-otel-log-bridge.py" = ["BLE001"]
 
 # All three paths are operator-known fixed locations inside the reviewed

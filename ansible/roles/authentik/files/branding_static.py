@@ -9,6 +9,11 @@ import sys
 from pathlib import Path
 from typing import cast
 
+TOTAL_ASSET_BYTE_CAP = 16_000_000
+SHARD_BYTE_CAP = 650_000
+NATURE_MIN_PHOTOS = 2
+NATURE_MAX_PHOTOS = 100
+
 
 def _collect_assets(root: Path) -> tuple[dict[str, str], dict[str, str]]:
     """Verify each reviewed asset; return base64 payload by hashed name and key map."""
@@ -28,7 +33,7 @@ def _collect_assets(root: Path) -> tuple[dict[str, str], dict[str, str]]:
         name = digest[:12] + "-" + path.name
         binary[name] = base64.b64encode(content).decode()
         names[key] = name
-    if sum(len(base64.b64decode(value)) for value in binary.values()) > 16_000_000:
+    if sum(len(base64.b64decode(value)) for value in binary.values()) > TOTAL_ASSET_BYTE_CAP:
         message = "Static bundle exceeds reviewed total budget"
         raise ValueError(message)
     return binary, names
@@ -37,14 +42,14 @@ def _collect_assets(root: Path) -> tuple[dict[str, str], dict[str, str]]:
 def _shard_binary(binary: dict[str, str]) -> list[dict[str, str]]:
     """Split the payload into immutable shards under the ConfigMap size limit."""
     chunks: list[dict[str, str]] = []
-    chunk = {}
+    chunk: dict[str, str] = {}
     size = 0
     for key, value in sorted(binary.items()):
         length = len(base64.b64decode(value))
-        if length > 650_000:
+        if length > SHARD_BYTE_CAP:
             message = "Individual asset exceeds ConfigMap shard budget"
             raise ValueError(message)
-        if size + length > 650_000:
+        if size + length > SHARD_BYTE_CAP:
             chunks.append(chunk)
             chunk, size = {}, 0
         chunk[key] = value
@@ -55,14 +60,24 @@ def _shard_binary(binary: dict[str, str]) -> list[dict[str, str]]:
 
 
 def _nature_config(root: Path, names: dict[str, str]) -> tuple[str, str]:
-    """Return nginx config and locations implementing the randomized Nature photo scene."""
+    """Return nginx config and locations implementing the randomized Nature photo scene.
+
+    Equal weights go to two decimal places, with the final bucket receiving
+    the rounding remainder. A document/request is NOT an authorization
+    journey: native full-page redirects import CSS again, and OIDC's
+    unchanged encoded next (with state) identifies that journey without
+    storing, logging or echoing its contents. For native/error pages
+    without next, only an allowlisted cosmetic photo ID is reused. That
+    cookie is unrelated to authentik_session and grants no
+    identity/access; no IP/UA/session-token hashing and no application JS.
+    """
     random_config = ""
     random_locations = ""
     nature_file = root / "nature.json"
     if not nature_file.exists():
         return random_config, random_locations
     photos = cast("list[dict[str, str]]", json.loads(nature_file.read_text())["photos"])
-    if not 2 <= len(photos) <= 100:
+    if not NATURE_MIN_PHOTOS <= len(photos) <= NATURE_MAX_PHOTOS:
         message = "Nature collection must have 2..100 reviewed photos"
         raise ValueError(message)
     if len({p["id"] for p in photos}) != len(photos):
@@ -71,21 +86,18 @@ def _nature_config(root: Path, names: dict[str, str]) -> tuple[str, str]:
     if any(not re.fullmatch("[0-9a-f]{12}", p["id"]) for p in photos):
         message = "Invalid Nature ID"
         raise ValueError(message)
-    # Equal weights to two decimal places, final bucket receives rounding remainder.
     base, remainder = divmod(10000, len(photos))
     weights = [
         f" {(base + (i < remainder)) / 100:.2f}% {p['id']};" for i, p in enumerate(photos[:-1])
     ]
     weights.append(f" * {photos[-1]['id']};")
-    # A document/request is NOT an authorization journey. Native full-page
-    # redirects import CSS again. OIDC's unchanged encoded next (with state)
-    # identifies that journey, without storing/logging/echoing its contents.
-    # For native/error pages without next, reuse only an allowlisted cosmetic
-    # photo ID. This cookie is unrelated to authentik_session and grants no
-    # identity/access. No IP/UA/session-token hashing or application JS.
-    random_config = r"""map $http_referer $nature_next {
+    random_config = (
+        r"""map $http_referer $nature_next {
  default "";
- ~^https://auth[.]socrat[.]alchemmist[.]xyz/if/flow/[^?]+[?](?:[^\s]*&)?next=(?<qm_next>[^&]+) $qm_next;
+"""
+        r" ~^https://auth[.]socrat[.]alchemmist[.]xyz/if/flow/[^?]+[?]"
+        r"(?:[^\s]*&)?next=(?<qm_next>[^&]+) $qm_next;"
+        """
 }
 map $nature_next $nature_flow_seed {
  default "";
@@ -96,9 +108,10 @@ map $nature_flow_seed $nature_seed {
  default $nature_flow_seed;
 }
 """
+    )
     random_config += 'split_clients "$nature_seed" $nature_draw {\n' + "\n".join(weights) + "\n}\n"
     cookie_ids = "|".join(p["id"] for p in photos)
-    # $cookie_* does not normalize hyphens in cookie names like $http_*.
+    ("$cookie_* does not normalize hyphens in cookie names like $http_*.")
     random_config += (
         'map $http_cookie $nature_previous {\n default "";\n'
         ' "~(?:^|;[ ]*)__Secure-qm_nature=(?<qm_cookie>' + cookie_ids + ')(?:;|$)" $qm_cookie;\n}\n'
@@ -121,11 +134,14 @@ map $nature_flow_seed $nature_scene {
    add_header Cache-Control "no-store" always;
    add_header X-Content-Type-Options nosniff always;
    add_header X-Quiet-Mono-Scene $nature_scene always;
-   add_header Set-Cookie "__Secure-qm_nature=$nature_scene; Path=/-/quiet-mono/v1/; Max-Age=1800; Secure; HttpOnly; SameSite=Lax";
-   add_header Vary "Cookie, Referer" always;
-   limit_except GET HEAD { deny all; }
-  }
 """
+    random_locations += (
+        '   add_header Set-Cookie "__Secure-qm_nature=$nature_scene; Path=/-/quiet-mono/v1/; '
+        'Max-Age=1800; Secure; HttpOnly; SameSite=Lax";\n'
+        '   add_header Vary "Cookie, Referer" always;\n'
+        "   limit_except GET HEAD { deny all; }\n"
+        "  }\n"
+    )
     random_config += "map $http_accept $nature_format { default webp; ~*image/avif avif; }\n"
     for variant in ["desktop", "mobile"]:
         rows = [f" {p['id']}:webp {names[p[variant]]};" for p in photos]
@@ -141,11 +157,14 @@ map $nature_flow_seed $nature_scene {
    add_header Cache-Control "no-store" always;
    add_header X-Content-Type-Options nosniff always;
    add_header Vary "Accept, Cookie, Referer" always;
-   add_header Set-Cookie "__Secure-qm_nature=$nature_scene; Path=/-/quiet-mono/v1/; Max-Age=1800; Secure; HttpOnly; SameSite=Lax";
-   add_header X-Quiet-Mono-Scene $nature_scene always;
-   limit_except GET HEAD {{ deny all; }}
-  }}
 """
+        random_locations += (
+            '   add_header Set-Cookie "__Secure-qm_nature=$nature_scene; Path=/-/quiet-mono/v1/; '
+            'Max-Age=1800; Secure; HttpOnly; SameSite=Lax";\n'
+            "   add_header X-Quiet-Mono-Scene $nature_scene always;\n"
+            "   limit_except GET HEAD { deny all; }\n"
+            "  }\n"
+        )
     return random_config, random_locations
 
 
@@ -426,8 +445,11 @@ http {
 
 
 if __name__ == "__main__":
-    # JSON documents are valid YAML. Separate resources avoid kubectl's List-kind
-    # OpenAPI-v2 fallback; each built-in resource keeps Strict v3 validation.
+    (
+        "JSON documents are valid YAML. Separate resources avoid kubectl's"
+        " List-kind OpenAPI-v2 fallback; each built-in resource keeps Strict"
+        " v3 validation."
+    )
     for item in cast("list[dict[str, object]]", render(Path(sys.argv[1]))["items"]):
         print("---")
         print(json.dumps(item))
