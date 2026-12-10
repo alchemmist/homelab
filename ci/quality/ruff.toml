@@ -708,6 +708,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # literal, reviewed argv; no external input reaches the invocation.
 "ci/quality/openhands_public_auth.py" = ["S603"]
 
+# The advertised-routes sweep shells out to the pinned system curl with a
+# fully literal, reviewed argv; only host, entrance and path literals of
+# the reviewed catalog reach the invocation.
+"ci/quality/public_advertised_routes.py" = ["S603"]
+
 "services/spi/backend/service.py" = ["PLC0415", "T201", "PLR0913", "TRY301"]
 "deploy/**" = ["INP001", "T201", "S603", "S607", "S310", "PLC0415", "E402", "PLR0913", "PLR0915"]
 # The integrations adapters are the reviewed LLM/checkpoint/collector boundary:
