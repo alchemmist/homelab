@@ -619,3 +619,7 @@ The optional `socrat-3` source of `scripts/private-api-cacerts-preflight.sh` run
 ### Offline signed selector preparation
 
 `PYTHONPATH=. python tests/fixtures/private-api/signed_batch_trial.py` verified two ephemeral Ed25519 witnesses, staged TXT/A/TXT fixture responses and durable mark reservation in one path to selector batch bytes. Home/83 and Moscow/84 rendered their distinct NAT destinations for UDP and TCP. One witness and mismatched staged address were refused before reservation; reaching the deadline after reservation returned no batch and left the mark burned. This is not a kernel commit, a real DNS probe, an authenticated production witness, or restart handoff evidence. The target window and predecessor token still need manager-side binding before real submission.
+
+### Binding the signed batch to its prearmed window
+
+The isolated selector fixture now captures the predecessor, fresh target, generation and proposed mark before exposing the nonce. Exclusive set creation must complete before the challenge; finish accepts no replacement selector tokens. A local recording adapter simulated a five-second prearm delay: signed Moscow evidence rendered the captured CAS and window at second 59, but at second 60 returned no batch despite a still-fresh challenge. The mark remained consumed. This verifies preparation only, not nft execution, process restart, or a permanent service.

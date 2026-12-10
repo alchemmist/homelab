@@ -18,6 +18,7 @@ from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
+from tools.private_api_dns.witness_round import WitnessRound
 
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
 
@@ -53,6 +54,25 @@ def signed_batch(round_, port, query, directory, epoch, previous, target, clock)
     if not grant.serves(round_.generation, (SITES[grant.site],), clock()):
         raise ValueError("EXPIRED_AFTER_RESERVATION")
     return batch
+
+
+def start_bound_round(previous, directory, epoch, generation, pins, clock, apply):
+    """Pre-arm exclusively, then expose only the nonce, report sink and bound finish."""
+    marker(previous)
+    target = secrets.token_hex(8)
+    if target == previous:
+        raise ValueError("SELECTOR_TOKEN_REUSE")
+    start = clock()
+    apply(window(target, 60).replace("add set ", "create set "))
+    round_ = WitnessRound(generation, pins, clock)
+
+    def finish(port, query):
+        batch = signed_batch(round_, port, query, directory, epoch, previous, target, clock)
+        if not 0 <= clock() - start < 60:
+            raise ValueError("PREARM_WINDOW_EXPIRED")
+        return batch
+
+    return round_.nonce, round_.record, finish
 
 
 def held_query(s):
