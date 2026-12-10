@@ -34,7 +34,7 @@
           - --on-active=20s
           - --timer-property=AccuracySec=1s
           - --timer-property=RemainAfterElapse=no
-          - "--unit=socrat-vpn-marker-{{ marker_id.stdout }}"
+          - --unit=socrat-vpn-marker-{{ marker_id.stdout }}
           - --property=DynamicUser=yes
           - --property=NoNewPrivileges=yes
           - --property=PrivateNetwork=yes
@@ -46,7 +46,13 @@
 
     - name: Require the timer to be waiting before disconnecting
       ansible.builtin.command:
-        argv: [/usr/bin/systemctl, show, -p, SubState, --value, "socrat-vpn-marker-{{ marker_id.stdout }}.timer"]
+        argv:
+          - /usr/bin/systemctl
+          - show
+          - -p
+          - SubState
+          - --value
+          - socrat-vpn-marker-{{ marker_id.stdout }}.timer
       register: armed
       changed_when: false
       failed_when: armed.stdout != 'waiting' or armed.rc != 0
@@ -67,8 +73,8 @@
           - --quiet
           - --no-pager
           - --output=cat
-          - "_SYSTEMD_UNIT=socrat-vpn-marker-{{ marker_id.stdout }}.service"
-          - "MESSAGE={{ marker_id.stdout }}"
+          - _SYSTEMD_UNIT=socrat-vpn-marker-{{ marker_id.stdout }}.service
+          - MESSAGE={{ marker_id.stdout }}
       register: receipt
       changed_when: false
       failed_when: receipt.rc != 0 or receipt.stdout_lines != [marker_id.stdout]
