@@ -33,7 +33,7 @@ def test_all_pins_checked_before_running_plays(monkeypatch, tmp_path, fault):
                 alias = "unexpected"
             if fault == "absent-file":
                 path = tmp_path / "missing"
-        return f"hostname unused\nport 2222\nhostkeyalias {alias}\nuserknownhostsfile {path}\n"
+        return f"hostname unused\nport 2222\nhostkeyalias {alias}\nuserknownhostsfile {path} /fixture/other-pins\nglobalknownhostsfile /fixture/global-revocations\n"
 
     def run(cmd, **kwargs):
         if cmd[0] == "ssh-keygen":
@@ -57,9 +57,9 @@ def test_all_pins_checked_before_running_plays(monkeypatch, tmp_path, fault):
             "UpdateHostKeys=no",
             "ControlPath=none",
             "ForwardAgent=no",
-            "GlobalKnownHostsFile=/dev/null",
+            "GlobalKnownHostsFile=/fixture/global-revocations",
             f"HostKeyAlias={runner.HOSTS[host]}",
-            f"UserKnownHostsFile={pins}",
+            f"UserKnownHostsFile={pins} /fixture/other-pins",
         } <= opts
         plays.append(host)
 

@@ -14,14 +14,16 @@ HOSTS = {
 }
 
 
-def pinfile(host: str, expected: str) -> str:
-    """Find an existing known-hosts file for the required SSH identity."""
+def trust_files(host: str, expected: str) -> tuple[str, str]:
+    """Require a user pin while preserving the operator's full trust and revocation lists."""
     settings = dict(
         line.split(" ", 1)
         for line in sp.check_output(["ssh", "-G", host], text=True).splitlines()
         if " " in line
     )
-    alias = settings.get("hostkeyalias", f"[{settings['hostname']}]:{settings['port']}")
+    alias = (
+        settings.get("hostkeyalias") or f"[{settings['hostname']}]:{settings['port']}"
+    )
     if alias != expected:
         raise ValueError(f"{host}: unexpected SSH identity")
     for name in shlex.split(settings["userknownhostsfile"]):
@@ -33,13 +35,13 @@ def pinfile(host: str, expected: str) -> str:
             ).returncode
             == 0
         ):
-            return str(path)
+            return settings["userknownhostsfile"], settings["globalknownhostsfile"]
     raise ValueError(f"{host}: no existing operator pin")
 
 
 def main() -> None:
     """Verify every regional pin before issuing any inventory play."""
-    pins = {host: pinfile(host, alias) for host, alias in HOSTS.items()}
+    pins = {host: trust_files(host, alias) for host, alias in HOSTS.items()}
     for host, alias in HOSTS.items():
         args = shlex.join(
             [
@@ -62,9 +64,9 @@ def main() -> None:
                 "-o",
                 f"HostKeyAlias={alias}",
                 "-o",
-                f"UserKnownHostsFile={pins[host]}",
+                f"UserKnownHostsFile={pins[host][0]}",
                 "-o",
-                "GlobalKnownHostsFile=/dev/null",
+                f"GlobalKnownHostsFile={pins[host][1]}",
                 "-o",
                 "ConnectTimeout=5",
             ]
