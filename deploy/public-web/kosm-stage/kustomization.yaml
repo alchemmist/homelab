@@ -4,6 +4,14 @@ kind: Kustomization
 resources:
   - ../shared-candidate
   - transport.yaml
+# The four site-local endpoints include the deliberately cordoned Moscow voter.
+# Limit the scheduling exception to the green entrance in this active overlay.
+patches:
+  - target: {group: apps, version: v1, kind: Deployment, name: shared-entry-green}
+    patch: |-
+      - op: add
+        path: /spec/template/spec/tolerations/-
+        value: {key: node.kubernetes.io/unschedulable, operator: Exists, effect: NoSchedule}
 configMapGenerator:
   - name: shared-entry-config
     namespace: public-entry-private
