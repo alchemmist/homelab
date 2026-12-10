@@ -3,6 +3,7 @@
 import importlib.util
 import unittest
 from pathlib import Path
+from typing import override
 from unittest.mock import Mock
 
 import pytest
@@ -11,6 +12,8 @@ SPEC = importlib.util.spec_from_file_location(
     "bootstrap",
     Path(__file__).resolve().parents[1] / "ansible/scripts/bootstrap-wiki-runtime.py",
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 BOOTSTRAP = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BOOTSTRAP)
 
@@ -18,6 +21,7 @@ SPEC.loader.exec_module(BOOTSTRAP)
 class BootstrapTests(unittest.TestCase):
     """Tests for BootstrapTests."""
 
+    @override
     def setUp(self) -> None:
         self.resources = {
             ("secret", "wiki-editor-git", "wiki"): {

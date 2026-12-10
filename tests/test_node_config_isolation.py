@@ -4,6 +4,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
+from typing import override
 
 import pytest
 
@@ -12,6 +13,8 @@ SOURCE = (
     / "ansible/roles/node_config_isolation/files/isolate_node_configs.py"
 )
 SPEC = importlib.util.spec_from_file_location("node_config_isolation", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
 
@@ -19,6 +22,7 @@ SPEC.loader.exec_module(MODULE)
 class IsolationTests(unittest.TestCase):
     """Materialize configuration links under a disposable home directory."""
 
+    @override
     def setUp(self) -> None:
         """Create a disposable home with a dotfiles source."""
         self.temporary = tempfile.TemporaryDirectory()
