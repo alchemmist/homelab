@@ -6,6 +6,7 @@ import os
 import signal
 import subprocess as sp
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -230,6 +231,67 @@ def interrupted_advance(anchor, pins):
         assert (root / "floor").read_bytes() == original
 
 
+def durable_unannounced_round(anchor, pins, keys):
+    """Use a separate trial root; never repair the mismatched crash-test root."""
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work) / "owner"
+        initialize(root)
+        seed = FencedOwner(root, pins)
+        try:
+            seed.begin(88)
+        finally:
+            seed.close()
+
+        def writer():
+            owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+            owner.begin(89)
+            os.kill(os.getpid(), signal.SIGKILL)
+
+        child = mp.get_context("fork").Process(target=writer)
+        child.start()
+        child.join(25)
+        if child.is_alive():
+            child.kill()
+            child.join()
+            raise TimeoutError("WRITER_DID_NOT_FINISH_PERSISTENCE")
+        assert child.exitcode == -signal.SIGKILL
+        owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+        try:
+            assert owner.current() is None
+            try:
+                owner.begin(89)
+            except ValueError as exc:
+                assert str(exc) == "STALE_GENERATION"
+            else:
+                raise AssertionError("RESTARTED_GENERATION_REUSED")
+
+            def signed():
+                nonce = owner.begin(90)
+                ready = {s: s == "moscow" for s in SITES}
+                for w in ("home", "moscow"):
+                    owner.record(
+                        nonce, w, ready, keys[w].sign(statement(w, 90, nonce, ready))
+                    )
+                return nonce
+
+            def query(_, kind):
+                return ('"90"',) if kind == "TXT" else (SITES["moscow"],)
+
+            early = signed()
+            for delay in (0, 60):
+                time.sleep(delay)
+                try:
+                    owner.commit(early, 0, query)
+                except ValueError as exc:
+                    assert str(exc) == "TAKEOVER_REQUIRES_FRESH_POST_DRAIN_ROUND"
+                else:
+                    raise AssertionError("PRE_DRAIN_NONCE_ACCEPTED")
+            assert owner.commit(signed(), 0, query) and owner.current().site == "moscow"
+            anchor.check(90)
+        finally:
+            owner.close()
+
+
 def main():
     obj = json.loads(
         run(
@@ -325,6 +387,7 @@ def main():
                     winner = competing_advances(anchor, 84, (85, 86), pins)
                     competing_advances(anchor, winner, (87, 87), pins)
                     interrupted_advance(anchor, pins)
+                    durable_unannounced_round(anchor, pins, keys)
             finally:
                 owner.close()
     finally:
