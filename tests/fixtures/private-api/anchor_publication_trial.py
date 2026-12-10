@@ -1,5 +1,7 @@
 """One disposable Socrat ConfigMap; no DNS listeners or real witness identities."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import multiprocessing as mp
@@ -11,6 +13,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
+from typing import TYPE_CHECKING, cast
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping, Sequence
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -22,7 +28,8 @@ from tools.private_api_dns.witness_statement import statement
 BACKENDS = ("10.250.0.1", "10.250.0.3", "10.250.0.41")
 
 
-def run(*args, body=None, backend=BACKENDS[0]):
+def run(*args: str, body: str | None = None, backend: str = BACKENDS[0]) -> str:
+    """Run one reviewed kubectl call against a pinned Socrat API backend."""
     return sp.check_output(
         [
             "kubectl",
@@ -43,21 +50,21 @@ def run(*args, body=None, backend=BACKENDS[0]):
     )
 
 
-def metadata_only_race(anchor):
+def metadata_only_race(anchor: ConfigMapAnchor) -> None:
     """Change only metadata after the writer prepares its conditional patch."""
 
-    def intervene(ops):
+    def intervene(ops: list[dict[str, str]]) -> None:
         saved = ops[1]["value"]
-        annotation = {
+        annotation: dict[str, object] = {
             "op": "add",
             "path": "/metadata/annotations/private-api-trial",
             "value": "observed",
         }
         obj = anchor.get()
-        if "annotations" not in obj["metadata"]:
-            annotation.update(
-                path="/metadata/annotations", value={"private-api-trial": "observed"}
-            )
+        metadata = cast("dict[str, object]", obj["metadata"])
+        if "annotations" not in metadata:
+            annotation["path"] = "/metadata/annotations"
+            annotation["value"] = {"private-api-trial": "observed"}
         changed = json.loads(
             run(
                 "patch",
@@ -76,53 +83,64 @@ def metadata_only_race(anchor):
         try:
             anchor.patch(ops)
         except sp.CalledProcessError as exc:
-            if not any(
-                msg in exc.stderr.lower()
-                for msg in ("invalid", "conflict", "test failed")
-            ):
+            if not any(msg in exc.stderr.lower() for msg in ("invalid", "conflict", "test failed")):
                 raise
         else:
-            raise AssertionError("STALE_VERSION_ACCEPTED")
-        raise ValueError("STALE_PATCH_REFUSED")
+            msg = "STALE_VERSION_ACCEPTED"
+            raise AssertionError(msg)
+        msg = "STALE_PATCH_REFUSED"
+        raise ValueError(msg)
 
     competing = ConfigMapAnchor(
-        anchor.name, anchor.namespace, anchor.uid, anchor.get, intervene
+        anchor.name,
+        anchor.namespace,
+        anchor.uid,
+        anchor.get,
+        cast("Callable[[list[dict[str, str]]], Mapping[str, object]]", intervene),
     )
     try:
         competing.advance(84, 85)
     except ValueError as exc:
         assert str(exc) == "STALE_PATCH_REFUSED"
     else:
-        raise AssertionError("STALE_PATCH_CONFIRMED")
+        msg = "STALE_PATCH_CONFIRMED"
+        raise AssertionError(msg)
 
 
-def competing_advances(anchor, previous, proposals, pins):
+def competing_advances(
+    anchor: ConfigMapAnchor,
+    previous: int,
+    proposals: Sequence[int],
+    pins: Mapping[str, bytes],
+) -> int:
     """Release two distinct conditional advances only after both read the floor."""
     ready = Barrier(2, timeout=8)
 
-    def contender(generation, backend):
-        versions = []
+    def contender(generation: int, backend: str) -> tuple[str, int | None]:
+        outcome: int | None = generation
+        versions: list[str] = []
 
-        def submit(ops):
+        def submit(ops: list[dict[str, str]]) -> Mapping[str, object]:
             versions.append(ops[1]["value"])
             ready.wait()
-            return json.loads(
-                run(
-                    "patch",
-                    "cm",
-                    anchor.name,
-                    "--type=json",
-                    "-p",
-                    json.dumps(ops),
-                    "-o",
-                    "json",
-                    backend=backend,
-                )
+            return cast(
+                "dict[str, object]",
+                json.loads(
+                    run(
+                        "patch",
+                        "cm",
+                        anchor.name,
+                        "--type=json",
+                        "-p",
+                        json.dumps(ops),
+                        "-o",
+                        "json",
+                        backend=backend,
+                    )
+                ),
             )
 
-        writer = ConfigMapAnchor(
-            anchor.name, anchor.namespace, anchor.uid, anchor.get, submit
-        )
+        writer = ConfigMapAnchor(anchor.name, anchor.namespace, anchor.uid, anchor.get, submit)
         with tempfile.TemporaryDirectory() as work:
             root = Path(work) / "owner"
             initialize(root)
@@ -137,8 +155,7 @@ def competing_advances(anchor, previous, proposals, pins):
                 candidate.begin(generation)
             except sp.CalledProcessError as exc:
                 if not any(
-                    msg in exc.stderr.lower()
-                    for msg in ("invalid", "conflict", "test failed")
+                    msg in exc.stderr.lower() for msg in ("invalid", "conflict", "test failed")
                 ):
                     raise
                 assert (root / "floor").read_bytes() == preimage
@@ -147,21 +164,23 @@ def competing_advances(anchor, previous, proposals, pins):
                 except ValueError as closed:
                     assert str(closed) == "OWNER_CLOSED"
                 else:
-                    raise AssertionError("LOSER_STILL_OPEN")
+                    msg = "LOSER_STILL_OPEN"
+                    raise AssertionError(msg)
                 try:
                     reopened = FencedOwner(root, pins, anchor=writer, clock=lambda: 0)
                 except ValueError as mismatch:
                     assert str(mismatch) == "ANCHOR_FLOOR_MISMATCH"
                 else:
                     reopened.close()
-                    raise AssertionError("LOSER_ADOPTED_ADVANCE")
-                generation = None
+                    msg = "LOSER_ADOPTED_ADVANCE"
+                    raise AssertionError(msg)
+                outcome = None
             else:
                 assert candidate.current() is None
             finally:
                 candidate.close()
         assert len(versions) == 1
-        return versions[0], generation
+        return versions[0], outcome
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         calls = [
@@ -174,16 +193,13 @@ def competing_advances(anchor, previous, proposals, pins):
     assert len(winners) == 1
     for backend in BACKENDS:
         obj = json.loads(run("get", "cm", anchor.name, "-o", "json", backend=backend))
-        assert obj["metadata"]["uid"] == anchor.uid and obj["data"] == {
-            "generation": str(winners[0])
-        }
-    print(
-        f"One conditional advance won: {previous} -> {winners[0]}; verified on three backends"
-    )
+        assert obj["metadata"]["uid"] == anchor.uid
+        assert obj["data"] == {"generation": str(winners[0])}
+    print(f"One conditional advance won: {previous} -> {winners[0]}; verified on three backends")
     return winners[0]
 
 
-def interrupted_advance(anchor, pins):
+def interrupted_advance(anchor: ConfigMapAnchor, pins: Mapping[str, bytes]) -> None:
     """Kill the writer after API success but before it can persist the new floor."""
     with tempfile.TemporaryDirectory() as work:
         root = Path(work) / "owner"
@@ -195,16 +211,17 @@ def interrupted_advance(anchor, pins):
             seed.close()
         original = (root / "floor").read_bytes()
 
-        def writer():
-            def applied(ops):
+        def writer() -> None:
+            def applied(ops: list[dict[str, str]]) -> Mapping[str, object]:
                 result = anchor.patch(ops)
-                assert result["metadata"]["uid"] == anchor.uid
+                patched = cast("dict[str, object]", result["metadata"])
+                assert patched["uid"] == anchor.uid
                 assert result["data"] == {"generation": "88"}
                 os.kill(os.getpid(), signal.SIGKILL)
+                msg = "CRASH_POINT_MISSED"
+                raise AssertionError(msg)
 
-            proxy = ConfigMapAnchor(
-                anchor.name, anchor.namespace, anchor.uid, anchor.get, applied
-            )
+            proxy = ConfigMapAnchor(anchor.name, anchor.namespace, anchor.uid, anchor.get, applied)
             FencedOwner(root, pins, anchor=proxy, clock=lambda: 0).begin(88)
 
         child = mp.get_context("fork").Process(target=writer)
@@ -213,26 +230,29 @@ def interrupted_advance(anchor, pins):
         if child.is_alive():
             child.kill()
             child.join()
-            raise TimeoutError("WRITER_DID_NOT_REACH_CRASH_POINT")
+            msg = "WRITER_DID_NOT_REACH_CRASH_POINT"
+            raise TimeoutError(msg)
         assert child.exitcode == -signal.SIGKILL
         for backend in BACKENDS:
-            observed = json.loads(
-                run("get", "cm", anchor.name, "-o", "json", backend=backend)
-            )
-            assert observed["metadata"]["uid"] == anchor.uid and observed["data"] == {
-                "generation": "88"
-            }
+            observed = json.loads(run("get", "cm", anchor.name, "-o", "json", backend=backend))
+            assert observed["metadata"]["uid"] == anchor.uid
+            assert observed["data"] == {"generation": "88"}
         try:
             recovered = FencedOwner(root, pins, anchor=anchor, clock=lambda: 0)
         except ValueError as exc:
             assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
         else:
             recovered.close()
-            raise AssertionError("INTERRUPTED_ADVANCE_ADOPTED")
+            msg = "INTERRUPTED_ADVANCE_ADOPTED"
+            raise AssertionError(msg)
         assert (root / "floor").read_bytes() == original
 
 
-def durable_unannounced_round(anchor, pins, keys):
+def durable_unannounced_round(
+    anchor: ConfigMapAnchor,
+    pins: Mapping[str, bytes],
+    keys: Mapping[str, Ed25519PrivateKey],
+) -> None:
     """Use a separate trial root; never repair the mismatched crash-test root."""
     with tempfile.TemporaryDirectory() as work:
         root = Path(work) / "owner"
@@ -243,7 +263,7 @@ def durable_unannounced_round(anchor, pins, keys):
         finally:
             seed.close()
 
-        def writer():
+        def writer() -> None:
             owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
             owner.begin(89)
             os.kill(os.getpid(), signal.SIGKILL)
@@ -254,7 +274,8 @@ def durable_unannounced_round(anchor, pins, keys):
         if child.is_alive():
             child.kill()
             child.join()
-            raise TimeoutError("WRITER_DID_NOT_FINISH_PERSISTENCE")
+            msg = "WRITER_DID_NOT_FINISH_PERSISTENCE"
+            raise TimeoutError(msg)
         assert child.exitcode == -signal.SIGKILL
         owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
         try:
@@ -264,18 +285,17 @@ def durable_unannounced_round(anchor, pins, keys):
             except ValueError as exc:
                 assert str(exc) == "STALE_GENERATION"
             else:
-                raise AssertionError("RESTARTED_GENERATION_REUSED")
+                msg = "RESTARTED_GENERATION_REUSED"
+                raise AssertionError(msg)
 
-            def signed():
+            def signed() -> str:
                 nonce = owner.begin(90)
                 ready = {s: s == "moscow" for s in SITES}
                 for w in ("home", "moscow"):
-                    owner.record(
-                        nonce, w, ready, keys[w].sign(statement(w, 90, nonce, ready))
-                    )
+                    owner.record(nonce, w, ready, keys[w].sign(statement(w, 90, nonce, ready)))
                 return nonce
 
-            def query(_, kind):
+            def query(_: int, kind: str) -> tuple[str, ...]:
                 return ('"90"',) if kind == "TXT" else (SITES["moscow"],)
 
             early = signed()
@@ -286,18 +306,24 @@ def durable_unannounced_round(anchor, pins, keys):
                 except ValueError as exc:
                     assert str(exc) == "TAKEOVER_REQUIRES_FRESH_POST_DRAIN_ROUND"
                 else:
-                    raise AssertionError("PRE_DRAIN_NONCE_ACCEPTED")
-            assert owner.commit(signed(), 0, query) and owner.current().site == "moscow"
+                    msg = "PRE_DRAIN_NONCE_ACCEPTED"
+                    raise AssertionError(msg)
+            assert owner.commit(signed(), 0, query)
+            lease = owner.current()
+            assert lease is not None
+            assert lease.site == "moscow"
             anchor.check(90)
         finally:
             owner.close()
 
 
-def terminate(signum, _frame):
+def terminate(signum: int, _frame: object) -> None:
+    """Escalate the trial's control signals into a receipt-bearing exit."""
     raise SystemExit(128 + signum)
 
 
-def main():
+def main() -> None:
+    """Run the publication trial against one disposable ConfigMap."""
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument(
@@ -338,30 +364,21 @@ def main():
         if args.cancel_control:
             print(f"Awaiting SIGTERM: {name} {uid}", flush=True)
             time.sleep(20)
-            raise TimeoutError("NO_CONTROL_SIGNAL")
+            msg = "NO_CONTROL_SIGNAL"
+            raise TimeoutError(msg)
         if args.authz_only:
-            script = (
-                Path(__file__).resolve().parents[3]
-                / "scripts/private-api-readyz-preflight.sh"
-            )
+            script = Path(__file__).resolve().parents[3] / "scripts/private-api-readyz-preflight.sh"
             for region in SITES:
-                sp.run(
-                    ["bash", script, region, "default", name], check=True, timeout=160
-                )
+                sp.run(["bash", script, region, "default", name], check=True, timeout=160)
             observed = json.loads(run("get", "cm", name, "-o", "json"))
             assert observed["metadata"]["uid"] == uid
-            assert (
-                observed["metadata"]["resourceVersion"]
-                == obj["metadata"]["resourceVersion"]
-            )
+            assert observed["metadata"]["resourceVersion"] == obj["metadata"]["resourceVersion"]
             return
         anchor = ConfigMapAnchor(
             name,
             "default",
             uid,
-            lambda: json.loads(
-                run("get", "cm", name, "-o", "json", backend=BACKENDS[2])
-            ),
+            lambda: json.loads(run("get", "cm", name, "-o", "json", backend=BACKENDS[2])),
             lambda ops: json.loads(
                 run(
                     "patch",
@@ -376,12 +393,12 @@ def main():
                 )
             ),
         )
-        keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+        keys: dict[str, Ed25519PrivateKey] = {w: Ed25519PrivateKey.generate() for w in SITES}
         pins = {w: k.public_key().public_bytes_raw() for w, k in keys.items()}
         with tempfile.TemporaryDirectory() as work:
             root = Path(work) / "owner"
             initialize(root)
-            now = [0]
+            now: list[int] = [0]
             owner = FencedOwner(root, pins, anchor=anchor, clock=lambda: now[0])
             try:
                 owner.begin(83)
@@ -396,9 +413,9 @@ def main():
                             ready,
                             keys[w].sign(statement(w, 83, nonce, ready)),
                         )
-                    seen = []
+                    seen: list[str] = []
 
-                    def query(_, kind):
+                    def query(_: int, kind: str) -> tuple[str, ...]:
                         seen.append(kind)
                         if displace and seen == ["TXT", "A", "TXT"]:
                             anchor.advance(83, 84)
@@ -413,23 +430,22 @@ def main():
                     except ValueError as exc:
                         assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
                     else:
-                        raise AssertionError("DISPLACED_GRANT_ACCEPTED")
+                        msg = "DISPLACED_GRANT_ACCEPTED"
+                        raise AssertionError(msg)
                     assert (root / "floor").read_bytes() == floor
                     try:
                         owner.current()
                     except ValueError as exc:
                         assert str(exc) == "OWNER_CLOSED"
                     else:
-                        raise AssertionError("DISPLACED_OWNER_STILL_OPEN")
+                        msg = "DISPLACED_OWNER_STILL_OPEN"
+                        raise AssertionError(msg)
                     metadata_only_race(anchor)
                     for backend in BACKENDS:
-                        observed = json.loads(
-                            run("get", "cm", name, "-o", "json", backend=backend)
-                        )
+                        observed = json.loads(run("get", "cm", name, "-o", "json", backend=backend))
                         assert observed["metadata"]["uid"] == uid
                         assert (
-                            observed["metadata"]["annotations"]["private-api-trial"]
-                            == "observed"
+                            observed["metadata"]["annotations"]["private-api-trial"] == "observed"
                         )
                         assert observed["data"] == {"generation": "84"}
                     winner = competing_advances(anchor, 84, (85, 86), pins)

@@ -207,6 +207,22 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # trial() walk keeps its single reviewed stage sequence (C901/PLR0912/
 # PLR0915) and its stdout receipts are parsed by the driving tests (T201)
 # exactly like the selector_trial family.
+# The anchor publication trial drives the disposable ConfigMap through its
+# one reviewed fail-closed stage sequence: the race helpers keep their
+# single commit walks (C901/PLR0912/PLR0915), the kubectl stderr details
+# are asserted where pytest.raises cannot cross the fork/executor boundary
+# (PT017), the readback closure binds seen/displace inside its own loop
+# iteration (B023), and the trial's stdout lines are the receipts the
+# driving tests parse (T201).
+"tests/fixtures/private-api/anchor_publication_trial.py" = [
+    "B023",
+    "C901",
+    "INP001",
+    "PLR0912",
+    "PLR0915",
+    "PT017",
+    "T201",
+]
 "tests/fixtures/private-api/regional_rotation.py" = [
     "C901",
     "INP001",
