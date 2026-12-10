@@ -1,16 +1,26 @@
 """Exercise fail-closed staging with concurrently active readers."""
+
 import io
 import json
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager
+from pathlib import Path
+from typing import TYPE_CHECKING, override
 
 import pytest
 
 from scripts.thanos_migration.health import HealthLease
-from scripts.thanos_migration.stage import stage
+from scripts.thanos_migration.stage import Response, stage
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
-def test_lease_denies_stale_future_or_unknown(tmp_path):
+GATE_CLOCK = 100
+
+
+def test_lease_denies_stale_future_or_unknown(tmp_path: Path) -> None:
     path = tmp_path / "health"
     gate = HealthLease(path, "run", clock=lambda: 100)
     assert not gate()
@@ -18,32 +28,37 @@ def test_lease_denies_stale_future_or_unknown(tmp_path):
         path.write_bytes(value)
         assert not gate()
     for run, timestamp, healthy, expected in (
-        ("run", 99, True, True), ("run", 90, True, False),
-        ("run", 101, True, False), ("other", 99, True, False),
+        ("run", 99, True, True),
+        ("run", 90, True, False),
+        ("run", 101, True, False),
+        ("other", 99, True, False),
         ("run", 99, False, False),
     ):
-        path.write_text(json.dumps(dict(run_id=run, observed_at=timestamp, healthy=healthy)))
+        path.write_text(json.dumps({"run_id": run, "observed_at": timestamp, "healthy": healthy}))
         assert gate() is expected
 
 
-def test_both_workers_stop_before_publish(tmp_path):
+def test_both_workers_stop_before_publish(tmp_path: Path) -> None:
     path = tmp_path / "health"
-    path.write_text(json.dumps(dict(run_id="run", observed_at=99, healthy=True)))
-    gate = HealthLease(path, "run", clock=lambda: 100)
+    path.write_text(json.dumps({"run_id": "run", "observed_at": 99, "healthy": True}))
+    gate = HealthLease(path, "run", clock=lambda: GATE_CLOCK)
     barrier = threading.Barrier(2, timeout=4)
     keys = [f"01M9841ZC2K9EPK1WHACK9WMPX/chunks/{i:06d}" for i in range(3)]
-    opened = []
+    opened: list[str] = []
 
     class Body(io.BytesIO):
-        headers = {"ETag": "tag"}
+        """Staged body whose first read removes the health lease mid-stream."""
 
-        def read(self, size):
+        headers: Mapping[str, str] = {"ETag": "tag"}
+
+        @override
+        def read(self, size: "int | None" = None) -> bytes:
             barrier.wait()
             path.unlink(missing_ok=True)
             return super().read(size)
 
     @contextmanager
-    def get(key, etag):
+    def get(key: str, _etag: str) -> "Iterator[Response]":
         opened.append(key)
         with Body(b"x") as body:
             yield body
