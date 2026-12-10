@@ -2,18 +2,24 @@
 
 import argparse
 import os
-from pathlib import Path
 import subprocess
 import tempfile
 import time
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 REGIONS = ("home", "moscow", "nl")
 UNIT = "private-kubernetes-api.service"
 
 
-def render(region, props, observed):
+def render(region: str, props: "dict[str, str]", observed: int) -> str:
+    """Refuse unobserved or unknown unit states; render the two metrics."""
     if region not in REGIONS or props.get("LoadState") != "loaded":
-        raise ValueError("UNIT_NOT_OBSERVED")
+        msg = "UNIT_NOT_OBSERVED"
+        raise ValueError(msg)
     state = props.get("ActiveState")
     if state not in (
         "active",
@@ -25,14 +31,22 @@ def render(region, props, observed):
         "maintenance",
         "refreshing",
     ):
-        raise ValueError("UNKNOWN_UNIT_STATE")
+        msg = "UNKNOWN_UNIT_STATE"
+        raise ValueError(msg)
     return (
         f'socrat_private_api_unit_active{{region="{region}"}} {int(state == "active")}\n'
         f'socrat_private_api_unit_observed_seconds{{region="{region}"}} {observed}\n'
     )
 
 
-def collect(directory, region, *, systemctl=("systemctl",), unit=UNIT):
+def collect(
+    directory: Path,
+    region: str,
+    *,
+    systemctl: "Sequence[str]" = ("systemctl",),
+    unit: str = UNIT,
+) -> None:
+    """Collect the LoadState/ActiveState pair into the textfile collector."""
     raw = subprocess.check_output(
         [*systemctl, "show", "--property=LoadState,ActiveState", unit],
         text=True,
@@ -44,7 +58,8 @@ def collect(directory, region, *, systemctl=("systemctl",), unit=UNIT):
     write_metrics(directory, "private-api-unit.prom", content)
 
 
-def write_metrics(directory, name, content):
+def write_metrics(directory: Path, name: str, content: str) -> None:
+    """Publish one atomically replaced textfile-collector metric file."""
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as f:
         tmp = Path(f.name)
         try:
@@ -52,7 +67,7 @@ def write_metrics(directory, name, content):
             f.flush()
             os.fchmod(f.fileno(), 0o644)
             os.fsync(f.fileno())
-            os.replace(tmp, directory / name)
+            tmp.replace(directory / name)
         finally:
             tmp.unlink(missing_ok=True)
 

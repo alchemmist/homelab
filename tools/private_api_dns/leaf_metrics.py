@@ -1,15 +1,16 @@
 """Publish expiry of the canonical regional PEM, never private material or wire identity."""
 
 import argparse
-from pathlib import Path
 import ssl
 import subprocess
 import time
+from pathlib import Path
 
 from .unit_metrics import REGIONS, write_metrics
 
 
-def collect(directory, region, bundle):
+def collect(directory: Path, region: str, bundle: Path) -> None:
+    """Publish the leaf certificate expiry; never private material."""
     # Read subject and expiry together from the same openssl invocation/inode.
     fields = subprocess.check_output(
         [
@@ -29,14 +30,14 @@ def collect(directory, region, bundle):
     ).splitlines()
     values = dict(line.split("=", 1) for line in fields)
     if region not in REGIONS or values.get("subject") != f"CN=socrat-api-readyz-{region}":
-        raise ValueError("UNEXPECTED_LEAF_SUBJECT")
+        msg = "UNEXPECTED_LEAF_SUBJECT"
+        raise ValueError(msg)
     end = ssl.cert_time_to_seconds(values["notAfter"])
     expiry = f'socrat_private_api_probe_file_not_after_seconds{{region="{region}"}} {end}'
-    write_metrics(
-        directory,
-        "private-api-probe-expiry.prom",
-        f'{expiry}\nsocrat_private_api_probe_file_observed_seconds{{region="{region}"}} {int(time.time())}\n',
+    observed = (
+        f'socrat_private_api_probe_file_observed_seconds{{region="{region}"}} {int(time.time())}'
     )
+    write_metrics(directory, "private-api-probe-expiry.prom", f"{expiry}\n{observed}\n")
 
 
 if __name__ == "__main__":

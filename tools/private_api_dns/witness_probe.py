@@ -4,17 +4,20 @@ import argparse
 import base64
 import http.client
 import json
-from pathlib import Path
 import socket
 import ssl
 import subprocess
 import tempfile
+from pathlib import Path
 
 from .shadow import NAME, SITES
 from .witness_statement import statement
 
+READY_OK_STATUS = 200
 
-def probe(ctx, ip, nonce):
+
+def probe(ctx: "ssl.SSLContext", ip: str, nonce: str) -> bool:
+    """One hostname-verified mTLS GET; only the ok payload accepts."""
     try:
         with (
             socket.create_connection((ip, 16443), timeout=2) as raw,
@@ -22,16 +25,25 @@ def probe(ctx, ip, nonce):
         ):
             tls.settimeout(3)
             tls.sendall(
-                f"GET /readyz HTTP/1.1\r\nHost: {NAME}\r\nCache-Control: no-cache\r\nX-Socrat-Witness-Challenge: {nonce}\r\nConnection: close\r\n\r\n".encode()
+                (
+                    "GET /readyz HTTP/1.1\r\n"
+                    f"Host: {NAME}\r\n"
+                    "Cache-Control: no-cache\r\n"
+                    f"X-Socrat-Witness-Challenge: {nonce}\r\n"
+                    "Connection: close\r\n\r\n"
+                ).encode()
             )
             response = http.client.HTTPResponse(tls)
             response.begin()
-            return response.status == 200 and response.read(3) == b"ok"
+            return response.status == READY_OK_STATUS and response.read(3) == b"ok"
     except (OSError, http.client.HTTPException):
         return False
 
 
-def answer(root, witness, generation, nonce):
+def answer(
+    root: Path, witness: str, generation: int, nonce: str
+) -> "dict[str, dict[str, bool] | str]":
+    """Probe every region once and answer the challenge with one signature."""
     ready = dict.fromkeys(SITES, False)
     statement(witness, generation, nonce, ready)
     ctx = ssl.create_default_context(cafile=root / "cluster-ca.pem")
