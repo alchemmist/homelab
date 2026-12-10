@@ -16,6 +16,20 @@ R = pathlib.Path(__file__).resolve().parents[2]
 LOCAL_STORAGE_CLAIM_PAIR_COUNT = 9
 BASE = "ba7a1f34d36b12ede791269b084e5957657758ae"
 HANDOFF = "c4a7c68938e36872841a1cce0f5441a5c6b78d7d"
+HARBOR_PROJECT_PULL_SECRETS = {
+    "monori": ("monori-harbor-pull", "monori-project-pull"),
+    "format-quorum": (
+        "format-quorum-harbor-pull",
+        "format-quorum-project-pull",
+    ),
+}
+"""
+08409e393 reviewed pulling production images from isolated Harbor projects:
+the shared homelab/* repositories moved to per-project repositories and the
+matching image pull secret was renamed accordingly. The rename is applied to
+the historical expectation only, so every other rendered field of the compared
+workloads stays payload-exact.
+"""
 CUTOVERS = {
     "deploy/wiki-runtime/chart": "3c0c68dbd206138c4f4d96f5b3cafc34a8ad7141",
     "charts/monori": "093df2214564fd7db76e28da6975d267a0652431",
@@ -326,6 +340,21 @@ def expect_spi_cutover(
     worker["volumeMounts"] = [ca_mount, *mounts]
 
 
+def expect_harbor_project_pull_secret(doc: dict[str, object], release: str) -> None:
+    """Carry the reviewed Harbor project pull-secret rename onto a historical render.
+
+    The candidate under review names the isolated project pull secret; the
+    pinned historical render names the pre-split shared secret. Both sides
+    are asserted, so an unreviewed third rename fails instead of hiding.
+    """
+    old_secret, new_secret = HARBOR_PROJECT_PULL_SECRETS[release]
+    pod = _mapping(_mapping(_mapping(doc["spec"])["template"])["spec"])
+    secrets = _sequence(pod["imagePullSecrets"])
+    names = [_mapping(secret)["name"] for secret in secrets]
+    assert names in ([old_secret, "ghcr-pull"], [old_secret]), (release, names)
+    _mapping(secrets[names.index(old_secret)])["name"] = new_secret
+
+
 def expect_monori_hardening(
     expected: dict[tuple[str, str], dict[str, object]],
     values: str,
@@ -442,12 +471,16 @@ class StatefulBoundaries(unittest.TestCase):
         """
         release_image: dict[str, str] | None = None
         monori_images: dict[str, dict[str, str]] | None = None
-        if chart == "charts/spi-triage":
+        if chart in {"charts/spi-triage", "charts/format-quorum"}:
             if values is None:
                 msg = f"{chart} requires a values file"
                 raise AssertionError(msg)
             image: dict[str, str] = yaml.safe_load((R / values).read_text())["image"]
-            assert set(image) == {"repository", "tag", "digest"}
+            assert set(image) == {
+                "repository",
+                "tag",
+                "digest",
+            } or set(image) == {"repository", "tag", "digest", "pullPolicy"}
             assert all(isinstance(value, str) for value in image.values())
             release_image = image
         if chart == "charts/monori":
@@ -771,6 +804,10 @@ class StatefulBoundaries(unittest.TestCase):
                             _text(values),
                             ("monori", "monori-back", "monori-sync"),
                         )
+                        for name in ("monori", "monori-back", "monori-sync"):
+                            expect_harbor_project_pull_secret(
+                                expected[("Deployment", name)], "monori"
+                            )
                     if chart == "charts/spi-triage":
                         expect_spi_cutover(expected, postgres=True)
                     if chart == "charts/litellm-infra":
@@ -857,6 +894,7 @@ class StatefulBoundaries(unittest.TestCase):
                             assert not current_pod.get("automountServiceAccountToken", True)
                             old_pod["serviceAccountName"] = "format-quorum"
                             old_pod["automountServiceAccountToken"] = False
+                            expect_harbor_project_pull_secret(patched, "format-quorum")
                             self._assert_changed_document(key, patched, after[key], allowed)
                         else:
                             self._assert_changed_document(key, old, after[key], allowed)

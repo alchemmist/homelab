@@ -54,7 +54,7 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
         hashlib.sha256(
             json.dumps(deployment, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        != "f285adf091035ae63bec5aa09f04c74f0ce9ad55e2e8d9d4d9525256aae76cf9"
+        != "96cacffb0727a142d3d912e73e0ba77ce06ae8f191c1c1c1d0ba7b41bf47be87"
     ):
         message = "unsupported Format Quorum owner render"
         raise ValueError(message)

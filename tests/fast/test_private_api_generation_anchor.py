@@ -9,6 +9,7 @@ import pytest
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
+    from tools.private_api_dns.fenced_owner import _Anchor
     from tools.private_api_dns.generation_anchor import ConfigMapAnchor
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -135,11 +136,11 @@ def test_two_local_state_roots_no_overlapping_grants(tmp_path: Path) -> None:
 def test_writer_requires_suspend_aware_clock_before_state_access(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, anchor: object
 ) -> None:
-    from tools.private_api_dns import lease_clock
+    import time
 
-    monkeypatch.delattr(lease_clock.time, "CLOCK_BOOTTIME", raising=False)
+    monkeypatch.delattr(time, "CLOCK_BOOTTIME", raising=False)
     with pytest.raises(RuntimeError, match="SUSPEND_AWARE_CLOCK_REQUIRED"):
-        FencedOwner(tmp_path / "absent", {}, anchor=anchor)
+        FencedOwner(tmp_path / "absent", {}, anchor=cast("_Anchor | None", anchor))
 
 
 @pytest.mark.parametrize("fault", ["advanced", "timeout", "expired"])

@@ -105,9 +105,7 @@ time.sleep(30)"""
 def test_failed_restart_never_reinitializes(tmp_path: Path, fault: str) -> None:
     root = tmp_path / "owner"
     initialize(root)
-    pins = {
-        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
-    }
+    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
     first = FencedOwner(root, pins, clock=time.monotonic)
     first.begin(84)
     first.close()
@@ -240,9 +238,7 @@ def test_fork_cannot_use_inherited_lock_or_grant(tmp_path: Path) -> None:
 def test_idle_fork_does_not_delay_takeover(tmp_path: Path) -> None:
     root = tmp_path / "owner"
     initialize(root)
-    pins = {
-        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
-    }
+    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
     owner = FencedOwner(root, pins, clock=time.monotonic)
     owner.begin(83)
     ctx = mp.get_context("fork")
@@ -284,9 +280,7 @@ def test_collected_owner_releases_only_its_own_descriptor(
 ) -> None:
     root = tmp_path / "owner"
     initialize(root)
-    pins = {
-        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
-    }
+    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
     first = FencedOwner(root, pins, clock=time.monotonic)
     first.begin(83)
     previous = ref(first)
@@ -317,9 +311,7 @@ def test_floor_replace_cannot_cross_directory_swap(
     root = tmp_path / "owner"
     moved = tmp_path / "displaced"
     initialize(root)
-    pins = {
-        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
-    }
+    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
     first = FencedOwner(root, pins, clock=time.monotonic)
     first.begin(83)
     replace = os.replace

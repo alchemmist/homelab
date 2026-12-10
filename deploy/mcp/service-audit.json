@@ -325,6 +325,11 @@
       "reason": "Source-only review: no dedicated deployed read-only MCP endpoint is declared for this Application; no client or credential access authorized."
     },
     {
+      "application": "wishlist-beta",
+      "decision": "no-client",
+      "reason": "Source-only review of the namespace-scoped preview mirror: no dedicated deployed read-only MCP endpoint is declared for wishlist-beta; no client or credential access authorized, and the beta namespace stays outside the public entry graph."
+    },
+    {
       "application": "openhands",
       "decision": "no-client",
       "reason": "Source-only Canvas/Agent Server review: no deployed read-only operational MCP endpoint is declared. Agent tools/automation are not routine read-only diagnostics; no client, credential access, model invocation or runtime acceptance is authorized. Upstream MCP capabilities and authorization remain unverified."

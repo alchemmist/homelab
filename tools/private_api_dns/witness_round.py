@@ -6,8 +6,8 @@ from typing import TYPE_CHECKING
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
-from .lease_clock import boot_elapsed
 from .lease import Lease
+from .lease_clock import boot_elapsed
 from .shadow import SITES
 from .witness_statement import statement
 
