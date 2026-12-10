@@ -26,7 +26,11 @@ GO_CLIENT_PORT = 53
 
 
 def main(*, go: bool) -> None:
-    """Rehearse resolver tuple reuse and retries across the isolated DNS handoff."""
+    """Rehearse resolver tuple reuse and retries across the isolated DNS handoff.
+
+    The Go client gets a private mount view for its resolv.conf only —
+    no host file writes.
+    """
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -60,7 +64,6 @@ def main(*, go: bool) -> None:
             daemon = sp.Popen(["coredns", "-conf", cfg], stdout=out, stderr=out)
             stack.callback(stop, daemon)
         if go:
-            # A private mount view for just the static Go clients; no host file writes.
             resolv = Path(work) / "resolv.conf"
             resolv.write_text("nameserver 127.0.0.1\noptions timeout:1 attempts:2\n")
             commands = {
