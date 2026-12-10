@@ -232,7 +232,7 @@
   "reviewedExceptionDigest": "bf4fcca1154e3d6735f57cefe47487ae2863e4dab4565496df429adbfec745ce",
   "frozenCompatibility": {
     "manifest": "charts/spi-triage/LEGACY-SOURCE-MANIFEST.json",
-    "sha256": "dd857f86225e84cc563ee0f635ab5a02c2a9bbce7d3b377525cddc6e54e9d3cf",
+    "sha256": "3bc9ac402cd22337a26e3de26a4a442ac039986dde3d5dbea04b5edeabd3a74f",
     "canonicalRepository": "https://github.com/alchemmist/spi-triage",
     "directory": "charts/spi-triage/files",
     "count": 17

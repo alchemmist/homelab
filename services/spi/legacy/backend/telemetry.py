@@ -34,9 +34,11 @@ from integrations import HTTP, REQUEST_DEADLINE
 PUBLIC_GRAFANA_URL = "https://grafana.socrat.alchemmist.xyz"
 DATASOURCE_UIDS = ("loki", "prometheus", "tempo")
 
-# Incident window: context around [startsAt, endsAt], clipped to the collector
-# clock and a fixed lookback. API parameters use whole Unix seconds. Grafana
-# Explore links use the same instants as absolute milliseconds.
+(
+    "Incident window: context around [startsAt, endsAt], clipped to the collector"
+    " clock and a fixed lookback. API parameters use whole Unix seconds."
+    " Grafana Explore links use the same instants as absolute milliseconds."
+)
 WINDOW_LEAD_SECONDS = 300
 WINDOW_TRAIL_SECONDS = 300
 MAX_LOOKBACK_SECONDS = 6 * 3600
@@ -243,7 +245,7 @@ def _rfc3339(epoch: object) -> str | None:
 
 
 def _deadline_remaining() -> float | None:
-    deadline = getattr(REQUEST_DEADLINE, "at", None)
+    deadline = cast("float | None", getattr(REQUEST_DEADLINE, "at", None))
     if deadline is None:
         return None
     return deadline - time.monotonic()
@@ -268,7 +270,11 @@ def grafana_explore_url(
     end: int,
     query_field: str,
 ) -> str:
-    """Grafana Explore URL with a datasource UID and an absolute millisecond range."""
+    """Grafana Explore URL with a datasource UID and an absolute millisecond range.
+
+    forceLogin is pinned so an anonymous Viewer otherwise silently lands
+    on the home dashboard.
+    """
     query: dict[str, object] = {
         "refId": "A",
         "datasource": {"type": datasource_uid, "uid": datasource_uid},
@@ -291,7 +297,6 @@ def grafana_explore_url(
             ("orgId", "1"),
             ("schemaVersion", "1"),
             ("panes", json.dumps({"spi": pane}, separators=(",", ":"), sort_keys=True)),
-            # Anonymous Viewer otherwise silently lands on the home dashboard.
             ("forceLogin", "true"),
         ]
     )
@@ -675,7 +680,7 @@ def _gap(source: str, reason: str, limitation: str, **fields: object) -> dict[st
 def _detail(payload: object) -> str | None:
     if not isinstance(payload, dict) or not isinstance(payload.get("error"), str):
         return None
-    text = payload["error"].replace("\n", " ").strip()
+    text = cast("str", payload.get("error")).replace("\n", " ").strip()
     if not text:
         return None
     if SECRET_KEY.search(text):
@@ -876,7 +881,7 @@ class TelemetryCollector:
                     if kind == "error":
                         center = _line_epoch(line.get("timestamp"))
                         if center is not None:
-                            anchors.append((cast("_Plan", plan), center))
+                            anchors.append((plan, center))
         self._search_traces(
             trace_service, window, discovered, artifacts, links, seen, public, missing
         )
@@ -933,7 +938,7 @@ class TelemetryCollector:
             service = cast("str | None", evidence.get("verified_workload_service"))
             if pod and not POD_RE.fullmatch(pod):
                 pod = None
-            if service and not SERVICE_RE.fullmatch(cast("str", service)):
+            if service and not SERVICE_RE.fullmatch(service):
                 service = None
             if not pod:
                 namespace = None
@@ -1219,7 +1224,7 @@ class TelemetryCollector:
     ) -> list[dict[str, object]]:
         if self._stopped(missing, "loki_" + kind + "_logs"):
             return []
-        query = cast("str", plan["selector"]) + " " + line_filter
+        query = str(plan["selector"]) + " " + line_filter
         params: list[tuple[str, str]] = [
             ("query", query),
             ("start", str(start)),
@@ -1294,7 +1299,7 @@ class TelemetryCollector:
                 break
         stored: list[dict[str, object]] = []
         line_truncated = False
-        for item in cast("list[dict[str, object]]", returned)[:limit]:
+        for item in returned[:limit]:
             text = cast("str", item["line"])
             clipped = len(text) > LINE_CHAR_LIMIT
             line_truncated = line_truncated or clipped
