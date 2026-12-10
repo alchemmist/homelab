@@ -344,8 +344,10 @@ class Engine:
             return self.store.owners.claim(
                 data.get("execution_id"), data.get("workflow_revision"), time.time()
             )
-        # A socket call may outlive the durable lease. Never reclaim while this
-        # process still owns a stage, including its final save/failure handling.
+        (
+            "A socket call may outlive the durable lease. Never reclaim while this"
+            " process still owns a stage, including its final save/failure handling."
+        )
         if not self.lock.acquire(blocking=False):
             return {"job_id": ""}
         try:
@@ -479,11 +481,13 @@ class Engine:
             del OWNER_CONTEXT.binding
 
     def _v1_failure(self, name: str, owner: dict[str, object], exc: Failure) -> dict[str, object]:
-        """Commit the reviewed v1 outcome for one stage failure."""
+        """Commit the reviewed v1 outcome for one stage failure.
+
+        An OPEN_SPI_CHANGED store reset changes owner/fence/receipt
+        atomically: a normal bounded stage rewind, not a patient error or
+        a new execution/claim; real/ambiguous failures stay fatal.
+        """
         if exc.code == "OPEN_SPI_CHANGED":
-            # Store reset and owner/fence/receipt changed atomically.
-            # This is a normal bounded stage rewind, not a patient error
-            # or a new execution/claim; real/ambiguous failures stay fatal.
             restarted = self.store.owners.snapshot_response(owner, time.time())
             if restarted is not None:
                 log_event("snapshot_revalidated", stage="match", code=exc.code)
@@ -708,12 +712,17 @@ class Engine:
         if record["publication_backend"] not in {"legacy", "s3"}:
             msg = "STORAGE_INTEGRITY"
             raise Failure(msg)
-        # Reconcile BEFORE checking open candidates: the previous write may itself
-        # have changed that snapshot, or a human may have closed the created issue.
+        (
+            "Reconcile BEFORE checking open candidates: the previous write may"
+            " itself have changed that snapshot, or a human may have closed the"
+            " created issue."
+        )
         if intent:
             return self._publish_intent(key, record, event, job)
-        # Without a trusted primary intent the artifact target cannot be
-        # inferred from a fresh match. Retain all legacy receipts for review.
+        (
+            "Without a trusted primary intent the artifact target cannot be"
+            " inferred from a fresh match; retain all legacy receipts for review."
+        )
         if "artifact_publication" in record:
             msg = "WRITE_NEEDS_REVIEW"
             raise Failure(msg)
@@ -783,8 +792,10 @@ class Engine:
                 number = posted["number"]
                 kind = "issue"
         except Failure as e:
-            # 4xx are definitive rejections. Network errors/5xx can hide a
-            # successful write: keep intent and never blindly repeat the POST.
+            (
+                "4xx are definitive rejections; network errors and 5xx can hide a"
+                " successful write: keep intent and never blindly repeat the POST."
+            )
             if e.code.startswith("HTTP_4") and e.code != "HTTP_408":
                 self.store.save(key, 3, record, intent=None)
             raise
@@ -807,7 +818,7 @@ class Engine:
             msg = "WRITE_NEEDS_REVIEW"
             raise Failure(msg)
         retained = dict(result)
-        # Uploaded immutable objects keep their original evidence binding forever.
+        ("Uploaded immutable objects keep their original evidence binding forever.")
         if "storage_publication" in retained:
             audit = list(cast("list[object]", retained.get("snapshot_audit", [])))
             audit.append(
@@ -1027,7 +1038,10 @@ class Worker(ThreadingHTTPServer):
 class Handler(BaseHTTPRequestHandler):
     """Authenticated worker request handler."""
 
-    server: Worker
+    @property
+    def worker(self) -> Worker:
+        """Narrow the socketserver.BaseServer seam to the concrete Worker."""
+        return cast("Worker", self.server)
 
     @override
     def log_message(self, format: str, *args: object) -> None:
@@ -1055,7 +1069,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def send_metrics(self) -> None:
         """Render the reviewed queue and dispatch gauges."""
-        context = self.server.context
+        context = self.worker.context
         healthy = context.store.health()
         lines = ["# TYPE socrat_spi_jobs gauge"]
         lines.extend(
@@ -1089,7 +1103,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in ("/operator/queue/list", "/operator/queue/cancel"):
             self.post_queue_admin()
             return
-        headers = cast("Message", self.headers)
+        headers = self.headers
         if not hmac.compare_digest(headers.get("X-Worker-Token", ""), os.environ["WORKER_TOKEN"]):
             self.send(403, {"code": "FORBIDDEN"})
             return
@@ -1114,7 +1128,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send(500, {"code": "INTERNAL_ERROR"})
             return
         finally:
-            self.server.context.dispatcher.signal()
+            self.worker.context.dispatcher.signal()
         if result is None:
             self.send(404, {"code": "NOT_FOUND"})
             return
@@ -1135,13 +1149,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_queue_admin(self) -> None:
         """Serve the token-gated queue administration endpoints."""
-        context = self.server.context
+        context = self.worker.context
         authorized_call = context.authorized_call
         panel = context.admin
         if (
             panel is None
             or authorized_call is None
-            or not authorized_call(cast("Message", self.headers), context.queue_token)
+            or not authorized_call(self.headers, context.queue_token)
         ):
             self.send(403, {"code": "FORBIDDEN"})
             return
@@ -1165,7 +1179,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_route(self, data: dict[str, object], *, opted: bool) -> dict[str, object] | None:
         """Route one authenticated stage request; None selects the 404."""
-        context = self.server.context
+        context = self.worker.context
         if self.path == "/enqueue":
             return context.store.enqueue(normalize(data))
         if self.path == "/enqueue-group":
@@ -1180,7 +1194,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_enqueue_group(self, data: dict[str, object]) -> dict[str, object]:
         """Enqueue one bounded alert group as separate events."""
-        context = self.server.context
+        context = self.worker.context
         alerts = data.get("alerts")
         if not isinstance(alerts, list) or not 0 < len(alerts) <= MAX_ALERT_GROUP:
             msg = "INVALID_ALERT_GROUP"
@@ -1197,7 +1211,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_telegram_receipt(self, data: dict[str, object]) -> dict[str, object]:
         """Record one reviewed external card receipt."""
-        context = self.server.context
+        context = self.worker.context
         result = record_receipt(context.store, data)
         receipt = data.get("receipt")
         if isinstance(receipt, dict) and not bool(receipt.get("error")):
@@ -1206,7 +1220,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def post_claim(self, data: dict[str, object], *, opted: bool) -> dict[str, object]:
         """Claim one durable wait replay or the next queue item."""
-        context = self.server.context
+        context = self.worker.context
         claimed = context.engine.claim(data if opted else None)
         healthy = context.store.health()
         log_event(
@@ -1226,7 +1240,7 @@ class Handler(BaseHTTPRequestHandler):
         ):
             msg = "INVALID_JOB_ID"
             raise Failure(msg)
-        engine = self.server.context.engine
+        engine = self.worker.context.engine
         if opted:
             return engine.run_v1(self.path[1:], data)
         return engine.run(self.path[1:], key)
@@ -1255,7 +1269,7 @@ def _heartbeat(store: Store) -> None:
 def serve() -> None:
     """Run the single worker HTTP surface."""
     os.umask(0o077)
-    # Fail closed before store recovery, claims or dispatch.
+    ("Fail closed before store recovery, claims or dispatch.")
     storage, storage_backend = load_storage()
     model = Model(HTTP(), os.environ["LITELLM_KEY"])
     http = HTTP()
