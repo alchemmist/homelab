@@ -1,6 +1,9 @@
 """One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
 
+import json
 import multiprocessing as mp
+import os
+import signal
 import secrets
 import socket
 import struct
@@ -106,8 +109,39 @@ def signed_step(site, step, previous, directory, keys, link):
         return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
 
     batch = finish(PORT, stage)
+    target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
+    if step == 1:
+        with (directory / "pending").open("x") as out:
+            json.dump([previous, target], out)
+            out.flush()
+            os.fsync(out.fileno())
+        fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
     nft(batch)
-    link.send(batch.split("create set " + TABLE + " owner_", 1)[1][:16])
+    if step == 1:
+        os.kill(os.getpid(), signal.SIGKILL)
+    link.send(target)
+
+
+def observe_commit(directory, link):
+    """Read one kernel table snapshot, never replay the interrupted transaction."""
+    previous, target = json.loads((directory / "pending").read_text())
+    if marker(previous) == marker(target):
+        raise ValueError("INVALID_INTENT")
+    rows = json.loads(sp.check_output(["nft", "-j", "list", "table", *TABLE.split()]))[
+        "nftables"
+    ]
+    owners = [
+        row["set"]["name"]
+        for row in rows
+        if "set" in row and row["set"]["name"].startswith("owner_")
+    ]
+    if owners != [marker(target)]:
+        raise ValueError("COMMIT_NOT_CONFIRMED")
+    link.send(target)
 
 
 def held_query(s):
@@ -174,6 +208,19 @@ def main(*, signed=False):
                             if child.is_alive():
                                 child.kill()
                                 child.join()
+                            if step == 1:
+                                assert (
+                                    child.exitcode == -signal.SIGKILL
+                                    and not recv.poll()
+                                )
+                                child = ctx.Process(
+                                    target=observe_commit, args=(Path(work), send)
+                                )
+                                child.start()
+                                child.join(4)
+                                if child.is_alive():
+                                    child.kill()
+                                    child.join()
                             assert child.exitcode == 0 and recv.poll(1)
                             tag = recv.recv()
                     else:
