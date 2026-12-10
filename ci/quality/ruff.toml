@@ -315,6 +315,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The two-witness listener fixture prints its readiness banner for the
 # offline trial harness before entering the bounded handle_request poll.
 "tests/fixtures/private-api/two_witness_listener.py" = ["INP001", "T201"]
+
+# The regional leaf-export trial walks one reviewed end-to-end narrative
+# (PLR0915) from sample refusal through the isolated exporter scrape and
+# prints its single matched report (T201).
+"tests/fixtures/private-api/regional_leaf_export.py" = ["PLR0915", "T201"]
 # The resolver-recovery driver keeps its one reviewed netns rehearsal in
 # main() (C901/PLR0915), prints each observed round as the parsed
 # receipt (T201), and the fixture package layout is reviewed.
