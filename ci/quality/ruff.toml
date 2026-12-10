@@ -1095,6 +1095,24 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # per-file. INP001 is the shared tools/private_api_dns namespace-package pin.
 "tools/private_api_dns/fenced_owner.py" = ["INP001", "TRY301"]
 
+# The node-unit and leaf-probe collectors shell out to the reviewed fixed
+# systemctl/openssl command lists (S603, S607 for openssl) into the textfile
+# collector; the witness probe additionally answers its signed report on
+# stdout (T201) and the stage driver prints the admission hash (T201).
+# stage() keeps its single reviewed staging sequence (C901/PLR0915) and
+# os.path.samefile against the reviewed active-path alias handling (PTH121).
+"tools/private_api_dns/unit_metrics.py" = ["INP001", "S603"]
+"tools/private_api_dns/leaf_metrics.py" = ["INP001", "S603", "S607"]
+"tools/private_api_dns/witness_probe.py" = ["INP001", "S603", "S607", "T201"]
+"tools/private_api_dns/stage_leaf.py" = [
+    "C901",
+    "INP001",
+    "PLR0915",
+    "PTH121",
+    "S603",
+    "T201",
+]
+
 # The signed-source trial driver prints the nonce receipt and the denial
 # verdict to stdout by design (T201), like the sibling trial drivers.
 "tools/private_api_dns/signed_source_trial.py" = ["INP001", "T201"]
