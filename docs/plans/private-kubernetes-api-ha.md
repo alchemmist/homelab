@@ -735,3 +735,7 @@ On the disposable Socrat anchor, a child writer advanced 87→88 through the rea
 ### Durable floors without a delivered challenge
 
 Using a separate seeded trial directory, the child completed anchored begin(89) then died by SIGKILL before delivering its nonce. Restart loaded matching floors but no grant and rejected reuse of 89. At 90 the early challenge was denied both immediately and after a real 60-second wait; only fresh fixture signatures from a post-drain round admitted Moscow. Real API anchor, operator monotonic clock, staged callback; no DNS listener. The first combined run exceeded its outer 120-second limit; its remaining generated ConfigMap was removed with exact UID and absence checked. A full repeat with a longer outer limit completed all controls and normal three-backend cleanup. The mismatch from the earlier crash scenario was not repaired.
+
+### Cancellation after the temporary anchor receipt
+
+After recording the generated name and UID, the trial handles SIGTERM by unwinding through UID-preconditioned cleanup. In `--cancel-control` a separate shell waited for the receipt, sent one TERM to the idle parent, and observed exit 143 after the normal delete and three direct absence reads. No writer started. Allow grace time for cleanup; SIGKILL, termination before receipt, another signal during cleanup and API failure are not covered. Do not retry unknown creates or delete by prefix.
