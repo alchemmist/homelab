@@ -15,10 +15,15 @@ MAX_RECEIPT_COPIES = 1000
 
 
 def record_receipt(store: Store, payload: object) -> dict[str, object]:
-    """Persist one deduplicated native-card receipt for the raw alert identity."""
+    """Persist one deduplicated native-card receipt for the raw alert identity.
+
+    The redacted job event is never normalized: fingerprint/labels may
+    differ between copies. A legacy single-copy response is explicit, not
+    an inferred recipient, and no raw alert, annotations, error text,
+    headers or token is persisted.
+    """
     if not isinstance(payload, dict) or payload.get("version") != 1:
         raise Failure(CODE_INVALID_RECEIPT)
-    # Never normalize the redacted job event: fingerprint/labels may differ.
     event = normalize(
         {
             "source": payload.get("source", "socrat-alerts"),
@@ -37,7 +42,6 @@ def record_receipt(store: Store, payload: object) -> dict[str, object]:
         raw_copies = receipt.get("copies", [])
         if not isinstance(raw_copies, list) or len(raw_copies) > MAX_RECEIPT_COPIES:
             raise Failure(CODE_INVALID_COPIES)
-        # Legacy single-copy response is explicit, not an inferred recipient.
         if not raw_copies and "chat_id" in receipt and "id" in receipt:
             raw_copies = [{"chat_id": receipt["chat_id"], "message_id": receipt["id"]}]
         for copy in raw_copies:
@@ -49,7 +53,6 @@ def record_receipt(store: Store, payload: object) -> dict[str, object]:
             if pair not in copies:
                 copies.append(pair)
         state = "observed" if copies else "unknown"
-    # No raw alert, annotations, error text, headers or token is persisted.
     with store.db() as c:
         c.execute(
             """CREATE TABLE IF NOT EXISTS telegram_receipts (
