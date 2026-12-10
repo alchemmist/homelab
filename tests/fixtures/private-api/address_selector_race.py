@@ -14,8 +14,10 @@ from renewal_wire import QUESTION
 from selector_cas import create_marker, marker
 from selector_race import race_batches
 
+from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import SITES
+from tools.private_api_dns.signed_source_trial import admit_stage
 
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
 
@@ -39,6 +41,18 @@ def select(old, tag, site, epoch, *, client_port=PORT):
             ]
         )
     return "\n".join(lines)
+
+
+def signed_batch(round_, port, query, directory, epoch, previous, target, clock):
+    """Prepare only: the manager must already own the target's expiring window."""
+    grant = admit_stage(round_, port, query)
+    if grant is None:
+        raise ValueError("NO_STAGED_QUORUM")
+    mark = reserve_mark(directory, epoch)
+    batch = select(previous, target, grant.site, mark)
+    if not grant.serves(round_.generation, (SITES[grant.site],), clock()):
+        raise ValueError("EXPIRED_AFTER_RESERVATION")
+    return batch
 
 
 def held_query(s):
