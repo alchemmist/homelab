@@ -46,3 +46,42 @@ def test_renewal_supersession_and_handoff():
     assert owner.commit(begin(84, "moscow"), 0, read(84, "moscow"))
     assert owner.current().site == "moscow"
     assert RenewalOwner(pins, lambda: now[0]).current() is None
+
+
+@pytest.mark.parametrize("complete_successor", [False, True])
+@pytest.mark.parametrize("successor_generation", [83, 84])
+def test_supersession_inside_stage_readback(complete_successor, successor_generation):
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: k.public_key().public_bytes_raw() for w, k in keys.items()}
+    owner = RenewalOwner(pins, lambda: 10)
+
+    def signed(generation, site):
+        nonce = owner.begin(generation)
+        ready = {s: s == site for s in SITES}
+        for w in ("home", "moscow"):
+            owner.record(
+                nonce, w, ready, keys[w].sign(statement(w, generation, nonce, ready))
+            )
+        return nonce
+
+    def successor_read(_, kind):
+        return (f'"{successor_generation}"',) if kind == "TXT" else (SITES["moscow"],)
+
+    late = signed(83, "home")
+    successor = []
+
+    def interrupted(_, kind):
+        if kind == "A":
+            successor.append(signed(successor_generation, "moscow"))
+            if complete_successor:
+                assert owner.commit(successor[0], 0, successor_read)
+            return (SITES["home"],)
+        return ('"83"',)
+
+    with pytest.raises(ValueError, match="SUPERSEDED_DURING_READBACK"):
+        owner.commit(late, 0, interrupted)
+    if not complete_successor:
+        assert owner.current() is None
+        assert owner.commit(successor[0], 0, successor_read)
+    assert owner.current().site == "moscow"
+    assert owner.current().generation == successor_generation
