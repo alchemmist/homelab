@@ -195,16 +195,21 @@ def publish_wildcard(ansible_env):
 def verify_wildcard():
     """Require the same wildcard destination on all authorities and public HTTPS."""
     hosts = (KOSM_CANARY, "kosm-rollout-probe.apps.socrat.alchemmist.xyz")
-    answers = [
-        (host, query(authority, host, "A", transport))
-        for authority in SITES.values()
-        for host in hosts
-        for transport in ("+notcp", "+tcp")
-    ]
-    if not any(
-        all(matches(answer, host, target) for host, answer in answers)
-        for target in SITES.values()
-    ):
+    for attempt in range(6):
+        answers = [
+            (host, query(authority, host, "A", transport))
+            for authority in SITES.values()
+            for host in hosts
+            for transport in ("+notcp", "+tcp")
+        ]
+        if any(
+            all(matches(answer, host, target) for host, answer in answers)
+            for target in SITES.values()
+        ):
+            break
+        if attempt < 5:
+            time.sleep(3)
+    else:
         raise RuntimeError(
             "The public DNS authorities did not agree on the Kosm wildcard"
         )
