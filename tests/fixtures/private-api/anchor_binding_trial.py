@@ -6,6 +6,8 @@ import subprocess as sp
 
 import yaml
 
+from tools.private_api_dns.generation_anchor import ConfigMapAnchor
+
 
 CLIENT = [
     "kubectl",
@@ -70,8 +72,6 @@ def main():
             "--as-group=system:authenticated",
             "--as-group=system:serviceaccounts",
             f"--as-group=system:serviceaccounts:{ns}",
-            "auth",
-            "can-i",
         ]
 
         def review(bound):
@@ -87,7 +87,10 @@ def main():
             ]:
                 allowed = bound and obj == target and verb in ("get", "patch")
                 result = sp.run(
-                    [*client, verb, obj], text=True, stdout=sp.PIPE, timeout=9
+                    [*client, "auth", "can-i", verb, obj],
+                    text=True,
+                    stdout=sp.PIPE,
+                    timeout=9,
                 )
                 if (result.returncode, result.stdout.strip()) != (
                     (0, "yes") if allowed else (1, "no")
@@ -96,6 +99,42 @@ def main():
                         f"Unexpected authorization: {bound=} {verb} {obj}"
                     )
 
+        cm = create(
+            {
+                "apiVersion": "v1",
+                "kind": "ConfigMap",
+                "metadata": {"name": target.split("/")[1], "namespace": ns},
+                "data": {"generation": "0"},
+            }
+        )
+
+        def get(prefix):
+            return json.loads(
+                sp.check_output(
+                    [*prefix, "get", target, "-o", "json"], text=True, timeout=9
+                )
+            )
+
+        def patch(ops):
+            return json.loads(
+                sp.check_output(
+                    [
+                        *client,
+                        "patch",
+                        target,
+                        "--type=json",
+                        "-p",
+                        json.dumps(ops),
+                        "-o",
+                        "json",
+                    ],
+                    text=True,
+                    stderr=sp.PIPE,
+                    timeout=9,
+                )
+            )
+
+        anchor = ConfigMapAnchor(cm["name"], ns, cm["uid"], lambda: get(client), patch)
         create(role)
         review(False)
         binding = create(
@@ -113,12 +152,33 @@ def main():
         )
         try:
             review(True)
+            anchor.advance(0, 1)
+            accepted = get(client)
+            anchor.check(1)
         finally:
             delete(
                 f"/apis/rbac.authorization.k8s.io/v1/namespaces/{ns}/rolebindings/{name}",
                 binding,
             )
         review(False)
+        # Valid successor patch, built from the last authorized read, not a replay.
+        try:
+            ConfigMapAnchor(cm["name"], ns, cm["uid"], lambda: accepted, patch).advance(
+                1, 2
+            )
+        except sp.CalledProcessError as exc:
+            if "(Forbidden)" not in exc.stderr or "cannot get resource" not in exc.stderr:
+                raise
+        else:
+            raise AssertionError("WITHDRAWN_WRITER_PATCH_ACCEPTED")
+        final = get([*CLIENT, "-n", ns])
+        assert final["metadata"]["uid"] == cm["uid"] and final["data"] == {
+            "generation": "1"
+        }
+        assert (
+            final["metadata"]["resourceVersion"]
+            == accepted["metadata"]["resourceVersion"]
+        )
     finally:
         delete(f"/api/v1/namespaces/{ns}", receipt)
         sp.run(

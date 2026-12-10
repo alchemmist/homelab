@@ -757,3 +757,7 @@ The operator ran `scripts/private-api-readyz-preflight.sh` for Home, Moscow and 
 ### Isolated binding and withdrawal
 
 `anchor_binding_trial.py` created a generated-name Socrat namespace, rendered the candidate Role there and reviewed eight authorization decisions before, during and after a temporary namespaced binding. The impersonated service-account identity could get/patch the exact target only during binding. Update/delete, collection create/list and get/patch of a neighboring name stayed denied. No writer ServiceAccount or token was created and no ConfigMap was mutated. The binding was deleted with its receipt UID before the final denial controls; namespace removal used its own UID and `kubectl wait --for=delete` completed. These 24 reviews do not exercise actual writer authentication, real patch submission or production RBAC.
+
+### Conditional write through the scoped identity
+
+In a fresh trial namespace the operator created generation 0. While bound, the impersonated writer completed the actual `ConfigMapAnchor.advance(0, 1)` JSON Patch and authenticated readback. After withdrawal, a distinct 1→2 command using the accepted revision was refused on kubectl's preliminary GET, not a wire PATCH. The first run's stricter PATCH-denial expectation therefore failed and its namespace was removed. A fresh run asserted the explicit GET Forbidden, operator readback of unchanged UID/resourceVersion/generation 1, all authorization controls and UID-bound namespace cleanup. No token issued; direct HTTP PATCH denial remains separate evidence.
