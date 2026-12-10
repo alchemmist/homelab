@@ -615,3 +615,7 @@ The optional `socrat-3` source of `scripts/private-api-cacerts-preflight.sh` run
 ### One-use flow mark reservation prerequisite
 
 `tools/private_api_dns/flow_mark.py` reserves an explicit nonzero 32-bit epoch in an existing private directory before the caller may build an nft transaction. Exclusive creation and file/directory fsync burn a mark even if the caller subsequently abandons the transaction. In a local filesystem trial, twelve independent processes requesting mark 83 produced one winner and eleven collisions; a fresh process could not reclaim it and 84 remained available. This assumes one durable directory per dedicated mark domain, never restored, replaced or pruned while flows may survive. It neither allocates a host mark range nor proves signed selection or kernel handoff across restart. No live firewall or DNS changes.
+
+### Offline signed selector preparation
+
+`PYTHONPATH=. python tests/fixtures/private-api/signed_batch_trial.py` verified two ephemeral Ed25519 witnesses, staged TXT/A/TXT fixture responses and durable mark reservation in one path to selector batch bytes. Home/83 and Moscow/84 rendered their distinct NAT destinations for UDP and TCP. One witness and mismatched staged address were refused before reservation; reaching the deadline after reservation returned no batch and left the mark burned. This is not a kernel commit, a real DNS probe, an authenticated production witness, or restart handoff evidence. The target window and predecessor token still need manager-side binding before real submission.
