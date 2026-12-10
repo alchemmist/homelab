@@ -64,13 +64,13 @@ def create_account(ns, name):
     )
 
 
-def token_client(work, ns, name, sa, slot):
+def token_client(work, ns, name, sa, slot, *, marker_name=None):
     marker = create(
         {
             "apiVersion": "v1",
             "kind": "Secret",
             "type": "Opaque",
-            "metadata": {"name": name + "-" + slot, "namespace": ns},
+            "metadata": {"name": marker_name or name + "-" + slot, "namespace": ns},
         }
     )
     ca = sp.check_output(
@@ -322,6 +322,46 @@ def trial(work, use_token):
                             f"{ip}: retired last success={last_ok}, first denial={denied}s after DELETE response; successor read OK"
                         )
                 anchor.advance(1, 2)
+                # Same object name is not the same token binding. Issue a control
+                # credential against the replacement UID, not the retired one.
+                replacement, receipt2 = token_client(
+                    work, ns, name, sa, "replacement", marker_name=marker["name"]
+                )
+                assert (
+                    receipt2["name"] == marker["name"]
+                    and receipt2["uid"] != marker["uid"]
+                )
+                for ip in ("10.250.0.1", "10.250.0.3", "10.250.0.41"):
+                    server = f"--server=https://{ip}:6443"
+                    fresh = get([*replacement, server])
+                    assert (
+                        fresh["data"] == {"generation": "2"}
+                        and fresh["metadata"]["uid"] == cm["uid"]
+                    )
+                    old = sp.run(
+                        [
+                            *previous,
+                            server,
+                            "get",
+                            "--raw",
+                            f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}",
+                        ],
+                        capture_output=True,
+                        text=True,
+                        timeout=9,
+                    )
+                    if old.returncode != 1 or not any(
+                        msg in old.stderr
+                        for msg in (
+                            "Unauthorized",
+                            "You must be logged in",
+                            "provide credentials",
+                        )
+                    ):
+                        raise RuntimeError(
+                            "REPLACEMENT_DID_NOT_FENCE_RETIRED_CREDENTIAL"
+                        )
+                delete(f"/api/v1/namespaces/{ns}/secrets/{receipt2['name']}", receipt2)
             generation = 2 if use_token else 1
             accepted = get(client)
             anchor.check(generation)
