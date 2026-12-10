@@ -131,14 +131,15 @@ def test_two_local_state_roots_no_overlapping_grants(tmp_path: Path) -> None:
     second.close()
 
 
-def test_anchored_writer_requires_suspend_aware_clock(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("anchor", [None, object()])
+def test_writer_requires_suspend_aware_clock_before_state_access(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, anchor: object
 ) -> None:
-    import time
+    from tools.private_api_dns import lease_clock
 
-    monkeypatch.delattr(time, "CLOCK_BOOTTIME", raising=False)
+    monkeypatch.delattr(lease_clock.time, "CLOCK_BOOTTIME", raising=False)
     with pytest.raises(RuntimeError, match="SUSPEND_AWARE_CLOCK_REQUIRED"):
-        FencedOwner(tmp_path / "absent", {}, anchor=cast("ConfigMapAnchor", object()))
+        FencedOwner(tmp_path / "absent", {}, anchor=anchor)
 
 
 @pytest.mark.parametrize("fault", ["advanced", "timeout", "expired"])

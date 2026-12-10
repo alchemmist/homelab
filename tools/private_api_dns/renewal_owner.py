@@ -1,8 +1,8 @@
 """In-memory renewal state for one serialized DNS writer; no socket or persisted grants."""
 
-import time
 from typing import TYPE_CHECKING
 
+from .lease_clock import boot_elapsed
 from .leased_source import readback
 from .signed_source_trial import admit_stage
 from .witness_round import WitnessRound
@@ -19,7 +19,7 @@ class RenewalOwner:
     def __init__(
         self,
         pins: "Mapping[str, bytes]",
-        clock: "Callable[[], float]" = time.monotonic,
+        clock: "Callable[[], float]" = boot_elapsed,
     ) -> None:
         """Start without a live lease and without a pending challenge."""
         self._pins = dict(pins)

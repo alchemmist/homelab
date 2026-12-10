@@ -1,0 +1,37 @@
+# NL-initiated TCP to HOME: 2026-12-10 incident
+
+The failure is directional. Do not infer a country-wide outage from the NL VPS, or TCP reachability from public ICMP probes.
+
+| Observation | Result |
+| --- | --- |
+| NL host eth0 → HOME public IPv4 | ICMP 5/5, about 47 ms; TCP 80, 443 and recovery SSH 2222 timed out. |
+| Moscow → same HOME destinations | Wishlist HTTPS succeeded; recovery SSH returned a banner. |
+| Simultaneous TCP 2222 control, different fixed source ports | HOME saw the NL attempt in SYN-RECV with retransmissions and the Moscow control in ESTAB. Rotek presented its LAN address as the source, preserving the chosen ports in this trial. Filtering HOME socket state by the public client IP would miss both. |
+| Separate capture, 14:07:04–14:07:08 UTC | On NL eth0, `109.120.141.60:49269 → 109.173.40.247:2222`: three outbound SYNs, no reverse packet captured, zero packets dropped by kernel. No simultaneous WAN2 capture. |
+| Existing HOME direct public-IP exporter → NL TCP 443 | Success (68 ms). A new connection in the opposite direction does not test the original NAT state or port tuple. |
+
+Subsequent paired captures on HOME0 `eno1` established the LAN-side response:
+
+- SSH/2222: NL source port 49281 produced three SYNs and five outbound SYN-ACKs on the HOME LAN NIC, with no completing ACK. Moscow port 49282 completed the handshake on the same capture.
+- Wishlist/443, 14:28:26–14:28:35 UTC: NL port 49301 produced three SYNs and six SYN-ACKs from the ingress VIP to the router, no completing ACK; Moscow port 49302 completed TLS and received HTTP 200. This failure occurs before TLS and is not an application 502.
+- Four additional source ports all timed out from NL; the same four from Moscow returned HTTP after verified TLS. These are samples, not proof about every flow or route.
+
+Neither host capture is a WAN capture. For the HTTPS sample the expected reverse WAN tuple is `109.173.40.247:443 → 109.120.141.60:49301`. The NL eth0 capture above belongs to a different SSH trial; do not present these as simultaneous observations of one packet.
+
+The router reported enabled WAN2 forwards for 80/443 to the ingress VIP and 2222 to HOME0:22. Its displayed default route was via WAN2. This is configuration evidence, not proof of WAN transmission. No firewall, router or cluster repair was applied. The Happ DirectSites change is a client workaround, not a repair of this TCP path.
+
+## Paired HTTPS result: partial, not a blanket TCP outage
+
+Later NL tests against HOME:443 produced both outcomes in the same seconds. In three paired series on December 10 (including rounds starting 17:05:08 and 17:05:14 UTC), verified Wishlist HTTPS from NL source port 49513 returned 200 each time. Ports 49511, 49515 and 49517 failed to connect each time. These samples supersede any interpretation that all NL-initiated TCP was blocked. They do not prove a port rule, ECMP, a specific carrier, or a permanent working port.
+
+Fixed-tuple TTL probes after TIME-WAIT cleared received ICMP replies from the same addresses at TTLs 2–4. At TTLs 9, 10 and 12 only the 49513 trial received TTL-exceeded from the HOME public address; with ordinary TTL only 49513 connected in the sample. ICMP silence does not locate a drop. In a separate concurrent pair Traefik on HOME1 showed ESTABLISHED for 49513; other half-open sockets could not be attributed to 49511 after NAT. Exclude local bind errors (EADDRINUSE) from all network outcomes.
+
+For the next wire sample compare these two flows **in the same window**, before and after WAN2 NAT if available. Use a confirmed-free source socket on NL; record both SYN and SYN-ACK directions, MACs on the HOME LAN if available, and whether the client acknowledged. Do not equate older captures (ports 49269 or 49301) with the failing 49511 flow. Do not reset NAT, disable protection, or change cluster routing to obtain evidence.
+
+## SSH control and provider correlation window (UTC)
+
+In one 16-port series to HOME:2222, HOME0 saw all source ports 49622–49637 in SYN-RECV from its LAN gateway. Only 49622 established and returned an SSH banner. For the other 15 attempts, loss of the initial SYN before the server is excluded **in that series**. Socket state is not evidence that the router transmitted a translated SYN-ACK. Cross-checking destination ports also matters: 49513 completed HTTPS but timed out on SSH; 49622 completed SSH but timed out on HTTPS after its local socket became free.
+
+For upstream correlation use **2026-12-10 18:40:44.338–18:40:48.343 UTC**, NL `109.120.141.60` to HOME `109.173.40.247:2222`. Both connections started within one millisecond. NL received a banner on 49622; HOME0 sampled ESTAB at 18:40:44.534. NL timed out during connect on 49623. This later HOME socket poll did **not** record 49623; do not transplant its earlier SYN-RECV into this window. Neither WAN2 nor NL guest packet capture was running in this paired trial.
+
+Compare inbound SYN and outbound translated SYN-ACK at the subscriber edge for each source port; at the VPS edge compare outbound SYN and inbound SYN-ACK. Establish capture direction, coverage, and the working control before interpreting a missing packet. If historical telemetry is unavailable, coordinate a fresh paired window rather than inferring a drop. Provider requests were drafted, not sent.

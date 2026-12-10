@@ -26,3 +26,13 @@ ping -c 2 10.250.0.1
 ```
 
 Open ChatGPT in Firefox for the browser check; an HTTP 403 from command-line curl alone does not establish whether the browser can open the site. Check that socrat-3 remains Ready from another cluster node. Do not enable TUN as a connectivity test.
+
+### Cluster web destinations in the shared subscription
+
+`happ-cluster-direct.txt` lists 45 exact destinations from Socrat Ingress and explicit Traefik IngressRoute Host matches. On 2026-12-10 the shared panel setting was updated through the native subscription settings UI. Readback showed routing enabled and the exact expected 95 DirectSites (50 existing plus 45 cluster destinations). The file is the cluster subset, **not** a replacement for the complete setting. The default proxy and server DNS/routing were not changed. Retain the private preimage for rollback; never commit a subscription URL or the full private profile.
+
+Delivery was checked separately: a verified HTTPS request with the Happ user agent to the public URI subscription of the existing `svc-n8n-google` service identity returned HTTP 200 and a `routing/onadd` profile. Its DirectSites set was exactly the rollback preimage union the 45 destinations (95 entries); all other profile fields matched the preimage. This confirms publication for that identity, not receipt or activation on a phone.
+
+An operator-side HTTPS check without an application proxy returned 200 for Wishlist and Monori and 200 after three redirects at the Authentik root. This is not a mobile-network check or an authenticated login. The remaining client gate is to verify Wishlist, Monori and the authentication redirect on the affected phone with Happ connected. A refresh alone is not proof of activation.
+
+For the directional NL-to-HOME TCP incident and capture limits, see [the diagnostic record](nl-home-tcp.md).

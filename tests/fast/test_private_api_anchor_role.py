@@ -4,7 +4,9 @@ from pathlib import Path
 
 import yaml
 
-ROLE = Path(__file__).resolve().parents[1] / "fixtures/private-api/anchor-writer/role.yaml"
+ROLE = (
+    Path(__file__).resolve().parents[1] / "fixtures/private-api/anchor-writer/role.yaml"
+)
 
 
 def test_exact_unbound_writer_role() -> None:
