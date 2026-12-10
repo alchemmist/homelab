@@ -1,18 +1,20 @@
 """Check real Go HTTP connection reuse separately from fresh DNS resolution."""
 
-from contextlib import ExitStack
 import argparse
-import re
 import json
-from pathlib import Path
+import re
 import secrets
 import subprocess as sp
 import tempfile
 import time
+from contextlib import ExitStack
+from pathlib import Path
+
 from address_selector_race import ENDS, select
 from kernel_expiry import PORT, nft, require_private_netns
 from late_kernel_vote import TABLE, window
 from selector_cas import create_marker
+
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import NAME, SITES
 
