@@ -149,6 +149,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # (same reviewed FBT contract as the spi-triage pairs).
 "tests/test_nl_first_grant.py" = ["FBT001"]
 
+# The offline blog-probe contracts feed the boolean probe expectation
+# through parametrize, which always calls the test positionally.
+"tests/medium/test_moscow_blog_probe.py" = ["FBT001"]
+
 # The voter-timer dispatch tests drive the private _voter_tick seam
 # deliberately (the rollout contract is exactly that tick dispatches there
 # and never to the legacy activate path) and pytest feeds the boolean
