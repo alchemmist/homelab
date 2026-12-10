@@ -251,6 +251,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "PLR0915",
     "T201",
 ]
+# The textfile observation driver keeps its one reviewed fail-closed trial
+# sequence in trial() (C901/PLR0915) and prints the observed alert
+# transitions the driving operator parses (T201), family style.
+"tests/fixtures/private-api/textfile_observation.py" = [
+    "C901",
+    "INP001",
+    "PLR0915",
+    "T201",
+]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
