@@ -4,22 +4,38 @@ import multiprocessing as mp
 import os
 import signal
 import subprocess
-import time
+from contextlib import suppress
 from pathlib import Path
+from time import sleep
+from typing import TYPE_CHECKING, cast
 
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.shadow import NAME
 from tools.private_api_dns.source_guard import start_guard
 
+UDP_CHECK_SECONDS = 1.0
+TCP_CHECK_SECONDS = 1.0
+READY_WAIT_SECONDS = 3.0
+STATE_POLL_SECONDS = 0.01
+GUARD_WINDOW_SECONDS = 9.0
+DRAIN_WAIT_SECONDS = 1.0
+BASE_PORT = 25451
 
-def owner(ch, port):
-    deadline = boot_elapsed() + 9
-    p = start_guard("home", port, deadline)
-    ch.send((p.pid, deadline))
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from multiprocessing.connection import Connection
+
+
+def owner(ch: "Connection[object, object]", port: int) -> None:
+    """Hold the guard child in the spawned worker until its window lapses."""
+    real_deadline = boot_elapsed() + GUARD_WINDOW_SECONDS
+    p = start_guard("home", port, real_deadline)
+    ch.send((p.pid, real_deadline))
     p.wait()
 
 
-def dig(port, tcp=False):
+def dig(port: int, *, tcp: bool = False) -> bool:
+    """Query the guarded loopback answer once over the chosen transport."""
     r = subprocess.run(
         [
             "dig",
@@ -35,66 +51,76 @@ def dig(port, tcp=False):
         + (["+tcp"] if tcp else []),
         capture_output=True,
         timeout=2,
+        check=False,
     )
     return r.stdout.strip() == b"10.250.0.1"
 
 
-def run(fault, port):
+def _pidfd_open(pid: int) -> int:
+    """Open the Linux-only pidfd handle through the lazy getattr seam."""
+    return cast("Callable[[int], int]", getattr(os, "pidfd_open"))(pid)
+
+
+def _pidfd_send_signal(pidfd: int, sig: int) -> None:
+    """Signal through the pidfd handle using the lazy getattr seam."""
+    cast("Callable[[int, int], None]", getattr(signal, "pidfd_send_signal"))(pidfd, sig)
+
+
+def run(fault: str, port: int) -> None:
+    """Rehearse one guard-loss fault and require the old A to disappear."""
     ctx = mp.get_context("spawn")
     parent, child = ctx.Pipe()
     p = ctx.Process(target=owner, args=(child, port))
     p.start()
     child.close()
-    stopped_fd = None
+    stopped_fd: int | None = None
     try:
         assert parent.poll(4)
-        g, deadline = parent.recv()
-        limit = boot_elapsed() + 3
+        g, real_deadline = cast("tuple[int, float]", parent.recv())
+        limit = boot_elapsed() + READY_WAIT_SECONDS
         while not dig(port) and boot_elapsed() < limit:
-            time.sleep(0.05)
-        assert dig(port) and dig(port, True)
+            sleep(0.05)
+        assert dig(port)
+        assert dig(port, tcp=True)
         if fault == "controller-stop":
-            os.kill(p.pid, signal.SIGSTOP)
-            os.waitpid(p.pid, os.WUNTRACED)
-            time.sleep(max(0, deadline - boot_elapsed()))
+            os.kill(cast("int", p.pid), signal.SIGSTOP)
+            os.waitpid(cast("int", p.pid), os.WUNTRACED)
+            sleep(max(0, real_deadline - boot_elapsed()))
         elif fault in ("outer-stop", "inner-stop"):
             children = Path(f"/proc/{g}/task/{g}/children").read_text().split()
             assert len(children) == 1
             victim = g if fault == "outer-stop" else int(children[0])
-            stopped_fd = os.pidfd_open(victim)
-            signal.pidfd_send_signal(stopped_fd, signal.SIGSTOP)
-            end = boot_elapsed() + 1
+            stopped_fd = _pidfd_open(victim)
+            _pidfd_send_signal(stopped_fd, signal.SIGSTOP)
+            end = boot_elapsed() + UDP_CHECK_SECONDS
             while (
-                Path(f"/proc/{victim}/status")
-                .read_text()
-                .split("State:", 1)[1]
-                .strip()[0]
-                != "T"
+                Path(f"/proc/{victim}/status").read_text().split("State:", 1)[1].strip()[0] != "T"
             ):
                 assert boot_elapsed() < end
-                time.sleep(0.01)
-            assert dig(port) and dig(port, True)
-            time.sleep(max(0, deadline - boot_elapsed()))
+                sleep(STATE_POLL_SECONDS)
+            assert dig(port)
+            assert dig(port, tcp=True)
+            sleep(max(0, real_deadline - boot_elapsed()))
             # Never resume the stopped guard to make the test pass.
-            assert not dig(port) and not dig(port, True)
+            assert not dig(port)
+            assert not dig(port, tcp=True)
         elif fault == "controller-kill":
             p.kill()
             p.join(2)
         else:
             os.kill(g, signal.SIGKILL)
-        limit = boot_elapsed() + 1
-        while dig(port) and boot_elapsed() < limit:
-            time.sleep(0.02)
-        assert not dig(port) and not dig(port, True)
+        drain_limit = boot_elapsed() + DRAIN_WAIT_SECONDS
+        while dig(port) and boot_elapsed() < drain_limit:
+            sleep(0.02)
+        assert not dig(port)
+        assert not dig(port, tcp=True)
         if fault in ("controller-kill", "guard-kill"):
-            assert boot_elapsed() < deadline
+            assert boot_elapsed() < real_deadline
         print(fault + ": no old A over UDP/TCP", flush=True)
     finally:
         if stopped_fd is not None:
-            try:
-                signal.pidfd_send_signal(stopped_fd, signal.SIGKILL)
-            except ProcessLookupError:
-                pass
+            with suppress(ProcessLookupError):
+                _pidfd_send_signal(stopped_fd, signal.SIGKILL)
             os.close(stopped_fd)
         if p.is_alive():
             p.kill()
@@ -106,4 +132,4 @@ if __name__ == "__main__":
     for i, fault in enumerate(
         ("controller-stop", "controller-kill", "guard-kill", "outer-stop", "inner-stop")
     ):
-        run(fault, 25451 + i)
+        run(fault, BASE_PORT + i)
