@@ -126,6 +126,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # operator-configured n8n webhook URL.
 "services/authwall/src/authwall/store.py" = ["PLC0415", "S108", "S310"]
 
+# Hosted blog probe with a constant curl argv (fixed ports to correlate server
+# TCP_INFO); the return code is inspected per probe.
+"ci/quality/blog_fixed_tuple.py" = ["S603", "S607"]
+
+# The n8n activity exporter serves Prometheus on all interfaces, and its
+# collector loop survives any n8n failure by latching ok=0 without ever
+# logging response bodies or credentials.
+"charts/monitoring-k3s/files/n8n-activity-exporter.py" = ["S104", "BLE001"]
+
 # The Rancher node verifier intentionally replaces the stdlib HTTPSConnection
 # private socket factory so each gateway address is probed without DNS.
 "ansible/files/verify_rancher_nodes.py" = ["SLF001"]
@@ -408,6 +417,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # subprocess-audit reminders stay per-directory ignored; the once dispatch
 # test asserts the bare "systemctl" argv spelling, so S607 applies here as well.
 "tools/watchdog/runtime/*" = ["INP001", "S603", "S607"]
+
+# Wishlist selector CLI: tools/wishlist_dns is a namespace package on purpose,
+# and the selected entrance is the script's reviewed stdout contract.
+"tools/wishlist_dns/select.py" = ["INP001", "T201"]
 # The writer_retirement preflight compares the canonical UUID spelling against the
 # given UID string, a value normalization check rather than a type gate, so the
 # reviewed ValueError refusals stay (TRY004), and its k3s inventory reads run the
