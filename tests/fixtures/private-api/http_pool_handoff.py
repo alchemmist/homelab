@@ -1,0 +1,156 @@
+"""Check real Go HTTP connection reuse separately from fresh DNS resolution."""
+
+from contextlib import ExitStack
+import json
+from pathlib import Path
+import secrets
+import subprocess as sp
+import tempfile
+import time
+from address_selector_race import ENDS, select
+from kernel_expiry import PORT, nft, require_private_netns
+from late_kernel_vote import TABLE, window
+from selector_cas import create_marker
+from tools.private_api_dns.leased_source import corefile
+from tools.private_api_dns.shadow import NAME, SITES
+
+
+def main():
+    require_private_netns()
+    sp.run(["ip", "link", "set", "lo", "up"], check=True)
+    prev = secrets.token_hex(8)
+    nft(
+        f"add table {TABLE}\nadd chain {TABLE} route {{ type nat hook output priority dstnat; policy accept; }}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
+        + create_marker(prev)
+    )
+    with tempfile.TemporaryDirectory() as work, ExitStack() as stack:
+        d = Path(work)
+        ca = d / "crt"
+        key = d / "key"
+        sp.run(
+            [
+                "openssl",
+                "req",
+                "-x509",
+                "-newkey",
+                "ec",
+                "-pkeyopt",
+                "ec_paramgen_curve:prime256v1",
+                "-nodes",
+                "-days",
+                "1",
+                "-subj",
+                "/CN=private-api-pool-trial",
+                "-addext",
+                f"subjectAltName=DNS:{NAME}",
+                "-keyout",
+                key,
+                "-out",
+                ca,
+            ],
+            check=True,
+            capture_output=True,
+        )
+        clients = {}
+        servers = {}
+        logs = {}
+        resolv = d / "resolv.conf"
+        resolv.write_text("nameserver 127.0.0.1\noptions timeout:1 attempts:2\n")
+
+        def stop(p):
+            if p.poll() is None:
+                p.terminate()
+            p.wait(timeout=3)
+
+        def server(site):
+            p = sp.Popen(["./go_http_pool", "serve", site, ca, key])
+            stack.callback(stop, p)
+            servers[site] = p
+
+        for site, ip in ENDS.items():
+            sp.run(["ip", "addr", "add", SITES[site] + "/32", "dev", "lo"], check=True)
+            server(site)
+            cfg = d / site
+            cfg.write_text(
+                corefile(site, PORT).replace(
+                    "bind 127.0.0.1", f'bind {ip}\n log . "LOOKUP {{type}} END"'
+                )
+            )
+            logs[site] = cfg.with_suffix(".log")
+            out = stack.enter_context(logs[site].open("w"))
+            p = sp.Popen(["coredns", "-conf", cfg], stdout=out, stderr=out)
+            stack.callback(stop, p)
+        for mode in ("h1", "h2"):
+            p = sp.Popen(
+                [
+                    "bwrap",
+                    "--die-with-parent",
+                    "--ro-bind",
+                    "/",
+                    "/",
+                    "--tmpfs",
+                    "/etc",
+                    "--ro-bind",
+                    resolv,
+                    "/etc/resolv.conf",
+                    "--",
+                    str(Path("go_http_pool").resolve()),
+                    mode,
+                    ca,
+                ],
+                stdin=sp.PIPE,
+                stdout=sp.PIPE,
+                text=True,
+            )
+            stack.callback(stop, p)
+            clients[mode] = p
+
+        def request(site, reuse):
+            for mode, p in clients.items():
+                offsets = {s: l.stat().st_size for s, l in logs.items()}
+                p.stdin.write("get\n")
+                p.stdin.flush()
+                r = json.loads(p.stdout.readline())
+                assert r == dict(
+                    site=site,
+                    proto=int(mode[1]),
+                    reused=reuse,
+                    dns=int(not reuse),
+                    tls=int(not reuse),
+                ), r
+                time.sleep(0.05)
+                seen = {
+                    s
+                    for s, l in logs.items()
+                    if b"LOOKUP " in l.read_bytes()[offsets[s] :]
+                }
+                assert seen == (set() if reuse else {site}), seen
+            print(
+                (
+                    "reused TLS without DNS: "
+                    if reuse
+                    else "fresh DNS and verified TLS: "
+                )
+                + site
+                + " (HTTP/1.1 and HTTP/2)",
+                flush=True,
+            )
+
+        time.sleep(0.5)
+        for epoch, site in enumerate(("home", "moscow", "home"), 1):
+            tag = secrets.token_hex(8)
+            nft(window(tag, 30) + "\n" + select(prev, tag, site, epoch, client_port=53))
+            prev = tag
+            if epoch > 1:
+                before = "home" if site == "moscow" else "moscow"
+                request(before, True)
+                stop(servers[before])
+                time.sleep(0.4)
+                if epoch == 3:
+                    server(site)
+                    time.sleep(0.4)
+            request(site, False)
+
+
+if __name__ == "__main__":
+    main()
