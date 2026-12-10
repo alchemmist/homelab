@@ -14,31 +14,47 @@ import time
 import urllib.parse
 import urllib.request
 from pathlib import Path
+from typing import cast
 
 QUERIES = {
-    "podContainers": 'sum by (k8s_namespace_name,audit_pod,audit_container) (count_over_time({k8s_namespace_name!=""} | label_format audit_pod="{{.k8s_pod_name}}", audit_container="{{.k8s_container_name}}" [1h]))',
+    "podContainers": (
+        "sum by (k8s_namespace_name,audit_pod,audit_container) "
+        '(count_over_time({k8s_namespace_name!=""} '
+        '| label_format audit_pod="{{.k8s_pod_name}}", '
+        'audit_container="{{.k8s_container_name}}" [1h]))'
+    ),
     "hostUnits": 'sum by (host_name,service_name) (count_over_time({host_name!=""} [1h]))',
 }
+MAX_SERIES = 3000
 
 
-def select_counts(document):
+def select_counts(document: object) -> list[object]:
+    """Validate a native delivery-count vector and return its points.
+
+    Only finite non-negative counters with reviewed metadata labels are
+    accepted; a failed, partial or wrongly typed query never yields data.
+    """
+    data = cast("dict[str, object]", document)
+    payload = cast("dict[str, object]", data["data"])
     if (
-        document.get("status") != "success"
-        or document.get("warnings")
-        or document["data"].get("resultType") != "vector"
+        data.get("status") != "success"
+        or data.get("warnings")
+        or payload.get("resultType") != "vector"
     ):
         msg = "Native count query failed/partial/wrong type"
         raise ValueError(msg)
-    results = document["data"]["result"]
-    if len(results) > 3000:
+    results = cast("list[object]", payload["result"])
+    if len(results) > MAX_SERIES:
         msg = "Metadata-only delivery matrix exceeds source budget"
         raise ValueError(msg)
     for point in results:
-        count = float(point["value"][1])
+        row = cast("dict[str, object]", point)
+        count = float(cast("str", cast("list[object]", row["value"])[1]))
         if not math.isfinite(count) or count < 0:
             msg = "Invalid log count"
             raise ValueError(msg)
-        for key, value in point.get("metric", {}).items():
+        labels = cast("dict[str, str]", row.get("metric", {}))
+        for key, value in labels.items():
             if key not in {
                 "k8s_namespace_name",
                 "audit_pod",
@@ -51,7 +67,12 @@ def select_counts(document):
     return results
 
 
-def run(output) -> None:
+def run(output: Path) -> None:
+    """Collect the bounded per-source delivery counters into a fresh file.
+
+    Never fetches or saves log bodies; the result is delivery evidence only
+    and must be joined against the independently captured source registry.
+    """
     os.umask(0o077)
     if os.geteuid() != 0:
         msg = "Root-only native client credential access required"
@@ -59,7 +80,7 @@ def run(output) -> None:
     root = Path("/var/lib/homelab-otel/tls")
     context = ssl.create_default_context(cafile=str(root / "ca.crt"))
     context.load_cert_chain(str(root / "client.crt"), str(root / "client.key"))
-    result = {
+    result: dict[str, object] = {
         "observedAtUnix": time.time(),
         "windowSeconds": 3600,
         "logBodiesFetchedOrSaved": False,
