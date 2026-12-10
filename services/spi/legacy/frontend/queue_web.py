@@ -116,9 +116,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         return self.headers.get_all("Host", []) == ["rustfs.socrat.alchemmist.xyz"]
 
     def authorization(self) -> int:
-        # Same trusted auth/nginx endpoint as the private evidence Reader.
-        # Never trust caller identity headers or forward cookies to the backend.
-        """Validate the session via the trusted auth endpoint and derive roles."""
+        """Validate the session via the trusted auth endpoint and derive roles.
+
+        Uses the same trusted auth/nginx endpoint as the private evidence
+        Reader; caller identity headers are never trusted and cookies are
+        never forwarded to the backend.
+        """
         cookies = self.headers.get_all("Cookie", [])
         if (
             len(cookies) != 1

@@ -78,7 +78,10 @@ def _commissioned_source(context: _ScanContext, source: dict[str, object]) -> bo
         helm["valueFiles"] = ["values-first-writer.yaml"]
     if source.get("helm") != helm or set(source) != {"repoURL", "targetRevision", "helm", "path"}:
         return False
-    return all(hashlib.sha256(inside(context.root, context.root / path).read_bytes()).hexdigest() == digest for path, digest in files.items())
+    return all(
+        hashlib.sha256(inside(context.root, context.root / path).read_bytes()).hexdigest() == digest
+        for path, digest in files.items()
+    )
 
 
 def _local_source_targets(context: _ScanContext, source: dict[str, object], path: object) -> int:

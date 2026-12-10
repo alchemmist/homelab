@@ -108,7 +108,11 @@ def resources(
         resource("Issuer", "otel-ca", {"ca": {"secretName": "otel-root-ca"}}),
     ]
     names: list[tuple[str, list[str], list[str]]] = [
-        (node, [ip], [f"otel-application-ingress.{NS}.svc.cluster.local"] if node == "socrat-1" else [])
+        (
+            node,
+            [ip],
+            [f"otel-application-ingress.{NS}.svc.cluster.local"] if node == "socrat-1" else [],
+        )
         for node, ip in NODES.items()
     ]
     names.append(

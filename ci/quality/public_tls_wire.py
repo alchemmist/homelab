@@ -30,7 +30,9 @@ def _trusted_leaf(raw: socket.socket, host: str, context: ssl.SSLContext | None)
     try:
         with (
             raw,
-            (context or ssl.create_default_context()).wrap_socket(raw, server_hostname=host) as conn,
+            (context or ssl.create_default_context()).wrap_socket(
+                raw, server_hostname=host
+            ) as conn,
         ):
             presented = conn.getpeercert(binary_form=True)
             if presented is None:

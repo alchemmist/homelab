@@ -307,7 +307,11 @@ def test_priority_dns_requires_all_direct_routes(
         "observe",
         lambda site, _ip, hosts: (
             site,
-            {h + "/" + p: {"A": ["91.189.82.238"], "AAAA": []} for h in hosts for p in ("tcp", "udp")},
+            {
+                h + "/" + p: {"A": ["91.189.82.238"], "AAAA": []}
+                for h in hosts
+                for p in ("tcp", "udp")
+            },
         ),
     )
     assert checks.main() == int(broken)
