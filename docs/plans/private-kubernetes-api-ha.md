@@ -735,3 +735,21 @@ On the disposable Socrat anchor, a child writer advanced 87→88 through the rea
 ### Durable floors without a delivered challenge
 
 Using a separate seeded trial directory, the child completed anchored begin(89) then died by SIGKILL before delivering its nonce. Restart loaded matching floors but no grant and rejected reuse of 89. At 90 the early challenge was denied both immediately and after a real 60-second wait; only fresh fixture signatures from a post-drain round admitted Moscow. Real API anchor, operator monotonic clock, staged callback; no DNS listener. The first combined run exceeded its outer 120-second limit; its remaining generated ConfigMap was removed with exact UID and absence checked. A full repeat with a longer outer limit completed all controls and normal three-backend cleanup. The mismatch from the earlier crash scenario was not repaired.
+
+### Cancellation after the temporary anchor receipt
+
+After recording the generated name and UID, the trial handles SIGTERM by unwinding through UID-preconditioned cleanup. In `--cancel-control` a separate shell waited for the receipt, sent one TERM to the idle parent, and observed exit 143 after the normal delete and three direct absence reads. No writer started. Allow grace time for cleanup; SIGKILL, termination before receipt, another signal during cleanup and API failure are not covered. Do not retry unknown creates or delete by prefix.
+
+### Readiness identity versus trial anchor authority
+
+The operator ran `scripts/private-api-readyz-preflight.sh` for Home, Moscow and NL against context Socrat. For each impersonated readiness username with `system:authenticated`, the authorization API explicitly denied ConfigMap creation in `default` and get/patch/update/delete of the exact diagnostic name `private-api-publication-trial-authz`. No object was created or mutated. All nine direct backend `/readyz` GETs returned `ok`. These are point-in-time impersonation results, not a proof about every possible resourceName, a regional certificate handshake, or a test of a future manager identity. Repeat the named checks for the exact commissioned anchor namespace/name before enabling its writer.
+
+`anchor_publication_trial.py --authz-only` repeated these controls against the exact generated name from a live creation receipt, passing its namespace/name to the preflight rather than relying on the diagnostic default. All three impersonated identities received explicit denials and all nine direct readiness GETs passed. UID and resourceVersion still matched the receipt before UID-bound deletion; three backends confirmed absence. The trial uses operator credentials for lifecycle, not manager credentials. The preflight also accepts `REGION ANCHOR_NAMESPACE ANCHOR_NAME` without creating or changing that target.
+
+### Unbound writer permission candidate
+
+`tests/fixtures/private-api/anchor-writer/role.yaml` is a test-only namespaced Role with exactly get/patch on one named ConfigMap. It excludes creation, listing, watch, update, deletion and CSR privileges. The exact manifest test passed, and Socrat accepted `kubectl create --dry-run=server --validate=strict`; a subsequent GET found no Role. No binding, credential, or effective authorization was tested. RBAC controls object access, not which patch fields or preconditions are used: a trusted writer is still required. Use the actual pinned name/namespace only in an explicitly authorized trial; keep operator lifecycle and readiness identities separate.
+
+### Pre-binding control for the proposed writer identity
+
+`scripts/private-api-anchor-writer-baseline.sh` confirmed the named ServiceAccount, Role and RoleBinding slots were empty. Using the proposed service-account username and all three normal authenticated/service-account groups, Socrat explicitly denied ten authorization reviews: get/patch/update/delete on the named ConfigMap, collection create/list/watch/deletecollection, get secrets and create serviceaccounts/token in default. No token, binding or object mutation was needed. This is a sampled pre-binding baseline, not a complete permissions inventory, proof of actual token authentication or a substitute for a post-binding positive/negative control and withdrawal test.
