@@ -10,13 +10,14 @@ from tools.private_api_dns import unit_metrics as metrics
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from pytest import MonkeyPatch  # noqa: PT013 - annotation-only import
 
 FAILED_SHOWPROPERTY = "LoadState=loaded\nActiveState=failed\n"
 ABSENT_SHOWPROPERTY = "LoadState=not-found\nActiveState=inactive\n"
 
 
-def test_failed_observation_is_not_missing(tmp_path: "Path", monkeypatch: "MonkeyPatch") -> None:
+def test_failed_observation_is_not_missing(
+    tmp_path: "Path", monkeypatch: "pytest.MonkeyPatch"
+) -> None:
     """Systemctl failures publish an explicit zero; unobserved units never publish."""
     monkeypatch.setattr(subprocess, "check_output", lambda *_a, **_kw: FAILED_SHOWPROPERTY)
     metrics.collect(tmp_path, "home")

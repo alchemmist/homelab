@@ -317,11 +317,16 @@ def test_floor_replace_cannot_cross_directory_swap(
     original = (root / "floor").read_bytes()
     replacement: list[bytes] = []
 
-    def swap(src: "os.PathLike[str] | str", dst: "os.PathLike[str] | str", **kwargs: object) -> str:
+    def swap(
+        src: "os.PathLike[str] | str",
+        dst: "os.PathLike[str] | str",
+        **kwargs: int,
+    ) -> None:
+        """Displace the directory between the type check and the atom floor replace."""
         root.rename(moved)
         initialize(root)
         replacement.append((root / "floor").read_bytes())
-        return replace(src, dst, **kwargs)  # type: ignore[arg-type, return-value]
+        replace(src, dst, **kwargs)
 
     monkeypatch.setattr(os, "replace", swap)
     with pytest.raises(ValueError, match="OWNER_DIRECTORY_CHANGED"):

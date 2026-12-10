@@ -12,7 +12,6 @@ from tools.private_api_dns.stage_leaf import stage
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from pytest import MonkeyPatch  # noqa: PT013 - annotation-only import
 
 EXPIRED = "expired"
 
@@ -22,7 +21,9 @@ def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
-def test_restart_after_pin_before_restore(tmp_path: Path, monkeypatch: "MonkeyPatch") -> None:
+def test_restart_after_pin_before_restore(
+    tmp_path: Path, monkeypatch: "pytest.MonkeyPatch"
+) -> None:
     """A pinned selection refuses restarts until the restore replays exactly."""
     root = tmp_path
     active = root / "readyz-client.pem"
