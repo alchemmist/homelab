@@ -19,7 +19,7 @@ from tools.private_api_dns.shadow import SITES
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
 
 
-def select(old, tag, site, epoch):
+def select(old, tag, site, epoch, *, client_port=PORT):
     if type(epoch) is not int or not 1 <= epoch <= 0xFFFFFFFF:
         raise ValueError("INVALID_FLOW_EPOCH")
     lines = [
@@ -32,7 +32,7 @@ def select(old, tag, site, epoch):
     for proto in ("udp", "tcp"):
         lines.extend(
             [
-                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {PORT} ct mark set {epoch} dnat ip to {ENDS[site]}",
+                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {client_port} ct mark set {epoch} dnat ip to {ENDS[site]}:{PORT}",
                 f"add rule {TABLE} out ct direction reply ct mark {epoch} ct reply ip saddr {ENDS[site]} {proto} sport @w_{tag} {proto} sport @a_{tag} accept",
                 f"add rule {TABLE} out {proto} sport {PORT} drop",
             ]
