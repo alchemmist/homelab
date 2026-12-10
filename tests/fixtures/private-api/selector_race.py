@@ -54,7 +54,9 @@ def race_batches(previous, batches):
         outcomes = [p.wait(timeout=4) for p in workers]
         assert outcomes.count(0) == 1, outcomes
         i = outcomes.index(0)
-        assert marker(previous) in workers[1 - i].stderr.read()
+        for j, worker in enumerate(workers):
+            if j != i:
+                assert marker(previous) in worker.stderr.read()
         return i
 
 

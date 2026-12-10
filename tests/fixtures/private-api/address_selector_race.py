@@ -28,7 +28,7 @@ from tools.private_api_dns.shadow import NAME, SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
 from tools.private_api_dns.witness_round import WitnessRound, statement
 
-ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
+ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3", "nl": "127.0.0.4"}
 
 
 def select(old, tag, site, epoch, *, client_port=PORT):
@@ -339,7 +339,7 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
     nft(
-        f"add table {TABLE}\nadd chain {TABLE} route {{ type nat hook output priority dstnat; policy accept; }}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
+        f"add table {TABLE}\nadd chain {TABLE} route {{ type nat hook output priority -100; policy accept; }}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
         + create_marker(prev)
         + f"\nadd rule {TABLE} out udp sport {PORT} drop\nadd rule {TABLE} out tcp sport {PORT} drop"
     )
@@ -347,7 +347,9 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
         procs = []
         counts = dict.fromkeys(ENDS, 0)
         try:
-            for site, ip in ENDS.items():
+            sequence = ("home", "moscow", "home") if signed else ("home", "moscow", "nl", "home")
+            for site in dict.fromkeys(sequence):
+                ip = ENDS[site]
                 cfg = Path(work) / site
                 config = corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
                 if signed:
@@ -378,7 +380,7 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                 socket.socket(type=socket.SOCK_STREAM) as held,
                 socket.socket(type=socket.SOCK_DGRAM) as udp,
             ):
-                for step, site in enumerate(("home", "moscow", "home")):
+                for step, site in enumerate(sequence):
                     tag = secrets.token_hex(8)
                     if signed:
                         ctx = mp.get_context("fork")
@@ -551,6 +553,13 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                             + select(prev, tag, site, next(epochs))
                         )
                     prev = tag
+                    if step == 0:
+                        end = time.monotonic() + 5
+                        while not dig(PORT, expected=SITES[site]):
+                            assert all(p.poll() is None for p in procs)
+                            if time.monotonic() >= end:
+                                raise RuntimeError("INITIAL_DNS_NOT_READY")
+                            time.sleep(0.1)
                     assert dig(PORT, expected=SITES[site]) and dig(
                         PORT, True, expected=SITES[site]
                     )
@@ -564,7 +573,7 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                         q = struct.pack("!6H", 81, 256, 1, 0, 0, 0) + QUESTION
                         udp.send(q)
                         assert udp.recv(512).endswith(socket.inet_aton(SITES["home"]))
-                    elif step == 2:
+                    elif step == len(sequence) - 1:
                         # Both old sockets were idle throughout Moscow: no queued
                         # query or pre-switch reply is mistaken for a fresh result.
                         for sock in (held, udp):
@@ -582,7 +591,7 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                 (
                     "Home -> withdrawn -> Home"
                     if cancel_first
-                    else "Home -> Moscow -> Home"
+                    else " -> ".join(s.title() for s in sequence)
                 )
                 + ": old TCP and UDP flows denied on return; fresh flows served Home",
                 flush=True,
@@ -605,9 +614,8 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                 assert dig(PORT, expected=SITES[win]) and dig(
                     PORT, True, expected=SITES[win]
                 )
-                assert marker(tags[1 - i]) not in sp.check_output(
-                    ["nft", "list", "sets", *TABLE.split()], text=True
-                )
+                sets = sp.check_output(["nft", "list", "table", *TABLE.split()], text=True)
+                assert all(marker(t) not in sets for j, t in enumerate(tags) if j != i)
             print(
                 "winning addresses on fresh UDP/TCP after selector races:",
                 counts,
