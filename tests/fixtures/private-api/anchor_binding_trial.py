@@ -1,13 +1,13 @@
 """Exercise and withdraw a single named permission in a fresh trial namespace."""
 
 import json
-from pathlib import Path
 import subprocess as sp
+from pathlib import Path
+from typing import cast
 
 import yaml
 
 from tools.private_api_dns.generation_anchor import ConfigMapAnchor
-
 
 CLIENT = [
     "kubectl",
@@ -20,18 +20,35 @@ CLIENT = [
 ]
 
 
-def create(obj):
-    return json.loads(
-        sp.check_output(
-            [*CLIENT, "create", "-f", "-", "-o", "json"],
-            input=json.dumps(obj),
-            text=True,
-            timeout=9,
-        )
-    )["metadata"]
+REQUEST_TIMEOUT_SECONDS = 9
+ROLE_RULES_KEY = "rules"
+RESOURCE_NAMES_KEY = "resourceNames"
 
 
-def delete(path, receipt):
+def first_rule_name(rules: "list[dict[str, str]]") -> str:
+    """Return the single reviewed resource name from the role's first rule."""
+    first = rules[0]
+    names = cast("list[str]", first[RESOURCE_NAMES_KEY])
+    return names[0]
+
+
+def create(obj: object) -> "dict[str, object]":
+    """Create one object and return its narrowed metadata receipt."""
+    return cast(
+        "dict[str, object]",
+        json.loads(
+            sp.check_output(
+                [*CLIENT, "create", "-f", "-", "-o", "json"],
+                input=json.dumps(obj),
+                text=True,
+                timeout=REQUEST_TIMEOUT_SECONDS,
+            )
+        )["metadata"],
+    )
+
+
+def delete(path: str, receipt: "dict[str, object]") -> None:
+    """Delete exactly the reviewed uid, refusing foreign deletions."""
     sp.run(
         [*CLIENT, "delete", "--raw", path, "-f", "-"],
         input=json.dumps(
@@ -44,13 +61,15 @@ def delete(path, receipt):
         text=True,
         check=True,
         stdout=sp.DEVNULL,
-        timeout=9,
+        timeout=REQUEST_TIMEOUT_SECONDS,
     )
 
 
-def main():
-    role = yaml.safe_load(
-        Path(__file__).with_name("anchor-writer").joinpath("role.yaml").read_text()
+def main() -> None:
+    """Run the single RBAC binding/withdrawal trial against the real API server."""
+    role = cast(
+        "dict[str, object]",
+        yaml.safe_load(Path(__file__).with_name("anchor-writer").joinpath("role.yaml").read_text()),
     )
     receipt = create(
         {
@@ -59,11 +78,13 @@ def main():
             "metadata": {"generateName": "private-api-rbac-trial-"},
         }
     )
-    ns = receipt["name"]
+    ns = cast("str", receipt["name"])
     try:
-        role["metadata"]["namespace"] = ns
-        name = role["metadata"]["name"]
-        target = "configmap/" + role["rules"][0]["resourceNames"][0]
+        role_metadata = cast("dict[str, object]", role["metadata"])
+        role_metadata["namespace"] = ns
+        name = cast("str", role_metadata["name"])
+        rules = cast("list[dict[str, str]]", role["rules"])
+        target = "configmap/" + first_rule_name(rules)
         client = [
             *CLIENT,
             "-n",
@@ -74,7 +95,8 @@ def main():
             f"--as-group=system:serviceaccounts:{ns}",
         ]
 
-        def review(bound):
+        def review(*, bound: bool) -> None:
+            """Require exactly the reviewed permission envelope per impersonation."""
             for verb, obj in [
                 ("get", target),
                 ("patch", target),
@@ -91,13 +113,13 @@ def main():
                     text=True,
                     stdout=sp.PIPE,
                     timeout=9,
+                    check=False,
                 )
                 if (result.returncode, result.stdout.strip()) != (
                     (0, "yes") if allowed else (1, "no")
                 ):
-                    raise RuntimeError(
-                        f"Unexpected authorization: {bound=} {verb} {obj}"
-                    )
+                    msg = f"Unexpected authorization: {bound=} {verb} {obj}"
+                    raise RuntimeError(msg)
 
         cm = create(
             {
@@ -108,35 +130,47 @@ def main():
             }
         )
 
-        def get(prefix):
-            return json.loads(
-                sp.check_output(
-                    [*prefix, "get", target, "-o", "json"], text=True, timeout=9
-                )
+        def get(prefix: "list[str]") -> "dict[str, object]":
+            """Read the anchored ConfigMap through the given impersonation."""
+            return cast(
+                "dict[str, object]",
+                json.loads(
+                    sp.check_output(
+                        [*prefix, "get", target, "-o", "json"],
+                        text=True,
+                        timeout=REQUEST_TIMEOUT_SECONDS,
+                    )
+                ),
             )
 
-        def patch(ops):
-            return json.loads(
-                sp.check_output(
-                    [
-                        *client,
-                        "patch",
-                        target,
-                        "--type=json",
-                        "-p",
-                        json.dumps(ops),
-                        "-o",
-                        "json",
-                    ],
-                    text=True,
-                    stderr=sp.PIPE,
-                    timeout=9,
-                )
+        def patch(ops: "list[dict[str, str]]") -> "dict[str, object]":
+            """Apply one reviewed JSON patch and return the resulting object."""
+            return cast(
+                "dict[str, object]",
+                json.loads(
+                    sp.check_output(
+                        [
+                            *client,
+                            "patch",
+                            target,
+                            "--type=json",
+                            "-p",
+                            json.dumps(ops),
+                            "-o",
+                            "json",
+                        ],
+                        text=True,
+                        stderr=sp.PIPE,
+                        timeout=REQUEST_TIMEOUT_SECONDS,
+                    )
+                ),
             )
 
-        anchor = ConfigMapAnchor(cm["name"], ns, cm["uid"], lambda: get(client), patch)
+        anchor = ConfigMapAnchor(
+            cast("str", cm["name"]), ns, cast("str", cm["uid"]), lambda: get(client), patch
+        )
         create(role)
-        review(False)
+        review(bound=False)
         binding = create(
             {
                 "apiVersion": role["apiVersion"],
@@ -150,8 +184,9 @@ def main():
                 "subjects": [{"kind": "ServiceAccount", "name": name, "namespace": ns}],
             }
         )
+        _ = binding
         try:
-            review(True)
+            review(bound=True)
             anchor.advance(0, 1)
             accepted = get(client)
             anchor.check(1)
@@ -160,24 +195,26 @@ def main():
                 f"/apis/rbac.authorization.k8s.io/v1/namespaces/{ns}/rolebindings/{name}",
                 binding,
             )
-        review(False)
+        review(bound=False)
         # Valid successor patch, built from the last authorized read, not a replay.
         try:
-            ConfigMapAnchor(cm["name"], ns, cm["uid"], lambda: accepted, patch).advance(
-                1, 2
-            )
+            ConfigMapAnchor(
+                cast("str", cm["name"]), ns, cast("str", cm["uid"]), lambda: accepted, patch
+            ).advance(1, 2)
         except sp.CalledProcessError as exc:
-            if "(Forbidden)" not in exc.stderr or "cannot get resource" not in exc.stderr:
+            stderr = cast("str", exc.stderr)
+            if "(Forbidden)" not in stderr or "cannot get resource" not in stderr:
                 raise
         else:
-            raise AssertionError("WITHDRAWN_WRITER_PATCH_ACCEPTED")
+            msg = "WITHDRAWN_WRITER_PATCH_ACCEPTED"
+            raise AssertionError(msg)
         final = get([*CLIENT, "-n", ns])
-        assert final["metadata"]["uid"] == cm["uid"] and final["data"] == {
-            "generation": "1"
-        }
+        final_metadata = cast("dict[str, object]", final["metadata"])
+        assert final_metadata["uid"] == cm["uid"]
+        assert final["data"] == {"generation": "1"}
         assert (
-            final["metadata"]["resourceVersion"]
-            == accepted["metadata"]["resourceVersion"]
+            final_metadata["resourceVersion"]
+            == cast("dict[str, object]", accepted["metadata"])["resourceVersion"]
         )
     finally:
         delete(f"/api/v1/namespaces/{ns}", receipt)
