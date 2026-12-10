@@ -107,8 +107,10 @@ Harbor credential.
    `Ingress/kosm-public-api` in `kosm-test`.
 3. Check `kosm.apps.socrat.alchemmist.xyz` and
    `canary.apps.socrat.alchemmist.xyz` on each eligible entrance using its
-   fixed IP and the hostname as TLS SNI. Both health probes must return
-   `204`. Stage the test app for the full preflight and require
+   fixed IP and the hostname as TLS SNI. Verify that the served certificate
+   is trusted and covers both names through the wildcard SAN
+   `*.apps.socrat.alchemmist.xyz`. Both health probes must return `204`.
+   Stage the test app for the full preflight and require
    `hello.apps.socrat.alchemmist.xyz` to return its own response. Check an
    unrelated hostname to confirm it retains its route.
 4. After admission, apply the reviewed managed cohort to the selector and
