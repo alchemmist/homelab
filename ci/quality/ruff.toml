@@ -1095,6 +1095,30 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # per-file. INP001 is the shared tools/private_api_dns namespace-package pin.
 "tools/private_api_dns/fenced_owner.py" = ["INP001", "TRY301"]
 
+# The readiness-slot probe family keeps its reviewed kubectl submit/GET
+# paths pinned to the API server endpoint (S603/S607), prints driver
+# receipts to stdout (T201) and lives in the namespace package (INP001).
+"tools/private_api_dns/probe_journal.py" = ["INP001", "S603", "S607", "T201"]
+"tools/private_api_dns/probe_slot.py" = ["INP001", "T201"]
+"tools/private_api_dns/probe_csr.py" = ["INP001", "T201"]
+
+# The natural textfile readback observes over the reviewed ssh batch
+# probe (S603/S607) and prints its two-generation receipt to stdout
+# (T201), like the sibling canary probe.
+"tools/private_api_dns/natural_textfile_readback.py" = ["INP001", "S603", "S607", "T201"]
+
+# The textfile canary is the operator-observed passive probe: kubectl runs
+# the reviewed raw PromQL proxy path (S603/S607), the transition receipt
+# prints to stdout by design (T201), and the hard-linked canary keeps its
+# os.path.samefile withdrawal check (PTH121).
+"tools/private_api_dns/textfile_canary.py" = [
+    "INP001",
+    "PTH121",
+    "S603",
+    "S607",
+    "T201",
+]
+
 # The node-unit and leaf-probe collectors shell out to the reviewed fixed
 # systemctl/openssl command lists (S603, S607 for openssl) into the textfile
 # collector; the witness probe additionally answers its signed report on
