@@ -197,7 +197,20 @@ class FencedOwner:
             self._open()
             return answer
 
-        return self._owner.commit(nonce, stage, checked_readback)
+        def validate(generation):
+            try:
+                self._anchor.check(generation)
+                self._open()
+            except BaseException:
+                self.close()
+                raise
+
+        return self._owner.commit(
+            nonce,
+            stage,
+            checked_readback,
+            validate=validate if self._anchor is not None else None,
+        )
 
     def current(self):
         self._open()

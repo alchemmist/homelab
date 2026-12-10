@@ -703,3 +703,7 @@ Floor staging and atomic replacement now resolve relative to the locked director
 ### Live local floor rollback is not implicitly repaired
 
 The pilot writer now rereads and validates the bounded local floor through its locked directory fd at owner checks, comparing it with the accepted in-memory floor. Two offline trials restored intact checksummed 83 bytes after beginning 84, either before starting 85 or during the A read of a signed 84 commit. Both closed the owner with `LOCAL_FLOOR_DRIFT`, returned no new challenge/grant and preserved the displaced bytes for reconciliation. All 31 focused tests passed. These are boundary checks, not continuous monitoring, protection against a malicious concurrent filesystem writer, or restart authority without the independent anchor.
+
+### Independent anchor read at the grant publication boundary
+
+The anchored pilot owner now checks the candidate generation again after successful signed TXT/A/TXT admission and before publishing the lease. A failed anchor read closes the writer. A slow successful validation cannot extend the original challenge deadline or bypass nonce supersession. Three offline controls advanced the fixture anchor after the last TXT, timed out its read, or returned success exactly at expiry; none published a new grant. All 34 focused tests passed. This is not an atomic transaction with the external anchor, does not remove successor quarantine, and did not query or change the production ConfigMap.
