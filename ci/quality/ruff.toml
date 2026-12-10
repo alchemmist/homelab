@@ -308,6 +308,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # scatter the single narrative.
 "scripts/thanos_migration/stage.py" = ["B904", "C901", "TRY301"]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
+# The restart-alert delivery rehearsal keeps its one reviewed end-to-end
+# chain in trial() (C901) and prints the parsed receipt (T201).
+"tests/fixtures/private-api/restart_alert_delivery.py" = ["C901", "INP001", "T201"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
 # The signed batch trial is one deliberate offline rehearsal: main()
