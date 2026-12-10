@@ -659,3 +659,51 @@ Trial receipts now include Linux boot ID and the socket network-namespace cookie
 ### Withdrawal observation with unusable intent evidence
 
 In the isolated Home trial, a fresh process in the correct netns with the actual withdrawal already applied saw three separate faulty journal views: missing withdrawal slot, truncated JSON, and a valid pending-selection record placed at the withdrawal path. The observer failed before querying the kernel in each case and neither created nor rewrote a slot. Records now carry the operation kind in addition to namespace identity. The intact journal positive control recovered Home/85; the opposite commit order also passed. This tests refusal, not reconstruction after actual storage loss, tamper-resistant storage, or permission to adopt a kernel marker.
+
+### Bounded observation of the intent slot
+
+The fixture opens only the two expected slot names, without following a final symlink, using nonblocking open and a regular-file check on the opened descriptor. The parser receives at most 1024 bytes. In the isolated Home withdrawal trial a symlink to the **correct** intact withdrawal, an unwritten FIFO, and a valid record padded beyond the limit all failed without confirming the marker. The FIFO observer did not hang. Genuine recovery and the opposite commit order still passed. This assumes a trusted parent directory; it is not content authentication or protection against rollback of a regular file.
+
+### Wire staging during signed selector recovery
+
+The signed restart fixture now checks immutable loopback CoreDNS stages for Home/83, Moscow/84 and Home/85, not an in-process answer adapter. Build `tests/fixtures/private-api/stage_readback.go` as `./stage_readback` for the trial Linux architecture. A `dig` attempt failed parsing the host resolver configuration; the explicit loopback Go dialer worked without changing it. Each manager rejected another stage's generation before proceeding with matching TXT/A/TXT. Both `--cancel-first` and `--delayed-commit` passed in isolated Home namespaces with real kernel selection, fresh UDP/TCP checks and old flow fencing. Witness readiness and signatures still originate in the test harness; staging is not independent regional observation.
+
+### Correct generation with the opposite staged address
+
+In the isolated signed selector trial, a second CoreDNS stage for each generation now returns the other site's A with the same TXT generation. Even with both fixture signatures and matching bracketing TXT reads, the opposite A returned no batch and no flow mark was reserved. The manager then used a fresh window, nonce and signatures for the matching stage. Both withdrawal-first recovery and delayed Moscow commitment passed on Home in separate loopback netns, including the original-flow fence on return. No live DNS publication or claim of real regional witness availability.
+
+### Consume the challenge even on incomplete wire staging
+
+A mismatched first TXT or exception during readback previously escaped before `WitnessRound.finish`, leaving the evidence reusable. `admit_stage` now always discards the round on exit. Both Home namespace orderings rejected a corrected real CoreDNS stage with the original nonce after an initial wrong generation, then progressed only with fresh signed challenges. A local timeout test and 17 focused tests passed. This changes trial admission only; it neither revokes an existing serving grant nor establishes production witness availability.
+
+### Supersession while staged readback is in progress
+
+The serialized renewal owner consumes the pending slot before calling the stage reader. A reader callback can start a successor in the meantime, even complete it and leave the pending slot empty again. The owner now checks the latest issued nonce after readback and before publishing the lease. Four offline callback interleavings covered a same-generation or higher-generation successor, pending or already committed; stale Home never displaced or preempted Moscow. All 21 focused tests passed. This exercises reentrancy, not multithreaded safety, production renewal, or a new kernel transaction.
+
+### Local writer lock released within a stage read
+
+The fenced owner now checks that it remains open when each stage query returns. In three offline callback interleavings the reader closed the Home/83 writer during first TXT, A or final TXT, reopened the actual locked state directory and committed signed Moscow/84 under the successor. Each interrupted commit stopped at that read with `OWNER_CLOSED` rather than acknowledging Home after releasing the lock. All 24 focused tests passed. This covers serialized reentrancy with a local lock, not concurrent threads, an independent anchor outage or kernel serving behavior.
+
+### Forked child is not a second fenced owner
+
+An open-file-description lock and in-memory lease are inherited by `fork`. The fixture owner now checks its creating PID on all public operations except close. A real fork with an active Home/83 grant and pending renewal refused current/begin/record/commit, including advancement to 84. Closing the child's descriptor did not release the parent's lock or change its floor and grant. After parent close, a newly opened owner had no lease and could start 84. All 25 focused tests passed. This prevents accidental API use by a fork, not malicious direct descriptor use; an inherited descriptor left open can still delay takeover.
+
+### Idle Python fork no longer pins the local writer lock
+
+A single Python after-fork hook closes the child copies of live fenced-owner descriptors, without an explicit flock unlock. In a bounded test the forked child stayed alive and never invoked the owner API. The parent still excluded a contender, then closed its owner; before releasing the idle child, a successor acquired the same state directory with no grant, refused 83 and began 84. The prior inherited-API test and all 26 focused tests passed. This covers the serialized Python fork path, not native forks bypassing Python callbacks, separately duplicated descriptors, or production failover timing.
+
+### Abandoned local owner cannot leak its writer descriptor after collection
+
+The fork registry intentionally keeps weak references; losing the last owner reference previously left its raw directory fd locked until process exit. Explicit close and object collection now use the same one-shot descriptor finalizer. Two local tests collected an unclosed owner and an explicitly closed owner with a successor already holding the lock. In both paths the successor excluded a third contender, inherited no lease, refused 83 and began 84. All 28 focused tests passed. Explicit close remains the deterministic handoff; collection timing is not a failover deadline.
+
+### Generation floor stays in the actually locked directory
+
+Floor staging and atomic replacement now resolve relative to the locked directory descriptor, not its mutable pathname. An offline test renamed the directory and created a different state root at the same path immediately before replace. The write landed only in the displaced locked directory; the replacement floor remained byte-identical and the old owner closed without returning the challenge. All 29 focused tests passed. This prevents a local cross-directory write, not commissioning of an untrusted replacement state root or coordinated rollback of the independent anchor.
+
+### Live local floor rollback is not implicitly repaired
+
+The pilot writer now rereads and validates the bounded local floor through its locked directory fd at owner checks, comparing it with the accepted in-memory floor. Two offline trials restored intact checksummed 83 bytes after beginning 84, either before starting 85 or during the A read of a signed 84 commit. Both closed the owner with `LOCAL_FLOOR_DRIFT`, returned no new challenge/grant and preserved the displaced bytes for reconciliation. All 31 focused tests passed. These are boundary checks, not continuous monitoring, protection against a malicious concurrent filesystem writer, or restart authority without the independent anchor.
+
+### Independent anchor read at the grant publication boundary
+
+The anchored pilot owner now checks the candidate generation again after successful signed TXT/A/TXT admission and before publishing the lease. A failed anchor read closes the writer. A slow successful validation cannot extend the original challenge deadline or bypass nonce supersession. Three offline controls advanced the fixture anchor after the last TXT, timed out its read, or returned success exactly at expiry; none published a new grant. All 34 focused tests passed. This is not an atomic transaction with the external anchor, does not remove successor quarantine, and did not query or change the production ConfigMap.

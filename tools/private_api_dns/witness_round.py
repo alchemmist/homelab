@@ -49,6 +49,10 @@ class WitnessRound:
             return
         self._votes[witness] = ready.copy()
 
+    def discard(self):
+        """Consume this nonce even when staged readback could not complete."""
+        self._closed = True
+
     def finish(self, staged_generation, answers):
         self._open()
         self._closed = True
