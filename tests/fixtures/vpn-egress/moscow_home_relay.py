@@ -24,7 +24,15 @@ async def main() -> None:
     active: set[asyncio.Task[None]] = set()
 
     async def accept(client: asyncio.StreamReader, downstream: asyncio.StreamWriter) -> None:
-        """Forward only the reviewed peer while the channel budget lasts."""
+        """Forward only the reviewed peer, closing refused transports too.
+
+        The channel guard runs inside the try/finally so a rejected peer or a
+        fifth contender still closes its transport instead of leaking it for
+        the acceptance window. The two timeouts bound different phases on
+        purpose: UPSTREAM_CONNECT_TIMEOUT_SECONDS bounds opening the HOME
+        connection and CHANNEL_ACCEPTANCE_WINDOW_SECONDS bounds the whole
+        per-channel accept-and-copy cycle, main's reviewed trial design.
+        """
         upstream: asyncio.StreamWriter | None = None
         server: asyncio.StreamReader | None = None
         task = asyncio.current_task()
