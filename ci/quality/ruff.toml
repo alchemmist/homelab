@@ -297,6 +297,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The RBAC binding trial keeps its one reviewed fail-closed sequence in
 # main() (PLR0915); extracting helpers would scatter the narrative.
 "tests/fixtures/private-api/anchor_binding_trial.py" = ["INP001", "PLR0915"]
+# The frozen-owner rehearsal prints the parsed receipt (T201), family
+# style; the INP001 fixture-package layout is reviewed.
+"tests/fixtures/private-api/frozen_owner.py" = ["INP001", "T201"]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
