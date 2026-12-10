@@ -386,7 +386,7 @@ try:
         page.locator("input[type=password]").fill(secrets.token_urlsafe(24))
         if page.locator("input[autocomplete=one-time-code]").count():
             page.locator("input[autocomplete=one-time-code]").fill("000000")
-        rejected = []
+        rejected: list[int] = []
         page.on(
             "response",
             lambda r: (
@@ -440,7 +440,7 @@ try:
             if "offline_access" not in authorization_scopes:
                 msg = "Live proxy authorization must request offline_access"
                 raise RuntimeError(msg)
-            navigations = []
+            navigations: list[bool] = []
             page.on(
                 "request",
                 lambda r: (

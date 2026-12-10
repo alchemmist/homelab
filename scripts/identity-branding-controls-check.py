@@ -40,8 +40,8 @@ with sync_playwright() as p:
         args=["--host-resolver-rules=MAP auth.socrat.alchemmist.xyz " + args.public_edge]
     )
     page = b.new_page(viewport={"width": 1440, "height": 960})
-    errors = []
-    statuses = []
+    errors: list[str] = []
+    statuses: list[int] = []
     page.on("pageerror", lambda e: errors.append(type(e).__name__))
     page.on(
         "response",
@@ -62,6 +62,9 @@ with sync_playwright() as p:
         page.set_viewport_size({"width": width, "height": 960})
         page.wait_for_timeout(250)
         box = toggle.bounding_box()
+        if box is None:
+            msg = "Inspector toggle must be laid out before box measurement"
+            raise RuntimeError(msg)
         if not (abs(box["y"] - offset) < 1):
             msg = "Inspector toggle must sit at the reviewed vertical offset"
             raise RuntimeError(msg)
@@ -73,6 +76,9 @@ with sync_playwright() as p:
             raise RuntimeError(msg)
         icon = page.locator("ak-flow-inspector-button i")
         ic = icon.bounding_box()
+        if ic is None:
+            msg = "Inspector icon must be laid out before box measurement"
+            raise RuntimeError(msg)
         if ic["width"] != ICON_PX or ic["height"] != ICON_PX:
             msg = "Inspector icon must be the reviewed square glyph"
             raise RuntimeError(msg)
