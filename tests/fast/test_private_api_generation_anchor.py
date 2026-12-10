@@ -127,3 +127,64 @@ def test_anchored_writer_requires_suspend_aware_clock(tmp_path, monkeypatch):
     monkeypatch.delattr(lease_clock.time, "CLOCK_BOOTTIME", raising=False)
     with pytest.raises(RuntimeError, match="SUSPEND_AWARE_CLOCK_REQUIRED"):
         FencedOwner(tmp_path / "absent", {}, anchor=object())
+
+
+@pytest.mark.parametrize("fault", ["advanced", "timeout", "expired"])
+def test_anchor_validation_after_stage(tmp_path, fault):
+    from tools.private_api_dns.witness_statement import statement
+
+    now = [0.0]
+    finished = []
+
+    class Anchor:
+        floor = 0
+
+        def advance(self, old, new):
+            assert old == self.floor
+            self.floor = new
+
+        def check(self, generation):
+            if finished and fault == "timeout":
+                raise TimeoutError
+            if finished and fault == "expired":
+                now[0] = 120
+            if self.floor != generation:
+                raise ValueError("ANCHOR_FLOOR_MISMATCH")
+
+    anchor = Anchor()
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: k.public_key().public_bytes_raw() for w, k in keys.items()}
+    owner = FencedOwner(root, pins, clock=lambda: now[0], anchor=anchor)
+    try:
+        owner.begin(83)
+        now[0] = 60
+        n = owner.begin(83)
+        ready = {s: s == "home" for s in SITES}
+        for w in ("home", "moscow"):
+            owner.record(n, w, ready, keys[w].sign(statement(w, 83, n, ready)))
+        seen = []
+
+        def stage(_, kind):
+            seen.append(kind)
+            if seen == ["TXT", "A", "TXT"]:
+                finished.append(True)
+                if fault == "advanced":
+                    anchor.advance(83, 84)
+            return ('"83"',) if kind == "TXT" else (SITES["home"],)
+
+        error, message = {
+            "advanced": (ValueError, "MISMATCH"),
+            "timeout": (TimeoutError, None),
+            "expired": (ValueError, "EXPIRED_DURING_VALIDATION"),
+        }[fault]
+        with pytest.raises(error, match=message):
+            owner.commit(n, 0, stage)
+        if fault == "expired":
+            assert owner.current() is None
+        else:
+            with pytest.raises(ValueError, match="OWNER_CLOSED"):
+                owner.current()
+    finally:
+        owner.close()
