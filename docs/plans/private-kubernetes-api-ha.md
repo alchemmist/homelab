@@ -651,3 +651,15 @@ Extended `--cancel-first` in the same disposable netns: after the delayed Moscow
 ### Withdrawal applied without an acknowledgement
 
 On Home in a single-ID loopback netns, the withdrawal writer generated its own token, fsynced a separate exclusive intent, applied the predecessor-bound drop batch and died by SIGKILL without sending its token. `--cancel-first` recovered the withdrawal marker via a separate read-only observer comparing that intent with the sole kernel owner. No repeat withdrawal: the queued Moscow batch failed, neither candidate A was sampled, one witness could not reopen service, and a fresh quorum restored Home/85 without reviving the held flows. The opposite-order control passed separately. This models process death, not loss or rollback of the intent directory or replacement of the network namespace. The marker alone does not attest traffic withdrawal.
+
+### Withdrawal intent presented in another network namespace
+
+Trial receipts now include Linux boot ID and the socket network-namespace cookie. In a second loopback-only netns nested inside the disposable Home trial we created the same table and copied the exact target owner marker. The observer rejected the original intent with `INTENT_NAMESPACE_MISMATCH`; in the original namespace a fresh observer confirmed it and signed Home/85 recovery still passed. No rules on host interfaces. This is a namespace substitution control, not a host reboot, VM snapshot rollback, intent forgery defense, or reconstruction from a lost journal.
+
+### Withdrawal observation with unusable intent evidence
+
+In the isolated Home trial, a fresh process in the correct netns with the actual withdrawal already applied saw three separate faulty journal views: missing withdrawal slot, truncated JSON, and a valid pending-selection record placed at the withdrawal path. The observer failed before querying the kernel in each case and neither created nor rewrote a slot. Records now carry the operation kind in addition to namespace identity. The intact journal positive control recovered Home/85; the opposite commit order also passed. This tests refusal, not reconstruction after actual storage loss, tamper-resistant storage, or permission to adopt a kernel marker.
+
+### Bounded observation of the intent slot
+
+The fixture opens only the two expected slot names, without following a final symlink, using nonblocking open and a regular-file check on the opened descriptor. The parser receives at most 1024 bytes. In the isolated Home withdrawal trial a symlink to the **correct** intact withdrawal, an unwritten FIFO, and a valid record padded beyond the limit all failed without confirming the marker. The FIFO observer did not hang. Genuine recovery and the opposite commit order still passed. This assumes a trusted parent directory; it is not content authentication or protection against rollback of a regular file.
