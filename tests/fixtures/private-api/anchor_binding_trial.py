@@ -3,7 +3,9 @@
 import argparse
 import base64
 import json
+import multiprocessing as mp
 import os
+import signal
 import subprocess as sp
 import tempfile
 import time
@@ -354,13 +356,41 @@ def trial(work, use_token):
                 site: Ed25519PrivateKey.generate().public_key().public_bytes_raw()
                 for site in SITES
             }
+
             # macOS operator fixture; this is not the Linux production clock.
-            owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+            def first_writer(notify, hold):
+                owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+                try:
+                    owner.begin(1)
+                    assert owner.current() is None
+                    notify.send("floor-1-no-grant")
+                    hold.wait(45)
+                finally:
+                    owner.close()
+
+            ctx = mp.get_context("fork")
+            with_reader, with_writer = ctx.Pipe(duplex=False)
+            child = ctx.Process(target=first_writer, args=(with_writer, ctx.Event()))
+            child.start()
+            with_writer.close()
             try:
-                owner.begin(1)
-                assert owner.current() is None
+                if not with_reader.poll(30) or with_reader.recv() != "floor-1-no-grant":
+                    raise RuntimeError("WRITER_DID_NOT_CONFIRM_FLOOR")
+                anchor.check(1)
+                try:
+                    contender = FencedOwner(
+                        root, pins, anchor=anchor, clock=time.monotonic
+                    )
+                except BlockingIOError:
+                    pass
+                else:
+                    contender.close()
+                    raise AssertionError("LIVE_WRITER_LOCK_NOT_HELD")
             finally:
-                owner.close()
+                with_reader.close()
+                child.kill()
+                child.join(5)
+            assert child.exitcode == -signal.SIGKILL
             if use_token:
                 previous = client
                 client, _ = token_client(work, ns, name, sa, "second")
