@@ -42,7 +42,28 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The n8n sync tool IS the operator CLI for the reviewed localhost transport
 # (see the n8n_api module contract: explicit activation only); its single
 # print records the synced workflow id/name for the operator's shell log.
+# The n8n sync tool IS the operator CLI for the reviewed localhost transport
+# (see the n8n_api module contract: explicit activation only); its single
 "services/spi/integrations/n8n/sync_spi.py" = ["T201"]
+# The DNS migration publisher is a reviewed operator CLI: its kubectl/psql
+# argv is the fixed drain procedure (S603/S607/S608), save() carries the one
+# single-use write seam tuple (PLR0913), playwright imports lazily inside
+# main so dry validation never loads the browser stack (PLC0415), the final
+# catch reports any stop reason before exit (BLE001), and its result receipt
+# is stdout (T201).
+"services/spi/integrations/n8n/publish_dns.py" = [
+    "BLE001",
+    "PLC0415",
+    "PLR0913",
+    "S603",
+    "S607",
+    "S608",
+    "T201",
+]
+# The stdin plan/verify CLI modules emit their reviewed JSON verdicts to
+# stdout (T201).
+"services/spi/integrations/n8n/plan_service_dns.py" = ["T201"]
+"services/spi/integrations/n8n/verify_service_dns.py" = ["T201"]
 
 # Operator CLIs: the printed lines are the tool's shell output (scope grant,
 # preflight/diagnostic JSON), and the failure handler intentionally reports

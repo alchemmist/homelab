@@ -1,5 +1,7 @@
 """Publish the Git-derived SPI URL migration using an operator's fresh native OIDC login."""
 
+from __future__ import annotations
+
 import argparse
 import hashlib
 import json
@@ -7,10 +9,14 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, cast
 
 from dns_save_request import forward
 from plan_service_dns import WORKFLOW_ID
 from verify_service_dns import verify
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ORIGIN = "https://n8n.socrat.alchemmist.xyz"
 URL = f"{ORIGIN}/rest/workflows/{WORKFLOW_ID}"
@@ -28,7 +34,10 @@ FIELDS = (
 )
 
 
-def kube(*args):
+HTTP_OK = 200
+
+
+def kube(*args: str) -> str:
     """Use only the pinned production context, with bounded read-only operations."""
     return (
         subprocess.check_output(
@@ -41,7 +50,7 @@ def kube(*args):
     )
 
 
-def drain():
+def drain() -> None:
     """Check both ledgers; this is a point-in-time gate, not a workflow lock."""
     primary = kube(
         "-n",
@@ -65,12 +74,18 @@ def drain():
         "-d",
         "n8n",
         "-c",
-        f"select count(*) from execution_entity where \"workflowId\"='{WORKFLOW_ID}' and status in ('new','running','waiting')",
+        f'select count(*) from execution_entity where "workflowId"'
+        f"='{WORKFLOW_ID}' and status in ('new','running','waiting')",
     )
-    code = """import os,psycopg
-with psycopg.connect(os.environ['SPI_POSTGRES_URL'],connect_timeout=3) as c:
- c.execute('set transaction read only')
- print(c.execute("select (select count(*) from jobs where state not in ('complete','cancelled','dry_run','dead'))+(select count(*) from dispatch)+(select count(*) from workflow_wait_owner where phase in ('ready','waiting','running'))").fetchone()[0])"""
+    code = (
+        "import os,psycopg\n"
+        "with psycopg.connect(os.environ['SPI_POSTGRES_URL'],connect_timeout=3) as c:\n"
+        " c.execute('set transaction read only')\n"
+        ' print(c.execute("select (select count(*) from jobs where state not in'
+        " ('complete','cancelled','dry_run','dead'))+(select count(*) from dispatch)"
+        "+(select count(*) from workflow_wait_owner"
+        " where phase in ('ready','waiting','running'))\").fetchone()[0])"
+    )
     spi = kube(
         "-n",
         "automation",
@@ -84,14 +99,24 @@ with psycopg.connect(os.environ['SPI_POSTGRES_URL'],connect_timeout=3) as c:
         code,
     )
     if (count, spi) != ("0", "0"):
-        raise ValueError("WORK_NOT_DRAINED")
+        msg = "WORK_NOT_DRAINED"
+        raise ValueError(msg)
 
 
-def save(before, service, read, patch, gate, *, apply):
+def save(
+    before: dict[str, object],
+    service: dict[str, object],
+    read: Callable[[], dict[str, object]],
+    patch: Callable[[dict[str, object]], object],
+    gate: Callable[[], None],
+    *,
+    apply: bool,
+) -> dict[str, object]:
     """Never retry a write; verify the active graph, not merely the PATCH status."""
     current = read()
     if any(key not in current or current[key] != before[key] for key in FIELDS):
-        raise ValueError("PREIMAGE_DRIFT")
+        msg = "PREIMAGE_DRIFT"
+        raise ValueError(msg)
     body = forward(current, service)
     gate()
     if not apply:
@@ -100,7 +125,7 @@ def save(before, service, read, patch, gate, *, apply):
     return verify(before, read(), service)
 
 
-def main():
+def main() -> None:
     """Require interactive SSO; do not import, print or persist browser credentials."""
     from playwright.sync_api import sync_playwright
 
@@ -110,14 +135,20 @@ def main():
     args = parser.parse_args()
     f = args.preimage
     if f.is_symlink() or f.stat().st_uid != os.getuid() or f.stat().st_mode & 0o077:
-        raise ValueError("PRIVATE_PREIMAGE_REQUIRED")
+        msg = "PRIVATE_PREIMAGE_REQUIRED"
+        raise ValueError(msg)
     data = f.read_bytes()
     if hashlib.sha256(data).hexdigest() != (f.parent / "sha256").read_text().split()[0]:
-        raise ValueError("PREIMAGE_HASH_MISMATCH")
-    before = json.loads(data)["before"]
+        msg = "PREIMAGE_HASH_MISMATCH"
+        raise ValueError(msg)
+    before = cast("dict[str, object]", json.loads(data)["before"])
     if args.apply_revision is not None and args.apply_revision != before["versionId"]:
-        raise ValueError("REVISION_NOT_APPROVED")
-    svc = json.loads(kube("-n", "automation", "get", "svc", "spi-triage", "-o", "json"))
+        msg = "REVISION_NOT_APPROVED"
+        raise ValueError(msg)
+    svc = cast(
+        "dict[str, object]",
+        json.loads(kube("-n", "automation", "get", "svc", "spi-triage", "-o", "json")),
+    )
     forward(before, svc)
     with sync_playwright() as pw:
         browser = pw.chromium.launch(channel="chrome", headless=False)
@@ -126,7 +157,8 @@ def main():
         page.goto(ORIGIN, wait_until="domcontentloaded")
         input("Complete normal n8n SSO in the temporary browser, then press Enter: ")
 
-        def request(method, body=None):
+        def request(method: str, body: object | None = None) -> dict[str, object]:
+            """Fetch the workflow through the operator's fresh native session."""
             response = context.request.fetch(
                 URL,
                 method=method,
@@ -135,9 +167,13 @@ def main():
                 max_retries=0,
                 timeout=10000,
             )
-            if response.status != 200:
-                raise RuntimeError(f"NATIVE_HTTP_{response.status}")
-            return response.json()["data"] if method == "GET" else None
+            if response.status != HTTP_OK:
+                msg = f"NATIVE_HTTP_{response.status}"
+                raise RuntimeError(msg)
+            if method != "GET":
+                msg = "GET_RESPONSE_REQUIRED"
+                raise RuntimeError(msg)
+            return cast("dict[str, object]", cast("dict[str, object]", response.json())["data"])
 
         result = save(
             before,
