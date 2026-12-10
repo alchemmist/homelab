@@ -1,0 +1,73 @@
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kosm-acme-dns
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: kosm-acme-dns}
+  template:
+    metadata:
+      labels: {app: kosm-acme-dns}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: named
+          image: >-
+            docker.io/internetsystemsconsortium/bind9@sha256:978201d91548ec63c3b1c1befd5e6a3c9fa127f79f9058fd82d8e3493fe90ce1
+          command: [/bin/sh, -ec]
+          args:
+            - |
+              umask 077
+              key=$(cat /credentials/secret)
+              printf '%s\n' "$key" | grep -Eq '^[A-Za-z0-9+/]{43}=$'
+              printf 'key "kosm-acme-update." { algorithm hmac-sha256; secret "%s"; };\n' "$key" \
+                > /var/cache/bind/update.key
+              if [ ! -e /var/cache/bind/challenge.zone ]; then
+                cp /config/challenge.zone /var/cache/bind/challenge.zone
+              fi
+              exec named -g -c /config/named.conf
+          ports:
+            - {name: dns-tcp, containerPort: 1053, protocol: TCP}
+            - {name: dns-udp, containerPort: 1053, protocol: UDP}
+          readinessProbe:
+            tcpSocket: {port: dns-tcp}
+          resources:
+            requests: {cpu: 20m, memory: 48Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          volumeMounts:
+            - {name: config, mountPath: /config, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: state, mountPath: /var/cache/bind}
+      volumes:
+        - name: config
+          configMap: {name: kosm-acme-dns}
+        - name: credentials
+          secret: {secretName: kosm-acme-update}
+        - name: state
+          emptyDir: {sizeLimit: 16Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kosm-acme-dns
+spec:
+  type: ClusterIP
+  clusterIP: 10.43.212.53
+  selector: {app: kosm-acme-dns}
+  ports:
+    - {name: dns-tcp, port: 53, targetPort: dns-tcp, protocol: TCP}
+    - {name: dns-udp, port: 53, targetPort: dns-udp, protocol: UDP}
+...

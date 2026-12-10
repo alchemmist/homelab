@@ -86,16 +86,24 @@ Harbor credential.
 
 ### Commission the shared wildcard
 
-1. Provision the namespaced ACME Issuer `kosm-public-dns01` in `kosm-test`
-   before activating. Use the operator-approved DNS-01 solver with permission
-   limited to `_acme-challenge.apps.socrat.alchemmist.xyz` or its delegated
-   validation zone. Keep solver credentials outside Git. The existing HTTP-01
-   issuer cannot issue the wildcard.
+1. Create the `kosm-acme-update` Secret once in `kosm-test`. The
+   TSIG key authorizes only TXT updates at the Kosm challenge name.
+   Generate it directly into the Secret using an authorized cluster context.
+
+   ```sh
+   openssl rand -base64 32 | tr -d '\n' |
+     kubectl -n kosm-test create secret generic kosm-acme-update --from-file=secret=/dev/stdin
+   ```
+
 2. Argo CD syncs `kosm` from [the activation overlay](../kosm-active) and
    `shared-entry-private` from [the suffix routing overlay](../public-web/kosm-stage).
-   The Moscow and NL fronts have the same suffix enabled. Wait for the
-   API to become ready and for `Certificate/kosm-wildcard-tls` to report
-   `Ready=True`. On reactivation, also confirm Argo recreated
+   The Moscow and NL fronts have the same suffix enabled. Argo also applies
+   the namespaced Issuer and the internal RFC2136 Service. Confirm its
+   ClusterIP `10.43.212.53` is available before rollout. After sync, wait
+   for the Service to have a ready endpoint and follow the
+   [challenge routing procedure](../../tools/public_web_dns/README.md#publish-the-kosm-acme-challenge).
+   Wait for the API to become ready and for `Certificate/kosm-wildcard-tls`
+   to report `Ready=True`. On reactivation, confirm Argo recreated
    `Ingress/kosm-public-api` in `kosm-test`.
 3. Check `kosm.apps.socrat.alchemmist.xyz` and
    `canary.apps.socrat.alchemmist.xyz` on each eligible entrance using its

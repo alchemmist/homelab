@@ -24,6 +24,31 @@ For a single non-Moscow replacement use `--tags writers --limit socrat-1` (subst
 
 The play refuses an unexpected renderer or cohort, fetches and validates the whole decision before activation, and applies writers one at a time. If a node fails, stop and inspect its refresh service before retrying. No CoreDNS or network restart is required. After applying, compare all authority answers with the selector snapshot using `verify.py`; a successful systemd job alone does not prove DNS convergence.
 
+## Publish the Kosm ACME challenge
+
+The public CoreDNS writers forward only
+`_acme-challenge.apps.socrat.alchemmist.xyz` to the internal `kosm-acme-dns`
+authority. The parent zone keeps its existing public nameservers. The internal
+authority serves this challenge name and accepts only TSIG-signed TXT updates
+to its apex. cert-manager uses the Service directly for its RFC2136 updates.
+
+Before admitting the application wildcard, verify the internal Service answers
+authoritatively over UDP and TCP from each DNS writer. Apply
+[`public-coredns-prepare.yml`](../../ansible/playbooks/public-coredns-prepare.yml)
+with `--limit` on one writer at a time. This installs the Corefile. Activate
+it with a targeted restart of `public-coredns.service` in the normal
+maintenance window. Verify each listener answers for the challenge SOA and
+still serves existing parent records before moving to the next writer. Include
+NL's mesh listener on TCP and UDP port 5354. Leave the existing selector and
+writer cohort in place during this phase.
+
+When cert-manager publishes a challenge, confirm its TXT value is visible on
+every public authority and wait for `Certificate/kosm-wildcard-tls` to become
+ready. To withdraw only challenge routing, reapply the Corefile with
+`public_dns_kosm_challenge=false` and restart each writer using the same
+one-at-a-time procedure. Keep the challenge routing available for renewals
+for as long as Kosm uses the wildcard certificate.
+
 ## Stage the Kosm sandbox wildcard
 
 `*.apps.socrat` is an optional managed owner. The publisher probes the
