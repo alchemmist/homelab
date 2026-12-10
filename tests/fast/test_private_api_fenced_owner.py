@@ -223,3 +223,43 @@ def test_fork_cannot_use_inherited_lock_or_grant(tmp_path):
         assert second.begin(84)
     finally:
         second.close()
+
+
+def test_idle_fork_does_not_delay_takeover(tmp_path):
+    root = tmp_path / "owner"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    owner = FencedOwner(root, pins)
+    owner.begin(83)
+    ctx = mp.get_context("fork")
+    ready, release = ctx.Event(), ctx.Event()
+
+    def idle():
+        ready.set()
+        assert release.wait(8)
+
+    child = ctx.Process(target=idle)
+    try:
+        child.start()
+        assert ready.wait(3)
+        with pytest.raises(BlockingIOError):
+            FencedOwner(root, pins)
+        owner.close()
+        successor = FencedOwner(root, pins)
+        try:
+            assert child.is_alive() and successor.current() is None
+            with pytest.raises(ValueError, match="STALE"):
+                successor.begin(83)
+            assert successor.begin(84)
+        finally:
+            successor.close()
+    finally:
+        release.set()
+        child.join(4)
+        if child.is_alive():
+            child.kill()
+            child.join()
+        owner.close()
+    assert child.exitcode == 0
