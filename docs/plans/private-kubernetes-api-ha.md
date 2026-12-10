@@ -777,3 +777,7 @@ The isolated token trial issued two short-lived credentials for the same verifie
 ### Concurrent credential-retirement observations
 
 From the marker DELETE response, three parallel read-only samplers observed the retired token: `.1` returned the pinned UID at +0.32s and rejected the next read at +2.51s; `.3` and `.41` rejected their first sampled reads at +0.47s and +0.37s. Times are local response completions, not server-side transition timestamps. Each same-backend successor read found generation 1, then the successor actually advanced 1→2. After removing the binding a direct 2→3 PATCH was forbidden and the accepted revision remained unchanged. Generated namespace cleanup completed. One run with polling gaps does not establish a revocation bound or availability SLA.
+
+### Recreating a token marker under its former name
+
+After all three sampled old-token denials and the successor's 1→2 write, the trial created an empty Secret under the retired marker's exact namespace/name and checked its UID differed. A new token bound to the replacement UID read the original anchor UID at generation 2 on every direct backend. The old token was still rejected as unauthenticated on each, while the role remained bound. The replacement was removed with its own UID. In this run the original `.1` retirement samples included success at +5.20s and denial at +7.42s, reinforcing that the prior sample was not a latency bound. Normal role withdrawal and namespace cleanup passed. Sampled requests, not a continuous revocation guarantee.
