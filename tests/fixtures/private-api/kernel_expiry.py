@@ -1,14 +1,15 @@
 """Disposable Linux network namespace only: packet fence with both userspace guards paused."""
 
 import os
-from pathlib import Path
 import signal
 import socket
+import struct
 import subprocess as sp
 import time
+from pathlib import Path
 
-import struct
 from renewal_wire import QUESTION
+
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.source_guard import start_guard
 
