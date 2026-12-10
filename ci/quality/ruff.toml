@@ -104,6 +104,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # scenario toggles; a settings object would obscure the promtool fixtures.
 "tests/medium/test_control_plane_safety_rules.py" = ["PLR0913"]
 
+# The VPN composite promtool fixture builder takes the component label plus
+# five scenario toggles and two series-shape strings; a settings object
+# would obscure the fixture rows under test.
+"tests/test_vpn_composite_mode.py" = ["PLR0913"]
+
 # The fault-injection rehearsal imports the staged relay/voter modules right
 # after injecting /tmp/cri-stage into sys.path (the staged tree only exists on
 # the isolated Lima guest) and deliberately references the /tmp witness copy
@@ -300,6 +305,54 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # private deployment host to fingerprint it; the file is not third-party
 # input (S314).
 "ansible/files/syncthing_private_snapshot.py" = ["S314"]
+
+# Catch-all CLI boundaries convert every remaining failure into one
+# reviewed stderr diagnostic and exit status; the OTel sitecustomize
+# hooks must fail closed on ANY bootstrap error (including interpreter
+# teardown interrupts) with exit code 78 before the app starts (BLE001).
+"ansible/files/configure_webui_model.py" = ["BLE001"]
+"ansible/roles/monitoring_llm_gateway/files/configure_gateway.py" = ["BLE001"]
+"deploy/monitoring/otel/open-webui-sitecustomize.py" = ["BLE001"]
+"deploy/monitoring/otel/vllm-sitecustomize.py" = ["BLE001"]
+
+# The Kuma placement verifier counts rows of every advertised table:
+# identifiers come from sqlite_master itself and are quote-escaped
+# into the formed statement text (S608). The ssh gateway execs the
+# reviewed absolute socat binary without a shell (S606).
+"ansible/roles/uptime_kuma_placement/files/verify_database.py" = ["S608"]
+"ansible/roles/ssh_gateway/files/homelab_ssh_gateway.py" = ["S606"]
+
+# The memory-repair runner rebinds its single reviewed receipt root exactly
+# once, for the one reviewed post-rollback retry directory; everything
+# else reads the immutable original root (PLW0603).
+"scripts/prometheus-memory-repair.py" = ["PLW0603"]
+
+# The zone rehearsal loads a pinned historical renderer from
+# `git show cde1027:...` and execs it in a scratch module to prove the
+# reviewed digest still matches the retired writer's output; the
+# source is repo-internal, never dynamic input (S102).
+"tests/medium/test_public_dns_zone.py" = ["S102"]
+
+# All three paths are operator-known fixed locations inside the reviewed
+# containers or test fixtures, not attacker-controlled temp names: the
+# identity backup copies the pre-OIDC state to a known in-container path,
+# the wiki patch runner reads the reviewed auth-edits bundle staged at a
+# fixed container path, and the traefik schema test unpacks a pinned
+# SHA256-verified tarball name in /tmp/mz/  (S108).
+"ansible/roles/identity_integrations/files/backup_webui.py" = ["S108"]
+"deploy/wiki-runtime/oidc/apply-auth-patch.py" = ["S108"]
+"tests/fast/test_traefik_route_schemas.py" = ["S108"]
+
+# The operator MCP bootstrap runs reviewed fixed argv lists through
+# subprocess (pinned executable names npm/ssh/git), downloads the one
+# checksum-verified upstream release URL, and prints its next-step
+# operator guidance to stdout (S603/S607/S310/T201).
+".agents/setup-official-mcp.py" = ["S603", "S607", "S310", "T201"]
+
+# The harbor skill script is a standalone operator entrypoint inside the
+# agents skill tree; adding __init__.py packages would misrepresent the
+# skills layout (INP001).
+".agents/skills/harbor-api/scripts/accept-robot.py" = ["INP001"]
 # The mesh-records compiler parses one reviewed directive chain whose later
 # admission gates depend on the exact earlier collected records, so main keeps
 # its single cohesive procedure (same mutation-chain rationale as vm105).

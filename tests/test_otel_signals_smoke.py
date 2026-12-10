@@ -9,7 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location(
     "signals_smoke", ROOT / "ansible/scripts/otel-signals-smoke.py"
 )
-SMOKE = importlib.util.module_from_spec(cast("importlib.machinery.ModuleSpec", SPEC))
+assert SPEC is not None
+assert SPEC.loader is not None
+SMOKE = importlib.util.module_from_spec(SPEC)
 cast("importlib.machinery.SourceFileLoader", SPEC.loader).exec_module(SMOKE)
 
 

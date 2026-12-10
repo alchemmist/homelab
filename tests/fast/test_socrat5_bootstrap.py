@@ -44,7 +44,7 @@ class BootstrapTests(unittest.TestCase):
         }
         v.update(inventory_hostname="socrat-4", wg_socrat_private_key="TEST_ONLY_NOT_A_KEY")
         rendered = (
-            Environment(undefined=StrictUndefined)
+            Environment(autoescape=True, undefined=StrictUndefined)
             .from_string(
                 (ROOT / "ansible/roles/wireguard_socrat/templates/wg-socrat.conf.j2").read_text()
             )
