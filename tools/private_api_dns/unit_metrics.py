@@ -32,15 +32,19 @@ def render(region, props, observed):
     )
 
 
-def collect(directory, region):
+def collect(directory, region, *, systemctl=("systemctl",), unit=UNIT):
     raw = subprocess.check_output(
-        ["systemctl", "show", "--property=LoadState,ActiveState", UNIT],
+        [*systemctl, "show", "--property=LoadState,ActiveState", unit],
         text=True,
         timeout=4,
     )
     content = render(
         region, dict(line.split("=", 1) for line in raw.splitlines()), int(time.time())
     )
+    write_metrics(directory, "private-api-unit.prom", content)
+
+
+def write_metrics(directory, name, content):
     with tempfile.NamedTemporaryFile(dir=directory, delete=False) as f:
         tmp = Path(f.name)
         try:
@@ -48,7 +52,7 @@ def collect(directory, region):
             f.flush()
             os.fchmod(f.fileno(), 0o644)
             os.fsync(f.fileno())
-            os.replace(tmp, directory / "private-api-unit.prom")
+            os.replace(tmp, directory / name)
         finally:
             tmp.unlink(missing_ok=True)
 
