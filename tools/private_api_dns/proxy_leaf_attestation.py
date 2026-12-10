@@ -7,7 +7,8 @@ import re
 def checks(fingerprint: str) -> str:
     """Use a transient self-review on the authenticated TLS path, then require readyz."""
     if not re.fullmatch(r"[0-9a-f]{64}", fingerprint):
-        raise ValueError("EXPECTED_DER_SHA256")
+        msg = "EXPECTED_DER_SHA256"
+        raise ValueError(msg)
     return "\n".join(
         (
             "    http-check connect ssl sni api.socrat.alchemmist.xyz",
