@@ -9,11 +9,15 @@ Certificate before publishing the two Ingresses; never bypass certificate checks
 import importlib.util
 import sys
 from pathlib import Path
+from typing import cast
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("nb", ROOT / "scripts/netbird-pilot.py")
+if spec is None or spec.loader is None:
+    msg = "netbird pilot module missing or unloadable"
+    raise RuntimeError(msg)
 nb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(nb)
 NAME = "netbird-edge-forwarder"
@@ -21,7 +25,7 @@ HOST = "netbird.socrat.alchemmist.xyz"
 TLS = "netbird-pilot-tls"
 
 
-def manifests():
+def manifests() -> list[dict[str, object]]:
     """Render the scoped entry manifests.
 
     Only management HTTP Services (no NodePort, UDP/STUN,
@@ -104,7 +108,7 @@ def manifests():
             },
         }
     )
-    return docs
+    return cast("list[dict[str, object]]", docs)
 
 
 if __name__ == "__main__":
