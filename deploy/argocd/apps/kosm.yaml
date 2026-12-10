@@ -9,7 +9,7 @@ spec:
   source:
     repoURL: https://github.com/alchemmist/homelab.git
     targetRevision: main
-    path: deploy/kosm
+    path: deploy/kosm-active
   destination:
     server: https://kubernetes.default.svc
     namespace: kosm-test
