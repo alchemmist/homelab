@@ -88,7 +88,7 @@ def start_bound_round(previous, directory, epoch, generation, pins, clock, apply
 def signed_step(
     site, step, previous, directory, keys, link, before, delayed, single=False
 ):
-    """Disposable child manager, with synthetic regional signers and stage adapter."""
+    """Disposable child manager, with synthetic regional signers and real loopback stage readback."""
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
     generation = 83 + step
     if step:
@@ -98,16 +98,22 @@ def signed_step(
             pass
         else:
             raise RuntimeError("PREDECESSOR_MARK_REUSED")
-    nonce, record, finish = start_bound_round(
-        previous, directory, generation, generation, pins, time.monotonic, nft
-    )
-    ready = {s: s == site for s in SITES}
-    for witness in ("home",) if single else ("home", "moscow"):
-        record(
-            witness,
-            ready,
-            keys[witness].sign(statement(witness, generation, nonce, ready)),
+
+    def challenge():
+        nonce, record, finish = start_bound_round(
+            previous, directory, generation, generation, pins, time.monotonic, nft
         )
+        ready = {s: s == site for s in SITES}
+        for witness in ("home",) if single else ("home", "moscow"):
+            record(
+                witness,
+                ready,
+                keys[witness].sign(statement(witness, generation, nonce, ready)),
+            )
+
+        return finish
+
+    finish = challenge()
 
     def readback(port, kind):
         return tuple(
@@ -134,6 +140,15 @@ def signed_step(
             link.send("no-quorum")
             return
         raise RuntimeError("SINGLE_WITNESS_ADMITTED")
+    try:
+        finish(stage_port + 3, readback)
+    except ValueError as exc:
+        if str(exc) != "NO_STAGED_QUORUM":
+            raise
+    else:
+        raise AssertionError("WRONG_STAGE_ADDRESS_ADMITTED")
+    assert not (directory / f"mark-{generation:08x}").exists()
+    finish = challenge()
     batch = finish(stage_port, readback)
     target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
     if step == 1:
@@ -329,8 +344,8 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                 config = corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
                 if signed:
                     for step, staged in enumerate(("home", "moscow", "home")):
-                        if staged == site:
-                            config += f'''{NAME}:{PORT + step + 1} {{
+                        stage_port = PORT + step + 1 + (0 if staged == site else 3)
+                        config += f'''{NAME}:{stage_port} {{
  bind 127.0.0.1
  hosts {{
  {SITES[site]} {NAME}
