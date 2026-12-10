@@ -1,0 +1,74 @@
+---
+# Non-production proof only: no VPN API, account, credential or cleanup command.
+- name: Observe a system timer after the SSH control connection is closed
+  hosts: socrat-2
+  gather_facts: false
+  become: false
+  tasks:
+    - name: Require explicit marker-only admission and the fixed NL inventory target
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - inventory_hostname == 'socrat-2'
+          - ansible_play_hosts_all == ['socrat-2']
+          - vpn_canary_marker_only | default(false) | bool
+
+    - name: Allocate a fresh journal correlation ID on the host
+      ansible.builtin.command:
+        argv: [/usr/bin/cat, /proc/sys/kernel/random/uuid]
+      register: marker_id
+      changed_when: false
+
+    - name: Validate the generated unit suffix
+      ansible.builtin.assert:
+        that:
+          - marker_id.stdout is match('^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$')
+
+    - name: Arm one system-owned timer whose only payload prints the correlation ID
+      become: true
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/systemd-run
+          - --system
+          - --collect
+          - --on-active=20s
+          - --timer-property=AccuracySec=1s
+          - --timer-property=RemainAfterElapse=no
+          - "--unit=socrat-vpn-marker-{{ marker_id.stdout }}"
+          - --property=DynamicUser=yes
+          - --property=NoNewPrivileges=yes
+          - --property=PrivateNetwork=yes
+          - --property=StandardOutput=journal
+          - --property=RuntimeMaxSec=3s
+          - /usr/bin/echo
+          - "{{ marker_id.stdout }}"
+      changed_when: true
+
+    - name: Require the timer to be waiting before disconnecting
+      ansible.builtin.command:
+        argv: [/usr/bin/systemctl, show, -p, SubState, --value, "socrat-vpn-marker-{{ marker_id.stdout }}.timer"]
+      register: armed
+      changed_when: false
+      failed_when: armed.stdout != 'waiting' or armed.rc != 0
+
+    - name: Close the SSH connection before the timer fires
+      ansible.builtin.meta: reset_connection
+
+    - name: Wait on the controller without contacting NL
+      ansible.builtin.pause:
+        seconds: 24
+
+    - name: Verify the exact payload via the new connection without rearming
+      become: true
+      ansible.builtin.command:
+        argv:
+          - /usr/bin/journalctl
+          - --boot
+          - --quiet
+          - --no-pager
+          - --output=cat
+          - "_SYSTEMD_UNIT=socrat-vpn-marker-{{ marker_id.stdout }}.service"
+          - "MESSAGE={{ marker_id.stdout }}"
+      register: receipt
+      changed_when: false
+      failed_when: receipt.rc != 0 or receipt.stdout_lines != [marker_id.stdout]
