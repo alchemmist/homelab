@@ -1,11 +1,11 @@
 """One controller-local challenge round for signed regional observations (offline pilot)."""
 
 import secrets
-import time
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .lease_clock import boot_elapsed
 from .lease import Lease
 from .shadow import SITES
 from .witness_statement import statement
@@ -14,7 +14,7 @@ from .witness_statement import statement
 class WitnessRound:
     """Single-owner, single-threaded; never restore a challenge from disk."""
 
-    def __init__(self, generation, pins, clock=time.monotonic):
+    def __init__(self, generation, pins, clock=boot_elapsed):
         if type(generation) is not int or generation < 1:
             raise ValueError("INVALID_GENERATION")
         if (
