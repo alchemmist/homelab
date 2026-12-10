@@ -31,6 +31,11 @@ The public CoreDNS writers forward only
 authority. The parent zone keeps its existing public nameservers. The internal
 authority serves this challenge name and accepts only TSIG-signed TXT updates
 to its apex. cert-manager uses the Service directly for its RFC2136 updates.
+The single replica stores transient TXT records in `emptyDir`. Pod replacement
+drops pending records and briefly removes the Service endpoint. Avoid rolling
+it during issuance or renewal. After an interrupted rollout, check the current
+Challenge and Order events before retrying issuance. Already-issued
+certificates are stored separately as Kubernetes Secrets.
 
 Before admitting the application wildcard, verify the internal Service answers
 authoritatively over UDP and TCP from each DNS writer. Apply
