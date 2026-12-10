@@ -145,7 +145,7 @@ def namespace_identity():
 def persist_intent(directory, name, previous, target):
     """Publish an exclusive intent before allowing its one-shot transaction."""
     with (directory / name).open("x") as out:
-        json.dump([namespace_identity(), previous, target], out)
+        json.dump([name, namespace_identity(), previous, target], out)
         out.flush()
         os.fsync(out.fileno())
     fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
@@ -157,7 +157,9 @@ def persist_intent(directory, name, previous, target):
 
 def observe_commit(directory, link, name="pending"):
     """Read one kernel table snapshot, never replay the interrupted transaction."""
-    identity, previous, target = json.loads((directory / name).read_text())
+    kind, identity, previous, target = json.loads((directory / name).read_text())
+    if kind != name:
+        raise ValueError("INTENT_KIND_MISMATCH")
     if identity != namespace_identity():
         raise ValueError("INTENT_NAMESPACE_MISMATCH")
     if marker(previous) == marker(target):
@@ -183,7 +185,7 @@ def wrong_namespace(directory):
     import sys
 
     assert {name for _, name in socket.if_nameindex()} == {"lo"}
-    identity, _, target = json.loads((directory / "withdrawal").read_text())
+    _, identity, _, target = json.loads((directory / "withdrawal").read_text())
     assert identity != namespace_identity()
     nft(f"add table {TABLE}\n" + create_marker(target))
     try:
@@ -193,6 +195,28 @@ def wrong_namespace(directory):
             raise
     else:
         sys.exit("COPIED_MARKER_ACCEPTED")
+
+
+def unavailable_journal(directory):
+    """Leave the kernel untouched and require independent intent evidence."""
+    with tempfile.TemporaryDirectory(dir=directory) as work:
+        view = Path(work)
+        slot = view / "withdrawal"
+        for content, error in (
+            (None, FileNotFoundError),
+            (b"[", json.JSONDecodeError),
+            ((directory / "pending").read_bytes(), ValueError),
+        ):
+            if content is not None:
+                slot.write_bytes(content)
+            try:
+                observe_commit(view, None, "withdrawal")
+            except error as exc:
+                if error is ValueError and str(exc) != "INTENT_KIND_MISMATCH":
+                    raise
+            else:
+                raise AssertionError("INVALID_JOURNAL_ACCEPTED")
+            assert (slot.read_bytes() if slot.exists() else None) == content
 
 
 def withdrawal_batch(previous, target):
@@ -347,6 +371,16 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                             check=True,
                                             timeout=4,
                                         )
+                                        probe = ctx.Process(
+                                            target=unavailable_journal,
+                                            args=(Path(work),),
+                                        )
+                                        probe.start()
+                                        probe.join(4)
+                                        if probe.is_alive():
+                                            probe.kill()
+                                            probe.join()
+                                        assert probe.exitcode == 0
                                         withdrawn = snapshot("withdrawal")
                                         assert withdrawn is not None
                                         reject_stale(pending, prev)
