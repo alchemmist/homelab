@@ -54,13 +54,17 @@ def child(pid):
     return int(pids[0])
 
 
-def main():
+def require_private_netns():
     if (
         os.readlink("/proc/self/ns/net") == os.environ["TRIAL_PARENT_NETNS"]
         or Path("/proc/self/uid_map").read_text().split()[-1] != "1"
         or {name for _, name in socket.if_nameindex()} != {"lo"}
     ):
         raise ValueError("ISOLATED_NETNS_REQUIRED")
+
+
+def main():
+    require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     nft(f"""add table inet private_api_trial
 add set inet private_api_trial allowed {{ type inet_service; flags timeout; }}
