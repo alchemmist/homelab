@@ -362,7 +362,16 @@ def trial(work, use_token):
                             "REPLACEMENT_DID_NOT_FENCE_RETIRED_CREDENTIAL"
                         )
                 delete(f"/api/v1/namespaces/{ns}/secrets/{receipt2['name']}", receipt2)
-            generation = 2 if use_token else 1
+                # RoleBinding subjects identify a namespace/name, not an SA UID.
+                delete(f"/api/v1/namespaces/{ns}/serviceaccounts/{name}", sa)
+                next_sa = create_account(ns, name)
+                assert next_sa["uid"] != sa["uid"]
+                client, _ = token_client(work, ns, name, next_sa, "new-account")
+                review(True)
+                # Explicit fixture approval of next_sa above: a real deployment must
+                # not infer approval of a replacement from the surviving binding.
+                anchor.advance(2, 3)
+            generation = 3 if use_token else 1
             accepted = get(client)
             anchor.check(generation)
         finally:
