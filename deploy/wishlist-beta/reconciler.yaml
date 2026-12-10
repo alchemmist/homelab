@@ -20,7 +20,7 @@ apiVersion: batch/v1
 kind: CronJob
 metadata: {name: beta-reconciler, namespace: wishlist-beta}
 spec:
-  schedule: '*/3 * * * *'
+  schedule: "*/3 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 2
@@ -32,13 +32,20 @@ spec:
         spec:
           restartPolicy: Never
           serviceAccountName: beta-reconciler
-          securityContext: {runAsNonRoot: true, runAsUser: 65532, seccompProfile: {type: RuntimeDefault}}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            seccompProfile: {type: RuntimeDefault}
           containers:
             - name: reconcile
-              image: python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b9f45d8b77b11a09b24524da6cdc3af0c8
+              image: "python:3.13-alpine@sha256:7984cf56ceaddebe4fefeb75d64000b\
+                9f45d8b77b11a09b24524da6cdc3af0c8"
               command: [python, -B, /config/reconcile.py]
               resources: {requests: {cpu: 10m, memory: 24Mi}, limits: {memory: 64Mi}}
-              securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: [ALL]}}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
               volumeMounts:
                 - {name: script, mountPath: /config, readOnly: true}
                 - {name: registry, mountPath: /registry, readOnly: true}

@@ -83,8 +83,10 @@
     - name: Refuse writers without the reviewed owner list
       ansible.builtin.assert:
         that:
-          - "('PUBLIC_DNS_SELF_IP_OWNERS=' ~ (public_dns_self_ip_owners | sort | join(',') | quote)) in \
-              (priority_wrapper.content | b64decode)"
+          - >-
+              ('PUBLIC_DNS_SELF_IP_OWNERS=' ~
+              (public_dns_self_ip_owners | sort | join(',') | quote))
+              in (priority_wrapper.content | b64decode)
     - name: Read current renderer digest
       ansible.builtin.stat:
         path: "{{ lib }}/public_dns_zone.py"
