@@ -19,7 +19,9 @@ from tools.private_api_dns.shadow import SITES
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
 
 
-def select(old, tag, site):
+def select(old, tag, site, epoch):
+    if type(epoch) is not int or not 1 <= epoch <= 0xFFFFFFFF:
+        raise ValueError("INVALID_FLOW_EPOCH")
     lines = [
         f"delete set {TABLE} {marker(old)}",
         create_marker(tag),
@@ -30,8 +32,8 @@ def select(old, tag, site):
     for proto in ("udp", "tcp"):
         lines.extend(
             [
-                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {PORT} dnat ip to {ENDS[site]}",
-                f"add rule {TABLE} out ct direction reply ct reply ip saddr {ENDS[site]} {proto} sport @w_{tag} {proto} sport @a_{tag} accept",
+                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {PORT} ct mark set {epoch} dnat ip to {ENDS[site]}",
+                f"add rule {TABLE} out ct direction reply ct mark {epoch} ct reply ip saddr {ENDS[site]} {proto} sport @w_{tag} {proto} sport @a_{tag} accept",
                 f"add rule {TABLE} out {proto} sport {PORT} drop",
             ]
         )
@@ -75,30 +77,59 @@ def main():
                 procs.append(sp.Popen(["coredns", "-conf", cfg]))
             time.sleep(0.5)
             assert all(p.poll() is None for p in procs)
-            for site in ENDS:
-                tag = secrets.token_hex(8)
-                nft(window(tag, 30) + "\n" + select(prev, tag, site))
-                prev = tag
-                assert dig(PORT, expected=SITES[site]) and dig(
-                    PORT, True, expected=SITES[site]
-                )
-                if site == "home":
-                    held = socket.create_connection(("127.0.0.1", PORT), timeout=0.7)
-                    assert held_query(held).endswith(socket.inet_aton(SITES["home"]))
-                else:
-                    try:
-                        held_query(held)
-                    except (TimeoutError, EOFError, ConnectionError):
-                        pass
-                    else:
-                        raise RuntimeError("OLD_TCP_PATH_ANSWERED")
-                    finally:
-                        held.close()
+            # Isolated namespace owns these nonzero conntrack marks. Assign once
+            # on NAT flow creation, never restamp an established flow on selection.
+            from itertools import count
+
+            epochs = count(1)
+            with (
+                socket.socket(type=socket.SOCK_STREAM) as held,
+                socket.socket(type=socket.SOCK_DGRAM) as udp,
+            ):
+                for step, site in enumerate(("home", "moscow", "home")):
+                    tag = secrets.token_hex(8)
+                    nft(window(tag, 30) + "\n" + select(prev, tag, site, next(epochs)))
+                    prev = tag
+                    assert dig(PORT, expected=SITES[site]) and dig(
+                        PORT, True, expected=SITES[site]
+                    )
+                    if step == 0:
+                        for sock in (held, udp):
+                            sock.settimeout(0.7)
+                            sock.connect(("127.0.0.1", PORT))
+                        assert held_query(held).endswith(
+                            socket.inet_aton(SITES["home"])
+                        )
+                        q = struct.pack("!6H", 81, 256, 1, 0, 0, 0) + QUESTION
+                        udp.send(q)
+                        assert udp.recv(512).endswith(socket.inet_aton(SITES["home"]))
+                    elif step == 2:
+                        # Both old sockets were idle throughout Moscow: no queued
+                        # query or pre-switch reply is mistaken for a fresh result.
+                        for sock in (held, udp):
+                            try:
+                                if sock is held:
+                                    held_query(sock)
+                                else:
+                                    udp.send(q)
+                                    udp.recv(512)
+                            except (TimeoutError, EOFError, ConnectionError):
+                                pass
+                            else:
+                                raise RuntimeError("OLD_HOME_FLOW_REVIVED")
+            print(
+                "Home -> Moscow -> Home: old TCP and UDP flows denied on return; fresh flows served Home",
+                flush=True,
+            )
             for _ in range(12):
                 tags = [secrets.token_hex(8) for _ in ENDS]
                 nft("\n".join(window(t, 30) for t in tags))
                 i = race_batches(
-                    prev, [select(prev, t, s) for t, s in zip(tags, ENDS, strict=True)]
+                    prev,
+                    [
+                        select(prev, t, s, next(epochs))
+                        for t, s in zip(tags, ENDS, strict=True)
+                    ],
                 )
                 win = list(ENDS)[i]
                 counts[win] += 1
@@ -110,7 +141,7 @@ def main():
                     ["nft", "list", "sets", *TABLE.split()], text=True
                 )
             print(
-                "forced Home to Moscow, old TCP reply fenced; winning addresses on fresh UDP/TCP:",
+                "winning addresses on fresh UDP/TCP after selector races:",
                 counts,
                 flush=True,
             )
