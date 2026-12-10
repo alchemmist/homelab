@@ -20,6 +20,12 @@ def main():
         for t in tasks
         if t.get("name") == "Verify the API is reachable through WireGuard"
     ]
+    (guard,) = [
+        t
+        for t in tasks
+        if t.get("name") == "Require an unambiguous HTTPS registration authority"
+    ]
+    assert tasks.index(guard) < tasks.index(probe)
     wait = probe["ansible.builtin.wait_for"]
     with socket.socket() as listener, tempfile.TemporaryDirectory() as work:
         listener.bind(("127.0.0.1", 0))
@@ -65,6 +71,49 @@ def main():
                             },
                         ],
                     },
+                    dict(
+                        guard,
+                        loop=[
+                            "https://10.250.0.1:6443",
+                            "https://api.socrat.alchemmist.xyz:16443",
+                            "https://api.socrat.alchemmist.xyz",
+                        ],
+                        vars={"k3s_worker_server": "{{ item }}"},
+                    ),
+                    *[
+                        {
+                            "vars": {"k3s_worker_server": url},
+                            "block": [
+                                guard,
+                                {
+                                    "name": "Unexpected registration URL acceptance",
+                                    "ansible.builtin.fail": {
+                                        "msg": "guard accepted invalid fixture"
+                                    },
+                                },
+                            ],
+                            "rescue": [
+                                {
+                                    "ansible.builtin.assert": {
+                                        "that": [
+                                            "ansible_failed_task.name == 'Require an unambiguous HTTPS registration authority'"
+                                        ]
+                                    }
+                                }
+                            ],
+                        }
+                        for url in (
+                            "http://node:16443",
+                            "https://fixture@node:16443",
+                            "https://node:0",
+                            "https://node:65536",
+                            "https://node:abc",
+                            "https://node/path",
+                            "https://node?q=x",
+                            "https://node#fragment",
+                        )
+                    ],
+                    guard,
                     probe,
                 ],
             }
