@@ -260,6 +260,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "PLR0915",
     "T201",
 ]
+# The anchor fault-matrix test walks one reviewed linear scenario (fault
+# branches fold into it); extracting helpers would scatter the narrative.
+"tests/fast/test_private_api_generation_anchor.py" = ["C901"]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
