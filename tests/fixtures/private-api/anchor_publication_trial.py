@@ -3,7 +3,9 @@
 import json
 import subprocess as sp
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -11,7 +13,6 @@ from tools.private_api_dns.fenced_owner import FencedOwner, initialize
 from tools.private_api_dns.generation_anchor import ConfigMapAnchor
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_statement import statement
-
 
 BACKENDS = ("10.250.0.1", "10.250.0.3", "10.250.0.41")
 
@@ -88,6 +89,64 @@ def metadata_only_race(anchor):
         assert str(exc) == "STALE_PATCH_REFUSED"
     else:
         raise AssertionError("STALE_PATCH_CONFIRMED")
+
+
+def competing_advances(anchor):
+    """Release two distinct conditional advances only after both read the floor."""
+    ready = Barrier(2, timeout=8)
+
+    def contender(generation, backend):
+        versions = []
+
+        def submit(ops):
+            versions.append(ops[1]["value"])
+            ready.wait()
+            return json.loads(
+                run(
+                    "patch",
+                    "cm",
+                    anchor.name,
+                    "--type=json",
+                    "-p",
+                    json.dumps(ops),
+                    "-o",
+                    "json",
+                    backend=backend,
+                )
+            )
+
+        writer = ConfigMapAnchor(
+            anchor.name, anchor.namespace, anchor.uid, anchor.get, submit
+        )
+        try:
+            writer.advance(84, generation)
+        except sp.CalledProcessError as exc:
+            if not any(
+                msg in exc.stderr.lower()
+                for msg in ("invalid", "conflict", "test failed")
+            ):
+                raise
+            generation = None
+        assert len(versions) == 1
+        return versions[0], generation
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [
+            pool.submit(contender, generation, backend)
+            for generation, backend in zip((85, 86), BACKENDS[:2], strict=True)
+        ]
+        results = [call.result() for call in calls]
+    assert results[0][0] == results[1][0]
+    winners = [generation for _, generation in results if generation is not None]
+    assert len(winners) == 1
+    for backend in BACKENDS:
+        obj = json.loads(run("get", "cm", anchor.name, "-o", "json", backend=backend))
+        assert obj["metadata"]["uid"] == anchor.uid and obj["data"] == {
+            "generation": str(winners[0])
+        }
+    print(
+        f"One conditional advance won: 84 -> {winners[0]}; verified on three backends"
+    )
 
 
 def main():
@@ -182,6 +241,7 @@ def main():
                             == "observed"
                         )
                         assert observed["data"] == {"generation": "84"}
+                    competing_advances(anchor)
             finally:
                 owner.close()
     finally:

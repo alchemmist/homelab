@@ -719,3 +719,7 @@ Repeated the disposable publication trial with explicit verified TLS name and So
 ### Metadata-only contention does not authorize stale generation CAS
 
 On the generated-name trial ConfigMap, a writer prepared a conditional 84→85 patch using a read through `.41`. Before submission an independently preconditioned annotation update via `.1` changed resourceVersion but retained UID and generation 84. The original patch through `.3` was refused, with no reread-and-retry. All three authenticated backend reads still showed the same UID, the new annotation and generation 84; UID-bound cleanup and absence checks passed. This is a controlled interleaving on a disposable object, not evidence of production contention rates or an API outage.
+
+### Two live writers contending for one anchor revision
+
+On the disposable ConfigMap two contenders read generation 84 with the same UID and resourceVersion. A barrier released one preconditioned patch per writer via distinct direct backends, proposing 85 and 86. Exactly one succeeded (85 in this sample); no failed patch was retried. Fresh reads from all three backends confirmed the winning generation and original UID. UID-bound cleanup and absence checks passed. This is one sampled arbitration of the floor, not election of a serving owner or a DNS grant.
