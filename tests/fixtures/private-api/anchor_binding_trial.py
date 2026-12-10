@@ -3,7 +3,9 @@
 import argparse
 import base64
 import json
+import multiprocessing as mp
 import os
+import signal
 import subprocess as sp
 import tempfile
 import time
@@ -11,8 +13,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import yaml
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from tools.private_api_dns.fenced_owner import FencedOwner, initialize
 from tools.private_api_dns.generation_anchor import ConfigMapAnchor
+from tools.private_api_dns.shadow import SITES
 
 CLIENT = [
     "kubectl",
@@ -151,6 +156,77 @@ def require_identity(client, ns, name, uid):
         raise ValueError("WRITER_IDENTITY_DRIFT")
 
 
+def denied_wire_patch(client, ns, name, cm, accepted, generation, proposal):
+    # Issue one PATCH with no kubectl resource pre-read. No TCP listener.
+    path = f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}"
+    with tempfile.TemporaryDirectory(dir="/tmp") as work:
+        sock = Path(work) / "api.sock"
+        proxy = sp.Popen(
+            [*client, "proxy", f"--unix-socket={sock}", f"--accept-paths=^{path}$"],
+            stdout=sp.DEVNULL,
+        )
+        try:
+            for _ in range(100):
+                if proxy.poll() is not None:
+                    raise RuntimeError("PROXY_EXITED")
+                if sock.exists():
+                    break
+                time.sleep(0.05)
+            ops = [
+                {"op": "test", "path": "/metadata/uid", "value": cm["uid"]},
+                {
+                    "op": "test",
+                    "path": "/metadata/resourceVersion",
+                    "value": accepted["metadata"]["resourceVersion"],
+                },
+                {
+                    "op": "test",
+                    "path": "/data/generation",
+                    "value": str(generation),
+                },
+                {
+                    "op": "replace",
+                    "path": "/data/generation",
+                    "value": str(proposal),
+                },
+            ]
+            reply = sp.check_output(
+                [
+                    "curl",
+                    "-q",
+                    "--noproxy",
+                    "*",
+                    "--unix-socket",
+                    str(sock),
+                    "--max-time",
+                    "6",
+                    "-sS",
+                    "-X",
+                    "PATCH",
+                    "-H",
+                    "Content-Type: application/json-patch+json",
+                    "--data-binary",
+                    "@-",
+                    "-w",
+                    "\n%{http_code}",
+                    "http://localhost" + path,
+                ],
+                input=json.dumps(ops),
+                text=True,
+                timeout=8,
+            )
+            body, status = reply.rsplit("\n", 1)
+            error = json.loads(body)
+            assert status == "403" and error["reason"] == "Forbidden"
+            assert (
+                "cannot patch resource" in error["message"]
+                and f"system:serviceaccount:{ns}:{name}" in error["message"]
+            )
+        finally:
+            proxy.terminate()
+            proxy.wait(timeout=5)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -274,7 +350,47 @@ def trial(work, use_token):
         )
         try:
             review(True)
-            anchor.advance(0, 1)
+            root = Path(work) / "writer-floor"
+            initialize(root)
+            pins = {
+                site: Ed25519PrivateKey.generate().public_key().public_bytes_raw()
+                for site in SITES
+            }
+
+            # macOS operator fixture; this is not the Linux production clock.
+            def first_writer(notify, hold):
+                owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+                try:
+                    owner.begin(1)
+                    assert owner.current() is None
+                    notify.send("floor-1-no-grant")
+                    hold.wait(45)
+                finally:
+                    owner.close()
+
+            ctx = mp.get_context("fork")
+            with_reader, with_writer = ctx.Pipe(duplex=False)
+            child = ctx.Process(target=first_writer, args=(with_writer, ctx.Event()))
+            child.start()
+            with_writer.close()
+            try:
+                if not with_reader.poll(30) or with_reader.recv() != "floor-1-no-grant":
+                    raise RuntimeError("WRITER_DID_NOT_CONFIRM_FLOOR")
+                anchor.check(1)
+                try:
+                    contender = FencedOwner(
+                        root, pins, anchor=anchor, clock=time.monotonic
+                    )
+                except BlockingIOError:
+                    pass
+                else:
+                    contender.close()
+                    raise AssertionError("LIVE_WRITER_LOCK_NOT_HELD")
+            finally:
+                with_reader.close()
+                child.kill()
+                child.join(5)
+            assert child.exitcode == -signal.SIGKILL
             if use_token:
                 previous = client
                 client, _ = token_client(work, ns, name, sa, "second")
@@ -329,7 +445,20 @@ def trial(work, use_token):
                         print(
                             f"{ip}: retired last success={last_ok}, first denial={denied}s after DELETE response; successor read OK"
                         )
-                anchor.advance(1, 2)
+                owner = FencedOwner(root, pins, anchor=anchor, clock=time.monotonic)
+                try:
+                    assert owner.current() is None
+                    try:
+                        owner.begin(1)
+                    except ValueError as exc:
+                        if str(exc) != "STALE_GENERATION":
+                            raise
+                    else:
+                        raise AssertionError("ROTATION_REUSED_FLOOR")
+                    owner.begin(2)
+                    assert owner.current() is None
+                finally:
+                    owner.close()
                 # Same object name is not the same token binding. Issue a control
                 # credential against the replacement UID, not the retired one.
                 replacement, receipt2 = token_client(
@@ -405,74 +534,18 @@ def trial(work, use_token):
                 binding,
             )
         review(False)
-        # Issue one PATCH with no kubectl resource pre-read. No TCP listener.
-        path = f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}"
-        with tempfile.TemporaryDirectory(dir="/tmp") as work:
-            sock = Path(work) / "api.sock"
-            proxy = sp.Popen(
-                [*client, "proxy", f"--unix-socket={sock}", f"--accept-paths=^{path}$"],
-                stdout=sp.DEVNULL,
+        denied_wire_patch(client, ns, name, cm, accepted, generation, generation + 1)
+        if use_token:
+            # Only free the current name after a real wire denial, then prove a
+            # newly authenticated incarnation cannot inherit the withdrawn role.
+            delete(f"/api/v1/namespaces/{ns}/serviceaccounts/{name}", next_sa)
+            final_sa = create_account(ns, name)
+            assert final_sa["uid"] not in (next_sa["uid"], sa["uid"])
+            client, _ = token_client(work, ns, name, final_sa, "after-withdrawal")
+            review(False)
+            denied_wire_patch(
+                client, ns, name, cm, accepted, generation, generation + 2
             )
-            try:
-                for _ in range(100):
-                    if proxy.poll() is not None:
-                        raise RuntimeError("PROXY_EXITED")
-                    if sock.exists():
-                        break
-                    time.sleep(0.05)
-                ops = [
-                    {"op": "test", "path": "/metadata/uid", "value": cm["uid"]},
-                    {
-                        "op": "test",
-                        "path": "/metadata/resourceVersion",
-                        "value": accepted["metadata"]["resourceVersion"],
-                    },
-                    {
-                        "op": "test",
-                        "path": "/data/generation",
-                        "value": str(generation),
-                    },
-                    {
-                        "op": "replace",
-                        "path": "/data/generation",
-                        "value": str(generation + 1),
-                    },
-                ]
-                reply = sp.check_output(
-                    [
-                        "curl",
-                        "-q",
-                        "--noproxy",
-                        "*",
-                        "--unix-socket",
-                        str(sock),
-                        "--max-time",
-                        "6",
-                        "-sS",
-                        "-X",
-                        "PATCH",
-                        "-H",
-                        "Content-Type: application/json-patch+json",
-                        "--data-binary",
-                        "@-",
-                        "-w",
-                        "\n%{http_code}",
-                        "http://localhost" + path,
-                    ],
-                    input=json.dumps(ops),
-                    text=True,
-                    timeout=8,
-                )
-                body, status = reply.rsplit("\n", 1)
-                error = json.loads(body)
-                assert status == "403" and error["reason"] == "Forbidden"
-                assert (
-                    "cannot patch resource" in error["message"]
-                    and f"system:serviceaccount:{ns}:{name}" in error["message"]
-                )
-            finally:
-                proxy.terminate()
-                proxy.wait(timeout=5)
         final = get([*CLIENT, "-n", ns])
         assert final["metadata"]["uid"] == cm["uid"] and final["data"] == {
             "generation": str(generation)
