@@ -1,10 +1,10 @@
 """Run only the socket inventory using existing operator SSH pins and inventory routes."""
 
 import json
-from pathlib import Path
 import shlex
 import subprocess as sp
 import tempfile
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 HOSTS = {
@@ -14,7 +14,8 @@ HOSTS = {
 }
 
 
-def pinfile(host, expected):
+def pinfile(host: str, expected: str) -> str:
+    """Find an existing known-hosts file for the required SSH identity."""
     settings = dict(
         line.split(" ", 1)
         for line in sp.check_output(["ssh", "-G", host], text=True).splitlines()
@@ -36,7 +37,8 @@ def pinfile(host, expected):
     raise ValueError(f"{host}: no existing operator pin")
 
 
-def main():
+def main() -> None:
+    """Verify every regional pin before issuing any inventory play."""
     pins = {host: pinfile(host, alias) for host, alias in HOSTS.items()}
     for host, alias in HOSTS.items():
         args = shlex.join(
