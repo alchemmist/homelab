@@ -3,10 +3,12 @@
 
 import argparse
 import getpass
+import json
 import os
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -78,16 +80,20 @@ def query(address, host, rrtype, transport):
 
 def remote_soa(node, address, host, transport, ansible_env, port=53):
     """Check a DNS path from the writer itself."""
-    result = run(
-        "ansible",
-        node,
-        "-m",
-        "ansible.builtin.command",
-        "-a",
-        shlex.join(dig_args(address, host, "SOA", transport, port)),
-        capture=True,
-        ansible_env=ansible_env,
-    )
+    with tempfile.TemporaryDirectory() as results:
+        run(
+            "ansible",
+            node,
+            "--tree",
+            results,
+            "-m",
+            "ansible.builtin.command",
+            "-a",
+            shlex.join(dig_args(address, host, "SOA", transport, port)),
+            capture=True,
+            ansible_env=ansible_env,
+        )
+        result = json.loads((Path(results) / node).read_text())["stdout"]
     if not has_soa(result, host):
         raise RuntimeError(
             f"{node}: no authoritative SOA for {host} at {address}:{port} over {transport}"
