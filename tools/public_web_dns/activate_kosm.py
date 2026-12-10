@@ -11,6 +11,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -30,9 +31,16 @@ WRITERS = {
 CHALLENGE = "_acme-challenge.apps.socrat.alchemmist.xyz"
 WRITER_INVENTORY = ROOT / "ansible/inventory/group_vars/public_zone_writers.yml"
 PARENT = "alchemmist.xyz"
+SOA_RECOVERY_ATTEMPTS = 10
+SOA_RECOVERY_WAIT_SECONDS = 2
+DNS_AGREEMENT_ATTEMPTS = 6
+DNS_AGREEMENT_WAIT_SECONDS = 3
+WILDCARD_HTTPS_ATTEMPTS = 30
+WILDCARD_HTTPS_WAIT_SECONDS = 5
+HTTPS_READY_CODE = "204"
 
 
-def run(*args, capture=False, ansible_env=None):
+def run(*args: str, capture: bool = False, ansible_env: dict[str, str] | None = None) -> str:
     """Run one checked command in the appropriate checkout directory."""
     return subprocess.run(
         args,
@@ -44,12 +52,14 @@ def run(*args, capture=False, ansible_env=None):
     ).stdout
 
 
-def kubectl(*args, capture=False, namespace="kosm-test"):
+def kubectl(*args: str, capture: bool = False, namespace: str = "kosm-test") -> str:
     """Read or wait for objects with the operator's configured context."""
     return run("kubectl", "-n", namespace, *args, capture=capture)
 
 
-def dig_args(address, host, rrtype, transport, port=53):
+def dig_args(
+    address: str, host: str, rrtype: str, transport: str, port: int = 53
+) -> tuple[str, ...]:
     """Build the same bounded DNS query for local and remote checks."""
     return (
         "dig",
@@ -68,7 +78,7 @@ def dig_args(address, host, rrtype, transport, port=53):
     )
 
 
-def query(address, host, rrtype, transport):
+def query(address: str, host: str, rrtype: str, transport: str) -> str:
     """Return one DNS response with its flags and answers."""
     result = subprocess.run(
         dig_args(address, host, rrtype, transport),
@@ -80,7 +90,14 @@ def query(address, host, rrtype, transport):
     return result.stdout if result.returncode == 0 else ""
 
 
-def remote_soa(node, address, host, transport, ansible_env, port=53):
+def remote_soa(
+    node: str,
+    address: str,
+    host: str,
+    transport: str,
+    ansible_env: dict[str, str],
+    port: int = 53,
+) -> None:
     """Check a DNS path from the writer itself."""
     try:
         with tempfile.TemporaryDirectory() as results:
@@ -97,16 +114,14 @@ def remote_soa(node, address, host, transport, ansible_env, port=53):
             )
             result = json.loads((Path(results) / node).read_text()).get("stdout", "")
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        raise RuntimeError(
-            f"{node}: DNS probe failed for {host} at {address}:{port} over {transport}"
-        ) from error
+        msg = f"{node}: DNS probe failed for {host} at {address}:{port} over {transport}"
+        raise RuntimeError(msg) from error
     if not has_soa(result, host):
-        raise RuntimeError(
-            f"{node}: no authoritative SOA for {host} at {address}:{port} over {transport}"
-        )
+        msg = f"{node}: no authoritative SOA for {host} at {address}:{port} over {transport}"
+        raise RuntimeError(msg)
 
 
-def has_soa(text, host):
+def has_soa(text: str, host: str) -> bool:
     """Require a positive authoritative SOA for the queried name."""
     return (
         "status: NOERROR," in text
@@ -121,18 +136,17 @@ def has_soa(text, host):
     )
 
 
-def configure_challenge(ansible_env, inventory):
+def configure_challenge(ansible_env: dict[str, str], inventory: dict[str, object]) -> None:
     """Advance one authority only after its upstream and current DNS answer."""
     for node, address in WRITERS.items():
         print(f"Configure the ACME challenge on {node}", flush=True)
         for transport in ("+notcp", "+tcp"):
             if not has_soa(query(address, PARENT, "SOA", transport), PARENT):
-                raise RuntimeError(
-                    f"Existing DNS at {address} failed its preflight over {transport}"
-                )
+                msg = f"Existing DNS at {address} failed its preflight over {transport}"
+                raise RuntimeError(msg)
             remote_soa(
                 node,
-                inventory["public_dns_kosm_challenge_service_ip"],
+                cast("str", inventory["public_dns_kosm_challenge_service_ip"]),
                 CHALLENGE,
                 transport,
                 ansible_env,
@@ -158,34 +172,33 @@ def configure_challenge(ansible_env, inventory):
         # Either HOME node may hold the shared address. Check the challenge
         # after both members have the new Corefile.
         zones = (PARENT,) if node == "socrat-0" else (CHALLENGE, PARENT)
-        for attempt in range(10):
+        for attempt in range(SOA_RECOVERY_ATTEMPTS):
             if all(
                 has_soa(query(address, host, "SOA", transport), host)
                 for host in zones
                 for transport in ("+notcp", "+tcp")
             ):
                 break
-            if attempt < 9:
-                time.sleep(2)
+            if attempt < SOA_RECOVERY_ATTEMPTS - 1:
+                time.sleep(SOA_RECOVERY_WAIT_SECONDS)
         else:
-            raise RuntimeError(
-                f"{node}: challenge or parent DNS did not recover at {address}"
-            )
+            msg = f"{node}: challenge or parent DNS did not recover at {address}"
+            raise RuntimeError(msg)
 
         if node == "socrat-2":
             for host in (CHALLENGE, PARENT):
                 for transport in ("+notcp", "+tcp"):
                     remote_soa(
                         node,
-                        inventory["public_dns_nl_transit_address"],
+                        cast("str", inventory["public_dns_nl_transit_address"]),
                         host,
                         transport,
                         ansible_env,
-                        port=inventory["public_dns_nl_transit_port"],
+                        port=cast("int", inventory["public_dns_nl_transit_port"]),
                     )
 
 
-def publish_wildcard(ansible_env):
+def publish_wildcard(ansible_env: dict[str, str]) -> None:
     """Publish the complete selector decision before refreshing any writer."""
     run(
         "ansible-playbook",
@@ -215,15 +228,14 @@ def publish_wildcard(ansible_env):
 
         for transport in ("+notcp", "+tcp"):
             if not has_soa(query(address, PARENT, "SOA", transport), PARENT):
-                raise RuntimeError(
-                    f"{node}: parent DNS failed after the writer refresh"
-                )
+                msg = f"{node}: parent DNS failed after the writer refresh"
+                raise RuntimeError(msg)
 
 
-def verify_wildcard():
+def verify_wildcard() -> None:
     """Require the same wildcard destination on all authorities and public HTTPS."""
     hosts = (KOSM_CANARY, "kosm-rollout-probe.apps.socrat.alchemmist.xyz")
-    for attempt in range(6):
+    for attempt in range(DNS_AGREEMENT_ATTEMPTS):
         answers = [
             (host, query(authority, host, "A", transport))
             for authority in SITES.values()
@@ -235,14 +247,13 @@ def verify_wildcard():
             for target in SITES.values()
         ):
             break
-        if attempt < 5:
-            time.sleep(3)
+        if attempt < DNS_AGREEMENT_ATTEMPTS - 1:
+            time.sleep(DNS_AGREEMENT_WAIT_SECONDS)
     else:
-        raise RuntimeError(
-            "The public DNS authorities did not agree on the Kosm wildcard"
-        )
+        msg = "The public DNS authorities did not agree on the Kosm wildcard"
+        raise RuntimeError(msg)
 
-    for attempt in range(30):
+    for attempt in range(WILDCARD_HTTPS_ATTEMPTS):
         result = subprocess.run(
             (
                 "curl",
@@ -261,16 +272,15 @@ def verify_wildcard():
             text=True,
             check=False,
         )
-        if result.returncode == 0 and result.stdout == "204":
+        if result.returncode == 0 and result.stdout == HTTPS_READY_CODE:
             return
-        if attempt < 29:
-            time.sleep(5)
-    raise RuntimeError(
-        "Authoritative DNS is ready, but public HTTPS has not returned HTTP 204"
-    )
+        if attempt < WILDCARD_HTTPS_ATTEMPTS - 1:
+            time.sleep(WILDCARD_HTTPS_WAIT_SECONDS)
+    msg = "Authoritative DNS is ready, but public HTTPS has not returned HTTP 204"
+    raise RuntimeError(msg)
 
 
-def activate(ansible_env):
+def activate(ansible_env: dict[str, str]) -> None:
     """Apply the activation in order and stop before publication on a failed check."""
     source = kubectl(
         "get",
@@ -282,7 +292,8 @@ def activate(ansible_env):
         namespace="argocd",
     )
     if source != "deploy/kosm-active":
-        raise RuntimeError("Argo CD has not selected deploy/kosm-active for Kosm")
+        msg = "Argo CD has not selected deploy/kosm-active for Kosm"
+        raise RuntimeError(msg)
     for secret in ("kosm-acme-update", "kosm-harbor-build", "kosm-harbor-pull"):
         kubectl("get", "secret", secret, "-o", "name")
     for deployment in ("kosm-acme-dns", "kosm-api", "kosm-buildkit"):
@@ -297,10 +308,10 @@ def activate(ansible_env):
         "jsonpath={.spec.clusterIP}",
         capture=True,
     )
-    if service_ip != inventory["public_dns_kosm_challenge_service_ip"]:
-        raise RuntimeError(
-            "The live Kosm ACME Service IP differs from the DNS writer inventory"
-        )
+    live_ip = cast("str", inventory["public_dns_kosm_challenge_service_ip"])
+    if service_ip != live_ip:
+        msg = "The live Kosm ACME Service IP differs from the DNS writer inventory"
+        raise RuntimeError(msg)
     configure_challenge(ansible_env, inventory)
     kubectl(
         "wait",
@@ -313,13 +324,14 @@ def activate(ansible_env):
         for host in (KOSM_CANARY, KOSM_SUFFIX_CANARY):
             verdict = check(host, address)
             if verdict != "matched":
-                raise RuntimeError(f"{site}: {host} failed HTTPS admission: {verdict}")
+                msg = f"{site}: {host} failed HTTPS admission: {verdict}"
+                raise RuntimeError(msg)
 
     publish_wildcard(ansible_env)
     verify_wildcard()
 
 
-def main():
+def main() -> int:
     """Use the operator's existing credentials and ask for sudo once if requested."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -334,9 +346,7 @@ def main():
     except (OSError, RuntimeError, subprocess.SubprocessError) as error:
         print(f"Kosm activation stopped: {error}", file=sys.stderr)
         return 1
-    print(
-        f"https://{KOSM_CANARY}/healthz returned 204. Kosm is ready for login and deploy."
-    )
+    print(f"https://{KOSM_CANARY}/healthz returned 204. Kosm is ready for login and deploy.")
     return 0
 
 

@@ -888,6 +888,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The public-web DNS round publisher narrates unresolved owners to the
 # operator's terminal before refusing to publish the incomplete baseline
 # (T201); the argv site is stdin-free and literal.
+# The Kosm activation driver is an operator (run-by-hand) CLI: its fixed
+# dig/kubectl/ansible argv is the reviewed procedure (S603/S607), the
+# step-by-step status it prints is the operator guidance (T201), and the
+# remote SOA probe passes its single reviewed probe tuple (PLR0913).
+"tools/public_web_dns/activate_kosm.py" = [
+    "INP001",
+    "T201",
+    "S603",
+    "S607",
+    "PLR0913",
+]
 "tools/public_web_dns/publish_round.py" = ["T201"]
 
 # The round chooser prints its decision JSON for the operator's terminal
