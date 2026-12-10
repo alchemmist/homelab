@@ -6,6 +6,7 @@ import multiprocessing as mp
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import IO, cast
 from weakref import ref
@@ -28,7 +29,7 @@ def test_killed_writer_leaves_only_floor(tmp_path: Path) -> None:
     child = """import json,sys,time
 from tools.private_api_dns.fenced_owner import FencedOwner
 from tools.private_api_dns.shadow import SITES
-x=FencedOwner(sys.argv[1],{w:bytes.fromhex(k) for w,k in json.loads(sys.argv[2]).items()})
+x=FencedOwner(sys.argv[1],{w:bytes.fromhex(k) for w,k in json.loads(sys.argv[2]).items()},clock=time.monotonic)
 for g,s in [(83,'home'),(84,'moscow')]:
  n=x.begin(g);print(n,flush=True)
  for w,h in json.loads(input()).items():x.record(n,w,{z:z==s for z in SITES},bytes.fromhex(h))
@@ -61,11 +62,11 @@ time.sleep(30)"""
                 stdin.flush()
                 assert stdout.readline().strip() == s
             with pytest.raises(BlockingIOError):
-                FencedOwner(root, pins)
+                FencedOwner(root, pins, clock=time.monotonic)
         finally:
             p.kill()
             p.wait(timeout=4)
-    x = FencedOwner(root, pins)
+    x = FencedOwner(root, pins, clock=time.monotonic)
     try:
         assert x.current() is None
         for g in (83, 84):
@@ -84,7 +85,7 @@ time.sleep(30)"""
         x.current()
     (root / "floor").unlink()
     with pytest.raises(FileNotFoundError):
-        FencedOwner(root, pins)
+        FencedOwner(root, pins, clock=time.monotonic)
 
 
 @pytest.mark.parametrize(
@@ -104,8 +105,10 @@ time.sleep(30)"""
 def test_failed_restart_never_reinitializes(tmp_path: Path, fault: str) -> None:
     root = tmp_path / "owner"
     initialize(root)
-    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
-    first = FencedOwner(root, pins)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins, clock=time.monotonic)
     first.begin(84)
     first.close()
     p = root / "floor"
@@ -130,7 +133,7 @@ def test_failed_restart_never_reinitializes(tmp_path: Path, fault: str) -> None:
         p.write_bytes(bad)
     before = p.read_bytes() if p.exists() else None
     with pytest.raises((ValueError, OSError)):
-        FencedOwner(root, pins)
+        FencedOwner(root, pins, clock=time.monotonic)
     with pytest.raises(FileExistsError):
         initialize(root)
     assert (p.read_bytes() if p.exists() else None) == before
@@ -144,7 +147,7 @@ def test_release_during_stage_cannot_acknowledge_commit(tmp_path: Path, release_
     initialize(root)
     keys = {w: Ed25519PrivateKey.generate() for w in SITES}
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
-    first = FencedOwner(root, pins)
+    first = FencedOwner(root, pins, clock=time.monotonic)
     successor: list[FencedOwner] = []
 
     def start(owner: "FencedOwner", generation: int, site: str) -> str:
@@ -160,7 +163,7 @@ def test_release_during_stage_cannot_acknowledge_commit(tmp_path: Path, release_
         seen.append(kind)
         if len(seen) == release_at:
             first.close()
-            second = FencedOwner(root, pins)
+            second = FencedOwner(root, pins, clock=time.monotonic)
             successor.append(second)
             assert second.commit(
                 start(second, 84, "moscow"),
@@ -187,7 +190,7 @@ def test_fork_cannot_use_inherited_lock_or_grant(tmp_path: Path) -> None:
     initialize(root)
     keys = {w: Ed25519PrivateKey.generate() for w in SITES}
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
-    owner = FencedOwner(root, pins)
+    owner = FencedOwner(root, pins, clock=time.monotonic)
     nonce = owner.begin(83)
     ready = {s: s == "home" for s in SITES}
     for w in ("home", "moscow"):
@@ -209,7 +212,7 @@ def test_fork_cannot_use_inherited_lock_or_grant(tmp_path: Path) -> None:
                 action()
         owner.close()
         with pytest.raises(BlockingIOError):
-            FencedOwner(root, pins)
+            FencedOwner(root, pins, clock=time.monotonic)
 
     child = mp.get_context("fork").Process(target=inherited)
     try:
@@ -226,7 +229,7 @@ def test_fork_cannot_use_inherited_lock_or_grant(tmp_path: Path) -> None:
             child.kill()
             child.join()
         owner.close()
-    second = FencedOwner(root, pins)
+    second = FencedOwner(root, pins, clock=time.monotonic)
     try:
         assert second.current() is None
         assert second.begin(84)
@@ -237,8 +240,10 @@ def test_fork_cannot_use_inherited_lock_or_grant(tmp_path: Path) -> None:
 def test_idle_fork_does_not_delay_takeover(tmp_path: Path) -> None:
     root = tmp_path / "owner"
     initialize(root)
-    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
-    owner = FencedOwner(root, pins)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    owner = FencedOwner(root, pins, clock=time.monotonic)
     owner.begin(83)
     ctx = mp.get_context("fork")
     ready, release = ctx.Event(), ctx.Event()
@@ -252,9 +257,9 @@ def test_idle_fork_does_not_delay_takeover(tmp_path: Path) -> None:
         child.start()
         assert ready.wait(3)
         with pytest.raises(BlockingIOError):
-            FencedOwner(root, pins)
+            FencedOwner(root, pins, clock=time.monotonic)
         owner.close()
-        successor = FencedOwner(root, pins)
+        successor = FencedOwner(root, pins, clock=time.monotonic)
         try:
             assert child.is_alive()
             assert successor.current() is None
@@ -279,22 +284,24 @@ def test_collected_owner_releases_only_its_own_descriptor(
 ) -> None:
     root = tmp_path / "owner"
     initialize(root)
-    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
-    first = FencedOwner(root, pins)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins, clock=time.monotonic)
     first.begin(83)
     previous = ref(first)
     second: FencedOwner | None = None
     try:
         if explicit_close:
             first.close()
-            second = FencedOwner(root, pins)
+            second = FencedOwner(root, pins, clock=time.monotonic)
         del first
         gc.collect()
         assert previous() is None
         if second is None:
-            second = FencedOwner(root, pins)
+            second = FencedOwner(root, pins, clock=time.monotonic)
         with pytest.raises(BlockingIOError):
-            FencedOwner(root, pins)
+            FencedOwner(root, pins, clock=time.monotonic)
         assert second.current() is None
         with pytest.raises(ValueError, match="STALE"):
             second.begin(83)
@@ -310,8 +317,10 @@ def test_floor_replace_cannot_cross_directory_swap(
     root = tmp_path / "owner"
     moved = tmp_path / "displaced"
     initialize(root)
-    pins = {w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES}
-    first = FencedOwner(root, pins)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins, clock=time.monotonic)
     first.begin(83)
     replace = os.replace
     original = (root / "floor").read_bytes()
@@ -343,7 +352,7 @@ def test_live_floor_rollback_is_not_repaired(tmp_path: Path, *, during_read: boo
     initialize(root)
     keys = {w: Ed25519PrivateKey.generate() for w in SITES}
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
-    owner = FencedOwner(root, pins)
+    owner = FencedOwner(root, pins, clock=time.monotonic)
     owner.begin(83)
     floor = root / "floor"
     old = floor.read_bytes()

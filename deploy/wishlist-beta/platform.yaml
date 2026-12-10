@@ -1,0 +1,149 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: wishlist-beta
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: wishlist-beta-controller
+  namespace: kosm-test
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: wishlist-beta-controller
+  namespace: wishlist-beta
+rules:
+- apiGroups:
+  - platform.kosm.io
+  resources:
+  - kosmservices
+  verbs:
+  - list
+- apiGroups:
+  - platform.kosm.io
+  resources:
+  - kosmservices/status
+  verbs:
+  - patch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - ''
+  resources:
+  - services
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - ingresses
+  verbs:
+  - create
+  - patch
+- apiGroups:
+  - cert-manager.io
+  resources:
+  - certificates
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: wishlist-beta-controller
+  namespace: wishlist-beta
+subjects:
+- kind: ServiceAccount
+  name: wishlist-beta-controller
+  namespace: kosm-test
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: wishlist-beta-controller
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: wishlist-beta-controller
+  namespace: kosm-test
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: &id001
+      app.kubernetes.io/name: wishlist-beta-controller
+  template:
+    metadata:
+      labels: *id001
+    spec:
+      serviceAccountName: wishlist-beta-controller
+      imagePullSecrets:
+      - name: kosm-harbor-pull
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: controller
+        image: harbor.socrat.alchemmist.xyz/kosm/controller@sha256:4e05fa79a20fb4efe4f07da423c1186697a0b57892789e7acb53d833abc3f03b
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+        resources:
+          requests:
+            cpu: 25m
+            memory: 32Mi
+          limits:
+            memory: 64Mi
+        env:
+        - name: KOSM_NAMESPACE
+          value: wishlist-beta
+        - name: KOSM_DOMAIN
+          value: apps.socrat.alchemmist.xyz
+        - name: KOSM_INGRESS_CLASS
+          value: traefik
+        - name: KOSM_ISSUER
+          value: letsencrypt-http01
+        - name: KOSM_IMAGE_PREFIX
+          value: harbor.socrat.alchemmist.xyz/wishlist-beta
+        - name: KOSM_PULL_SECRET
+          value: beta-harbor-pull
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-beta
+  namespace: wishlist-beta
+spec:
+  podSelector:
+    matchExpressions:
+    - key: platform.kosm.io/service-uid
+      operator: Exists
+  policyTypes:
+  - Ingress
+  - Egress
+  egress: []
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: traefik
+    ports:
+    - port: 8000

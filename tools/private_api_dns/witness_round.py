@@ -1,12 +1,12 @@
 """One controller-local challenge round for signed regional observations (offline pilot)."""
 
 import secrets
-import time
 from typing import TYPE_CHECKING
 
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 
+from .lease_clock import boot_elapsed
 from .lease import Lease
 from .shadow import SITES
 from .witness_statement import statement
@@ -25,7 +25,7 @@ class WitnessRound:
         self,
         generation: int,
         pins: "Mapping[str, bytes]",
-        clock: "Callable[[], float]" = time.monotonic,
+        clock: "Callable[[], float]" = boot_elapsed,
     ) -> None:
         """Build a fresh round with distinct witness pins and a fresh nonce."""
         if type(generation) is not int or generation < 1:

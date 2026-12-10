@@ -6,7 +6,6 @@ import os
 import re
 import secrets
 import stat
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 from weakref import WeakSet, finalize
@@ -114,7 +113,7 @@ class FencedOwner:
         store if this platform lacks the clock source.
         """
         if clock is None:
-            clock = boot_elapsed if anchor is not None else time.monotonic
+            clock = boot_elapsed
         clock()
         self._clock = clock
         self._not_before: float | None = None
