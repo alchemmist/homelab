@@ -90,14 +90,14 @@ class Fixture(relay.Controller):
         return subprocess.run(payload_command, check=False).returncode == 0
 
     @override
-    def sandbox_owner(self) -> str:
+    def _sandbox_owner(self) -> str:
         """Return the fixture sandbox identity."""
         return run([helper, "claim"]).stdout.strip()
 
     @override
     def _claimed_probe(self) -> dict[str, object]:
         """Return the fixture direct-owner claim summary."""
-        return {"verified_direct_owner": self.sandbox_owner()}
+        return {"verified_direct_owner": self._sandbox_owner()}
 
     @override
     def released(self) -> None:
@@ -108,7 +108,7 @@ class Fixture(relay.Controller):
 
 c = Fixture()
 c.save(mode="kubernetes")
-old = c.sandbox_owner()
+old = c._sandbox_owner()
 c.activate("disposable worker withdrawal")
 guard(
     c.state["mode"] == "native" and not relay.active(relay.AGENT),
@@ -136,9 +136,9 @@ with subprocess.Popen(coordinator_command, stdin=subprocess.PIPE, stdout=subproc
             "coordinator did not lock the transition",
         )
         c = Fixture()
-        c.cold_handoff(lock)
+        c._cold_handoff(lock)
         guard(
-            c.state["mode"] == "kubernetes" and not c.marker.exists() and c.sandbox_owner() != old,
+            c.state["mode"] == "kubernetes" and not c.marker.exists() and c._sandbox_owner() != old,
             "controller did not complete the cold direct return",
         )
         stdin_channel.write(b"COMMIT\n")
