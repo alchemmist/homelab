@@ -2,15 +2,15 @@
 
 import argparse
 import json
-from pathlib import Path
 import secrets
 import socket
 import subprocess as sp
 import tempfile
 import time
-from urllib.parse import urlencode
-from urllib.request import build_opener, ProxyHandler
+from pathlib import Path
 from urllib.error import URLError
+from urllib.parse import urlencode
+from urllib.request import ProxyHandler, build_opener
 
 from unit_metrics import collect
 
@@ -100,8 +100,9 @@ scrape_configs:
         ]:
             procs.append(sp.Popen(args, stdout=sp.DEVNULL, stderr=sp.DEVNULL))
         if leaf:
-            from tools.private_api_dns.leaf_metrics import collect as leaf_collect
             from datetime import UTC, datetime, timedelta
+
+            from tools.private_api_dns.leaf_metrics import collect as leaf_collect
 
             def issue(seconds):
                 end = (datetime.now(UTC) + timedelta(seconds=seconds)).strftime(

@@ -1,8 +1,8 @@
 """The systemd recovery pre-start is mandatory and has no implicit bootstrap."""
 
-from pathlib import Path
 import subprocess
 import sys
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 

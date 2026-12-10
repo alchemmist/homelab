@@ -10,11 +10,12 @@ import time
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from renewal_wire import QUESTION, listener
+
 from tools.private_api_dns.fenced_owner import FencedOwner, initialize
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_statement import statement
-from renewal_wire import QUESTION, listener
 
 
 class Anchor:
