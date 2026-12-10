@@ -1,23 +1,30 @@
 """One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
 
+import json
+import multiprocessing as mp
+import os
+import signal
 import secrets
 import socket
 import struct
 import subprocess as sp
 import tempfile
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
 from renewal_wire import QUESTION
-from selector_cas import create_marker, marker
+from selector_cas import create_marker, held_transaction, marker, reject_stale
 from selector_race import race_batches
 
 from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
+from tools.private_api_dns.witness_round import WitnessRound, statement
 
 ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
 
@@ -55,6 +62,106 @@ def signed_batch(round_, port, query, directory, epoch, previous, target, clock)
     return batch
 
 
+def start_bound_round(previous, directory, epoch, generation, pins, clock, apply):
+    """Pre-arm exclusively, then expose only the nonce, report sink and bound finish."""
+    marker(previous)
+    target = secrets.token_hex(8)
+    if target == previous:
+        raise ValueError("SELECTOR_TOKEN_REUSE")
+    start = clock()
+    apply(window(target, 60).replace("add set ", "create set "))
+    round_ = WitnessRound(generation, pins, clock)
+
+    def finish(port, query):
+        batch = signed_batch(
+            round_, port, query, directory, epoch, previous, target, clock
+        )
+        if not 0 <= clock() - start < 60:
+            raise ValueError("PREARM_WINDOW_EXPIRED")
+        return batch
+
+    return round_.nonce, round_.record, finish
+
+
+def signed_step(
+    site, step, previous, directory, keys, link, before, delayed, single=False
+):
+    """Disposable child manager, with synthetic regional signers and stage adapter."""
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    generation = 83 + step
+    if step:
+        try:
+            reserve_mark(directory, generation - 1)
+        except FileExistsError:
+            pass
+        else:
+            raise RuntimeError("PREDECESSOR_MARK_REUSED")
+    nonce, record, finish = start_bound_round(
+        previous, directory, generation, generation, pins, time.monotonic, nft
+    )
+    ready = {s: s == site for s in SITES}
+    for witness in ("home",) if single else ("home", "moscow"):
+        record(
+            witness,
+            ready,
+            keys[witness].sign(statement(witness, generation, nonce, ready)),
+        )
+
+    def stage(_, kind):
+        return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
+
+    if single:
+        try:
+            finish(PORT, stage)
+        except ValueError as exc:
+            if str(exc) != "NO_STAGED_QUORUM":
+                raise
+            link.send("no-quorum")
+            return
+        raise RuntimeError("SINGLE_WITNESS_ADMITTED")
+    batch = finish(PORT, stage)
+    target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
+    if step == 1:
+        with (directory / "pending").open("x") as out:
+            json.dump([previous, target], out)
+            out.flush()
+            os.fsync(out.fileno())
+        fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        if delayed:
+            link.send(batch)
+        if before or delayed:
+            os.kill(os.getpid(), signal.SIGKILL)
+    nft(batch)
+    if step == 1:
+        os.kill(os.getpid(), signal.SIGKILL)
+    link.send(target)
+
+
+def observe_commit(directory, link):
+    """Read one kernel table snapshot, never replay the interrupted transaction."""
+    previous, target = json.loads((directory / "pending").read_text())
+    if marker(previous) == marker(target):
+        raise ValueError("INVALID_INTENT")
+    rows = json.loads(sp.check_output(["nft", "-j", "list", "table", *TABLE.split()]))[
+        "nftables"
+    ]
+    owners = [
+        row["set"]["name"]
+        for row in rows
+        if "set" in row and row["set"]["name"].startswith("owner_")
+    ]
+    if owners == [marker(previous)]:
+        link.send(None)
+        return
+    if owners != [marker(target)]:
+        raise ValueError("COMMIT_NOT_CONFIRMED")
+    link.send(target)
+
+
 def held_query(s):
     q = struct.pack("!6H", 171, 256, 1, 0, 0, 0) + QUESTION
     s.sendall(struct.pack("!H", len(q)) + q)
@@ -71,7 +178,7 @@ def held_query(s):
     return read(struct.unpack("!H", read(2))[0])
 
 
-def main():
+def main(*, signed=False, before=False, delayed=False, cancel_first=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -97,13 +204,149 @@ def main():
             from itertools import count
 
             epochs = count(1)
+            keys = {w: Ed25519PrivateKey.generate() for w in SITES} if signed else {}
             with (
                 socket.socket(type=socket.SOCK_STREAM) as held,
                 socket.socket(type=socket.SOCK_DGRAM) as udp,
             ):
                 for step, site in enumerate(("home", "moscow", "home")):
                     tag = secrets.token_hex(8)
-                    nft(window(tag, 30) + "\n" + select(prev, tag, site, next(epochs)))
+                    if signed:
+                        ctx = mp.get_context("fork")
+                        with ExitStack() as stack:
+                            recv, send = ctx.Pipe(False)
+                            stack.callback(recv.close)
+                            stack.callback(send.close)
+                            child = ctx.Process(
+                                target=signed_step,
+                                args=(
+                                    site,
+                                    step,
+                                    prev,
+                                    Path(work),
+                                    keys,
+                                    send,
+                                    before,
+                                    delayed,
+                                ),
+                            )
+                            child.start()
+                            child.join(8)
+                            if child.is_alive():
+                                child.kill()
+                                child.join()
+                            if step == 1:
+                                assert child.exitcode == -signal.SIGKILL
+                                if delayed:
+                                    assert recv.poll(1)
+                                    pending = stack.enter_context(
+                                        held_transaction(recv.recv())
+                                    )
+                                assert not recv.poll()
+
+                                def snapshot():
+                                    observer = ctx.Process(
+                                        target=observe_commit, args=(Path(work), send)
+                                    )
+                                    observer.start()
+                                    observer.join(4)
+                                    if observer.is_alive():
+                                        observer.kill()
+                                        observer.join()
+                                    assert observer.exitcode == 0 and recv.poll(1)
+                                    return recv.recv()
+
+                                if delayed:
+                                    assert snapshot() is None
+                                    assert all(
+                                        dig(PORT, tcp, expected=SITES["home"])
+                                        for tcp in (False, True)
+                                    )
+                                    withdrawn = secrets.token_hex(8)
+                                    withdrawal = "\n".join(
+                                        (
+                                            f"delete set {TABLE} {marker(prev)}",
+                                            create_marker(withdrawn),
+                                            f"flush chain {TABLE} out",
+                                            f"add rule {TABLE} out udp sport {PORT} drop",
+                                            f"add rule {TABLE} out tcp sport {PORT} drop",
+                                        )
+                                    )
+                                    if cancel_first:
+                                        nft(withdrawal)
+                                        reject_stale(pending, prev)
+                                        assert all(p.poll() is None for p in procs)
+                                        assert not any(
+                                            dig(PORT, tcp, expected=SITES[s])
+                                            for tcp in (False, True)
+                                            for s in ENDS
+                                        )
+                                        print(
+                                            "Withdrawal won: delayed submission rejected, neither candidate A sampled",
+                                            flush=True,
+                                        )
+                                        probe = ctx.Process(
+                                            target=signed_step,
+                                            args=(
+                                                "home",
+                                                2,
+                                                withdrawn,
+                                                Path(work),
+                                                keys,
+                                                send,
+                                                False,
+                                                False,
+                                                True,
+                                            ),
+                                        )
+                                        probe.start()
+                                        probe.join(5)
+                                        if probe.is_alive():
+                                            probe.kill()
+                                            probe.join()
+                                        assert (
+                                            probe.exitcode == 0
+                                            and recv.poll(1)
+                                            and recv.recv() == "no-quorum"
+                                        )
+                                        assert not (
+                                            Path(work) / "mark-00000055"
+                                        ).exists()
+                                        assert not any(
+                                            dig(PORT, tcp, expected=SITES[s])
+                                            for tcp in (False, True)
+                                            for s in ENDS
+                                        )
+                                        prev = withdrawn
+                                        continue
+                                    stale_withdrawal = stack.enter_context(
+                                        held_transaction(withdrawal)
+                                    )
+                                    os.kill(pending.pid, signal.SIGCONT)
+                                    assert pending.wait(timeout=3) == 0
+                                    reject_stale(stale_withdrawal, prev)
+                                tag = snapshot()
+                            else:
+                                assert child.exitcode == 0 and recv.poll(1)
+                                tag = recv.recv()
+                            if step == 1 and before:
+                                assert tag is None
+                                assert (Path(work) / "mark-00000054").is_file()
+                                assert all(
+                                    dig(PORT, tcp, expected=SITES["home"])
+                                    for tcp in (False, True)
+                                )
+                                print(
+                                    "Unconfirmed Moscow intent; original Home answers on UDP/TCP; no replay",
+                                    flush=True,
+                                )
+                                return
+                    else:
+                        nft(
+                            window(tag, 30)
+                            + "\n"
+                            + select(prev, tag, site, next(epochs))
+                        )
                     prev = tag
                     assert dig(PORT, expected=SITES[site]) and dig(
                         PORT, True, expected=SITES[site]
@@ -133,9 +376,16 @@ def main():
                             else:
                                 raise RuntimeError("OLD_HOME_FLOW_REVIVED")
             print(
-                "Home -> Moscow -> Home: old TCP and UDP flows denied on return; fresh flows served Home",
+                (
+                    "Home -> withdrawn -> Home"
+                    if cancel_first
+                    else "Home -> Moscow -> Home"
+                )
+                + ": old TCP and UDP flows denied on return; fresh flows served Home",
                 flush=True,
             )
+            if signed:
+                return
             for _ in range(12):
                 tags = [secrets.token_hex(8) for _ in ENDS]
                 nft("\n".join(window(t, 30) for t in tags))
@@ -167,4 +417,21 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    import argparse
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--signed-restart", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--before-commit", action="store_true")
+    mode.add_argument("--delayed-commit", action="store_true")
+    mode.add_argument("--cancel-first", action="store_true")
+    args = parser.parse_args()
+    main(
+        signed=args.signed_restart
+        or args.before_commit
+        or args.delayed_commit
+        or args.cancel_first,
+        before=args.before_commit,
+        delayed=args.delayed_commit or args.cancel_first,
+        cancel_first=args.cancel_first,
+    )

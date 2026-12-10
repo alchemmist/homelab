@@ -619,3 +619,31 @@ The optional `socrat-3` source of `scripts/private-api-cacerts-preflight.sh` run
 ### Offline signed selector preparation
 
 `PYTHONPATH=. python tests/fixtures/private-api/signed_batch_trial.py` verified two ephemeral Ed25519 witnesses, staged TXT/A/TXT fixture responses and durable mark reservation in one path to selector batch bytes. Home/83 and Moscow/84 rendered their distinct NAT destinations for UDP and TCP. One witness and mismatched staged address were refused before reservation; reaching the deadline after reservation returned no batch and left the mark burned. This is not a kernel commit, a real DNS probe, an authenticated production witness, or restart handoff evidence. The target window and predecessor token still need manager-side binding before real submission.
+
+### Binding the signed batch to its prearmed window
+
+The isolated selector fixture now captures the predecessor, fresh target, generation and proposed mark before exposing the nonce. Exclusive set creation must complete before the challenge; finish accepts no replacement selector tokens. A local recording adapter simulated a five-second prearm delay: signed Moscow evidence rendered the captured CAS and window at second 59, but at second 60 returned no batch despite a still-fresh challenge. The mark remained consumed. This verifies preparation only, not nft execution, process restart, or a permanent service.
+
+### Signed-batch kernel handoff across disposable manager processes
+
+`address_selector_race.py --signed-restart` ran inside a loopback-only single-ID user/netns on Home, using temporary unpacked Debian tools. Three sequential forked managers prepared and submitted Home/83, Moscow/84 and Home/85; each successor refused reuse of its predecessor's durable mark. The kernel tables and client sockets outlived the managers. Fresh UDP/TCP returned the selected address at every step; neither held original Home flow answered on return. Two Ed25519 signatures per challenge and predecessor/window-bound batches were real; witness readiness and TXT/A/TXT inputs were fixture data. The harness supplied the acknowledged predecessor after each clean exit: no claim about crash recovery after a lost commit response, production signer isolation, or host mark ownership. No host firewall, WG or live DNS changes.
+
+### Interrupted selector acknowledgement
+
+The signed restart fixture now fsyncs a one-shot predecessor/target intent before the Moscow batch. On Home in an isolated single-ID user/netns the submitting process died by SIGKILL after nft success but before notifying its supervisor. With no acknowledgement, a fresh process read the intent and one JSON table snapshot; only the intended target owner set was present. It reported the marker without replaying or writing nft state. Fresh UDP/TCP then served Moscow, and the subsequent Home transition still denied both original flows. This confirms marker observation for this sole-writer transaction, not health, unexpired admission, recovery from namespace replacement, or a right to reissue an unknown mutation. Signers/staged inputs remain fixture-controlled.
+
+### Durable intent without a selector commit
+
+`address_selector_race.py --before-commit` killed the disposable Moscow manager after mark reservation and intent fsync but before nft submission. In a fresh observer, the sole owner matched the predecessor, so no target was returned and no batch was replayed. The mark for 84 still existed; new UDP and TCP queries independently returned Home. Repeated the after-commit positive control in another isolated namespace: the observer found the target and both held flows stayed fenced on the subsequent return. A predecessor-only snapshot is a negative observation at that instant, not permission to retry; this trial killed the only submitter. No production changes.
+
+### Negative snapshot before delayed submission completes
+
+`address_selector_race.py --delayed-commit` passed in a loopback-only single-ID user/netns on Home. The manager handed off the exact signed Moscow batch and died before acknowledgement. The harness queued those bytes for a stopped submitter. A new read-only observer saw only the Home predecessor; new UDP/TCP queries returned Home. Resuming the same submitter (no regenerated or second batch) changed the marker, a second observer confirmed the target, and new queries returned Moscow. Both old flows stayed fenced on the subsequent return. The precommit-death negative control passed separately. The delay is before nft execution, not a suspended in-kernel netlink transaction. A negative snapshot cannot justify retry or cancellation while a submitted request may still run.
+
+### Withdrawal competes with the pending selector
+
+Two separate Home single-ID loopback netns trials exercised both deterministic orders after the observer saw the predecessor. `--cancel-first` consumed that exact predecessor in one atomic withdrawal, installing a new owner marker and dropping replies. The queued signed Moscow batch then failed on the missing predecessor; neither candidate A was sampled over fresh UDP or TCP while both DNS processes remained alive. With `--delayed-commit`, Moscow committed first and the queued withdrawal against the original predecessor failed instead; fresh UDP/TCP still served Moscow and the later Home switch fenced the original flows. This is a fail-closed withdrawal, not transparent rollback, a general right to cancel other generations, or proof of recovery from the withdrawn state. No host rules changed.
+
+### Fresh signed recovery from explicit withdrawal
+
+Extended `--cancel-first` in the same disposable netns: after the delayed Moscow/84 batch failed, one fresh Home/85 witness could neither reserve mark 85 nor restore either sampled candidate A. Another manager started a new nonce/window against the acknowledged withdrawal marker. Two fixture witnesses and matching staged Home/85 supplied the quorum; new UDP/TCP queries returned Home, but the original Home/83 flows could not read replies. Repeated the opposite-order control separately. No stale command was retried. The withdrawal token came from the surviving harness; this is not recovery after losing the withdrawal acknowledgement, nor real regional health evidence.
