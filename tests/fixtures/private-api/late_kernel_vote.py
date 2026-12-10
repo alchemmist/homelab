@@ -15,15 +15,19 @@ from tools.private_api_dns.leased_source import corefile
 TABLE = "inet private_api_trial"
 
 
-def arm(tag, seconds):
+def window(tag, seconds):
     # Window creation completes BEFORE issuing the round challenge. Only the
     # selector changes on admission; never refresh this window for an old tag.
     lines = [
         f"add set {TABLE} w_{tag} {{ type inet_service; flags timeout; }}",
         f"add set {TABLE} a_{tag} {{ type inet_service; }}",
         f"add element {TABLE} w_{tag} {{ {PORT} timeout {seconds}s }}",
-        f"flush chain {TABLE} out",
     ]
+    return "\n".join(lines)
+
+
+def select_rules(tag):
+    lines = [f"flush chain {TABLE} out"]
     for proto in ("udp", "tcp"):
         lines.extend(
             [
@@ -31,7 +35,11 @@ def arm(tag, seconds):
                 f"add rule {TABLE} out {proto} sport {PORT} counter drop",
             ]
         )
-    nft("\n".join(lines))
+    return "\n".join(lines)
+
+
+def arm(tag, seconds):
+    nft(window(tag, seconds) + "\n" + select_rules(tag))
 
 
 def admission(tag):
