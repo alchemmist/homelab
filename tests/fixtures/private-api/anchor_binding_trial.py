@@ -53,13 +53,24 @@ def delete(path, receipt):
     )
 
 
-def token_client(work, ns, name):
-    sa = create(
+def create_account(ns, name):
+    return create(
         {
             "apiVersion": "v1",
             "kind": "ServiceAccount",
             "metadata": {"name": name, "namespace": ns},
             "automountServiceAccountToken": False,
+        }
+    )
+
+
+def token_client(work, ns, name, sa, slot):
+    marker = create(
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "type": "Opaque",
+            "metadata": {"name": name + "-" + slot, "namespace": ns},
         }
     )
     ca = sp.check_output(
@@ -76,11 +87,22 @@ def token_client(work, ns, name):
         timeout=9,
     )
     token = sp.check_output(
-        [*CLIENT, "-n", ns, "create", "token", name, "--duration=10m"],
+        [
+            *CLIENT,
+            "-n",
+            ns,
+            "create",
+            "token",
+            name,
+            "--duration=10m",
+            "--bound-object-kind=Secret",
+            f"--bound-object-name={marker['name']}",
+            f"--bound-object-uid={marker['uid']}",
+        ],
         text=True,
         timeout=9,
     ).strip()
-    config = Path(work) / "kubeconfig"
+    config = Path(work) / slot
     with open(
         config, "x", opener=lambda path, flags: os.open(path, flags, 0o600)
     ) as stream:
@@ -121,7 +143,7 @@ def token_client(work, ns, name):
         identity["username"] == f"system:serviceaccount:{ns}:{name}"
         and identity["uid"] == sa["uid"]
     )
-    return client
+    return client, marker
 
 
 def main():
@@ -163,7 +185,8 @@ def trial(work, use_token):
         ]
 
         if use_token:
-            client = token_client(work, ns, name)
+            sa = create_account(ns, name)
+            client, marker = token_client(work, ns, name, sa, "first")
 
         def review(bound):
             for verb, obj in [
@@ -244,6 +267,44 @@ def trial(work, use_token):
         try:
             review(True)
             anchor.advance(0, 1)
+            if use_token:
+                previous = client
+                client, _ = token_client(work, ns, name, sa, "second")
+                anchor.check(1)
+                delete(f"/api/v1/namespaces/{ns}/secrets/{marker['name']}", marker)
+                for ip in ("10.250.0.1", "10.250.0.3", "10.250.0.41"):
+                    deadline = time.monotonic() + 120
+                    while True:
+                        response = sp.run(
+                            [
+                                *previous,
+                                f"--server=https://{ip}:6443",
+                                "get",
+                                "--raw",
+                                f"/api/v1/namespaces/{ns}/configmaps/{cm['name']}",
+                            ],
+                            capture_output=True,
+                            text=True,
+                            timeout=9,
+                        )
+                        if response.returncode == 1 and any(
+                            msg in response.stderr
+                            for msg in (
+                                "Unauthorized",
+                                "You must be logged in",
+                                "provide credentials",
+                            )
+                        ):
+                            break
+                        if response.returncode != 0 or time.monotonic() >= deadline:
+                            raise RuntimeError(
+                                f"RETIRED_TOKEN_NOT_EXPLICITLY_UNAUTHENTICATED: {ip} rc={response.returncode}"
+                            )
+                        assert (
+                            json.loads(response.stdout)["metadata"]["uid"] == cm["uid"]
+                        )
+                        time.sleep(2)
+                anchor.check(1)
             accepted = get(client)
             anchor.check(1)
         finally:
