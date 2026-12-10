@@ -749,3 +749,7 @@ The operator ran `scripts/private-api-readyz-preflight.sh` for Home, Moscow and 
 ### Unbound writer permission candidate
 
 `tests/fixtures/private-api/anchor-writer/role.yaml` is a test-only namespaced Role with exactly get/patch on one named ConfigMap. It excludes creation, listing, watch, update, deletion and CSR privileges. The exact manifest test passed, and Socrat accepted `kubectl create --dry-run=server --validate=strict`; a subsequent GET found no Role. No binding, credential, or effective authorization was tested. RBAC controls object access, not which patch fields or preconditions are used: a trusted writer is still required. Use the actual pinned name/namespace only in an explicitly authorized trial; keep operator lifecycle and readiness identities separate.
+
+### Pre-binding control for the proposed writer identity
+
+`scripts/private-api-anchor-writer-baseline.sh` confirmed the named ServiceAccount, Role and RoleBinding slots were empty. Using the proposed service-account username and all three normal authenticated/service-account groups, Socrat explicitly denied ten authorization reviews: get/patch/update/delete on the named ConfigMap, collection create/list/watch/deletecollection, get secrets and create serviceaccounts/token in default. No token, binding or object mutation was needed. This is a sampled pre-binding baseline, not a complete permissions inventory, proof of actual token authentication or a substitute for a post-binding positive/negative control and withdrawal test.
