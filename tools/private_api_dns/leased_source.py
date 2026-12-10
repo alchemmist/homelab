@@ -49,7 +49,7 @@ def serve(snapshot: Path, stage: int, port: int, engine: str = 'coredns') -> Non
         raise ValueError('Staged generation changed')
     start = time.monotonic()
     lease = admit(data['reports'], generation, generation, addresses,
-                  now=int(time.time()), monotonic=start)
+                  now=time.time(), monotonic=start)
     if lease is None:
         raise ValueError('No verified fresh grant')
     remaining = int(lease.deadline - time.monotonic())
