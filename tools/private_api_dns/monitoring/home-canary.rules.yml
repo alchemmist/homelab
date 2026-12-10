@@ -4,8 +4,11 @@ groups:
     rules:
       - record: socrat_private_api_unit:fresh
         expr: |
-          (time() - socrat_private_api_unit_observed_seconds{region="home"} >= 0)
+          ((socrat_private_api_unit_active{region="home"} == 0) or (socrat_private_api_unit_active{region="home"} == 1))
+          and (time() - socrat_private_api_unit_observed_seconds{region="home"} >= 0)
           and (time() - socrat_private_api_unit_observed_seconds{region="home"} < 120)
+          and on(region) (count by (region) (socrat_private_api_unit_active{region="home"}) == 1)
+          and on(region) (count by (region) (socrat_private_api_unit_observed_seconds{region="home"}) == 1)
       - alert: SocratPrivateApiHomeUnitUnavailable
         expr: |
           (socrat_private_api_unit_active{region="home"} == 0)
@@ -19,4 +22,4 @@ groups:
           and socrat_private_api_unit:fresh{region="home"})
         for: 1m
         labels: {severity: warning, region: home}
-        annotations: {summary: "No fresh Home private API systemd unit observation"}
+        annotations: {summary: "No unique fresh Home private API systemd unit observation"}
