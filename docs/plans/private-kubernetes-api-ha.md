@@ -671,3 +671,15 @@ The signed restart fixture now checks immutable loopback CoreDNS stages for Home
 ### Correct generation with the opposite staged address
 
 In the isolated signed selector trial, a second CoreDNS stage for each generation now returns the other site's A with the same TXT generation. Even with both fixture signatures and matching bracketing TXT reads, the opposite A returned no batch and no flow mark was reserved. The manager then used a fresh window, nonce and signatures for the matching stage. Both withdrawal-first recovery and delayed Moscow commitment passed on Home in separate loopback netns, including the original-flow fence on return. No live DNS publication or claim of real regional witness availability.
+
+### Consume the challenge even on incomplete wire staging
+
+A mismatched first TXT or exception during readback previously escaped before `WitnessRound.finish`, leaving the evidence reusable. `admit_stage` now always discards the round on exit. Both Home namespace orderings rejected a corrected real CoreDNS stage with the original nonce after an initial wrong generation, then progressed only with fresh signed challenges. A local timeout test and 17 focused tests passed. This changes trial admission only; it neither revokes an existing serving grant nor establishes production witness availability.
+
+### Supersession while staged readback is in progress
+
+The serialized renewal owner consumes the pending slot before calling the stage reader. A reader callback can start a successor in the meantime, even complete it and leave the pending slot empty again. The owner now checks the latest issued nonce after readback and before publishing the lease. Four offline callback interleavings covered a same-generation or higher-generation successor, pending or already committed; stale Home never displaced or preempted Moscow. All 21 focused tests passed. This exercises reentrancy, not multithreaded safety, production renewal, or a new kernel transaction.
+
+### Local writer lock released within a stage read
+
+The fenced owner now checks that it remains open when each stage query returns. In three offline callback interleavings the reader closed the Home/83 writer during first TXT, A or final TXT, reopened the actual locked state directory and committed signed Moscow/84 under the successor. Each interrupted commit stopped at that read with `OWNER_CLOSED` rather than acknowledging Home after releasing the lock. All 24 focused tests passed. This covers serialized reentrancy with a local lock, not concurrent threads, an independent anchor outage or kernel serving behavior.

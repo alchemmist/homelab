@@ -129,3 +129,47 @@ def test_failed_restart_never_reinitializes(tmp_path, fault):
     assert (p.read_bytes() if p.exists() else None) == before
     if fault == "symlink":
         assert p.is_symlink()
+
+
+@pytest.mark.parametrize("release_at", [1, 2, 3])
+def test_release_during_stage_cannot_acknowledge_commit(tmp_path, release_at):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    first = FencedOwner(root, pins)
+    successor = []
+
+    def start(owner, generation, site):
+        nonce = owner.begin(generation)
+        ready = {s: s == site for s in SITES}
+        for w in ("home", "moscow"):
+            owner.record(
+                nonce, w, ready, keys[w].sign(statement(w, generation, nonce, ready))
+            )
+        return nonce
+
+    seen = []
+
+    def stage(_, kind):
+        seen.append(kind)
+        if len(seen) == release_at:
+            first.close()
+            second = FencedOwner(root, pins)
+            successor.append(second)
+            assert second.commit(
+                start(second, 84, "moscow"),
+                0,
+                lambda _, t: ('"84"',) if t == "TXT" else (SITES["moscow"],),
+            )
+        return ('"83"',) if kind == "TXT" else (SITES["home"],)
+
+    try:
+        with pytest.raises(ValueError, match="OWNER_CLOSED"):
+            first.commit(start(first, 83, "home"), 0, stage)
+        assert len(seen) == release_at
+        assert successor[0].current().site == "moscow"
+    finally:
+        first.close()
+        for owner in successor:
+            owner.close()
