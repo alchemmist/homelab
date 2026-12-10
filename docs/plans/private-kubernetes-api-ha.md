@@ -727,3 +727,7 @@ On the disposable ConfigMap two contenders read generation 84 with the same UID 
 ### Matching proposed generation does not establish writer ownership
 
 Repeated the two-backend race using fenced owners with separate temporary state directories and the same UID-bound Socrat ConfigMap. After a distinct-proposal control (85 won), both proposed 87 from the same revision of 85. Exactly one returned a challenge; neither that challenge nor the observed value was a serving grant. The rejected writer remained closed with its original floor unchanged and failed to reopen against the advanced anchor, even when the value matched its own proposal. Reads through all three backends confirmed the winner, then verified absence after UID-preconditioned cleanup. Clock and state roots were fixtures; no automatic mismatch repair or workload migration.
+
+### Writer death between successful external CAS and local persistence
+
+On the disposable Socrat anchor, a child writer advanced 87→88 through the real guarded patch. Its adapter verified the returned UID and generation and killed the child with SIGKILL before returning to the local writer. All three authenticated backend reads showed 88; opening a new owner against the same directory failed with `ANCHOR_FLOOR_MISMATCH`, and the local 87 file stayed byte-identical. No second patch or inferred ownership. UID-guarded cleanup and absence checks passed. This exercises process death in the two-store gap, not lost packets, disk failure or automatic recovery.
