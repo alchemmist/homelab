@@ -24,7 +24,7 @@ from selector_race import race_batches
 
 from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
-from tools.private_api_dns.shadow import SITES
+from tools.private_api_dns.shadow import NAME, SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
 from tools.private_api_dns.witness_round import WitnessRound, statement
 
@@ -88,7 +88,7 @@ def start_bound_round(previous, directory, epoch, generation, pins, clock, apply
 def signed_step(
     site, step, previous, directory, keys, link, before, delayed, single=False
 ):
-    """Disposable child manager, with synthetic regional signers and stage adapter."""
+    """Disposable child manager, with synthetic regional signers and real loopback stage readback."""
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
     generation = 83 + step
     if step:
@@ -98,30 +98,58 @@ def signed_step(
             pass
         else:
             raise RuntimeError("PREDECESSOR_MARK_REUSED")
-    nonce, record, finish = start_bound_round(
-        previous, directory, generation, generation, pins, time.monotonic, nft
-    )
-    ready = {s: s == site for s in SITES}
-    for witness in ("home",) if single else ("home", "moscow"):
-        record(
-            witness,
-            ready,
-            keys[witness].sign(statement(witness, generation, nonce, ready)),
+
+    def challenge():
+        nonce, record, finish = start_bound_round(
+            previous, directory, generation, generation, pins, time.monotonic, nft
+        )
+        ready = {s: s == site for s in SITES}
+        for witness in ("home",) if single else ("home", "moscow"):
+            record(
+                witness,
+                ready,
+                keys[witness].sign(statement(witness, generation, nonce, ready)),
+            )
+
+        return finish
+
+    finish = challenge()
+
+    def readback(port, kind):
+        return tuple(
+            sp.check_output(
+                ["./stage_readback", str(port), kind], text=True, timeout=2
+            ).splitlines()
         )
 
-    def stage(_, kind):
-        return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
+    stage_port = PORT + step + 1
+    try:
+        finish(PORT + (step + 1) % 3 + 1, readback)
+    except ValueError as exc:
+        if str(exc) != "STAGE_GENERATION_MISMATCH":
+            raise
+    else:
+        raise AssertionError("WRONG_STAGE_GENERATION_ADMITTED")
 
     if single:
         try:
-            finish(PORT, stage)
+            finish(stage_port, readback)
         except ValueError as exc:
             if str(exc) != "NO_STAGED_QUORUM":
                 raise
             link.send("no-quorum")
             return
         raise RuntimeError("SINGLE_WITNESS_ADMITTED")
-    batch = finish(PORT, stage)
+    try:
+        finish(stage_port + 3, readback)
+    except ValueError as exc:
+        if str(exc) != "NO_STAGED_QUORUM":
+            raise
+    else:
+        raise AssertionError("WRONG_STAGE_ADDRESS_ADMITTED")
+    assert not (directory / f"mark-{generation:08x}").exists()
+    finish = challenge()
+    batch = finish(stage_port, readback)
     target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
     if step == 1:
         persist_intent(directory, "pending", previous, target)
@@ -313,9 +341,22 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
         try:
             for site, ip in ENDS.items():
                 cfg = Path(work) / site
-                cfg.write_text(
-                    corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
-                )
+                config = corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
+                if signed:
+                    for step, staged in enumerate(("home", "moscow", "home")):
+                        stage_port = PORT + step + 1 + (0 if staged == site else 3)
+                        config += f'''{NAME}:{stage_port} {{
+ bind 127.0.0.1
+ hosts {{
+ {SITES[site]} {NAME}
+ fallthrough
+ }}
+ template IN TXT {{
+ answer "{NAME}. 0 IN TXT \\"{83 + step}\\""
+ }}
+}}
+'''
+                cfg.write_text(config)
                 procs.append(sp.Popen(["coredns", "-conf", cfg]))
             time.sleep(0.5)
             assert all(p.poll() is None for p in procs)
