@@ -1,31 +1,43 @@
-"""Short, non-configurable Moscow→public HOME trial; not a persistent VPN service."""
+"""Short, non-configurable Moscow-to-public HOME trial; not a persistent VPN service."""
 
 import asyncio
 
 LISTEN = ("10.250.0.40", 19449)
 PEER = "10.250.0.2"
 HOME = ("109.173.40.247", 443)
+MAX_CHANNELS = 4
+CHANNEL_ACCEPTANCE_WINDOW_SECONDS = 12
+UPSTREAM_CONNECT_TIMEOUT_SECONDS = 3
+TRIAL_DURATION_SECONDS = 45
 
 
-async def copy(source, destination):
+async def copy(source: asyncio.StreamReader, destination: asyncio.StreamWriter) -> None:
+    """Pump one direction of the relay until either side reaches EOF."""
     while chunk := await source.read(16384):
         destination.write(chunk)
         await destination.drain()
     destination.write_eof()
 
 
-async def main():
-    active = set()
+async def main() -> None:
+    """Serve the bounded relay for one acceptance window and stop."""
+    active: set[asyncio.Task[None]] = set()
 
-    async def accept(client, downstream):
-        upstream = None
+    async def accept(client: asyncio.StreamReader, downstream: asyncio.StreamWriter) -> None:
+        """Forward only the reviewed peer while the channel budget lasts."""
+        upstream: asyncio.StreamWriter | None = None
+        server: asyncio.StreamReader | None = None
         task = asyncio.current_task()
+        assert task is not None
         try:
-            if downstream.get_extra_info("peername")[0] != PEER or len(active) >= 4:
+            if downstream.get_extra_info("peername")[0] != PEER or len(active) >= MAX_CHANNELS:
                 return
             active.add(task)
-            async with asyncio.timeout(12):
-                server, upstream = await asyncio.wait_for(asyncio.open_connection(*HOME), 3)
+            async with asyncio.timeout(CHANNEL_ACCEPTANCE_WINDOW_SECONDS):
+                connected = await asyncio.wait_for(
+                    asyncio.open_connection(*HOME), UPSTREAM_CONNECT_TIMEOUT_SECONDS
+                )
+                server, upstream = connected
                 async with asyncio.TaskGroup() as group:
                     group.create_task(copy(client, upstream))
                     group.create_task(copy(server, downstream))
@@ -38,7 +50,7 @@ async def main():
             active.discard(task)
 
     async with await asyncio.start_server(accept, *LISTEN, backlog=4):
-        await asyncio.sleep(45)
+        await asyncio.sleep(TRIAL_DURATION_SECONDS)
 
 
 if __name__ == "__main__":
