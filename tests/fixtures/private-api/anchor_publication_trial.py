@@ -1,9 +1,14 @@
 """One disposable Socrat ConfigMap; no DNS listeners or real witness identities."""
 
 import json
+import multiprocessing as mp
+import os
+import signal
 import subprocess as sp
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Barrier
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
@@ -29,10 +34,200 @@ def run(*args, body=None, backend=BACKENDS[0]):
             "--request-timeout=6s",
             *args,
         ],
+        stderr=sp.PIPE,
         input=body,
         text=True,
         timeout=9,
     )
+
+
+def metadata_only_race(anchor):
+    """Change only metadata after the writer prepares its conditional patch."""
+
+    def intervene(ops):
+        saved = ops[1]["value"]
+        annotation = {
+            "op": "add",
+            "path": "/metadata/annotations/private-api-trial",
+            "value": "observed",
+        }
+        obj = anchor.get()
+        if "annotations" not in obj["metadata"]:
+            annotation.update(
+                path="/metadata/annotations", value={"private-api-trial": "observed"}
+            )
+        changed = json.loads(
+            run(
+                "patch",
+                "cm",
+                anchor.name,
+                "--type=json",
+                "-p",
+                json.dumps([*ops[:3], annotation]),
+                "-o",
+                "json",
+                backend=BACKENDS[0],
+            )
+        )
+        assert changed["metadata"]["resourceVersion"] != saved
+        assert changed["data"] == {"generation": "84"}
+        try:
+            anchor.patch(ops)
+        except sp.CalledProcessError as exc:
+            if not any(
+                msg in exc.stderr.lower()
+                for msg in ("invalid", "conflict", "test failed")
+            ):
+                raise
+        else:
+            raise AssertionError("STALE_VERSION_ACCEPTED")
+        raise ValueError("STALE_PATCH_REFUSED")
+
+    competing = ConfigMapAnchor(
+        anchor.name, anchor.namespace, anchor.uid, anchor.get, intervene
+    )
+    try:
+        competing.advance(84, 85)
+    except ValueError as exc:
+        assert str(exc) == "STALE_PATCH_REFUSED"
+    else:
+        raise AssertionError("STALE_PATCH_CONFIRMED")
+
+
+def competing_advances(anchor, previous, proposals, pins):
+    """Release two distinct conditional advances only after both read the floor."""
+    ready = Barrier(2, timeout=8)
+
+    def contender(generation, backend):
+        versions = []
+
+        def submit(ops):
+            versions.append(ops[1]["value"])
+            ready.wait()
+            return json.loads(
+                run(
+                    "patch",
+                    "cm",
+                    anchor.name,
+                    "--type=json",
+                    "-p",
+                    json.dumps(ops),
+                    "-o",
+                    "json",
+                    backend=backend,
+                )
+            )
+
+        writer = ConfigMapAnchor(
+            anchor.name, anchor.namespace, anchor.uid, anchor.get, submit
+        )
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / "owner"
+            initialize(root)
+            seed = FencedOwner(root, pins, clock=lambda: 0)
+            try:
+                seed.begin(previous)
+            finally:
+                seed.close()
+            preimage = (root / "floor").read_bytes()
+            candidate = FencedOwner(root, pins, anchor=writer, clock=lambda: 0)
+            try:
+                candidate.begin(generation)
+            except sp.CalledProcessError as exc:
+                if not any(
+                    msg in exc.stderr.lower()
+                    for msg in ("invalid", "conflict", "test failed")
+                ):
+                    raise
+                assert (root / "floor").read_bytes() == preimage
+                try:
+                    candidate.current()
+                except ValueError as closed:
+                    assert str(closed) == "OWNER_CLOSED"
+                else:
+                    raise AssertionError("LOSER_STILL_OPEN")
+                try:
+                    reopened = FencedOwner(root, pins, anchor=writer, clock=lambda: 0)
+                except ValueError as mismatch:
+                    assert str(mismatch) == "ANCHOR_FLOOR_MISMATCH"
+                else:
+                    reopened.close()
+                    raise AssertionError("LOSER_ADOPTED_ADVANCE")
+                generation = None
+            else:
+                assert candidate.current() is None
+            finally:
+                candidate.close()
+        assert len(versions) == 1
+        return versions[0], generation
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        calls = [
+            pool.submit(contender, generation, backend)
+            for generation, backend in zip(proposals, BACKENDS[:2], strict=True)
+        ]
+        results = [call.result() for call in calls]
+    assert results[0][0] == results[1][0]
+    winners = [generation for _, generation in results if generation is not None]
+    assert len(winners) == 1
+    for backend in BACKENDS:
+        obj = json.loads(run("get", "cm", anchor.name, "-o", "json", backend=backend))
+        assert obj["metadata"]["uid"] == anchor.uid and obj["data"] == {
+            "generation": str(winners[0])
+        }
+    print(
+        f"One conditional advance won: {previous} -> {winners[0]}; verified on three backends"
+    )
+    return winners[0]
+
+
+def interrupted_advance(anchor, pins):
+    """Kill the writer after API success but before it can persist the new floor."""
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work) / "owner"
+        initialize(root)
+        seed = FencedOwner(root, pins, clock=lambda: 0)
+        try:
+            seed.begin(87)
+        finally:
+            seed.close()
+        original = (root / "floor").read_bytes()
+
+        def writer():
+            def applied(ops):
+                result = anchor.patch(ops)
+                assert result["metadata"]["uid"] == anchor.uid
+                assert result["data"] == {"generation": "88"}
+                os.kill(os.getpid(), signal.SIGKILL)
+
+            proxy = ConfigMapAnchor(
+                anchor.name, anchor.namespace, anchor.uid, anchor.get, applied
+            )
+            FencedOwner(root, pins, anchor=proxy, clock=lambda: 0).begin(88)
+
+        child = mp.get_context("fork").Process(target=writer)
+        child.start()
+        child.join(25)
+        if child.is_alive():
+            child.kill()
+            child.join()
+            raise TimeoutError("WRITER_DID_NOT_REACH_CRASH_POINT")
+        assert child.exitcode == -signal.SIGKILL
+        for backend in BACKENDS:
+            observed = json.loads(
+                run("get", "cm", anchor.name, "-o", "json", backend=backend)
+            )
+            assert observed["metadata"]["uid"] == anchor.uid and observed["data"] == {
+                "generation": "88"
+            }
+        try:
+            recovered = FencedOwner(root, pins, anchor=anchor, clock=lambda: 0)
+        except ValueError as exc:
+            assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
+        else:
+            recovered.close()
+            raise AssertionError("INTERRUPTED_ADVANCE_ADOPTED")
+        assert (root / "floor").read_bytes() == original
 
 
 def main():
@@ -116,12 +311,20 @@ def main():
                         assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
                     else:
                         raise AssertionError("DISPLACED_GRANT_ACCEPTED")
+                    metadata_only_race(anchor)
                     for backend in BACKENDS:
                         observed = json.loads(
                             run("get", "cm", name, "-o", "json", backend=backend)
                         )
                         assert observed["metadata"]["uid"] == uid
+                        assert (
+                            observed["metadata"]["annotations"]["private-api-trial"]
+                            == "observed"
+                        )
                         assert observed["data"] == {"generation": "84"}
+                    winner = competing_advances(anchor, 84, (85, 86), pins)
+                    competing_advances(anchor, winner, (87, 87), pins)
+                    interrupted_advance(anchor, pins)
             finally:
                 owner.close()
     finally:

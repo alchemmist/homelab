@@ -715,3 +715,19 @@ The anchored pilot owner now checks the candidate generation again after success
 ### Final anchor validation through a different API backend
 
 Repeated the disposable publication trial with explicit verified TLS name and Socrat credentials: create/delete through `.1:6443`, UID/RV/generation-tested patch through `.3:6443`, anchor reads including the publication check through `.41:6443` (all `10.250.0.0/24`). Matching 83 passed; the writer reading through `.41` refused Home/83 after the last stage read advanced the anchor via `.3`. Separate reads of all three backends confirmed the same UID and generation 84, then absence after UID-preconditioned cleanup. Direct backend addresses are diagnostic controls, not proposed client endpoints. This is one sampled cross-backend sequence, not independent datastore quorum, DNS failover, or a permanent listener check.
+
+### Metadata-only contention does not authorize stale generation CAS
+
+On the generated-name trial ConfigMap, a writer prepared a conditional 84→85 patch using a read through `.41`. Before submission an independently preconditioned annotation update via `.1` changed resourceVersion but retained UID and generation 84. The original patch through `.3` was refused, with no reread-and-retry. All three authenticated backend reads still showed the same UID, the new annotation and generation 84; UID-bound cleanup and absence checks passed. This is a controlled interleaving on a disposable object, not evidence of production contention rates or an API outage.
+
+### Two live writers contending for one anchor revision
+
+On the disposable ConfigMap two contenders read generation 84 with the same UID and resourceVersion. A barrier released one preconditioned patch per writer via distinct direct backends, proposing 85 and 86. Exactly one succeeded (85 in this sample); no failed patch was retried. Fresh reads from all three backends confirmed the winning generation and original UID. UID-bound cleanup and absence checks passed. This is one sampled arbitration of the floor, not election of a serving owner or a DNS grant.
+
+### Matching proposed generation does not establish writer ownership
+
+Repeated the two-backend race using fenced owners with separate temporary state directories and the same UID-bound Socrat ConfigMap. After a distinct-proposal control (85 won), both proposed 87 from the same revision of 85. Exactly one returned a challenge; neither that challenge nor the observed value was a serving grant. The rejected writer remained closed with its original floor unchanged and failed to reopen against the advanced anchor, even when the value matched its own proposal. Reads through all three backends confirmed the winner, then verified absence after UID-preconditioned cleanup. Clock and state roots were fixtures; no automatic mismatch repair or workload migration.
+
+### Writer death between successful external CAS and local persistence
+
+On the disposable Socrat anchor, a child writer advanced 87→88 through the real guarded patch. Its adapter verified the returned UID and generation and killed the child with SIGKILL before returning to the local writer. All three authenticated backend reads showed 88; opening a new owner against the same directory failed with `ANCHOR_FLOOR_MISMATCH`, and the local 87 file stayed byte-identical. No second patch or inferred ownership. UID-guarded cleanup and absence checks passed. This exercises process death in the two-store gap, not lost packets, disk failure or automatic recovery.
