@@ -204,6 +204,29 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tests/fixtures/private-api/kernel_expiry.py" = ["B009", "INP001", "T201"]
 "tests/fixtures/private-api/selector_cas.py" = ["INP001"]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
+"tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
+
+# The address-selector race driver is one deliberate fail-closed rehearsal:
+# main()/signed_step() keep their single reviewed mode-machine sequences
+# (C901/PLR0912/PLR0915 and the rehearsal-carrying argument counts PLR0913),
+# the signed/before/delayed/cancel_first CLI flags pass through as the
+# recorded driver harness (FBT001/FBT002), its observer assertions check
+# exception details that pytest.raises cannot carry across process
+# boundaries (PT017), the snapshot() closure is consumed inside the same
+# fork-context iteration that binds ctx/recv/send (B023), and stdout lines
+# are the receipts the sibling tests parse (T201).
+"tests/fixtures/private-api/address_selector_race.py" = [
+    "B023",
+    "C901",
+    "FBT001",
+    "FBT002",
+    "INP001",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "PT017",
+    "T201",
+]
 
 # The three byte-identical charts/*/service-vpn/prepare.py copies are one
 # reviewed container-init contract. prepare() walks one subscription in a
