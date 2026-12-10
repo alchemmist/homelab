@@ -83,7 +83,9 @@ def start_bound_round(previous, directory, epoch, generation, pins, clock, apply
     return round_.nonce, round_.record, finish
 
 
-def signed_step(site, step, previous, directory, keys, link, before, delayed):
+def signed_step(
+    site, step, previous, directory, keys, link, before, delayed, single=False
+):
     """Disposable child manager, with synthetic regional signers and stage adapter."""
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
     generation = 83 + step
@@ -98,7 +100,7 @@ def signed_step(site, step, previous, directory, keys, link, before, delayed):
         previous, directory, generation, generation, pins, time.monotonic, nft
     )
     ready = {s: s == site for s in SITES}
-    for witness in ("home", "moscow"):
+    for witness in ("home",) if single else ("home", "moscow"):
         record(
             witness,
             ready,
@@ -108,6 +110,15 @@ def signed_step(site, step, previous, directory, keys, link, before, delayed):
     def stage(_, kind):
         return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
 
+    if single:
+        try:
+            finish(PORT, stage)
+        except ValueError as exc:
+            if str(exc) != "NO_STAGED_QUORUM":
+                raise
+            link.send("no-quorum")
+            return
+        raise RuntimeError("SINGLE_WITNESS_ADMITTED")
     batch = finish(PORT, stage)
     target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
     if step == 1:
@@ -251,10 +262,11 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                         dig(PORT, tcp, expected=SITES["home"])
                                         for tcp in (False, True)
                                     )
+                                    withdrawn = secrets.token_hex(8)
                                     withdrawal = "\n".join(
                                         (
                                             f"delete set {TABLE} {marker(prev)}",
-                                            create_marker(secrets.token_hex(8)),
+                                            create_marker(withdrawn),
                                             f"flush chain {TABLE} out",
                                             f"add rule {TABLE} out udp sport {PORT} drop",
                                             f"add rule {TABLE} out tcp sport {PORT} drop",
@@ -273,7 +285,40 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                             "Withdrawal won: delayed submission rejected, neither candidate A sampled",
                                             flush=True,
                                         )
-                                        return
+                                        probe = ctx.Process(
+                                            target=signed_step,
+                                            args=(
+                                                "home",
+                                                2,
+                                                withdrawn,
+                                                Path(work),
+                                                keys,
+                                                send,
+                                                False,
+                                                False,
+                                                True,
+                                            ),
+                                        )
+                                        probe.start()
+                                        probe.join(5)
+                                        if probe.is_alive():
+                                            probe.kill()
+                                            probe.join()
+                                        assert (
+                                            probe.exitcode == 0
+                                            and recv.poll(1)
+                                            and recv.recv() == "no-quorum"
+                                        )
+                                        assert not (
+                                            Path(work) / "mark-00000055"
+                                        ).exists()
+                                        assert not any(
+                                            dig(PORT, tcp, expected=SITES[s])
+                                            for tcp in (False, True)
+                                            for s in ENDS
+                                        )
+                                        prev = withdrawn
+                                        continue
                                     stale_withdrawal = stack.enter_context(
                                         held_transaction(withdrawal)
                                     )
@@ -331,7 +376,12 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                             else:
                                 raise RuntimeError("OLD_HOME_FLOW_REVIVED")
             print(
-                "Home -> Moscow -> Home: old TCP and UDP flows denied on return; fresh flows served Home",
+                (
+                    "Home -> withdrawn -> Home"
+                    if cancel_first
+                    else "Home -> Moscow -> Home"
+                )
+                + ": old TCP and UDP flows denied on return; fresh flows served Home",
                 flush=True,
             )
             if signed:
