@@ -683,3 +683,11 @@ The serialized renewal owner consumes the pending slot before calling the stage 
 ### Local writer lock released within a stage read
 
 The fenced owner now checks that it remains open when each stage query returns. In three offline callback interleavings the reader closed the Home/83 writer during first TXT, A or final TXT, reopened the actual locked state directory and committed signed Moscow/84 under the successor. Each interrupted commit stopped at that read with `OWNER_CLOSED` rather than acknowledging Home after releasing the lock. All 24 focused tests passed. This covers serialized reentrancy with a local lock, not concurrent threads, an independent anchor outage or kernel serving behavior.
+
+### Forked child is not a second fenced owner
+
+An open-file-description lock and in-memory lease are inherited by `fork`. The fixture owner now checks its creating PID on all public operations except close. A real fork with an active Home/83 grant and pending renewal refused current/begin/record/commit, including advancement to 84. Closing the child's descriptor did not release the parent's lock or change its floor and grant. After parent close, a newly opened owner had no lease and could start 84. All 25 focused tests passed. This prevents accidental API use by a fork, not malicious direct descriptor use; an inherited descriptor left open can still delay takeover.
+
+### Idle Python fork no longer pins the local writer lock
+
+A single Python after-fork hook closes the child copies of live fenced-owner descriptors, without an explicit flock unlock. In a bounded test the forked child stayed alive and never invoked the owner API. The parent still excluded a contender, then closed its owner; before releasing the idle child, a successor acquired the same state directory with no grant, refused 83 and began 84. The prior inherited-API test and all 26 focused tests passed. This covers the serialized Python fork path, not native forks bypassing Python callbacks, separately duplicated descriptors, or production failover timing.
