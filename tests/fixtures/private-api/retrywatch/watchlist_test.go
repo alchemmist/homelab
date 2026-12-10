@@ -49,6 +49,30 @@ func TestWatchListIncompleteSnapshot(t *testing.T) {
 		keys := store.ListKeys()
 		return store.publishes.Load() == 0 && len(keys) == 1 && keys[0] == "trial/prior"
 	}
+	lw := watchListSource(t, &calls, unchanged, nil)
+	r := cache.NewReflector(lw, &core.ConfigMap{}, store, 0)
+	done := make(chan struct{})
+	go func() { defer close(done); r.RunWithContext(ctx) }()
+	defer func() { cancel(); <-done }()
+	for {
+		v, found, _ := store.GetByKey("trial/final")
+		if found && v.(*core.ConfigMap).ResourceVersion == "later" {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		case <-time.After(5 * time.Millisecond):
+		}
+	}
+	if calls.Load() != 2 || store.publishes.Load() != 1 || len(store.List()) != 1 {
+		t.Fatal("unexpected final state")
+	}
+}
+
+// An optional barrier lets the consumer acknowledge the initial callback before
+// the server emits the live update; there is no timing-based callback ordering.
+func watchListSource(t *testing.T, calls *atomic.Int32, unchanged func() bool, beforeUpdate <-chan struct{}) *cache.ListWatch {
 	s := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		if r.ProtoMajor != 2 || r.Method != "GET" || r.URL.Path != "/api/v1/namespaces/trial/configmaps" || q.Get("watch") != "true" || q.Get("sendInitialEvents") != "true" || q.Get("resourceVersionMatch") != "NotOlderThan" || q.Get("allowWatchBookmarks") != "true" || q.Get("resourceVersion") != "" || !unchanged() {
@@ -68,6 +92,13 @@ func TestWatchListIncompleteSnapshot(t *testing.T) {
 		case 2:
 			event("ADDED", "final", "c", "{}")
 			event("BOOKMARK", "", "complete", `{"k8s.io/initial-events-end":"true"}`)
+			if beforeUpdate != nil {
+				select {
+				case <-beforeUpdate:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			event("MODIFIED", "final", "later", "{}")
 			<-r.Context().Done()
 		default:
@@ -76,7 +107,7 @@ func TestWatchListIncompleteSnapshot(t *testing.T) {
 	}))
 	s.EnableHTTP2 = true
 	s.StartTLS()
-	defer s.Close()
+	t.Cleanup(s.Close)
 	c, err := typed.NewForConfig(&rest.Config{Host: s.URL, TLSClientConfig: rest.TLSClientConfig{CAData: pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: s.Certificate().Raw})}, Proxy: func(*http.Request) (*url.URL, error) { return nil, nil }})
 	if err != nil {
 		t.Fatal(err)
@@ -87,22 +118,5 @@ func TestWatchListIncompleteSnapshot(t *testing.T) {
 		t.Error("unexpected LIST fallback")
 		return nil, fmt.Errorf("LIST unsupported by fixture")
 	}}
-	r := cache.NewReflector(lw, &core.ConfigMap{}, store, 0)
-	done := make(chan struct{})
-	go func() { defer close(done); r.RunWithContext(ctx) }()
-	defer func() { cancel(); <-done }()
-	for {
-		v, found, _ := store.GetByKey("trial/final")
-		if found && v.(*core.ConfigMap).ResourceVersion == "later" {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			t.Fatal(ctx.Err())
-		case <-time.After(5 * time.Millisecond):
-		}
-	}
-	if calls.Load() != 2 || store.publishes.Load() != 1 || len(store.List()) != 1 {
-		t.Fatal("unexpected final state")
-	}
+	return lw
 }
