@@ -24,6 +24,10 @@ def cleanup(p):
 
 def race(previous, tags):
     batches = [switch(previous, t) for t in tags]
+    return race_batches(previous, batches)
+
+
+def race_batches(previous, batches):
     for batch in batches:
         sp.run(
             ["nft", "--check", "-f", "-"], input=batch, text=True, check=True, timeout=3
