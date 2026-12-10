@@ -298,8 +298,18 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "T201",
 ]
 # The RBAC binding trial keeps its one reviewed fail-closed sequence in
-# main() (PLR0915); extracting helpers would scatter the narrative.
-"tests/fixtures/private-api/anchor_binding_trial.py" = ["INP001", "PLR0915"]
+# main()/trial() (PLR0915/C901/PLR0912); the wire rehearsal helpers keep
+# their reviewed argument tuples intact (PLR0913), the retired-token sweep
+# prints the parsed receipt (T201), family style; the INP001
+# fixture-package layout is reviewed.
+"tests/fixtures/private-api/anchor_binding_trial.py" = [
+    "C901",
+    "INP001",
+    "PLR0912",
+    "PLR0913",
+    "PLR0915",
+    "T201",
+]
 # The frozen-owner rehearsal prints the parsed receipt (T201), family
 # style; the INP001 fixture-package layout is reviewed.
 "tests/fixtures/private-api/frozen_owner.py" = ["INP001", "T201"]
@@ -577,6 +587,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The remote inventory payload is a byte-pinned single-line Python program
 # executed on the source host; its long ULID/fullmatch line must not be folded.
 "deploy/storage/thanos-warm-seed/start.py" = ["E501"]
+# The wishlist-beta reconciler keeps one reviewed linear reconciliation
+# sequence (C901); extracting helpers would scatter the fail-closed flow.
+"deploy/wishlist-beta/config/reconcile.py" = ["C901"]
 # The REMOTE payload is a byte-pinned ssh-executed Python program whose
 # embedded lines cannot be refolded without changing what runs remotely.
 "scripts/n8n/provision_yandex_alerts.py" = ["E501"]
@@ -902,6 +915,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # against the socrat-0 spool; reflowing their long single-line assert code
 # would change the audited command bytes, so the payload lines stay exact.
 "deploy/storage/thanos-retire/retire.py" = ["E501"]
+# The killed-writer trial embeds a byte-pinned subprocess payload whose
+# single-line FencedOwner construction must stay exact for the audited
+# command bytes, so the long payload line is not reflowed.
+"tests/fast/test_private_api_fenced_owner.py" = ["E501"]
 # The whole live smoke is one sanitized catch-all try/except boundary;
 # its RuntimeError guards must stay inline inside that boundary so the
 # sanitized failure path stays the single exit, hence TRY301 stays local.

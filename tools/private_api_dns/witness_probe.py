@@ -16,7 +16,6 @@ from .witness_statement import statement
 READY_OK_STATUS = 200
 
 
-
 def ready_response(response: "http.client.HTTPResponse") -> bool:
     """Only a complete, unambiguously framed 200/ok can become a vote."""
     lengths = response.headers.get_all("Content-Length", [])
