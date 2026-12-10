@@ -136,14 +136,19 @@ def token_client(work, ns, name, sa, slot, *, marker_name=None):
             stream,
         )
     client = ["kubectl", "--kubeconfig", str(config), "--request-timeout=6s"]
+    require_identity(client, ns, name, sa["uid"])
+    return client, marker
+
+
+def require_identity(client, ns, name, uid):
     identity = json.loads(
         sp.check_output([*client, "auth", "whoami", "-o", "json"], timeout=9)
     )["status"]["userInfo"]
-    assert (
-        identity["username"] == f"system:serviceaccount:{ns}:{name}"
-        and identity["uid"] == sa["uid"]
-    )
-    return client, marker
+    if (identity.get("username"), identity.get("uid")) != (
+        f"system:serviceaccount:{ns}:{name}",
+        uid,
+    ):
+        raise ValueError("WRITER_IDENTITY_DRIFT")
 
 
 def main():
@@ -186,6 +191,7 @@ def trial(work, use_token):
 
         if use_token:
             sa = create_account(ns, name)
+            approved_uid = sa["uid"]
             client, marker = token_client(work, ns, name, sa, "first")
 
         def review(bound):
@@ -230,6 +236,8 @@ def trial(work, use_token):
             )
 
         def patch(ops):
+            if use_token:
+                require_identity(client, ns, name, approved_uid)
             return json.loads(
                 sp.check_output(
                     [
@@ -368,8 +376,25 @@ def trial(work, use_token):
                 assert next_sa["uid"] != sa["uid"]
                 client, _ = token_client(work, ns, name, next_sa, "new-account")
                 review(True)
-                # Explicit fixture approval of next_sa above: a real deployment must
-                # not infer approval of a replacement from the surviving binding.
+                before = get(client)
+                try:
+                    anchor.advance(2, 3)
+                except ValueError as exc:
+                    if str(exc) != "WRITER_IDENTITY_DRIFT":
+                        raise
+                else:
+                    raise AssertionError("REPLACEMENT_ACCEPTED_WITH_OLD_PIN")
+                after = get([*CLIENT, "-n", ns])
+                assert (
+                    after["metadata"]["resourceVersion"]
+                    == before["metadata"]["resourceVersion"]
+                )
+                assert (
+                    after["data"] == {"generation": "2"}
+                    and after["metadata"]["uid"] == cm["uid"]
+                )
+                # Explicit fixture approval from the operator's create receipt.
+                approved_uid = next_sa["uid"]
                 anchor.advance(2, 3)
             generation = 3 if use_token else 1
             accepted = get(client)
