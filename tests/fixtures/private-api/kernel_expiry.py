@@ -15,7 +15,7 @@ from tools.private_api_dns.source_guard import start_guard
 PORT = 25457
 
 
-def dig(port, tcp=False):
+def dig(port, tcp=False, expected="10.250.0.1"):
     ident = int.from_bytes(os.urandom(2), "big")
     q = struct.pack("!6H", ident, 256, 1, 0, 0, 0) + QUESTION
     try:
@@ -38,9 +38,7 @@ def dig(port, tcp=False):
     return (
         len(data) > 12
         and struct.unpack("!H", data[:2])[0] == ident
-        and data.endswith(
-            struct.pack("!HHIH", 1, 1, 0, 4) + socket.inet_aton("10.250.0.1")
-        )
+        and data.endswith(struct.pack("!HHIH", 1, 1, 0, 4) + socket.inet_aton(expected))
     )
 
 
