@@ -19,6 +19,12 @@ expect_denied() {
 expect_denied list nodes
 expect_denied list pods --all-namespaces
 expect_denied get secrets --all-namespaces
+# The disposable anchor uses a generated name in default. Check both collection
+# create and named operations; never create an anchor to test authorization.
+expect_denied create configmaps --namespace=default
+for verb in get patch update delete; do
+  expect_denied "${verb}" configmap/private-api-publication-trial-authz --namespace=default
+done
 expect_denied create certificatesigningrequests.certificates.k8s.io
 expect_denied update certificatesigningrequests.certificates.k8s.io --subresource=approval
 expect_denied patch certificatesigningrequests.certificates.k8s.io --subresource=approval
