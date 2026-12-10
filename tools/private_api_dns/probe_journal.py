@@ -15,11 +15,7 @@ from tools.private_api_dns.probe_slot import inspect
 
 def private_dir(path):
     info = path.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("PRIVATE_JOURNAL_DIRECTORY_REQUIRED")
 
 
@@ -51,9 +47,7 @@ def submit(root, region, pem, create):
     slot = root / region
     slot.mkdir(mode=0o700, exist_ok=False)
     sync_dir(root)
-    persist(
-        slot / "request.pem", base64.b64decode(req["spec"]["request"], validate=True)
-    )
+    persist(slot / "request.pem", base64.b64decode(req["spec"]["request"], validate=True))
     result = create(req)
     uid = result["metadata"]["uid"]
     state = inspect(region, pem, result, uid)

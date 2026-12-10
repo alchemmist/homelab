@@ -71,11 +71,7 @@ def check(bundle, ca, client_ca, region):
 
 def stage(root, region, expected, approved_sha256):
     info = root.lstat()
-    if (
-        not stat.S_ISDIR(info.st_mode)
-        or info.st_uid != os.getuid()
-        or info.st_mode & 0o077
-    ):
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("PRIVATE_DIRECTORY_REQUIRED")
     rootfd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -86,22 +82,14 @@ def stage(root, region, expected, approved_sha256):
         old = None
         if os.path.lexists(active):
             info = active.lstat()
-            if (
-                not stat.S_ISREG(info.st_mode)
-                or info.st_mode & 0o077
-                or info.st_uid != os.getuid()
-            ):
+            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
                 raise ValueError("UNSAFE_ACTIVE_PEM")
             old = hashlib.sha256(active.read_bytes()).hexdigest()
         if expected != (old or "absent"):
             raise ValueError("ACTIVE_GENERATION_CHANGED")
         key = root / "candidate.key"
         info = key.lstat()
-        if (
-            not stat.S_ISREG(info.st_mode)
-            or info.st_mode & 0o077
-            or info.st_uid != os.getuid()
-        ):
+        if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or info.st_uid != os.getuid():
             raise ValueError("UNSAFE_CANDIDATE_KEY")
         with tempfile.NamedTemporaryFile(dir=root, delete=False) as tmp:
             candidate = Path(tmp.name)
@@ -134,11 +122,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("region", choices=("home", "moscow", "nl"))
-    parser.add_argument(
-        "expected", help="Previous bundle SHA256, or absent on first install"
-    )
-    parser.add_argument(
-        "approved_sha256", help="SHA256 of PEM from the reviewed CSR readback"
-    )
+    parser.add_argument("expected", help="Previous bundle SHA256, or absent on first install")
+    parser.add_argument("approved_sha256", help="SHA256 of PEM from the reviewed CSR readback")
     args = parser.parse_args()
     print(stage(args.root, args.region, args.expected, args.approved_sha256))

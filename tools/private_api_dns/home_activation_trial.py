@@ -126,14 +126,9 @@ class UnitProcess:
     def kill(self):
         if (
             self.deny
-            and subprocess.run(
-                self.ctl + ["is-failed", "--quiet", self.unit]
-            ).returncode
-            == 0
+            and subprocess.run(self.ctl + ["is-failed", "--quiet", self.unit]).returncode == 0
         ):
-            subprocess.run(
-                self.ctl + ["reset-failed", self.unit], check=True, timeout=5
-            )
+            subprocess.run(self.ctl + ["reset-failed", self.unit], check=True, timeout=5)
             return
         subprocess.run(self.ctl + ["stop", self.unit], check=True, timeout=10)
 
@@ -193,9 +188,7 @@ def generation(
         cfg.write_text(content)
         if predecessor is not None and predecessor.poll() is not None:
             raise ValueError("TRIAL_PREDECESSOR_EXITED")
-        if systemd and (
-            predecessor is not None or shadow or bundle != "readyz-client.pem"
-        ):
+        if systemd and (predecessor is not None or shadow or bundle != "readyz-client.pem"):
             raise ValueError("EXPECTED_CANONICAL_UNIT_TRIAL")
         proc = (
             UnitProcess(root, cfg, challenge, restart, bool(fault))
@@ -229,26 +222,20 @@ def generation(
                             rows = [
                                 r
                                 for r in csv.DictReader(
-                                    io.StringIO(
-                                        s.makefile("r").read().removeprefix("# ")
-                                    )
+                                    io.StringIO(s.makefile("r").read().removeprefix("# "))
                                 )
-                                if r["pxname"] == "socrat_api"
-                                and r["svname"] != "BACKEND"
+                                if r["pxname"] == "socrat_api" and r["svname"] != "BACKEND"
                             ]
                             if (
                                 shadow
                                 and sorted(r["svname"] for r in rows) == sorted(SLOTS)
                                 and all(
-                                    r["status"] == "DOWN"
-                                    and r["check_status"] == "L7RSP"
+                                    r["status"] == "DOWN" and r["check_status"] == "L7RSP"
                                     for r in rows
                                 )
                             ):
                                 raise ValueError("SHADOW_RESPONSE_REJECTED")
-                            if sorted(r["svname"] for r in rows) == sorted(
-                                SLOTS
-                            ) and all(
+                            if sorted(r["svname"] for r in rows) == sorted(SLOTS) and all(
                                 (r["status"], r["check_status"], r["check_code"])
                                 == ("UP", "L7OK", "200")
                                 for r in rows
@@ -310,9 +297,7 @@ def generation(
                             os.link(old, selected)
                         proc.crash_and_wait(deny=True)
                         try:
-                            with socket.create_connection(
-                                ("127.0.0.1", port), timeout=2
-                            ):
+                            with socket.create_connection(("127.0.0.1", port), timeout=2):
                                 raise ValueError("REJECTED_START_OPENED_LISTENER")
                         except ConnectionRefusedError:
                             pass
@@ -358,8 +343,7 @@ def observe(
     old = root / "trial-previous.pem"
     old_leaf = hashlib.sha256(
         ssl.PEM_cert_to_DER_cert(
-            old.read_text().split("-----END CERTIFICATE-----")[0]
-            + "-----END CERTIFICATE-----"
+            old.read_text().split("-----END CERTIFICATE-----")[0] + "-----END CERTIFICATE-----"
         )
     ).hexdigest()
     if old_leaf == leaf:
@@ -376,9 +360,7 @@ def observe(
         ):
 
             def ping(stream=held):
-                stream.sendall(
-                    b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n"
-                )
+                stream.sendall(b"GET /readyz HTTP/1.1\r\nHost: api.socrat.alchemmist.xyz\r\n\r\n")
                 reply = http.client.HTTPResponse(stream)
                 reply.begin()
                 if reply.status != 200 or reply.read() != b"ok":
@@ -401,9 +383,7 @@ def observe(
                 ping()
                 with (
                     socket.create_connection(("127.0.0.1", 26443), timeout=4) as fresh,
-                    ctx.wrap_socket(
-                        fresh, server_hostname="api.socrat.alchemmist.xyz"
-                    ) as new,
+                    ctx.wrap_socket(fresh, server_hostname="api.socrat.alchemmist.xyz") as new,
                 ):
                     ping(new)
                 if first.poll() is not None:
@@ -426,9 +406,7 @@ def observe(
                         pass
                     # The draining predecessor is not a listener. Rebind the same port
                     # with the prior leaf, requiring fresh attestation before recovery.
-                    with generation(
-                        root, old_leaf, secrets.token_hex(16), bundle=old.name
-                    ):
+                    with generation(root, old_leaf, secrets.token_hex(16), bundle=old.name):
                         ping()
                         held.close()
                         first.wait(timeout=8)

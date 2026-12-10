@@ -37,10 +37,7 @@ def recover(root, region, pair=None):
         current = hashlib.sha256(active.read_bytes()).hexdigest()
         if pair is not None:
             rejected, selected = pair
-            if (
-                not all(re.fullmatch("[a-f0-9]{64}", v) for v in pair)
-                or rejected == selected
-            ):
+            if not all(re.fullmatch("[a-f0-9]{64}", v) for v in pair) or rejected == selected:
                 raise ValueError("INVALID_RECOVERY_PAIR")
             record = {"region": region, "rejected": rejected, "selected": selected}
             if not os.path.lexists(pin):
@@ -69,9 +66,7 @@ def recover(root, region, pair=None):
         if mode not in ("accepted", "recovery"):
             raise ValueError("UNKNOWN_SELECTION_MODE")
         prior = root / (
-            f"accepted-{selected}.pem"
-            if mode == "accepted"
-            else f"previous-{selected}.pem"
+            f"accepted-{selected}.pem" if mode == "accepted" else f"previous-{selected}.pem"
         )
         private(prior)
         if hashlib.sha256(prior.read_bytes()).hexdigest() != selected:

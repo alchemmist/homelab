@@ -28,15 +28,10 @@ def collect(directory, region, bundle):
         timeout=4,
     ).splitlines()
     values = dict(line.split("=", 1) for line in fields)
-    if (
-        region not in REGIONS
-        or values.get("subject") != f"CN=socrat-api-readyz-{region}"
-    ):
+    if region not in REGIONS or values.get("subject") != f"CN=socrat-api-readyz-{region}":
         raise ValueError("UNEXPECTED_LEAF_SUBJECT")
     end = ssl.cert_time_to_seconds(values["notAfter"])
-    expiry = (
-        f'socrat_private_api_probe_file_not_after_seconds{{region="{region}"}} {end}'
-    )
+    expiry = f'socrat_private_api_probe_file_not_after_seconds{{region="{region}"}} {end}'
     write_metrics(
         directory,
         "private-api-probe-expiry.prom",

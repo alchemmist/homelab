@@ -23,7 +23,5 @@ def checks(fingerprint: str) -> str:
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "fingerprint", help="SHA-256 of the approved DER leaf, not the PEM bundle"
-    )
+    parser.add_argument("fingerprint", help="SHA-256 of the approved DER leaf, not the PEM bundle")
     print(checks(parser.parse_args().fingerprint))
