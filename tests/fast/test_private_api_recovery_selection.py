@@ -1,6 +1,7 @@
 import hashlib
 
 import pytest
+
 from tools.private_api_dns import recovery_selection as recovery
 from tools.private_api_dns.stage_leaf import stage
 
