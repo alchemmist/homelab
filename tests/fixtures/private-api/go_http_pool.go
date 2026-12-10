@@ -7,6 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -50,6 +51,14 @@ func main() {
 	client := http.Client{Transport: tr, Timeout: 4 * time.Second}
 	in := bufio.NewScanner(os.Stdin)
 	for in.Scan() {
+		if in.Text() == "close-idle" {
+			tr.CloseIdleConnections()
+			fmt.Println("closed-idle")
+			continue
+		}
+		if in.Text() != "get" {
+			os.Exit(5)
+		}
 		var dns, handshake atomic.Int32
 		var reused atomic.Bool
 		trace := httptrace.ClientTrace{DNSStart: func(httptrace.DNSStartInfo) { dns.Add(1) }, TLSHandshakeStart: func() { handshake.Add(1) }, GotConn: func(c httptrace.GotConnInfo) { reused.Store(c.Reused) }}
@@ -59,6 +68,12 @@ func main() {
 		}
 		resp, e := client.Do(req)
 		if e != nil {
+			if errors.Is(e, context.DeadlineExceeded) {
+				if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"error": "deadline", "reused": reused.Load(), "dns": dns.Load(), "tls": handshake.Load()}); err != nil {
+					panic(err)
+				}
+				continue
+			}
 			panic(e)
 		}
 		b, e := io.ReadAll(io.LimitReader(resp.Body, 32))

@@ -1,6 +1,8 @@
 """Check real Go HTTP connection reuse separately from fresh DNS resolution."""
 
 from contextlib import ExitStack
+import argparse
+import re
 import json
 from pathlib import Path
 import secrets
@@ -15,7 +17,7 @@ from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import NAME, SITES
 
 
-def main():
+def main(blackhole=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -136,6 +138,66 @@ def main():
                 flush=True,
             )
 
+        def blocked_handoff(old, site):
+            # Both synthetic responders stay alive. Silently discard packets in
+            # both directions on the old API path, not DNS or the new endpoint.
+            nft(
+                f"add chain {TABLE} loss {{ type filter hook output priority -5; policy accept; }}\nadd rule {TABLE} loss ip daddr {SITES[old]} tcp dport 16443 counter drop\nadd rule {TABLE} loss ip saddr {SITES[old]} tcp sport 16443 counter drop"
+            )
+            for mode, p in clients.items():
+
+                def get():
+                    off = {s: l.stat().st_size for s, l in logs.items()}
+                    start = time.monotonic()
+                    p.stdin.write("get\n")
+                    p.stdin.flush()
+                    r = json.loads(p.stdout.readline())
+                    elapsed = time.monotonic() - start
+                    time.sleep(0.05)
+                    seen = {
+                        s
+                        for s, l in logs.items()
+                        if b"LOOKUP " in l.read_bytes()[off[s] :]
+                    }
+                    return r, elapsed, seen
+
+                timeout = dict(error="deadline", reused=True, dns=0, tls=0)
+                ok = dict(site=site, proto=int(mode[1]), reused=False, dns=1, tls=1)
+                r, elapsed, seen = get()
+                assert r == timeout and not seen and 3.5 <= elapsed < 6, (
+                    r,
+                    elapsed,
+                    seen,
+                )
+                print(
+                    mode,
+                    old,
+                    "pooled GET hit deadline after",
+                    round(elapsed, 2),
+                    "s",
+                    flush=True,
+                )
+                r, elapsed, seen = get()
+                if r == timeout:
+                    assert not seen and 3.5 <= elapsed < 6
+                    print(
+                        mode,
+                        "next GET also timed out; closing only idle fixture connections",
+                        flush=True,
+                    )
+                    p.stdin.write("close-idle\n")
+                    p.stdin.flush()
+                    assert p.stdout.readline().strip() == "closed-idle"
+                    r, elapsed, seen = get()
+                assert r == ok and seen == {site}, (r, seen)
+                print(mode, "fresh DNS + verified TLS reached", site, flush=True)
+            chain = sp.check_output(
+                ["nft", "list", "chain", *TABLE.split(), "loss"], text=True
+            )
+            assert re.search(r"counter packets [1-9]\d* bytes", chain)
+            assert all(p.poll() is None for p in servers.values())
+            nft(f"flush chain {TABLE} loss\ndelete chain {TABLE} loss")
+
         time.sleep(0.5)
         for epoch, site in enumerate(("home", "moscow", "home"), 1):
             tag = secrets.token_hex(8)
@@ -144,6 +206,9 @@ def main():
             if epoch > 1:
                 before = "home" if site == "moscow" else "moscow"
                 request(before, True)
+                if blackhole:
+                    blocked_handoff(before, site)
+                    continue
                 stop(servers[before])
                 time.sleep(0.4)
                 if epoch == 3:
@@ -153,4 +218,6 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--blackhole", action="store_true")
+    main(parser.parse_args().blackhole)
