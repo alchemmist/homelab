@@ -147,9 +147,11 @@ def main(*, blackhole: bool = False, watch: bool = False) -> None:
             )
 
         def blocked_handoff(old: str, site: str) -> None:
-            """Blackhole the old API path and prove the pool cannot reconnect."""
-            # Both synthetic responders stay alive. Silently discard packets in
-            # both directions on the old API path, not DNS or the new endpoint.
+            """Blackhole the old API path and prove the pool cannot reconnect.
+
+            Both synthetic responders stay alive; packets are discarded in both
+            directions on the old API path, not DNS or the new endpoint.
+            """
             nft(
                 f"add chain {TABLE} loss "
                 "{ type filter hook output priority -5; policy accept; }\n"

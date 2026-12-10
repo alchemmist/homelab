@@ -67,7 +67,10 @@ def _pidfd_send_signal(pidfd: int, sig: int) -> None:
 
 
 def run(fault: str, port: int) -> None:
-    """Rehearse one guard-loss fault and require the old A to disappear."""
+    """Rehearse one guard-loss fault and require the old A to disappear.
+
+    The stopped guard is never resumed to make the test pass.
+    """
     ctx = mp.get_context("spawn")
     parent, child = ctx.Pipe()
     p = ctx.Process(target=owner, args=(child, port))
@@ -101,7 +104,6 @@ def run(fault: str, port: int) -> None:
             assert dig(port)
             assert dig(port, tcp=True)
             sleep(max(0, real_deadline - boot_elapsed()))
-            # Never resume the stopped guard to make the test pass.
             assert not dig(port)
             assert not dig(port, tcp=True)
         elif fault == "controller-kill":

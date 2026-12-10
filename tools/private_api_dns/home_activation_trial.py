@@ -318,8 +318,6 @@ def generation(
 
             verify()
             if restart:
-                # Simulate the documented crash boundary: known previous bytes still
-                # canonical despite the newer durable decision. Never edit linked keys.
                 decision = json.loads((root / "recovery-selection.json").read_bytes())
                 old = root / "trial-previous.pem"
                 active = root / "readyz-client.pem"
@@ -384,7 +382,15 @@ def observe(
     reject_shadow: bool = False,
     crash_successor: bool = False,
 ) -> "dict[str, object] | None":
-    """Drive one reload, shadow-rejection or crash-recovery trial over a held stream."""
+    """Drive one reload, shadow-rejection or crash-recovery trial over a held stream.
+
+    The restart path simulates the documented crash boundary: known previous
+    bytes stay canonical despite the newer durable decision, and linked keys
+    are never edited. The predecessor is always our own disposable child after
+    its first successful serving read, never a caller-provided PID. The
+    draining predecessor is not a listener: the same port rebinds with the
+    prior leaf, requiring fresh attestation before recovery.
+    """
     if reject_shadow and crash_successor:
         msg = "ONE_FAULT_PER_TRIAL"
         raise ValueError(msg)
@@ -394,7 +400,6 @@ def observe(
     if not reload_trial:
         with generation(root, leaf, challenge) as (_, proof):
             return proof
-    # The predecessor must be our own child, never a caller-provided PID.
     old = root / "trial-previous.pem"
     old_leaf = hashlib.sha256(
         ssl.PEM_cert_to_DER_cert(
@@ -455,7 +460,6 @@ def observe(
             ):
                 ping()
                 if crash_successor:
-                    # Only this disposable child, after its first successful serving read.
                     successor.kill()
                     successor.wait(timeout=4)
                     ping()
@@ -465,8 +469,6 @@ def observe(
                             raise RuntimeError(msg)
                     except ConnectionRefusedError:
                         pass
-                    # The draining predecessor is not a listener. Rebind the same port
-                    # with the prior leaf, requiring fresh attestation before recovery.
                     with generation(root, old_leaf, secrets.token_hex(16), bundle=old.name):
                         ping()
                         held.close()

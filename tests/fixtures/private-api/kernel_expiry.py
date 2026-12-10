@@ -1,4 +1,9 @@
-"""Disposable Linux network namespace only: packet fence with both userspace guards paused."""
+"""Disposable Linux network namespace only: packet fence with both userspace guards paused.
+
+The positive control runs only inside this isolated namespace: the
+unexpired process answers again when the kernel gate briefly reopens,
+without any SIGCONT.
+"""
 
 import os
 import signal
@@ -117,8 +122,6 @@ add rule inet private_api_trial out tcp sport {PORT} counter drop
         assert not dig(PORT)
         assert not dig(PORT, tcp=True)
         assert Path(f"/proc/{core}/comm").read_text().strip() == "coredns"
-        # Positive control only in this isolated namespace: the unexpired process
-        # answers again when the *kernel* gate briefly reopens, without any SIGCONT.
         nft(f"add element inet private_api_trial allowed {{ {PORT} timeout 3s }}")
         assert dig(PORT)
         assert dig(PORT, tcp=True)

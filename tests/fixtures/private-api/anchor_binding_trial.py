@@ -1,4 +1,8 @@
-"""Exercise and withdraw a single named permission in a fresh trial namespace."""
+"""Exercise and withdraw a single named permission in a fresh trial namespace.
+
+The restart computes its successor patch from the last authorized read —
+a valid fresh read, not a replay of the withdrawn binding.
+"""
 
 import json
 import subprocess as sp
@@ -196,7 +200,6 @@ def main() -> None:
                 binding,
             )
         review(bound=False)
-        # Valid successor patch, built from the last authorized read, not a replay.
         try:
             ConfigMapAnchor(
                 cast("str", cm["name"]), ns, cast("str", cm["uid"]), lambda: accepted, patch

@@ -1,4 +1,10 @@
-"""One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
+"""One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only.
+
+The isolated namespace owns its nonzero conntrack marks, assigned once on
+NAT flow creation and never restamped on an established flow. Old sockets
+held idle through a switch read no queued query or stale reply: nothing is
+mistaken for a fresh result.
+"""
 
 from __future__ import annotations
 
@@ -461,8 +467,6 @@ def main(
                 procs.append(sp.Popen(["coredns", "-conf", cfg]))
             time.sleep(0.5)
             assert all(p.poll() is None for p in procs)
-            # Isolated namespace owns these nonzero conntrack marks. Assign once
-            # on NAT flow creation, never restamp an established flow on selection.
             from itertools import count
 
             epochs = count(1)
@@ -657,8 +661,6 @@ def main(
                             socket.inet_aton(SITES["home"])
                         )
                     elif step == FINAL_STEP:
-                        # Both old sockets were idle throughout Moscow: no queued
-                        # query or pre-switch reply is mistaken for a fresh result.
                         for sock in (held, udp):
                             try:
                                 if sock is held:

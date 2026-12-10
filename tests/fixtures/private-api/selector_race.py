@@ -34,7 +34,11 @@ def race(previous: str, tags: "list[str]") -> int:
 
 
 def race_batches(previous: str, batches: "list[str]") -> int:
-    """Race pre-checked batches through stopped dispensers; one commit wins."""
+    """Race pre-checked batches through stopped dispensers; one commit wins.
+
+    Both prearmed window sets exist afterwards: only the winner's bit may
+    be set in them.
+    """
     for batch in batches:
         sp.run(["nft", "--check", "-f", "-"], input=batch, text=True, check=True, timeout=3)
     with ExitStack() as stack:
@@ -100,7 +104,6 @@ def main() -> None:
                 assert marker(lose) not in sets
                 assert marker(previous) not in sets
                 for tag, expected in ((win, True), (lose, False)):
-                    # Both prearmed window sets exist: only the winner's bit may be set.
                     result = sp.check_output(
                         ["nft", "list", "set", *TABLE.split(), "a_" + tag], text=True
                     )
