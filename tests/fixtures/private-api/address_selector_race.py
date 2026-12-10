@@ -1,0 +1,156 @@
+"""One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
+
+import secrets
+import socket
+import struct
+import subprocess as sp
+import tempfile
+import time
+from pathlib import Path
+
+from kernel_expiry import PORT, dig, nft, require_private_netns
+from late_kernel_vote import TABLE, admission, window
+from renewal_wire import QUESTION
+from selector_cas import create_marker, marker
+from selector_race import race_batches
+
+from tools.private_api_dns.leased_source import corefile
+from tools.private_api_dns.shadow import SITES
+
+ENDS = {"home": "127.0.0.2", "moscow": "127.0.0.3"}
+
+
+def select(old, tag, site, epoch, *, client_port=PORT):
+    if type(epoch) is not int or not 1 <= epoch <= 0xFFFFFFFF:
+        raise ValueError("INVALID_FLOW_EPOCH")
+    lines = [
+        f"delete set {TABLE} {marker(old)}",
+        create_marker(tag),
+        admission(tag),
+        f"flush chain {TABLE} route",
+        f"flush chain {TABLE} out",
+    ]
+    for proto in ("udp", "tcp"):
+        lines.extend(
+            [
+                f"add rule {TABLE} route ip daddr 127.0.0.1 {proto} dport {client_port} ct mark set {epoch} dnat ip to {ENDS[site]}:{PORT}",
+                f"add rule {TABLE} out ct direction reply ct mark {epoch} ct reply ip saddr {ENDS[site]} {proto} sport @w_{tag} {proto} sport @a_{tag} accept",
+                f"add rule {TABLE} out {proto} sport {PORT} drop",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def held_query(s):
+    q = struct.pack("!6H", 171, 256, 1, 0, 0, 0) + QUESTION
+    s.sendall(struct.pack("!H", len(q)) + q)
+
+    def read(n):
+        data = b""
+        while len(data) < n:
+            part = s.recv(n - len(data))
+            if not part:
+                raise EOFError
+            data += part
+        return data
+
+    return read(struct.unpack("!H", read(2))[0])
+
+
+def main():
+    require_private_netns()
+    sp.run(["ip", "link", "set", "lo", "up"], check=True)
+    prev = secrets.token_hex(8)
+    nft(
+        f"add table {TABLE}\nadd chain {TABLE} route {{ type nat hook output priority dstnat; policy accept; }}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}\n"
+        + create_marker(prev)
+        + f"\nadd rule {TABLE} out udp sport {PORT} drop\nadd rule {TABLE} out tcp sport {PORT} drop"
+    )
+    with tempfile.TemporaryDirectory() as work:
+        procs = []
+        counts = dict.fromkeys(ENDS, 0)
+        try:
+            for site, ip in ENDS.items():
+                cfg = Path(work) / site
+                cfg.write_text(
+                    corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
+                )
+                procs.append(sp.Popen(["coredns", "-conf", cfg]))
+            time.sleep(0.5)
+            assert all(p.poll() is None for p in procs)
+            # Isolated namespace owns these nonzero conntrack marks. Assign once
+            # on NAT flow creation, never restamp an established flow on selection.
+            from itertools import count
+
+            epochs = count(1)
+            with (
+                socket.socket(type=socket.SOCK_STREAM) as held,
+                socket.socket(type=socket.SOCK_DGRAM) as udp,
+            ):
+                for step, site in enumerate(("home", "moscow", "home")):
+                    tag = secrets.token_hex(8)
+                    nft(window(tag, 30) + "\n" + select(prev, tag, site, next(epochs)))
+                    prev = tag
+                    assert dig(PORT, expected=SITES[site]) and dig(
+                        PORT, True, expected=SITES[site]
+                    )
+                    if step == 0:
+                        for sock in (held, udp):
+                            sock.settimeout(0.7)
+                            sock.connect(("127.0.0.1", PORT))
+                        assert held_query(held).endswith(
+                            socket.inet_aton(SITES["home"])
+                        )
+                        q = struct.pack("!6H", 81, 256, 1, 0, 0, 0) + QUESTION
+                        udp.send(q)
+                        assert udp.recv(512).endswith(socket.inet_aton(SITES["home"]))
+                    elif step == 2:
+                        # Both old sockets were idle throughout Moscow: no queued
+                        # query or pre-switch reply is mistaken for a fresh result.
+                        for sock in (held, udp):
+                            try:
+                                if sock is held:
+                                    held_query(sock)
+                                else:
+                                    udp.send(q)
+                                    udp.recv(512)
+                            except (TimeoutError, EOFError, ConnectionError):
+                                pass
+                            else:
+                                raise RuntimeError("OLD_HOME_FLOW_REVIVED")
+            print(
+                "Home -> Moscow -> Home: old TCP and UDP flows denied on return; fresh flows served Home",
+                flush=True,
+            )
+            for _ in range(12):
+                tags = [secrets.token_hex(8) for _ in ENDS]
+                nft("\n".join(window(t, 30) for t in tags))
+                i = race_batches(
+                    prev,
+                    [
+                        select(prev, t, s, next(epochs))
+                        for t, s in zip(tags, ENDS, strict=True)
+                    ],
+                )
+                win = list(ENDS)[i]
+                counts[win] += 1
+                prev = tags[i]
+                assert dig(PORT, expected=SITES[win]) and dig(
+                    PORT, True, expected=SITES[win]
+                )
+                assert marker(tags[1 - i]) not in sp.check_output(
+                    ["nft", "list", "sets", *TABLE.split()], text=True
+                )
+            print(
+                "winning addresses on fresh UDP/TCP after selector races:",
+                counts,
+                flush=True,
+            )
+        finally:
+            for p in procs:
+                p.terminate()
+                p.wait(timeout=4)
+
+
+if __name__ == "__main__":
+    main()

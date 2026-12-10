@@ -1,7 +1,11 @@
-import json, os, subprocess, sys
+import json
+import subprocess
+import sys
 from pathlib import Path
+
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
 from tools.private_api_dns.fenced_owner import FencedOwner, initialize
 from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_statement import statement

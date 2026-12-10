@@ -1,5 +1,7 @@
 import subprocess
+
 import pytest
+
 from tools.private_api_dns.leaf_metrics import collect
 
 
