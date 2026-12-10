@@ -711,3 +711,7 @@ The anchored pilot owner now checks the candidate generation again after success
 ### Publication boundary against a real temporary anchor
 
 `anchor_publication_trial.py` created one generated-name ConfigMap in Socrat/default. With a matching UID-bound generation 83, a fixture-signed Home grant passed the final real API read. In another round the staged reader advanced exactly that anchor 83→84 by CAS on its final TXT; the old grant was refused with `ANCHOR_FLOOR_MISMATCH` and independent readback confirmed 84. UID-preconditioned removal and subsequent absence were verified. The clock, stage answers and witness readiness are fixtures; no real-time drain, DNS serving or regional health claim.
+
+### Final anchor validation through a different API backend
+
+Repeated the disposable publication trial with explicit verified TLS name and Socrat credentials: create/delete through `.1:6443`, UID/RV/generation-tested patch through `.3:6443`, anchor reads including the publication check through `.41:6443` (all `10.250.0.0/24`). Matching 83 passed; the writer reading through `.41` refused Home/83 after the last stage read advanced the anchor via `.3`. Separate reads of all three backends confirmed the same UID and generation 84, then absence after UID-preconditioned cleanup. Direct backend addresses are diagnostic controls, not proposed client endpoints. This is one sampled cross-backend sequence, not independent datastore quorum, DNS failover, or a permanent listener check.

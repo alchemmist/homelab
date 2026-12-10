@@ -13,12 +13,18 @@ from tools.private_api_dns.shadow import SITES
 from tools.private_api_dns.witness_statement import statement
 
 
-def run(*args, body=None):
+BACKENDS = ("10.250.0.1", "10.250.0.3", "10.250.0.41")
+
+
+def run(*args, body=None, backend=BACKENDS[0]):
     return sp.check_output(
         [
             "kubectl",
             "--context",
             "Socrat",
+            f"--server=https://{backend}:6443",
+            "--tls-server-name=api.socrat.alchemmist.xyz",
+            "--insecure-skip-tls-verify=false",
             "-n",
             "default",
             "--request-timeout=6s",
@@ -57,7 +63,9 @@ def main():
             name,
             "default",
             uid,
-            lambda: json.loads(run("get", "cm", name, "-o", "json")),
+            lambda: json.loads(
+                run("get", "cm", name, "-o", "json", backend=BACKENDS[2])
+            ),
             lambda ops: json.loads(
                 run(
                     "patch",
@@ -68,6 +76,7 @@ def main():
                     json.dumps(ops),
                     "-o",
                     "json",
+                    backend=BACKENDS[1],
                 )
             ),
         )
@@ -108,7 +117,12 @@ def main():
                         assert str(exc) == "ANCHOR_FLOOR_MISMATCH"
                     else:
                         raise AssertionError("DISPLACED_GRANT_ACCEPTED")
-                    anchor.check(84)
+                    for backend in BACKENDS:
+                        observed = json.loads(
+                            run("get", "cm", name, "-o", "json", backend=backend)
+                        )
+                        assert observed["metadata"]["uid"] == uid
+                        assert observed["data"] == {"generation": "84"}
             finally:
                 owner.close()
     finally:
@@ -126,7 +140,10 @@ def main():
                 }
             ),
         )
-        assert not run("get", "cm", name, "--ignore-not-found", "-o", "name").strip()
+        for backend in BACKENDS:
+            assert not run(
+                "get", "cm", name, "--ignore-not-found", "-o", "name", backend=backend
+            ).strip()
 
 
 if __name__ == "__main__":
