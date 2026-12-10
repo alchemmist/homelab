@@ -311,6 +311,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The restart-alert delivery rehearsal keeps its one reviewed end-to-end
 # chain in trial() (C901) and prints the parsed receipt (T201).
 "tests/fixtures/private-api/restart_alert_delivery.py" = ["C901", "INP001", "T201"]
+
+# The two-witness listener fixture prints its readiness banner for the
+# offline trial harness before entering the bounded handle_request poll.
+"tests/fixtures/private-api/two_witness_listener.py" = ["INP001", "T201"]
 # The resolver-recovery driver keeps its one reviewed netns rehearsal in
 # main() (C901/PLR0915), prints each observed round as the parsed
 # receipt (T201), and the fixture package layout is reviewed.
