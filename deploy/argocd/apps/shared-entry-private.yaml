@@ -11,7 +11,7 @@ spec:
   source:
     repoURL: https://github.com/alchemmist/homelab.git
     targetRevision: main
-    path: deploy/public-web/shared-candidate
+    path: deploy/public-web/kosm-stage
   destination:
     namespace: public-entry-private
     server: https://kubernetes.default.svc

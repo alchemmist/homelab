@@ -1,0 +1,19 @@
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: kosm-public-dns01
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: {name: kosm-public-acme-account}
+    solvers:
+      - selector:
+          dnsNames: ["*.apps.socrat.alchemmist.xyz"]
+        dns01:
+          rfc2136:
+            nameserver: kosm-acme-dns.kosm-test.svc.cluster.local:53
+            tsigKeyName: kosm-acme-update.
+            tsigAlgorithm: HMACSHA256
+            tsigSecretSecretRef: {name: kosm-acme-update, key: secret}
+...
