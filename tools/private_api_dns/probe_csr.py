@@ -11,12 +11,14 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 REGIONS = ("home", "moscow", "nl")
+MAX_PEM_BYTES = 4096
 
 
-def manifest(region: str, pem: bytes) -> dict:
+def manifest(region: str, pem: bytes) -> "dict[str, object]":
     """Accept only a signed P-256 request with the regional CN and no extensions."""
-    if region not in REGIONS or len(pem) > 4096:
-        raise ValueError("Invalid region or request size")
+    if region not in REGIONS or len(pem) > MAX_PEM_BYTES:
+        msg = "Invalid region or request size"
+        raise ValueError(msg)
     req = x509.load_pem_x509_csr(pem)
     cn = f"socrat-api-readyz-{region}"
     pub = req.public_key()
@@ -28,7 +30,8 @@ def manifest(region: str, pem: bytes) -> dict:
         and isinstance(pub.curve, ec.SECP256R1)
         and isinstance(req.signature_hash_algorithm, hashes.SHA256)
     ):
-        raise ValueError("Unexpected readiness CSR identity, key or extensions")
+        msg = "Unexpected readiness CSR identity, key or extensions"
+        raise ValueError(msg)
     return {
         "apiVersion": "certificates.k8s.io/v1",
         "kind": "CertificateSigningRequest",
