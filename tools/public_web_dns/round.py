@@ -13,6 +13,7 @@ SITES = {"home": "109.173.40.247", "moscow": "91.189.82.238", "nl": "109.120.141
 
 
 def choose(owner: str) -> tuple[str, str | None]:
+    """Choose the first entrance that currently admits this zone writer."""
     host = "alchemmist.xyz" if owner == "@" else owner + ".alchemmist.xyz"
     for site, ip in SITES.items():
         if check(host, ip) == "matched":
