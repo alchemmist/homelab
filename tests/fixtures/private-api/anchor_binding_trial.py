@@ -1,6 +1,9 @@
 """Exercise and withdraw a single named permission in a fresh trial namespace."""
 
+import argparse
+import base64
 import json
+import os
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -50,7 +53,90 @@ def delete(path, receipt):
     )
 
 
+def token_client(work, ns, name):
+    sa = create(
+        {
+            "apiVersion": "v1",
+            "kind": "ServiceAccount",
+            "metadata": {"name": name, "namespace": ns},
+            "automountServiceAccountToken": False,
+        }
+    )
+    ca = sp.check_output(
+        [
+            *CLIENT,
+            "-n",
+            "default",
+            "get",
+            "cm",
+            "kube-root-ca.crt",
+            "-o",
+            r"jsonpath={.data.ca\.crt}",
+        ],
+        timeout=9,
+    )
+    token = sp.check_output(
+        [*CLIENT, "-n", ns, "create", "token", name, "--duration=10m"],
+        text=True,
+        timeout=9,
+    ).strip()
+    config = Path(work) / "kubeconfig"
+    with open(
+        config, "x", opener=lambda path, flags: os.open(path, flags, 0o600)
+    ) as stream:
+        json.dump(
+            {
+                "apiVersion": "v1",
+                "kind": "Config",
+                "clusters": [
+                    {
+                        "name": "trial",
+                        "cluster": {
+                            "server": "https://10.250.0.1:6443",
+                            "tls-server-name": "api.socrat.alchemmist.xyz",
+                            "certificate-authority-data": base64.b64encode(ca).decode(),
+                        },
+                    }
+                ],
+                "users": [{"name": "writer", "user": {"token": token}}],
+                "contexts": [
+                    {
+                        "name": "trial",
+                        "context": {
+                            "cluster": "trial",
+                            "user": "writer",
+                            "namespace": ns,
+                        },
+                    }
+                ],
+                "current-context": "trial",
+            },
+            stream,
+        )
+    client = ["kubectl", "--kubeconfig", str(config), "--request-timeout=6s"]
+    identity = json.loads(
+        sp.check_output([*client, "auth", "whoami", "-o", "json"], timeout=9)
+    )["status"]["userInfo"]
+    assert (
+        identity["username"] == f"system:serviceaccount:{ns}:{name}"
+        and identity["uid"] == sa["uid"]
+    )
+    return client
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--token",
+        action="store_true",
+        help="use a disposable service account instead of impersonation",
+    )
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as work:
+        trial(work, args.token)
+
+
+def trial(work, use_token):
     role = yaml.safe_load(
         Path(__file__).with_name("anchor-writer").joinpath("role.yaml").read_text()
     )
@@ -75,6 +161,9 @@ def main():
             "--as-group=system:serviceaccounts",
             f"--as-group=system:serviceaccounts:{ns}",
         ]
+
+        if use_token:
+            client = token_client(work, ns, name)
 
         def review(bound):
             for verb, obj in [
