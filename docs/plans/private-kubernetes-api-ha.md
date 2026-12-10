@@ -655,3 +655,7 @@ On Home in a single-ID loopback netns, the withdrawal writer generated its own t
 ### Withdrawal intent presented in another network namespace
 
 Trial receipts now include Linux boot ID and the socket network-namespace cookie. In a second loopback-only netns nested inside the disposable Home trial we created the same table and copied the exact target owner marker. The observer rejected the original intent with `INTENT_NAMESPACE_MISMATCH`; in the original namespace a fresh observer confirmed it and signed Home/85 recovery still passed. No rules on host interfaces. This is a namespace substitution control, not a host reboot, VM snapshot rollback, intent forgery defense, or reconstruction from a lost journal.
+
+### Withdrawal observation with unusable intent evidence
+
+In the isolated Home trial, a fresh process in the correct netns with the actual withdrawal already applied saw three separate faulty journal views: missing withdrawal slot, truncated JSON, and a valid pending-selection record placed at the withdrawal path. The observer failed before querying the kernel in each case and neither created nor rewrote a slot. Records now carry the operation kind in addition to namespace identity. The intact journal positive control recovered Home/85; the opposite commit order also passed. This tests refusal, not reconstruction after actual storage loss, tamper-resistant storage, or permission to adopt a kernel marker.
