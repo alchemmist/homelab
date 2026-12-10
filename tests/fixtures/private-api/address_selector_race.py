@@ -1,11 +1,13 @@
 """One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
 
+import errno
 import json
 import multiprocessing as mp
 import os
-import signal
 import secrets
+import signal
 import socket
+import stat
 import struct
 import subprocess as sp
 import tempfile
@@ -22,7 +24,7 @@ from selector_race import race_batches
 
 from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
-from tools.private_api_dns.shadow import SITES
+from tools.private_api_dns.shadow import NAME, SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
 from tools.private_api_dns.witness_round import WitnessRound, statement
 
@@ -86,7 +88,7 @@ def start_bound_round(previous, directory, epoch, generation, pins, clock, apply
 def signed_step(
     site, step, previous, directory, keys, link, before, delayed, single=False
 ):
-    """Disposable child manager, with synthetic regional signers and stage adapter."""
+    """Disposable child manager, with synthetic regional signers and real loopback stage readback."""
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
     generation = 83 + step
     if step:
@@ -96,30 +98,66 @@ def signed_step(
             pass
         else:
             raise RuntimeError("PREDECESSOR_MARK_REUSED")
-    nonce, record, finish = start_bound_round(
-        previous, directory, generation, generation, pins, time.monotonic, nft
-    )
-    ready = {s: s == site for s in SITES}
-    for witness in ("home",) if single else ("home", "moscow"):
-        record(
-            witness,
-            ready,
-            keys[witness].sign(statement(witness, generation, nonce, ready)),
+
+    def challenge():
+        nonce, record, finish = start_bound_round(
+            previous, directory, generation, generation, pins, time.monotonic, nft
+        )
+        ready = {s: s == site for s in SITES}
+        for witness in ("home",) if single else ("home", "moscow"):
+            record(
+                witness,
+                ready,
+                keys[witness].sign(statement(witness, generation, nonce, ready)),
+            )
+
+        return finish
+
+    finish = challenge()
+
+    def readback(port, kind):
+        return tuple(
+            sp.check_output(
+                ["./stage_readback", str(port), kind], text=True, timeout=2
+            ).splitlines()
         )
 
-    def stage(_, kind):
-        return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
+    stage_port = PORT + step + 1
+    try:
+        finish(PORT + (step + 1) % 3 + 1, readback)
+    except ValueError as exc:
+        if str(exc) != "STAGE_GENERATION_MISMATCH":
+            raise
+    else:
+        raise AssertionError("WRONG_STAGE_GENERATION_ADMITTED")
 
+    try:
+        finish(stage_port, readback)
+    except ValueError as exc:
+        if str(exc) != "ROUND_CLOSED_OR_EXPIRED":
+            raise
+    else:
+        raise AssertionError("FAILED_STAGE_NONCE_REUSED")
+    finish = challenge()
     if single:
         try:
-            finish(PORT, stage)
+            finish(stage_port, readback)
         except ValueError as exc:
             if str(exc) != "NO_STAGED_QUORUM":
                 raise
             link.send("no-quorum")
             return
         raise RuntimeError("SINGLE_WITNESS_ADMITTED")
-    batch = finish(PORT, stage)
+    try:
+        finish(stage_port + 3, readback)
+    except ValueError as exc:
+        if str(exc) != "NO_STAGED_QUORUM":
+            raise
+    else:
+        raise AssertionError("WRONG_STAGE_ADDRESS_ADMITTED")
+    assert not (directory / f"mark-{generation:08x}").exists()
+    finish = challenge()
+    batch = finish(stage_port, readback)
     target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
     if step == 1:
         persist_intent(directory, "pending", previous, target)
@@ -155,9 +193,26 @@ def persist_intent(directory, name, previous, target):
         os.close(fd)
 
 
+def read_intent(directory, name):
+    """Never follow a substituted slot, block on a FIFO or parse unbounded input."""
+    if name not in {"pending", "withdrawal"}:
+        raise ValueError("INVALID_INTENT_SLOT")
+    fd = os.open(directory / name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("REGULAR_INTENT_REQUIRED")
+        with os.fdopen(fd, "rb", closefd=False) as inp:
+            raw = inp.read(1025)
+        if len(raw) > 1024:
+            raise ValueError("OVERSIZE_INTENT")
+        return json.loads(raw)
+    finally:
+        os.close(fd)
+
+
 def observe_commit(directory, link, name="pending"):
     """Read one kernel table snapshot, never replay the interrupted transaction."""
-    kind, identity, previous, target = json.loads((directory / name).read_text())
+    kind, identity, previous, target = read_intent(directory, name)
     if kind != name:
         raise ValueError("INTENT_KIND_MISMATCH")
     if identity != namespace_identity():
@@ -185,7 +240,7 @@ def wrong_namespace(directory):
     import sys
 
     assert {name for _, name in socket.if_nameindex()} == {"lo"}
-    _, identity, _, target = json.loads((directory / "withdrawal").read_text())
+    _, identity, _, target = read_intent(directory, "withdrawal")
     assert identity != namespace_identity()
     nft(f"add table {TABLE}\n" + create_marker(target))
     try:
@@ -217,6 +272,30 @@ def unavailable_journal(directory):
             else:
                 raise AssertionError("INVALID_JOURNAL_ACCEPTED")
             assert (slot.read_bytes() if slot.exists() else None) == content
+        slot.unlink()
+        slot.symlink_to(directory / "withdrawal")
+        try:
+            observe_commit(view, None, "withdrawal")
+        except OSError as exc:
+            assert exc.errno == errno.ELOOP and slot.is_symlink()
+        else:
+            raise AssertionError("SYMLINK_ACCEPTED")
+        slot.unlink()
+        os.mkfifo(slot, 0o600)
+        try:
+            observe_commit(view, None, "withdrawal")
+        except ValueError as exc:
+            assert str(exc) == "REGULAR_INTENT_REQUIRED" and slot.is_fifo()
+        else:
+            raise AssertionError("FIFO_ACCEPTED")
+        slot.unlink()
+        slot.write_bytes((directory / "withdrawal").read_bytes() + b" " * 1024)
+        try:
+            observe_commit(view, None, "withdrawal")
+        except ValueError as exc:
+            assert str(exc) == "OVERSIZE_INTENT"
+        else:
+            raise AssertionError("OVERSIZE_INTENT_ACCEPTED")
 
 
 def withdrawal_batch(previous, target):
@@ -270,9 +349,22 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
         try:
             for site, ip in ENDS.items():
                 cfg = Path(work) / site
-                cfg.write_text(
-                    corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
-                )
+                config = corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
+                if signed:
+                    for step, staged in enumerate(("home", "moscow", "home")):
+                        stage_port = PORT + step + 1 + (0 if staged == site else 3)
+                        config += f'''{NAME}:{stage_port} {{
+ bind 127.0.0.1
+ hosts {{
+ {SITES[site]} {NAME}
+ fallthrough
+ }}
+ template IN TXT {{
+ answer "{NAME}. 0 IN TXT \\"{83 + step}\\""
+ }}
+}}
+'''
+                cfg.write_text(config)
                 procs.append(sp.Popen(["coredns", "-conf", cfg]))
             time.sleep(0.5)
             assert all(p.poll() is None for p in procs)

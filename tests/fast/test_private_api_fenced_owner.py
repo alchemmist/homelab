@@ -1,7 +1,10 @@
+import gc
 import json
+import multiprocessing as mp
 import subprocess
 import sys
 from pathlib import Path
+from weakref import ref
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -129,3 +132,229 @@ def test_failed_restart_never_reinitializes(tmp_path, fault):
     assert (p.read_bytes() if p.exists() else None) == before
     if fault == "symlink":
         assert p.is_symlink()
+
+
+@pytest.mark.parametrize("release_at", [1, 2, 3])
+def test_release_during_stage_cannot_acknowledge_commit(tmp_path, release_at):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    first = FencedOwner(root, pins)
+    successor = []
+
+    def start(owner, generation, site):
+        nonce = owner.begin(generation)
+        ready = {s: s == site for s in SITES}
+        for w in ("home", "moscow"):
+            owner.record(
+                nonce, w, ready, keys[w].sign(statement(w, generation, nonce, ready))
+            )
+        return nonce
+
+    seen = []
+
+    def stage(_, kind):
+        seen.append(kind)
+        if len(seen) == release_at:
+            first.close()
+            second = FencedOwner(root, pins)
+            successor.append(second)
+            assert second.commit(
+                start(second, 84, "moscow"),
+                0,
+                lambda _, t: ('"84"',) if t == "TXT" else (SITES["moscow"],),
+            )
+        return ('"83"',) if kind == "TXT" else (SITES["home"],)
+
+    try:
+        with pytest.raises(ValueError, match="OWNER_CLOSED"):
+            first.commit(start(first, 83, "home"), 0, stage)
+        assert len(seen) == release_at
+        assert successor[0].current().site == "moscow"
+    finally:
+        first.close()
+        for owner in successor:
+            owner.close()
+
+
+def test_fork_cannot_use_inherited_lock_or_grant(tmp_path):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    owner = FencedOwner(root, pins)
+    nonce = owner.begin(83)
+    ready = {s: s == "home" for s in SITES}
+    for w in ("home", "moscow"):
+        owner.record(nonce, w, ready, keys[w].sign(statement(w, 83, nonce, ready)))
+    assert owner.commit(
+        nonce, 0, lambda _, kind: ('"83"',) if kind == "TXT" else (SITES["home"],)
+    )
+    pending = owner.begin(83)
+    floor = (root / "floor").read_bytes()
+
+    def inherited():
+        for action in (
+            owner.current,
+            lambda: owner.begin(84),
+            lambda: owner.record(pending, "home", ready, b""),
+            lambda: owner.commit(pending, 0, lambda *_: pytest.fail("unexpected read")),
+        ):
+            with pytest.raises(ValueError, match="OWNER_PROCESS_CHANGED"):
+                action()
+        owner.close()
+        with pytest.raises(BlockingIOError):
+            FencedOwner(root, pins)
+
+    child = mp.get_context("fork").Process(target=inherited)
+    try:
+        child.start()
+        child.join(5)
+        assert child.exitcode == 0
+        assert (root / "floor").read_bytes() == floor
+        assert owner.current().site == "home"
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+        owner.close()
+    second = FencedOwner(root, pins)
+    try:
+        assert second.current() is None
+        assert second.begin(84)
+    finally:
+        second.close()
+
+
+def test_idle_fork_does_not_delay_takeover(tmp_path):
+    root = tmp_path / "owner"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    owner = FencedOwner(root, pins)
+    owner.begin(83)
+    ctx = mp.get_context("fork")
+    ready, release = ctx.Event(), ctx.Event()
+
+    def idle():
+        ready.set()
+        assert release.wait(8)
+
+    child = ctx.Process(target=idle)
+    try:
+        child.start()
+        assert ready.wait(3)
+        with pytest.raises(BlockingIOError):
+            FencedOwner(root, pins)
+        owner.close()
+        successor = FencedOwner(root, pins)
+        try:
+            assert child.is_alive() and successor.current() is None
+            with pytest.raises(ValueError, match="STALE"):
+                successor.begin(83)
+            assert successor.begin(84)
+        finally:
+            successor.close()
+    finally:
+        release.set()
+        child.join(4)
+        if child.is_alive():
+            child.kill()
+            child.join()
+        owner.close()
+    assert child.exitcode == 0
+
+
+@pytest.mark.parametrize("explicit_close", [False, True])
+def test_collected_owner_releases_only_its_own_descriptor(tmp_path, explicit_close):
+    root = tmp_path / "owner"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins)
+    first.begin(83)
+    previous = ref(first)
+    second = None
+    try:
+        if explicit_close:
+            first.close()
+            second = FencedOwner(root, pins)
+        del first
+        gc.collect()
+        assert previous() is None
+        if second is None:
+            second = FencedOwner(root, pins)
+        with pytest.raises(BlockingIOError):
+            FencedOwner(root, pins)
+        assert second.current() is None
+        with pytest.raises(ValueError, match="STALE"):
+            second.begin(83)
+        assert second.begin(84)
+    finally:
+        if second is not None:
+            second.close()
+
+
+def test_floor_replace_cannot_cross_directory_swap(tmp_path, monkeypatch):
+    import os
+
+    root = tmp_path / "owner"
+    moved = tmp_path / "displaced"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins)
+    first.begin(83)
+    replace = os.replace
+    original = (root / "floor").read_bytes()
+    replacement = []
+
+    def swap(src, dst, **kwargs):
+        root.rename(moved)
+        initialize(root)
+        replacement.append((root / "floor").read_bytes())
+        return replace(src, dst, **kwargs)
+
+    monkeypatch.setattr(os, "replace", swap)
+    with pytest.raises(ValueError, match="OWNER_DIRECTORY_CHANGED"):
+        first.begin(84)
+    assert (root / "floor").read_bytes() == replacement[0]
+    assert (moved / "floor").read_bytes() != original
+    with pytest.raises(ValueError, match="OWNER_CLOSED"):
+        first.current()
+
+
+@pytest.mark.parametrize("during_read", [False, True])
+def test_live_floor_rollback_is_not_repaired(tmp_path, during_read):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    owner = FencedOwner(root, pins)
+    owner.begin(83)
+    floor = root / "floor"
+    old = floor.read_bytes()
+    nonce = owner.begin(84)
+    ready = {s: s == "moscow" for s in SITES}
+    for w in ("home", "moscow"):
+        owner.record(nonce, w, ready, keys[w].sign(statement(w, 84, nonce, ready)))
+
+    def read(_, kind):
+        if kind == "A":
+            floor.write_bytes(old)
+            return (SITES["moscow"],)
+        return ('"84"',)
+
+    with pytest.raises(ValueError, match="LOCAL_FLOOR_DRIFT"):
+        if during_read:
+            owner.commit(nonce, 0, read)
+        else:
+            floor.write_bytes(old)
+            owner.begin(85)
+    assert floor.read_bytes() == old
+    with pytest.raises(ValueError, match="OWNER_CLOSED"):
+        owner.current()
