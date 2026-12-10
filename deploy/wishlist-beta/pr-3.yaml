@@ -1,0 +1,10 @@
+apiVersion: platform.kosm.io/v1alpha1
+kind: KosmService
+metadata:
+  name: wishlist-pr-3
+  namespace: wishlist-beta
+  annotations:
+    wishlist.alchemmist.xyz/head-sha: c0d1281c12c4bb530e97bf00d21f5d238b2b92ad
+spec:
+  image: harbor.socrat.alchemmist.xyz/wishlist-beta/wishlist-pr-3@sha256:b5849d764ceb3b0e06a9fd486bd1eeade09954ee9e160f1a7ddb81fee0dfe49d
+  port: 8000
