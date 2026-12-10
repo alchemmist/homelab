@@ -1,8 +1,10 @@
+import gc
 import json
 import multiprocessing as mp
 import subprocess
 import sys
 from pathlib import Path
+from weakref import ref
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -263,3 +265,34 @@ def test_idle_fork_does_not_delay_takeover(tmp_path):
             child.join()
         owner.close()
     assert child.exitcode == 0
+
+
+@pytest.mark.parametrize("explicit_close", [False, True])
+def test_collected_owner_releases_only_its_own_descriptor(tmp_path, explicit_close):
+    root = tmp_path / "owner"
+    initialize(root)
+    pins = {
+        w: Ed25519PrivateKey.generate().public_key().public_bytes_raw() for w in SITES
+    }
+    first = FencedOwner(root, pins)
+    first.begin(83)
+    previous = ref(first)
+    second = None
+    try:
+        if explicit_close:
+            first.close()
+            second = FencedOwner(root, pins)
+        del first
+        gc.collect()
+        assert previous() is None
+        if second is None:
+            second = FencedOwner(root, pins)
+        with pytest.raises(BlockingIOError):
+            FencedOwner(root, pins)
+        assert second.current() is None
+        with pytest.raises(ValueError, match="STALE"):
+            second.begin(83)
+        assert second.begin(84)
+    finally:
+        if second is not None:
+            second.close()

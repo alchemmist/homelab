@@ -8,7 +8,7 @@ from pathlib import Path
 import stat
 import tempfile
 import time
-from weakref import WeakSet
+from weakref import WeakSet, finalize
 
 from .lease_clock import boot_elapsed
 from .renewal_owner import RenewalOwner
@@ -73,6 +73,11 @@ class FencedOwner:
         self._pid = os.getpid()
         self._fd = os.open(root, os.O_NOFOLLOW | os.O_RDONLY | os.O_DIRECTORY)
         try:
+            self._release_fd = finalize(self, os.close, self._fd)
+        except BaseException:
+            os.close(self._fd)
+            raise
+        try:
             _open_owners.add(self)
             info = os.fstat(self._fd)
             if info.st_uid != os.getuid() or info.st_mode & 0o077:
@@ -104,7 +109,7 @@ class FencedOwner:
 
     def close(self):
         if self._fd is not None:
-            os.close(self._fd)
+            self._release_fd()
             self._fd = None
             _open_owners.discard(self)
 
