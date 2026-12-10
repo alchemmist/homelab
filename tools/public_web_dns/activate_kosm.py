@@ -126,6 +126,10 @@ def configure_challenge(ansible_env, inventory):
     for node, address in WRITERS.items():
         print(f"Configure the ACME challenge on {node}", flush=True)
         for transport in ("+notcp", "+tcp"):
+            if not has_soa(query(address, PARENT, "SOA", transport), PARENT):
+                raise RuntimeError(
+                    f"Existing DNS at {address} failed its preflight over {transport}"
+                )
             remote_soa(
                 node,
                 inventory["public_dns_kosm_challenge_service_ip"],
@@ -133,10 +137,6 @@ def configure_challenge(ansible_env, inventory):
                 transport,
                 ansible_env,
             )
-            if not has_soa(query(address, PARENT, "SOA", transport), PARENT):
-                raise RuntimeError(
-                    f"Existing DNS at {address} failed its preflight over {transport}"
-                )
 
         run(
             "ansible-playbook",
