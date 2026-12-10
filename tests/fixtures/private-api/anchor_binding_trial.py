@@ -4,15 +4,15 @@ import argparse
 import base64
 import json
 import os
-from pathlib import Path
 import subprocess as sp
 import tempfile
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import yaml
 
 from tools.private_api_dns.generation_anchor import ConfigMapAnchor
-
 
 CLIENT = [
     "kubectl",
@@ -272,8 +272,11 @@ def trial(work, use_token):
                 client, _ = token_client(work, ns, name, sa, "second")
                 anchor.check(1)
                 delete(f"/api/v1/namespaces/{ns}/secrets/{marker['name']}", marker)
-                for ip in ("10.250.0.1", "10.250.0.3", "10.250.0.41"):
-                    deadline = time.monotonic() + 120
+                started = time.monotonic()
+
+                def observe(ip):
+                    last_ok = None
+                    deadline = started + 120
                     while True:
                         response = sp.run(
                             [
@@ -295,7 +298,12 @@ def trial(work, use_token):
                                 "provide credentials",
                             )
                         ):
-                            break
+                            denied = time.monotonic() - started
+                            fresh = get([*client, f"--server=https://{ip}:6443"])
+                            assert fresh["metadata"]["uid"] == cm["uid"] and fresh[
+                                "data"
+                            ] == {"generation": "1"}
+                            return ip, last_ok, round(denied, 2)
                         if response.returncode != 0 or time.monotonic() >= deadline:
                             raise RuntimeError(
                                 f"RETIRED_TOKEN_NOT_EXPLICITLY_UNAUTHENTICATED: {ip} rc={response.returncode}"
@@ -303,10 +311,20 @@ def trial(work, use_token):
                         assert (
                             json.loads(response.stdout)["metadata"]["uid"] == cm["uid"]
                         )
+                        last_ok = round(time.monotonic() - started, 2)
                         time.sleep(2)
-                anchor.check(1)
+
+                with ThreadPoolExecutor(max_workers=3) as pool:
+                    for ip, last_ok, denied in pool.map(
+                        observe, ("10.250.0.1", "10.250.0.3", "10.250.0.41")
+                    ):
+                        print(
+                            f"{ip}: retired last success={last_ok}, first denial={denied}s after DELETE response; successor read OK"
+                        )
+                anchor.advance(1, 2)
+            generation = 2 if use_token else 1
             accepted = get(client)
-            anchor.check(1)
+            anchor.check(generation)
         finally:
             delete(
                 f"/apis/rbac.authorization.k8s.io/v1/namespaces/{ns}/rolebindings/{name}",
@@ -335,8 +353,16 @@ def trial(work, use_token):
                         "path": "/metadata/resourceVersion",
                         "value": accepted["metadata"]["resourceVersion"],
                     },
-                    {"op": "test", "path": "/data/generation", "value": "1"},
-                    {"op": "replace", "path": "/data/generation", "value": "2"},
+                    {
+                        "op": "test",
+                        "path": "/data/generation",
+                        "value": str(generation),
+                    },
+                    {
+                        "op": "replace",
+                        "path": "/data/generation",
+                        "value": str(generation + 1),
+                    },
                 ]
                 reply = sp.check_output(
                     [
@@ -375,7 +401,7 @@ def trial(work, use_token):
                 proxy.wait(timeout=5)
         final = get([*CLIENT, "-n", ns])
         assert final["metadata"]["uid"] == cm["uid"] and final["data"] == {
-            "generation": "1"
+            "generation": str(generation)
         }
         assert (
             final["metadata"]["resourceVersion"]
