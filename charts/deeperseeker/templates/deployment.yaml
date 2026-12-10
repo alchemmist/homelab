@@ -102,6 +102,13 @@ spec:
           imagePullPolicy: IfNotPresent
           command: [/app/bin/xray-linux-amd64]
           args: [run, -c, /vpn-runtime/client.json]
+          livenessProbe:
+            exec:
+              command: [python3, -c, "import socket; socket.create_connection(('127.0.0.1',1080),2).close()"]
+            initialDelaySeconds: 30
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
           securityContext:
             runAsUser: 1000
             runAsGroup: 1000
