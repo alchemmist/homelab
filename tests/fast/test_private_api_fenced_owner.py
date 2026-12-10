@@ -326,3 +326,35 @@ def test_floor_replace_cannot_cross_directory_swap(tmp_path, monkeypatch):
     assert (moved / "floor").read_bytes() != original
     with pytest.raises(ValueError, match="OWNER_CLOSED"):
         first.current()
+
+
+@pytest.mark.parametrize("during_read", [False, True])
+def test_live_floor_rollback_is_not_repaired(tmp_path, during_read):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    owner = FencedOwner(root, pins)
+    owner.begin(83)
+    floor = root / "floor"
+    old = floor.read_bytes()
+    nonce = owner.begin(84)
+    ready = {s: s == "moscow" for s in SITES}
+    for w in ("home", "moscow"):
+        owner.record(nonce, w, ready, keys[w].sign(statement(w, 84, nonce, ready)))
+
+    def read(_, kind):
+        if kind == "A":
+            floor.write_bytes(old)
+            return (SITES["moscow"],)
+        return ('"84"',)
+
+    with pytest.raises(ValueError, match="LOCAL_FLOOR_DRIFT"):
+        if during_read:
+            owner.commit(nonce, 0, read)
+        else:
+            floor.write_bytes(old)
+            owner.begin(85)
+    assert floor.read_bytes() == old
+    with pytest.raises(ValueError, match="OWNER_CLOSED"):
+        owner.current()
