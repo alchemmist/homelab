@@ -1,5 +1,6 @@
 """One disposable Socrat ConfigMap; no DNS listeners or real witness identities."""
 
+import argparse
 import json
 import multiprocessing as mp
 import os
@@ -292,7 +293,18 @@ def durable_unannounced_round(anchor, pins, keys):
             owner.close()
 
 
+def terminate(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--cancel-control",
+        action="store_true",
+        help="wait for SIGTERM after create receipt, without starting writers",
+    )
+    args = parser.parse_args()
     obj = json.loads(
         run(
             "create",
@@ -314,7 +326,13 @@ def main():
         )
     )
     name, uid = (obj["metadata"][field] for field in ("name", "uid"))
+    prior = signal.getsignal(signal.SIGTERM)
     try:
+        signal.signal(signal.SIGTERM, terminate)
+        if args.cancel_control:
+            print(f"Awaiting SIGTERM: {name} {uid}", flush=True)
+            time.sleep(20)
+            raise TimeoutError("NO_CONTROL_SIGNAL")
         anchor = ConfigMapAnchor(
             name,
             "default",
@@ -399,6 +417,7 @@ def main():
             finally:
                 owner.close()
     finally:
+        signal.signal(signal.SIGTERM, prior)
         run(
             "delete",
             "--raw",
