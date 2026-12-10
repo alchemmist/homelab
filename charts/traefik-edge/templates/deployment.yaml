@@ -62,6 +62,11 @@ spec:
 {{- end }}
             - --entrypoints.websecure.proxyprotocol.trustedips=127.0.0.1/32
 {{- end }}
+{{- if .Values.vpnWishlistRootTrial }}
+{{- if not (and .Values.nlLoopback.enabled .Values.warmReturnGate (eq .Values.nodeName "socrat-2")) }}{{ fail "Wishlist VPN trial requires gated NL file provider" }}{{- end }}
+            - --entrypoints.vpn-wishlist.address=127.0.0.1:19448/tcp
+            - --entrypoints.vpn-wishlist.asdefault=false
+{{- end }}
             - --entrypoints.websecure.http.tls=true
             - --entrypoints.websecure.http3=true
             - --entrypoints.websecure.http3.advertisedport={{ .Values.httpsPort }}
