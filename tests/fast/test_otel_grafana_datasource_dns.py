@@ -4,15 +4,20 @@ import base64
 import json
 import runpy
 from pathlib import Path
+from typing import cast
 
 
 def test_mirrored_datasources_verify_service_dns() -> None:
     """Exercise the Secret writer using only synthetic certificate fields."""
     root = Path(__file__).resolve().parents[2]
     mirror = runpy.run_path(str(root / "ansible/scripts/otel-host-credentials.py"))
-    writes = []
+    writes: list[object] = []
 
-    def api(path, payload=None, method=None):
+    def api(
+        path: str,
+        payload: object = None,
+        method: str | None = None,
+    ) -> dict[str, object]:
         if method == "PATCH":
             writes.append(payload)
         if path.endswith("/leaf"):
@@ -27,7 +32,9 @@ def test_mirrored_datasources_verify_service_dns() -> None:
             "targetSecret": "target",
         },
     )
-    sources = json.loads(base64.b64decode(writes[0]["data"]["otel-datasources.yaml"]))
+    first_write = cast("dict[str, object]", writes[0])
+    encoded = cast("str", cast("dict[str, object]", first_write["data"])["otel-datasources.yaml"])
+    sources = json.loads(base64.b64decode(encoded))
     ports = {"loki": 3100, "tempo": 3200}
     assert {d["uid"] for d in sources["datasources"]} == set(ports)
     for d in sources["datasources"]:
@@ -36,5 +43,7 @@ def test_mirrored_datasources_verify_service_dns() -> None:
             d["url"]
             == f"https://otel-{uid}.cattle-monitoring-system.svc.cluster.local:{ports[uid]}"
         )
-        assert d["jsonData"]["tlsAuth"] and d["jsonData"]["tlsAuthWithCACert"]
+        json_data = d["jsonData"]
+        assert json_data["tlsAuth"]
+        assert json_data["tlsAuthWithCACert"]
         assert not d["jsonData"]["tlsSkipVerify"]

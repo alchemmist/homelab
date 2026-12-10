@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 
-def test_plan_is_atomic_and_idempotent(monkeypatch):
+def test_plan_is_atomic_and_idempotent(monkeypatch: "pytest.MonkeyPatch") -> None:
     """Check both states and fail closed between them or on a newer draft."""
     folder = Path(__file__).resolve().parents[2] / "services/spi/integrations/n8n"
     monkeypatch.syspath_prepend(str(folder))
@@ -57,8 +57,11 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
     after["activeVersion"].update(versionId="new", nodes=deepcopy(after["nodes"]))
     requests = runpy.run_path(str(folder / "dns_save_request.py"))
     publish = runpy.run_path(str(folder / "publish_dns.py"))["save"]
-    writes = []
-    gate = lambda: None
+    writes: list[object] = []
+
+    def gate() -> None:
+        return None
+
     assert not publish(w, svc, lambda: w, writes.append, gate, apply=False)["applied"]
     assert not writes
     reads = iter([w, after])
