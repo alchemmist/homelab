@@ -17,7 +17,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
 from renewal_wire import QUESTION
-from selector_cas import create_marker, marker
+from selector_cas import create_marker, held_transaction, marker
 from selector_race import race_batches
 
 from tools.private_api_dns.flow_mark import reserve_mark
@@ -83,7 +83,7 @@ def start_bound_round(previous, directory, epoch, generation, pins, clock, apply
     return round_.nonce, round_.record, finish
 
 
-def signed_step(site, step, previous, directory, keys, link, before):
+def signed_step(site, step, previous, directory, keys, link, before, delayed):
     """Disposable child manager, with synthetic regional signers and stage adapter."""
     pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
     generation = 83 + step
@@ -120,7 +120,9 @@ def signed_step(site, step, previous, directory, keys, link, before):
             os.fsync(fd)
         finally:
             os.close(fd)
-        if before:
+        if delayed:
+            link.send(batch)
+        if before or delayed:
             os.kill(os.getpid(), signal.SIGKILL)
     nft(batch)
     if step == 1:
@@ -165,7 +167,7 @@ def held_query(s):
     return read(struct.unpack("!H", read(2))[0])
 
 
-def main(*, signed=False, before=False):
+def main(*, signed=False, before=False, delayed=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -206,7 +208,16 @@ def main(*, signed=False, before=False):
                             stack.callback(send.close)
                             child = ctx.Process(
                                 target=signed_step,
-                                args=(site, step, prev, Path(work), keys, send, before),
+                                args=(
+                                    site,
+                                    step,
+                                    prev,
+                                    Path(work),
+                                    keys,
+                                    send,
+                                    before,
+                                    delayed,
+                                ),
                             )
                             child.start()
                             child.join(8)
@@ -214,20 +225,38 @@ def main(*, signed=False, before=False):
                                 child.kill()
                                 child.join()
                             if step == 1:
-                                assert (
-                                    child.exitcode == -signal.SIGKILL
-                                    and not recv.poll()
-                                )
-                                child = ctx.Process(
-                                    target=observe_commit, args=(Path(work), send)
-                                )
-                                child.start()
-                                child.join(4)
-                                if child.is_alive():
-                                    child.kill()
-                                    child.join()
-                            assert child.exitcode == 0 and recv.poll(1)
-                            tag = recv.recv()
+                                assert child.exitcode == -signal.SIGKILL
+                                if delayed:
+                                    assert recv.poll(1)
+                                    pending = stack.enter_context(
+                                        held_transaction(recv.recv())
+                                    )
+                                assert not recv.poll()
+
+                                def snapshot():
+                                    observer = ctx.Process(
+                                        target=observe_commit, args=(Path(work), send)
+                                    )
+                                    observer.start()
+                                    observer.join(4)
+                                    if observer.is_alive():
+                                        observer.kill()
+                                        observer.join()
+                                    assert observer.exitcode == 0 and recv.poll(1)
+                                    return recv.recv()
+
+                                if delayed:
+                                    assert snapshot() is None
+                                    assert all(
+                                        dig(PORT, tcp, expected=SITES["home"])
+                                        for tcp in (False, True)
+                                    )
+                                    os.kill(pending.pid, signal.SIGCONT)
+                                    assert pending.wait(timeout=3) == 0
+                                tag = snapshot()
+                            else:
+                                assert child.exitcode == 0 and recv.poll(1)
+                                tag = recv.recv()
                             if step == 1 and before:
                                 assert tag is None
                                 assert (Path(work) / "mark-00000054").is_file()
@@ -315,6 +344,12 @@ if __name__ == "__main__":
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--signed-restart", action="store_true")
-    parser.add_argument("--before-commit", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--before-commit", action="store_true")
+    mode.add_argument("--delayed-commit", action="store_true")
     args = parser.parse_args()
-    main(signed=args.signed_restart or args.before_commit, before=args.before_commit)
+    main(
+        signed=args.signed_restart or args.before_commit or args.delayed_commit,
+        before=args.before_commit,
+        delayed=args.delayed_commit,
+    )
