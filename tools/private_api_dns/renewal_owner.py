@@ -35,11 +35,15 @@ class RenewalOwner:
     def record(self, nonce, witness, ready, signature):
         self._round(nonce).record(witness, ready, signature)
 
-    def commit(self, nonce, stage, query=readback):
+    def commit(self, nonce, stage, query=readback, *, validate=None):
         r = self._round(nonce)
         self._pending = None
         # Failed readback and failed quorum consume this challenge, not the live lease.
         grant = admit_stage(r, stage, query)
+        if grant and validate is not None:
+            validate(grant.generation)
+            if self._clock() >= grant.deadline:
+                raise ValueError("EXPIRED_DURING_VALIDATION")
         if self._latest_nonce != nonce:
             raise ValueError("SUPERSEDED_DURING_READBACK")
         if not grant:
