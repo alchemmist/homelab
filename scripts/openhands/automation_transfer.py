@@ -141,8 +141,8 @@ async def _copy_tables(
                 "where table_schema='public' and table_name=$1 order by ordinal_position",
                 t,
             )
-            names = [r[0] for r in meta]
-            types = [r[1] for r in meta]
+            names = [cast("str", r[0]) for r in meta]
+            types = [cast("str", r[1]) for r in meta]
             sn = {r[1] for r in src.execute("pragma table_info(" + q + ")")}
             if set(names) != sn:
                 raise ValueError(("Column mismatch", t, sn ^ set(names)))
