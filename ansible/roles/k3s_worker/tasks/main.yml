@@ -46,6 +46,14 @@
       k3s_worker_ip in ((k3s_worker_interface.stdout | from_json)[0].addr_info
       | map(attribute='local') | list)
 
+- name: Require an unambiguous HTTPS registration authority
+  ansible.builtin.assert:
+    that:
+      - k3s_worker_server is string
+      - k3s_worker_server is match('^https://[a-zA-Z0-9][a-zA-Z0-9.-]*(?::[1-9][0-9]{0,4})?\Z')
+      - (k3s_worker_server | urlsplit('port') | default(443, true) | int) <= 65535
+  no_log: true
+
 - name: Verify the API is reachable through WireGuard
   ansible.builtin.wait_for:
     host: "{{ k3s_worker_server | urlsplit('hostname') }}"
