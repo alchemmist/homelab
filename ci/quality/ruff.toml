@@ -678,6 +678,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # fixed lab binaries inside the disposable Lima namespace by design.
 "tools/rehearsals/moscow-wireguard-peer.py" = ["S603", "S607"]
 
+# The real-source canary stages its copies under the root-owned
+# /var/tmp/otel-real-source-canary workspace inside the operator's VM;
+# the workspace is wiped and never shared with untrusted users (S108).
+"ansible/scripts/otel-real-source-canary.py" = ["S108"]
+
 # The disposable timer-evidence rehearsal builds its ip-netns fixture from
 # the fixed lab binaries: the reviewed literal argv owns every mount and
 # namespace invocation inside the throwaway VM (S603/S607).
