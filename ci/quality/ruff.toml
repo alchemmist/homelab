@@ -242,6 +242,15 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
     "PLR0915",
     "T201",
 ]
+# The signed kernel gate driver keeps its one reviewed fail-closed stage
+# sequence in manager() (C901/PLR0915) and prints the gate receipts the
+# driving tests parse (T201), like the rest of the fixture family.
+"tests/fixtures/private-api/signed_kernel_gate.py" = [
+    "C901",
+    "INP001",
+    "PLR0915",
+    "T201",
+]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
