@@ -166,18 +166,19 @@ try:
         errors: list[str] = []
         EXECUTOR_STATUSES = (200, 400)
 
-        def observe(response: Response) -> None:
+        def observe(response: object) -> None:
             """Log the LiteLLM callback and the flow executor responses."""
+            r = cast("Response", response)
             if (
-                urllib.parse.urlparse(response.url).hostname == "llm.alchemmist.xyz"
-                and "/sso/callback" in response.url
+                urllib.parse.urlparse(r.url).hostname == "llm.alchemmist.xyz"
+                and "/sso/callback" in r.url
             ):
-                print("LiteLLM callback HTTP status:", response.status)
-                if response.status >= HTTP_CALLBACK_ERROR:
+                print("LiteLLM callback HTTP status:", r.status)
+                if r.status >= HTTP_CALLBACK_ERROR:
                     try:
                         import re
 
-                        err = json.dumps(response.json())
+                        err = json.dumps(r.json())
                         print(
                             "Callback error classifications:",
                             [
@@ -216,14 +217,14 @@ try:
                         AttributeError,
                     ):
                         pass
-            if "/api/v3/flows/executor/" in response.url and response.status in (EXECUTOR_STATUSES):
+            if "/api/v3/flows/executor/" in r.url and r.status in (EXECUTOR_STATUSES):
                 try:
-                    data = response.json()
+                    data = cast("dict[str, object]", r.json())
                     last.clear()
                     last.update(data)
                     print(
                         "Executor result:",
-                        response.status,
+                        r.status,
                         data.get("type"),
                         data.get("component"),
                         "errors:",
@@ -289,7 +290,7 @@ try:
                 and "/ui" in urllib.parse.urlparse(page.url).path
             ):
                 cookies = cast(
-                    "list[dict[str, object]]", page.context.cookies("https://llm.alchemmist.xyz")
+                    "list[dict[str, str]]", page.context.cookies("https://llm.alchemmist.xyz")
                 )
                 session = next((c for c in cookies if c["name"] == "token"), None)
                 if session is None or not session["value"]:

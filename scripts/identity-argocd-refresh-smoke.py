@@ -117,7 +117,7 @@ import uuid
 from typing import cast
 
 from playwright.sync_api import Error as PlaywrightError
-from playwright.sync_api import Response, sync_playwright
+from playwright.sync_api import Request, Response, sync_playwright
 
 
 def results_of(response: dict[str, object]) -> list[dict[str, object]]:
@@ -208,29 +208,30 @@ try:
         components: list[str] = []
         errors: list[str] = []
 
-        def observe(response: Response) -> None:
+        def observe(response: object) -> None:
             """Watch the login journey and record stage/API details for review."""
+            r = cast("Response", response)
             if (
-                urllib.parse.urlparse(response.url).hostname == "argocd.socrat.alchemmist.xyz"
-                and urllib.parse.urlparse(response.url).path == "/auth/login"
-                and response.status in [302, 303, 307]
+                urllib.parse.urlparse(r.url).hostname == "argocd.socrat.alchemmist.xyz"
+                and urllib.parse.urlparse(r.url).path == "/auth/login"
+                and r.status in [302, 303, 307]
             ):
                 authorization = urllib.parse.parse_qs(
-                    urllib.parse.urlparse(response.headers.get("location", "")).query
+                    urllib.parse.urlparse(r.headers.get("location", "")).query
                 )
                 if "offline_access" not in authorization.get("scope", [""])[0].split():
                     msg = "Live authorization must request offline_access"
                     raise RuntimeError(msg)
             if (
-                urllib.parse.urlparse(response.url).hostname == "argocd.socrat.alchemmist.xyz"
-                and "/auth/callback" in response.url
+                urllib.parse.urlparse(r.url).hostname == "argocd.socrat.alchemmist.xyz"
+                and "/auth/callback" in r.url
             ):
-                print("Argo CD callback HTTP status:", response.status)
-                if response.status >= HTTP_CLIENT_ERROR:
+                print("Argo CD callback HTTP status:", r.status)
+                if r.status >= HTTP_CLIENT_ERROR:
                     try:
                         import re
 
-                        err = json.dumps(response.json())
+                        err = json.dumps(r.json())
                         print(
                             "Callback error classifications:",
                             [
@@ -270,24 +271,24 @@ try:
                         PlaywrightError,
                     ):
                         pass
-            if "/api/v3/flows/executor/" in response.url and response.status in [
+            if "/api/v3/flows/executor/" in r.url and r.status in [
                 HTTP_OK,
                 HTTP_CLIENT_ERROR,
             ]:
                 try:
-                    data = response.json()
+                    data = cast("dict[str, object]", r.json())
                     last.clear()
                     last.update(data)
                     print(
                         "Executor result:",
-                        response.status,
+                        r.status,
                         data.get("type"),
                         data.get("component"),
                         "errors:",
                         bool(data.get("response_errors")),
                     )
                     if data.get("component"):
-                        components.append(data["component"])
+                        components.append(cast("str", data["component"]))
                     if data.get("component") == "ak-stage-authenticator-totp":
                         totp_challenge.clear()
                         totp_challenge.update(data)
@@ -363,7 +364,10 @@ try:
                     """Perform the claims operation."""
                     c = next(
                         c
-                        for c in page.context.cookies("https://argocd.socrat.alchemmist.xyz")
+                        for c in cast(
+                            "list[dict[str, str]]",
+                            page.context.cookies("https://argocd.socrat.alchemmist.xyz"),
+                        )
                         if c["name"] == "argocd.token"
                     )
                     if not c["secure"]:
@@ -413,15 +417,18 @@ try:
                 )
                 page.wait_for_timeout(delay * 1000)
                 auth_navigations: list[bool] = []
-                page.on(
-                    "request",
-                    lambda req, auth_navigations=auth_navigations: (
+
+                def auth_navigation(
+                    request: object, auth_navigations: list[bool] = auth_navigations
+                ) -> None:
+                    """Record navigations leaving for the authentik host."""
+                    if cast("Request", request).is_navigation_request() and (
+                        urllib.parse.urlparse(cast("Request", request).url).hostname
+                        == "auth.socrat.alchemmist.xyz"
+                    ):
                         auth_navigations.append(True)
-                        if req.is_navigation_request()
-                        and urllib.parse.urlparse(req.url).hostname == "auth.socrat.alchemmist.xyz"
-                        else None
-                    ),
-                )
+
+                page.on("request", auth_navigation)
                 if api_page("/api/v1/session/userinfo").get("loggedIn") is not True:
                     msg = "Native session lost authentication"
                     raise RuntimeError(msg)

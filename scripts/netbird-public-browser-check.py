@@ -4,8 +4,9 @@
 import asyncio
 import json
 import urllib.parse
+from typing import cast
 
-from playwright.async_api import async_playwright
+from playwright.async_api import Request, async_playwright
 
 
 async def main() -> None:
@@ -21,15 +22,22 @@ async def main() -> None:
         navigation: list[str] = []
         page.on(
             "requestfailed",
-            lambda r: failures.append({"url": r.url.split("?")[0], "failure": r.failure}),
+            lambda r: failures.append(
+                {
+                    "url": cast("Request", r).url.split("?")[0],
+                    "failure": cast("Request", r).failure,
+                }
+            ),
         )
         page.on(
             "request",
             lambda r: (
                 navigation.append(
-                    urllib.parse.urlsplit(r.url)._replace(query="", fragment="").geturl()
+                    urllib.parse.urlsplit(cast("Request", r).url)
+                    ._replace(query="", fragment="")
+                    .geturl()
                 )
-                if r.is_navigation_request()
+                if cast("Request", r).is_navigation_request()
                 else None
             ),
         )
@@ -53,8 +61,11 @@ async def main() -> None:
         if not any("/oauth2/auth" in u for u in navigation):
             msg = "OAuth2 authorization step missing from the navigation"
             raise RuntimeError(msg)
-        inputs = await page.locator("input").evaluate_all(
-            "(els)=>els.map(e=>({type:e.type,placeholder:e.placeholder,name:e.name}))"
+        inputs = cast(
+            "list[dict[str, object]]",
+            await page.locator("input").evaluate_all(
+                "(els)=>els.map(e=>({type:e.type,placeholder:e.placeholder,name:e.name}))"
+            ),
         )
         links = await page.get_by_role("link").all_text_contents()
         buttons = [

@@ -46,13 +46,18 @@ with sync_playwright() as p:
             page = context.new_page()
             responses: list[Response] = []
             errors: list[bool] = []
-            page.on(
-                "response",
-                lambda r, responses=responses: (
-                    responses.append(r) if "/-/quiet-mono/v1/" in r.url else None
-                ),
-            )
-            page.on("pageerror", lambda _e, errors=errors: errors.append(True))
+
+            def on_response(response: object, responses: list[Response] = responses) -> None:
+                """Collect the quiet-mono API responses from the live flow."""
+                if "/-/quiet-mono/v1/" in cast("Response", response).url:
+                    responses.append(cast("Response", response))
+
+            def on_page_error(_error: object, errors: list[bool] = errors) -> None:
+                """Record an uncaught page error for the acceptance verdict."""
+                errors.append(True)
+
+            page.on("response", on_response)
+            page.on("pageerror", on_page_error)
             page.goto(BASE + "/if/flow/default-authentication-flow/")
             page.locator("input[name=uidField]").wait_for()
             page.wait_for_timeout(600)
@@ -92,7 +97,9 @@ with sync_playwright() as p:
             if len(full) != 1:
                 msg = "Only one full-size photograph; no desktop download on mobile"
                 raise RuntimeError(msg)
-            style = page.evaluate("getComputedStyle(document.body,'::before').backgroundImage")
+            style = cast(
+                "str", page.evaluate("getComputedStyle(document.body,'::before').backgroundImage")
+            )
             if "data:image/webp;base64," not in style:
                 msg_0 = "Body background must embed the same photograph as WebP data URI"
                 raise RuntimeError(msg_0)
@@ -350,8 +357,12 @@ if args.delay_hq:
                             msg_0 = "Preview-only native login must be usable while HQ is held"
                             raise RuntimeError(msg_0)
                         if "data:image/webp;base64," not in (
-                            await page.evaluate(
-                                "getComputedStyle(document.body,'::before').backgroundImage"
+                            cast(
+                                "str",
+                                await page.evaluate(
+                                    "getComputedStyle(document.body,'::before')\
+.backgroundImage"
+                                ),
                             )
                         ):
                             msg_0 = "Preview background must embed the same WebP photograph"
