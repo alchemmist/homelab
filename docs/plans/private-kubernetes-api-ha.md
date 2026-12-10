@@ -731,3 +731,7 @@ Repeated the two-backend race using fenced owners with separate temporary state 
 ### Writer death between successful external CAS and local persistence
 
 On the disposable Socrat anchor, a child writer advanced 87→88 through the real guarded patch. Its adapter verified the returned UID and generation and killed the child with SIGKILL before returning to the local writer. All three authenticated backend reads showed 88; opening a new owner against the same directory failed with `ANCHOR_FLOOR_MISMATCH`, and the local 87 file stayed byte-identical. No second patch or inferred ownership. UID-guarded cleanup and absence checks passed. This exercises process death in the two-store gap, not lost packets, disk failure or automatic recovery.
+
+### Durable floors without a delivered challenge
+
+Using a separate seeded trial directory, the child completed anchored begin(89) then died by SIGKILL before delivering its nonce. Restart loaded matching floors but no grant and rejected reuse of 89. At 90 the early challenge was denied both immediately and after a real 60-second wait; only fresh fixture signatures from a post-drain round admitted Moscow. Real API anchor, operator monotonic clock, staged callback; no DNS listener. The first combined run exceeded its outer 120-second limit; its remaining generated ConfigMap was removed with exact UID and absence checked. A full repeat with a longer outer limit completed all controls and normal three-backend cleanup. The mismatch from the earlier crash scenario was not repaired.
