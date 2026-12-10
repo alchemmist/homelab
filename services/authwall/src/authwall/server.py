@@ -439,7 +439,7 @@ def make_handler(app: App) -> "type[BaseHTTPRequestHandler]":
                     self._json(404, {"error": "missing"})
                     return
                 active = bool(json.loads(body.decode() or "{}").get("active"))
-                app.db.set_active(wallpaper_id, active)
+                app.db.set_active(wallpaper_id, active=active)
                 self._json(200, app.db.get(wallpaper_id))
                 return
             self._json(404, {"error": "not found"})

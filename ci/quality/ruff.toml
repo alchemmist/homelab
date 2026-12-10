@@ -130,6 +130,11 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # operator-configured n8n webhook URL.
 "services/authwall/src/authwall/store.py" = ["PLC0415", "S108", "S310"]
 
+# Same development-only fallback as the store: the SQLite backend's
+# WALLPAPER_SQLITE default is a fixed scratch database path inside the
+# disposable development container, not a mktemp-style race surface.
+"services/authwall/src/authwall/db.py" = ["S108"]
+
 # Hosted blog probe with a constant curl argv (fixed ports to correlate server
 # TCP_INFO); the return code is inspected per probe.
 "ci/quality/blog_fixed_tuple.py" = ["S603", "S607"]
@@ -291,6 +296,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and ET.fromstring only re-parses this freshly generated output to assert
 # wellformedness before writing it, never third-party input.
 "scripts/render_topology.py" = ["C901", "PLR0912", "E501", "S314"]
+# The snapshot helper reads the operator-owned Syncthing config.xml of the
+# private deployment host to fingerprint it; the file is not third-party
+# input (S314).
+"ansible/files/syncthing_private_snapshot.py" = ["S314"]
 # The mesh-records compiler parses one reviewed directive chain whose later
 # admission gates depend on the exact earlier collected records, so main keeps
 # its single cohesive procedure (same mutation-chain rationale as vm105).
@@ -339,6 +348,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # a reviewed literal) and hand-counts grant rows; the mysql_native_password
 # verifier must compute the protocol's double-SHA1 shape.
 "ansible/scripts/kuma-db-account-recovery.py" = ["S608", "S324"]
+# Same Uptime Kuma schema: monitor column names come from the reviewed
+# DESIRED constant table, values stay bound behind ?, so the formed
+# statement text is fixed (S608).
+"ansible/roles/uptime_kuma_private_monitoring/files/configure_monitor.py" = ["S608"]
 # The embedded verifier payload keeps its authored line layout; it is pinned
 # bytewise to the reviewed one-shot block-verification script.
 "deploy/storage/thanos-warm-seed/watch_first.py" = ["E501"]
@@ -750,6 +763,27 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # target is a container path in a rendered manifest, not a host /tmp
 # (S108).
 "tests/test_loki_marker_tmp.py" = ["S108"]
+
+# The gateway readonly test fixture drives the reviewed litellm Secret by
+# its Kubernetes resource name ("litellm-monitoring", S106) and feeds
+# loopback/all-interface addresses through the fail-closed egress guard
+# on purpose (S104); both are rendered fixture inputs, not credentials
+# or a real bind address.
+"tests/fast/test_gateway_readonly.py" = ["S104", "S106"]
+
+# The TV dashboard task renders a JSON document from the reviewed
+# playbook template; HTML escaping would rewrite its quotes, so the
+# fixture Environment keeps autoescape off (S701).
+"tests/fast/test_quality_p56_53_remaining_task_names.py" = ["S701"]
+
+# Production witnesses run reviewed literal argv on the hosted runner:
+# the observer polls api.ipify.org over curl for the ephemeral public
+# address (S603/S607), and the socrat-bot delivery / syncthing browser
+# wire probes shell out to fixed kubectl and curl invocations only
+# (S603, plus the syncthing probe's curl lookup, S607).
+"ci/quality/production_witness.py" = ["S603", "S607"]
+"ci/quality/socrat_bot_delivery.py" = ["S603"]
+"ci/quality/syncthing_browser_wire.py" = ["S603", "S607"]
 "scripts/netbird-critical-transfer.py" = ["S608", "BLE001"]
 
 # socrat-sudo exists to exec the broker-approved argv unchanged after the

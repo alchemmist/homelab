@@ -289,7 +289,13 @@ POD_SPEC_PATH: "dict[str, tuple[str, ...]]" = {
 
 
 def check_issuer_dns(doc: Doc, namespace: str) -> None:
-    """Check actual Pod specs, not chart value names or unrelated ConfigMap strings."""
+    """Check actual Pod specs, not chart value names or unrelated ConfigMap strings.
+
+    The observer's verified private IdP route is exempted from the
+    public-pinning ban because it is independent of its native API
+    path; see the observer canary in
+    docs/plans/private-kubernetes-api-ha.md.
+    """
     kind = doc["kind"]
     if kind == "List":
         for item in _l(doc["items"]):
@@ -299,8 +305,6 @@ def check_issuer_dns(doc: Doc, namespace: str) -> None:
     spec = _g(doc["spec"])
     for key in POD_SPEC_PATH[kind]:
         spec = _g(spec[key])
-    # The observer's verified private IdP route is independent of its native API path.
-    # See the observer canary in docs/plans/private-kubernetes-api-ha.md.
     if (
         namespace == "cattle-system"
         and kind == "CronJob"

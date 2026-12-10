@@ -11,6 +11,7 @@ from __future__ import annotations
 import json
 from collections import Counter
 from pathlib import Path
+from typing import cast
 
 import yaml
 
@@ -21,8 +22,18 @@ class BlueprintLoader(yaml.SafeLoader):
     """Inspect known Authentik references as inert YAML, never resolve them."""
 
 
-BlueprintLoader.add_constructor("!Find", yaml.SafeLoader.construct_sequence)
-BlueprintLoader.add_constructor("!KeyOf", yaml.SafeLoader.construct_scalar)
+def _construct_find(loader: BlueprintLoader, node: yaml.Node) -> object:
+    """Bind the reviewed sequence constructor to the blueprint loader."""
+    return yaml.SafeLoader.construct_sequence(loader, cast("yaml.SequenceNode", node))
+
+
+def _construct_key_of(loader: BlueprintLoader, node: yaml.Node) -> object:
+    """Bind the reviewed scalar constructor to the blueprint loader."""
+    return yaml.SafeLoader.construct_scalar(loader, cast("yaml.ScalarNode", node))
+
+
+BlueprintLoader.add_constructor("!Find", _construct_find)
+BlueprintLoader.add_constructor("!KeyOf", _construct_key_of)
 
 
 def require(*, condition: bool, message: str) -> None:

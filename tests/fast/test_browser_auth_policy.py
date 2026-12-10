@@ -3,13 +3,16 @@
 import json
 import unittest
 from pathlib import Path
+from typing import override
 
 ROOT = Path(__file__).resolve().parents[2]
+FOLLOW_UP_ISSUE = 85
 
 
 class ExistingHumanBrowserAuthPolicyTests(unittest.TestCase):
     """Assert the browser auth policy only targets reviewed non-owners."""
 
+    @override
     def setUp(self) -> None:
         """Load the browser auth policy and reviewed account mappings."""
         self.policy = json.loads((ROOT / "deploy/identity/browser-auth-policy.json").read_text())
@@ -68,7 +71,7 @@ class ExistingHumanBrowserAuthPolicyTests(unittest.TestCase):
         assert target["state"] == "suspended-pending-native-oidc"
         assert target["softDisabledWithoutDeletingData"]
         assert target["gatePlusNativePasswordIsNotOidc"]
-        assert target["followUpIssue"] == 85
+        assert target["followUpIssue"] == FOLLOW_UP_ISSUE
 
 
 if __name__ == "__main__":

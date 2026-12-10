@@ -7,6 +7,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "deploy/platform/redis-common"
+REDIS_REPLICAS = 3
+SENTINEL_QUORUM = 2
 
 
 def test_storage_class_is_backed_by_allowed_node_paths() -> None:
@@ -40,9 +42,9 @@ def test_staged_application_and_tls_quorum() -> None:
     v = yaml.safe_load(
         (ROOT / upstream["helm"]["valueFiles"][0].removeprefix("$values/")).read_text()
     )
-    assert v["replicas"] == 3
+    assert v["replicas"] == REDIS_REPLICAS
     assert v["hardAntiAffinity"]
-    assert v["sentinel"]["quorum"] == 2
+    assert v["sentinel"]["quorum"] == SENTINEL_QUORUM
     assert v["redis"]["port"] == v["sentinel"]["port"] == 0
     assert all(v[k]["tlsReplication"] for k in ("redis", "sentinel"))
     assert v["networkPolicy"]["enabled"]
