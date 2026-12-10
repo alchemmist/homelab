@@ -761,3 +761,7 @@ The operator ran `scripts/private-api-readyz-preflight.sh` for Home, Moscow and 
 ### Conditional write through the scoped identity
 
 In a fresh trial namespace the operator created generation 0. While bound, the impersonated writer completed the actual `ConfigMapAnchor.advance(0, 1)` JSON Patch and authenticated readback. After withdrawal, a distinct 1→2 command using the accepted revision was refused on kubectl's preliminary GET, not a wire PATCH. The first run's stricter PATCH-denial expectation therefore failed and its namespace was removed. A fresh run asserted the explicit GET Forbidden, operator readback of unchanged UID/resourceVersion/generation 1, all authorization controls and UID-bound namespace cleanup. No token issued; direct HTTP PATCH denial remains separate evidence.
+
+### Wire PATCH after permission withdrawal
+
+After the scoped writer successfully advanced 0→1 and its binding was removed, the trial sent one conditional HTTP PATCH for 1→2 through an impersonating kubectl proxy on a private temporary Unix socket (one exact resource path, no TCP listener). No resource GET preceded that submission; the UID, resourceVersion and generation tests used the accepted snapshot. Kubernetes returned HTTP 403 Forbidden naming the trial service-account username and denied patch verb. Operator readback found the original UID, accepted revision and generation 1 intact. The proxy was stopped and UID-guarded namespace deletion completed. This qualifies the sampled RBAC withdrawal, not token authentication or a revocation latency bound.
