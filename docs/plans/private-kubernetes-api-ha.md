@@ -723,3 +723,7 @@ On the generated-name trial ConfigMap, a writer prepared a conditional 84→85 p
 ### Two live writers contending for one anchor revision
 
 On the disposable ConfigMap two contenders read generation 84 with the same UID and resourceVersion. A barrier released one preconditioned patch per writer via distinct direct backends, proposing 85 and 86. Exactly one succeeded (85 in this sample); no failed patch was retried. Fresh reads from all three backends confirmed the winning generation and original UID. UID-bound cleanup and absence checks passed. This is one sampled arbitration of the floor, not election of a serving owner or a DNS grant.
+
+### Matching proposed generation does not establish writer ownership
+
+Repeated the two-backend race using fenced owners with separate temporary state directories and the same UID-bound Socrat ConfigMap. After a distinct-proposal control (85 won), both proposed 87 from the same revision of 85. Exactly one returned a challenge; neither that challenge nor the observed value was a serving grant. The rejected writer remained closed with its original floor unchanged and failed to reopen against the advanced anchor, even when the value matched its own proposal. Reads through all three backends confirmed the winner, then verified absence after UID-preconditioned cleanup. Clock and state roots were fixtures; no automatic mismatch repair or workload migration.

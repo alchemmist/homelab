@@ -91,7 +91,7 @@ def metadata_only_race(anchor):
         raise AssertionError("STALE_PATCH_CONFIRMED")
 
 
-def competing_advances(anchor):
+def competing_advances(anchor, previous, proposals, pins):
     """Release two distinct conditional advances only after both read the floor."""
     ready = Barrier(2, timeout=8)
 
@@ -118,22 +118,50 @@ def competing_advances(anchor):
         writer = ConfigMapAnchor(
             anchor.name, anchor.namespace, anchor.uid, anchor.get, submit
         )
-        try:
-            writer.advance(84, generation)
-        except sp.CalledProcessError as exc:
-            if not any(
-                msg in exc.stderr.lower()
-                for msg in ("invalid", "conflict", "test failed")
-            ):
-                raise
-            generation = None
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work) / "owner"
+            initialize(root)
+            seed = FencedOwner(root, pins, clock=lambda: 0)
+            try:
+                seed.begin(previous)
+            finally:
+                seed.close()
+            preimage = (root / "floor").read_bytes()
+            candidate = FencedOwner(root, pins, anchor=writer, clock=lambda: 0)
+            try:
+                candidate.begin(generation)
+            except sp.CalledProcessError as exc:
+                if not any(
+                    msg in exc.stderr.lower()
+                    for msg in ("invalid", "conflict", "test failed")
+                ):
+                    raise
+                assert (root / "floor").read_bytes() == preimage
+                try:
+                    candidate.current()
+                except ValueError as closed:
+                    assert str(closed) == "OWNER_CLOSED"
+                else:
+                    raise AssertionError("LOSER_STILL_OPEN")
+                try:
+                    reopened = FencedOwner(root, pins, anchor=writer, clock=lambda: 0)
+                except ValueError as mismatch:
+                    assert str(mismatch) == "ANCHOR_FLOOR_MISMATCH"
+                else:
+                    reopened.close()
+                    raise AssertionError("LOSER_ADOPTED_ADVANCE")
+                generation = None
+            else:
+                assert candidate.current() is None
+            finally:
+                candidate.close()
         assert len(versions) == 1
         return versions[0], generation
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         calls = [
             pool.submit(contender, generation, backend)
-            for generation, backend in zip((85, 86), BACKENDS[:2], strict=True)
+            for generation, backend in zip(proposals, BACKENDS[:2], strict=True)
         ]
         results = [call.result() for call in calls]
     assert results[0][0] == results[1][0]
@@ -145,8 +173,9 @@ def competing_advances(anchor):
             "generation": str(winners[0])
         }
     print(
-        f"One conditional advance won: 84 -> {winners[0]}; verified on three backends"
+        f"One conditional advance won: {previous} -> {winners[0]}; verified on three backends"
     )
+    return winners[0]
 
 
 def main():
@@ -241,7 +270,8 @@ def main():
                             == "observed"
                         )
                         assert observed["data"] == {"generation": "84"}
-                    competing_advances(anchor)
+                    winner = competing_advances(anchor, 84, (85, 86), pins)
+                    competing_advances(anchor, winner, (87, 87), pins)
             finally:
                 owner.close()
     finally:
