@@ -300,6 +300,13 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # The frozen-owner rehearsal prints the parsed receipt (T201), family
 # style; the INP001 fixture-package layout is reviewed.
 "tests/fixtures/private-api/frozen_owner.py" = ["INP001", "T201"]
+# The thanos staging driver is one deliberate fail-closed sequence: its
+# reviewed refusal codes (invalid rate/data keys/version/oversize/short
+# read/paused/mismatch) are raised where the row staging detects them
+# (TRY301), the staged rows deliberately re-verify before the hardlink
+# seam (B904/c901 for stage()/one()), and extracting helpers would
+# scatter the single narrative.
+"scripts/thanos_migration/stage.py" = ["B904", "C901", "TRY301"]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
