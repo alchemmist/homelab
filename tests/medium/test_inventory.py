@@ -12,6 +12,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 ANSIBLE = ROOT / "ansible"
+SSH_PORT = 2222
 NODES = {f"socrat-{i}" for i in range(6)}
 
 
@@ -61,7 +62,7 @@ class InventoryStructureTests(unittest.TestCase):
         }
         for name, address in addresses.items():
             assert hosts[name]["ansible_host"] == address
-            assert hosts[name]["ansible_port"] == 2222
+            assert hosts[name]["ansible_port"] == SSH_PORT
             assert "ProxyJump=none" in hosts[name]["ansible_ssh_common_args"]
             assert "HostKeyAlias=" in hosts[name]["ansible_ssh_common_args"]
 
@@ -80,6 +81,8 @@ class InventoryStructureTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("ansible-inventory"), "ansible-inventory is required")
 class ResolvedInventoryTests(unittest.TestCase):
+    """Resolve the committed inventory through ansible-inventory itself."""
+
     def inventory(self, *sources: str) -> ResolvedInventory:
         """Run ansible-inventory --list over the explicit sources passed in."""
         command = ["ansible-inventory"]
@@ -101,12 +104,12 @@ class ResolvedInventoryTests(unittest.TestCase):
             with self.subTest(sources=sources):
                 data = self.inventory(*sources)
                 assert set(data["Socrat"]["hosts"]) == NODES
+                assert "netbird-controller" not in data["Socrat"]["hosts"]
                 host = data["_meta"]["hostvars"]["socrat-3"]
                 assert host["ansible_host"] == "10.250.0.5"
-                assert host["ansible_port"] == 2222
+                assert host["ansible_port"] == SSH_PORT
                 assert host["homelab_boot_k3s_service"] == "k3s-agent.service"
                 assert host["k3s_worker_swap_enabled"]
-        assert "netbird-controller" not in data["Socrat"]["hosts"]
         assert "netbird-controller" in self.inventory()["_meta"]["hostvars"]
 
     def test_connection_overlays_still_override_main_inventory(self) -> None:
