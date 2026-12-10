@@ -4,7 +4,6 @@ import json
 import os
 import stat
 from collections.abc import Sequence
-from typing import cast
 
 from s3_evidence import S3Evidence
 
@@ -36,9 +35,12 @@ def unique_object(
 
 
 def _validate_inode(st: os.stat_result) -> None:
-    """Accept only the reviewed projected-Secret inode ownership and mode."""
-    # Follow projected Secret symlinks, then validate the opened inode (not
-    # the symlink mode). Kubernetes root:fsGroup 0440 is intentional.
+    """Accept only the reviewed projected-Secret inode ownership and mode.
+
+    Projected Secret symlinks are followed, then the opened inode (not
+    the symlink mode) is validated; Kubernetes root:fsGroup 0440 is
+    intentional.
+    """
     if (
         not stat.S_ISREG(st.st_mode)
         or st.st_mode & 0o007
@@ -58,7 +60,7 @@ def _load_credentials(path: object, backend: str) -> tuple[S3Evidence | None, st
         return None, backend
     if path != CREDENTIALS_PATH:
         raise ValueError(REASON_BAD_PATH)
-    fd = os.open(cast("str", path), os.O_RDONLY | os.O_NONBLOCK)
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK)
     with os.fdopen(fd, "rb") as stream:
         st = os.fstat(stream.fileno())
         _validate_inode(st)
