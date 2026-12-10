@@ -707,3 +707,7 @@ The pilot writer now rereads and validates the bounded local floor through its l
 ### Independent anchor read at the grant publication boundary
 
 The anchored pilot owner now checks the candidate generation again after successful signed TXT/A/TXT admission and before publishing the lease. A failed anchor read closes the writer. A slow successful validation cannot extend the original challenge deadline or bypass nonce supersession. Three offline controls advanced the fixture anchor after the last TXT, timed out its read, or returned success exactly at expiry; none published a new grant. All 34 focused tests passed. This is not an atomic transaction with the external anchor, does not remove successor quarantine, and did not query or change the production ConfigMap.
+
+### Publication boundary against a real temporary anchor
+
+`anchor_publication_trial.py` created one generated-name ConfigMap in Socrat/default. With a matching UID-bound generation 83, a fixture-signed Home grant passed the final real API read. In another round the staged reader advanced exactly that anchor 83→84 by CAS on its final TXT; the old grant was refused with `ANCHOR_FLOOR_MISMATCH` and independent readback confirmed 84. UID-preconditioned removal and subsequent absence were verified. The clock, stage answers and witness readiness are fixtures; no real-time drain, DNS serving or regional health claim.
