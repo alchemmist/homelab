@@ -57,6 +57,7 @@ class FencedOwner:
         self._eligible_nonce = None
         self._anchor = anchor
         self._root = Path(root)
+        self._pid = os.getpid()
         self._fd = os.open(root, os.O_NOFOLLOW | os.O_RDONLY | os.O_DIRECTORY)
         try:
             info = os.fstat(self._fd)
@@ -93,6 +94,8 @@ class FencedOwner:
             self._fd = None
 
     def _open(self):
+        if os.getpid() != self._pid:
+            raise ValueError("OWNER_PROCESS_CHANGED")
         if self._fd is None:
             raise ValueError("OWNER_CLOSED")
 

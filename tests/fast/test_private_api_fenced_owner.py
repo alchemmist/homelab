@@ -1,4 +1,5 @@
 import json
+import multiprocessing as mp
 import subprocess
 import sys
 from pathlib import Path
@@ -173,3 +174,52 @@ def test_release_during_stage_cannot_acknowledge_commit(tmp_path, release_at):
         first.close()
         for owner in successor:
             owner.close()
+
+
+def test_fork_cannot_use_inherited_lock_or_grant(tmp_path):
+    root = tmp_path / "owner"
+    initialize(root)
+    keys = {w: Ed25519PrivateKey.generate() for w in SITES}
+    pins = {w: key.public_key().public_bytes_raw() for w, key in keys.items()}
+    owner = FencedOwner(root, pins)
+    nonce = owner.begin(83)
+    ready = {s: s == "home" for s in SITES}
+    for w in ("home", "moscow"):
+        owner.record(nonce, w, ready, keys[w].sign(statement(w, 83, nonce, ready)))
+    assert owner.commit(
+        nonce, 0, lambda _, kind: ('"83"',) if kind == "TXT" else (SITES["home"],)
+    )
+    pending = owner.begin(83)
+    floor = (root / "floor").read_bytes()
+
+    def inherited():
+        for action in (
+            owner.current,
+            lambda: owner.begin(84),
+            lambda: owner.record(pending, "home", ready, b""),
+            lambda: owner.commit(pending, 0, lambda *_: pytest.fail("unexpected read")),
+        ):
+            with pytest.raises(ValueError, match="OWNER_PROCESS_CHANGED"):
+                action()
+        owner.close()
+        with pytest.raises(BlockingIOError):
+            FencedOwner(root, pins)
+
+    child = mp.get_context("fork").Process(target=inherited)
+    try:
+        child.start()
+        child.join(5)
+        assert child.exitcode == 0
+        assert (root / "floor").read_bytes() == floor
+        assert owner.current().site == "home"
+    finally:
+        if child.is_alive():
+            child.kill()
+            child.join()
+        owner.close()
+    second = FencedOwner(root, pins)
+    try:
+        assert second.current() is None
+        assert second.begin(84)
+    finally:
+        second.close()
