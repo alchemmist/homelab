@@ -13,7 +13,7 @@ from typing import cast
 
 if __package__:
     from .stage_leaf import check
-else:  # isolated sibling invocation (python3 -I from the install directory)
+else:
     from stage_leaf import check
 
 __all__ = ["check", "private", "recover"]
