@@ -148,7 +148,12 @@ class FencedOwner:
         self._open()
         if self._anchor is not None and self._eligible_nonce != nonce:
             raise ValueError("TAKEOVER_REQUIRES_FRESH_POST_DRAIN_ROUND")
-        return self._owner.commit(nonce, stage, query)
+        def checked_readback(port, kind):
+            answer = query(port, kind)
+            self._open()
+            return answer
+
+        return self._owner.commit(nonce, stage, checked_readback)
 
     def current(self):
         self._open()
