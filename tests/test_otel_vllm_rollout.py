@@ -20,6 +20,8 @@ def module() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
         "vllm_rollout", ROOT / "ansible/scripts/otel-vllm-sdk-rollout.py"
     )
+    assert spec is not None
+    assert spec.loader is not None
     result = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(result)
     return result
@@ -47,7 +49,7 @@ class VllmRolloutTests(unittest.TestCase):
             ["model", "--otlp-traces-endpoint=http://public"],
             ["model", "--otlp-traces-endpoint", "grpc://insecure"],
         ]:
-            with pytest.raises(ValueError):
+            with pytest.raises(ValueError, match="refuse overwrite"):
                 helper.trace_arguments(args)
 
     def test_exact_mtls_protocol_always_on_no_duplicate_signals(self) -> None:
@@ -90,6 +92,7 @@ class VllmRolloutTests(unittest.TestCase):
                 text=True,
                 capture_output=True,
                 timeout=10,
+                check=False,
             )
             config_error_exit = 78
             assert result.returncode == config_error_exit
