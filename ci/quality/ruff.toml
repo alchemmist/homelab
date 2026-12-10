@@ -300,6 +300,21 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 "tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
 "tests/fixtures/private-api/selector_race.py" = ["INP001", "T201"]
 
+# The signed batch trial is one deliberate offline rehearsal: main()
+# keeps its single reviewed generation tuple (C901); the prepare() helper
+# deliberately carries the reviewed 6-tuple of rehearsal knobs
+# (PLR0913, now keyword-only at call sites); the apply/readback/late
+# closures consume epoch/armed/now inside the same iteration that binds
+# them (B023); and the refusal reviews assert on ValueError details
+# that a bare pytest.raises cannot (PT017).
+"tests/fixtures/private-api/signed_batch_trial.py" = [
+    "B023",
+    "C901",
+    "INP001",
+    "PLR0913",
+    "PT017",
+]
+
 # The address-selector race driver is one deliberate fail-closed rehearsal:
 # main()/signed_step() keep their single reviewed mode-machine sequences
 # (C901/PLR0912/PLR0915 and the rehearsal-carrying argument counts PLR0913),
