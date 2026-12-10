@@ -194,6 +194,17 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # sibling trial drivers), so T201 stays per-file.
 "tests/fixtures/private-api/selector_trial.py" = ["T201"]
 
+# The private-api kernel fixtures rehearse their reviewed pauses/prints in
+# the isolated namespace: the delayed-admission driver keeps its single
+# fail-closed main sequence (PLR0915), the kernel-expiry fixture reads
+# pidfd_open/pidfd_send_signal through the lazy getattr syscall seam (B009,
+# pinned like source_guard for the darwin CI host) and both print their
+# wire verdicts as driver receipts (T201 below).
+"tests/fixtures/private-api/late_kernel_vote.py" = ["INP001", "PLR0915", "T201"]
+"tests/fixtures/private-api/kernel_expiry.py" = ["B009", "INP001", "T201"]
+"tests/fixtures/private-api/selector_cas.py" = ["INP001"]
+"tests/fixtures/private-api/renewal_wire.py" = ["INP001"]
+
 # The three byte-identical charts/*/service-vpn/prepare.py copies are one
 # reviewed container-init contract. prepare() walks one subscription in a
 # single reviewed sequence (C901); the fixed diagnostic codes it raises
