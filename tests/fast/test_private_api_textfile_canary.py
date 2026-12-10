@@ -1,4 +1,5 @@
 import pytest
+
 from tools.private_api_dns import textfile_canary as t
 
 
