@@ -39,7 +39,15 @@ spec:
             - {name: dns-tcp, containerPort: 1053, protocol: TCP}
             - {name: dns-udp, containerPort: 1053, protocol: UDP}
           readinessProbe:
-            tcpSocket: {port: dns-tcp}
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  dig @127.0.0.1 -p 1053 +tcp +norecurse +time=1 +tries=1 +short \
+                    _acme-challenge.apps.socrat.alchemmist.xyz SOA |
+                    grep -q '^ns3[.]alchemmist[.]xyz[.] '
+            timeoutSeconds: 3
           resources:
             requests: {cpu: 20m, memory: 48Mi}
             limits: {cpu: 250m, memory: 128Mi}
