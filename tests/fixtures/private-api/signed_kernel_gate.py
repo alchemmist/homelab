@@ -10,6 +10,7 @@ import tempfile
 import threading
 import time
 from pathlib import Path
+from typing import cast
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from kernel_expiry import PORT, dig, nft, require_private_netns
@@ -20,57 +21,78 @@ from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import NAME, SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
-from tools.private_api_dns.witness_round import WitnessRound
+from tools.private_api_dns.witness_round import WITNESS_QUORUM, WitnessRound
 from tools.private_api_dns.witness_statement import statement
 
+STDIN_MAX_BYTES = 8192
+PIN_MAX_BYTES = 1024
+REHEARSAL_GENERATION = 83
+ARM_SECONDS = 14
+RENEW_WINDOW_SECONDS = 16
+SAMPLE_FLOOR = 10
 
-def verifier():
+
+def verifier() -> None:
+    """Recheck one staged batch under dropped capabilities, approving nothing else."""
     fields = dict(
         line.split(":", 1)
         for line in Path("/proc/self/status").read_text().splitlines()
         if ":" in line
     )
-    assert (
-        all(int(fields[k], 16) == 0 for k in ("CapEff", "CapPrm", "CapBnd", "CapAmb"))
-        and int(fields["NoNewPrivs"]) == 1
-    )
+    assert all(int(fields[k], 16) == 0 for k in ("CapEff", "CapPrm", "CapBnd", "CapAmb"))
+    assert int(fields["NoNewPrivs"]) == 1
     # Negative permission test in the trial namespace only.
     assert (
         sp.run(
-            ["nft", "list", "table", "inet", "private_api_trial"], capture_output=True
+            ["nft", "list", "table", "inet", "private_api_trial"],
+            capture_output=True,
+            check=False,
         ).returncode
         != 0
     )
-    pins, nonce, reports = json.loads(sys.stdin.readline(8192))
+    payload = json.loads(sys.stdin.readline(STDIN_MAX_BYTES))
+    assert isinstance(payload, list)
+    pins = cast("dict[str, str]", payload[0])
+    nonce = cast("str", payload[1])
+    reports = cast("dict[str, dict[str, object]]", payload[2])
     votes = dict.fromkeys(SITES, 0)
     for w, out in reports.items():
+        signature = cast("str", out["signature"])
+        ready = cast("dict[str, bool]", out["ready"])
         Ed25519PublicKey.from_public_bytes(bytes.fromhex(pins[w])).verify(
-            base64.b64decode(out["signature"], validate=True),
-            statement(w, 83, nonce, out["ready"]),
+            base64.b64decode(signature, validate=True),
+            statement(w, 83, nonce, ready),
         )
         for site in votes:
-            votes[site] += int(out["ready"][site])
-    print(next((s for s, n in votes.items() if n >= 2), "denied"))
+            votes[site] += int(cast("dict[str, bool]", out["ready"])[site])
+    print(next((s for s, n in votes.items() if n >= WITNESS_QUORUM), "denied"))
 
 
-def manager(site, generation, renew=False):
+def manager(site: str, generation: int, *, renew: bool = False) -> None:
+    """Run one signed kernel gate rehearsal for the staged site."""
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     nft(
-        f"add table {TABLE}\nadd chain {TABLE} out {{ type filter hook output priority filter; policy accept; }}"
+        f"add table {TABLE}\n"
+        f"add chain {TABLE} out "
+        "{ type filter hook output priority filter; policy accept; }"
     )
-    pins = json.loads(sys.stdin.readline(1024))
+    pins = cast("dict[str, str]", json.loads(sys.stdin.readline(PIN_MAX_BYTES)))
     tag = secrets.token_hex(8)
     bootstrap = secrets.token_hex(8)
-    arm(tag, 14)
+    arm(tag, ARM_SECONDS)
     nft(create_marker(bootstrap))
-    r = WitnessRound(83, {k: bytes.fromhex(v) for k, v in pins.items()}, boot_elapsed)
+    r = WitnessRound(
+        REHEARSAL_GENERATION,
+        {k: bytes.fromhex(v) for k, v in pins.items()},
+        boot_elapsed,
+    )
     with tempfile.TemporaryDirectory() as work:
         cfg = Path(work) / "Corefile"
         stage = PORT + 1
         cfg.write_text(
             corefile(site, PORT)
-            + f'''{NAME}:{stage} {{
+            + f"""{NAME}:{stage} {{
  bind 127.0.0.1
  hosts {{
  {SITES[site]} {NAME}
@@ -80,10 +102,11 @@ def manager(site, generation, renew=False):
  answer "{NAME}. 0 IN TXT \\"{generation}\\""
  }}
 }}
-'''
+"""
         )
 
-        def readback(port, kind):
+        def readback(port: int, kind: str) -> tuple[str, ...]:
+            """Read the synthetic stage witness backs over the isolated listener."""
             return tuple(
                 sp.check_output(
                     ["./stage_readback", str(port), kind], timeout=2, text=True
@@ -93,12 +116,14 @@ def manager(site, generation, renew=False):
         p = sp.Popen(["coredns", "-conf", cfg], stdout=sp.DEVNULL, stderr=sp.DEVNULL)
         try:
             print(r.nonce, flush=True)
-            reports = json.loads(sys.stdin.readline(8192))
-            assert not dig(PORT, expected=SITES[site]) and not dig(
-                PORT, True, expected=SITES[site]
+            reports = cast(
+                "dict[str, dict[str, object]]",
+                json.loads(sys.stdin.readline(STDIN_MAX_BYTES)),
             )
+            assert not dig(PORT, expected=SITES[site])
+            assert not dig(PORT, tcp=True, expected=SITES[site])
 
-            def validate(nonce, batch):
+            def validate(nonce: str, batch: object) -> "sp.CompletedProcess[str]":
                 return sp.run(
                     [
                         "setpriv",
@@ -114,24 +139,27 @@ def manager(site, generation, renew=False):
                     capture_output=True,
                     text=True,
                     timeout=3,
+                    check=False,
                 )
 
             partial = validate(r.nonce, {"home": reports["home"]})
-            assert partial.returncode == 0 and partial.stdout.strip() == "denied"
-            assert not dig(PORT, expected=SITES[site]) and not dig(
-                PORT, True, expected=SITES[site]
-            )
+            assert partial.returncode == 0
+            assert partial.stdout.strip() == "denied"
+            assert not dig(PORT, expected=SITES[site])
+            assert not dig(PORT, tcp=True, expected=SITES[site])
             assert validate(secrets.token_hex(32), reports).returncode != 0
-            assert not dig(PORT, expected=SITES[site]) and not dig(
-                PORT, True, expected=SITES[site]
-            )
+            assert not dig(PORT, expected=SITES[site])
+            assert not dig(PORT, tcp=True, expected=SITES[site])
             fresh = validate(r.nonce, reports)
-            assert fresh.returncode == 0 and fresh.stdout.strip() in SITES
+            assert fresh.returncode == 0
+            assert fresh.stdout.strip() in SITES
             # Never accept an instruction, tag, duration, or even a bare approval
             # from the helper. Recheck the original batch and locally held round.
             for w, out in reports.items():
                 r.record(
-                    w, out["ready"], base64.b64decode(out["signature"], validate=True)
+                    w,
+                    cast("dict[str, bool]", out["ready"]),
+                    base64.b64decode(cast("str", out["signature"]), validate=True),
                 )
             try:
                 grant = admit_stage(r, stage, readback)
@@ -140,29 +168,29 @@ def manager(site, generation, renew=False):
                     raise
                 grant = None
             if grant is None:
-                assert not dig(PORT, expected=SITES[site]) and not dig(
-                    PORT, True, expected=SITES[site]
-                )
+                assert not dig(PORT, expected=SITES[site])
+                assert not dig(PORT, tcp=True, expected=SITES[site])
                 print("stage rejected", flush=True)
                 return
             if grant.site != fresh.stdout.strip():
-                raise RuntimeError("VERIFIER_SITE_MISMATCH")
+                msg = "VERIFIER_SITE_MISMATCH"
+                raise RuntimeError(msg)
             initial = switch(bootstrap, tag)
             nft(initial)
-            assert dig(PORT, expected=SITES[grant.site]) and dig(
-                PORT, True, expected=SITES[grant.site]
-            )
+            assert dig(PORT, expected=SITES[grant.site])
+            assert dig(PORT, tcp=True, expected=SITES[grant.site])
             if renew:
-                samples = []
+                samples: list[tuple[float, bool, bool]] = []
                 stop = threading.Event()
 
-                def sample():
+                def sample() -> None:
+                    """Continuously sample both wire protocols during the renewal."""
                     while not stop.is_set():
                         samples.append(
                             (
                                 boot_elapsed(),
                                 dig(PORT, expected=SITES[site]),
-                                dig(PORT, True, expected=SITES[site]),
+                                dig(PORT, tcp=True, expected=SITES[site]),
                             )
                         )
                         stop.wait(0.1)
@@ -172,42 +200,50 @@ def manager(site, generation, renew=False):
                 try:
                     time.sleep(3)
                     next_tag = secrets.token_hex(8)
-                    nft(window(next_tag, 16))
+                    nft(window(next_tag, RENEW_WINDOW_SECONDS))
                     armed = boot_elapsed()
                     nxt = WitnessRound(
-                        83, {k: bytes.fromhex(v) for k, v in pins.items()}, boot_elapsed
+                        REHEARSAL_GENERATION,
+                        {k: bytes.fromhex(v) for k, v in pins.items()},
+                        boot_elapsed,
                     )
                     print(nxt.nonce, flush=True)
-                    new_reports = json.loads(sys.stdin.readline(8192))
+                    new_reports = cast(
+                        "dict[str, dict[str, object]]",
+                        json.loads(sys.stdin.readline(STDIN_MAX_BYTES)),
+                    )
                     assert validate(nxt.nonce, reports).returncode != 0
                     assert validate(nxt.nonce, new_reports).stdout.strip() == site
                     for w, out in new_reports.items():
                         nxt.record(
                             w,
-                            out["ready"],
-                            base64.b64decode(out["signature"], validate=True),
+                            cast("dict[str, bool]", out["ready"]),
+                            base64.b64decode(cast("str", out["signature"]), validate=True),
                         )
                     new_grant = admit_stage(nxt, stage, readback)
                     if new_grant is None or new_grant.site != grant.site:
-                        raise ValueError("NOT_A_SAME_SITE_RENEWAL")
+                        msg = "NOT_A_SAME_SITE_RENEWAL"
+                        raise ValueError(msg)
                     with held_transaction(initial) as delayed:
                         nft(
-                            switch(tag, next_tag)
-                            + f"\ndelete element {TABLE} a_{tag} {{ {PORT} }}"
+                            switch(tag, next_tag) + f"\ndelete element {TABLE} a_{tag} {{ {PORT} }}"
                         )
 
-                        def chain():
+                        def chain() -> str:
+                            """Render the current output chain rules without counters."""
                             return sp.check_output(
                                 ["nft", "list", "chain", *TABLE.split(), "out"],
                                 text=True,
                             )
 
                         before = chain()
-                        assert "w_" + next_tag in before and "w_" + tag not in before
+                        assert "w_" + next_tag in before
+                        assert "w_" + tag not in before
                         reject_stale(delayed, bootstrap)
                         # Counters can increase under probes; compare rule selectors, not counters.
                         after = chain()
-                        assert "w_" + next_tag in after and "w_" + tag not in after
+                        assert "w_" + next_tag in after
+                        assert "w_" + tag not in after
                         assert (
                             sp.run(
                                 [
@@ -221,12 +257,13 @@ def manager(site, generation, renew=False):
                                     "}",
                                 ],
                                 capture_output=True,
+                                check=False,
                             ).returncode
                             != 0
                         )
                     # Even a successful stale bit update no longer participates in output.
                     nft(admission(tag))
-                    time.sleep(max(0, armed + 14 - boot_elapsed()))
+                    time.sleep(max(0, armed + ARM_SECONDS - boot_elapsed()))
                     old = sp.run(
                         [
                             "nft",
@@ -239,16 +276,17 @@ def manager(site, generation, renew=False):
                             "}",
                         ],
                         capture_output=True,
+                        check=False,
                     )
                     assert old.returncode != 0
-                    assert dig(PORT, expected=SITES[site]) and dig(
-                        PORT, True, expected=SITES[site]
-                    )
+                    assert dig(PORT, expected=SITES[site])
+                    assert dig(PORT, tcp=True, expected=SITES[site])
                 finally:
                     stop.set()
                     worker.join(3)
-                assert len(samples) > 10 and all(u and t for _, u, t in samples)
-                time.sleep(max(0, armed + 16.5 - boot_elapsed()))
+                assert len(samples) > SAMPLE_FLOOR
+                assert all(u and t for _, u, t in samples)
+                time.sleep(max(0, armed + RENEW_WINDOW_SECONDS + 0.5 - boot_elapsed()))
                 nft(admission(tag))
                 print(
                     f"{len(samples)} UDP/TCP pairs across renewal",
@@ -256,10 +294,9 @@ def manager(site, generation, renew=False):
                     flush=True,
                 )
             else:
-                time.sleep(14)
-            assert not dig(PORT, expected=SITES[grant.site]) and not dig(
-                PORT, True, expected=SITES[grant.site]
-            )
+                time.sleep(ARM_SECONDS)
+            assert not dig(PORT, expected=SITES[grant.site])
+            assert not dig(PORT, tcp=True, expected=SITES[grant.site])
             assert p.poll() is None
             print("signed kernel gate expired", flush=True)
         finally:
@@ -276,4 +313,4 @@ if __name__ == "__main__":
         p.add_argument("--stage-generation", type=int, required=True)
         p.add_argument("--renew", action="store_true")
         a = p.parse_args()
-        manager(a.stage_site, a.stage_generation, a.renew)
+        manager(a.stage_site, a.stage_generation, renew=a.renew)
