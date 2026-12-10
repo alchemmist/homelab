@@ -739,3 +739,7 @@ Using a separate seeded trial directory, the child completed anchored begin(89) 
 ### Cancellation after the temporary anchor receipt
 
 After recording the generated name and UID, the trial handles SIGTERM by unwinding through UID-preconditioned cleanup. In `--cancel-control` a separate shell waited for the receipt, sent one TERM to the idle parent, and observed exit 143 after the normal delete and three direct absence reads. No writer started. Allow grace time for cleanup; SIGKILL, termination before receipt, another signal during cleanup and API failure are not covered. Do not retry unknown creates or delete by prefix.
+
+### Readiness identity versus trial anchor authority
+
+The operator ran `scripts/private-api-readyz-preflight.sh` for Home, Moscow and NL against context Socrat. For each impersonated readiness username with `system:authenticated`, the authorization API explicitly denied ConfigMap creation in `default` and get/patch/update/delete of the exact diagnostic name `private-api-publication-trial-authz`. No object was created or mutated. All nine direct backend `/readyz` GETs returned `ok`. These are point-in-time impersonation results, not a proof about every possible resourceName, a regional certificate handshake, or a test of a future manager identity. Repeat the named checks for the exact commissioned anchor namespace/name before enabling its writer.
