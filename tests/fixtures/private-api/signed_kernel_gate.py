@@ -9,10 +9,11 @@ import subprocess as sp
 import sys
 import tempfile
 import time
+import threading
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from kernel_expiry import PORT, nft, require_private_netns
-from late_kernel_vote import TABLE, arm, admission
+from late_kernel_vote import TABLE, arm, admission, window, select_rules
 from tools.private_api_dns.lease_clock import boot_elapsed
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.witness_round import WitnessRound
@@ -51,7 +52,7 @@ def verifier():
     print(next((s for s, n in votes.items() if n >= 2), "denied"))
 
 
-def manager(site, generation):
+def manager(site, generation, renew=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     nft(
@@ -147,7 +148,86 @@ def manager(site, generation):
             assert dig(PORT, expected=SITES[grant.site]) and dig(
                 PORT, True, expected=SITES[grant.site]
             )
-            time.sleep(14)
+            if renew:
+                samples = []
+                stop = threading.Event()
+
+                def sample():
+                    while not stop.is_set():
+                        samples.append(
+                            (
+                                boot_elapsed(),
+                                dig(PORT, expected=SITES[site]),
+                                dig(PORT, True, expected=SITES[site]),
+                            )
+                        )
+                        stop.wait(0.1)
+
+                worker = threading.Thread(target=sample, daemon=True)
+                worker.start()
+                try:
+                    time.sleep(3)
+                    next_tag = secrets.token_hex(8)
+                    nft(window(next_tag, 16))
+                    armed = boot_elapsed()
+                    nxt = WitnessRound(
+                        83, {k: bytes.fromhex(v) for k, v in pins.items()}, boot_elapsed
+                    )
+                    print(nxt.nonce, flush=True)
+                    new_reports = json.loads(sys.stdin.readline(8192))
+                    assert validate(nxt.nonce, reports).returncode != 0
+                    assert validate(nxt.nonce, new_reports).stdout.strip() == site
+                    for w, out in new_reports.items():
+                        nxt.record(
+                            w,
+                            out["ready"],
+                            base64.b64decode(out["signature"], validate=True),
+                        )
+                    new_grant = admit_stage(nxt, stage, readback)
+                    if new_grant is None or new_grant.site != grant.site:
+                        raise ValueError("NOT_A_SAME_SITE_RENEWAL")
+                    nft(
+                        "\n".join(
+                            (
+                                admission(next_tag),
+                                select_rules(next_tag),
+                                f"delete element {TABLE} a_{tag} {{ {PORT} }}",
+                            )
+                        )
+                    )
+                    # Even a successful stale bit update no longer participates in output.
+                    nft(admission(tag))
+                    time.sleep(max(0, armed + 14 - boot_elapsed()))
+                    old = sp.run(
+                        [
+                            "nft",
+                            "get",
+                            "element",
+                            *TABLE.split(),
+                            "w_" + tag,
+                            "{",
+                            str(PORT),
+                            "}",
+                        ],
+                        capture_output=True,
+                    )
+                    assert old.returncode != 0
+                    assert dig(PORT, expected=SITES[site]) and dig(
+                        PORT, True, expected=SITES[site]
+                    )
+                finally:
+                    stop.set()
+                    worker.join(3)
+                assert len(samples) > 10 and all(u and t for _, u, t in samples)
+                time.sleep(max(0, armed + 16.5 - boot_elapsed()))
+                nft(admission(tag))
+                print(
+                    f"{len(samples)} UDP/TCP pairs across renewal",
+                    file=sys.stderr,
+                    flush=True,
+                )
+            else:
+                time.sleep(14)
             assert not dig(PORT, expected=SITES[grant.site]) and not dig(
                 PORT, True, expected=SITES[grant.site]
             )
@@ -165,5 +245,6 @@ if __name__ == "__main__":
         p = argparse.ArgumentParser()
         p.add_argument("--stage-site", choices=SITES, required=True)
         p.add_argument("--stage-generation", type=int, required=True)
+        p.add_argument("--renew", action="store_true")
         a = p.parse_args()
-        manager(a.stage_site, a.stage_generation)
+        manager(a.stage_site, a.stage_generation, a.renew)
