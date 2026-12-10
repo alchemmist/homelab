@@ -56,9 +56,11 @@ def test_lease_expires_without_extending_replayed_evidence() -> None:
 def test_exact_home_expiry_does_not_mask_live_moscow_quorum():
     from tools.private_api_dns.lease import admit
 
-    votes = {"home": report("home", "moscow", at=40),
-             "moscow": report("home", "moscow", at=95),
-             "nl": report("moscow", at=98)}
+    votes = {
+        "home": report("home", "moscow", at=40),
+        "moscow": report("home", "moscow", at=95),
+        "nl": report("moscow", at=98),
+    }
     assert select(votes, 99.75) == "home"
     almost = admit(votes, 4, 4, (SITES["home"],), now=99.75, monotonic=8)
     assert almost.deadline == 8.25

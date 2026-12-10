@@ -20,9 +20,7 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
             "clusterIP": contract["cluster_ip"],
             "type": "ClusterIP",
             "selector": contract["selector"],
-            "ports": [
-                {"name": "http", "port": 8080, "protocol": "TCP", "targetPort": "http"}
-            ],
+            "ports": [{"name": "http", "port": 8080, "protocol": "TCP", "targetPort": "http"}],
         },
     }
     w = json.loads(mod["TEMPLATE"].read_text())
@@ -88,9 +86,7 @@ def test_plan_is_atomic_and_idempotent(monkeypatch):
     with pytest.raises(ValueError, match="STATE_DRIFT"):
         requests["reverse"](w, changed, svc, published_version="new")
     assert verify_mod["verify"](w, after, svc)["verifiedChanges"] == len(mod["PATHS"])
-    after["activeVersion"]["nodes"][0]["credentials"] = {
-        "unexpected": {"id": "fixture"}
-    }
+    after["activeVersion"]["nodes"][0]["credentials"] = {"unexpected": {"id": "fixture"}}
     with pytest.raises(ValueError, match="PUBLISHED_GRAPH_MISMATCH"):
         verify_mod["verify"](w, after, svc)
     w["activeVersionId"] = "older"

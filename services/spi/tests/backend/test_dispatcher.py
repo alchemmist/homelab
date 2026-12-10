@@ -62,9 +62,7 @@ class DispatchTests(unittest.TestCase):
 
     def test_empty(self) -> None:
         """An empty queue yields no reservation from one tick."""
-        d = Dispatcher(
-            self.store, "unused", enabled=True, post=lambda: self.fail("network")
-        )
+        d = Dispatcher(self.store, "unused", enabled=True, post=lambda: self.fail("network"))
         assert d.tick() is None
 
     def test_ambiguous_persists_and_ack_race(self) -> None:
