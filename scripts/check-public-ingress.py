@@ -47,7 +47,7 @@ LOGIN_REDIRECTS = {
 }
 
 
-def redirect_matches(host, headers):
+def redirect_matches(host: str, headers: str) -> bool:
     """Perform the redirect matches operation."""
     if host not in LOGIN_REDIRECTS:
         return True
@@ -66,7 +66,7 @@ def redirect_matches(host, headers):
     )
 
 
-def check_endpoint(item):
+def check_endpoint(item: tuple[str, str]) -> tuple[str, str, bool]:
     """Check the endpoint."""
     host, address = item
     path, expected, marker = PROBES.get(host, ("/", 200, None))
@@ -116,7 +116,7 @@ def check_endpoint(item):
     return host, code, valid
 
 
-def check_dns(host):
+def check_dns(host: str) -> bool:
     """Check the dns."""
     valid = True
     for authority in ADDRESSES:
