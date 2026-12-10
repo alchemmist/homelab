@@ -671,3 +671,7 @@ The signed restart fixture now checks immutable loopback CoreDNS stages for Home
 ### Correct generation with the opposite staged address
 
 In the isolated signed selector trial, a second CoreDNS stage for each generation now returns the other site's A with the same TXT generation. Even with both fixture signatures and matching bracketing TXT reads, the opposite A returned no batch and no flow mark was reserved. The manager then used a fresh window, nonce and signatures for the matching stage. Both withdrawal-first recovery and delayed Moscow commitment passed on Home in separate loopback netns, including the original-flow fence on return. No live DNS publication or claim of real regional witness availability.
+
+### Consume the challenge even on incomplete wire staging
+
+A mismatched first TXT or exception during readback previously escaped before `WitnessRound.finish`, leaving the evidence reusable. `admit_stage` now always discards the round on exit. Both Home namespace orderings rejected a corrected real CoreDNS stage with the original nonce after an initial wrong generation, then progressed only with fresh signed challenges. A local timeout test and 17 focused tests passed. This changes trial admission only; it neither revokes an existing serving grant nor establishes production witness availability.

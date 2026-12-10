@@ -131,6 +131,14 @@ def signed_step(
     else:
         raise AssertionError("WRONG_STAGE_GENERATION_ADMITTED")
 
+    try:
+        finish(stage_port, readback)
+    except ValueError as exc:
+        if str(exc) != "ROUND_CLOSED_OR_EXPIRED":
+            raise
+    else:
+        raise AssertionError("FAILED_STAGE_NONCE_REUSED")
+    finish = challenge()
     if single:
         try:
             finish(stage_port, readback)
