@@ -659,3 +659,7 @@ Trial receipts now include Linux boot ID and the socket network-namespace cookie
 ### Withdrawal observation with unusable intent evidence
 
 In the isolated Home trial, a fresh process in the correct netns with the actual withdrawal already applied saw three separate faulty journal views: missing withdrawal slot, truncated JSON, and a valid pending-selection record placed at the withdrawal path. The observer failed before querying the kernel in each case and neither created nor rewrote a slot. Records now carry the operation kind in addition to namespace identity. The intact journal positive control recovered Home/85; the opposite commit order also passed. This tests refusal, not reconstruction after actual storage loss, tamper-resistant storage, or permission to adopt a kernel marker.
+
+### Bounded observation of the intent slot
+
+The fixture opens only the two expected slot names, without following a final symlink, using nonblocking open and a regular-file check on the opened descriptor. The parser receives at most 1024 bytes. In the isolated Home withdrawal trial a symlink to the **correct** intact withdrawal, an unwritten FIFO, and a valid record padded beyond the limit all failed without confirming the marker. The FIFO observer did not hang. Genuine recovery and the opposite commit order still passed. This assumes a trusted parent directory; it is not content authentication or protection against rollback of a regular file.

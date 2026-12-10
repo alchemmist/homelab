@@ -1,11 +1,13 @@
 """One loopback destination, distinct immutable CoreDNS responders; namespace rehearsal only."""
 
+import errno
 import json
 import multiprocessing as mp
 import os
-import signal
 import secrets
+import signal
 import socket
+import stat
 import struct
 import subprocess as sp
 import tempfile
@@ -155,9 +157,26 @@ def persist_intent(directory, name, previous, target):
         os.close(fd)
 
 
+def read_intent(directory, name):
+    """Never follow a substituted slot, block on a FIFO or parse unbounded input."""
+    if name not in {"pending", "withdrawal"}:
+        raise ValueError("INVALID_INTENT_SLOT")
+    fd = os.open(directory / name, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("REGULAR_INTENT_REQUIRED")
+        with os.fdopen(fd, "rb", closefd=False) as inp:
+            raw = inp.read(1025)
+        if len(raw) > 1024:
+            raise ValueError("OVERSIZE_INTENT")
+        return json.loads(raw)
+    finally:
+        os.close(fd)
+
+
 def observe_commit(directory, link, name="pending"):
     """Read one kernel table snapshot, never replay the interrupted transaction."""
-    kind, identity, previous, target = json.loads((directory / name).read_text())
+    kind, identity, previous, target = read_intent(directory, name)
     if kind != name:
         raise ValueError("INTENT_KIND_MISMATCH")
     if identity != namespace_identity():
@@ -185,7 +204,7 @@ def wrong_namespace(directory):
     import sys
 
     assert {name for _, name in socket.if_nameindex()} == {"lo"}
-    _, identity, _, target = json.loads((directory / "withdrawal").read_text())
+    _, identity, _, target = read_intent(directory, "withdrawal")
     assert identity != namespace_identity()
     nft(f"add table {TABLE}\n" + create_marker(target))
     try:
@@ -217,6 +236,30 @@ def unavailable_journal(directory):
             else:
                 raise AssertionError("INVALID_JOURNAL_ACCEPTED")
             assert (slot.read_bytes() if slot.exists() else None) == content
+        slot.unlink()
+        slot.symlink_to(directory / "withdrawal")
+        try:
+            observe_commit(view, None, "withdrawal")
+        except OSError as exc:
+            assert exc.errno == errno.ELOOP and slot.is_symlink()
+        else:
+            raise AssertionError("SYMLINK_ACCEPTED")
+        slot.unlink()
+        os.mkfifo(slot, 0o600)
+        try:
+            observe_commit(view, None, "withdrawal")
+        except ValueError as exc:
+            assert str(exc) == "REGULAR_INTENT_REQUIRED" and slot.is_fifo()
+        else:
+            raise AssertionError("FIFO_ACCEPTED")
+        slot.unlink()
+        slot.write_bytes((directory / "withdrawal").read_bytes() + b" " * 1024)
+        try:
+            observe_commit(view, None, "withdrawal")
+        except ValueError as exc:
+            assert str(exc) == "OVERSIZE_INTENT"
+        else:
+            raise AssertionError("OVERSIZE_INTENT_ACCEPTED")
 
 
 def withdrawal_batch(previous, target):
