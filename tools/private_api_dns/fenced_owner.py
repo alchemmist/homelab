@@ -6,7 +6,7 @@ import re
 import os
 from pathlib import Path
 import stat
-import tempfile
+import secrets
 import time
 from weakref import WeakSet, finalize
 
@@ -118,6 +118,12 @@ class FencedOwner:
             raise ValueError("OWNER_PROCESS_CHANGED")
         if self._fd is None:
             raise ValueError("OWNER_CLOSED")
+        try:
+            if not os.path.samestat(os.fstat(self._fd), self._root.lstat()):
+                raise ValueError("OWNER_DIRECTORY_CHANGED")
+        except (OSError, ValueError):
+            self.close()
+            raise
 
     def begin(self, generation):
         self._open()
@@ -137,15 +143,21 @@ class FencedOwner:
                 else:
                     self._anchor.check(self._floor)
             if generation > self._floor:
-                with tempfile.TemporaryDirectory(dir=self._root) as d:
-                    tmp = Path(d) / "next"
-                    fd = os.open(tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+                tmp = ".floor-" + secrets.token_hex(16)
+                fd = os.open(
+                    tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=self._fd
+                )
+                try:
                     with os.fdopen(fd, "wb") as f:
                         f.write(_encode_floor(generation))
                         f.flush()
                         os.fsync(f.fileno())
-                    os.replace(tmp, self._root / "floor")
-                    os.fsync(self._fd)
+                    os.replace(tmp, "floor", src_dir_fd=self._fd, dst_dir_fd=self._fd)
+                except BaseException:
+                    os.unlink(tmp, dir_fd=self._fd)
+                    raise
+                os.fsync(self._fd)
+                self._open()
                 self._floor = generation
             started = self._clock()
             nonce = self._owner.begin(generation)
@@ -153,6 +165,7 @@ class FencedOwner:
                 # Bind the round start BEFORE the read: a paused caller cannot
                 # create a long-lived old challenge after a newer writer advances.
                 self._anchor.check(generation)
+            self._open()
             self._eligible_nonce = (
                 nonce
                 if self._not_before is None or started >= self._not_before
@@ -171,6 +184,7 @@ class FencedOwner:
         self._open()
         if self._anchor is not None and self._eligible_nonce != nonce:
             raise ValueError("TAKEOVER_REQUIRES_FRESH_POST_DRAIN_ROUND")
+
         def checked_readback(port, kind):
             answer = query(port, kind)
             self._open()
