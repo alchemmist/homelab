@@ -126,6 +126,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # operator-configured n8n webhook URL.
 "services/authwall/src/authwall/store.py" = ["PLC0415", "S108", "S310"]
 
+# The Rancher node verifier intentionally replaces the stdlib HTTPSConnection
+# private socket factory so each gateway address is probed without DNS.
+"ansible/files/verify_rancher_nodes.py" = ["SLF001"]
+
 # The NL writer timer test asserts that the workload's _coordinated_writer
 # dispatch is never reached on incomplete evidence; the private attribute is
 # the whole point of the assertion, so the access stays explicit here.
