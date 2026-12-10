@@ -4,5 +4,12 @@ kind: Kustomization
 namespace: kosm-test
 resources:
   - certificate.yaml
+  - issuer.yaml
+  - challenge-dns.yaml
   - ingress.yaml
+configMapGenerator:
+  - name: kosm-acme-dns
+    files:
+      - named.conf
+      - challenge.zone
 ...
