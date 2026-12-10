@@ -2,7 +2,6 @@
 
 import http.server
 import json
-from pathlib import Path
 import queue
 import secrets
 import socket
@@ -10,6 +9,7 @@ import subprocess as sp
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 
 def port():

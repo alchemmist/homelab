@@ -1,17 +1,18 @@
 """Race two valid selector batches for one predecessor in a disposable Linux netns."""
 
-from contextlib import ExitStack
 import os
-from pathlib import Path
 import secrets
 import signal
 import subprocess as sp
 import tempfile
 import time
+from contextlib import ExitStack
+from pathlib import Path
 
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, window
-from selector_cas import marker, switch, create_marker
+from selector_cas import create_marker, marker, switch
+
 from tools.private_api_dns.leased_source import corefile
 
 

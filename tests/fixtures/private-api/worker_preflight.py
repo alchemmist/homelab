@@ -1,10 +1,10 @@
 """Exercise the worker role's real reachability task against a loopback-only listener."""
 
 import json
-from pathlib import Path
 import socket
 import subprocess
 import tempfile
+from pathlib import Path
 
 import yaml
 

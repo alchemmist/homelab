@@ -11,8 +11,9 @@ from pathlib import Path
 from kernel_expiry import PORT, dig, nft, require_private_netns
 from late_kernel_vote import TABLE, admission, window
 from renewal_wire import QUESTION
-from selector_cas import marker, create_marker
+from selector_cas import create_marker, marker
 from selector_race import race_batches
+
 from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import SITES
 
