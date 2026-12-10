@@ -24,7 +24,7 @@ from selector_race import race_batches
 
 from tools.private_api_dns.flow_mark import reserve_mark
 from tools.private_api_dns.leased_source import corefile
-from tools.private_api_dns.shadow import SITES
+from tools.private_api_dns.shadow import NAME, SITES
 from tools.private_api_dns.signed_source_trial import admit_stage
 from tools.private_api_dns.witness_round import WitnessRound, statement
 
@@ -109,19 +109,32 @@ def signed_step(
             keys[witness].sign(statement(witness, generation, nonce, ready)),
         )
 
-    def stage(_, kind):
-        return (f'"{generation}"',) if kind == "TXT" else (SITES[site],)
+    def readback(port, kind):
+        return tuple(
+            sp.check_output(
+                ["./stage_readback", str(port), kind], text=True, timeout=2
+            ).splitlines()
+        )
+
+    stage_port = PORT + step + 1
+    try:
+        finish(PORT + (step + 1) % 3 + 1, readback)
+    except ValueError as exc:
+        if str(exc) != "STAGE_GENERATION_MISMATCH":
+            raise
+    else:
+        raise AssertionError("WRONG_STAGE_GENERATION_ADMITTED")
 
     if single:
         try:
-            finish(PORT, stage)
+            finish(stage_port, readback)
         except ValueError as exc:
             if str(exc) != "NO_STAGED_QUORUM":
                 raise
             link.send("no-quorum")
             return
         raise RuntimeError("SINGLE_WITNESS_ADMITTED")
-    batch = finish(PORT, stage)
+    batch = finish(stage_port, readback)
     target = batch.split("create set " + TABLE + " owner_", 1)[1][:16]
     if step == 1:
         persist_intent(directory, "pending", previous, target)
@@ -313,9 +326,22 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
         try:
             for site, ip in ENDS.items():
                 cfg = Path(work) / site
-                cfg.write_text(
-                    corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
-                )
+                config = corefile(site, PORT).replace("bind 127.0.0.1", f"bind {ip}")
+                if signed:
+                    for step, staged in enumerate(("home", "moscow", "home")):
+                        if staged == site:
+                            config += f'''{NAME}:{PORT + step + 1} {{
+ bind 127.0.0.1
+ hosts {{
+ {SITES[site]} {NAME}
+ fallthrough
+ }}
+ template IN TXT {{
+ answer "{NAME}. 0 IN TXT \\"{83 + step}\\""
+ }}
+}}
+'''
+                cfg.write_text(config)
                 procs.append(sp.Popen(["coredns", "-conf", cfg]))
             time.sleep(0.5)
             assert all(p.poll() is None for p in procs)
