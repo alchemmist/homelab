@@ -9,24 +9,24 @@ oidc:
 frontNodeName: socrat-5
 images:
   front:
-    repository: harbor.socrat.alchemmist.xyz/homelab/monori
+    repository: harbor.socrat.alchemmist.xyz/monori/monori
     tag: e19f35942beee3be76b279cb7abef3c5d5915b3e
     digest: sha256:ce5f06a90ec3173d22b36f1f4832560084bdd1ab08253b23ed0feca523a145cd
     fallback: ghcr.io/alchemmist/homelab-monori-front:latest
   back:
-    repository: harbor.socrat.alchemmist.xyz/homelab/monori
+    repository: harbor.socrat.alchemmist.xyz/monori/monori
     tag: e19f35942beee3be76b279cb7abef3c5d5915b3e
     digest: sha256:b63494858072397a94ddaeaa44b4245dc6925fd74f8a543b3935137647b89131
     fallback: ghcr.io/alchemmist/homelab-monori-back:latest
   sync:
-    repository: harbor.socrat.alchemmist.xyz/homelab/monori
+    repository: harbor.socrat.alchemmist.xyz/monori/monori
     tag: e19f35942beee3be76b279cb7abef3c5d5915b3e
     digest: sha256:f4a00ccbfb34197003ddd21b7c48fd1ff8ec5fc6b8730c3fd60e10ecf8754fdc
     fallback: ghcr.io/alchemmist/homelab-monori-sync:latest
 
 
 imagePullSecrets:
-  - monori-harbor-pull
+  - monori-project-pull
 
 # Verified cold restore; single writers, original financial keys preserved.
 backReplicaCount: 1
