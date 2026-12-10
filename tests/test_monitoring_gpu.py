@@ -9,9 +9,14 @@ from unittest.mock import patch
 
 SOURCE = Path(__file__).resolve().parents[1] / "ansible/roles/monitoring_gpu/files/collect_gpu.py"
 SPEC = importlib.util.spec_from_file_location("collect_gpu", SOURCE)
+assert SPEC is not None
+assert SPEC.loader is not None
 COLLECTOR = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(COLLECTOR)
-ROW = "GPU-123, NVIDIA RTX 3090, 0, 50, 20, 30, 1024, 24576, 100, 350, 40, 210, 405, P8, Active, Not Active, Not Active, N/A\n"
+ROW = (
+    "GPU-123, NVIDIA RTX 3090, 0, 50, 20, 30, 1024, 24576, 100, 350, "
+    "40, 210, 405, P8, Active, Not Active, Not Active, N/A\n"
+)
 
 
 class GPUCollectorTests(unittest.TestCase):
@@ -23,8 +28,8 @@ class GPUCollectorTests(unittest.TestCase):
             ROW + ROW.replace("GPU-123", "GPU-456").replace(", 50,", ", N/A,")
         )
         assert (
-            'socrat_gpu_memory_used_bytes{uuid="GPU-123",name="NVIDIA RTX 3090",index="0"} 1073741824'
-            in output
+            'socrat_gpu_memory_used_bytes{uuid="GPU-123",'
+            'name="NVIDIA RTX 3090",index="0"} 1073741824' in output
         )
         assert (
             'socrat_gpu_utilization_ratio{uuid="GPU-123",name="NVIDIA RTX 3090",index="0"} 0.2'

@@ -12,6 +12,8 @@ SPEC = importlib.util.spec_from_file_location(
     "verify_vpn",
     Path(__file__).resolve().parents[1] / "ansible/roles/vpn_consolidation/files/verify_vpn.py",
 )
+assert SPEC is not None
+assert SPEC.loader is not None
 VPN = importlib.util.module_from_spec(SPEC)
 
 DUPLICATE_LINK_COUNT = 2
@@ -54,7 +56,10 @@ class SubscriptionTests(unittest.TestCase):
             b"<html>not a subscription</html>",
             base64.b64encode(b"invalid"),
         ):
-            with pytest.raises(ValueError):
+            with pytest.raises(
+                ValueError,
+                match=r"(Empty|Invalid) subscription response|Only base64 data|invalid start byte",
+            ):
                 VPN.normalize_subscription(value)
 
 
@@ -69,7 +74,8 @@ class ConfigurationTests(unittest.TestCase):
             for table in VPN.TABLES:
                 if table == "inbounds":
                     connection.execute(
-                        "CREATE TABLE inbounds (id INTEGER, up INTEGER, down INTEGER, total INTEGER, settings TEXT)"
+                        "CREATE TABLE inbounds "
+                        "(id INTEGER, up INTEGER, down INTEGER, total INTEGER, settings TEXT)"
                     )
                     connection.execute(
                         "INSERT INTO inbounds VALUES (1, 10, 20, 1000, 'client-identity')"

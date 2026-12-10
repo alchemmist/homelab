@@ -13,6 +13,9 @@ args = parser.parse_args()
 s = importlib.util.spec_from_file_location(
     "b", Path(__file__).with_name("otel-production-bootstrap.py")
 )
+if s is None or s.loader is None:
+    msg = "otel-production-bootstrap.py must be a loadable module"
+    raise RuntimeError(msg)
 b = importlib.util.module_from_spec(s)
 s.loader.exec_module(b)
 ns = b.NS
@@ -47,8 +50,16 @@ secure = {
         ("tlsClientKey", "tls.key"),
     ]
 }
-sources = [
-    {
+TLS_JSON_DATA = {
+    "tlsAuth": True,
+    "tlsAuthWithCACert": True,
+    "tlsSkipVerify": False,
+}
+
+
+def datasource(name: str, port: int, json_data: dict[str, object]) -> dict[str, object]:
+    """Build one proxy-backed Grafana datasource entry."""
+    return {
         "name": name,
         "uid": name.lower(),
         "type": name.lower(),
@@ -56,29 +67,35 @@ sources = [
         "url": "https://10.250.0.3:" + str(port),
         "isDefault": False,
         "editable": False,
-        "jsonData": {
-            "tlsAuth": True,
-            "tlsAuthWithCACert": True,
-            "tlsSkipVerify": False,
-        },
+        "jsonData": json_data,
         "secureJsonData": secure,
     }
-    for name, port in [("Loki", 3100), ("Tempo", 3200)]
-]
-sources[0]["jsonData"]["derivedFields"] = [
-    {
-        "name": "TraceID",
-        "matcherRegex": "trace_id=([0-9a-f]{32})",
-        "datasourceUid": "tempo",
-        "url": "$${__value.raw}",
-    }
-]
-sources[1]["jsonData"]["tracesToLogsV2"] = {
-    "datasourceUid": "loki",
-    "spanStartTimeShift": "-1m",
-    "spanEndTimeShift": "1m",
-    "filterByTraceID": True,
+
+
+loki_json: dict[str, object] = {
+    **TLS_JSON_DATA,
+    "derivedFields": [
+        {
+            "name": "TraceID",
+            "matcherRegex": "trace_id=([0-9a-f]{32})",
+            "datasourceUid": "tempo",
+            "url": "$${__value.raw}",
+        }
+    ],
 }
+tempo_json: dict[str, object] = {
+    **TLS_JSON_DATA,
+    "tracesToLogsV2": {
+        "datasourceUid": "loki",
+        "spanStartTimeShift": "-1m",
+        "spanEndTimeShift": "1m",
+        "filterByTraceID": True,
+    },
+}
+sources = [
+    datasource("Loki", 3100, loki_json),
+    datasource("Tempo", 3200, tempo_json),
+]
 secret = {
     "apiVersion": "v1",
     "kind": "Secret",

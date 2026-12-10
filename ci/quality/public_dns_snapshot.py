@@ -21,6 +21,7 @@ from ci.quality.public_web_catalog import CATALOG, ZONE
 MAX_NAME_LENGTH = 253
 ANSWER_ROW_FIELDS = 5
 SOA_ROW_FIELDS = 11
+NODATA_TAIL_ROWS = 2
 EXPECTED_SITES = {"home", "nl", "moscow"}
 LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?"
 
@@ -65,6 +66,27 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
     not a generic DNS validator: it pins the SOA identity but not the
     changing serial or timer values.
     """
+    match = _header_flags(text)
+    section = _question_section(text, host, kind)
+    count = int(match[2])
+    tail = section[1:]
+    missing_answer = "missing answer section"
+    if count and tail[:1] != [";; ANSWER SECTION:"]:
+        raise ValueError(missing_answer)
+    if count == 0:
+        return _nodata_authority(host, match[3], tail)
+    unexpected_authority = "unexpected authority section on positive answer"
+    if match[3] != "0":
+        raise ValueError(unexpected_authority)
+    rr = [line.split() for line in tail[1:]]
+    count_mismatch = "answer count mismatch"
+    if len(rr) != count:
+        raise ValueError(count_mismatch)
+    return _sorted_unique_answers(host, kind, count, rr)
+
+
+def _header_flags(text: str) -> "re.Match[str]":
+    """Return the flags match of one complete strictly-authoritative NOERROR reply."""
     lines = text.strip().splitlines()
     headers = [s for s in lines if s.startswith(";; ->>HEADER<<-")]
     flags = [s for s in lines if s.startswith(";; flags:")]
@@ -81,6 +103,12 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
     nonauthoritative = "not strictly authoritative"
     if not match or set(match[1].split()) != {"qr", "aa"}:
         raise ValueError(nonauthoritative)
+    return match
+
+
+def _question_section(text: str, host: str, kind: str) -> list[str]:
+    """Return the non-empty tail after the single reviewed question entry."""
+    lines = text.strip().splitlines()
     unexpected = "unexpected question section"
     if kind not in {"A", "AAAA"} or lines.count(";; QUESTION SECTION:") != 1:
         raise ValueError(unexpected)
@@ -88,36 +116,32 @@ def addresses(text: str, host: str, kind: str) -> list[str]:
     mismatch = "question mismatch"
     if not section or section[0].split() != [";" + host + ".", "IN", kind]:
         raise ValueError(mismatch)
-    count = int(match[2])
-    tail = section[1:]
-    missing_answer = "missing answer section"
-    if count and tail[:1] != [";; ANSWER SECTION:"]:
-        raise ValueError(missing_answer)
-    if count == 0:
-        missing_soa = "invalid NODATA authority proof"
-        if not (host.lower() == ZONE or host.lower().endswith("." + ZONE)):
-            raise ValueError(missing_soa)
-        if match[3] != "1" or len(tail) != 2 or tail[0] != ";; AUTHORITY SECTION:":
-            raise ValueError(missing_soa)
-        soa = tail[1].split()
-        if (
-            len(soa) != SOA_ROW_FIELDS
-            or soa[0].lower() != ZONE + "."
-            or soa[2:4] != ["IN", "SOA"]
-            or [n.lower() for n in soa[4:6]] != ["ns1." + ZONE + ".", "hostmaster." + ZONE + "."]
-            or not re.fullmatch(r"[0-9]{1,10}", soa[1])
-            or int(soa[1]) >= 2**31
-            or not all(re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in soa[6:])
-        ):
-            raise ValueError(missing_soa)
-        return []
-    if match[3] != "0":
-        unexpected_authority = "unexpected authority section on positive answer"
-        raise ValueError(unexpected_authority)
-    rr = [line.split() for line in (tail[1:] if count else tail)]
-    count_mismatch = "answer count mismatch"
-    if len(rr) != count:
-        raise ValueError(count_mismatch)
+    return section
+
+
+def _nodata_authority(host: str, authority: str, tail: list[str]) -> list[str]:
+    """Accept exactly one reviewed-zone SOA as the NODATA authority proof."""
+    missing_soa = "invalid NODATA authority proof"
+    if not (host.lower() == ZONE or host.lower().endswith("." + ZONE)):
+        raise ValueError(missing_soa)
+    if authority != "1" or len(tail) != NODATA_TAIL_ROWS or tail[0] != ";; AUTHORITY SECTION:":
+        raise ValueError(missing_soa)
+    soa = tail[1].split()
+    if (
+        len(soa) != SOA_ROW_FIELDS
+        or soa[0].lower() != ZONE + "."
+        or soa[2:4] != ["IN", "SOA"]
+        or [n.lower() for n in soa[4:6]] != ["ns1." + ZONE + ".", "hostmaster." + ZONE + "."]
+        or not re.fullmatch(r"[0-9]{1,10}", soa[1])
+        or int(soa[1]) >= 2**31
+        or not all(re.fullmatch(r"[0-9]{1,10}", n) and int(n) < 2**32 for n in soa[6:])
+    ):
+        raise ValueError(missing_soa)
+    return []
+
+
+def _sorted_unique_answers(host: str, kind: str, count: int, rr: list[list[str]]) -> list[str]:
+    """Parse the reviewed direct-address RRset rows into one unique sorted answer."""
     result = []
     indirect = "non-address or indirect answer"
     for row in rr:
@@ -220,7 +244,9 @@ def main() -> int:
         or any(
             set(report[site]) != expected_keys
             or any(
-                not agreed_answer(row, report["home"].get(key.rsplit("/", 1)[0] + "/udp"), ips.values())
+                not agreed_answer(
+                    row, report["home"].get(key.rsplit("/", 1)[0] + "/udp"), ips.values()
+                )
                 for key, row in report[site].items()
             )
             for site in ips
