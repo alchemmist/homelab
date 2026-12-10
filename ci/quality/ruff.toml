@@ -115,6 +115,9 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # ("existing", generated mock keys) through a token-shaped API under test;
 # the fixtures carry no secret material.
 "tests/fast/test_grafana_mcp_credentials.py" = ["S105", "S106"]
+# The delivery integration test over the native Service transport pins a
+# synthetic fixture token, never a real credential (S105).
+"services/spi/tests/backend/test_delivery_integration.py" = ["S105"]
 
 # The relay-scope test rewrites its own AST copy of the fixture to
 # "0.0.0.0" precisely to prove the contract refuses all-interfaces
@@ -484,6 +487,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # and ET.fromstring only re-parses this freshly generated output to assert
 # wellformedness before writing it, never third-party input.
 "scripts/render_topology.py" = ["C901", "PLR0912", "E501", "S314"]
+# The n8n OIDC provisioner is the reviewed operator runbook as code: its
+# create-or-admit main walks the exact fixed identity steps in order, so
+# the linear narrative is reviewed as a whole rather than split (C901).
+"scripts/provision-n8n-oidc.py" = ["C901"]
 # The snapshot helper reads the operator-owned Syncthing config.xml of the
 # private deployment host to fingerprint it; the file is not third-party
 # input (S314).
@@ -1006,6 +1013,10 @@ ignore = ["D203", "D213", "ISC001", "COM812"]
 # during manual ad-hoc review runs (T201); the argv-less site is pure
 # YAML and socket probes over literal inventories.
 "tools/public_web_dns/round.py" = ["T201"]
+
+# The Kosm preflight echoes its TLS and application verdicts as the reviewed
+# pre-publication JSON for the operator's terminal (T201).
+"tools/public_web_dns/kosm_preflight.py" = ["T201"]
 
 # The k3s registration inventory rehearsal reads node annotations from the
 # pinned Socrat context via the operator's kubectl and narrates the

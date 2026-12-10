@@ -338,11 +338,12 @@ def main() -> None:
             os.fsync(f.fileno())
         app = app_record
     if not admitted:
+        iam.require("Application record required", ok=app is not None)
         api.call(
             "POST",
             "policies/bindings/",
             {
-                "target": app["pk"],
+                "target": cast("dict[str, object]", app)["pk"],
                 "group": group["pk"],
                 "order": 10,
                 "enabled": True,

@@ -92,9 +92,14 @@ class DeeperseekerIdentityTests(unittest.TestCase):
         raise AssertionError(message)
 
     def test_vpn_liveness_checks_its_own_loopback_listener(self) -> None:
-        vpn = next(item for item in self.pod["containers"] if item["name"] == "service-vpn")
-        probe = vpn.get("livenessProbe", {})
-        assert probe.get("exec", {}).get("command") == [
+        vpn = next(
+            _g(item)
+            for item in cast("list[object]", self.pod["containers"])
+            if _g(item).get("name") == "service-vpn"
+        )
+        probe = _g(vpn.get("livenessProbe") or {})
+        probe_exec = _g(probe.get("exec") or {})
+        assert probe_exec.get("command") == [
             "python3",
             "-c",
             "import socket; socket.create_connection(('127.0.0.1',1080),2).close()",

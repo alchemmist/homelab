@@ -25,6 +25,7 @@ from service import BodyReaderApi, Engine, read_request_body
 
 CLAIM_NOW = 100
 FIRST_WAKE_AT = 130
+ENQUEUED_WAKE_ATTEMPTS = 2
 RETRY_BACKSTOP_AT = 160
 SECOND_CYCLE_WAKE_AT = 190
 EXPIRED_NOW = 2079
@@ -83,7 +84,8 @@ class DispatchTests(unittest.TestCase):
         """Only a claim, not a rejected or accepted wake, consumes the reservation."""
 
         def unavailable() -> None:
-            raise OSError("synthetic webhook unavailable")
+            down = "synthetic webhook unavailable"
+            raise OSError(down)
 
         with patch("core.time.time", return_value=CLAIM_NOW):
             self.enqueue()
@@ -91,7 +93,7 @@ class DispatchTests(unittest.TestCase):
         reopened = Store(self.store.path)
         with patch("core.time.time", return_value=FIRST_WAKE_AT):
             Dispatcher(reopened, "unused", enabled=True, post=lambda: None).tick()
-            assert reopened.dispatch_status()["attempts"] == 2
+            assert reopened.dispatch_status()["attempts"] == ENQUEUED_WAKE_ATTEMPTS
             assert reopened.get("a")["attempts"] == 0
             assert reopened.claim()["job_id"] == "a"
             assert reopened.dispatch_status()["attempts"] == 0
