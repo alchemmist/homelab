@@ -10,8 +10,10 @@ from .unit_metrics import REGIONS, write_metrics
 
 
 def collect(directory: Path, region: str, bundle: Path) -> None:
-    """Publish the leaf certificate expiry; never private material."""
-    # Read subject and expiry together from the same openssl invocation/inode.
+    """Publish the leaf certificate expiry; never private material.
+
+    Subject and expiry are read together from one openssl invocation and inode.
+    """
     fields = subprocess.check_output(
         [
             "openssl",

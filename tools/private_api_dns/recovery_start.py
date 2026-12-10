@@ -1,10 +1,12 @@
-"""Fail-closed ExecStartPre for the pinned recovery path, never bootstrap or unpin."""
+"""Fail-closed ExecStartPre for the pinned recovery path, never bootstrap or unpin.
+
+Isolated-mode service invocation loads only siblings in the trusted install directory.
+"""
 
 import argparse
 import sys
 from pathlib import Path
 
-# Isolated-mode service invocation: load only siblings in the trusted install directory.
 if __package__:
     from .recovery_selection import recover
 else:

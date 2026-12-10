@@ -26,7 +26,12 @@ def promote(
     candidate_digest: str,
     observe: "Callable[[str, Path, str, str], Mapping[str, object] | None]",
 ) -> str:
-    """Observe must run a trusted bounded proxy trial on the exact candidate path."""
+    """Observe must run a trusted bounded proxy trial on the exact candidate path.
+
+    The immutable bytes publish before the single atomic decision point: a
+    crash before replacement leaves recovery authoritative; afterwards
+    startup resumes.
+    """
     private(root, directory=True)
     fd = os.open(root, os.O_DIRECTORY | os.O_RDONLY)
     try:
@@ -78,8 +83,6 @@ def promote(
         if candidate.read_bytes() != data or pin.read_bytes() != raw:
             msg = "EXIT_STATE_CHANGED"
             raise ValueError(msg)
-        # Publish immutable bytes before the single atomic decision point. A crash
-        # before replacement leaves recovery authoritative; afterwards startup resumes.
         target = root / f"accepted-{candidate_digest}.pem"
         with tempfile.NamedTemporaryFile(dir=root) as f:
             f.write(data)

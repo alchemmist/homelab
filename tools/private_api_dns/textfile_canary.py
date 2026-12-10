@@ -78,7 +78,11 @@ def query(expr: str) -> "list[Mapping[str, object]]":
 
 
 def observe(token: str) -> None:
-    """Observe one bounded publish/withdraw transition of the canary series."""
+    """Observe one bounded publish/withdraw transition of the canary series.
+
+    Disappearance during a scrape outage does not establish withdrawal, so the
+    withdraw check requires a fresh scrape health sample first.
+    """
     expr = f'{METRIC}{{trial="{valid(token)}"}}'
     host = 'node_uname_info{nodename="socrat-0",job="node-exporter"}'
 
@@ -110,7 +114,6 @@ def observe(token: str) -> None:
                 print("One matching Home canary series observed.", flush=True)
             seen = True
         elif seen:
-            # Disappearance during a scrape outage does not establish withdrawal.
             health = query('time()-timestamp(node_textfile_scrape_error{job="node-exporter"} == 0)')
             fresh = [
                 r

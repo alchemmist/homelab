@@ -17,11 +17,14 @@ def trial(root: Path, pin: str, bundle: str, wrong_leaf: bool) -> str:
     def observe(
         region: str, path: Path, leaf: str, challenge: str
     ) -> "Mapping[str, object] | None":
-        """Bind the shadow generation to the exact candidate path."""
+        """Bind the shadow generation to the exact candidate path.
+
+        Negative control: serve the still-valid previous identity, require
+        the new one.
+        """
         if region != "home" or path != root / "exit-candidate.pem":
             msg = "UNEXPECTED_TRIAL_CONTEXT"
             raise ValueError(msg)
-        # Negative control: serve the still-valid previous identity, require the new one.
         try:
             with generation(
                 root,

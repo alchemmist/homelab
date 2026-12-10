@@ -31,12 +31,14 @@ class RenewalOwner:
         self._lease: Lease | None = None
 
     def begin(self, generation: int) -> str:
-        """Begin a challenge; a newer round supersedes the pending one."""
+        """Begin a challenge; a newer round supersedes the pending one.
+
+        A newer challenge supersedes the pending one even for the same generation.
+        """
         if type(generation) is not int or generation < self._generation:
             msg = "STALE_GENERATION"
             raise ValueError(msg)
         pending = WitnessRound(generation, self._pins, self._clock)
-        # A newer challenge supersedes the pending one even for the same generation.
         self._latest_nonce = pending.nonce
         self._pending = pending
         self._generation = generation
@@ -60,10 +62,13 @@ class RenewalOwner:
         *,
         validate: "Callable[[int], None] | None" = None,
     ) -> bool:
-        """Commit the named challenge after its staged readback; True grants."""
+        """Commit the named challenge after its staged readback; True grants.
+
+        A failed readback or failed quorum consumes this challenge, never the
+        live lease.
+        """
         r = self._round(nonce)
         self._pending = None
-        # Failed readback and failed quorum consume this challenge, not the live lease.
         grant = admit_stage(r, stage, query)
         if grant and validate is not None:
             validate(grant.generation)

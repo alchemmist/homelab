@@ -137,7 +137,11 @@ def has_soa(text: str, host: str) -> bool:
 
 
 def configure_challenge(ansible_env: dict[str, str], inventory: dict[str, object]) -> None:
-    """Advance one authority only after its upstream and current DNS answer."""
+    """Advance one authority only after its upstream and current DNS answer.
+
+    Either HOME node may hold the shared address, so the challenge is
+    checked after both members have the new Corefile.
+    """
     for node, address in WRITERS.items():
         print(f"Configure the ACME challenge on {node}", flush=True)
         for transport in ("+notcp", "+tcp"):
@@ -169,8 +173,6 @@ def configure_challenge(ansible_env: dict[str, str], inventory: dict[str, object
             "name=public-coredns.service state=restarted daemon_reload=true",
             ansible_env=ansible_env,
         )
-        # Either HOME node may hold the shared address. Check the challenge
-        # after both members have the new Corefile.
         zones = (PARENT,) if node == "socrat-0" else (CHALLENGE, PARENT)
         for attempt in range(SOA_RECOVERY_ATTEMPTS):
             if all(

@@ -20,10 +20,6 @@ GUARD_SECONDS = 60
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-# Linux-only syscall surface: typeshed does not expose it on the platform
-# used for checking and the darwin CI host lacks it entirely, so every seam
-# resolves the attribute lazily inside the guarded helper instead of at
-# import time. The runtime calls stay identical on the Linux target.
 DEFER_TIMER_SECONDS = 0.5
 
 
@@ -93,13 +89,10 @@ def guard(site: str, port: int, deadline: float, owner_fd: int, inner: bool = Fa
         libc = ctypes.CDLL(None)
 
         def die_with_guard() -> None:
-            # This dedicated supervisor is single-threaded. Close the parent-death
-            # race before exec; a non-privileged CoreDNS preserves PR_SET_PDEATHSIG.
+            """Close the parent-death race before exec in this single-threaded supervisor."""
             if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0 or os.getppid() != parent:
                 os._exit(125)
 
-        # Both levels arm the original deadline *before* starting a child.
-        # If either guard alone is stopped the other still expires the source.
         command: list[str] = (
             ["coredns", "-conf", f"/proc/self/fd/{cfg}"]
             if inner

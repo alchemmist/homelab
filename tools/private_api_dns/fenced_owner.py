@@ -13,7 +13,6 @@ from weakref import WeakSet, finalize
 
 from .lease_clock import boot_elapsed
 from .leased_source import readback
-from .generation_anchor import ConfigMapAnchor
 from .renewal_owner import RenewalOwner
 
 if TYPE_CHECKING:
@@ -27,7 +26,6 @@ if TYPE_CHECKING:
 
         def advance(self, previous: int, next_floor: int) -> object: ...
 
-    from .generation_anchor import ConfigMapAnchor
     from .lease import Lease
 
 FLOOR_MAX_GENERATION = 2**63
@@ -110,10 +108,14 @@ class FencedOwner:
         anchor: "_Anchor | None" = None,
         clock: "Callable[[], float] | None" = None,
     ) -> None:
-        """Open the exclusive owner lock on a private, owner-checked directory."""
+        """Open the exclusive owner lock on a private, owner-checked directory.
+
+        The clock probe is called once up front: it fails before touching either
+        store if this platform lacks the clock source.
+        """
         if clock is None:
             clock = boot_elapsed if anchor is not None else time.monotonic
-        clock()  # Fail before touching either store if this platform lacks the clock.
+        clock()
         self._clock = clock
         self._not_before: float | None = None
         self._eligible_nonce: str | None = None
@@ -169,7 +171,13 @@ class FencedOwner:
             raise
 
     def begin(self, generation: int) -> str:
-        """Advance the persisted floor and begin one bound challenge round."""
+        """Advance the persisted floor and begin one bound challenge round.
+
+        A prior owner may still serve its entire last admitted round, so
+        takeover arms a drain window on the first advance; the round start
+        binds BEFORE the read so a paused caller cannot create a long-lived
+        old challenge after a newer writer advances.
+        """
         self._open()
         if (
             type(generation) is not int
@@ -183,7 +191,6 @@ class FencedOwner:
                 if generation > self._floor:
                     self._anchor.advance(self._floor, generation)
                     if self._not_before is None:
-                        # A prior owner may still serve its entire last admitted round.
                         self._not_before = self._clock() + TAKEOVER_DRAIN_SECONDS
                 else:
                     self._anchor.check(self._floor)
@@ -216,8 +223,6 @@ class FencedOwner:
             started = self._clock()
             nonce = self._owner.begin(generation)
             if self._anchor is not None:
-                # Bind the round start BEFORE the read: a paused caller cannot
-                # create a long-lived old challenge after a newer writer advances.
                 self._anchor.check(generation)
             self._open()
             self._eligible_nonce = (
