@@ -17,7 +17,7 @@ from tools.private_api_dns.leased_source import corefile
 from tools.private_api_dns.shadow import NAME, SITES
 
 
-def main(blackhole=False):
+def main(blackhole=False, watch=False):
     require_private_netns()
     sp.run(["ip", "link", "set", "lo", "up"], check=True)
     prev = secrets.token_hex(8)
@@ -177,8 +177,36 @@ def main(blackhole=False):
                     "s",
                     flush=True,
                 )
+                if watch and mode == "h2":
+
+                    def command(cmd, expected):
+                        p.stdin.write(cmd + "\n")
+                        p.stdin.flush()
+                        assert p.stdout.readline().strip() == expected
+
+                    command("close-idle", "closed-idle")
+                    r, elapsed, seen = get()
+                    assert r == timeout and not seen and 3.5 <= elapsed < 6, (
+                        r,
+                        elapsed,
+                        seen,
+                    )
+                    print(
+                        "h2 idle-only close with open stream did not recover GET",
+                        flush=True,
+                    )
+                    command("cancel-watch", "watch canceled")
+                    command("close-idle", "closed-idle")
                 r, elapsed, seen = get()
-                if r == timeout:
+                if watch and mode == "h2" and r == timeout:
+                    assert not seen and 3.5 <= elapsed < 6
+                    print(
+                        "canceled stream + idle close still reused old path; isolating a fresh transport",
+                        flush=True,
+                    )
+                    command("new-pool", "new pool")
+                    r, elapsed, seen = get()
+                if r == timeout and not watch:
                     assert not seen and 3.5 <= elapsed < 6
                     print(
                         mode,
@@ -206,7 +234,12 @@ def main(blackhole=False):
             if epoch > 1:
                 before = "home" if site == "moscow" else "moscow"
                 request(before, True)
-                if blackhole:
+                if watch:
+                    p = clients["h2"]
+                    p.stdin.write("watch\n")
+                    p.stdin.flush()
+                    assert p.stdout.readline().strip() == "watch " + before
+                if blackhole or watch:
                     blocked_handoff(before, site)
                     continue
                 stop(servers[before])
@@ -220,4 +253,6 @@ def main(blackhole=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--blackhole", action="store_true")
-    main(parser.parse_args().blackhole)
+    parser.add_argument("--watch", action="store_true")
+    args = parser.parse_args()
+    main(args.blackhole, args.watch)
