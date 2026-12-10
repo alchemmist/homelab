@@ -651,3 +651,7 @@ Extended `--cancel-first` in the same disposable netns: after the delayed Moscow
 ### Withdrawal applied without an acknowledgement
 
 On Home in a single-ID loopback netns, the withdrawal writer generated its own token, fsynced a separate exclusive intent, applied the predecessor-bound drop batch and died by SIGKILL without sending its token. `--cancel-first` recovered the withdrawal marker via a separate read-only observer comparing that intent with the sole kernel owner. No repeat withdrawal: the queued Moscow batch failed, neither candidate A was sampled, one witness could not reopen service, and a fresh quorum restored Home/85 without reviving the held flows. The opposite-order control passed separately. This models process death, not loss or rollback of the intent directory or replacement of the network namespace. The marker alone does not attest traffic withdrawal.
+
+### Withdrawal intent presented in another network namespace
+
+Trial receipts now include Linux boot ID and the socket network-namespace cookie. In a second loopback-only netns nested inside the disposable Home trial we created the same table and copied the exact target owner marker. The observer rejected the original intent with `INTENT_NAMESPACE_MISMATCH`; in the original namespace a fresh observer confirmed it and signed Home/85 recovery still passed. No rules on host interfaces. This is a namespace substitution control, not a host reboot, VM snapshot rollback, intent forgery defense, or reconstruction from a lost journal.

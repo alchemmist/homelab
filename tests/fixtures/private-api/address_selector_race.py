@@ -133,10 +133,19 @@ def signed_step(
     link.send(target)
 
 
+def namespace_identity():
+    """Bind trial receipts to this Linux boot and socket network namespace."""
+    with socket.socket(type=socket.SOCK_DGRAM) as sock:
+        cookie = sock.getsockopt(
+            socket.SOL_SOCKET, getattr(socket, "SO_NETNS_COOKIE", 71), 8
+        )
+    return [Path("/proc/sys/kernel/random/boot_id").read_text().strip(), cookie.hex()]
+
+
 def persist_intent(directory, name, previous, target):
     """Publish an exclusive intent before allowing its one-shot transaction."""
     with (directory / name).open("x") as out:
-        json.dump([previous, target], out)
+        json.dump([namespace_identity(), previous, target], out)
         out.flush()
         os.fsync(out.fileno())
     fd = os.open(directory, os.O_DIRECTORY | os.O_RDONLY)
@@ -148,7 +157,9 @@ def persist_intent(directory, name, previous, target):
 
 def observe_commit(directory, link, name="pending"):
     """Read one kernel table snapshot, never replay the interrupted transaction."""
-    previous, target = json.loads((directory / name).read_text())
+    identity, previous, target = json.loads((directory / name).read_text())
+    if identity != namespace_identity():
+        raise ValueError("INTENT_NAMESPACE_MISMATCH")
     if marker(previous) == marker(target):
         raise ValueError("INVALID_INTENT")
     rows = json.loads(sp.check_output(["nft", "-j", "list", "table", *TABLE.split()]))[
@@ -165,6 +176,23 @@ def observe_commit(directory, link, name="pending"):
     if owners != [marker(target)]:
         raise ValueError("COMMIT_NOT_CONFIRMED")
     link.send(target)
+
+
+def wrong_namespace(directory):
+    """Even a copied owner marker in another netns must not confirm withdrawal."""
+    import sys
+
+    assert {name for _, name in socket.if_nameindex()} == {"lo"}
+    identity, _, target = json.loads((directory / "withdrawal").read_text())
+    assert identity != namespace_identity()
+    nft(f"add table {TABLE}\n" + create_marker(target))
+    try:
+        observe_commit(directory, None, "withdrawal")
+    except ValueError as exc:
+        if str(exc) != "INTENT_NAMESPACE_MISMATCH":
+            raise
+    else:
+        sys.exit("COPIED_MARKER_ACCEPTED")
 
 
 def withdrawal_batch(previous, target):
@@ -304,6 +332,20 @@ def main(*, signed=False, before=False, delayed=False, cancel_first=False):
                                         assert (
                                             writer.exitcode == -signal.SIGKILL
                                             and not recv.poll()
+                                        )
+                                        import sys
+
+                                        sp.run(
+                                            [
+                                                "unshare",
+                                                "-n",
+                                                sys.executable,
+                                                __file__,
+                                                "--namespace-negative",
+                                                work,
+                                            ],
+                                            check=True,
+                                            timeout=4,
                                         )
                                         withdrawn = snapshot("withdrawal")
                                         assert withdrawn is not None
@@ -460,7 +502,12 @@ if __name__ == "__main__":
     mode.add_argument("--before-commit", action="store_true")
     mode.add_argument("--delayed-commit", action="store_true")
     mode.add_argument("--cancel-first", action="store_true")
+    mode.add_argument("--namespace-negative", type=Path)
     args = parser.parse_args()
+    if args.namespace_negative:
+        require_private_netns()
+        wrong_namespace(args.namespace_negative)
+        raise SystemExit(0)
     main(
         signed=args.signed_restart
         or args.before_commit
