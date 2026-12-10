@@ -72,9 +72,7 @@ def test_rendered_entrance_parity() -> None:
     assert names, "Public entrance catalog has no managed web hosts"
 
     home = next(
-        yaml.safe_load_all(
-            (CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text()
-        )
+        yaml.safe_load_all((CATALOG.parent / "shared-candidate/home-web-sni.yaml").read_text())
     )["spec"]
     assert home["tls"] == {"passthrough": True}
     assert home["entryPoints"] == ["sharedweb"]
@@ -117,9 +115,7 @@ def test_observer_idp_alias_targets_the_private_entrance_service() -> None:
     cron = next(
         doc
         for doc in yaml.safe_load_all(output)
-        if doc
-        and doc["kind"] == "CronJob"
-        and doc["metadata"]["name"] == "observer-membership"
+        if doc and doc["kind"] == "CronJob" and doc["metadata"]["name"] == "observer-membership"
     )
     pod = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]
     service = next(

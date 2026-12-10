@@ -471,7 +471,8 @@ class Controller:
             raise RuntimeError(failure)
         return sid
 
-    def _direct_sandbox_absent(self, original: str) -> None:
+    def direct_sandbox_absent(self, original: str) -> None:
+        """Require the replaced direct sandbox to be fully absent now."""
         rows = json.loads(run(["k3s", "crictl", "pods", "-o", "json"], timeout=10).stdout)["items"]
         if any(
             r["state"] == "SANDBOX_READY"
@@ -522,7 +523,7 @@ class Controller:
                     failure = "Direct owner changed while fencing"
                     raise RuntimeError(failure) from None
                 run(["k3s", "crictl", "--timeout=15s", "stopp", original], timeout=20)
-            self._direct_sandbox_absent(original)
+            self.direct_sandbox_absent(original)
             self.released()
             return
         try:

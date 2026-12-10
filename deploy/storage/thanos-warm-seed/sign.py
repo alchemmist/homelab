@@ -10,6 +10,7 @@ from urllib.parse import quote, urlencode
 
 
 def main() -> None:
+    """Sign one reviewed warm-seed URL request with the private key material."""
     host = "thanos-warm-api:9000"
     now = datetime.datetime.now(datetime.UTC)
     stamp = now.strftime("%Y%m%dT%H%M%SZ")

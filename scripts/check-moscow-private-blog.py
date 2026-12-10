@@ -22,14 +22,16 @@ def service_ip(value: str) -> str:
 def probe(host: str, address: str) -> bool:
     """Connect to the Service IP; verify public hostname, TLS chain and blog content."""
     context = ssl.create_default_context()
-    with socket.create_connection((service_ip(address), 443), timeout=5) as raw:
-        with context.wrap_socket(raw, server_hostname=host) as secured:
-            secured.sendall(
-                f"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
-            )
-            with http.client.HTTPResponse(secured) as response:
-                response.begin()
-                return response.status == http.HTTPStatus.OK and TITLE in response.read(256 * 1024)
+    with (
+        socket.create_connection((service_ip(address), 443), timeout=5) as raw,
+        context.wrap_socket(raw, server_hostname=host) as secured,
+    ):
+        secured.sendall(
+            f"GET / HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n".encode("ascii")
+        )
+        with http.client.HTTPResponse(secured) as response:
+            response.begin()
+            return response.status == http.HTTPStatus.OK and TITLE in response.read(256 * 1024)
 
 
 def main() -> int:

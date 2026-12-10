@@ -2,6 +2,7 @@
 
 import unittest
 from pathlib import Path
+from typing import override
 
 import yaml
 
@@ -27,6 +28,7 @@ def _text(value: object) -> str:
 class AgentLoggingTests(unittest.TestCase):
     """Validate the OpenTelemetry agent's logging configuration."""
 
+    @override
     def setUp(self) -> None:
         """Load the agent collector configuration."""
         document: object = yaml.safe_load((ROOT / "deploy/monitoring/otel/agent.yaml").read_text())

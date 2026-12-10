@@ -82,8 +82,11 @@ def workflow_shell_policy(source: str) -> str:
         for line in script.splitlines(keepends=True):
             if marker in line:
                 indent = line[: len(line) - len(line.lstrip())]
-                line = line.replace(marker, '" \\\n' + indent + '"${GITHUB_API_URL:?}/${api}"')
-            lines.append(line)
+                lines.append(
+                    line.replace(marker, '" \\\n' + indent + '"${GITHUB_API_URL:?}/${api}"')
+                )
+            else:
+                lines.append(line)
         result = result[:start] + "".join(lines) + result[end:]
     return result
 

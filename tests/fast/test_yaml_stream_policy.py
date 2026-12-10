@@ -36,7 +36,11 @@ def test_trailing_comments_are_not_scalar_content(
     """Reject trailing comments but not hash characters in scalar values."""
     path = tmp_path / "sample.yaml"
     path.write_text(
-        '# heading\nvalue: plain#text  # trailing\nquoted: "# value"\nbody: |-  # trailing\n  # literal data\n'
+        "# heading\n"
+        "value: plain#text  # trailing\n"
+        'quoted: "# value"\n'
+        "body: |-  # trailing\n"
+        "  # literal data\n"
     )
     monkeypatch.setattr("ci.quality.common.ROOT", tmp_path)
     findings, _ = check_yaml([str(path)])

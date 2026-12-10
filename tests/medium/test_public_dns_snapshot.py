@@ -37,9 +37,7 @@ EMPTY = (
 def test_address_and_nodata() -> None:
     assert snap.addresses(A, HOST, "A") == ["192.0.2.1"]
     assert snap.addresses(EMPTY, HOST, "AAAA") == []
-    multi = (
-        A.replace("ANSWER: 1", "ANSWER: 2") + "www.alchemmist.xyz. 60 IN A 192.0.2.2\n"
-    )
+    multi = A.replace("ANSWER: 1", "ANSWER: 2") + "www.alchemmist.xyz. 60 IN A 192.0.2.2\n"
     assert snap.addresses(multi, HOST, "A") == ["192.0.2.1", "192.0.2.2"]
 
 
@@ -47,18 +45,10 @@ def test_address_and_nodata() -> None:
     ("bad", "reason"),
     [
         pytest.param(A + A, "no complete NOERROR reply", id="two-headers"),
-        pytest.param(
-            A.replace("qr aa", "qr"), "not strictly authoritative", id="no-aa"
-        ),
-        pytest.param(
-            A.replace("qr aa", "qr aa tc"), "not strictly authoritative", id="tc"
-        ),
-        pytest.param(
-            A.replace("qr aa", "qr aa ra"), "not strictly authoritative", id="ra"
-        ),
-        pytest.param(
-            A.replace("NOERROR", "NXDOMAIN"), "no complete NOERROR reply", id="nxdomain"
-        ),
+        pytest.param(A.replace("qr aa", "qr"), "not strictly authoritative", id="no-aa"),
+        pytest.param(A.replace("qr aa", "qr aa tc"), "not strictly authoritative", id="tc"),
+        pytest.param(A.replace("qr aa", "qr aa ra"), "not strictly authoritative", id="ra"),
+        pytest.param(A.replace("NOERROR", "NXDOMAIN"), "no complete NOERROR reply", id="nxdomain"),
         pytest.param(
             A.replace("ANSWER: 1", "ANSWER: 0"),
             "invalid NODATA authority proof",
@@ -69,9 +59,7 @@ def test_address_and_nodata() -> None:
             "missing answer section",
             id="authority-section",
         ),
-        pytest.param(
-            A.replace(";www.", ";other."), "question mismatch", id="other-question"
-        ),
+        pytest.param(A.replace(";www.", ";other."), "question mismatch", id="other-question"),
         pytest.param(
             A.replace(" IN A 192.0.2.1", " IN CNAME other.example."),
             "non-address or indirect answer",
@@ -164,18 +152,13 @@ def test_authority_section_is_requested_on_both_transports(
     monkeypatch.setattr(common, "command", run)
     site, rows = snap.observe("home", "192.0.2.1", [HOST])
     assert site == "home"
-    assert rows == {
-        HOST + "/" + p: {"A": ["192.0.2.1"], "AAAA": []} for p in ("udp", "tcp")
-    }
+    assert rows == {HOST + "/" + p: {"A": ["192.0.2.1"], "AAAA": []} for p in ("udp", "tcp")}
     assert calls == [(p, k) for p in ("+notcp", "+tcp") for k in ("A", "AAAA")]
 
 
 def test_mixed_case_soa_names() -> None:
     leading, soa = EMPTY.split(";; AUTHORITY SECTION:\n")
-    assert (
-        snap.addresses(leading + ";; AUTHORITY SECTION:\n" + soa.upper(), HOST, "AAAA")
-        == []
-    )
+    assert snap.addresses(leading + ";; AUTHORITY SECTION:\n" + soa.upper(), HOST, "AAAA") == []
 
 
 def test_soa_identity_matches_legacy_zone_renderer() -> None:
@@ -185,19 +168,14 @@ def test_soa_identity_matches_legacy_zone_renderer() -> None:
     render = cast(
         "Callable[[int, bool, bool], str]",
         runpy.run_path(
-            str(
-                Path(__file__).resolve().parents[2]
-                / "ansible/scripts/public_dns_zone.py"
-            )
+            str(Path(__file__).resolve().parents[2] / "ansible/scripts/public_dns_zone.py")
         )["render"],
     )
 
     home_up = True
     vps_up = True
     zone = render(123, home_up, vps_up)
-    (soa,) = [
-        line.split() for line in zone.splitlines() if line.startswith("@ IN SOA ")
-    ]
+    (soa,) = [line.split() for line in zone.splitlines() if line.startswith("@ IN SOA ")]
     assert soa[3:5] == ["ns1.alchemmist.xyz.", "hostmaster.alchemmist.xyz."]
 
 
@@ -230,9 +208,7 @@ def test_positive_with_authority_has_a_distinct_reason() -> None:
         A.replace("AUTHORITY: 0", "AUTHORITY: 1")
         + ";; AUTHORITY SECTION:\nalchemmist.xyz. 60 IN NS ns1.alchemmist.xyz.\n"
     )
-    with pytest.raises(
-        ValueError, match="unexpected authority section on positive answer"
-    ):
+    with pytest.raises(ValueError, match="unexpected authority section on positive answer"):
         snap.addresses(wire, HOST, "A")
 
 

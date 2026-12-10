@@ -15,7 +15,9 @@
       "services/spi/frontend",
       "services/authwall/src",
       "services/spi/integrations/n8n",
-      "ci/quality/stubs"
+      "ci/quality/stubs",
+      "charts/thanos/files",
+      "deploy/storage/thanos-warm-drill"
     ],
     "errorCodes": [
       "explicit-override",
