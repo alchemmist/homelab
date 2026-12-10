@@ -29,6 +29,8 @@ Open ChatGPT in Firefox for the browser check; an HTTP 403 from command-line cur
 
 ### Cluster web destinations in the shared subscription
 
-`happ-cluster-direct.txt` contains proposed exact `DirectSites` entries from Socrat Ingress and explicit Traefik IngressRoute Host matches. This list is not a deployed panel setting. Merge missing entries into the existing routing/onadd profile without replacing existing DirectSites, changing the default proxy, importing another subscription or altering server DNS/routing. Keep a private preimage of the routing setting for rollback. Check the profile returned by the subscription after saving, then refresh it on an affected phone and check Wishlist, Monori and the authentication redirect with Happ enabled. Applying a subscription refresh does not itself prove the client activated the profile.
+`happ-cluster-direct.txt` lists 45 exact destinations from Socrat Ingress and explicit Traefik IngressRoute Host matches. On 2026-12-10 the shared panel setting was updated through the native subscription settings UI. Readback showed routing enabled and the exact expected 95 DirectSites (50 existing plus 45 cluster destinations). The file is the cluster subset, **not** a replacement for the complete setting. The default proxy and server DNS/routing were not changed. Retain the private preimage for rollback; never commit a subscription URL or the full private profile.
+
+Panel readback does not establish delivery or activation. Check the returned subscription routing profile, then verify Wishlist, Monori and the authentication redirect on the affected phone with Happ connected. A refresh alone is not proof of activation.
 
 For the directional NL-to-HOME TCP incident and capture limits, see [the diagnostic record](nl-home-tcp.md).
