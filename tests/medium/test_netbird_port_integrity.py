@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "charts" / "netbird"
 VALUES = ROOT / "deploy" / "netbird" / "values.yaml"
 NAMESPACE = "netbird-pilot"
+HTTP_NUMBER = 80
+MIN_RESOLVED_TARGETS = 2
 KUBE_VERSION = "1.36.0"
 
 WORKLOAD_KINDS = frozenset({"Deployment", "StatefulSet", "DaemonSet"})
@@ -107,7 +109,9 @@ def test_dashboard_and_server_advertise_http_with_a_number() -> None:
     workloads = _workloads(_docs())
     for name in ("dashboard", "server"):
         named = _named_ports(workloads[(NAMESPACE, name)])
-        assert named.get("http") == 80, f"{name} must declare http=80, got {named}"
+        assert named.get("http") == HTTP_NUMBER, (
+            f"{name} must declare http={HTTP_NUMBER}, got {named}"
+        )
 
 
 def test_every_service_target_port_resolves_in_the_selected_workload() -> None:
@@ -123,11 +127,12 @@ def test_every_service_target_port_resolves_in_the_selected_workload() -> None:
         selector = spec.get("selector")
         service_name = str(metadata["name"])
         if not isinstance(selector, dict):
-            # Selectorless Services here are served by hand-written Endpoints.
+            """Selectorless Services here are served by hand-written Endpoints."""
             assert any(
                 item["kind"] == "Endpoints"
                 and _sub(item, "metadata")["name"] == service_name
-                and _sub(item, "metadata").get("namespace", NAMESPACE) == metadata.get("namespace", NAMESPACE)
+                and _sub(item, "metadata").get("namespace", NAMESPACE)
+                == metadata.get("namespace", NAMESPACE)
                 for item in docs
             ), f"{service_name} has neither a selector nor Endpoints"
             continue
@@ -143,14 +148,12 @@ def test_every_service_target_port_resolves_in_the_selected_workload() -> None:
             target = port.get("targetPort")
             if not isinstance(target, str):
                 continue
-            assert target in named, (
-                f"{service_name} targets {target!r}, which is not advertised"
-            )
+            assert target in named, f"{service_name} targets {target!r}, which is not advertised"
             assert named[target] is not None, (
                 f"{service_name} targets {target!r}, which has no containerPort"
             )
             resolved += 1
-    assert resolved >= 2, (
+    assert resolved >= MIN_RESOLVED_TARGETS, (
         f"expected the dashboard and server http targets, resolved {resolved}"
     )
 
