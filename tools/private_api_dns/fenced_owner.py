@@ -44,6 +44,25 @@ def _decode_floor(raw):
     return floor
 
 
+def _read_floor(directory_fd):
+    with os.fdopen(
+        os.open(
+            "floor",
+            os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK,
+            dir_fd=directory_fd,
+        ),
+        "rb",
+    ) as inp:
+        info = os.fstat(inp.fileno())
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.getuid()
+            or info.st_mode & 0o077
+        ):
+            raise ValueError("INVALID_FLOOR_FILE")
+        return _decode_floor(inp.read(129))
+
+
 def initialize(root):
     """Explicit first commissioning only; never recreate a missing floor on startup."""
     root.mkdir(mode=0o700, exist_ok=False)
@@ -83,22 +102,7 @@ class FencedOwner:
             if info.st_uid != os.getuid() or info.st_mode & 0o077:
                 raise ValueError("PRIVATE_STATE_REQUIRED")
             fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            with os.fdopen(
-                os.open(
-                    "floor",
-                    os.O_NOFOLLOW | os.O_RDONLY | os.O_NONBLOCK,
-                    dir_fd=self._fd,
-                ),
-                "rb",
-            ) as inp:
-                info = os.fstat(inp.fileno())
-                if (
-                    not stat.S_ISREG(info.st_mode)
-                    or info.st_uid != os.getuid()
-                    or info.st_mode & 0o077
-                ):
-                    raise ValueError("INVALID_FLOOR_FILE")
-                floor = _decode_floor(inp.read(129))
+            floor = _read_floor(self._fd)
             if anchor is not None:
                 anchor.check(floor)
             self._boot_floor = self._floor = floor
@@ -121,6 +125,8 @@ class FencedOwner:
         try:
             if not os.path.samestat(os.fstat(self._fd), self._root.lstat()):
                 raise ValueError("OWNER_DIRECTORY_CHANGED")
+            if _read_floor(self._fd) != self._floor:
+                raise ValueError("LOCAL_FLOOR_DRIFT")
         except (OSError, ValueError):
             self.close()
             raise
@@ -143,6 +149,7 @@ class FencedOwner:
                 else:
                     self._anchor.check(self._floor)
             if generation > self._floor:
+                self._open()
                 tmp = ".floor-" + secrets.token_hex(16)
                 fd = os.open(
                     tmp, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600, dir_fd=self._fd
@@ -157,8 +164,8 @@ class FencedOwner:
                     os.unlink(tmp, dir_fd=self._fd)
                     raise
                 os.fsync(self._fd)
-                self._open()
                 self._floor = generation
+                self._open()
             started = self._clock()
             nonce = self._owner.begin(generation)
             if self._anchor is not None:

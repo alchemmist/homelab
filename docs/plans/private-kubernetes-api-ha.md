@@ -699,3 +699,7 @@ The fork registry intentionally keeps weak references; losing the last owner ref
 ### Generation floor stays in the actually locked directory
 
 Floor staging and atomic replacement now resolve relative to the locked directory descriptor, not its mutable pathname. An offline test renamed the directory and created a different state root at the same path immediately before replace. The write landed only in the displaced locked directory; the replacement floor remained byte-identical and the old owner closed without returning the challenge. All 29 focused tests passed. This prevents a local cross-directory write, not commissioning of an untrusted replacement state root or coordinated rollback of the independent anchor.
+
+### Live local floor rollback is not implicitly repaired
+
+The pilot writer now rereads and validates the bounded local floor through its locked directory fd at owner checks, comparing it with the accepted in-memory floor. Two offline trials restored intact checksummed 83 bytes after beginning 84, either before starting 85 or during the A read of a signed 84 commit. Both closed the owner with `LOCAL_FLOOR_DRIFT`, returned no new challenge/grant and preserved the displaced bytes for reconciliation. All 31 focused tests passed. These are boundary checks, not continuous monitoring, protection against a malicious concurrent filesystem writer, or restart authority without the independent anchor.
