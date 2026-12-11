@@ -377,3 +377,18 @@ Seven Certificate specs explicitly include `.svc` names: OTel backends, cluster 
 | Socrat Bot `TELEGRAM_WEBHOOK_IP` | Explicit public address setting paired with `TELEGRAM_WEBHOOK_URL`; distinct from bot outbound traffic to the Telegram API via its relay | External callback configuration; preserve separately pending provider-side attestation. No registration or delivery attempted. Source: `deploy/socrat-bot/values.yaml`. |
 | `socrat-public-ip-probes` `--web.listen-address` | Host listener on 19116 | Bind address, not outbound scrape target. |
 | `nl-staged-reader` and `traefik-edge` `--entrypoints.nl-public.address` | Two distinct node-local TCP entrypoints on 19445 and 19444 | Listener settings, not service discovery. No traffic or configuration changes. |
+
+### Kubelet health-check addresses
+
+Across the live Deployment, StatefulSet and DaemonSet **regular container templates**, 298 startup/readiness/liveness probe declarations comprised 196 HTTP, 56 TCP and 46 exec checks. Twelve HTTP/TCP declarations specified an explicit host; all twelve belonged to host-network Deployments pinned to a single node. A missing host in a native probe targets the pod by default, not a Service. Exec probes run in the container and may implement other checks; do not infer their dependencies from this count.
+
+| Workload | Explicit target / probe purpose | Observed placement |
+| --- | --- | --- |
+| `socrat-public-ip-probes` | LAN listener, named `http-metrics` port; readiness and liveness | socrat-0 |
+| `open-webui-gateway` | WG listener at port 18080; startup, readiness and liveness | socrat-0 |
+| `traefik-edge` | Loopback `health` port; readiness and liveness | socrat-2 |
+| `moscow-direct-owner` | Moscow entrance IP on 443; TCP readiness | socrat-4 |
+| `vpn-transit` | Loopback 443; TCP readiness in template, zero ready replicas at sample | socrat-4 selector |
+| `x-ui` | Loopback `primary-panel` or `primary-trojan`; three lifecycle checks | socrat-2 |
+
+These host literals are **inbound listener tests from the kubelet**, not addresses used by an application to find another service. A Service URL could test another replica or the wrong listener; TCP success would still not prove that the expected certificate or application is serving. No probes, placements, VPN or restarts changed. Counts describe declarations, not successful executions.
