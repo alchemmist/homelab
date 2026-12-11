@@ -252,3 +252,20 @@ Source: `charts/openhands/templates/socrat-oidc.yaml`. Keep public Authentik iss
 **SPI bot HTTPS transport baseline, from the worker.** The configured public hostname resolved to `109.173.40.247`; a verified TLS 1.3 handshake with the bot hostname as SNI succeeded before and after the private-path checks. No HTTP request, token or Telegram traffic. The Traefik Service name resolved to its ClusterIP but TCP/443 was refused before TLS. The HOME private address `10.250.0.1:443` also did not complete TLS with that SNI. Neither is an accepted transparent replacement. This establishes the destination address chosen by DNS, not each WAN hop or a successful bot API transaction.
 
 The worker's `spi-triage` NetworkPolicy has public TCP/443 egress with RFC1918 exclusions, narrow private exceptions, and no explicit allow for kube-system Traefik's ready websecure endpoints on 19443. That is consistent with the observed reachability difference, not proof of which rule rejected a packet. Keep the current authority, bearer contract and policy. A future scoped ingress trial must qualify policy at the actual target port, SNI and bot routing without sending a delivery. Do not copy the Grafana pod's ingress test result to this worker.
+
+### Kubernetes admission, conversion and aggregated API transports
+
+Consumer: kube-apiserver. These links use Kubernetes **Service references** (namespace/name/port) instead of client-configured URLs or hard-coded IPs. The apiserver's Service resolution is not equivalent to a pod libc DNS lookup. Counts below are configuration entries, not requests. No admission objects were submitted, deleted or deliberately rejected to test the path.
+
+| Owner / live source | Destination | Entries / ready endpoints | Status |
+| --- | --- | --- | --- |
+| CAPI mutating and validating webhook configurations | `capi-webhook-service.cattle-capi-system:443` | 21 / 1 | Service reference and CA bundle present |
+| cert-manager admission webhooks | `cert-manager-webhook.cert-manager:443` | 2 / 2 | Same |
+| CNPG mutating and validating webhook configurations | `cnpg-webhook-service.cnpg-system:443` | 9 / 2 | Same |
+| kube-prometheus-stack admission | `kube-prometheus-stack-operator.cattle-monitoring-system:443` | 3 / 1 | Same |
+| Rancher admission (`rancher.cattle.io`) | `rancher-webhook.cattle-system:443` | 44 / 2 | Same |
+| CAPI CRD conversion (`spec.conversion.webhook.clientConfig`) | `capi-webhook-service.cattle-capi-system:443` | 13 CRDs / same endpoint | Separate use of the CAPI transport, CA bundles present; conversion not exercised |
+| `APIService/v1.ext.cattle.io` | `imperative-api-extension.cattle-system:6666` | 1 ready endpoint | Available, CA bundle present, peer verification not disabled; group discovery returned six resources |
+| `APIService/v1beta1.metrics.k8s.io` | `metrics-server.kube-system:443` | 1 ready endpoint | Available; a read through the aggregated API returned NodeMetrics CPU and memory fields. **Peer verification disabled** in the APIService; not verified TLS |
+
+No address change needed for these Service references. Presence of a CA bundle and ready endpoints is not evidence that every admission or conversion handler ran successfully. Metrics API hardening is independent: qualify a serving certificate for the Service identity and trusted bundle before changing verification. Do not edit admission failure policy or API aggregation just to exercise a dependency. No production configuration changed.
