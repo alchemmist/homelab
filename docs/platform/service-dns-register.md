@@ -269,3 +269,12 @@ Consumer: kube-apiserver. These links use Kubernetes **Service references** (nam
 | `APIService/v1beta1.metrics.k8s.io` | `metrics-server.kube-system:443` | 1 ready endpoint | Available; a read through the aggregated API returned NodeMetrics CPU and memory fields. **Peer verification disabled** in the APIService; not verified TLS |
 
 No address change needed for these Service references. Presence of a CA bundle and ready endpoints is not evidence that every admission or conversion handler ran successfully. Metrics API hardening is independent: qualify a serving certificate for the Service identity and trusted bundle before changing verification. Do not edit admission failure policy or API aggregation just to exercise a dependency. No production configuration changed.
+
+### Prometheus alert discovery and Alertmanager peer membership
+
+| Consumer | Authority and protocol | Live evidence | Interpretation |
+| --- | --- | --- | --- |
+| `cattle-monitoring-system/kube-prometheus-stack-prometheus` | Prometheus CR `spec.alerting.alertmanagers`: `kube-prometheus-stack-alertmanager`, port `http-web`, v2 | Native `/api/v1/alertmanagers` listed two active pod addresses on 9093, exactly the two ready Service endpoints. `prometheus_notifications_alertmanagers_discovered` was 2. | Operator-managed discovery, not client-side IP pins. Keep individual replica discovery rather than replacing it with a single load-balanced address. |
+| Both Alertmanager replicas | `alertmanager-kube-prometheus-stack-alertmanager-{0,1}.alertmanager-operated:9094` | StatefulSet `--cluster.peer` args use ordinal DNS through the headless Service. Local `amtool cluster show` returned ready on both replicas. | Stable peer discovery; runtime peer addresses are not a reason to edit the StatefulSet. |
+
+Discovery and ready membership do not prove downstream notification delivery or correct deduplication. No alert, silence, receiver test, cluster membership change or restart was issued. No rollback required.
