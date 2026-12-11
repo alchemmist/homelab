@@ -139,3 +139,14 @@ The gateway template now supports a per-vhost `verifyUpstreamTLS: true` for HTTP
 | n8n-worker | `pg-common-rw.postgres.svc.cluster.local:5432` | `charts/n8n/templates/queue-worker.yaml` | PostgreSQL SSLRequest accepted; TLS 1.3, server identity verified |
 
 Each handshake ran in a separate Node process in the actual consumer container using the configured hostname as SNI, with normal certificate verification and the consumer CA settings. No Redis command, DB login, SQL or workflow execution. The Redis client Service had two ready HAProxy endpoints; the PostgreSQL write Service had one ready endpoint (`pg-common-1`). Pod address churn belongs to the service layer. These four paths need no address migration or rollback. The checks do not prove queue processing, transaction commit, replication or recovery from a backup.
+
+### Object storage and inference frontend transports
+
+| Live consumer | Configured service authority | Source | Fresh check from consumer |
+| --- | --- | --- | --- |
+| `automation/n8n` main | `http://rustfs.rustfs.svc.cluster.local:9000` | `charts/n8n/templates/deployment.yaml`, S3 protocol + host | RustFS `/health/ready` HTTP 200 |
+| `automation/n8n-worker` | Same RustFS authority | `charts/n8n/templates/queue-worker.yaml` | RustFS `/health/ready` HTTP 200 |
+| `wishlist/wishlist` | Same RustFS authority | `charts/wishlist/templates/deployment.yaml`, `S3_ENDPOINT` | RustFS `/health/ready` HTTP 200 |
+| `llm/open-webui` | `http://litellm.llm.svc.cluster.local:4000` | Live Deployment, `OPENAI_API_BASE_URL` | LiteLLM `/health/liveliness` HTTP 200 |
+
+Each request used the authority from the workload's configuration and an unauthenticated health path only. RustFS had one ready Service endpoint, and `/health/ready` is its configured readiness path. n8n main declares S3 as its default binary data mode. These routes already use Service DNS; no address change or rollback required. They use internal HTTP, not verified TLS. No S3 listing, object reads/writes, workflow or inference. These results do not attest S3 authorization or an OpenAI-compatible generation request.
