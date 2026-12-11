@@ -34,7 +34,7 @@ STORAGE_PREFIX = "spi/v1/"
 CODE_WRITE_NEEDS_REVIEW = "WRITE_NEEDS_REVIEW"
 CODE_STORAGE_INTEGRITY = "STORAGE_INTEGRITY"
 CODE_STORAGE_PUBLIC_ORIGIN = "STORAGE_PUBLIC_ORIGIN"
-("Secret-bearing comment the redactor never learns dynamically (header form).")
+# Secret-bearing comment the redactor never learns dynamically (header form).
 SECRET_FIELD_PATTERN = re.compile(r"(?i)(token|credential|credentials|client_secret|set-cookie)")
 
 
@@ -174,7 +174,7 @@ def prepare_bundle(
         ),
     }
     manifest_text = encoded(manifest)
-    ("Manifest itself is a first-class, partitioned artifact, never silently clipped.")
+    # Manifest itself is a first-class, partitioned artifact, never silently clipped.
     manifest_digest = hashlib.sha256(manifest_text.encode()).hexdigest()
     manifest_parts: list[dict[str, object]] = [
         {
@@ -257,7 +257,7 @@ def index_markdown(bundle: object) -> str:
     link_budget = EXCERPT_BUDGET_CHARS
     for link in cast("list[dict[str, object]]", manifest.get("links", []))[:INDEX_LINK_LIMIT]:
         url = str(link.get("url", ""))
-        ("Only generated Grafana origin links, never alert-supplied arbitrary URLs.")
+        # Only generated Grafana origin links, never alert-supplied arbitrary URLs.
         if url.startswith(EXPLORE_PREFIX):
             if len(url) > link_budget:
                 continue
@@ -278,7 +278,7 @@ def index_markdown(bundle: object) -> str:
         + (" (TRUNCATED)" if artifact["truncated"] else "")
         for artifact in cast("list[dict[str, object]]", manifest["artifacts"])
     )
-    ("Also fixes bundles collected/saved before the generator login correction.")
+    # Also fix bundles collected/saved before the generator login correction.
     return repair_markdown_links("\n".join(lines))
 
 
@@ -304,7 +304,7 @@ def trusted_comment(comment: Mapping[str, object]) -> bool:
         return False
     if app.get("id") is not None:
         return cast("int", app["id"]) == int(os.environ.get("GITHUB_APP_ID", DEFAULT_GITHUB_APP_ID))
-    ("Issue responses may omit performed_via_github_app; bot user IDs are immutable too.")
+    # Issue responses may omit performed_via_github_app; bot user IDs are immutable too.
     return cast("int", user.get("id")) == int(
         os.environ.get("GITHUB_BOT_USER_ID", DEFAULT_GITHUB_BOT_USER_ID)
     )
@@ -353,10 +353,8 @@ def _clear_ambiguous(progress: dict[str, object], key: str, save: Callable[[], N
 
 
 def _part_body(part: Mapping[str, object]) -> str:
-    """Render one part comment: heading, checksum, fenced inert text, marker.
-
-    Four backticks cannot be closed by ordinary triple-backtick stack/log text.
-    """
+    """Render one part comment: heading, checksum, fenced inert text, marker."""
+    # Four backticks cannot be closed by ordinary triple-backtick stack/log text.
     part_text = cast("str", part["text"])
     fence = "`" * (max([len(x) for x in re.findall(r"`+", part_text)] + [MIN_FENCE_LEN]) + 1)
     return (
@@ -472,7 +470,7 @@ def publish_parts(
     bundle_map = cast("dict[str, object]", bundle)
     for part in cast("list[dict[str, object]]", bundle_map["parts"]):
         _publish_part(ctx, part)
-    ("A deterministic index comment provides direct navigation without editing human text.")
+    # A deterministic index comment provides direct navigation without editing human text.
     _publish_index(ctx, bundle_map)
 
 

@@ -17,19 +17,19 @@ import time
 import urllib.parse
 from collections.abc import Callable
 from email.utils import parsedate_to_datetime
-from typing import cast, override
+from typing import Any, cast
 
 ORIGIN = "http://rustfs.rustfs.svc.cluster.local:9000"
 BUCKET = "spi-evidence"
 MAX_BYTES = 2 * 1024 * 1024
-("Process-wide admission bound; timed-out callers do not release resolver slots.")
+# Process-wide admission bound; timed-out callers do not release resolver slots.
 MAX_RESOLVERS = 4
 _RESOLVER_SLOTS = threading.BoundedSemaphore(MAX_RESOLVERS)
 KEY = re.compile(
     r"spi/v1/[0-9a-f]{64}/[0-9a-f]{64}/(?:manifest\.json|E[0-9]{3}-[A-Za-z0-9._-]{1,100})\Z"
 )
 
-("Wire-exact server status and bound values; names document each contract use.")
+# Wire-exact server status and bound values; names document each contract use.
 _HTTP_OK = 200
 _HTTP_NOT_FOUND = 404
 _HTTP_SERVER_ERROR_MIN = 500
@@ -38,7 +38,7 @@ _OPERATION_SECONDS_MAX = 60
 _RETRY_AFTER_MAX_CHARS = 128
 _RETRY_AFTER_CAP_SECONDS = 86400
 
-("Stable exception messages kept as named constants for reviewer bootstrap.")
+# Stable exception messages kept as named constants for reviewer bootstrap.
 _UPSTREAM_DEADLINE_MESSAGE = "upstream deadline"
 _RESOLUTION_DEADLINE_MESSAGE = "resolution deadline"
 _RESOLUTION_CAPACITY_MESSAGE = "resolution capacity deadline"
@@ -49,8 +49,8 @@ type _Transport = Callable[
     [str, str, dict[str, str], bytes, float], tuple[int, dict[str, str], bytes]
 ]
 
-type _AddressList = list[tuple[int, int, int, str | None, tuple[object, ...]]]
-type _CreateConnection = Callable[[object, float, tuple[str, int]], socket.socket]
+type _AddressList = list[tuple[int, int, int, str | None, tuple[Any, ...]]]
+type _CreateConnection = Callable[..., socket.socket]
 
 
 class StoragePermanent(Exception):
@@ -97,7 +97,6 @@ class DeadlineResponse(http.client.HTTPResponse):
 
     deadline_timer: threading.Timer | None = None
 
-    @override
     def close(self) -> None:
         """Release the body and the deadline timer it owns."""
         try:
@@ -111,6 +110,7 @@ class DeadlineResponse(http.client.HTTPResponse):
 class DeadlineConnection(http.client.HTTPConnection):
     """Connection whose whole lifetime is bounded by one owner-set budget."""
 
+    response_class = DeadlineResponse
     budget: float
     deadline_timer: threading.Timer
     deadline_expired: bool
@@ -118,9 +118,6 @@ class DeadlineConnection(http.client.HTTPConnection):
     transferring_response: bool
     _create_connection: _CreateConnection
 
-    response_class: type[http.client.HTTPResponse] = DeadlineResponse
-
-    @override
     def connect(self) -> None:
         """Connect within the budget and expire the socket past the deadline."""
         start = time.monotonic()
@@ -155,15 +152,11 @@ class DeadlineConnection(http.client.HTTPConnection):
             expire(cast("socket.socket", self.sock))
             raise TimeoutError(_UPSTREAM_DEADLINE_MESSAGE)
 
-    @override
     def getresponse(self) -> DeadlineResponse:
-        """Return the bounded response and hand its deadline to the body.
-
-        HTTPConnection closes/detaches its socket before returning a
-        response with Connection: close. The response's file still owns
-        the descriptor, so its watchdog stays alive until the response is
-        explicitly closed.
-        """
+        """Return the bounded response and hand its deadline to the body."""
+        # HTTPConnection closes/detaches its socket before returning a response
+        # with Connection: close. The response's file still owns the descriptor:
+        # keep its watchdog alive until that response is explicitly closed.
         self.transferring_response = True
         try:
             response = cast("DeadlineResponse", super().getresponse())
@@ -177,7 +170,6 @@ class DeadlineConnection(http.client.HTTPConnection):
         finally:
             self.transferring_response = False
 
-    @override
     def close(self) -> None:
         """Close the connection unless a response still owns the deadline."""
         timer = getattr(self, "deadline_timer", None)
@@ -192,14 +184,10 @@ class DeadlineConnection(http.client.HTTPConnection):
 class HTTPConnection(DeadlineConnection):
     """HTTPConnection with shared admission and DNS resolution deadline."""
 
-    @override
     def connect(self) -> None:
-        """Admit through the shared resolver bound and connect locally.
-
-        Admission and resolution share one deadline; only the resolver
-        releases capacity, so a timed-out caller cannot admit more stuck
-        native DNS calls.
-        """
+        """Admit through the shared resolver bound and connect locally."""
+        # Admission and resolution share one deadline. Only the resolver releases
+        # capacity: a timed-out caller cannot admit more stuck native DNS calls.
         started = time.monotonic()
         deadline = started + min(cast("float", self.timeout), self.budget)
         slots = _RESOLVER_SLOTS
@@ -213,14 +201,14 @@ class HTTPConnection(DeadlineConnection):
         def create(
             _address: object, timeout: float, source_address: tuple[str, int]
         ) -> socket.socket:
-            """Conservative first-address only; caller retries transient failures."""
+            # Conservative first-address only; caller retries transient failures.
             family, kind, proto, _host, target = addresses[0]
             sock = socket.socket(family, kind, proto)
             try:
                 sock.settimeout(min(timeout, self.budget))
                 if source_address:
                     sock.bind(source_address)
-                sock.connect(cast("tuple[str, int]", target))
+                sock.connect(target)
             except BaseException:
                 sock.close()
                 raise
@@ -347,7 +335,10 @@ class S3Evidence:
             and 0 < operation_seconds <= _OPERATION_SECONDS_MAX
         ):
             raise StoragePermanent
-        if any(not re.fullmatch(r"[A-Za-z0-9/+=_.-]{1,256}", x) for x in (access, secret)):
+        if any(
+            not isinstance(x, str) or not re.fullmatch(r"[A-Za-z0-9/+=_.-]{1,256}", x)
+            for x in (access, secret)
+        ):
             raise StoragePermanent
         self._access, self._secret = access, secret
         self._seconds, self._transport = operation_seconds, transport
@@ -404,7 +395,7 @@ class S3Evidence:
         if time.monotonic() >= deadline:
             raise StorageTransient
         status, response_headers, body = result
-        if len(body) > MAX_BYTES:
+        if not isinstance(body, bytes) or len(body) > MAX_BYTES:
             raise StoragePermanent
         if status in (408, 429) or _HTTP_SERVER_ERROR_MIN <= status <= _HTTP_SERVER_ERROR_MAX:
             raise StorageTransient(
