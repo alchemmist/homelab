@@ -159,3 +159,14 @@ Each request used the authority from the workload's configuration and an unauthe
 | `identity/authentik-worker` | Same read-write Service and port | Same host and verify-full settings | One worker pod passed the same handshake. On the primary, 16 established sessions matched both worker pod addresses. |
 
 Source: `deploy/platform/authentik/values.yaml` and the live Deployment templates. `pg-critical` reported 3/3 ready and primary `pg-critical-1`; the Service's single ready endpoint matched. The passive sample counted established sockets with local port 5432 in the primary pod's network namespace after the diagnostic connections were closed, without reading queries or using DB credentials. Counts are point-in-time evidence of connectivity, not proof of any particular transaction, SSO login or failover. Both links already use the primary service identity; no migration or rollback required.
+
+### Additional observability clients and scheduled jobs
+
+| Consumer | Destination | Evidence and limits |
+| --- | --- | --- |
+| LMS pod | `http://pyroscope.cattle-monitoring-system.svc.cluster.local:4040` | `LMS_PROFILING_ENDPOINT`, `charts/lms/templates/deployment.yaml`; GET `/ready` from the LMS container returned 200. No profile was generated or read. |
+| Socrat Bot pod | `http://kube-prometheus-stack-alertmanager.cattle-monitoring-system.svc:9093` | `ALERTMANAGER_URL`, `charts/socrat-bot/templates/deployment.yaml`; GET `/-/ready` from the bot container returned 200. No alert, silence or Telegram action. The `.svc` name works in this pod; not a host DNS assertion. |
+| `cattle-monitoring-system/metrics-evidence-canary-v1` CronJob | `http://kube-prometheus-stack-prometheus:9090` | Live `URL` uses same-namespace Service DNS. Job runs every five minutes and reported a successful completion at 20:10:14 UTC. No replay. No matching name found in tracked Git; source/owner unconfirmed. Job success alone does not establish a particular query result. |
+| `fleet-local/rke2-machineconfig-cleanup-cronjob` | `https://rancher.socrat.alchemmist.xyz` | Live `CATTLE_SERVER` is a public-form hostname. Actual DNS route and CA/Host requirements from the job remain unverified. Do not rerun cleanup or replace the Rancher authority based on its spelling. |
+
+No change or rollback for these four observations. The live CronJob list contained 12 jobs, including the suspended n8n SQLite backup. A literal FQDN-only filter on env values found none; the short Prometheus name demonstrates why that is not an inventory denominator. Other jobs can source destinations from scripts, mounted configuration or clients' defaults. Do not count the suspended backup as active.
