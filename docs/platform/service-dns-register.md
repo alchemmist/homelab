@@ -303,3 +303,15 @@ The cluster collector ConfigMap had 60 scrape jobs and no pool named `tablet-pos
 | Rescue receiver → socrat-2 node exporter | Fixed WG host address on TCP 9100 | Scheduled `rescue-vpn-source` reported `up=1`. Node-specific witness of the designated exporter's textfile, not a fungible node-exporter service. Retain the current target pending monitoring-owner acceptance as a host-specific exception. |
 
 Sources: `charts/prometheus/files/metrics-rescue/{datasource,reader,receiver}.yaml` and [rescue semantics](metrics-rescue.md). The shared node-exporter Service spans multiple nodes; using it here could silently observe the wrong host. Although a node DNS alias exists, switching to it would add resolver dependence and change the default `instance` label. Do not silently break time-series continuity or the scope of the existing single-host egress rule. Only `up` was queried, not account counts or identities. No scrape changes, mirror replay or VPN modifications.
+
+### Pod-local hostname overrides and address families
+
+`hostAliases` is distinct from a DNS record and can change what a consumer sees even when its URL has a public hostname. The live Deployment/StatefulSet/DaemonSet pod templates had three overrides:
+
+| Pod template | Hostname → address class | Owner and assessment |
+| --- | --- | --- |
+| `public-entry-private/shared-entry-green` | RustFS public hostname → loopback | Shared-entry deployment; local routing, not a public DNS answer. Do not extrapolate the kube-system Traefik pod's public lookup to this entry. |
+| `public-entry-private/shared-entry-moscow` | Same hostname → loopback | Same distinction, scoped to this pod template. No browser transaction tested. |
+| `socrat-bot/socrat-bot` | `api.telegram.org` → reserved relay Service VIP | The bot container resolved both the external name and `socrat-telegram-relay.socrat-bot.svc.cluster.local` to the same VIP. The chart uses the same `telegramRelay.clusterIP` for its Service and host alias. The Service had a ready endpoint on target port 8443. Preserve the external TLS identity and scoped relay path; do not replace the URL with a `.svc` hostname or change global DNS. No Telegram request made. |
+
+IPv6 inventory: 218 Services advertised IPv4; four of those also advertised IPv6, all headless (`otel-application-ingress`, `otel-trace-gateway`, `kube-prometheus-stack-kubelet`, `nfs-server`). All 218 live EndpointSlices were IPv4. A same-time address-family lookup from the Grafana sidecar returned IPv4 results for all four and no IPv6 address for any. `RequireDualStack` in these Service objects is not evidence that these clients have a working IPv6 transport. This does not cover host, external, or constructed IPv6 endpoints. No Service, relay, DNS or routing edits.
