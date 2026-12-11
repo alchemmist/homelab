@@ -172,3 +172,14 @@ Source: `deploy/platform/authentik/values.yaml` and the live Deployment template
 No change or rollback for these four observations. The live CronJob list contained 12 jobs, including the suspended n8n SQLite backup. A literal FQDN-only filter on env values found none; the short Prometheus name demonstrates why that is not an inventory denominator. Other jobs can source destinations from scripts, mounted configuration or clients' defaults. Do not count the suspended backup as active.
 
 **Rancher cleanup job route follow-up.** The live CronJob uses `ClusterFirst` with no custom DNS or host networking. Its three retained successful pods ran on `socrat-3`. The `kube-system/coredns-custom` key `rancher-private.server` serves the Rancher hostname with the private WireGuard entrance addresses `.1` and `.3` (source: `ansible/roles/rancher_wg_access/tasks/cluster_dns.yml`). From a running ClusterFirst pod the name resolved to both addresses. Each answered `/ping` with HTTP 200 and `pong` over verified TLS 1.3, keeping the Rancher hostname as SNI and Host. This is split DNS, not evidence of a WAN detour. Keep `CATTLE_SERVER` and its trust settings unchanged. The finished cleanup pods cannot provide a live same-process connection receipt; no job replay, authentication or cleanup was attempted. Separately, cert-manager's live HTTP-01 self-check nameservers are explicitly public by design; do not fold that validation path into this private zone.
+
+### Additional worker and tool clients
+
+| Consumer and config owner | Destination | Read-only check from the configured container |
+| --- | --- | --- |
+| `automation/spi-triage`, `charts/spi-triage/templates/worker.yaml` | `GRAFANA_URL` → `http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local:80` | `/api/health` returned 200; no triage execution or datasource query |
+| `cattle-monitoring-system/grafana-mcp`, `charts/grafana-mcp/templates/deployment.yaml` | `GRAFANA_URL` → same Grafana Service | `/api/health` request; no Viewer credential used |
+| `pr-agent/pr-agent`, `charts/pr-agent/templates/deployment.yaml` | `OPENAI__API_BASE` → `http://litellm.llm.svc.cluster.local:4000/v1` | Same authority, `/health/liveliness` returned 200; not an inference or webhook test |
+| `tavrik/tavrik` backend, `charts/tavrik/templates/web.yaml` | `PHOTO_SMB_SERVER` and `PHOTO_SMB_PORT` → `tavrik-smb.tavrik.svc.cluster.local:445` | TCP connected to the configured endpoint. The Service maps 445 to Samba port 1445. No login, share listing or photo access |
+
+These paths are configured with Service DNS, with no pending address edit or rollback. The checks do not attest authorization, data operations or external callers.
