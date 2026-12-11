@@ -198,3 +198,23 @@ These paths are configured with Service DNS, with no pending address edit or rol
 | Argo CD application controller | `argo-cd-argocd-redis:6379` | `redis.server`; TCP connected |
 
 For Argo CD the live source is `argocd/argocd-cmd-params-cm` via workload `env.valueFrom.configMapKeyRef`, not a literal URL in the Deployment. Each TCP check used the resulting environment variable in that consumer's container and wrote no protocol data. No Redis operations, repo fetches, syncs, image processing or Monori sync jobs were triggered. These names resolve in their consumer namespaces; no address edit or rollback needed.
+
+### Harbor ConfigMap imports and KOSM builder transport
+
+Harbor core and jobservice import entire ConfigMaps with `envFrom`. The table records responses obtained from their own containers using the active URL variables, no credentials, redirects or response-body logging. Sources: `charts/harbor/templates/core/core-cm.yaml`, `charts/harbor/templates/jobservice/jobservice-cm-env.yaml`, live `harbor-core` and `harbor-jobservice-env` ConfigMaps.
+
+| Consumer | Target (HTTP) | Observation |
+| --- | --- | --- |
+| Harbor core | `harbor-core:80` | `/api/v2.0/ping` 200 (self via Service) |
+| Harbor core | `harbor-jobservice:80` | `/api/v1/stats` 200 |
+| Harbor core | `harbor-portal:80` | `/` 200 |
+| Harbor core | `harbor-registry:8080` | Registry controller `/api/health` 200 |
+| Harbor core | `harbor-registry:5000` | OCI `/v2/` 401 without credentials; reachable, no pull/push acceptance implied |
+| Harbor core | `harbor-trivy:8080` | `/probe/healthy` 200; no scan triggered |
+| Harbor jobservice | `harbor-core:80` | `/api/v2.0/ping` 200 |
+| Harbor jobservice | `harbor-registry:8080` | Registry controller `/api/health` 200 |
+| Harbor jobservice | `harbor-registry:5000` | OCI `/v2/` 401 without credentials |
+
+These nine paths already use Service DNS. `EXT_ENDPOINT` (public registry identity) and `CORE_LOCAL_URL` (loopback) serve different roles. Neither token issuance nor the PostgreSQL connection was tested in this sample. No registry operations, configuration edits or rollbacks performed.
+
+Separately, `kosm-test/kosm-api` imports `KOSM_BUILDKIT_ADDR` from `kosm-builder/address`: `tcp://kosm-buildkit.kosm-test.svc.cluster.local:1234`. The Service has a ready BuildKit endpoint. The API container lacks `sh`; no in-process RPC was verified and no build was started. Status: DNS configured, not end-to-end accepted.
