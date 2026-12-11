@@ -183,3 +183,18 @@ No change or rollback for these four observations. The live CronJob list contain
 | `tavrik/tavrik` backend, `charts/tavrik/templates/web.yaml` | `PHOTO_SMB_SERVER` and `PHOTO_SMB_PORT` → `tavrik-smb.tavrik.svc.cluster.local:445` | TCP connected to the configured endpoint. The Service maps 445 to Samba port 1445. No login, share listing or photo access |
 
 These paths are configured with Service DNS, with no pending address edit or rollback. The checks do not attest authorization, data operations or external callers.
+
+### Namespace-local service names and indirect parameters
+
+| Consumer | Target in same namespace | Source and fresh check |
+| --- | --- | --- |
+| Monori backend | `monori-sync:8010` HTTP | `MONORI_SYNC_URL`, `charts/monori/templates/deployment.yaml`; backend GET of target readiness path `/health` returned 200 |
+| Wishlist | `wishlist-image-optimizer:8081` HTTP | `IMAGE_OPTIMIZER_URL`, `charts/wishlist/templates/deployment.yaml`; Wishlist GET of target readiness path `/health` returned 200 |
+| Argo CD ApplicationSet controller | `argo-cd-argocd-repo-server:8081` | `repo.server`; TCP connected |
+| Argo CD repo-server | `argo-cd-argocd-redis:6379` | `redis.server`; TCP connected |
+| Argo CD API server | `argo-cd-argocd-repo-server:8081` | `repo.server`; TCP connected |
+| Argo CD API server | `argo-cd-argocd-redis:6379` | `redis.server`; TCP connected |
+| Argo CD application controller | `argo-cd-argocd-repo-server:8081` | `repo.server`; TCP connected |
+| Argo CD application controller | `argo-cd-argocd-redis:6379` | `redis.server`; TCP connected |
+
+For Argo CD the live source is `argocd/argocd-cmd-params-cm` via workload `env.valueFrom.configMapKeyRef`, not a literal URL in the Deployment. Each TCP check used the resulting environment variable in that consumer's container and wrote no protocol data. No Redis operations, repo fetches, syncs, image processing or Monori sync jobs were triggered. These names resolve in their consumer namespaces; no address edit or rollback needed.
