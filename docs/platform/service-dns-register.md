@@ -282,3 +282,13 @@ Discovery and ready membership do not prove downstream notification delivery or 
 ### Declarative Ingress backends
 
 [Ingress backend inventory](service-dns-ingress.md): all 125 references in the 60 native Ingress objects resolved to declared Service ports across 57 distinct destinations, each with a matching explicitly ready endpoint at snapshot time. This is a complete denominator **only for native Ingress backend references**. It does not imply 57 working external sites or certify any HTTP transaction. No address migration or rollback was performed.
+
+### PostgreSQL monitoring: two distinct scrape consumers
+
+| Consumer | Target identity | Active evidence |
+| --- | --- | --- |
+| Cluster OTel collector, `otel-cluster-config/scrape.yaml`, `postgres-platform` | `pg-common-primary-metrics.postgres.svc:9187` | Named static scrape target, 15s job; current `up=1` |
+| Same collector/job | `pg-critical-primary-metrics.postgres.svc:9187` | Named static scrape target, current `up=1` |
+| Primary Prometheus itself, `PodMonitor/tablet-postgres-pulse` | Pod discovery by `cnpg.io/cluster` across `pg-common`, `pg-critical`, `pg-internal` in `postgres`, named port `metrics` | Native `/api/v1/targets?state=active` reported six targets, all up, solely this pool. This monitor carries the exact scrape-owner label selected by the live Prometheus CR and uses a 15s interval. Pod addresses in discovery are not client configuration pins. |
+
+The cluster collector ConfigMap had 60 scrape jobs and no pool named `tablet-postgres-pulse`. This is a distinction between named configurations, not proof of no overlap in exported metric names. The rescue guide [already distinguishes the direct pulse scrape](metrics-rescue.md). Do not use the six native targets as the denominator for all monitoring, or start a duplicate scraper. No monitoring, database or alert configuration changed.
