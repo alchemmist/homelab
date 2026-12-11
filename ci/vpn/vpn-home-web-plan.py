@@ -2,7 +2,6 @@
 
 import copy
 
-
 SITES = (
     "wishlist.alchemmist.xyz",
     "monori.alchemmist.xyz",
