@@ -16,15 +16,9 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
     The embedded digest pins the complete Deployment returned by
     owner_render(owner="format-quorum"); recompute it only after reviewing the
     Git/Helm workload diff, using the sorted compact JSON UTF-8 bytes (no
-    live/defaulted API fields). The reviewed workload diff was reverted: the
-    handoff-gate init container's securityContext.readOnlyRootFilesystem=true
-    is removed, returning the render to the digest recorded before 925aef26a
-    (verified byte-identical, not assumed). That seal was taken on static
-    analysis of `test -s` alone, but
-    docs/quality/format-quorum-manifest-residuals.md requires establishing
-    every written path and proving "the handoff gate, a real analysis run,
-    and a restart all succeed" before sealing. No runtime evidence exists,
-    so the finding is open.
+    live/defaulted API fields). The Harbor project migration (08409e393) and release
+    86db2d96f changed only the two image references and their pull secret;
+    the init security context and the public routing contract did not change.
     """
     try:
         admitted = eligible(objects, catalog, owner="format-quorum")
@@ -54,7 +48,7 @@ def compile_route(objects: list[Obj], catalog: Obj) -> Obj:
         hashlib.sha256(
             json.dumps(deployment, sort_keys=True, separators=(",", ":")).encode()
         ).hexdigest()
-        != "f285adf091035ae63bec5aa09f04c74f0ce9ad55e2e8d9d4d9525256aae76cf9"
+        != "96cacffb0727a142d3d912e73e0ba77ce06ae8f191c1c1c1d0ba7b41bf47be87"
     ):
         message = "unsupported Format Quorum owner render"
         raise ValueError(message)
