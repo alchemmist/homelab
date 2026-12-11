@@ -150,3 +150,12 @@ Each handshake ran in a separate Node process in the actual consumer container u
 | `llm/open-webui` | `http://litellm.llm.svc.cluster.local:4000` | Live Deployment, `OPENAI_API_BASE_URL` | LiteLLM `/health/liveliness` HTTP 200 |
 
 Each request used the authority from the workload's configuration and an unauthenticated health path only. RustFS had one ready Service endpoint, and `/health/ready` is its configured readiness path. n8n main declares S3 as its default binary data mode. These routes already use Service DNS; no address change or rollback required. They use internal HTTP, not verified TLS. No S3 listing, object reads/writes, workflow or inference. These results do not attest S3 authorization or an OpenAI-compatible generation request.
+
+### Authentik → critical PostgreSQL
+
+| Consumer | Destination | Native configuration | Verification |
+| --- | --- | --- | --- |
+| `identity/authentik-server` | `pg-critical-rw.postgres.svc.cluster.local:5432` | `AUTHENTIK_POSTGRESQL__HOST`, `SSLMODE=verify-full`, mounted cluster CA | One server pod passed PostgreSQL SSLRequest and hostname-verified TLS 1.3. On the primary, 13 established TCP sessions had source addresses matching all three server pods. |
+| `identity/authentik-worker` | Same read-write Service and port | Same host and verify-full settings | One worker pod passed the same handshake. On the primary, 16 established sessions matched both worker pod addresses. |
+
+Source: `deploy/platform/authentik/values.yaml` and the live Deployment templates. `pg-critical` reported 3/3 ready and primary `pg-critical-1`; the Service's single ready endpoint matched. The passive sample counted established sockets with local port 5432 in the primary pod's network namespace after the diagnostic connections were closed, without reading queries or using DB credentials. Counts are point-in-time evidence of connectivity, not proof of any particular transaction, SSO login or failover. Both links already use the primary service identity; no migration or rollback required.
