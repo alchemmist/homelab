@@ -304,6 +304,13 @@ def expect_spi_cutover(
     # The static Service selector in the pinned render is already the final one.
 
 
+def expect_project_pull_secret(pod: dict[str, object], release: str) -> None:
+    """Translate only the first historical credential after the Harbor project split."""
+    first = _mapping(_sequence(pod["imagePullSecrets"])[0])
+    assert first == {"name": f"{release}-harbor-pull"}
+    first["name"] = f"{release}-project-pull"
+
+
 def expect_monori_hardening(
     expected: dict[tuple[str, str], dict[str, object]],
     values: str,
@@ -409,13 +416,15 @@ class StatefulBoundaries(unittest.TestCase):
         """Derive the before-render image inputs a given chart must pin."""
         release_image: dict[str, str] | None = None
         monori_images: dict[str, dict[str, str]] | None = None
-        if chart == "charts/spi-triage":
+        if chart in {"charts/spi-triage", "charts/format-quorum"}:
             # Do not freeze the SPI application version at the migration
             # date or revert a subsequent canonical release from main.
             if values is None:
                 msg = f"{chart} requires a values file"
                 raise AssertionError(msg)
             image: dict[str, str] = yaml.safe_load((R / values).read_text())["image"]
+            if chart == "charts/format-quorum":
+                assert image.pop("pullPolicy") == "IfNotPresent"
             assert set(image) == {"repository", "tag", "digest"}
             assert all(isinstance(value, str) for value in image.values())
             release_image = image
@@ -706,6 +715,10 @@ class StatefulBoundaries(unittest.TestCase):
                             _text(values),
                             ("monori", "monori-back", "monori-sync"),
                         )
+                        for name in ("monori", "monori-back", "monori-sync"):
+                            deployment = expected[("Deployment", name)]
+                            template = _mapping(_mapping(deployment["spec"])["template"])
+                            expect_project_pull_secret(_mapping(template["spec"]), "monori")
                     if chart == "charts/spi-triage":
                         expect_spi_cutover(expected, postgres=True)
                     if chart == "charts/litellm-infra":
@@ -807,6 +820,7 @@ class StatefulBoundaries(unittest.TestCase):
                             )
                             assert current_pod.get("serviceAccountName") == "format-quorum"
                             assert not current_pod.get("automountServiceAccountToken", True)
+                            expect_project_pull_secret(old_pod, "format-quorum")
                             old_pod["serviceAccountName"] = "format-quorum"
                             old_pod["automountServiceAccountToken"] = False
                         self._assert_changed_document(key, old, after[key], allowed)
