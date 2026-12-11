@@ -292,3 +292,14 @@ Discovery and ready membership do not prove downstream notification delivery or 
 | Primary Prometheus itself, `PodMonitor/tablet-postgres-pulse` | Pod discovery by `cnpg.io/cluster` across `pg-common`, `pg-critical`, `pg-internal` in `postgres`, named port `metrics` | Native `/api/v1/targets?state=active` reported six targets, all up, solely this pool. This monitor carries the exact scrape-owner label selected by the live Prometheus CR and uses a 15s interval. Pod addresses in discovery are not client configuration pins. |
 
 The cluster collector ConfigMap had 60 scrape jobs and no pool named `tablet-postgres-pulse`. This is a distinction between named configurations, not proof of no overlap in exported metric names. The rescue guide [already distinguishes the direct pulse scrape](metrics-rescue.md). Do not use the six native targets as the denominator for all monitoring, or start a duplicate scraper. No monitoring, database or alert configuration changed.
+
+### Bounded metrics rescue receiver (separate from primary Prometheus)
+
+| Consumer | Target | Current evidence and classification |
+| --- | --- | --- |
+| Grafana pod → rescue query reader | `http://metrics-shadow-query-v1:8080` | Non-default datasource Service; a bounded query from the Grafana pod returned both expected source `up` series |
+| Query reader → rescue TSDB | `http://metrics-shadow-v1:9090` | Nginx `proxy_pass` uses same-namespace Service DNS; the same read traversed the reader |
+| Rescue receiver → n8n activity exporter | `pg-common-primary-metrics.postgres.svc:9187` | Independent scheduled scrape; rescue `up=1`. This is not a query to the n8n API or database |
+| Rescue receiver → socrat-2 node exporter | Fixed WG host address on TCP 9100 | Scheduled `rescue-vpn-source` reported `up=1`. Node-specific witness of the designated exporter's textfile, not a fungible node-exporter service. Retain the current target pending monitoring-owner acceptance as a host-specific exception. |
+
+Sources: `charts/prometheus/files/metrics-rescue/{datasource,reader,receiver}.yaml` and [rescue semantics](metrics-rescue.md). The shared node-exporter Service spans multiple nodes; using it here could silently observe the wrong host. Although a node DNS alias exists, switching to it would add resolver dependence and change the default `instance` label. Do not silently break time-series continuity or the scope of the existing single-host egress rule. Only `up` was queried, not account counts or identities. No scrape changes, mirror replay or VPN modifications.
