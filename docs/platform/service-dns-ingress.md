@@ -1,0 +1,65 @@
+# Kubernetes Ingress backend inventory
+
+Read-only Socrat snapshot, 2026-12-11 20:32 UTC. Sources: `networking.k8s.io/v1` Ingress, Service and `discovery.k8s.io/v1` EndpointSlice across namespaces. 60 Ingress objects supplied 125 backend references, grouped into 57 distinct namespace/Service/port destinations. Repeated paths or hosts count as references, not independent clients. No hostnames, request paths or user traffic needed for this check.
+
+| Namespace | Referring Ingress objects | Service:declared port | References | Distinct explicitly ready addresses | Object check |
+| --- | --- | --- | ---: | ---: | --- |
+| argocd | argo-cd-argocd-server | `argo-cd-argocd-server:443` | 1 | 1 | ready |
+| automation | n8n, n8n-machine-endpoints | `n8n:80` | 10 | 2 | ready |
+| automation | spi-queue-ui | `spi-queue-ui:8080` | 1 | 1 | ready |
+| blog | blog | `blog:80` | 2 | 2 | ready |
+| blog | entrance-blog-apex-challenge | `entrance-blog-apex-challenge:8080` | 1 | 1 | ready |
+| blog | entrance-blog-www-challenge | `entrance-blog-www-challenge:8080` | 1 | 1 | ready |
+| cats | cats | `cats:80` | 1 | 2 | ready |
+| cattle-monitoring-system | public-web-grafana-mcp | `grafana-mcp:8000` | 1 | 1 | ready |
+| cattle-system | public-web-rancher | `public-web-rancher-proxy:80` | 1 | 1 | ready |
+| format-quorum | format-quorum | `format-quorum:80` | 1 | 1 | ready |
+| harbor | harbor-ingress | `harbor-core:80` | 4 | 1 | ready |
+| harbor | harbor-ingress | `harbor-portal:80` | 1 | 1 | ready |
+| identity | authentik-server, rustfs-authentik-browser, socrat-password-self-service | `authentik-server:80` | 4 | 2 | ready |
+| identity | authwall | `authwall:80` | 1 | 1 | ready |
+| identity | netbird-http | `netbird-edge-forwarder:8080` | 5 | 1 | ready |
+| identity | netbird-grpc | `netbird-edge-forwarder-grpc:8082` | 2 | 1 | ready |
+| identity | netbird-relay-home | `netbird-relay-home:33080` | 1 | 1 | ready |
+| identity | netbird-relay-vps | `netbird-relay-vps:33080` | 1 | 1 | ready |
+| identity | openhands-oidc | `openhands-oidc:4180` | 1 | 1 | ready |
+| identity | password-self-service | `password-self-service:80` | 6 | 1 | ready |
+| identity | public-web-grafana | `public-web-grafana-proxy:80` | 1 | 1 | ready |
+| identity | rustfs-console-browser | `rustfs-console-http:80` | 1 | 1 | ready |
+| identity | rustfs-evidence-browser | `rustfs-gateway:8080` | 2 | 1 | ready |
+| identity | rustfs-public-reader | `rustfs-public-reader:80` | 2 | 2 | ready |
+| identity | socrat-authentik-theme | `socrat-authentik-theme:80` | 1 | 3 | ready |
+| img-proxy | img-proxy | `img-proxy:80` | 1 | 1 | ready |
+| kosm-test | hello-3a8c8dc0 | `hello-3a8c8dc0:80` | 1 | 1 | ready |
+| kosm-test | kosm-public-api | `kosm-api:80` | 2 | 1 | ready |
+| llm | litellm, litellm-alias-browser | `litellm:4000` | 2 | 1 | ready |
+| llm | litellm-branding | `litellm-branding:8080` | 1 | 1 | ready |
+| llm | open-webui, webui-alias-browser | `open-webui:8080` | 2 | 1 | ready |
+| llm | search-browser | `searxng:8080` | 1 | 1 | ready |
+| lms | lms | `lms:80` | 1 | 1 | ready |
+| mariadb | phpmyadmin | `phpmyadmin:80` | 1 | 1 | ready |
+| monori | entrance-monori-challenge | `entrance-monori-challenge:8080` | 1 | 1 | ready |
+| monori | monori | `monori:80` | 1 | 1 | ready |
+| postgres | pgadmin | `pgadmin:80` | 1 | 1 | ready |
+| pr-agent | pr-agent | `pr-agent:80` | 1 | 1 | ready |
+| redis | redisinsight | `redisinsight:4180` | 1 | 1 | ready |
+| remark42 | remark42 | `remark42:80` | 1 | 1 | ready |
+| rustfs | rustfs-public-files | `rustfs:9000` | 2 | 1 | ready |
+| schoolbot | schoolbot | `schoolbot:80` | 1 | 1 | ready |
+| socrat-bot | socrat-bot | `socrat-bot:8080` | 5 | 1 | ready |
+| socrat-home | socrat-home | `socrat-home:8080` | 1 | 2 | ready |
+| syncthing | syncthing-browser-oidc-browser | `syncthing-browser-oidc:80` | 1 | 1 | ready |
+| tavrik | tavrik | `tavrik:80` | 1 | 1 | ready |
+| traefik-edge | entrance-fleet-challenge | `entrance-fleet-challenge:8080` | 32 | 1 | ready |
+| traefik-edge | traefik-edge-vpn | `traefik-edge-panel:18082` | 1 | 1 | ready |
+| traefik-edge | traefik-edge-vpn | `traefik-edge-subscriptions:12096` | 1 | 1 | ready |
+| traefik-edge | traefik-edge-vpn | `traefik-edge-subscriptions-json:12096` | 1 | 1 | ready |
+| traefik-edge | traefik-edge-trojan-transit | `traefik-edge-trojan:32087` | 1 | 1 | ready |
+| umami | umami | `umami:80` | 1 | 1 | ready |
+| uptime-kuma | kuma-admin-browser, uptime-kuma | `public-web-kuma-proxy:80` | 2 | 2 | ready |
+| venice-api | venice-api | `venice-api:8080` | 1 | 1 | ready |
+| wiki | wiki-runtime-wiki | `wiki-runtime-wiki:http` | 1 | 1 | ready |
+| wishlist | wishlist | `wishlist:80` | 1 | 1 | ready |
+| wishlist-beta | wishlist-pr-3-6b9cac1a | `wishlist-pr-3-6b9cac1a:80` | 1 | 1 | ready |
+
+Ingress service references are stable identities resolved by the controller. Numeric addresses in the associated slices need not be application configuration. Port matching uses the declared Service port (number or name), then the Service port name and protocol in EndpointSlice. Only `ready: true` is counted; missing conditions do not establish failure. This does not test ingress class selection, HTTP routing, TLS, Host headers, NetworkPolicy or authentication. No request or change was made. Traefik custom resources and other gateways are outside this table.
