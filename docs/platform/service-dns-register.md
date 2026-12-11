@@ -278,3 +278,7 @@ No address change needed for these Service references. Presence of a CA bundle a
 | Both Alertmanager replicas | `alertmanager-kube-prometheus-stack-alertmanager-{0,1}.alertmanager-operated:9094` | StatefulSet `--cluster.peer` args use ordinal DNS through the headless Service. Local `amtool cluster show` returned ready on both replicas. | Stable peer discovery; runtime peer addresses are not a reason to edit the StatefulSet. |
 
 Discovery and ready membership do not prove downstream notification delivery or correct deduplication. No alert, silence, receiver test, cluster membership change or restart was issued. No rollback required.
+
+### Declarative Ingress backends
+
+[Ingress backend inventory](service-dns-ingress.md): all 125 references in the 60 native Ingress objects resolved to declared Service ports across 57 distinct destinations, each with a matching explicitly ready endpoint at snapshot time. This is a complete denominator **only for native Ingress backend references**. It does not imply 57 working external sites or certify any HTTP transaction. No address migration or rollback was performed.
