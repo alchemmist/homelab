@@ -231,3 +231,12 @@ The four `--endpoint` authorities in `charts/thanos/values.yaml` matched the run
 | Thanos Query | `thanos-store-1h` | hourly store | Same second, empty lastError |
 
 The report was read via the in-cluster query Service from the Grafana pod. A separate Kubernetes API service-proxy attempt got a 502 while dialing the pod; this did not reproduce on the in-cluster path and is not evidence that StoreAPI DNS failed. These four transports already use Service DNS. Health metadata is not proof of block integrity, historical coverage at every resolution or recovery after a node loss. No compaction, retention or workload changes.
+
+### OpenHands OIDC proxy dependencies
+
+| Consumer | Target and identity | Live evidence | Acceptance boundary |
+| --- | --- | --- | --- |
+| `identity/openhands-oidc` (oauth2-proxy) | `redis://openhands-oidc-sessions.identity.svc.cluster.local:6379` | Deployed session-store argument uses Service DNS; one established connection on Redis port 6379 matched the actual proxy pod IP | Transport observed; no session reads, login or Redis commands |
+| Same proxy | `http://openhands.openhands.svc.cluster.local:8000` | Deployed upstream argument; Service had a ready endpoint for `openhands-0`. No established connection from proxy at sample time | Configured, not verified by a natural authenticated request |
+
+Source: `charts/openhands/templates/socrat-oidc.yaml`. Keep public Authentik issuer and OpenHands `/oauth2/callback` separate from the internal upstream. The frontend is a StatefulSet, not a Deployment. Bounded HTTP attempts from an unrelated Grafana sidecar to proxy `/ready` and frontend `/alive` both got connection refused; that is not the proxy's traffic context or proof of a DNS outage. No policy relaxation, synthetic session or interactive login. No address edit or rollback performed.
