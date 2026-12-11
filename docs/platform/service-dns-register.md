@@ -73,3 +73,18 @@ Grafana `/ready` and `/api/health` both returned HTTP 200 on localhost:3000 from
 | Private resolvers `10.250.0.{1,3,2}:53` | Each answered NXDOMAIN for the absolute A query for `api.socrat.alchemmist.xyz.` | The name is not published by these resolvers. Do not migrate kubeconfigs or `K3S_URL`. |
 
 Evidence commands: `scripts/private-api-cacerts-preflight.sh backends operator` and `backends socrat-3`, `candidates operator`, `scripts/private-api-readyz-preflight.sh` once per regional identity, `scripts/private-api-listener-inventory.py`, and direct `dig @RESOLVER api.socrat.alchemmist.xyz. A`. No listener, certificate, DNS record, client or worker registration was changed. The [HA plan](../plans/private-kubernetes-api-ha.md) and its independent witness, fencing and recovery prerequisites still apply.
+
+### Registration authorities reported by K3s
+
+Read-only December 11 snapshot: all six Nodes were Ready. Extracted only the HTTPS authority of the server option from `k3s.io/node-args`, not the complete argument or environment annotations. These are node-reported registration settings, not proof of the backend used by each existing connection or how a node would recover after reboot.
+
+| Node consumer | Current role | Reported registration destination (HTTPS) |
+| --- | --- | --- |
+| socrat-0 | Control plane and etcd voter | 10.250.0.3:6443 |
+| socrat-1 | Control plane | 10.250.0.1:6443 |
+| socrat-2 | Etcd-only server with workload agent | 10.250.0.1:6443 |
+| socrat-3 | Worker (`k3s-agent.service` active) | 10.250.0.1:6443 |
+| socrat-4 | Etcd-only server (`k3s.service` active) | 10.250.0.1:6443 |
+| socrat-5 | Control plane | 10.250.0.1:6443 |
+
+Owner: K3s platform; [live topology and quorum boundaries](kubernetes/k3s-ha.md). All six are deferred bootstrap dependencies, not ordinary service URL substitutions. The `K3S_URL` installer in `ansible/playbooks/k3s.yml` has a binary-existence guard and an agent inventory broader than today's worker role: do not infer live consumers from it or rerun it to implement this migration. On the worker, established host TCP sessions included multiple API addresses; this is not evidence that the bootstrap authority itself is redundant. Preserve each node's own original authority for a future staged rollback, and distinguish worker registration from control-plane and voter recovery. No registration changes or reboots tested.
