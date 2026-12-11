@@ -45,7 +45,8 @@
     - name: Stage only a new system unit and do not replace pre-existing bytes
       become: true
       ansible.builtin.copy:
-        src: ../files/vpn-home-web-relay/socrat-vpn-home-web-relay.service
+        src: >-
+          {{ playbook_dir | dirname }}/files/vpn-home-web-relay/socrat-vpn-home-web-relay.service
         dest: /etc/systemd/system/socrat-vpn-home-web-relay.service
         owner: root
         group: root
