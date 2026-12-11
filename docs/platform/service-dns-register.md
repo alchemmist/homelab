@@ -96,3 +96,20 @@ Owner: K3s platform; [live topology and quorum boundaries](kubernetes/k3s-ha.md)
 | Blackbox exporter → socrat-0 WG address:18444 HTTP `/healthz` (`service_id=syncthing-0`) | Both scheduled samples returned 1. The live `syncthing/private-gateway-private-nginx` ConfigMap serving the two ready gateway DaemonSet pods defines a constant `return 200` for this path; no upstream request. Source: `charts/private-gateway/templates/private-nginx.yaml`. | Node-specific gateway listener check, **not application acceptance**. Retain until monitoring owners separate gateway availability from device health. |
 | Blackbox exporter → `syncthing-sync-0.syncthing.svc.cluster.local:80` HTTP `/rest/noauth/health` | One bounded `http_2xx` probe from the existing exporter returned HTTP 200 and `probe_success=1`. This is the path in the running Syncthing Deployment readiness probe. Service port 80 maps to node 0 GUI port 8384 via EndpointSlice. | Verified candidate for a device-health signal, not an address-only replacement of `/healthz`. No credentials or file/sync operations needed. No schedule changed; no new alert enabled. |
 | Blackbox exporter → `public-web-syncthing-0.syncthing.svc.cluster.local:80` HTTP `/ready` | One comparison returned 410. `charts/syncthing/files/syncthing-policy.conf` separates the default retired GUI on 8080 from the internal readiness listener on 8082. | Reject this URL; do not disable virtual-host checks or change browser auth to make it green. |
+
+### Private gateway upstreams
+
+Sources: `charts/private-gateway/templates/private-nginx.yaml`, chart values and live `syncthing/private-gateway-private-nginx`. One row per node and virtual host. Each route keeps the incoming HTTP Host; the public-facing name is not the transport name. The configured resolver address is the `kube-system/kube-dns` Service VIP, a resolver bootstrap dependency, not an application IP pin.
+
+| Gateway node | Incoming Host | Configured upstream | Explicit resolver lookup and TCP from gateway pod |
+| --- | --- | --- | --- |
+| socrat-0 | `search.socrat.alchemmist.xyz` | `http://searxng.llm.svc.cluster.local:8080` | unconfirmed |
+| socrat-0 | `llm.socrat.alchemmist.xyz` | `http://open-webui.llm.svc.cluster.local:8080` | unconfirmed |
+| socrat-0 | `litellm.socrat.alchemmist.xyz` | `http://litellm.llm.svc.cluster.local:4000` | unconfirmed |
+| socrat-0 | `rancher.socrat.alchemmist.xyz` | `http://rancher.cattle-system.svc.cluster.local:80` | unconfirmed |
+| socrat-0 | `n8n.socrat.alchemmist.xyz` | `https://traefik.kube-system.svc.cluster.local:443` | unconfirmed |
+| socrat-1 | `grafana.socrat.alchemmist.xyz` | `http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local:80` | unconfirmed |
+| socrat-1 | `grafana-mcp.socrat.alchemmist.xyz` | `http://grafana-mcp.cattle-monitoring-system.svc.cluster.local:8000` | unconfirmed |
+| socrat-1 | `rancher.socrat.alchemmist.xyz` | `http://rancher.cattle-system.svc.cluster.local:80` | unconfirmed |
+
+These are transport checks, not authenticated browser transactions or proof of a particular proxied request. The n8n hop goes to Traefik over HTTPS rather than directly to n8n; the lookup and TCP result alone do not attest upstream SNI or certificate validation. No request bodies, logins, workflow execution or configuration changes.
