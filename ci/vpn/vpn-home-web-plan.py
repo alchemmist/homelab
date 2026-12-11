@@ -125,6 +125,11 @@ def expand_domains(template, runtime, answers):
         set(values) != {"109.173.40.247"} for values in answers.values()
     ):
         raise ValueError("HOME_DNS_MISMATCH")
+    return _expanded_template(template, runtime)
+
+
+def _expanded_template(template, runtime):
+    """Reconstruct the only allowed expansion without performing DNS admission."""
     before = copy.deepcopy(template)
     before["routing"]["rules"] = before["routing"]["rules"][:-2]
     before["outbounds"] = before["outbounds"][:-1]
@@ -138,3 +143,20 @@ def expand_domains(template, runtime, answers):
         raise ValueError("POSTIMAGE_MISMATCH")
     expected["routing"]["rules"][-2]["domain"] = ["full:" + h for h in HOME_AUTHORITIES]
     return expected
+
+
+def withdraw_domains(preimage, current, runtime):
+    """Prepare withdrawal only from the exact published expansion, not a stale backup."""
+    expected = _expanded_template(
+        preimage,
+        {**runtime, "routing": preimage["routing"], "outbounds": preimage["outbounds"]},
+    )
+    if current != expected or any(
+        runtime.get(k) != expected[k] for k in ("outbounds", "routing")
+    ):
+        raise ValueError("WITHDRAWAL_POSTIMAGE_MISMATCH")
+    result = copy.deepcopy(current)
+    result["routing"]["rules"][-2]["domain"] = list(
+        preimage["routing"]["rules"][-2]["domain"]
+    )
+    return result
