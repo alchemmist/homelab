@@ -408,3 +408,24 @@ Five egress `/32` occurrences exactly matched current Service VIPs:
 | `socrat-bot/socrat-telegram-relay` | `kube-system/kube-dns` | UDP/TCP 53 |
 
 These are policy dependencies on VIP allocation; they are not evidence that the consumer bypasses DNS. If a VIP changes, review the owning policy and consumer together. Native `ipBlock` is not a DNS-name field; do not broaden to an entire CIDR or remove a rule as a string substitution. Ingress IPs can instead describe observed source identities (for example the flannel source documented in `charts/rustfs/templates/public-reader.yaml`). A config join alone does not establish packet ordering around Service translation or that every rule is required. No allow/deny tests, policy edits or application traffic generated.
+
+### PostgreSQL service roles and single-instance read-only endpoint
+
+All three `postgresql.cnpg.io/Cluster` resources in `postgres` had their desired instance count ready. EndpointSlice comparison for TCP/5432:
+
+| Cluster | Ready instances | `-r` (any) | `-ro` (replicas) | `-rw` (primary) |
+| --- | ---: | ---: | ---: | --- |
+| pg-common | 2 | 2 | 1 | pg-common-1 |
+| pg-critical | 3 | 3 | 2 | pg-critical-1 |
+| pg-internal | 1 | 1 | 0 | pg-internal-1 |
+
+`pg-internal-ro` exists but its slice is empty, consistent with a single primary and no replicas. This is not a DNS failure. Do not silently substitute `-r`/`-rw` for a replica-only client or increase replicas to make an inventory check green.
+
+| Consumer | Destination | Evidence and scope |
+| --- | --- | --- |
+| Schoolbot | `pg-internal-rw.postgres.svc.cluster.local:5432` | `deploy/schoolbot/values.yaml` and the live `DATABASE_URL` authority. PostgreSQL SSLRequest from the application container received `S`; this tests protocol reachability, not TLS identity or authentication. No DSN logged or SQL issued. |
+| pgAdmin | `pg-common-rw.postgres.svc.cluster.local:5432` | Server definition in live `postgres/pgadmin-config-browser-v4`, configured `verify-full` with common cluster CA reference |
+| pgAdmin | `pg-critical-rw.postgres.svc.cluster.local:5432` | Same, with critical cluster CA reference |
+| pgAdmin | `pg-internal-rw.postgres.svc.cluster.local:5432` | Same, with internal cluster CA reference |
+
+pgAdmin entries are configured browser choices, not proof of an active administrator session. All point at service identities; no DB login, failover or address change performed.
