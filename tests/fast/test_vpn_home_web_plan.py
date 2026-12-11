@@ -111,3 +111,29 @@ def test_domain_withdrawal_refuses_concurrent_changes(drift):
         live["inbounds"][0]["port"] += 1
     with pytest.raises(ValueError, match="MISMATCH"):
         plan["withdraw_domains"](accepted, expanded, live)
+
+
+def test_four_profile_expansion_preserves_every_other_field():
+    t, r = inputs()
+    accepted = plan["prepare"](t, r)
+    answers = dict.fromkeys(plan["HOME_AUTHORITIES"], ("109.173.40.247",))
+    current = plan["expand_domains"](accepted, {**r, **accepted}, answers)
+    live = {**r, **copy.deepcopy(current)}
+    for p, tag, protocol, net in plan["PROFILE_INPUTS"]:
+        live["inbounds"].append(
+            dict(
+                port=p,
+                tag=tag,
+                protocol=protocol,
+                listen="127.0.0.1",
+                streamSettings={"network": net},
+            )
+        )
+    proposed = plan["expand_profiles"](current, live, answers)
+    for rule in proposed["routing"]["rules"][-2:]:
+        assert rule["inboundTag"][2:] == [i[1] for i in plan["PROFILE_INPUTS"]]
+        del rule["inboundTag"][2:]
+    assert proposed == current
+    live["inbounds"][-1]["listen"] = "0.0.0.0"
+    with pytest.raises(ValueError, match="BRIDGE_MISMATCH"):
+        plan["expand_profiles"](current, live, answers)
