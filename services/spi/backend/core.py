@@ -724,6 +724,20 @@ class Store:
         """
         now = time.time()
         with self.db() as c:
+            interrupted = c.execute(
+                "SELECT o.job_id,o.execution_id FROM workflow_wait_owner o "
+                "JOIN jobs j ON j.id=o.job_id WHERE o.phase='running' AND o.stage='collect' "
+                "AND j.stage=1 AND j.state='processing' AND j.intent IS NULL"
+            ).fetchall()
+            for owner in interrupted:
+                c.execute(
+                    "INSERT OR IGNORE INTO workflow_execution_tombstone VALUES(?)",
+                    (owner["execution_id"],),
+                )
+                c.execute(
+                    "UPDATE workflow_wait_owner SET phase='revoked',expires=0 WHERE job_id=?",
+                    (owner["job_id"],),
+                )
             return c.execute(
                 "UPDATE jobs SET state='retry',lease=0,available=?,updated=? WHERE "
                 "state='processing' AND id NOT IN (SELECT job_id FROM workflow_wait_owner WHERE "
