@@ -9,7 +9,7 @@ import urllib.request
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from email.message import Message
-from typing import IO, Protocol, cast, override
+from typing import IO, Protocol, cast
 
 from telegram_links import LINK_POST_TIMEOUT, Links
 
@@ -20,11 +20,11 @@ DEFAULT_TIMEOUT = 30
 BODY_READ_LIMIT = 2_000_001
 BODY_SIZE_LIMIT = 2_000_000
 HTTP_OK = 200
-("Per-episode persisted backoff shared by discovery and primary backfill.")
+# Per-episode persisted backoff shared by discovery and primary backfill.
 BACKOFF_MAX_WAIT = 3600
 BACKOFF_BASE = 30
 BACKOFF_SHIFT_CAP = 7
-("Worker loop pacing; one request per tick, never busy-spin.")
+# Worker loop pacing; one request per tick, never busy-spin.
 DISCOVERY_BUSY_WAIT = 1
 DISCOVERY_IDLE_WAIT = 30
 LOOP_DEFAULT_WAIT = 60
@@ -100,13 +100,12 @@ class Delivery:
         if not path.startswith(CARDS_PATH_PREFIX) or ".." in path or "://" in path:
             msg = MSG_INVALID_BOT_PATH
             raise ValueError(msg)
-        ("The json parameter shadows the module; the codec import stays local.")
+        # The json parameter shadows the module; the codec import stays local.
         import json as codec
 
         body = codec.dumps(json).encode() if json is not None else None
 
         class NoRedirect(urllib.request.HTTPRedirectHandler):
-            @override
             def redirect_request(
                 self,
                 _req: urllib.request.Request,
@@ -156,11 +155,8 @@ class Delivery:
         return True
 
     def discover(self) -> bool:
-        """Find one eligible episode's original card without blocking the queue.
-
-        Separate loop, per-episode persisted backoff, at most one request
-        per tick.
-        """
+        """Find one eligible episode's original card without blocking the queue."""
+        # Separate loop, per-episode persisted backoff, at most one request/tick.
         with self.store.db() as c:
             row = c.execute(
                 "SELECT l.episode,coalesce(d.attempts,0) attempts "
@@ -190,12 +186,14 @@ class Delivery:
                 copies = [
                     {"chat_id": x["chat_id"], "message_id": x["message_id"]}
                     for x in cast("list[dict[str, object]]", card.get("copies", []))
-                    if type(x.get("message_id")) is int and cast("int", x.get("message_id")) > 0
+                    if isinstance(x, dict)
+                    and type(x.get("message_id")) is int
+                    and cast("int", x.get("message_id")) > 0
                 ]
                 if copies:
                     found = self.receipt({"episode": episode}, {**card, "copies": copies})
         except Exception:
-            ("Never block unrelated eligible link deliveries.")
+            pass  # Never block unrelated eligible link deliveries.
         with self.store.db() as c:
             c.execute(
                 "INSERT INTO spi_card_discovery VALUES(?,?,?,?) "
@@ -215,12 +213,9 @@ class Delivery:
         return True
 
     def backfill(self) -> bool:
-        """Recover trusted primary permalinks for pre-migration completed jobs.
-
-        Repeated real alerts may reference pre-migration completed jobs;
-        recover ONLY their trusted primary permalink, never rerun the
-        model or publication.
-        """
+        """Recover trusted primary permalinks for pre-migration completed jobs."""
+        # Repeated real alerts may reference pre-migration completed jobs. Recover
+        # ONLY their trusted primary permalink; never rerun model/publication.
         if self.github is None:
             return False
         with self.store.db() as c:
@@ -268,7 +263,7 @@ class Delivery:
             found = True
             self.signal()
         except Exception:
-            ("Never block the next pre-migration recovery candidate.")
+            pass  # Never block the next pre-migration recovery candidate.
         with self.store.db() as c:
             c.execute(
                 "INSERT INTO spi_primary_backfill VALUES(?,?,?,?) "

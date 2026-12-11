@@ -80,10 +80,8 @@ class Failure(Exception):
         super().__init__(code)
 
 
-(
-    "Only explicitly classified safe-to-repeat failures escape the terminal"
-    " budget. GitHub publication ambiguity must NEVER acquire this classification."
-)
+# Only explicitly classified safe-to-repeat failures escape the terminal budget.
+# GitHub publication ambiguity must NEVER acquire this classification.
 LLM_TRANSIENT = {
     "LLM_" + code
     for code in (
@@ -215,7 +213,7 @@ def normalize(payload: object) -> dict[str, object]:
         msg = "INVALID_ALERT"
         raise Failure(msg)
     result: dict[str, object] = cleaned
-    ("Episode identity is computed before redaction, but contains no reversible payload.")
+    # Episode identity is computed before redaction, but contains no reversible payload.
     result["episode"] = episode
     result["event_key"] = digest([episode, raw["status"]])
     return result
@@ -298,7 +296,7 @@ def _validate_string(value: object) -> None:
     if not isinstance(value, str) or not value.strip() or len(value) > MAX_SCHEMA_STRING:
         msg = "INVALID_MODEL_SCHEMA"
         raise Failure(msg)
-    ("Fail closed on non-English scripts rather than publishing untranslated prose.")
+    # Fail closed on non-English scripts rather than publishing untranslated prose.
     if any(ord(c) > ASCII_MAX_CODEPOINT and c.isalpha() for c in value):
         msg = "NON_ENGLISH_MODEL_OUTPUT"
         raise Failure(msg)
@@ -391,25 +389,19 @@ def render(report: dict[str, object], event: dict[str, object]) -> tuple[str, st
         "<!-- socrat-spi:" + _str(event["event_key"]) + " -->",
     ]
     body = "\n".join(lines)
-    ("Redaction changing model output is a contract failure, not silent publication.")
+    # Redaction changing model output is a contract failure, not silent publication.
     if clean(title) != title or clean(body) != body:
         msg = "UNSAFE_MODEL_OUTPUT"
         raise Failure(msg)
     return title, body
 
 
-(
-    "Context/work bounds and minute throughput are deliberately independent."
-    " LLM_MINUTE_TOKEN_LIMIT keeps the legacy default; opt-in 60000 at the"
-    " reviewed cutover."
-)
+# Context/work bounds and minute throughput are deliberately independent.
 LLM_REQUEST_TOKEN_LIMIT = 30000
-LLM_MINUTE_TOKEN_LIMIT = 30000
+LLM_MINUTE_TOKEN_LIMIT = 30000  # Legacy default; opt-in 60000 at reviewed cutover.
 
-(
-    "Post-validators run per reviewed field with fixed SQL text; save() routes"
-    " each reviewed field through its exact statement."
-)
+# Post-validators run per reviewed field with fixed SQL text; save() routes
+# each reviewed field through its exact statement.
 FIELD_UPDATES = {
     "state": "UPDATE jobs SET state=? WHERE id=?",
     "issue": "UPDATE jobs SET issue=? WHERE id=?",
@@ -490,12 +482,9 @@ class Store:
             c.close()
 
     def match_checkpoint(self, key: str) -> dict[str, object] | None:
-        """Return the persistent match progress for one job, if recorded.
-
-        The separate namespace survives old workers replacing the
-        jobs.result JSON; older binaries neither read nor reinterpret
-        this table.
-        """
+        """Return the persistent match progress for one job, if recorded."""
+        # Separate namespace survives old workers replacing the jobs.result JSON.
+        # Older binaries neither read nor reinterpret this table.
         with self.db() as c:
             row = c.execute(
                 "SELECT progress FROM match_review_v3 WHERE job_id=?", (key,)
@@ -606,7 +595,7 @@ class Store:
                 or len(rows) >= MAX_RESERVATIONS
                 or sum(r["tokens"] for r in rows) + tokens > self.minute_token_limit
             ):
-                ("Earliest ledger change; retrying re-evaluates every constraint.")
+                # Earliest ledger change; retrying re-evaluates every constraint.
                 msg = "LLM_ADMISSION_DEFERRED"
                 raise Failure(
                     msg,
@@ -622,7 +611,7 @@ class Store:
         """Settle one reservation; never refund an estimate."""
         now = time.time() if now is None else now
         with self.db() as c:
-            ("Never refund an estimate: proxy reservation semantics may differ.")
+            # Never refund an estimate: proxy reservation semantics may differ.
             if type(actual) is int and actual >= 0:
                 c.execute(
                     "UPDATE llm_admission SET tokens=max(tokens,?) WHERE id=?",
@@ -634,12 +623,9 @@ class Store:
             )
 
     def reconcile_owners(self, c: sqlite3.Connection, now: float) -> None:
-        """Revoke every expired owner in one reviewed transaction.
-
-        No ambiguous paid call is replayed after ownership expires; waiting
-        owners have no in-flight side effects and may release retained
-        progress.
-        """
+        """Revoke every expired owner in one reviewed transaction."""
+        # No ambiguous paid call is replayed after ownership expires. Waiting
+        # owners have no in-flight side effects and may release retained progress.
         rows = c.execute(
             "SELECT * FROM workflow_wait_owner WHERE phase IN ('ready','waiting','running') AND "
             "expires<=?",
@@ -670,12 +656,9 @@ class Store:
             )
 
     def recover_on_start(self) -> int:
-        """Reset orphaned processing jobs for the sole replacement worker.
-
-        Called only by the sole Recreate worker, never by ordinary
-        connections: the previous process cannot still publish once its
-        replacement starts.
-        """
+        """Reset orphaned processing jobs for the sole replacement worker."""
+        # Called only by the sole Recreate worker, never by ordinary connections.
+        # The previous process cannot still publish once its replacement starts.
         now = time.time()
         with self.db() as c:
             return c.execute(
@@ -733,10 +716,8 @@ class Store:
     def owned_priority_until(
         self, c: sqlite3.Connection, stage: int, now: float, exclude: str | None = None
     ) -> float:
-        """Return the earliest bounded local owner claiming completion priority.
-
-        Only current, bounded local owners can reserve completion priority.
-        """
+        """Return the earliest bounded local owner claiming completion priority."""
+        # Only current, bounded local owners can reserve completion priority.
         rows = c.execute(
             """SELECT o.*,j.stage AS durable_stage,j.state AS job_state,
             j.error AS job_error,j.updated AS job_updated FROM workflow_wait_owner o
@@ -761,12 +742,9 @@ class Store:
                 or owner["durable_stage"] != index
             ):
                 continue
-            (
-                "Drain pre-upgrade cohorts fairly: equal-stage owners retain"
-                " their original deadline order. Do not let a younger callback"
-                " steal the slot immediately before an older owner's normal"
-                " admission wake."
-            )
+            # Drain pre-upgrade cohorts fairly: equal-stage owners retain their
+            # original deadline order. Do not let a younger callback steal the
+            # slot immediately before an older owner's normal admission wake.
             older = (
                 index == stage
                 and current is not None
@@ -800,14 +778,11 @@ class Store:
         are deliberately readable here, but cannot extend the bounded hold.
         """
         self.reconcile_owners(c, now)
-        (
-            "The worker/model have one execution slot. Waiting releases the"
-            " HTTP lock and job lease, NOT that logical slot. Starting"
-            " additional six-hour owners here turns durable Wait into a"
-            " starvation queue. Keep intake queued until the current owner"
-            " finishes or is safely reconciled. The same transaction gates"
-            " v1 claim, legacy claim and dispatcher wakes."
-        )
+        # The worker/model have one execution slot. Waiting releases the HTTP
+        # lock and job lease, NOT that logical slot. Starting additional six-hour
+        # owners here turns durable Wait into a starvation queue. Keep intake
+        # queued until the current owner finishes or is safely reconciled. The
+        # same transaction gates v1 claim, legacy claim and dispatcher wakes.
         active = c.execute(
             "SELECT min(min(expires,deadline)) FROM workflow_wait_owner WHERE phase IN "
             "('ready','waiting','running')"
@@ -940,17 +915,13 @@ class Store:
                 "UPDATE jobs SET stage=?,result=?,updated=?,lease=? WHERE id=?",
                 [stage, json.dumps(result), now, lease, key],
             )
-            (
-                "Each reviewed field carries its own fixed SQL text; the set"
-                " above is the reviewed whitelist routing into FIELD_UPDATES."
-            )
+            # Each reviewed field carries its own fixed SQL text; the set above
+            # is the reviewed whitelist routing into FIELD_UPDATES.
             for name, value in fields.items():
                 c.execute(FIELD_UPDATES[name], [value, key])
             if c.execute("SELECT 1 FROM snapshot_budget WHERE job_id=?", (key,)).fetchone():
-                (
-                    "Never overwrite the independent retained copy with an old"
-                    " worker's marker-less reset; such a reset fails closed later."
-                )
+                # Never overwrite the independent retained copy with an old
+                # worker's marker-less reset. Such a reset fails closed later.
                 budget = c.execute(
                     "SELECT replacements,retained FROM snapshot_budget WHERE job_id=?",
                     (key,),
@@ -978,11 +949,8 @@ class Store:
         now = time.time()
         with self.db() as c:
             self._guard_owner(c, key)
-            (
-                "Total claims remain diagnostic. Busy LLM deferrals must not"
-                " spend the independent recovery allowance of later"
-                " stages/publication."
-            )
+            # Total claims remain diagnostic. Busy LLM deferrals must not spend
+            # the independent recovery allowance of later stages/publication.
             if rate_metadata:
                 safe = Failure(code, rate_metadata=rate_metadata).rate_metadata
                 c.execute(
@@ -1078,7 +1046,7 @@ class Store:
 
             token = uuid.uuid4().hex
             attempts = (r["attempts"] if r else 0) + 1
-            ("Both successful and ambiguous responses await callback acknowledgement.")
+            # Both successful and ambiguous responses await callback acknowledgement.
             deadline = now + min(300, 30 * 2 ** min(attempts - 1, 4))
             c.execute(
                 "INSERT OR REPLACE INTO dispatch VALUES(1,?,?,?)",

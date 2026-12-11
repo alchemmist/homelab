@@ -151,7 +151,7 @@ def _copy_state_blocks(status: dict[str, object]) -> dict[str, dict[str, object]
     blocks: dict[str, dict[str, object]] = {}
     for phase, details in status.items():
         if isinstance(details, dict):
-            blocks[phase] = {
+            blocks[cast("str", phase)] = {
                 key: value
                 for key, value in cast("dict[str, object]", details).items()
                 if key in COPIED_STATE_KEYS
@@ -283,7 +283,7 @@ class DeploymentCollector:
         """Project each pod and walk up to three reviewed owner references."""
         records: list[dict[str, object]] = []
         for raw in pods:
-            record = DeploymentCollector.project(raw)
+            record = cast("dict[str, object]", DeploymentCollector.project(raw))
             objects = cast("dict[str, object]", raw)
             metadata = cast("dict[str, object]", objects.get("metadata", {}))
             owners = cast("list[dict[str, object]]", metadata.get("ownerReferences", []))[:1]
@@ -303,7 +303,7 @@ class DeploymentCollector:
                         "/apis/" + group + "/namespaces/" + namespace + "/" + resource + "/" + name
                     ),
                 )
-                chain.append(DeploymentCollector.project(obj))
+                chain.append(cast("dict[str, object]", DeploymentCollector.project(obj)))
                 obj_metadata = cast("dict[str, object]", obj.get("metadata", {}))
                 obj_owners = cast(
                     "list[dict[str, object]]", obj_metadata.get("ownerReferences", [])
@@ -468,7 +468,7 @@ class DeploymentCollector:
         repository = cast("str", match[1])
         source: dict[str, object] = {"imageID": identity, "repository": repository}
         try:
-            ("Anonymous pull token only: never fetch Kubernetes imagePullSecrets.")
+            # Anonymous pull token only: never fetch Kubernetes imagePullSecrets.
             from urllib.parse import urlencode
 
             grant = http.request(
@@ -514,16 +514,14 @@ class DeploymentCollector:
             config = _require_config_digest(config)
             raw = http.request(
                 "GET",
-                HARBOR_ORIGIN + "/v2/" + repository + "/blobs/" + config,
+                HARBOR_ORIGIN + "/v2/" + repository + "/blobs/" + cast("str", config),
                 headers,
                 timeout=10,
                 limit=200000,
             )
 
-            (
-                "Registry JSON reserialization is not byte-identical: record registry"
-                " claim, not cryptographic binary/source equivalence."
-            )
+            # Registry JSON reserialization is not byte-identical: record registry claim,
+            # not cryptographic binary/source equivalence.
             raw_config = cast("dict[str, object]", raw.get("config", {}))
             labels = cast("dict[str, object]", raw_config.get("Labels") or {})
             revision = cast("str", labels.get("org.opencontainers.image.revision", ""))
@@ -599,12 +597,9 @@ class DeploymentCollector:
     def gitops_source(
         self, repository: str, container: dict[str, object]
     ) -> dict[str, object] | None:
-        """Map the observed image digest to the immutable GitOps release manifest.
-
-        Release CI records full source SHA and immutable image digest
-        together; the observed pod SPEC digest is matched, not a mutable
-        tag or current main alone.
-        """
+        """Map the observed image digest to the immutable GitOps release manifest."""
+        # Release CI records full source SHA and immutable image digest together.
+        # Match the observed pod SPEC digest, not a mutable tag or current main alone.
         if not self.github or repository not in GITOPS_MAPPINGS:
             return None
         github = cast("_GitHost", self.github)
@@ -623,14 +618,17 @@ class DeploymentCollector:
             picture = self._release_fields(repository, github, path, ref, observed)
             if picture is None:
                 continue
-            revision = picture.get("tag", "")
+            revision = cast("str", picture.get("tag", ""))
             if not re.fullmatch(SHORT_SHA_PATTERN, revision):
                 return None
-            verified = cast("_HttpHost", self.http).request(
-                "GET",
-                "https://api.github.com/repos/" + source_repo + "/git/commits/" + revision,
-                timeout=15,
-                limit=100000,
+            verified = cast(
+                "dict[str, object]",
+                cast("_HttpHost", self.http).request(
+                    "GET",
+                    "https://api.github.com/repos/" + source_repo + "/git/commits/" + revision,
+                    timeout=15,
+                    limit=100000,
+                ),
             )
             if verified.get("sha") != revision:
                 raise Failure(CODE_SOURCE_COMMIT_NOT_VERIFIED)
@@ -698,19 +696,22 @@ class DeploymentCollector:
 
         for path in paths[:FRAGMENT_MAX_FILES]:
             try:
-                data = cast("_HttpHost", self.http).request(
-                    "GET",
-                    "https://api.github.com/repos/alchemmist/socrat-bot/contents/"
-                    + quote(path, safe="/")
-                    + "?ref="
-                    + ref,
-                    timeout=15,
-                    limit=100000,
+                data = cast(
+                    "dict[str, object]",
+                    cast("_HttpHost", self.http).request(
+                        "GET",
+                        "https://api.github.com/repos/alchemmist/socrat-bot/contents/"
+                        + quote(path, safe="/")
+                        + "?ref="
+                        + ref,
+                        timeout=15,
+                        limit=100000,
+                    ),
                 )
                 _require_fragment_payload(data)
                 raw = base64.b64decode(cast("str", data["content"])).decode()
                 lines = raw.splitlines()
-                ("Stack references can contain a target line; preserve surrounding numbered code.")
+                # Stack references can contain a target line; preserve surrounding numbered code.
                 target = re.search(re.escape(path) + r"[^0-9]{0,20}([0-9]{1,6})", text)
                 center = int(target[1]) if target else 1
                 lo = max(0, center - FRAGMENT_CONTEXT_LINES)

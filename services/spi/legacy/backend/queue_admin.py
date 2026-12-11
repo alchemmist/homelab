@@ -78,7 +78,7 @@ class QueueAdmin:
             or not 1 <= limit <= MAX_LIST_LIMIT
         ):
             raise Failure(CODE_INVALID_QUERY)
-        selected = PENDING_VIEW if state == "pending" else (state,)
+        selected = PENDING_VIEW if state == "pending" else (cast("str", state),)
         now = time.time()
         with self.store.db() as c:
             counts = {

@@ -23,38 +23,20 @@ import re
 import time
 import urllib.parse
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Protocol, TypedDict, cast
+from typing import TYPE_CHECKING, TypedDict, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
 from core import SECRET_KEY, Failure
-from integrations import REQUEST_DEADLINE
-
-if TYPE_CHECKING:
-
-    class _Http(Protocol):
-        """Structural shape of the bounded JSON request seam this module uses."""
-
-        def request(
-            self,
-            method: str,
-            url: str,
-            headers: dict[str, str] | None = None,
-            body: object | None = None,
-            timeout: float = 30,
-            limit: int = 2000000,
-        ) -> object: ...
-
+from integrations import HTTP, REQUEST_DEADLINE
 
 PUBLIC_GRAFANA_URL = "https://grafana.socrat.alchemmist.xyz"
 DATASOURCE_UIDS = ("loki", "prometheus", "tempo")
 
-(
-    "Incident window: context around [startsAt, endsAt], clipped to the collector"
-    " clock and a fixed lookback. API parameters use whole Unix seconds."
-    " Grafana Explore links use the same instants as absolute milliseconds."
-)
+# Incident window: context around [startsAt, endsAt], clipped to the collector
+# clock and a fixed lookback. API parameters use whole Unix seconds. Grafana
+# Explore links use the same instants as absolute milliseconds.
 WINDOW_LEAD_SECONDS = 300
 WINDOW_TRAIL_SECONDS = 300
 MAX_LOOKBACK_SECONDS = 6 * 3600
@@ -261,7 +243,7 @@ def _rfc3339(epoch: object) -> str | None:
 
 
 def _deadline_remaining() -> float | None:
-    deadline = cast("float | None", getattr(REQUEST_DEADLINE, "at", None))
+    deadline = getattr(REQUEST_DEADLINE, "at", None)
     if deadline is None:
         return None
     return deadline - time.monotonic()
@@ -286,11 +268,7 @@ def grafana_explore_url(
     end: int,
     query_field: str,
 ) -> str:
-    """Grafana Explore URL with a datasource UID and an absolute millisecond range.
-
-    forceLogin is pinned so an anonymous Viewer otherwise silently lands
-    on the home dashboard.
-    """
+    """Grafana Explore URL with a datasource UID and an absolute millisecond range."""
     query: dict[str, object] = {
         "refId": "A",
         "datasource": {"type": datasource_uid, "uid": datasource_uid},
@@ -313,6 +291,7 @@ def grafana_explore_url(
             ("orgId", "1"),
             ("schemaVersion", "1"),
             ("panes", json.dumps({"spi": pane}, separators=(",", ":"), sort_keys=True)),
+            # Anonymous Viewer otherwise silently lands on the home dashboard.
             ("forceLogin", "true"),
         ]
     )
@@ -696,7 +675,7 @@ def _gap(source: str, reason: str, limitation: str, **fields: object) -> dict[st
 def _detail(payload: object) -> str | None:
     if not isinstance(payload, dict) or not isinstance(payload.get("error"), str):
         return None
-    text = cast("str", payload.get("error")).replace("\n", " ").strip()
+    text = payload["error"].replace("\n", " ").strip()
     if not text:
         return None
     if SECRET_KEY.search(text):
@@ -748,7 +727,7 @@ class TelemetryCollector:
 
     def __init__(
         self,
-        http: _Http,
+        http: HTTP,
         grafana_url: object,
         grafana_token: object,
         public_grafana_url: object = PUBLIC_GRAFANA_URL,
@@ -897,7 +876,7 @@ class TelemetryCollector:
                     if kind == "error":
                         center = _line_epoch(line.get("timestamp"))
                         if center is not None:
-                            anchors.append((plan, center))
+                            anchors.append((cast("_Plan", plan), center))
         self._search_traces(
             trace_service, window, discovered, artifacts, links, seen, public, missing
         )
@@ -954,7 +933,7 @@ class TelemetryCollector:
             service = cast("str | None", evidence.get("verified_workload_service"))
             if pod and not POD_RE.fullmatch(pod):
                 pod = None
-            if service and not SERVICE_RE.fullmatch(service):
+            if service and not SERVICE_RE.fullmatch(cast("str", service)):
                 service = None
             if not pod:
                 namespace = None
@@ -1240,7 +1219,7 @@ class TelemetryCollector:
     ) -> list[dict[str, object]]:
         if self._stopped(missing, "loki_" + kind + "_logs"):
             return []
-        query = str(plan["selector"]) + " " + line_filter
+        query = cast("str", plan["selector"]) + " " + line_filter
         params: list[tuple[str, str]] = [
             ("query", query),
             ("start", str(start)),
@@ -1315,7 +1294,7 @@ class TelemetryCollector:
                 break
         stored: list[dict[str, object]] = []
         line_truncated = False
-        for item in returned[:limit]:
+        for item in cast("list[dict[str, object]]", returned)[:limit]:
             text = cast("str", item["line"])
             clipped = len(text) > LINE_CHAR_LIMIT
             line_truncated = line_truncated or clipped

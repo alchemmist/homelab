@@ -18,24 +18,8 @@ from core import Failure
 if TYPE_CHECKING:
     import sqlite3
     from collections.abc import Callable
-    from contextlib import AbstractContextManager
-    from typing import Protocol
 
-    class _WaitStore(Protocol):
-        """Structural shape of the Store ledger surface this module needs."""
-
-        def db(self) -> AbstractContextManager[sqlite3.Connection]: ...
-
-        def reconcile_owners(self, c: sqlite3.Connection, now: float) -> None: ...
-
-        def owned_priority_until(
-            self, c: sqlite3.Connection, stage: int, now: float, exclude: str | None = ...
-        ) -> float: ...
-
-        def schedule(
-            self, c: sqlite3.Connection, now: float
-        ) -> tuple[sqlite3.Row | None, float | None]: ...
-
+    from core import Store
 
 ABSOLUTE_SECONDS = 21600
 INFLIGHT_SECONDS = 1980
@@ -52,7 +36,7 @@ STAGES = ("match", "collect", "analyze", "publish")
 class WaitOwners:
     """Durable workflow-owner ledger mounted on one Store instance."""
 
-    def __init__(self, store: _WaitStore) -> None:
+    def __init__(self, store: Store) -> None:
         """Create the owner, tombstone and empty-claim tables on the store."""
         self.store = store
         with store.db() as c:
@@ -180,8 +164,7 @@ class WaitOwners:
             row = self._checked(c, owner, now)
             if row["phase"] == "waiting":
                 waiting: dict[str, object] = dict(row)
-                ("Lost HTTP response cannot extend the wait.")
-                return waiting
+                return waiting  # Lost HTTP response cannot extend the wait.
             due = now + max(MIN_DURABLE_WAIT_SECONDS, retry_after + 2)
             if due + WAIT_GRACE_SECONDS >= row["deadline"]:
                 msg = "WAIT_DEADLINE_EXCEEDED"
@@ -203,13 +186,13 @@ class WaitOwners:
         with self.store.db() as c:
             row = self._checked(c, owner, now)
             if row["phase"] != "waiting":
-                ("A duplicated resume must not authorize another model request.")
+                # A duplicated resume must not authorize another model request.
                 msg = "WAIT_RESUME_ALREADY_CONSUMED"
                 raise Failure(msg)
             if now < row["due"]:
                 msg = "WAIT_NOT_DUE"
                 raise Failure(msg)
-            ("Rotate on consuming wake; late duplicates carry an obsolete fence.")
+            # Rotate on consuming wake; late duplicates carry an obsolete fence.
             c.execute(
                 "UPDATE workflow_wait_owner SET phase='running',fence=?,expires=? WHERE job_id=?",
                 (
@@ -259,11 +242,9 @@ class WaitOwners:
         revision: object,
         now: float,
     ) -> dict[str, object]:
-        """Claim the next runnable job for a fresh wake, or record an empty claim.
-
-        A fresh callback acknowledges its wake just like legacy claim();
-        replayed execution/empty claims above must not clear a newer wake.
-        """
+        """Claim the next runnable job for a fresh wake, or record an empty claim."""
+        # A fresh callback acknowledges its wake just like legacy claim().
+        # Replayed execution/empty claims above must not clear a newer wake.
         c.execute("DELETE FROM dispatch WHERE singleton=1")
         if c.execute("SELECT 1 FROM jobs WHERE state='processing' AND lease>?", (now,)).fetchone():
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
@@ -273,10 +254,8 @@ class WaitOwners:
             c.execute("INSERT INTO workflow_empty_claim VALUES(?,?)", (execution_id, revision))
             return dict(EMPTY_CLAIM)
         if row["stage"] >= len(STAGES):
-            (
-                "Publish already finished. Leaving stage 4 queued makes claim"
-                " sort this row first and IndexError, which 500s every wake."
-            )
+            # Publish already finished. Leaving stage 4 queued makes claim
+            # sort this row first and IndexError, which 500s every wake.
             c.execute(
                 "UPDATE jobs SET state='complete',lease=0,updated=? WHERE id=? AND state IN "
                 "('queued','retry')",
@@ -376,7 +355,7 @@ class WaitOwners:
             if now >= min(row["expires"], row["deadline"]):
                 msg = "WAIT_OWNER_EXPIRED"
                 raise Failure(msg)
-            ("Replay an already committed HTTP response, never another model call.")
+            # Replay an already committed HTTP response, never another model call.
             if row["request_fence"] == data.get("fence") and row["response"]:
                 if row["request_stage"] != name or data.get("stage") != name:
                     msg = "STALE_WAIT_OWNER"
@@ -572,11 +551,8 @@ class WaitOwners:
         return release
 
     def abandon(self, owner: dict[str, object]) -> None:
-        """Fail the owner and keep its execution tombstone against reclaims.
-
-        The execution tombstone is kept so repeated claim cannot
-        accidentally take a new job.
-        """
+        """Fail the owner and keep its execution tombstone against reclaims."""
+        # Keep execution tombstone so repeated claim cannot accidentally take a new job.
         with self.store.db() as c:
             c.execute(
                 "INSERT OR IGNORE INTO workflow_execution_tombstone VALUES(?)",
@@ -596,12 +572,9 @@ class WaitOwners:
         *,
         priority_only: bool = False,
     ) -> dict[str, object] | None:
-        """Renew a busy owner with a capacity deferral receipt, or replay one.
-
-        Called only when Engine's nonblocking acquisition proved capacity
-        busy; no model/publication is started, and the renewal and replay
-        receipt commit together.
-        """
+        """Renew a busy owner with a capacity deferral receipt, or replay one."""
+        # Called only when Engine's nonblocking acquisition proved capacity busy.
+        # No model/publication is started; renewal and replay receipt commit together.
         self.validate_identity(data.get("execution_id"), data.get("workflow_revision"))
         with self.store.db() as c:
             row = c.execute(
