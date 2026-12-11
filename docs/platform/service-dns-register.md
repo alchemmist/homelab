@@ -218,3 +218,16 @@ Harbor core and jobservice import entire ConfigMaps with `envFrom`. The table re
 These nine paths already use Service DNS. `EXT_ENDPOINT` (public registry identity) and `CORE_LOCAL_URL` (loopback) serve different roles. Neither token issuance nor the PostgreSQL connection was tested in this sample. No registry operations, configuration edits or rollbacks performed.
 
 Separately, `kosm-test/kosm-api` imports `KOSM_BUILDKIT_ADDR` from `kosm-builder/address`: `tcp://kosm-buildkit.kosm-test.svc.cluster.local:1234`. The Service has a ready BuildKit endpoint. The API container lacks `sh`; no in-process RPC was verified and no build was started. Status: DNS configured, not end-to-end accepted.
+
+### Thanos Query → StoreAPI endpoints
+
+The four `--endpoint` authorities in `charts/thanos/values.yaml` matched the running `cattle-monitoring-system/thanos-query` Deployment and Thanos's own `/api/v1/stores` report. The following are separate gRPC dependencies; all use port 10901 in `cattle-monitoring-system.svc.cluster.local`.
+
+| Consumer | Service name | Thanos component | Native observation |
+| --- | --- | --- | --- |
+| Thanos Query | `kube-prometheus-stack-thanos-discovery` | sidecar | Last check 20:26:11 UTC, empty lastError |
+| Thanos Query | `thanos-store` | raw store | Same second, empty lastError |
+| Thanos Query | `thanos-store-5m` | five-minute store | Same second, empty lastError |
+| Thanos Query | `thanos-store-1h` | hourly store | Same second, empty lastError |
+
+The report was read via the in-cluster query Service from the Grafana pod. A separate Kubernetes API service-proxy attempt got a 502 while dialing the pod; this did not reproduce on the in-cluster path and is not evidence that StoreAPI DNS failed. These four transports already use Service DNS. Health metadata is not proof of block integrity, historical coverage at every resolution or recovery after a node loss. No compaction, retention or workload changes.
