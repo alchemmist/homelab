@@ -211,6 +211,14 @@ def refresh_public_edge_probe(scrape: _JSON) -> _JSON:
             for rule in cast("list[_JSON]", job.get("relabel_configs", []))
             if rule.get("target_label") == "service_id"
         ]
+        if identity == ["nfs"]:
+            target = next(t for t in targets if t["id"] == "nfs")
+            desired = {"module": ["tcp_connect"], "target": [target["url"]]}
+            legacy = {"module": ["tcp_connect"], "target": ["192.168.0.23:2049"]}
+            if job.get("params") not in (legacy, desired):
+                msg = "Unrecognized NFS probe"
+                raise ValueError(msg)
+            job["params"] = desired
         if identity == ["lms"]:
             target = next(t for t in targets if t["id"] == "lms")
             params = job["params"]
