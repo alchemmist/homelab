@@ -85,3 +85,29 @@ def test_domain_expansion_requires_exact_home_and_postimage():
     current["routing"]["rules"].reverse()
     with pytest.raises(ValueError, match="POSTIMAGE_MISMATCH"):
         plan["expand_domains"](accepted, current, answers)
+
+
+@pytest.mark.parametrize("drift", [None, "panel", "routing", "outbounds", "inbound"])
+def test_domain_withdrawal_refuses_concurrent_changes(drift):
+    t, r = inputs()
+    accepted = plan["prepare"](t, r)
+    expanded = plan["expand_domains"](
+        accepted,
+        {**r, **accepted},
+        dict.fromkeys(plan["HOME_AUTHORITIES"], ("109.173.40.247",)),
+    )
+    live = {**r, **copy.deepcopy(expanded)}
+    if drift is None:
+        assert plan["withdraw_domains"](accepted, expanded, live) == accepted
+        assert expanded != accepted
+        return
+    if drift == "panel":
+        expanded["log"]["loglevel"] = "info"
+    elif drift == "routing":
+        live["routing"]["rules"].reverse()
+    elif drift == "outbounds":
+        live["outbounds"].pop()
+    else:
+        live["inbounds"][0]["port"] += 1
+    with pytest.raises(ValueError, match="MISMATCH"):
+        plan["withdraw_domains"](accepted, expanded, live)
