@@ -354,3 +354,15 @@ Snapshot of all live Deployment/StatefulSet/DaemonSet pod templates and, separat
 The only non-host-network `Default` template was CoreDNS. Its default-zone Corefile serves `cluster.local`, imports custom configuration and forwards remaining queries to `/etc/resolv.conf`; forcing CoreDNS itself to consume cluster DNS could introduce a loop. The host-network `ClusterFirst` template was node-exporter: Kubernetes normally falls back to `Default` in that combination; the image lacked `cat`, so no resolver-file readback was obtained there. Do not equate that case with `ClusterFirstWithHostNet`. Host-network `Default` templates included private-gateway, Syncthing, x-ui and vpn-transit; not all templates had a running pod.
 
 From the Grafana sidecar, `/etc/resolv.conf` named the `kube-system/kube-dns` VIP. An A query for `kubernetes.default.svc.cluster.local.` through that VIP returned NOERROR and an answer over both UDP/53 and TCP/53. The corresponding EndpointSlice had two ready endpoints on socrat-0 and socrat-5. This is resolver bootstrap infrastructure, not an application IP to replace with a DNS name. One successful sample does not test failover or upstream recursion. No DNS policy, forwarding, VPN or host resolver changes.
+
+### Certificate-controller dependencies and name coverage
+
+Live inventory: 11 namespace Issuers and one ClusterIssuer, all reporting Ready. Four are ACME clients of `acme-v02.api.letsencrypt.org` over HTTPS; the other eight are local CA/self-signed issuers, not connections to an external CA service. The 110 Certificate resources all reported Ready at this snapshot; that is neither a fresh renewal test nor proof that every client trusts its peer.
+
+| Consumer / configuration | Destination | Role and boundary |
+| --- | --- | --- |
+| cert-manager, `letsencrypt-http01` ClusterIssuer and the `rancher` and `traefik-edge-letsencrypt` Issuers | Public Let's Encrypt ACME directory | Intentional external service identity; HTTP-01 solver. No order created or challenge replayed. |
+| cert-manager, `kosm-test/kosm-public-dns01` | Same public ACME directory | External issuance with a separate DNS-01 solver. |
+| Same DNS-01 solver | `kosm-acme-dns.kosm-test.svc.cluster.local:53` | RFC2136 nameserver configured via Service DNS, ready endpoint on 1053 TCP/UDP. No DNS update or TSIG material accessed. |
+
+Seven Certificate specs explicitly include `.svc` names: OTel backends, cluster collector, both host ingress certificates, both Thanos warm APIs and Redis HAProxy. Some OTel certificates also request IP SANs: compatibility metadata, not client-side IP pins. Conversely `kosm-test/kosm-buildkit-server` requests only `kosm-buildkit`, whereas the API's configured transport uses the FQDN. A separate client-auth certificate has no DNS SAN requirement for that server name. Do not equate transport FQDN with verified SNI: check the effective client server-name selection before declaring a mismatch or changing certificates. No Secret contents read, issuance forced or TLS settings changed.
