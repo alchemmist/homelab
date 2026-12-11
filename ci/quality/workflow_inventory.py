@@ -22,7 +22,7 @@ LEGACY = {
 
 
 def main() -> None:
-    """Keep grandfathered operational triggers out of PR and push CI."""
+    """Validate operational triggers independently of generated CI."""
     seen = {
         p.name
         for p in (ROOT / ".github/workflows").iterdir()
@@ -38,6 +38,10 @@ def main() -> None:
         expected = {"workflow_dispatch"}
         if name == "entrance-renewal-wire.yml":
             expected.add("schedule")
+        if name == "spi-release.yml":
+            expected.add("push")
+            if not isinstance(triggers, dict) or triggers.get("push") != {"branches": ["main"]}:
+                raise SystemExit("SPI release must only publish from pushes to main")
         if events != expected:
             raise SystemExit(f"Non-QG event trigger drift in {name}: {sorted(events)}")
 
