@@ -1,5 +1,7 @@
 # Shared Happ cluster entries: removal gate
 
+**Outcome:** the 45 temporary shared exceptions were subsequently withdrawn; the original 50 were retained. One client reported success. The table and staged gates below are historical evidence, not instructions to republish exceptions. See [shared subscription state](happ.md).
+
 Transport sample from the NL host, not from a phone. `direct` is a verified HTTPS HEAD to `/` via the ordinary resolver; `relay` uses the same TLS authority but connects to the fixed Moscow-to-HOME relay, only for names resolving to HOME. No credentials, webhook calls or POSTs. A 4xx still proves TLS/HTTP reachability, not application acceptance. A timeout is one observation, not proof of permanent blocking.
 
 | Exact authority | NL direct | HOME relay |
