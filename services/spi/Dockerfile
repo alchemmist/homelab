@@ -26,7 +26,7 @@ CMD ["python", "-B", "/app/service.py"]
 # Node is an offline contract-test dependency, never part of the release image.
 FROM runtime AS test
 USER 0
-RUN apk add --no-cache nodejs=24.22.3-r0
+RUN apk add --no-cache nodejs=24.24.0-r0
 COPY backend/ /workspace/backend/
 COPY frontend/ /workspace/frontend/
 COPY integrations/ /workspace/integrations/
