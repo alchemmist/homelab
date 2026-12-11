@@ -338,3 +338,19 @@ Read-only PV → claim → **running pod** join: 15 Bound `nfs-shared` PVs refer
 A candidate-looking name does not make storage inactive. Conversely, Bound claims for Format Quorum (three), LMS (two) and Wishlist (one) had no running pod reference in this sample; this does not authorize removal. Separately, the ready NFS subdir provisioner on socrat-2 uses a direct NFS volume and `NFS_SERVER` set to the same LAN address. It is not counted among the nine claims.
 
 On socrat-0 and socrat-1, unprivileged mountinfo inspection found respectively two and fifteen NFS kubelet mount rows with that server. These are mount rows, **not counts of unique PVs**. This confirms live host-level dependence, not merely an old manifest. The probe's pod-facing Service name is not a tested kubelet resolver or storage failover contract. Do not edit PVs, recreate claims, change exports or remount workloads for this DNS inventory. No mounts on socrat-2 were inspected in this check.
+
+### Resolver bootstrap and policy coverage
+
+Snapshot of all live Deployment/StatefulSet/DaemonSet pod templates and, separately, all pods whose phase was Running. These are counts of DNS configurations, not counts of application dependencies; templates and pods are different populations.
+
+| Host network | DNS policy | Templates | Running pods |
+| --- | --- | ---: | ---: |
+| No | ClusterFirst | 155 | 193 |
+| No | Default | 1 | 2 |
+| Yes | ClusterFirstWithHostNet | 12 | 14 |
+| Yes | Default | 4 | 4 |
+| Yes | ClusterFirst | 1 | 6 |
+
+The only non-host-network `Default` template was CoreDNS. Its default-zone Corefile serves `cluster.local`, imports custom configuration and forwards remaining queries to `/etc/resolv.conf`; forcing CoreDNS itself to consume cluster DNS could introduce a loop. The host-network `ClusterFirst` template was node-exporter: Kubernetes normally falls back to `Default` in that combination; the image lacked `cat`, so no resolver-file readback was obtained there. Do not equate that case with `ClusterFirstWithHostNet`. Host-network `Default` templates included private-gateway, Syncthing, x-ui and vpn-transit; not all templates had a running pod.
+
+From the Grafana sidecar, `/etc/resolv.conf` named the `kube-system/kube-dns` VIP. An A query for `kubernetes.default.svc.cluster.local.` through that VIP returned NOERROR and an answer over both UDP/53 and TCP/53. The corresponding EndpointSlice had two ready endpoints on socrat-0 and socrat-5. This is resolver bootstrap infrastructure, not an application IP to replace with a DNS name. One successful sample does not test failover or upstream recursion. No DNS policy, forwarding, VPN or host resolver changes.
