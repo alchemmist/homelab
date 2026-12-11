@@ -19,7 +19,7 @@ Before deleting the old repository:
 - Reconcile standalone PR #1 with the existing homelab Quality Graph rather
   than installing a second graph. Preserve or explicitly disposition open work.
 - Provision a protected publisher for this service, with project-scoped Harbor
-  access, main-only publication and an owner approval gate. Do not copy secret
+  access, automatic publication from main after native verification. Do not copy secret
   values from the old repository. Build and verify an immutable amd64 digest.
 - Keep the existing SPI idle gate. Promote the digest by GitOps and verify the
   live worker, UI and rollback digest before disabling the standalone publisher.
@@ -172,10 +172,11 @@ protocol, role/session limits and the honest runtime acceptance status.
 
 ### Homelab publisher cutover
 
-Dispatch `spi-release.yml` on `main` for the native tests. Publication is off
-unless the repository or organization Actions variable `SPI_RELEASE_ENABLED` is `true`. Before enabling it, configure the protected
-`spi-triage-production` environment with the scoped Harbor publisher username
-and password (`HARBOR_USERNAME`, `HARBOR_PASSWORD`). Do not reuse pull secrets.
+Every push to `main` triggers `spi-release.yml`. After native and PostgreSQL tests pass,
+the publisher pushes the commit-tagged image without a manual release approval. A manual
+dispatch on `main` can retry a release. Restrict `spi-triage-production` to `main` and
+provide scoped Harbor publisher credentials (`HARBOR_USERNAME`, `HARBOR_PASSWORD`).
+Do not reuse pull secrets.
 Use the digest in the successful publish job summary in a reviewed GitOps PR;
 never dispatch a stateful replacement directly from the image build. Verify the
 worker and UI image IDs after idle-gated promotion. The standalone publisher
