@@ -1,5 +1,17 @@
 # Service DNS dependency register (partial)
 
+## Last observed rollout state
+
+This is a partial inventory, not a cluster-wide completion claim. Later readbacks supersede earlier successful trials. Do not combine counts from [ingress](service-dns-ingress.md), [monitoring probes](service-dns-probes.md) and workload samples into a completion percentage.
+
+| Connection | Applied and verified | Outstanding acceptance |
+| --- | --- | --- |
+| Grafana → Loki / Tempo | Both Service names passed mTLS. Loki briefly served a real Viewer query over DNS; the host timer restored its IP. Both effective URLs were last verified on IP. | Install the guarded host writer, then recheck both URLs and Viewer reads across multiple timer cycles. Do not patch the Secret again. |
+| Scheduled NFS probe | Storage DNS exists; exporter TCP check passed; ServiceMonitor uses the name. | The frozen collector still reported the IP. Validate and activate only the reviewed scrape change, then require fresh DNS-instance samples from both exporters. Do not remount storage. |
+| Operators and K3s → private API | Direct backend TLS/readiness verified. No permanent listeners at the three candidate entrances; private resolvers returned NXDOMAIN. | Not published. Keep current clients and follow the separate [HA plan](../plans/private-kubernetes-api-ha.md). |
+
+## Initial workload sample (historical)
+
 Read-only sample on 2026-12-11 UTC, context `Socrat`, source revision `ee6224442`. The live Deployment pod templates below specify `OTEL_EXPORTER_OTLP_ENDPOINT` as HTTPS to `otel-application-ingress.cattle-monitoring-system.svc.cluster.local:44318`. Preserve its TLS hostname and existing client identity. No address change or rollback was applied.
 
 | Pod consumer (llm namespace) | Configuration source | Status and remaining acceptance check |
