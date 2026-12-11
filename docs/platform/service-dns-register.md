@@ -103,13 +103,15 @@ Sources: `charts/private-gateway/templates/private-nginx.yaml`, chart values and
 
 | Gateway node | Incoming Host | Configured upstream | Explicit resolver lookup and TCP from gateway pod |
 | --- | --- | --- | --- |
-| socrat-0 | `search.socrat.alchemmist.xyz` | `http://searxng.llm.svc.cluster.local:8080` | unconfirmed |
-| socrat-0 | `llm.socrat.alchemmist.xyz` | `http://open-webui.llm.svc.cluster.local:8080` | unconfirmed |
-| socrat-0 | `litellm.socrat.alchemmist.xyz` | `http://litellm.llm.svc.cluster.local:4000` | unconfirmed |
-| socrat-0 | `rancher.socrat.alchemmist.xyz` | `http://rancher.cattle-system.svc.cluster.local:80` | unconfirmed |
-| socrat-0 | `n8n.socrat.alchemmist.xyz` | `https://traefik.kube-system.svc.cluster.local:443` | unconfirmed |
-| socrat-1 | `grafana.socrat.alchemmist.xyz` | `http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local:80` | unconfirmed |
-| socrat-1 | `grafana-mcp.socrat.alchemmist.xyz` | `http://grafana-mcp.cattle-monitoring-system.svc.cluster.local:8000` | unconfirmed |
-| socrat-1 | `rancher.socrat.alchemmist.xyz` | `http://rancher.cattle-system.svc.cluster.local:80` | unconfirmed |
+| socrat-0 | `search.socrat.alchemmist.xyz` | `http://searxng.llm.svc.cluster.local:8080` | pass |
+| socrat-0 | `llm.socrat.alchemmist.xyz` | `http://open-webui.llm.svc.cluster.local:8080` | pass |
+| socrat-0 | `litellm.socrat.alchemmist.xyz` | `http://litellm.llm.svc.cluster.local:4000` | pass |
+| socrat-0 | `rancher.socrat.alchemmist.xyz` | `http://rancher.cattle-system.svc.cluster.local:80` | pass |
+| socrat-0 | `n8n.socrat.alchemmist.xyz` | `https://traefik.kube-system.svc.cluster.local:443` | pass |
+| socrat-1 | `grafana.socrat.alchemmist.xyz` | `http://kube-prometheus-stack-grafana.cattle-monitoring-system.svc.cluster.local:80` | pass |
+| socrat-1 | `grafana-mcp.socrat.alchemmist.xyz` | `http://grafana-mcp.cattle-monitoring-system.svc.cluster.local:8000` | pass |
+| socrat-1 | `rancher.socrat.alchemmist.xyz` | `http://rancher.cattle-system.svc.cluster.local:80` | pass |
 
 These are transport checks, not authenticated browser transactions or proof of a particular proxied request. The n8n hop goes to Traefik over HTTPS rather than directly to n8n; the lookup and TCP result alone do not attest upstream SNI or certificate validation. No request bodies, logins, workflow execution or configuration changes.
+
+Diagnostic detail: the first TCP command re-resolved the hostname using the container system resolver and did not verify connectivity. The gateway uses an explicit Nginx resolver instead. Rechecked each absolute A name against that configured resolver and connected to its returned address without a second lookup. On socrat-0 the container resolver listed public DNS, so shell client failures there are not evidence of an Nginx DNS outage.
