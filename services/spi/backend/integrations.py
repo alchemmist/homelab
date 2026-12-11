@@ -909,10 +909,12 @@ class Model:
         guided schema rides as prose guidance with a fresh token count.
         A consumed repair is persisted before transport so a crash or
         ambiguous response cannot authorize another paid regeneration
-        after restart; only citation failures get one bounded
+        after restart; citation and sentence failures share one bounded
         regeneration, recorded before admission can defer or the process
         can restart.
         """
+        from report_bounds import IncompleteSentence
+
         body, tokens = self._prepared(task, data, schema)
         store = self.store
         binding = getattr(OWNER_CONTEXT, "binding", None)
@@ -941,8 +943,8 @@ class Model:
                 raise Failure(msg)
             if failures:
                 repair_task = (
-                    task + " Previous output failed evidence citation "
-                    "validation. Every fact must cite only allowed"
+                    task + " Previous output failed validation. Write shorter complete sentences, "
+                    "well below each field limit. Every fact must cite only allowed"
                     " artifact IDs; use facts=[] when unsupported. Do not invent references."
                 )
                 body, tokens = self._prepared(repair_task, data, schema)
@@ -1003,7 +1005,9 @@ class Model:
                     )
             except (KeyError, IndexError, TypeError, ValueError, Failure) as exc:
                 last = exc.code if isinstance(exc, Failure) else "INVALID_MODEL_SCHEMA"
-                if schema is REPORT_SCHEMA and last == "INVALID_EVIDENCE_REFERENCE":
+                if schema is REPORT_SCHEMA and (
+                    last == "INVALID_EVIDENCE_REFERENCE" or isinstance(exc, IncompleteSentence)
+                ):
                     failures += 1
                     if durable:
                         self._record_failure(store, binding, input_digest)
