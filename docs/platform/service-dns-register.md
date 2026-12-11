@@ -128,3 +128,14 @@ The gateway template now supports a per-vhost `verifyUpstreamTLS: true` for HTTP
 | `tavrik/tavrik`, backend container | `DB_DSN` hostname → same primary Service:3306 (`deploy/tavrik/values.yaml`, Tavrik chart) | From the backend PHP runtime, extracted only the host in process, connected and verified the protocol-10 greeting | Service DNS verified through handshake; no DSN disclosure, SQL, database mutation or rollback |
 
 `mariadb-common-primary` had one ready endpoint targeting `mariadb-common-0`, matching the operator's reported current primary index 0. `mariadb-common-secondary` is a separate operator-owned selectorless Service with a ready Pod target. Its EndpointSlice's numeric address is infrastructure, not an IP pin in either client. A switch to secondary would change database semantics; do not make that substitution. No failover, authenticated session, TLS negotiation or replication durability claim follows from the greeting.
+
+### n8n main and queue worker: persistent dependencies
+
+| Consumer (automation namespace) | Configured transport and TLS name | Source | Fresh verification |
+| --- | --- | --- | --- |
+| n8n main | `redis-common-haproxy.redis.svc.cluster.local:6379` | `charts/n8n/templates/_helpers.tpl`, queue values | TLS 1.3, server identity verified |
+| n8n-worker | `redis-common-haproxy.redis.svc.cluster.local:6379` | Same queue helper | TLS 1.3, server identity verified |
+| n8n main | `pg-common-rw.postgres.svc.cluster.local:5432` | `charts/n8n/templates/deployment.yaml` | PostgreSQL SSLRequest accepted; TLS 1.3, server identity verified |
+| n8n-worker | `pg-common-rw.postgres.svc.cluster.local:5432` | `charts/n8n/templates/queue-worker.yaml` | PostgreSQL SSLRequest accepted; TLS 1.3, server identity verified |
+
+Each handshake ran in a separate Node process in the actual consumer container using the configured hostname as SNI, with normal certificate verification and the consumer CA settings. No Redis command, DB login, SQL or workflow execution. The Redis client Service had two ready HAProxy endpoints; the PostgreSQL write Service had one ready endpoint (`pg-common-1`). Pod address churn belongs to the service layer. These four paths need no address migration or rollback. The checks do not prove queue processing, transaction commit, replication or recovery from a backup.
