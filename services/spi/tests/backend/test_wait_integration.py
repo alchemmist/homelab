@@ -73,6 +73,17 @@ class IntegrationTests(unittest.TestCase):
         self.clock.stop()
         self.tmp.cleanup()
 
+    def test_recreate_releases_read_only_collect_and_fences_old_execution(self) -> None:
+        """Only a new execution may resume the interrupted evidence collection."""
+        ready = self.engine.run_v1("match", self.data)
+        self.store.owners.begin("collect", ready, self.now)
+        assert self.store.recover_on_start() == 1
+        assert self.store.get(self.key)["state"] == "retry"
+        resumed = self.engine.claim({**self.identity, "execution_id": "4000"})
+        assert resumed["stage"] == "collect"
+        with pytest.raises(Failure):
+            self.engine.run_v1("collect", ready)
+
     def test_consecutive_deferrals_same_execution_then_published(self) -> None:
         """Two deferrals reuse one paid call, survive restarts, then advance every stage."""
         self.model.match.side_effect = [
