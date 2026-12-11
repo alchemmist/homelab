@@ -63,3 +63,25 @@ def test_refuses_unreviewed_state(fault):
         r["inbounds"].append(dict(r["inbounds"][0], port=4444))
     with pytest.raises(ValueError, match="MISMATCH"):
         plan["prepare"](t, r)
+
+
+def test_domain_expansion_requires_exact_home_and_postimage():
+    template, runtime = inputs()
+    accepted = plan["prepare"](template, runtime)
+    current = {**runtime, **copy.deepcopy(accepted)}
+    answers = dict.fromkeys(plan["HOME_AUTHORITIES"], ("109.173.40.247",))
+    result = plan["expand_domains"](accepted, current, answers)
+    domains = result["routing"]["rules"][-2]["domain"]
+    assert len(set(domains)) == 41
+    assert not {"full:vpn.alchemmist.xyz", "full:inform.sch1357.ru"} & set(domains)
+    result["routing"]["rules"][-2]["domain"] = accepted["routing"]["rules"][-2][
+        "domain"
+    ]
+    assert result == accepted
+    with pytest.raises(ValueError, match="DNS_MISMATCH"):
+        plan["expand_domains"](
+            accepted, current, {**answers, next(iter(answers)): ["::1"]}
+        )
+    current["routing"]["rules"].reverse()
+    with pytest.raises(ValueError, match="POSTIMAGE_MISMATCH"):
+        plan["expand_domains"](accepted, current, answers)
