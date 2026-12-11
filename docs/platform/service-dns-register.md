@@ -323,3 +323,18 @@ All 70 live `Application` objects set `spec.destination.server` to `https://kube
 The Service's 443 maps to 6443; four ready addresses correspond to the [three API machines](../plans/private-kubernetes-api-ha.md), including two addresses for node 0. Keep this in-cluster authority separate from the unpublished host/operator API name. Neither duplicate node reachability nor a ready endpoint proves independent HA.
 
 The same objects reference 78 HTTPS sources (five multi-source Applications): 74 GitHub references and one each for the Argo, CNPG, MariaDB and Redis-HA chart repositories. These are external source dependencies handled by repo-server, not candidates to replace with a cluster Service URL. This count does not establish a fresh network fetch: cached manifests and repository credentials were not inspected. No Git/Helm source, destination, credentials or application tracking changed.
+
+### NFS mount consumers, separate from the DNS health probe
+
+Read-only PV → claim → **running pod** join: 15 Bound `nfs-shared` PVs referred to the fixed LAN NFS server. Nine claims were referenced by running pods (11 pod-volume references); six had no running pod reference at snapshot time. Two additional Released PVs were excluded. No export paths or volume content inspected.
+
+| Claim group | Running consumers' nodes | Running pod-volume references |
+| --- | --- | ---: |
+| Two Alertmanager state claims | socrat-0, socrat-1 | 2 |
+| Loki, Pyroscope and Tempo candidate-named claims | socrat-1 | 3 |
+| Thanos five-minute candidate-named claim | socrat-1 | 3 |
+| Harbor Trivy, Remark42 and Schoolbot (one claim each) | socrat-1 | 3 |
+
+A candidate-looking name does not make storage inactive. Conversely, Bound claims for Format Quorum (three), LMS (two) and Wishlist (one) had no running pod reference in this sample; this does not authorize removal. Separately, the ready NFS subdir provisioner on socrat-2 uses a direct NFS volume and `NFS_SERVER` set to the same LAN address. It is not counted among the nine claims.
+
+On socrat-0 and socrat-1, unprivileged mountinfo inspection found respectively two and fifteen NFS kubelet mount rows with that server. These are mount rows, **not counts of unique PVs**. This confirms live host-level dependence, not merely an old manifest. The probe's pod-facing Service name is not a tested kubelet resolver or storage failover contract. Do not edit PVs, recreate claims, change exports or remount workloads for this DNS inventory. No mounts on socrat-2 were inspected in this check.
