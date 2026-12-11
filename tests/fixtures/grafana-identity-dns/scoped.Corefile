@@ -1,0 +1,5 @@
+.:31554 {
+    bind 127.0.0.1
+    rewrite stop name exact auth.example.test ingress.example.test answer auto
+    forward . 127.0.0.1:31553
+}
